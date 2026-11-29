@@ -14,9 +14,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -28,8 +28,6 @@ import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.takeWhile
 
 @Composable
 fun PixivUgoiraPlayer(
@@ -107,20 +105,27 @@ private fun UgoiraLoadedPlayer(
     val frameIndex by remember(frames, frameEndsMs) {
         derivedStateOf { animationFrameIndexAt(frames.positionMs, frameEndsMs) }
     }
-    val frame = playback.frames[frameIndex.coerceAtMost(playback.frames.lastIndex)]
-    val lastFrame = playback.frames.lastIndex
-    load.start?.let { start ->
-        LaunchedEffect(start, lastFrame) { snapshotFlow { frameIndex.coerceAtMost(lastFrame) }.takeWhile { start.frameShown(it) }.collect() }
-    }
+    val shownIndex = frameIndex.coerceAtMost(playback.frames.lastIndex)
+    val frame = playback.frames[shownIndex]
+    val drawn = load.start?.let { start -> remember(start) { UgoiraFrameStamp(start) }.also { it.index = shownIndex }.modifier } ?: Modifier
     if (!controls.showControls && !controls.showPassiveProgress) {
-        Image(frame.bitmap.asImageBitmap(), contentDescription, modifier.then(mediaModifier), contentScale = contentScale)
+        Image(frame.bitmap.asImageBitmap(), contentDescription, modifier.then(mediaModifier).then(drawn), contentScale = contentScale)
         return
     }
     AnimatedFramesPlayer(
         frames, controls, events, viewerAspectRatio(frame.bitmap.width, frame.bitmap.height), modifier,
         preview = { target -> UgoiraPreviewFrame(playback, frameEndsMs, target) },
     ) {
-        Image(frame.bitmap.asImageBitmap(), contentDescription, Modifier.fillMaxSize().then(mediaModifier), contentScale = contentScale)
+        Image(frame.bitmap.asImageBitmap(), contentDescription, Modifier.fillMaxSize().then(mediaModifier).then(drawn), contentScale = contentScale)
+    }
+}
+
+private class UgoiraFrameStamp(private val start: MediaStart) {
+    var index = 0
+    private var timing = true
+    val modifier = Modifier.drawWithContent {
+        drawContent()
+        if (timing) timing = start.frameShown(index)
     }
 }
 

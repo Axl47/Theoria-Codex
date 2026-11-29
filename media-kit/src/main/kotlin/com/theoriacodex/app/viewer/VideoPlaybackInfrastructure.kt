@@ -217,7 +217,7 @@ class VideoPlaybackInfrastructure(
             val dataSource = cacheDataSourceFactory(
                 headers, blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES,
             ).createDataSource()
-            val alreadyCached = sharedFactories.cache.getCachedBytes(cacheKey, 0L, maxBytes)
+            val alreadyCached = sharedFactories.cache.getCachedBytes(cacheKey, 0L, Long.MAX_VALUE)
             val writer = CacheWriter(dataSource, dataSpec, null, null)
             writer.cacheCancellable()
             currentCoroutineContext().ensureActive()
@@ -235,7 +235,7 @@ class VideoPlaybackInfrastructure(
                 maxBytes,
             )
             if (cachedBytes > 0L) {
-                if (cachedBytes > alreadyCached) prefetchedVideos.add(cacheKey)
+                if (sharedFactories.cache.getCachedBytes(cacheKey, 0L, Long.MAX_VALUE) > alreadyCached) prefetchedVideos.add(cacheKey)
                 ViewerPrefetchResult(
                     outcome = ViewerPrefetchOutcome.WARMED,
                     bytesCached = cachedBytes,
