@@ -42,7 +42,7 @@ class ViewerWatchingTest {
     @Test
     fun `a watched episode resolves alone, without looking its neighbours up ahead`() = runTest {
         val started = mutableListOf<PostId>()
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             started += id
             null
         }, scopeOverride = this)
@@ -65,7 +65,7 @@ class ViewerWatchingTest {
 
     @Test
     fun `an episode's lookup may take half a minute where a post's gives up`() = runTest {
-        val resolver = ViewerPostResolver { _, id ->
+        val resolver = singlePostResolver { _, id ->
             delay(35_000)
             post(id.sourcePostId, id.source)
         }
@@ -85,7 +85,7 @@ class ViewerWatchingTest {
     @Test
     fun `leaving while an episode is looked up cancels the lookup`() = runTest {
         var cancelled = false
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, _ ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, _ ->
             try {
                 delay(35_000)
                 null
@@ -103,7 +103,7 @@ class ViewerWatchingTest {
     @Test
     fun `a drag toward a neighbouring episode does not look it up`() = runTest {
         val started = mutableListOf<PostId>()
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             started += id
             null
         }, scopeOverride = this)
@@ -119,7 +119,7 @@ class ViewerWatchingTest {
     @Test
     fun `the next episode is looked up once the time left in the current one, at its speed, is what buffering and a lookup need (ADR 0228)`() = runTest {
         val started = mutableListOf<PostId>()
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             started += id
             post(id.sourcePostId, id.source, listOf(ViewerOwnerTestData.video("${id.sourcePostId}.mp4")))
         }, scopeOverride = this)
@@ -145,7 +145,7 @@ class ViewerWatchingTest {
 
     @Test
     fun `a chapter's lookup keeps a post's limit`() = runTest {
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             delay(35_000)
             post(id.sourcePostId, id.source)
         }, scopeOverride = this)

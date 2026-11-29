@@ -49,7 +49,6 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlin.time.TimeSource
@@ -60,8 +59,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 fun interface ViewerPostResolver {
-    suspend fun resolve(session: ViewerSessionIdentity, postId: PostId): Post?
-    fun resolveUpdates(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = flow { emit(resolve(session, postId)) }
+    fun resolve(session: ViewerSessionIdentity, postId: PostId): Flow<Post?>
     fun requiresResolution(post: Post): Boolean = false
 }
 
@@ -181,6 +179,7 @@ class ViewerViewModel(
             firstMediaShown.value = false
             lastCurrentPostId = null
             watchedThrough = null
+            lastResolutionMs = 0L
             comments.reset()
         }
         cancelSessionJobs()
@@ -299,6 +298,7 @@ class ViewerViewModel(
             firstMediaShown.value = false
             lastCurrentPostId = null
             watchedThrough = null
+            lastResolutionMs = 0L
             comments.reset()
             mutableSession.value = null
             val current = mutableState.value
@@ -335,11 +335,10 @@ class ViewerViewModel(
             navigation.neighbours
         }
         val desired = setOfNotNull(current.currentPage?.post?.id) + neighbours.map { it.post.id }
-        val obsolete = sessionJobs.keys.filterIsInstance<ViewerWorkKey.Resolution>().filter { it.postId !in desired }
-        obsolete.forEach { key ->
-            sessionJobs.remove(key)?.cancel()
-            onAction(ViewerAction.ResolutionCancelled(session, key.postId))
+        val obsolete = synchronized(lock) {
+            sessionJobs.keys.filterIsInstance<ViewerWorkKey.Resolution>().filter { it.postId !in desired }.onEach { sessionJobs.remove(it)?.cancel() }
         }
+        obsolete.forEach { key -> onAction(ViewerAction.ResolutionCancelled(session, key.postId)) }
         requestCurrentPageResolution(current)
         neighbours
             .filter { it.resolution.status == ViewerResolutionStatus.IDLE }
@@ -362,7 +361,7 @@ class ViewerViewModel(
             awaitResolutionTurn(effect.postId)
             onAction(ViewerAction.ResolutionStarted(effect.session, effect.postId))
             val started = TimeSource.Monotonic.markNow()
-            val updates = postResolver.resolveUpdates(effect.session, effect.postId).map { Result.success(it) }.catch { emit(Result.failure(it)) }.buffer(Channel.UNLIMITED).produceIn(this)
+            val updates = postResolver.resolve(effect.session, effect.postId).map { Result.success(it) }.catch { emit(Result.failure(it)) }.buffer(Channel.UNLIMITED).produceIn(this)
             runCatchingPreservingCancellation {
                 val outcome = withTimeoutOrNull(viewerResolutionTimeoutMs(state.value.series)) {
                     Result.success(updates.firstOffering(state.value.controls.episode.streamLabel))

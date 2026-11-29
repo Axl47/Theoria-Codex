@@ -43,14 +43,12 @@ class ViewerVideoPlayerPool(
         }
     }
 
-    private val episodes = ViewerEpisodeHandoff(infrastructure::bind, handler, ::recycle)
+    private val episodes = ViewerEpisodeHandoff(infrastructure::bind, handler, ::release)
 
     fun acquire(playback: VideoPlaybackRequest, loop: Boolean = true, startMs: Long = 0L): VideoPlayerLease {
         checkMainThread()
         infrastructure.onViewerStreamAcquired()
-        episodes.claim(playback, startMs)?.let { claimed ->
-            claimed.player.setScrubbingModeEnabled(false)
-            claimed.player.clearTrackChoices()
+        episodes.claim(playback, startMs, ::resetForNextUse)?.let { claimed ->
             claimed.player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             separateAudio.remove(claimed)?.let(claimed.player::removeListener)
             watchSeparateAudio(claimed, claimed.player.currentMediaItem)
@@ -90,14 +88,23 @@ class ViewerVideoPlayerPool(
             lease.player.pause()
             return
         }
+        release(lease)
+    }
+
+    private fun resetForNextUse(player: ExoPlayer) {
+        player.setScrubbingModeEnabled(false)
+        player.clearTrackChoices()
+        player.setSubtitleDelay(0L)
+    }
+
+    private fun release(lease: VideoPlayerLease) {
+        if (!slots.isActive(lease.slotLease)) return
         traceMediaSection(MediaTraceSections.VIEWER_PLAYER_RETURN) {
-            lease.player.setScrubbingModeEnabled(false)
             lease.player.pause()
             lease.player.stop()
             lease.player.clearMediaItems()
             separateAudio.remove(lease)?.let(lease.player::removeListener)
-            lease.player.clearTrackChoices()
-            lease.player.setSubtitleDelay(0L)
+            resetForNextUse(lease.player)
         }
         slots.recycle(lease.slotLease, retainBinding = false)
         publishCounters()

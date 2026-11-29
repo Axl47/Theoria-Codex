@@ -4,6 +4,7 @@ package com.theoriacodex.app.viewer
 
 import android.os.Handler
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 
 internal const val VIEWER_EPISODE_HANDOFF_MS = 2_000L
 
@@ -20,6 +21,10 @@ internal class ViewerEpisodeHandoff(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             ended = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) ended = false
         }
     }
 
@@ -41,32 +46,31 @@ internal class ViewerEpisodeHandoff(
             forget(lease)
             return false
         }
-        val expiry = Runnable {
-            if (parked.remove(lease) != null) {
-                forget(lease)
-                release(lease)
-            }
-        }
+        val expiry = Runnable { if (lease in parked) unpark(lease) }
         parked[lease] = expiry
         handler.postDelayed(expiry, VIEWER_EPISODE_HANDOFF_MS)
         return true
     }
 
-    fun claim(playback: VideoPlaybackRequest, startMs: Long): VideoPlayerLease? {
-        val lease = parked.keys.firstOrNull { queued[it]?.request == playback } ?: return null
+    fun claim(playback: VideoPlaybackRequest, startMs: Long, reset: (ExoPlayer) -> Unit): VideoPlayerLease? {
+        val lease = parked.keys.firstOrNull { queued[it]?.request == playback && it.player.playerError == null }
+        parked.keys.filter { it != lease }.forEach(::unpark)
+        lease ?: return null
         parked.remove(lease)?.let(handler::removeCallbacks)
-        if (lease.player.playerError != null) {
-            forget(lease)
-            release(lease)
-            return null
-        }
         queued.remove(lease)?.let(lease.player::removeListener)
         lease.player.apply {
             pauseAtEndOfMediaItems = false
+            reset(this)
             seekTo(1, startMs)
             removeMediaItem(0)
         }
         return lease
+    }
+
+    private fun unpark(lease: VideoPlayerLease) {
+        parked.remove(lease)?.let(handler::removeCallbacks)
+        forget(lease)
+        release(lease)
     }
 
     private fun forget(lease: VideoPlayerLease) {

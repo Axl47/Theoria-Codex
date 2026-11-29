@@ -58,7 +58,7 @@ internal class AniyomiStreams(
         var sent: List<MediaStream>? = null
         while (!board.allSettled) {
             board.take(answers.receive())
-            if (board.found.isNotEmpty() && hold == null) hold = launch { delay(limits.preferredHoldMs); answers.send(Answer.HoldOver) }
+            if (board.found.isNotEmpty() && !board.released && hold == null) hold = launch { delay(limits.preferredHoldMs); answers.send(Answer.HoldOver) }
             if (board.released) board.streams().takeIf { it != sent }?.let { send(EntryMedia.Streams(it)); sent = it }
         }
         hold?.cancel()

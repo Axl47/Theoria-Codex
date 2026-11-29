@@ -38,6 +38,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,14 +56,11 @@ internal class ViewerRouteWorkflow(
     override fun requiresResolution(post: Post): Boolean =
         offlineMedia.store.snapshot.value?.availablePostIds?.contains(post.id) != false && !offlineMedia.store.hasOfflineLocations(post)
 
-    override suspend fun resolve(session: ViewerSessionIdentity, postId: PostId): Post? {
+    override fun resolve(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> {
         val source = ViewerStreamSource.entries.firstOrNull { it.name == session.streamKey } ?: ViewerStreamSource.SEARCH
-        if (source == ViewerStreamSource.SERIES) return checkNotNull(series).resolve(session.queryHash, postId)
-        return resolvePost(postId, source)
+        if (source == ViewerStreamSource.SERIES) return checkNotNull(series).resolveUpdates(session.queryHash, postId)
+        return flow { emit(resolvePost(postId, source)) }
     }
-
-    override fun resolveUpdates(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> =
-        if (session.streamKey == ViewerStreamSource.SERIES.name) checkNotNull(series).resolveUpdates(session.queryHash, postId) else super.resolveUpdates(session, postId)
 
     suspend fun persistResolvedPost(resolvedPost: Post, streamSource: ViewerStreamSource) {
         val post = offlineMedia.withoutOfflineLocations(resolvedPost)

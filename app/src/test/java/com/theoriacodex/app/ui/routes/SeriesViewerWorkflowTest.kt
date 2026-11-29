@@ -21,6 +21,7 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -80,7 +81,7 @@ class SeriesViewerWorkflowTest {
             val workflow = ViewerRouteWorkflow(graph.data, this, graph.sources, { null }, graph.features.offlineMedia, series = reader)
             val session = checkNotNull(reader.session(anime, "/e1"))
             val identity = ViewerSessionIdentity(session.sessionId, session.context.queryHash, ViewerStreamSource.SERIES.name)
-            val episode = checkNotNull(workflow.resolve(identity, session.posts.first().id))
+            val episode = checkNotNull(workflow.resolve(identity, session.posts.first().id).last())
             block(graph, workflow, session, episode)
         } finally {
             graph.shutdown()

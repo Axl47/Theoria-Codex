@@ -99,6 +99,20 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(next)
     }
 
+    @Test fun `a parked player that another video does not claim is freed at once rather than held beside it (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        pool.queueNext(lease, two)
+        lease.player.play()
+        until { !lease.player.playWhenReady }
+        pool.recycle(lease)
+        assertEquals(1, pool.activePlayerCount())
+
+        val other = pool.acquire(episode("/three.wav"), loop = false)
+        assertEquals(1, pool.activePlayerCount())
+        assertEquals(1, other.player.mediaItemCount)
+        pool.recycle(other)
+    }
+
     @Test fun `a failing next episode never stops the current one, which ends as usual, and fails only once it plays (ADR 0228)`() {
         for (missing in listOf(episode("/missing.wav"), episode("/missing.m3u8").copy(mime = "application/vnd.apple.mpegurl"))) {
             val lease = pool.acquire(one, loop = false)

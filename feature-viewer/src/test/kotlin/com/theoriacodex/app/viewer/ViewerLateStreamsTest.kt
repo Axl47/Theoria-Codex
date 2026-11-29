@@ -30,7 +30,7 @@ class ViewerLateStreamsTest {
     private val key = ViewerMediaKey(episode.id, 0)
 
     @Test
-    fun `an episode plays from its first server while later servers join its list without changing what plays (ADR 0228)`() = runTest {
+    fun `an episode plays from its first server while later servers join its list without changing what plays, and stays resolved when the rest of the lookup is cancelled (ADR 0228)`() = runTest {
         val owner = testViewerOwner(SavedStateHandle(), postResolver = scripted(0L to listOf("B"), 2_000L to listOf("A", "B")), scopeOverride = this)
         owner.replaceSession(session("watching", listOf(episode)).copy(series = ViewerSeries.Watching()))
         advanceTimeBy(100)
@@ -46,6 +46,8 @@ class ViewerLateStreamsTest {
         assertEquals(first.media.single().loadGeneration, later.media.single().loadGeneration)
         assertEquals(first.resolution.resolvedAtMs, later.resolution.resolvedAtMs)
         assertEquals("B", owner.state.value.controls.episode.streamLabelFor(key))
+        owner.onAction(ViewerAction.ResolutionCancelled(owner.state.value.session!!, episode.id))
+        assertEquals(ViewerResolutionStatus.RESOLVED, owner.state.value.currentPage!!.resolution.status)
         owner.clearSession()
     }
 
@@ -97,9 +99,8 @@ class ViewerLateStreamsTest {
     }
 
     private fun streamed(vararg snapshots: Pair<Long, List<MediaStream>>) = object : ViewerPostResolver {
-        override suspend fun resolve(session: ViewerSessionIdentity, postId: PostId): Post? = error("Resolved through updates")
 
-        override fun resolveUpdates(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = flow {
+        override fun resolve(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = flow {
             var at = 0L
             for ((time, streams) in snapshots) {
                 delay(time - at)

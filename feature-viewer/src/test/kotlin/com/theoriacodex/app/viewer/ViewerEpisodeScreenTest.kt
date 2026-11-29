@@ -73,9 +73,8 @@ class ViewerEpisodeScreenTest {
         val episode = post("episode", SourceKey.HITOMI, emptyList())
         val snapshots = Channel<List<String>>(Channel.UNLIMITED)
         val resolver = object : ViewerPostResolver {
-            override suspend fun resolve(session: ViewerSessionIdentity, postId: PostId): Post? = error("Resolved through updates")
 
-            override fun resolveUpdates(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = snapshots.receiveAsFlow().map { labels ->
+            override fun resolve(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = snapshots.receiveAsFlow().map { labels ->
                 episode.copy(media = listOf(ImageRef(url = null, localPath = null, mime = null, streams = labels.map { MediaStream(wav(it, seconds = 4).absolutePath, it) })))
             }
         }
