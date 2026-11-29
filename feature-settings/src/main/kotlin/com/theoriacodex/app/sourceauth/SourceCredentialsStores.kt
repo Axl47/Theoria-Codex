@@ -22,7 +22,6 @@ class AndroidSecureSourceCredentialsStore private constructor(
     )
 
     override val recoveryState: StateFlow<CredentialStoreRecoveryState> = delegate.recoveryState
-    val revision: Long get() = delegate.revision
 
     override suspend fun getPixivTokens(): PixivAuthTokens? = delegate.getPixivTokens()
 

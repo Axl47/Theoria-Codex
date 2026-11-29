@@ -469,7 +469,6 @@ class SearchCoordinator(
     }
 
     suspend fun recoverPostMedia(post: Post, failedMedia: ImageRef): Post? {
-        postResolutions.forget(post.id)
         return recoverRemoteMedia(registry, post, failedMedia)
     }
 

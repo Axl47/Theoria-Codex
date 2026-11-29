@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -27,21 +26,20 @@ class ViewerOpenWarmupTest {
     )
     private val image = ImageRef("https://cdn.test/page.jpg", null, "image/jpeg")
 
-    @Test fun `a press warms the resolved video at the user's quality and never a stand-in clip (ADR 0229)`() = runTest {
-        val listing = post(SourceKey.RULE34VIDEO, media = listOf(clip))
+    @Test fun `a press never warms a stand-in clip the Viewer will replace, and warms a final video at the user's quality (ADR 0229)`() = runTest {
         val warmed = mutableListOf<String>()
-        var requests = 0
+        val warmup = warmup(warmed)
 
-        warmup(warmed) { requests++; listing.copy(media = listOf(full)) }.onPress(listing)
+        warmup.onPress(post(SourceKey.RULE34VIDEO, media = listOf(clip)))
+        warmup.onPress(post(SourceKey.RULE34VIDEO, media = listOf(full)).copy(full = full))
         advanceUntilIdle()
 
-        assertEquals(1, requests)
         assertEquals(listOf("https://cdn.test/full-480.mp4"), warmed)
     }
 
     @Test fun `a press warms only a video the Viewer opens on, never one later in a gallery (ADR 0229)`() = runTest {
         val warmed = mutableListOf<String>()
-        val warmup = warmup(warmed) { null }
+        val warmup = warmup(warmed)
 
         warmup.onPress(post(SourceKey.PIXIV, media = listOf(image, full)))
         warmup.onPress(post(SourceKey.DANBOORU, media = emptyList()).copy(full = full))
@@ -50,9 +48,7 @@ class ViewerOpenWarmupTest {
         assertEquals(listOf("https://cdn.test/full-480.mp4"), warmed)
     }
 
-    private fun TestScope.warmup(warmed: MutableList<String>, resolve: suspend (PostId) -> Post?) = ViewerOpenWarmup(
-        resolutions = PostResolutionFlights(),
-        resolve = resolve,
+    private fun TestScope.warmup(warmed: MutableList<String>) = ViewerOpenWarmup(
         quality = { VideoQuality.DATA_SAVER },
         warm = { request -> warmed += request.location },
         scope = this,

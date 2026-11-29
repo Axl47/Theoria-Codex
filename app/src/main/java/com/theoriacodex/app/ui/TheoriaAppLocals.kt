@@ -90,8 +90,6 @@ private fun rememberCodexPostIds(shell: TheoriaShell): State<Set<PostId>> {
 @Composable
 private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remember(shell) {
     ViewerOpenWarmup(
-        resolutions = shell.sources.postResolutions,
-        resolve = { id -> shell.sources.registry.adapterFor(id.source)?.resolvePost(id) },
         quality = { shell.data.settingsRepository.observeSettings().first().viewer.videoQuality },
         warm = shell.appContext::warmVideoConnection,
         scope = shell.scope,

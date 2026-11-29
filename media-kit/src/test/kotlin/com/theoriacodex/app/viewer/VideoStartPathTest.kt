@@ -99,6 +99,20 @@ class VideoStartPathTest {
         assertTrue("${server.ranges}", server.ranges.drop(1).run { isNotEmpty() && all { it == tail || it == "bytes=${movie.size - MOOV_BYTES}-" } })
     }
 
+    @Test fun `a tail range is judged on the answer after the site key retry, not the refusal before it (ADR 0229)`() {
+        val keyRetry = shared.newBuilder().addInterceptor { chain ->
+            val refused = chain.proceed(chain.request())
+            if (refused.code != 403) return@addInterceptor refused
+            refused.close()
+            chain.proceed(chain.request().newBuilder().apply { STREAM_FIXTURE_HEADERS.forEach { (name, value) -> header(name, value) } }.build())
+        }.build()
+
+        val code = partialContentOnly(keyRetry).newCall(Request.Builder().url(clip.location).header("Range", "bytes=0-0").build())
+            .execute().use { it.code }
+
+        assertEquals(206, code)
+    }
+
     @Test fun `two warm-ups of one origin in the same millisecond open one connection (ADR 0229)`() {
         val slow = StreamFixtureServer(mapOf("/clip.mov" to FixtureRoute.Body(movie)), keepAlive = true, acceptDelayMs = 200L)
         val warmer = VideoConnectionWarmer(videoHttpClient(shared)) { 0L }

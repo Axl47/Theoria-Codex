@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +15,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.viewerMediaKind
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ViewerMediaContent(
@@ -37,7 +39,7 @@ internal fun ViewerMediaContent(
             modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
             loadingPreview = { ViewerLoadingPreview(post, media) },
         )
-        ViewerMediaKind.VIDEO -> ViewerVideoPlayer(
+        ViewerMediaKind.VIDEO -> if (rememberStandInClipHold(post)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
             media = media, postId = post.id, sourceKey = post.id.source,
             quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
             playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
@@ -77,3 +79,16 @@ internal fun ViewerMediaContent(
 
 internal fun viewerRendererMediaKind(post: Post, media: ImageRef, hasUgoiraClient: Boolean): ViewerMediaKind =
     viewerMediaKind(post, media).takeUnless { it == ViewerMediaKind.UGOIRA && !hasUgoiraClient } ?: ViewerMediaKind.IMAGE
+
+@Composable
+internal fun rememberStandInClipHold(post: Post): Boolean {
+    val standIn = listsStandInVideo(post)
+    var holding by remember(post.id) { mutableStateOf(standIn) }
+    if (holding) LaunchedEffect(post.id) {
+        delay(STAND_IN_CLIP_HOLD_MS)
+        holding = false
+    }
+    return holding && standIn
+}
+
+internal const val STAND_IN_CLIP_HOLD_MS = 400L

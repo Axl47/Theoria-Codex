@@ -12,8 +12,6 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.ImageRef
-import com.theoriacodex.app.source.PostResolutionFlights
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,7 +19,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -222,60 +219,4 @@ class ViewerProviderWorkTest {
             graph.shutdown()
         }
     }
-
-    @Test
-    fun `a stand-in clip opens on the full video when it resolves in time, joins a press, and a failed open forgets it (ADR 0229)`() = runTest {
-        val listing = testPost(SourceKey.RULE34VIDEO, "kvs").copy(
-            full = null, media = listOf(ImageRef("https://cdn.test/preview.mp4", null, "video/mp4")),
-        )
-        val full = listing.copy(media = listOf(ImageRef("https://cdn.test/full.mp4", null, "video/mp4")))
-        val graph = JourneyAppContainer(
-            ApplicationProvider.getApplicationContext(), temporary.newFolder(), mapOf(SourceKey.GELBOORU to emptyList()), this,
-        )
-        try {
-            graph.awaitReady()
-            val gate = CompletableDeferred<Unit>()
-            var requests = 0
-            val delegate = requireNotNull(graph.sources.registry.adapterFor(SourceKey.GELBOORU))
-            val adapter = object : SourceAdapter by delegate {
-                override val sourceKey = SourceKey.RULE34VIDEO
-                override suspend fun resolvePost(id: PostId): Post { requests++; gate.await(); return full }
-            }
-            val registry = object : SourceAdapterRegistry by graph.sources.registry {
-                override fun adapterFor(sourceKey: SourceKey) = adapter.takeIf { sourceKey == SourceKey.RULE34VIDEO }
-            }
-            val flights = PostResolutionFlights(credentialScope = { "signed-out" })
-            val workflow = ViewerRouteWorkflow(
-                graph.data, this, graph.sources.copy(registry = registry, postResolutions = flights), { null },
-                graph.features.offlineMedia, providerDispatcher = StandardTestDispatcher(testScheduler),
-            )
-
-            val launch = ViewerLaunchContext("q", 0, ViewerStreamSource.SEARCH, 0)
-            val slow = async { workflow.preparePostsForLaunch(listOf(listing), launch) }
-            advanceTimeBy(VIEWER_LAUNCH_JOIN_MS + 1)
-            assertEquals("https://cdn.test/preview.mp4", slow.await().single().media.single().url)
-            gate.complete(Unit)
-            runCurrent()
-            assertEquals("https://cdn.test/full.mp4", workflow.preparePostsForLaunch(listOf(listing), launch).single().media.single().url)
-            workflow.recoverMedia(full, full.media.single(), ViewerStreamSource.SEARCH)
-            assertEquals(null, flights.cached(listing.id))
-
-            val beforePress = requests
-            val again = CompletableDeferred<Unit>()
-            val pressed = object : SourceAdapter by adapter {
-                override suspend fun resolvePost(id: PostId): Post { requests++; again.await(); return full }
-            }
-            backgroundScope.launch { flights.resolveWithin(listing.id, waitMs = 15_000, backgroundScope) { pressed.resolvePost(listing.id) } }
-            runCurrent()
-            val opened = async { workflow.preparePostsForLaunch(listOf(listing), launch) }
-            runCurrent()
-            again.complete(Unit)
-            assertEquals("https://cdn.test/full.mp4", opened.await().single().media.single().url)
-            assertEquals(beforePress + 1, requests)
-        } finally {
-            graph.shutdown()
-        }
-    }
 }
-
-private const val VIEWER_LAUNCH_JOIN_MS = 400L

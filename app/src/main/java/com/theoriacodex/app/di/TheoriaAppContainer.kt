@@ -123,7 +123,6 @@ import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.source.PostResolutionFlights
-import com.theoriacodex.app.source.builtInCredentialScope
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
 import com.theoriacodex.sources.http.DefaultSourceHttpClient
@@ -510,7 +509,7 @@ internal class DefaultTheoriaAppContainer(
         writeBehind = writeBehind,
     )
 
-    private val postResolutions = PostResolutionFlights(builtInCredentialScope { credentialStore.revision })
+    private val postResolutions = PostResolutionFlights()
 
     override val sources = SourceDependencies(
         httpClient = sourceHttpClient,

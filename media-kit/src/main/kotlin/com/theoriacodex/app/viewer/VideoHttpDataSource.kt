@@ -30,12 +30,15 @@ fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient = share
     .build()
 
 internal fun partialContentOnly(client: OkHttpClient): OkHttpClient = client.newBuilder()
-    .addInterceptor { chain ->
-        val request = chain.request()
-        chain.proceed(request).also { response ->
-            if (request.header("Range") != null && response.code != HTTP_PARTIAL_CONTENT) {
-                response.close()
-                throw IOException("Range not honoured: ${response.code}")
+    .dispatcher(Dispatcher())
+    .apply {
+        interceptors().add(0) { chain ->
+            val request = chain.request()
+            chain.proceed(request).also { response ->
+                if (request.header("Range") != null && response.code != HTTP_PARTIAL_CONTENT) {
+                    response.close()
+                    throw IOException("Range not honoured: ${response.code}")
+                }
             }
         }
     }
