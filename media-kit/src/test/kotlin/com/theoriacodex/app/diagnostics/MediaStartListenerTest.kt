@@ -87,9 +87,48 @@ class MediaStartListenerTest {
         assertEquals(MediaFailure.HTTP_STATUS, events[1].failure)
     }
 
-    private fun at(realtimeMs: Long, pass: Long? = null): EventTime {
+    @Test
+    fun `an item the player rolls on to or seeks to gets its own record, with its stalls, its first frame even when shown before the transition, and its preloaded bytes (ADR 0227)`() {
+        listener.onMediaItemTransition(at(0), MediaItem.fromUri("https://cdn.example/a.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        listener.onPlaybackStateChanged(at(0), Player.STATE_BUFFERING)
+        listener.onPlayWhenReadyChanged(at(0), true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        listener.onLoadStarted(at(10, pass = 0), load(task = 1, bytes = 0), MediaLoadData(C.DATA_TYPE_MEDIA), 0)
+        listener.onLoadCompleted(at(200, pass = 0), load(task = 1, bytes = 300_000), MediaLoadData(C.DATA_TYPE_MEDIA))
+        listener.onRenderedFirstFrame(at(300, pass = 0), Any(), 0L)
+        listener.onPlaybackStateChanged(at(300), Player.STATE_READY)
+        listener.onIsPlayingChanged(at(300), true)
+        listener.onLoadStarted(at(400, pass = 1, window = 1), load(task = 2, bytes = 0), MediaLoadData(C.DATA_TYPE_MEDIA), 0)
+        listener.onLoadCompleted(at(500, pass = 1, window = 1), load(task = 2, bytes = 200_000), MediaLoadData(C.DATA_TYPE_MEDIA))
+        listener.onLoadStarted(at(600, pass = 1, window = 1), load(task = 3, bytes = 0), MediaLoadData(C.DATA_TYPE_MEDIA), 0)
+        listener.onPlaybackStateChanged(at(700), Player.STATE_BUFFERING)
+        listener.onPlaybackStateChanged(at(800), Player.STATE_READY)
+        listener.onRenderedFirstFrame(at(950, pass = 1, window = 1), Any(), 0L)
+        listener.onMediaItemTransition(at(1_000, pass = 1, window = 1, current = 1), MediaItem.fromUri("https://cdn.example/b.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        listener.onLoadCompleted(at(1_100, pass = 1, window = 1, current = 1), load(task = 3, bytes = 100_000), MediaLoadData(C.DATA_TYPE_MEDIA))
+        listener.onPlaybackStateChanged(at(1_200), Player.STATE_BUFFERING)
+        listener.onPlaybackStateChanged(at(1_500), Player.STATE_READY)
+        listener.onPositionDiscontinuity(at(2_000), position(), position(), Player.DISCONTINUITY_REASON_SEEK)
+        listener.onMediaItemTransition(at(2_000, pass = 2, window = 2, current = 2), MediaItem.fromUri("https://cdn.example/c.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+        listener.onPlaybackStateChanged(at(2_000), Player.STATE_BUFFERING)
+        listener.onPlaybackStateChanged(at(2_300), Player.STATE_READY)
+        listener.onRenderedFirstFrame(at(2_350, pass = 2, window = 2, current = 2), Any(), 0L)
+        listener.onMediaItemTransition(at(3_000, pass = 3, window = 2, current = 2), MediaItem.fromUri("https://cdn.example/c.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+        listener.onPlaybackStateChanged(at(3_500), Player.STATE_IDLE)
+
+        val base = MediaTimingEvent(kind = MediaKind.VIDEO, surface = MediaSurface.VIEWER)
+        assertEquals(
+            listOf(
+                base.copy(protocol = MediaProtocol.HTTP, bytesLoaded = 300_000L, loadedMs = 300L, firstFrameMs = 300L, firstMotionMs = 300L, stallCount = 1, stallMs = 100L),
+                base.copy(path = MediaStartPath.QUEUED, bytesLoaded = 300_000L, loadedMs = 0L, firstFrameMs = 0L, firstMotionMs = 0L, stallCount = 1, stallMs = 300L),
+                base.copy(path = MediaStartPath.QUEUED, loadedMs = 300L, firstFrameMs = 350L, firstMotionMs = 350L),
+            ),
+            log.snapshot().map { it.event },
+        )
+    }
+
+    private fun at(realtimeMs: Long, pass: Long? = null, window: Int = 0, current: Int = 0): EventTime {
         val period = pass?.let { MediaPeriodId(Any(), it) }
-        return EventTime(realtimeMs, Timeline.EMPTY, 0, period, 0L, Timeline.EMPTY, 0, period, 0L, 0L)
+        return EventTime(realtimeMs, Timeline.EMPTY, window, period, 0L, Timeline.EMPTY, current, period, 0L, 0L)
     }
 
     private fun load(task: Long, bytes: Long) =

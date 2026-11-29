@@ -10,7 +10,7 @@ enum class MediaContainer { MP4, WEBM, MPEG_TS, HLS, DASH, GIF, WEBP, ZIP, OTHER
 
 enum class MediaProtocol { HTTP, HTTP_1_1, HTTP_2, HTTP_3, LOCAL }
 
-enum class MediaStartPath { NETWORK, CACHE, PREFETCH }
+enum class MediaStartPath { NETWORK, CACHE, PREFETCH, QUEUED }
 
 enum class MediaFailure { CONNECTION, TIMEOUT, HTTP_STATUS, IO, PARSE, DECODE, DRM, OTHER }
 
