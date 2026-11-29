@@ -36,16 +36,34 @@ internal fun TemporaryFolder.fixtureClient(
     operationTimeoutMs = timeoutMs,
 )
 
-internal fun writeFrameZip(destination: File) {
+internal fun writeFrameZip(destination: File) = writeFramesZip(destination, "0001.png")
+
+internal fun writeFramesZip(destination: File, vararg names: String) {
     val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
     val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     bitmap.recycle()
     ZipOutputStream(FileOutputStream(destination)).use { zip ->
-        zip.putNextEntry(ZipEntry("0001.png"))
-        zip.write(bytes)
-        zip.closeEntry()
+        names.forEach { name ->
+            zip.putNextEntry(ZipEntry(name))
+            zip.write(bytes)
+            zip.closeEntry()
+        }
     }
 }
+
+internal fun damageEntryData(archive: File, name: String) {
+    val bytes = archive.readBytes()
+    val header = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + name.toByteArray()
+    val start = (0..bytes.size - header.size).first { offset ->
+        (0 until 4).all { bytes[offset + it] == header[it] } &&
+            (0 until name.length).all { bytes[offset + LOCAL_HEADER_BYTES + it] == header[4 + it] }
+    }
+    val extra = (bytes[start + 28].toInt() and 0xFF) or ((bytes[start + 29].toInt() and 0xFF) shl 8)
+    bytes[start + LOCAL_HEADER_BYTES + name.length + extra] = 0xFF.toByte()
+    archive.writeBytes(bytes)
+}
+
+private const val LOCAL_HEADER_BYTES = 30
 
 internal class CancellingCredentialsProvider(
     private val cancellation: CancellationException,

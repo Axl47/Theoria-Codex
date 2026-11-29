@@ -128,6 +128,26 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
+    fun `an offline copy of an archive with a damaged frame fails and leaves no copy (ADR 0230)`() = runTest {
+        val directory = temporaryFolder.newFolder()
+        val client = temporaryFolder.fixtureClient(
+            directory,
+            frames = """[{"file":"0001.png","delay":50},{"file":"0002.png","delay":50}]""",
+            download = { _, _, file ->
+                writeFramesZip(file, "0001.png", "0002.png")
+                damageEntryData(file, "0002.png")
+                BinaryResponse(200)
+            },
+        )
+        val offline = File(temporaryFolder.newFolder("offline"), "animation.zip")
+
+        assertTrue(runCatching { client.copyArchiveForOffline("damaged", offline) }.isFailure)
+
+        assertFalse(offline.exists())
+        assertFalse(File(directory, "damaged.zip.json").exists())
+    }
+
+    @Test
     fun `an offline archive that fails validation is left untouched (ADR 0112)`() = runTest {
         val offline = File(temporaryFolder.newFolder("offline"), "animation.zip").apply { writeBytes(ByteArray(64) { 7 }) }
         writeUgoiraFrameMetadata(offline, listOf(UgoiraFrameSpec("0001.png", 50)))

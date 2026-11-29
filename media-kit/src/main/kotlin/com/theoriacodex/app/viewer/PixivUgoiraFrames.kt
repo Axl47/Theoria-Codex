@@ -24,11 +24,14 @@ internal suspend fun decodeUgoiraFrames(
     val delays = specs.map(UgoiraFrameSpec::delayMs)
     val budget = ugoiraPlaybackBudget(sizeBucket)
     var decodedBytes = 0L
+    var expandedBytes = 0L
     ZipFile(archive).use { zip ->
         specs.forEach { spec ->
             currentCoroutineContext().ensureActive()
             val entry = zip.getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing")
             val bytes = readUgoiraFrame(zip, entry)
+            expandedBytes += bytes.size
+            if (expandedBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             val sampleSize = ugoiraFrameSampleSize(bounds.outWidth, bounds.outHeight, specs.size, sizeBucket)

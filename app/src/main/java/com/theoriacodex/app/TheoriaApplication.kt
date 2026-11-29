@@ -24,6 +24,7 @@ import com.theoriacodex.app.diagnostics.installOffMainChecker
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.app.media.AnimatedWebPDecoder
+import com.theoriacodex.app.media.FileBackedGifDecoder
 import com.theoriacodex.app.media.UndecodableImageEviction
 import com.theoriacodex.app.network.AppHttpClients
 import com.theoriacodex.app.network.AppHttpClientsOwner
@@ -156,6 +157,7 @@ class TheoriaApplication :
         return ImageLoader.Builder(this)
             .components {
                 add(AnimatedWebPDecoder.Factory())
+                add(FileBackedGifDecoder.Factory())
                 add(ImageDecoderDecoder.Factory())
                 addExtensionIcons()
             }

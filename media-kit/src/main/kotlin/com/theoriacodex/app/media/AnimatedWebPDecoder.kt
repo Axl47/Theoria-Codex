@@ -13,12 +13,16 @@ import coil.size.Scale
 import coil.request.Options
 import com.github.penfeizhou.animation.loader.ByteBufferLoader
 import com.github.penfeizhou.animation.webp.WebPDrawable
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import okio.Buffer
 import okio.BufferedSource
+import okio.sink
 import kotlin.math.roundToInt
 
 class AnimatedWebPDecoder(
@@ -28,15 +32,16 @@ class AnimatedWebPDecoder(
     private val declaredHeader: AnimatedWebPHeader,
 ) : Decoder {
     override suspend fun decode(): DecodeResult = runInterruptible(Dispatchers.IO) {
-        val bytes = readBoundedAnimatedWebPBytesBlocking(source.source())
-        val header = parseAnimatedWebPHeader(bytes)
+        val mapped = source.fileOrNull()?.let { mapAnimatedWebPFile(it.toFile()) }
+            ?: mapSpooledAnimatedWebP(source.source(), options.context.cacheDir)
+        val header = parseAnimatedWebPHeader(mapped.headerBytes())
             ?: throw IOException("Animated WebP header changed before decode")
         if (header != declaredHeader) {
             throw IOException("Animated WebP dimensions changed before decode")
         }
         validateAnimatedWebPCanvas(header)
 
-        val webPDrawable = WebPDrawable(animatedWebPByteBufferLoader(bytes))
+        val webPDrawable = WebPDrawable(animatedWebPByteBufferLoader(mapped))
         val intrinsicWidth = webPDrawable.intrinsicWidth
         val intrinsicHeight = webPDrawable.intrinsicHeight
         if (intrinsicWidth != header.width || intrinsicHeight != header.height) {
@@ -119,13 +124,47 @@ data class AnimatedWebPHeader(
         get() = width.toLong() * height.toLong() * ARGB_BYTES_PER_PIXEL
 }
 
-internal fun animatedWebPByteBufferLoader(bytes: ByteArray): ByteBufferLoader {
+internal fun animatedWebPByteBufferLoader(buffer: ByteBuffer): ByteBufferLoader {
     return object : ByteBufferLoader() {
         override fun getByteBuffer(): ByteBuffer {
-            return ByteBuffer.wrap(bytes).asReadOnlyBuffer()
+            return buffer.asReadOnlyBuffer()
         }
     }
 }
+
+internal fun mapAnimatedWebPFile(file: File, maxBytes: Long = MAX_ANIMATED_WEBP_BYTES): ByteBuffer =
+    FileChannel.open(file.toPath(), StandardOpenOption.READ).use { channel ->
+        val size = channel.size()
+        if (size > maxBytes) throw IOException("Animated WebP exceeded the ${maxBytes}-byte decode limit")
+        channel.map(FileChannel.MapMode.READ_ONLY, 0L, size)
+    }
+
+internal fun mapSpooledAnimatedWebP(
+    source: BufferedSource,
+    directory: File,
+    maxBytes: Long = MAX_ANIMATED_WEBP_BYTES,
+): ByteBuffer {
+    val spool = File.createTempFile("animated-webp", ".tmp", directory)
+    try {
+        spool.sink().use { sink ->
+            val chunk = Buffer()
+            var total = 0L
+            while (true) {
+                val read = source.read(chunk, ANIMATED_WEBP_SPOOL_CHUNK_BYTES)
+                if (read == -1L) break
+                total += read
+                if (total > maxBytes) throw IOException("Animated WebP exceeded the ${maxBytes}-byte decode limit")
+                sink.write(chunk, read)
+            }
+        }
+        return mapAnimatedWebPFile(spool, maxBytes)
+    } finally {
+        spool.delete()
+    }
+}
+
+private fun ByteBuffer.headerBytes(): ByteArray =
+    ByteArray(minOf(remaining(), WEBP_EXTENDED_HEADER_SIZE)).also { duplicate().get(it) }
 
 fun isAnimatedWebPHeader(bytes: ByteArray): Boolean {
     return parseAnimatedWebPHeader(bytes) != null
@@ -151,36 +190,6 @@ internal fun validateAnimatedWebPCanvas(header: AnimatedWebPHeader) {
                 "${header.decodedArgbBytes} decoded ARGB bytes; limit is " +
                 "$MAX_ANIMATED_WEBP_DECODED_ARGB_BYTES",
         )
-    }
-}
-
-internal suspend fun readBoundedAnimatedWebPBytes(
-    source: BufferedSource,
-    maxBytes: Long = MAX_ANIMATED_WEBP_BYTES,
-): ByteArray = runInterruptible(Dispatchers.IO) {
-    readBoundedAnimatedWebPBytesBlocking(source, maxBytes)
-}
-
-private fun readBoundedAnimatedWebPBytesBlocking(
-    source: BufferedSource,
-    maxBytes: Long = MAX_ANIMATED_WEBP_BYTES,
-): ByteArray {
-    require(maxBytes >= 0L) { "maxBytes must not be negative" }
-    val buffer = Buffer()
-    var totalBytes = 0L
-    while (true) {
-        val remainingBytes = maxBytes - totalBytes
-        val readSize = if (remainingBytes >= ANIMATED_WEBP_READ_CHUNK_BYTES) {
-            ANIMATED_WEBP_READ_CHUNK_BYTES
-        } else {
-            remainingBytes + 1L
-        }
-        val read = source.read(buffer, readSize)
-        if (read == -1L) return buffer.readByteArray()
-        totalBytes += read
-        if (totalBytes > maxBytes) {
-            throw IOException("Animated WebP exceeded the ${maxBytes}-byte decode limit")
-        }
     }
 }
 
@@ -223,7 +232,7 @@ internal const val MAX_ANIMATED_WEBP_DECODED_ARGB_BYTES = 32L * 1024L * 1024L
 const val ANIMATED_WEBP_DECODE_MODE_PARAMETER =
     "com.theoriacodex.app.media.animatedWebPDecodeMode"
 const val STATIC_ANIMATED_WEBP_MEMORY_CACHE_KEY = "static-first-frame-v1"
-private const val ANIMATED_WEBP_READ_CHUNK_BYTES = 8L * 1024L
+private const val ANIMATED_WEBP_SPOOL_CHUNK_BYTES = 64L * 1024L
 private const val WEBP_EXTENDED_HEADER_SIZE = 30
 private const val WEBP_FEATURE_FLAGS_OFFSET = 20
 private const val WEBP_CANVAS_WIDTH_OFFSET = 24
