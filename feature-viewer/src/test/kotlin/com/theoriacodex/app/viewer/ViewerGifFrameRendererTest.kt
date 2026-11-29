@@ -5,6 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTimingLog
+import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -59,6 +64,39 @@ class ViewerGifFrameRendererTest {
         assertNull(renderer.frame)
     }
 
+    @Test
+    fun `the first shown frame times the GIF's first frame and the first changed frame its first motion (ADR 0227)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoTrace, demandedAtMs = 0L)
+        val renderer = twoFrameRenderer(start)
+
+        now = 10L
+        renderer.request(BLUE_MS)
+        awaitFrame(renderer, Color.BLUE)
+        now = 20L
+        val held = renderer.frame
+        renderer.request(BLUE_MS + 10)
+        awaitNewFrame(renderer, held)
+        now = 30L
+        renderer.request(0)
+        awaitFrame(renderer, Color.RED)
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(10L, event.firstFrameMs)
+        assertEquals(30L, event.firstMotionMs)
+    }
+
+    private fun awaitNewFrame(renderer: ViewerGifFrameRenderer, previous: Any?) {
+        repeat(400) {
+            idleMain()
+            if (renderer.frame.let { it != null && it !== previous }) return
+            Thread.sleep(5)
+        }
+        error("No new frame was published")
+    }
+
     private fun awaitFrame(renderer: ViewerGifFrameRenderer, color: Int): Bitmap {
         repeat(400) {
             idleMain()
@@ -70,8 +108,19 @@ class ViewerGifFrameRendererTest {
 
     private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun twoFrameRenderer() = ViewerGifFrameRenderer(4, 4) { canvas, positionMs ->
-        canvas.drawColor(if (positionMs < 100) Color.RED else Color.BLUE)
+    private fun twoFrameRenderer(start: MediaStart? = null): ViewerGifFrameRenderer {
+        var drawn: Int? = null
+        return ViewerGifFrameRenderer(4, 4, start) { canvas, positionMs ->
+            val color = if (positionMs < 100) Color.RED else Color.BLUE
+            canvas.drawColor(color)
+            (color != drawn).also { drawn = color }
+        }
+    }
+
+    private object NoTrace : MediaTraceWriter {
+        override fun begin(name: String, cookie: Int) = Unit
+        override fun end(name: String, cookie: Int) = Unit
+        override fun endAbandoned(name: String, cookie: Int) = Unit
     }
 
     private companion object {

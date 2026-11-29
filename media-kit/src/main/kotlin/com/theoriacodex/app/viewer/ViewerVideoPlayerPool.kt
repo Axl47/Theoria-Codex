@@ -86,7 +86,7 @@ class ViewerVideoPlayerPool(
             .setScrubbingModeParameters(VIEWER_SCRUBBING)
             .build()
             .apply {
-                addAnalyticsListener(MediaLoadTraceListener)
+                addAnalyticsListener(com.theoriacodex.app.diagnostics.MediaStartListener(this, com.theoriacodex.app.diagnostics.MediaSurface.VIEWER))
                 setSeekParameters(SeekParameters.EXACT)
                 setAudioAttributes(AudioAttributes.DEFAULT, true)
                 setHandleAudioBecomingNoisy(true)

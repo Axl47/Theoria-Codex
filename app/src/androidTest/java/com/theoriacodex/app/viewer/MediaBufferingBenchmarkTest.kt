@@ -1,8 +1,6 @@
 package com.theoriacodex.app.viewer
 
-import android.os.Bundle
 import android.os.SystemClock
-import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -54,12 +52,7 @@ class MediaBufferingBenchmarkTest {
         check(context.packageName == "com.theoriacodex.debug")
         val media = File(context.cacheDir, "media-bench")
         check(File(media, "long_1.mp4").isFile) { "Push the benchmark media with scripts/media_bench_device.py" }
-        val megabitsPerSecond = arguments.getString("mediaBenchRateMbps")?.toDouble() ?: DEFAULT_RATE_MBPS
-        server = BenchMediaServer(
-            root = media,
-            bytesPerSecond = (megabitsPerSecond * 1_000_000 / 8).toLong(),
-            ttfbMs = arguments.getString("mediaBenchTtfbMs")?.toLong() ?: DEFAULT_TTFB_MS,
-        )
+        server = BenchMediaServer.fromArguments(media, arguments)
     }
 
     @After
@@ -489,6 +482,7 @@ class MediaBufferingBenchmarkTest {
                 .put("skim_shown_p50_ms", if (skimLatencies.isEmpty()) JSONObject.NULL else percentile(skimLatencies, 50))
                 .put("peak_memory_delta_mb", megabytes(peak.peakBytes - peak.baselineBytes))
                 .put("peak_memory_mb", megabytes(peak.peakBytes))
+                .put("peak_rss_mb", megabytes(peak.peakRssBytes))
                 .put("gallery_bytes_mb", megabytes(galleryBytes))
                 .put("gallery_duplicate_mb", megabytes(galleryDuplicates))
                 .put("display_sources", JSONObject(sources.toMap())),
@@ -582,22 +576,11 @@ class MediaBufferingBenchmarkTest {
 
     private fun serverStats() = ServerStats(server.snapshot())
 
-    private fun report(scenario: String, metrics: JSONObject) {
-        val payload = JSONObject().put("scenario", scenario).put("metrics", metrics).toString()
-        Log.i(LOG_TAG, payload)
-        instrumentation.sendStatus(0, Bundle().apply { putString("mediaBench", payload) })
-    }
+    private fun report(scenario: String, metrics: JSONObject) = reportMediaBench(instrumentation, scenario, metrics)
 
     private suspend fun <T> onMain(block: () -> T): T = withContext(Dispatchers.Main) { block() }
-
-    private class ServerStats(val json: JSONObject) {
-        fun path(path: String): JSONObject = json.optJSONObject(path) ?: JSONObject()
-    }
 }
 
-private const val LOG_TAG = "TheoriaMediaBench"
-private const val DEFAULT_RATE_MBPS = 16.0
-private const val DEFAULT_TTFB_MS = 100L
 private const val FEED_CARDS = 4
 private const val FEED_WATCH_MS = 5_000L
 private const val CLIP_WATCH_MS = 31_000L
