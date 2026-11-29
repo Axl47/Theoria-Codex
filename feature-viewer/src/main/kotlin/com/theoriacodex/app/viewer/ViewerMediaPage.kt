@@ -71,7 +71,7 @@ internal data class ViewerVideoOptions(
     val diagnosticsEnabled: Boolean,
     val episode: ViewerEpisodeOptions? = null,
     val subtitleTuning: com.theoriacodex.domain.model.SubtitleTuning = com.theoriacodex.domain.model.SubtitleTuning(),
-    val resolutionFailed: Boolean = false,
+    val resolutionPending: Boolean = false,
 )
 
 internal class ViewerEpisodeOptions(

@@ -18,7 +18,9 @@ val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 sealed interface FixtureRoute {
     class Body(val bytes: ByteArray) : FixtureRoute
     class Redirect(val location: String) : FixtureRoute
-    class HeadRangesOnly(val bytes: ByteArray, val tailAnswersWithHead: Boolean = false) : FixtureRoute
+    class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
+
+    enum class TailAnswer { WHOLE_FILE, HEAD_BYTES, WRONG_TOTAL }
 }
 
 fun streamFixtureRoutes(assets: AssetManager): Map<String, FixtureRoute> {
@@ -90,9 +92,14 @@ class StreamFixtureServer(
                 val range = headers["range"]?.removePrefix("bytes=")?.split('-')
                 val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size)
                 val start = range?.getOrNull(0)?.toIntOrNull()
-                if (start != null && end != null && (start == 0 || route.tailAnswersWithHead)) {
+                val size = route.bytes.size
+                if (start != null && end != null && (start == 0 || route.tail != FixtureRoute.TailAnswer.WHOLE_FILE)) {
                     val length = end - start
-                    respond("206 Partial Content", "Content-Range: bytes 0-${length - 1}/${route.bytes.size}\r\n", route.bytes.copyOf(length))
+                    if (start != 0 && route.tail == FixtureRoute.TailAnswer.WRONG_TOTAL) {
+                        respond("206 Partial Content", "Content-Range: bytes $start-${end - 1}/${size * 2}\r\n", route.bytes.copyOfRange(start, end))
+                    } else {
+                        respond("206 Partial Content", "Content-Range: bytes 0-${length - 1}/$size\r\n", route.bytes.copyOf(length))
+                    }
                 } else {
                     respond("200 OK", body = route.bytes)
                 }

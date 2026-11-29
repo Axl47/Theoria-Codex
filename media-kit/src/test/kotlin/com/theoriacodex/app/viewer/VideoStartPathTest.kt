@@ -37,7 +37,8 @@ class VideoStartPathTest {
     private val movie = application.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() }
     private val server = StreamFixtureServer(
         mapOf("/trailing.mov" to FixtureRoute.Body(movie), "/head-ranges.mov" to FixtureRoute.HeadRangesOnly(movie),
-            "/stale-ranges.mov" to FixtureRoute.HeadRangesOnly(movie, tailAnswersWithHead = true),
+            "/stale-ranges.mov" to FixtureRoute.HeadRangesOnly(movie, FixtureRoute.TailAnswer.HEAD_BYTES),
+            "/wrong-total.mov" to FixtureRoute.HeadRangesOnly(movie, FixtureRoute.TailAnswer.WRONG_TOTAL),
         ),
         keepAlive = true,
     )
@@ -90,25 +91,34 @@ class VideoStartPathTest {
         assertTrue("$opened", opened.none { range -> range?.removePrefix("bytes=")?.substringBefore('-')?.toLong() == moovStart.toLong() })
     }
 
-    @Test fun `a tail the server answers with the whole file is refused before its body is read (ADR 0229)`() {
+    @Test fun `a tail the server answers with the whole file is refused once, before its body is read (ADR 0229)`() {
         val head = 64L * 1024L
-        val headRangesOnly = clip.copy(location = "${server.base}/head-ranges.mov")
-
-        runBlocking { infrastructure.prefetch(headRangesOnly, maxBytes = head) }
-
-        assertEquals(head, runBlocking { infrastructure.cachedBytes(headRangesOnly.location, headRangesOnly.headers) })
         val tail = "bytes=${movie.size - MOOV_BYTES}-${movie.size - 1}"
-        assertEquals("bytes=0-${head - 1}", server.ranges.first())
-        assertTrue("${server.ranges}", server.ranges.drop(1).run { isNotEmpty() && all { it == tail || it == "bytes=${movie.size - MOOV_BYTES}-" } })
+        val wholeFile = clip.copy(location = "${server.base}/head-ranges.mov")
+
+        runBlocking { infrastructure.prefetch(wholeFile, maxBytes = head) }
+
+        assertEquals(head, runBlocking { infrastructure.cachedBytes(wholeFile.location, wholeFile.headers) })
+        assertEquals(listOf("bytes=0-${head - 1}", tail), server.ranges.toList())
     }
 
-    @Test fun `a tail answered with the wrong byte span is never cached (ADR 0229)`() {
+    @Test fun `a tail answered with the wrong byte span or file length is never cached (ADR 0229)`() {
         val head = 64L * 1024L
-        val stale = clip.copy(location = "${server.base}/stale-ranges.mov")
+        for (path in listOf("/stale-ranges.mov", "/wrong-total.mov")) {
+            val lying = clip.copy(location = "${server.base}$path")
 
-        runBlocking { infrastructure.prefetch(stale, maxBytes = head) }
+            runBlocking { infrastructure.prefetch(lying, maxBytes = head) }
 
-        assertEquals(head, runBlocking { infrastructure.cachedBytes(stale.location, stale.headers) })
+            assertEquals(path, head, runBlocking { infrastructure.cachedBytes(lying.location, lying.headers) })
+        }
+    }
+
+    @Test fun `a partly cached stream is still warmed, since playback needs the network past its cached head (ADR 0229)`() {
+        runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L) }
+
+        runBlocking { infrastructure.warm(clip).join() }
+
+        assertEquals("bytes=0-0", server.ranges.last())
     }
 
     @Test fun `a tail range is judged on the answer after the site key retry, not the refusal before it (ADR 0229)`() {
@@ -119,7 +129,7 @@ class VideoStartPathTest {
             chain.proceed(chain.request().newBuilder().apply { STREAM_FIXTURE_HEADERS.forEach { (name, value) -> header(name, value) } }.build())
         }.build()
 
-        val code = partialContentOnly(keyRetry).newCall(Request.Builder().url(clip.location).header("Range", "bytes=0-0").build())
+        val code = fileTailOnly(keyRetry).newCall(Request.Builder().url(clip.location).header("Range", "bytes=${movie.size - 1}-${movie.size - 1}").build())
             .execute().use { it.code }
 
         assertEquals(206, code)

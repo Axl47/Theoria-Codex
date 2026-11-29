@@ -295,7 +295,7 @@ private fun ViewerScreenHost.rememberVideoOptions(
             onAction(ViewerAction.FallBackToStream(key, label))
         },
         SubtitleTuning(config.subtitleSizePercent, episode.subtitleDelayMs),
-        resolutionFailed = resolution.status == com.theoriacodex.app.viewer.state.ViewerResolutionStatus.FAILED,
+        resolutionPending = resolution.status in VIEWER_PENDING_RESOLUTION,
     )
 }
 

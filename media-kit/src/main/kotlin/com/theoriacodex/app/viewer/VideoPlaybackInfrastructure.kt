@@ -129,7 +129,7 @@ class VideoPlaybackInfrastructure(
         get() = viewerPlayers.isInitialized() && viewerPlayers.value.activePlayerCount() > 0
     private val videoClient = videoHttpClient(httpClient)
     private val warmer = VideoConnectionWarmer(videoClient)
-    private val partialContentHttp = AbandoningHttpDataSourceFactory(partialContentOnly(videoClient))
+    private val fileTailHttp = AbandoningHttpDataSourceFactory(fileTailOnly(videoClient))
     private val warmUps = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sharedFactories = SharedVideoFactories(
         http = AbandoningHttpDataSourceFactory(videoClient),
@@ -181,7 +181,7 @@ class VideoPlaybackInfrastructure(
 
     fun warm(request: VideoPlaybackRequest): Job = warmUps.launch {
         if (!isHttpVideoLocation(request.location) || appContext.isMediaNetworkMetered()) return@launch
-        if (request.usesSharedCache() && sharedFactories.cache.isCached(videoCacheKey(request.location, request.headers), 0L, 1L)) return@launch
+        if (request.usesSharedCache() && sharedFactories.cache.isFullyCached(videoCacheKey(request.location, request.headers))) return@launch
         warmer.warm(request.location, request.headers)
     }
 
@@ -210,9 +210,9 @@ class VideoPlaybackInfrastructure(
             cachedTrailingMovieSpan(sharedFactories.cache, cacheKey)?.let { tail ->
                 val tailSpec = dataSpec.buildUpon().setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
                 val tailSource = videoCacheDataSourceFactory(
-                    sharedFactories.cache, requestScopedHttp(headers, partialContentHttp), true, VIDEO_CACHE_CHUNK_BYTES,
+                    sharedFactories.cache, requestScopedHttp(headers, fileTailHttp), true, VIDEO_CACHE_CHUNK_BYTES,
                 ).createDataSource()
-                runCatchingPreservingCancellation { CacheWriter(tailSource, tailSpec, null, null).cacheCancellable() }
+                runCatchingPreservingCancellation { readThrough(tailSource, tailSpec) }
             }
             val cachedBytes = sharedFactories.cache.getCachedBytes(
                 cacheKey,
@@ -295,6 +295,21 @@ class VideoPlaybackInfrastructure(
         val immutableHeaders = headers.toMap()
         return ResolvingDataSource.Factory(http) { dataSpec -> dataSpec.withAdditionalHeaders(immutableHeaders) }
     }
+}
+
+private suspend fun readThrough(source: DataSource, spec: DataSpec) {
+    try {
+        source.open(spec)
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (source.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) currentCoroutineContext().ensureActive()
+    } finally {
+        source.close()
+    }
+}
+
+private fun Cache.isFullyCached(key: String): Boolean {
+    val length = ContentMetadata.getContentLength(getContentMetadata(key))
+    return length > 0L && isCached(key, 0L, length)
 }
 
 suspend fun copyFullyCachedVideo(cache: Cache, cacheKey: String, destination: File): Boolean {

@@ -29,14 +29,14 @@ fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient = share
     })
     .build()
 
-internal fun partialContentOnly(client: OkHttpClient): OkHttpClient = client.newBuilder()
+internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = client.newBuilder()
     .dispatcher(Dispatcher())
     .apply {
         interceptors().add(0) { chain ->
             val request = chain.request()
-            val asked = request.header("Range")?.rangeStart()
+            val expected = request.header("Range")?.let(::fileTailContentRange)
             chain.proceed(request).also { response ->
-                if (asked != null && (response.code != HTTP_PARTIAL_CONTENT || response.header("Content-Range")?.rangeStart() != asked)) {
+                if (expected != null && (response.code != HTTP_PARTIAL_CONTENT || response.header("Content-Range")?.trim() != expected)) {
                     response.close()
                     throw IOException("Range not honoured: ${response.code} ${response.header("Content-Range")}")
                 }
@@ -45,7 +45,10 @@ internal fun partialContentOnly(client: OkHttpClient): OkHttpClient = client.new
     }
     .build()
 
-private fun String.rangeStart(): Long? = substringAfter("bytes", "").trimStart('=', ' ').substringBefore('-').toLongOrNull()
+private fun fileTailContentRange(range: String): String {
+    val (start, end) = range.substringAfter("bytes=").split('-').map(String::toLongOrNull).let { it.getOrNull(0) to it.getOrNull(1) }
+    return if (start != null && end != null) "bytes $start-$end/${end + 1}" else "bounded range required"
+}
 
 class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSource.Factory {
     override fun createDataSource(): DataSource = AbandoningHttpDataSource(client)
