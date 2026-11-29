@@ -54,4 +54,23 @@ class DiagnosticReporterTest {
             assertFalse(report, secret in report)
         }
     }
+
+    @Test
+    fun `the media timing section carries timings but no source, post, address or file name, and debug references are redacted (ADR 0103, 0227)`() {
+        val context = RuntimeEnvironment.getApplication()
+        val ref = { MediaDebugRef("https://cdn.example/private/clip.mp4?token=abc", "post-77") }
+        val event = MediaTimingEvent(MediaKind.VIDEO, MediaSurface.VIEWER, container = MediaContainer.MP4, firstFrameMs = 480L)
+        fun report(debugEnabled: Boolean) = runBlocking {
+            val timings = MediaTimingLog(debugEnabled = debugEnabled).apply { record(event, ref) }
+            DiagnosticReporter(context, DiagnosticLogStore(folder.root), "1.0", { "" }, timings).build(setOf(DiagnosticSection.MEDIA_TIMING))
+        }
+
+        val release = report(debugEnabled = false)
+        val debug = report(debugEnabled = true)
+
+        assertTrue(release, "VIDEO VIEWER container=MP4" in release && "firstFrame=480ms" in release)
+        listOf("cdn.example", "clip.mp4", "post-77", "debugSource").forEach { assertFalse(release, it in release) }
+        assertTrue(debug, "debugPost=post-77" in debug && "cdn.example/[redacted]" in debug)
+        listOf("private", "clip.mp4", "abc").forEach { assertFalse(debug, it in debug) }
+    }
 }

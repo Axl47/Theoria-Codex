@@ -125,6 +125,24 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual([2_500.0], summary["abandoned_ms"])
         self.assertEqual(1, frames.presentation_summary(presentations, "attach")["shown"])
 
+    def test_viewer_and_gif_starts_are_abandoned_only_inside_the_media_start_section_adr_0227(self) -> None:
+        ms = frames.NS_PER_MS
+        presentations = frames.classify_presentations(
+            [Section("TheoriaViewerDemandToFirstFrame", 0, 400 * ms),
+             Section("TheoriaViewerDemandToFirstFrame", 1_000 * ms, 100 * ms),
+             Section("TheoriaGifDemandToLoaded", 0, 900 * ms),
+             Section("TheoriaGifDemandToFirstFrame", 0, 950 * ms),
+             Section("TheoriaGifDemandToFirstMotion", 0, 3_000 * ms)],
+            [Section(frames.ABANDONED_SECTION, 399 * ms, 2 * ms),
+             Section(frames.MEDIA_START_ABANDONED, 1_099 * ms, 2 * ms),
+             Section(frames.MEDIA_START_ABANDONED, 2_999 * ms, 2 * ms)],
+        )
+        viewer = frames.presentation_summary(presentations, "viewer_demand")
+        self.assertEqual(([400.0], [100.0]), (viewer["shown_ms"], viewer["abandoned_ms"]))
+        self.assertEqual([900.0], frames.presentation_summary(presentations, "gif_loaded")["shown_ms"])
+        self.assertEqual([950.0], frames.presentation_summary(presentations, "gif_first_frame")["shown_ms"])
+        self.assertEqual(1, frames.presentation_summary(presentations, "gif_first_motion")["abandoned"])
+
     def test_nearest_rank_percentile(self) -> None:
         self.assertEqual(95, frames.nearest_rank(list(range(1, 101)), 0.95))
         self.assertEqual(3, frames.nearest_rank([3, 1, 2], 0.95))

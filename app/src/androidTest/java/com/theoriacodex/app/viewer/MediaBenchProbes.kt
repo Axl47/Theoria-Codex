@@ -1,14 +1,20 @@
 package com.theoriacodex.app.viewer
 
+import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.hardware.HardwareBuffer
 import android.media.ImageReader
+import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
+import android.util.Log
 import android.view.Surface
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -29,6 +35,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 
 internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) : Player.Listener {
     val attachedAt = SystemClock.elapsedRealtime()
@@ -52,6 +59,9 @@ internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) 
     }
     private val firstFrame = CompletableDeferred<Long>()
     private val playing = CompletableDeferred<Long>()
+    private val firstLoop = CompletableDeferred<Long>()
+    var firstLoopRebufferMs = -1L
+        private set
     private var seekReady: CompletableDeferred<Long>? = null
     private var readyOnce = false
     private var bufferingSince = -1L
@@ -59,6 +69,8 @@ internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) 
         private set
     var rebufferMs = 0L
         private set
+
+    fun rebufferMsAt(now: Long): Long = rebufferMs + if (bufferingSince >= 0L) now - bufferingSince else 0L
 
     val stalls = mutableListOf<String>()
 
@@ -79,6 +91,8 @@ internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) 
     suspend fun awaitPlaying(): Long = awaitPlayingAt() - attachedAt
 
     suspend fun awaitFirstFrameAt(): Long = withTimeout(PLAYER_TIMEOUT_MS) { firstFrame.await() }
+
+    suspend fun awaitFirstLoopAt(): Long = withTimeout(PLAYER_TIMEOUT_MS) { firstLoop.await() }
 
     suspend fun awaitPlayingAt(): Long = withTimeout(PLAYER_TIMEOUT_MS) { playing.await() }
 
@@ -106,6 +120,13 @@ internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) 
 
     override fun onRenderedFirstFrame() {
         firstFrame.complete(SystemClock.elapsedRealtime())
+    }
+
+    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT || firstLoop.isCompleted) return
+        val now = SystemClock.elapsedRealtime()
+        firstLoopRebufferMs = rebufferMsAt(now)
+        firstLoop.complete(now)
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -203,24 +224,41 @@ internal class PreviewFrameLog(private val file: File) {
 
 internal class MemorySampler(scope: CoroutineScope) {
     val baselineBytes = usedBytes()
+    private val baselineRss = residentBytes()
     @Volatile private var peak = baselineBytes
+    @Volatile private var peakRss = baselineRss
     private val job = scope.launch {
         while (isActive) {
             peak = maxOf(peak, usedBytes())
+            peakRss = maxOf(peakRss, residentBytes())
             delay(MEMORY_SAMPLE_MS)
         }
     }
 
     fun stop(): MemoryPeak {
         job.cancel()
-        return MemoryPeak(baselineBytes, maxOf(peak, usedBytes()))
+        return MemoryPeak(baselineBytes, maxOf(peak, usedBytes()), baselineRss, maxOf(peakRss, residentBytes()))
     }
 
     private fun usedBytes(): Long = Debug.getNativeHeapAllocatedSize() +
         Runtime.getRuntime().let { runtime -> runtime.totalMemory() - runtime.freeMemory() }
+
+    private fun residentBytes(): Long =
+        File("/proc/self/statm").readText().trim().split(' ')[1].toLong() * Os.sysconf(OsConstants._SC_PAGESIZE)
 }
 
-internal data class MemoryPeak(val baselineBytes: Long, val peakBytes: Long)
+internal data class MemoryPeak(val baselineBytes: Long, val peakBytes: Long, val baselineRssBytes: Long, val peakRssBytes: Long)
+
+internal class ServerStats(val json: JSONObject) {
+    fun path(path: String): JSONObject = json.optJSONObject(path) ?: JSONObject()
+}
+
+internal fun reportMediaBench(instrumentation: Instrumentation, scenario: String, metrics: JSONObject) {
+    val conditions = BenchConditions.of(InstrumentationRegistry.getArguments()).toJson()
+    val payload = JSONObject().put("scenario", scenario).put("conditions", conditions).put("metrics", metrics).toString()
+    Log.i(MEDIA_BENCH_LOG_TAG, payload)
+    instrumentation.sendStatus(0, Bundle().apply { putString("mediaBench", payload) })
+}
 
 internal fun median(values: List<Long>): Long = percentile(values, 50)
 
@@ -232,6 +270,7 @@ internal fun percentile(values: List<Long>, percentile: Int): Long {
 internal fun megabytes(bytes: Long): Double = (bytes / 10_485.76).roundToInt() / 100.0
 
 internal const val PLAYER_TIMEOUT_MS = 30_000L
+private const val MEDIA_BENCH_LOG_TAG = "TheoriaMediaBench"
 private const val KIB = 1024
 private const val FRAME_SAMPLES = 8
 private const val PNG_QUALITY = 100

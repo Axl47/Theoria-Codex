@@ -32,9 +32,12 @@ Definitions (one trace may hold several iterations; `report` groups traces by th
   player work           (sampled) a main-thread sample inside a player section, or with a Media3 frame on its
                         stack. Media3 samples outside sections while a Viewer player is active are reported apart and
                         not counted.
-  presentation          the TheoriaPreviewDemandToFirstFrame / TheoriaPreviewAttachToFirstFrame asynchronous slices.
-                        A slice whose end falls inside a TheoriaPreviewAbandoned section is abandoned; one still open
-                        when the trace ends is reported as open.
+  presentation          an asynchronous start slice: feed TheoriaPreviewDemandToFirstFrame /
+                        TheoriaPreviewAttachToFirstFrame, Viewer video TheoriaViewerDemandToFirstFrame, and Viewer GIF
+                        TheoriaGifDemandToLoaded / TheoriaGifDemandToFirstFrame / TheoriaGifDemandToFirstMotion.
+                        A feed slice whose end falls inside a TheoriaPreviewAbandoned section, or a Viewer or GIF slice
+                        whose end falls inside a TheoriaMediaStartAbandoned section (on any app thread), is abandoned;
+                        one still open when the trace ends is reported as open.
 
 Sampled capture (`config` prints it): unsampled decision runs use macrobenchmark's default capture. The sampled
 run is separate because sampling adds load. Install the benchmark APK, keep the build's R8 mapping file
@@ -126,6 +129,16 @@ CATEGORY_OF = {name: category for category, names in CATEGORIES.items() for name
 DEMAND_SLICE = "TheoriaPreviewDemandToFirstFrame"
 ATTACH_SLICE = "TheoriaPreviewAttachToFirstFrame"
 ABANDONED_SECTION = "TheoriaPreviewAbandoned"
+MEDIA_START_ABANDONED = "TheoriaMediaStartAbandoned"
+# slice name -> (presentation kind, report key, the section its abandoned end falls inside)
+PRESENTATIONS = {
+    DEMAND_SLICE: ("demand", "demand_to_first_frame", ABANDONED_SECTION),
+    ATTACH_SLICE: ("attach", "attach_to_first_frame", ABANDONED_SECTION),
+    "TheoriaViewerDemandToFirstFrame": ("viewer_demand", "viewer_demand_to_first_frame", MEDIA_START_ABANDONED),
+    "TheoriaGifDemandToLoaded": ("gif_loaded", "gif_demand_to_loaded", MEDIA_START_ABANDONED),
+    "TheoriaGifDemandToFirstFrame": ("gif_first_frame", "gif_demand_to_first_frame", MEDIA_START_ABANDONED),
+    "TheoriaGifDemandToFirstMotion": ("gif_first_motion", "gif_demand_to_first_motion", MEDIA_START_ABANDONED),
+}
 VIEWER_ACTIVE_COUNTER = "TheoriaViewerActivePlayers"
 APP_DEADLINE_MISSED = "App Deadline Missed"
 HEAVY_FRACTION = 0.25
@@ -349,15 +362,17 @@ class Presentation:
 
 
 def classify_presentations(slices: Iterable[Section], abandoned_sections: Iterable[Section]) -> list[Presentation]:
-    marks = sorted(abandoned_sections, key=lambda section: section.ts)
-    starts = [mark.ts for mark in marks]
+    marks_by_name: dict[str, list[Section]] = defaultdict(list)
+    for mark in sorted(abandoned_sections, key=lambda section: section.ts):
+        marks_by_name[mark.name].append(mark)
     presentations = []
     for item in slices:
-        kind = "demand" if item.name == DEMAND_SLICE else "attach"
+        kind, _, abandoned_name = PRESENTATIONS[item.name]
         if item.dur < 0:
             presentations.append(Presentation(kind, item.ts, None, abandoned=False))
             continue
-        index = bisect.bisect_right(starts, item.end) - 1
+        marks = marks_by_name[abandoned_name]
+        index = bisect.bisect_right([mark.ts for mark in marks], item.end) - 1
         abandoned = index >= 0 and marks[index].ts <= item.end <= marks[index].end
         presentations.append(Presentation(kind, item.ts, item.dur, abandoned))
     return sorted(presentations, key=lambda presentation: presentation.ts)
@@ -597,7 +612,11 @@ def read_processes(tp: TraceProcessor, package: str) -> dict[int, ProcessRows]:
         union all
         select 'async', pt.upid, s.name, s.ts, s.dur, null, null, null
         from slice s join process_track pt on s.track_id = pt.id
-        where pt.upid in (select upid from app) and s.name in ({sql_list([DEMAND_SLICE, ATTACH_SLICE])})
+        where pt.upid in (select upid from app) and s.name in ({sql_list(PRESENTATIONS)})
+        union all
+        select 'abandoned', tt_thread.upid, s.name, s.ts, s.dur, null, null, null
+        from slice s join thread_track tt on s.track_id = tt.id join thread tt_thread using (utid)
+        where tt_thread.upid in (select upid from app) and s.name = '{MEDIA_START_ABANDONED}'
     """)
     processes: dict[int, ProcessRows] = defaultdict(ProcessRows)
     for row in rows:
@@ -608,7 +627,7 @@ def read_processes(tp: TraceProcessor, package: str) -> dict[int, ProcessRows]:
                                                 int(row["expected_ts"] or 0), int(row["expected_dur"] or 0)))
         elif row["kind"] == "async":
             process.presentation_slices.append(Section(name, ts, dur))
-        elif name == ABANDONED_SECTION:
+        elif row["kind"] == "abandoned" or name == ABANDONED_SECTION:
             process.abandoned.append(Section(name, ts, dur))
         elif name in CATEGORY_OF:
             process.player_sections.append(Section(name, ts, dur))
@@ -653,8 +672,7 @@ class ScenarioTraces:
             "player_share_joined": summary.player_share_joined,
             "late_frame_section_ms": {name: ns / NS_PER_MS for name, ns in summary.late_category_ns.items()},
             "sections": section_totals(self.sections),
-            "demand_to_first_frame": presentation_summary(self.presentations, "demand"),
-            "attach_to_first_frame": presentation_summary(self.presentations, "attach"),
+            **{key: presentation_summary(self.presentations, kind) for kind, key, _ in PRESENTATIONS.values()},
         }
         if late_frames:
             values["late_frame_detail"] = self.late_frames
@@ -694,8 +712,10 @@ def print_scenario(scenario: str, values: dict[str, Any]) -> None:
     for name, totals in values["sections"].items():
         missing = "  <- none" if not totals["count"] else ""
         print(f"    {CATEGORY_OF[name]:<16} {name:<32} {totals['count']:>6} {totals['self_ms']:>10.1f}{missing}")
-    for key in ("demand_to_first_frame", "attach_to_first_frame"):
+    for _, key, _ in PRESENTATIONS.values():
         item = values[key]
+        if not (item["shown"] or item["abandoned"] or item["open_at_end"]):
+            continue
         print(f"  {key}: shown {item['shown']}, p50 {milliseconds(item['p50_ms'])}, "
               f"p95 {milliseconds(item['p95_ms'])}, max {milliseconds(item['max_ms'])}, "
               f"abandoned {item['abandoned']} ({item['abandoned_over_2s']} over 2 s), open {item['open_at_end']}")

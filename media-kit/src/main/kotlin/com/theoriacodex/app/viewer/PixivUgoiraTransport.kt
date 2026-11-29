@@ -49,7 +49,6 @@ internal class PixivUgoiraTransport(private val client: OkHttpClient) {
                     }
                     output.write(buffer, 0, read)
                 }
-                output.fd.sync()
             }
         }
     }

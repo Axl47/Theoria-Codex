@@ -10,10 +10,11 @@ import android.widget.FrameLayout
 import androidx.core.net.toUri
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.LoadEventInfo
-import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.ui.PlayerView
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaStartSlices
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import com.theoriacodex.mediakit.R
 import com.theoriacodex.domain.model.PostId
 import java.io.File
@@ -57,6 +58,11 @@ object MediaTraceSections {
     const val VIEWER_PLAYER_RELEASE = "TheoriaViewerPlayerRelease"
     const val MEDIA_LOAD = "TheoriaMediaLoad"
     const val VIEWER_GIF_RENDER = "TheoriaViewerGifRender"
+    const val VIEWER_DEMAND_TO_FIRST_FRAME = "TheoriaViewerDemandToFirstFrame"
+    const val GIF_DEMAND_TO_LOADED = "TheoriaGifDemandToLoaded"
+    const val GIF_DEMAND_TO_FIRST_FRAME = "TheoriaGifDemandToFirstFrame"
+    const val GIF_DEMAND_TO_FIRST_MOTION = "TheoriaGifDemandToFirstMotion"
+    const val MEDIA_START_ABANDONED = "TheoriaMediaStartAbandoned"
 }
 
 object MediaTraceCounters {
@@ -121,15 +127,24 @@ fun PostId.mediaTestTagPart(): String {
     return "${sourcePart}_$postPart"
 }
 
-internal object MediaLoadTraceListener : AnalyticsListener {
-    override fun onLoadStarted(
-        eventTime: AnalyticsListener.EventTime,
-        loadEventInfo: LoadEventInfo,
-        mediaLoadData: MediaLoadData,
-        retryCount: Int,
-    ) {
-        recordMediaTraceEvent(MediaTraceSections.MEDIA_LOAD)
-    }
+fun mediaStartSlices(kind: MediaKind, surface: MediaSurface): MediaStartSlices = when {
+    surface != MediaSurface.VIEWER -> MediaStartSlices()
+    kind == MediaKind.GIF -> MediaStartSlices(
+        loaded = MediaTraceSections.GIF_DEMAND_TO_LOADED,
+        firstFrame = MediaTraceSections.GIF_DEMAND_TO_FIRST_FRAME,
+        firstMotion = MediaTraceSections.GIF_DEMAND_TO_FIRST_MOTION,
+    )
+    kind == MediaKind.VIDEO || kind == MediaKind.EPISODE -> MediaStartSlices(firstFrame = MediaTraceSections.VIEWER_DEMAND_TO_FIRST_FRAME)
+    else -> MediaStartSlices()
+}
+
+object AndroidMediaTraceWriter : MediaTraceWriter {
+    override fun begin(name: String, cookie: Int) = Trace.beginAsyncSection(name, cookie)
+
+    override fun end(name: String, cookie: Int) = Trace.endAsyncSection(name, cookie)
+
+    override fun endAbandoned(name: String, cookie: Int) =
+        traceMediaSection(MediaTraceSections.MEDIA_START_ABANDONED) { Trace.endAsyncSection(name, cookie) }
 }
 
 internal fun videoLocationToUri(location: String): Uri {
