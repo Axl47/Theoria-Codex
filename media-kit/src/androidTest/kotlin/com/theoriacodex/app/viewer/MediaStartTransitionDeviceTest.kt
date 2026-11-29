@@ -18,7 +18,6 @@ import com.theoriacodex.app.diagnostics.MediaTimingEvent
 import com.theoriacodex.app.diagnostics.MediaTimings
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +39,7 @@ class MediaStartTransitionDeviceTest {
                     null
                 }
             }
-            assertNull(previous.path)
+            assertEquals(MediaStartPath.NETWORK, previous.path)
             assertEquals(MediaStartPath.QUEUED, queued.path)
         }
     }
