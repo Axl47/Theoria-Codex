@@ -366,8 +366,12 @@ class PixivUgoiraClientTest {
 
     @Test
     fun `a fresh archive shows its first frame before its later entries are inflated (ADR 0230)`() = runTest {
+        val firstSeen = CompletableDeferred<Unit>()
         val client = temporaryFolder.fixtureClient(
             frames = """[{"file":"0001.png","delay":50},{"file":"0002.png","delay":50}]""",
+            decode = { archive, specs, bucket, publish ->
+                decodeUgoiraFrames(archive, specs, bucket) { partial -> publish(partial); firstSeen.await() }
+            },
             download = { _, _, file ->
                 writeFramesZip(file, "0001.png", "0002.png")
                 damageEntryData(file, "0002.png")
@@ -375,7 +379,7 @@ class PixivUgoiraClientTest {
             },
         )
 
-        val updates = client.observeLoad("fresh", UgoiraSizeBucket.VIEWER).toList()
+        val updates = client.observeLoad("fresh", UgoiraSizeBucket.VIEWER).onEach { firstSeen.complete(Unit) }.toList()
 
         assertEquals(1, updates.first().getOrThrow().frames.size)
         assertTrue(updates.last().isFailure)

@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 
 internal enum class UgoiraArchivePriority {
@@ -36,12 +35,12 @@ internal class UgoiraArchiveSlots(permits: Int) {
             }
             Waiter(priority).also(waiting::add)
         }
+        var acquired = false
         try {
             waiter.granted.await()
-        } catch (cancelled: CancellationException) {
-            val alreadyGranted = synchronized(lock) { !waiting.remove(waiter) }
-            if (alreadyGranted) release()
-            throw cancelled
+            acquired = true
+        } finally {
+            if (!acquired && synchronized(lock) { !waiting.remove(waiter) }) release()
         }
     }
 
