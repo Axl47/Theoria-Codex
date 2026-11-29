@@ -1,11 +1,13 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
+import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerResolutionState
 import com.theoriacodex.app.viewer.state.toViewerPageState
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -118,6 +120,29 @@ class ViewerPrefetchPlannerTest {
         assertEquals(listOf(flattened[9]), atEnd.take(1).map { it.key })
         assertEquals(null, atEnd.first().pageWidthPx)
         assertFalse(flattened[10] in atEnd.map { it.key })
+    }
+
+    @Test
+    fun `a neighbor episode's request names the stream the player would pick, and late servers change it only when they change that pick (ADR 0229)`() {
+        fun episodePages(labels: List<String>) = listOf("playing", "next").map { id ->
+            val streams = labels.map { MediaStream("https://$it.test/$id.m3u8", it) }
+            val episode = ImageRef(streams.first().url, null, null, streams = streams)
+            Post(
+                id = PostId(SourceKey.parseOrThrow("custom_aniyomi_1"), id), preview = episode, full = episode, media = listOf(episode),
+                pageUrl = "https://example.test/$id", width = 1, height = 1, canonicalTags = emptyList(), rawTags = emptyList(),
+                authorName = null, createdAtEpochMs = null,
+            ).toViewerPageState(resolution = ViewerResolutionState())
+        }
+        fun nextLabel(labels: List<String>, choice: ViewerEpisodeChoice): String? {
+            val pages = episodePages(labels)
+            return viewerPrefetchAction(pages, pages[0].media[0].key, swipeTarget = null, episode = choice).requests.single().streamLabel
+        }
+        val picked = ViewerEpisodeChoice(streamLabel = "B")
+
+        assertEquals("A", nextLabel(listOf("A"), picked))
+        assertEquals("B", nextLabel(listOf("A", "B"), picked))
+        assertEquals("A", nextLabel(listOf("A", "B"), ViewerEpisodeChoice()))
+        assertEquals(null, viewerPrefetchAction(pages(listOf(1, 1)), pages(listOf(1, 1))[0].media[0].key, null, picked).requests.single().streamLabel)
     }
 
     private fun pages(

@@ -31,6 +31,7 @@ fun viewerMediaPrefetcher(
         keepDecodedInMemory = request.distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
         ugoiraClient = ugoiraClient,
         pageWidthPx = request.pageWidthPx,
+        streamLabel = request.streamLabel,
     )
 }
 
@@ -41,13 +42,14 @@ suspend fun prefetchViewerMedia(
     keepDecodedInMemory: Boolean = true,
     ugoiraClient: PixivUgoiraClient? = null,
     pageWidthPx: Int? = null,
+    streamLabel: String? = null,
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.UGOIRA && ugoiraClient != null && !context.isMediaNetworkMetered()) {
         val ready = ugoiraClient.warmArchive(media.key.postId.sourcePostId)
         return ViewerPrefetchResult(if (ready) ViewerPrefetchOutcome.WARMED else ViewerPrefetchOutcome.FAILED)
     }
     if (media.kind == ViewerMediaKind.VIDEO) {
-        val playback = media.ref.viewerPlayback(media.key.postId.source, videoQuality, context.isMediaNetworkMetered())
+        val playback = media.ref.viewerPlayback(media.key.postId.source, videoQuality, context.isMediaNetworkMetered(), streamLabel = streamLabel)
         return prefetchViewerVideoMedia(context, playback, maxBytes = VIEWER_VIDEO_PREFETCH_BYTES)
     }
 

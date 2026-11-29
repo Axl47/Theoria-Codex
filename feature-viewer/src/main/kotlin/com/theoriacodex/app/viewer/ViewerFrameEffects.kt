@@ -353,12 +353,13 @@ private fun ViewerNavigationEffects(
         swipeLoadPost?.let { onAction(ViewerAction.RequestPageResolution(it.id)) }
     }
     val windowWidth = LocalWindowInfo.current.containerSize.width
-    LaunchedEffect(posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series) {
+    val episode = uiState.controls.episode
+    LaunchedEffect(posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, episode.streamLabel, episode.episodeStreams) {
         val targetKey = swipeLoadTarget?.let { target ->
             pages.getOrNull(target.postIndex)?.media?.getOrNull(target.mediaIndex)?.key
         }
         onAction(
-            viewerPrefetchAction(pages, uiState.currentMedia?.key, targetKey) { page ->
+            viewerPrefetchAction(pages, uiState.currentMedia?.key, targetKey, episode) { page ->
                 windowWidth.takeIf { config.readingModeOf(page, uiState.series) == GalleryReadingMode.VERTICAL }
             },
         )

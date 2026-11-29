@@ -7,6 +7,7 @@ import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.queue
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.request
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
+import com.theoriacodex.app.viewer.ViewerOwnerTestData.video
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
@@ -247,6 +248,38 @@ class ViewerViewModelPrefetchTest {
         owner.onAction(queue(k1))
         advanceUntilIdle()
         assertEquals(listOf(k1, k2, k1), started)
+    }
+
+    @Test
+    fun `a changed stream selection re-keys the neighbor's prefetch, stopping the old server's pending warm-up and running the new one once (ADR 0229)`() = runTest {
+        val started = mutableListOf<String?>()
+        val cancelled = mutableListOf<String?>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, _, request ->
+                started += request.streamLabel
+                if (request.streamLabel == "A") {
+                    try { awaitCancellation() } finally { cancelled += request.streamLabel }
+                }
+                ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+            },
+            scopeOverride = this,
+        )
+        owner.replaceSession(session("rekey", listOf(post("playing"), post("next", media = listOf(video("next.mp4"))))))
+        val session = requireNotNull(owner.state.value.session)
+        owner.onAction(ViewerAction.MediaReady(session, requireNotNull(owner.state.value.currentMedia).key, 0L))
+        val next = owner.state.value.pages[1].media.single().key
+        fun queueOn(label: String) = ViewerAction.QueuePrefetch(listOf(request(next, distance = 1).copy(streamLabel = label)))
+
+        owner.onAction(queueOn("A"))
+        runCurrent()
+        owner.onAction(queueOn("B"))
+        advanceUntilIdle()
+        owner.onAction(queueOn("B"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("A", "B"), started)
+        assertEquals(listOf("A"), cancelled)
     }
 
     @Test
