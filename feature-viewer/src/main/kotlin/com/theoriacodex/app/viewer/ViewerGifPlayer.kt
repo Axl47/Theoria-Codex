@@ -36,6 +36,7 @@ import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaFailure
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.domain.model.SourceKey
@@ -75,7 +76,7 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
     LaunchedEffect(current, source, locations) { if (current) markCurrentViewerGifs(context, source, locations) }
     DisposableEffect(state) { onDispose { state.start?.finish() } }
     LaunchedEffect(state, source) {
-        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, debug = { MediaDebugRef(source.id) })
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, debug = mediaDebugRef { MediaDebugRef(source.id) })
         start.container = MediaContainer.GIF
         state.start = start
         var movie: Movie? = null

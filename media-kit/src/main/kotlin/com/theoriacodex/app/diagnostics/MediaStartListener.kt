@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.source.MediaLoadData
 import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.recordMediaTraceEvent
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 class MediaStartListener(
@@ -35,7 +36,14 @@ class MediaStartListener(
     private var readyOnce = false
     private var seeking = false
     private var firstPass: Long? = null
-    private val countedBytes = HashMap<Long, Long>()
+    private val loads = HashMap<Long, Load>()
+    private val queuedBytes = HashMap<Any, Long>()
+    private val player = WeakReference(player)
+    private var currentItem: Any? = null
+    private var nextFramePass: Long? = null
+    private var nextFrameAt = 0L
+
+    private class Load(val item: Any?, val pass: Long?, var counted: Long = 0L)
 
     init {
         synchronized(listeners) { listeners[player] = this }
@@ -46,17 +54,21 @@ class MediaStartListener(
     }
 
     override fun onMediaItemTransition(eventTime: EventTime, mediaItem: MediaItem?, reason: Int) {
-        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
-        finish()
-        if (mediaItem != null) start(eventTime)
+        when (reason) {
+            Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> {
+                finish()
+                if (mediaItem != null) start(eventTime)
+            }
+            Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> {
+                finish(atMs = eventTime.realtimeMs)
+                if (mediaItem != null) startQueued(eventTime, alreadyReady = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+            }
+        }
     }
 
     override fun onTimelineChanged(eventTime: EventTime, reason: Int) {
         val start = current ?: return
-        val timeline = eventTime.timeline
-        if (timeline.isEmpty || eventTime.windowIndex >= timeline.windowCount) return
-        val durationMs = timeline.getWindow(eventTime.windowIndex, window).durationMs
-        if (durationMs != C.TIME_UNSET) start.mediaDurationMs = durationMs
+        noteDuration(start, eventTime)
     }
 
     override fun onPlaybackStateChanged(eventTime: EventTime, state: Int) {
@@ -100,6 +112,12 @@ class MediaStartListener(
 
     override fun onRenderedFirstFrame(eventTime: EventTime, output: Any, renderTimeMs: Long) {
         val start = current ?: return
+        val pass = eventTime.mediaPeriodId?.windowSequenceNumber
+        if (pass != null && firstPass != null && pass != firstPass) {
+            nextFramePass = pass
+            nextFrameAt = eventTime.realtimeMs
+            return
+        }
         start.firstFrame(eventTime.realtimeMs)
         if (playing) start.firstMotion(eventTime.realtimeMs)
     }
@@ -108,8 +126,11 @@ class MediaStartListener(
         recordMediaTraceEvent(MediaTraceSections.MEDIA_LOAD)
         val start = current ?: return
         val pass = eventTime.mediaPeriodId?.windowSequenceNumber
+        val item = itemOf(eventTime)
+        if (currentItem == null && eventTime.windowIndex == eventTime.currentWindowIndex) currentItem = item
+        loads.putIfAbsent(loadEventInfo.loadTaskId, Load(item, pass))
+        if (item != currentItem) return
         if (firstPass == null) firstPass = pass
-        if (pass == null || pass == firstPass) countedBytes.putIfAbsent(loadEventInfo.loadTaskId, 0L)
         if (start.protocol == null) start.protocol = protocolOf(loadEventInfo.uri.scheme)
         if (start.container == null) {
             start.container = when (Util.inferContentTypeForUriAndMimeType(loadEventInfo.uri, mimeTypeOf(eventTime))) {
@@ -136,7 +157,8 @@ class MediaStartListener(
 
     override fun onVideoInputFormatChanged(eventTime: EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
         val start = current ?: return
-        if (start.container == null) start.container = containerOf(format.containerMimeType)
+        val pass = eventTime.mediaPeriodId?.windowSequenceNumber
+        if (start.container == null && (pass == null || pass == firstPass)) start.container = containerOf(format.containerMimeType)
     }
 
     override fun onPlayerError(eventTime: EventTime, error: PlaybackException) {
@@ -149,11 +171,26 @@ class MediaStartListener(
 
     private fun addFirstPassBytes(loadEventInfo: LoadEventInfo, ended: Boolean) {
         val start = current ?: return
-        val counted = (if (ended) countedBytes.remove(loadEventInfo.loadTaskId) else countedBytes[loadEventInfo.loadTaskId]) ?: return
-        val total = loadEventInfo.bytesLoaded
-        if (total <= counted) return
-        start.addBytes(total - counted)
-        if (!ended) countedBytes[loadEventInfo.loadTaskId] = total
+        val load = (if (ended) loads.remove(loadEventInfo.loadTaskId) else loads[loadEventInfo.loadTaskId]) ?: return
+        val added = loadEventInfo.bytesLoaded - load.counted
+        if (added <= 0L) return
+        load.counted = loadEventInfo.bytesLoaded
+        when {
+            load.item == currentItem -> if (load.pass == null || load.pass == firstPass) start.addBytes(added)
+            load.item != null -> queuedBytes[load.item] = (queuedBytes[load.item] ?: 0L) + added
+        }
+    }
+
+    private fun itemOf(eventTime: EventTime, index: Int = eventTime.windowIndex): Any? {
+        val timeline = eventTime.timeline
+        return if (timeline.isEmpty || index >= timeline.windowCount) null else timeline.getWindow(index, window).uid
+    }
+
+    private fun noteDuration(start: MediaStart, eventTime: EventTime) {
+        val timeline = eventTime.timeline
+        if (timeline.isEmpty || eventTime.windowIndex >= timeline.windowCount) return
+        val durationMs = timeline.getWindow(eventTime.windowIndex, window).durationMs
+        if (durationMs != C.TIME_UNSET) start.mediaDurationMs = durationMs
     }
 
     private fun stallIfWaiting(eventTime: EventTime) {
@@ -163,14 +200,41 @@ class MediaStartListener(
         }
     }
 
-    private fun start(eventTime: EventTime): MediaStart =
-        newStart(surface, eventTime.realtimeMs).also { start ->
+    private fun start(eventTime: EventTime, atMs: Long = eventTime.realtimeMs): MediaStart =
+        newStart(surface, atMs).also { start ->
             current = start
             readyOnce = false
             seeking = false
             firstPass = null
-            countedBytes.clear()
+            currentItem = itemOf(eventTime, eventTime.currentWindowIndex)
+            loads.clear()
+            queuedBytes.clear()
+            nextFramePass = null
         }
+
+    private fun startQueued(eventTime: EventTime, alreadyReady: Boolean) {
+        val pass = eventTime.mediaPeriodId?.windowSequenceNumber
+        val item = itemOf(eventTime)
+        val carried = item?.let(queuedBytes::get)
+        val kept = loads.filterValues { it.item != null && it.item == item }
+        val shownAt = nextFrameAt.takeIf { pass != null && nextFramePass == pass }
+        val beganAt = minOf(eventTime.realtimeMs, shownAt ?: eventTime.realtimeMs)
+        val start = start(eventTime, beganAt)
+        start.path = MediaStartPath.QUEUED
+        noteDuration(start, eventTime)
+        currentItem = item
+        firstPass = pass
+        loads.putAll(kept)
+        carried?.let(start::addBytes)
+        if (alreadyReady && player.get()?.playbackState == Player.STATE_READY) {
+            readyOnce = true
+            start.loaded(beganAt)
+        }
+        if (shownAt != null) {
+            start.firstFrame(shownAt)
+            if (playing) start.firstMotion(shownAt)
+        }
+    }
 
     private fun finish(failure: MediaFailure? = null, atMs: Long? = null) {
         val start = current ?: return

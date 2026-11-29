@@ -387,6 +387,7 @@ run_release() {
   fi
   phase 'Gradle: release builds' ./gradlew "${task_timings[@]}" "${tasks[@]}" --warning-mode=all --console=plain
   phase 'Extension keep rules' extension_symbols_kept
+  phase 'Debug media reference stripped' debug_media_reference_stripped
 }
 
 # Extensions call the app's classes by name, which the shrinker cannot see. Every name a sample of them used
@@ -402,6 +403,17 @@ extension_symbols_kept() {
   ((status <= 1)) || { echo "Could not compare $symbols with $seeds." >&2; return 1; }
   [[ -z "$missing" ]] && return
   printf 'extension-host/consumer-rules.pro no longer keeps what extensions call:\n%s\n' "$missing" >&2
+  return 1
+}
+
+# ADR 0227: a release build holds no debug media reference. R8's mapping names every class and member it kept, so the
+# reference type, or anything that builds or reads one, appearing there means release code could produce one.
+debug_media_reference_stripped() {
+  local mapping=app/build/outputs/mapping/release/mapping.txt kept
+  [[ -s "$mapping" && -r "$mapping" ]] || { echo "$mapping is missing or empty: the release build did not report what R8 kept." >&2; return 1; }
+  kept="$(grep -F 'com.theoriacodex.app.diagnostics.MediaDebugRef' "$mapping")" || [[ $? -eq 1 ]] || { echo "Could not read $mapping." >&2; return 1; }
+  [[ -z "$kept" ]] && return
+  printf 'The release build kept the debug media reference (ADR 0227):\n%s\n' "$kept" >&2
   return 1
 }
 
