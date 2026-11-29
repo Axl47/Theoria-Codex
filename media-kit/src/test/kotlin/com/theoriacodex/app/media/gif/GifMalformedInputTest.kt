@@ -24,7 +24,7 @@ class GifMalformedInputTest {
         assertEquals(Reason.NO_FRAMES, failure(header + byteArrayOf(0x3B)))
         assertEquals(Reason.CORRUPT, failure(header + byteArrayOf(0x55)))
         assertEquals(Reason.CORRUPT, failure(tinyGif(byteArrayOf(0x44, 0x01), palette = false)))
-        assertEquals(Reason.CORRUPT, failure(tinyGif(byteArrayOf(0xC4.toByte(), 0x01))))
+        assertEquals(Reason.CORRUPT, failure(tinyGif(byteArrayOf(0xC4.toByte(), 0x01), frameSide = 2)))
         assertEquals(Reason.CORRUPT, failure(tinyGif(byteArrayOf(0x3C))))
         assertEquals(Reason.CORRUPT, failure(tinyGif(byteArrayOf(0x44, 0x01), minCodeSize = 9)))
         assertEquals(1, decodeAll(tinyGif(byteArrayOf(0x44, 0x01))).size)
@@ -35,6 +35,7 @@ class GifMalformedInputTest {
         assertEquals(listOf(0), decodeAll(tinyGif(byteArrayOf())).single().pixels.toList())
         assertEquals(listOf(OPAQUE_GREY), decodeAll(tinyGif(byteArrayOf(0x04))).single().pixels.toList())
         assertEquals(listOf(OPAQUE_GREY), decodeAll(tinyGif(byteArrayOf(0x04, 0x00, 0x05))).single().pixels.toList())
+        assertEquals(listOf(OPAQUE_GREY), decodeAll(tinyGif(byteArrayOf(0xC4.toByte(), 0x01))).single().pixels.toList())
     }
 
     private fun tinyGif(data: ByteArray, palette: Boolean = true, minCodeSize: Int = 2, frameSide: Int = 1): ByteArray =

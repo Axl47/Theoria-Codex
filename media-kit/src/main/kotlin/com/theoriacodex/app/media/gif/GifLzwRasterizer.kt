@@ -59,7 +59,7 @@ internal class GifLzwRasterizer {
         resetTable()
         datum = 0
         bits = 0
-        finished = false
+        finished = pixelsLeft == 0L
     }
 
     fun decode(data: ByteArray, offset: Int, length: Int) {
@@ -136,6 +136,7 @@ internal class GifLzwRasterizer {
                 nextRow()
             }
         }
+        if (pixelsLeft == 0L) finished = true
     }
 
     private fun nextRow() {
