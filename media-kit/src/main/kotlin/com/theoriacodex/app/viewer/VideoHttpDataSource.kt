@@ -34,15 +34,18 @@ internal fun partialContentOnly(client: OkHttpClient): OkHttpClient = client.new
     .apply {
         interceptors().add(0) { chain ->
             val request = chain.request()
+            val asked = request.header("Range")?.rangeStart()
             chain.proceed(request).also { response ->
-                if (request.header("Range") != null && response.code != HTTP_PARTIAL_CONTENT) {
+                if (asked != null && (response.code != HTTP_PARTIAL_CONTENT || response.header("Content-Range")?.rangeStart() != asked)) {
                     response.close()
-                    throw IOException("Range not honoured: ${response.code}")
+                    throw IOException("Range not honoured: ${response.code} ${response.header("Content-Range")}")
                 }
             }
         }
     }
     .build()
+
+private fun String.rangeStart(): Long? = substringAfter("bytes", "").trimStart('=', ' ').substringBefore('-').toLongOrNull()
 
 class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSource.Factory {
     override fun createDataSource(): DataSource = AbandoningHttpDataSource(client)

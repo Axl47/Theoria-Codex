@@ -1,24 +1,25 @@
 package com.theoriacodex.app.search
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import com.theoriacodex.domain.model.Post
-import kotlinx.coroutines.flow.filterIsInstance
 
 val LocalFeedCardPress = staticCompositionLocalOf<(Post) -> Unit> { {} }
 
 @Composable
-internal fun rememberFeedCardPresses(post: Post): MutableInteractionSource {
-    val interactions = remember { MutableInteractionSource() }
+internal fun rememberFeedCardTouchDown(post: Post): Modifier {
     val onPress = LocalFeedCardPress.current
     val current = rememberUpdatedState(post)
-    LaunchedEffect(interactions, onPress) {
-        interactions.interactions.filterIsInstance<PressInteraction.Press>().collect { onPress(current.value) }
+    return Modifier.pointerInput(onPress) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            onPress(current.value)
+        }
     }
-    return interactions
 }

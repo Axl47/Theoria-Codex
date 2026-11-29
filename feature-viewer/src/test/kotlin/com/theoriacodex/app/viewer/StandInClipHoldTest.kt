@@ -46,14 +46,25 @@ class StandInClipHoldTest {
         assertEquals(false, held())
     }
 
+    @Test fun `a failed resolution releases the hold at once and the clip starts (ADR 0229)`() {
+        val failed = mutableStateOf(false)
+        val held = hold(mutableStateOf(listing), failed)
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(true, held())
+
+        failed.value = true
+
+        assertEquals(false, held())
+    }
+
     @Test fun `a final video is never held (ADR 0229)`() {
         assertEquals(false, hold(mutableStateOf(resolved))())
     }
 
-    private fun hold(post: MutableState<Post>): () -> Boolean {
+    private fun hold(post: MutableState<Post>, failed: MutableState<Boolean> = mutableStateOf(false)): () -> Boolean {
         var held: Boolean? = null
         compose.mainClock.autoAdvance = false
-        compose.setContent { held = rememberStandInClipHold(post.value) }
+        compose.setContent { held = rememberStandInClipHold(post.value, failed.value) }
         return {
             Snapshot.sendApplyNotifications()
             compose.mainClock.advanceTimeByFrame()

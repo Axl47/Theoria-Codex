@@ -39,7 +39,7 @@ internal fun ViewerMediaContent(
             modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
             loadingPreview = { ViewerLoadingPreview(post, media) },
         )
-        ViewerMediaKind.VIDEO -> if (rememberStandInClipHold(post)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
+        ViewerMediaKind.VIDEO -> if (rememberStandInClipHold(post, videoOptions.resolutionFailed)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
             media = media, postId = post.id, sourceKey = post.id.source,
             quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
             playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
@@ -81,8 +81,8 @@ internal fun viewerRendererMediaKind(post: Post, media: ImageRef, hasUgoiraClien
     viewerMediaKind(post, media).takeUnless { it == ViewerMediaKind.UGOIRA && !hasUgoiraClient } ?: ViewerMediaKind.IMAGE
 
 @Composable
-internal fun rememberStandInClipHold(post: Post): Boolean {
-    val standIn = listsStandInVideo(post)
+internal fun rememberStandInClipHold(post: Post, resolutionFailed: Boolean = false): Boolean {
+    val standIn = listsStandInVideo(post) && !resolutionFailed
     var holding by remember(post.id) { mutableStateOf(standIn) }
     if (holding) LaunchedEffect(post.id) {
         delay(STAND_IN_CLIP_HOLD_MS)

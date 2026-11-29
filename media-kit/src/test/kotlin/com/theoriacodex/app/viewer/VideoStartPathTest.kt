@@ -36,7 +36,10 @@ class VideoStartPathTest {
     private val application = RuntimeEnvironment.getApplication()
     private val movie = application.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() }
     private val server = StreamFixtureServer(
-        mapOf("/trailing.mov" to FixtureRoute.Body(movie), "/head-ranges.mov" to FixtureRoute.HeadRangesOnly(movie)), keepAlive = true,
+        mapOf("/trailing.mov" to FixtureRoute.Body(movie), "/head-ranges.mov" to FixtureRoute.HeadRangesOnly(movie),
+            "/stale-ranges.mov" to FixtureRoute.HeadRangesOnly(movie, tailAnswersWithHead = true),
+        ),
+        keepAlive = true,
     )
     private val shared = OkHttpClient()
     private val infrastructure = VideoPlaybackInfrastructure(application, shared)
@@ -97,6 +100,15 @@ class VideoStartPathTest {
         val tail = "bytes=${movie.size - MOOV_BYTES}-${movie.size - 1}"
         assertEquals("bytes=0-${head - 1}", server.ranges.first())
         assertTrue("${server.ranges}", server.ranges.drop(1).run { isNotEmpty() && all { it == tail || it == "bytes=${movie.size - MOOV_BYTES}-" } })
+    }
+
+    @Test fun `a tail answered with the wrong byte span is never cached (ADR 0229)`() {
+        val head = 64L * 1024L
+        val stale = clip.copy(location = "${server.base}/stale-ranges.mov")
+
+        runBlocking { infrastructure.prefetch(stale, maxBytes = head) }
+
+        assertEquals(head, runBlocking { infrastructure.cachedBytes(stale.location, stale.headers) })
     }
 
     @Test fun `a tail range is judged on the answer after the site key retry, not the refusal before it (ADR 0229)`() {
