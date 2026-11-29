@@ -1,0 +1,195 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.theoriacodex.app.diagnostics
+
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
+import com.theoriacodex.app.viewer.MediaTraceSections
+import com.theoriacodex.app.viewer.recordMediaTraceEvent
+import java.io.IOException
+import java.util.WeakHashMap
+
+class MediaStartListener(
+    player: Player,
+    private val surface: MediaSurface,
+    private val newStart: (MediaSurface, demandedAtMs: Long) -> MediaStart = { surface, demandedAtMs ->
+        MediaStart(MediaKind.VIDEO, surface, demandedAtMs = demandedAtMs)
+    },
+) : AnalyticsListener {
+    private val window = Timeline.Window()
+    private var current: MediaStart? = null
+    private var playWhenReady = false
+    private var playing = false
+    private var readyOnce = false
+
+    init {
+        synchronized(listeners) { listeners[player] = this }
+    }
+
+    internal fun noteDemand(demandedAtMs: Long, resolvedAtMs: Long?, kind: MediaKind, debug: () -> MediaDebugRef?) {
+        current?.demanded(demandedAtMs, resolvedAtMs, kind, debug)
+    }
+
+    override fun onMediaItemTransition(eventTime: EventTime, mediaItem: MediaItem?, reason: Int) {
+        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+        finish()
+        if (mediaItem != null) start(eventTime)
+    }
+
+    override fun onTimelineChanged(eventTime: EventTime, reason: Int) {
+        val start = current ?: return
+        val timeline = eventTime.timeline
+        if (timeline.isEmpty || eventTime.windowIndex >= timeline.windowCount) return
+        val durationMs = timeline.getWindow(eventTime.windowIndex, window).durationMs
+        if (durationMs != C.TIME_UNSET) start.mediaDurationMs = durationMs
+    }
+
+    override fun onPlaybackStateChanged(eventTime: EventTime, state: Int) {
+        when (state) {
+            Player.STATE_BUFFERING -> {
+                val start = current ?: start(eventTime)
+                if (readyOnce && playWhenReady && start.hasFirstFrame) start.stallStarted(eventTime.realtimeMs)
+            }
+            Player.STATE_READY -> {
+                readyOnce = true
+                current?.stallEnded(eventTime.realtimeMs)
+            }
+            Player.STATE_IDLE -> finish(atMs = eventTime.realtimeMs)
+            else -> current?.stallEnded(eventTime.realtimeMs)
+        }
+    }
+
+    override fun onPlayWhenReadyChanged(eventTime: EventTime, playWhenReady: Boolean, reason: Int) {
+        this.playWhenReady = playWhenReady
+        if (!playWhenReady) current?.stallEnded(eventTime.realtimeMs)
+    }
+
+    override fun onIsPlayingChanged(eventTime: EventTime, isPlaying: Boolean) {
+        playing = isPlaying
+        if (isPlaying) current?.firstMotion(eventTime.realtimeMs)
+    }
+
+    override fun onRenderedFirstFrame(eventTime: EventTime, output: Any, renderTimeMs: Long) {
+        val start = current ?: return
+        start.firstFrame(eventTime.realtimeMs)
+        if (playing) start.firstMotion(eventTime.realtimeMs)
+    }
+
+    override fun onLoadStarted(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData, retryCount: Int) {
+        recordMediaTraceEvent(MediaTraceSections.MEDIA_LOAD)
+        val start = current ?: return
+        if (start.protocol == null) start.protocol = protocolOf(loadEventInfo.uri.scheme)
+        if (start.container == null) {
+            start.container = when (Util.inferContentTypeForUriAndMimeType(loadEventInfo.uri, mimeTypeOf(eventTime))) {
+                C.CONTENT_TYPE_HLS -> MediaContainer.HLS
+                C.CONTENT_TYPE_DASH -> MediaContainer.DASH
+                else -> null
+            }
+        }
+    }
+
+    override fun onLoadCompleted(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
+        current?.addBytes(loadEventInfo.bytesLoaded)
+    }
+
+    override fun onLoadCanceled(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
+        current?.addBytes(loadEventInfo.bytesLoaded)
+    }
+
+    override fun onLoadError(
+        eventTime: EventTime,
+        loadEventInfo: LoadEventInfo,
+        mediaLoadData: MediaLoadData,
+        error: IOException,
+        wasCanceled: Boolean,
+    ) {
+        current?.addBytes(loadEventInfo.bytesLoaded)
+    }
+
+    override fun onVideoInputFormatChanged(eventTime: EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+        val start = current ?: return
+        if (start.container == null) start.container = containerOf(format.containerMimeType)
+    }
+
+    override fun onPlayerError(eventTime: EventTime, error: PlaybackException) {
+        finish(mediaFailureOf(error.errorCode), eventTime.realtimeMs)
+    }
+
+    override fun onPlayerReleased(eventTime: EventTime) {
+        finish(atMs = eventTime.realtimeMs)
+    }
+
+    private fun start(eventTime: EventTime): MediaStart =
+        newStart(surface, eventTime.realtimeMs).also { start ->
+            current = start
+            readyOnce = false
+        }
+
+    private fun finish(failure: MediaFailure? = null, atMs: Long? = null) {
+        val start = current ?: return
+        current = null
+        if (atMs == null) start.finish(failure) else start.finish(failure, atMs)
+    }
+
+    private fun mimeTypeOf(eventTime: EventTime): String? {
+        val timeline = eventTime.timeline
+        if (timeline.isEmpty || eventTime.windowIndex >= timeline.windowCount) return null
+        return timeline.getWindow(eventTime.windowIndex, window).mediaItem.localConfiguration?.mimeType
+    }
+
+    internal companion object {
+        private val listeners = WeakHashMap<Player, MediaStartListener>()
+
+        fun of(player: Player): MediaStartListener? = synchronized(listeners) { listeners[player] }
+    }
+}
+
+fun Player.noteMediaDemand(
+    demandedAtMs: Long,
+    resolvedAtMs: Long? = null,
+    kind: MediaKind = MediaKind.VIDEO,
+    debug: () -> MediaDebugRef? = { null },
+) {
+    MediaStartListener.of(this)?.noteDemand(demandedAtMs, resolvedAtMs, kind, debug)
+}
+
+fun mediaFailureOf(errorCode: Int): MediaFailure = when (errorCode) {
+    PlaybackException.ERROR_CODE_TIMEOUT, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> MediaFailure.TIMEOUT
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> MediaFailure.CONNECTION
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE -> MediaFailure.HTTP_STATUS
+    in IO_ERRORS -> MediaFailure.IO
+    in PARSE_ERRORS -> MediaFailure.PARSE
+    in DECODE_ERRORS -> MediaFailure.DECODE
+    in DRM_ERRORS -> MediaFailure.DRM
+    else -> MediaFailure.OTHER
+}
+
+private fun protocolOf(scheme: String?): MediaProtocol? = when (scheme?.lowercase()) {
+    "http", "https" -> MediaProtocol.HTTP
+    "file", "content", "asset", "android.resource", "data" -> MediaProtocol.LOCAL
+    else -> null
+}
+
+private fun containerOf(mimeType: String?): MediaContainer? = when (mimeType) {
+    null -> null
+    MimeTypes.VIDEO_MP4, MimeTypes.AUDIO_MP4 -> MediaContainer.MP4
+    MimeTypes.VIDEO_WEBM, MimeTypes.VIDEO_MATROSKA, MimeTypes.AUDIO_WEBM -> MediaContainer.WEBM
+    MimeTypes.VIDEO_MP2T -> MediaContainer.MPEG_TS
+    else -> MediaContainer.OTHER
+}
+
+private val IO_ERRORS = 2000..2999
+private val PARSE_ERRORS = 3000..3999
+private val DECODE_ERRORS = 4000..5999
+private val DRM_ERRORS = 6000..6999

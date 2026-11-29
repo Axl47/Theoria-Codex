@@ -16,6 +16,7 @@ enum class DiagnosticSection(val label: String, val summary: String) {
     CRASHES("Crashes", "Where the app crashed, from the last 5 crashes"),
     APP_EXITS("App exits", "Why Android recently closed the app, with freeze traces"),
     EVENTS("Failure log", "Failed requests, playback errors and other problems the app recorded"),
+    MEDIA_TIMING("Media timing", "Start times and stalls for recent videos and GIFs"),
     SYSTEM_LOG("System log", "Recent Android messages from this app"),
 }
 
@@ -29,6 +30,7 @@ class DiagnosticReporter(
     private val store: DiagnosticLogStore,
     private val appVersion: String,
     private val readSystemLog: () -> String = ::logcat,
+    private val mediaTimings: MediaTimingLog = MediaTimings.log,
 ) {
     suspend fun build(sections: Set<DiagnosticSection>): String = withContext(Dispatchers.IO) {
         DiagnosticSection.entries.filter(sections::contains).joinToString(separator = "\n\n") { section ->
@@ -37,6 +39,7 @@ class DiagnosticReporter(
                 DiagnosticSection.CRASHES -> store.readCrashes().joinToString("\n\n").ifBlank { "None recorded." }
                 DiagnosticSection.APP_EXITS -> appExits()
                 DiagnosticSection.EVENTS -> store.readEvents().ifBlank { "None recorded." }
+                DiagnosticSection.MEDIA_TIMING -> mediaTimings.report()
                 DiagnosticSection.SYSTEM_LOG -> readSystemLog()
             }
         }.let(DiagnosticRedaction::redact)

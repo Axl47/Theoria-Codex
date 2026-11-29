@@ -21,6 +21,7 @@ internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
     private val drawFrame: (Canvas, positionMs: Int) -> Unit,
+    private val onShown: (positionMs: Int) -> Unit = {},
 ) {
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
@@ -62,7 +63,7 @@ internal class ViewerGifFrameRenderer(
             target.eraseColor(0)
             drawFrame(Canvas(target), position)
         }
-        mainHandler.post { publish(target) }
+        mainHandler.post { publish(target, position) }
     }
 
     private fun newBuffer(): Bitmap? {
@@ -71,19 +72,21 @@ internal class ViewerGifFrameRenderer(
         return Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     }
 
-    private fun publish(bitmap: Bitmap) {
+    private fun publish(bitmap: Bitmap, positionMs: Int) {
         if (closed) return
         val previous = shown
         shown = bitmap
         frame = bitmap.asImageBitmap()
+        onShown(positionMs)
         gifRenderThread.execute { if (previous != null) spare = previous; schedule() }
     }
 
     companion object {
-        fun of(movie: Movie) = ViewerGifFrameRenderer(movie.width(), movie.height()) { canvas, positionMs ->
-            movie.setTime(positionMs)
-            movie.draw(canvas, 0f, 0f)
-        }
+        fun of(movie: Movie, onShown: (positionMs: Int) -> Unit = {}) =
+            ViewerGifFrameRenderer(movie.width(), movie.height(), { canvas, positionMs ->
+                movie.setTime(positionMs)
+                movie.draw(canvas, 0f, 0f)
+            }, onShown)
 
         private const val GIF_RENDER_BUFFERS = 2
         private val mainHandler = Handler(Looper.getMainLooper())
