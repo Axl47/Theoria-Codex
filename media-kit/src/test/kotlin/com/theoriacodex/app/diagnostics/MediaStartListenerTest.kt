@@ -148,19 +148,19 @@ class MediaStartListenerTest {
     @Test
     fun `the first transfer times the first byte and names the protocol and start path, telling a warm connection, cache and prefetch apart (ADR 0227)`() {
         listener.onMediaItemTransition(at(1_000), MediaItem.fromUri("https://cdn.example/a.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 1_250L; listener.transferStarted(Transport(MediaProtocol.HTTP_2, openedConnection = true), spec(), isNetwork = true)
+        now = 1_250L; listener.onTransferStart(Transport(MediaProtocol.HTTP_2, openedConnection = true), spec(), isNetwork = true)
         listener.onLoadStarted(at(1_260, pass = 0), load(task = 1, bytes = 0), MediaLoadData(C.DATA_TYPE_MEDIA), 0)
-        now = 1_300L; listener.transferStarted(Transport(MediaProtocol.HTTP_1_1, openedConnection = false), spec(), isNetwork = true)
+        now = 1_300L; listener.onTransferStart(Transport(MediaProtocol.HTTP_1_1, openedConnection = false), spec(), isNetwork = true)
         listener.onMediaItemTransition(at(2_000), MediaItem.fromUri("https://cdn.example/b.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 2_100L; listener.transferStarted(Transport(MediaProtocol.HTTP_1_1, openedConnection = false), spec(), isNetwork = true)
+        now = 2_100L; listener.onTransferStart(Transport(MediaProtocol.HTTP_1_1, openedConnection = false), spec(), isNetwork = true)
         listener.onMediaItemTransition(at(3_000), MediaItem.fromUri("https://cdn.example/c.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 3_020L; listener.transferStarted(Transport(null, openedConnection = false), spec(key = "cached-key"), isNetwork = false)
+        now = 3_020L; listener.onTransferStart(Transport(null, openedConnection = false), spec(key = "cached-key"), isNetwork = false)
         listener.onMediaItemTransition(at(4_000), MediaItem.fromUri("https://cdn.example/d.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 4_010L; listener.transferStarted(Transport(null, openedConnection = false), spec(key = "prefetched-key"), isNetwork = false)
+        now = 4_010L; listener.onTransferStart(Transport(null, openedConnection = false), spec(key = "prefetched-key"), isNetwork = false)
         listener.onMediaItemTransition(at(5_000), MediaItem.fromUri("file:///storage/e.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 5_005L; listener.transferStarted(Transport(null, openedConnection = false), spec(), isNetwork = false)
+        now = 5_005L; listener.onTransferStart(Transport(null, openedConnection = false), spec(), isNetwork = false)
         listener.onMediaItemTransition(at(6_000, pass = 1, window = 1, current = 1), MediaItem.fromUri("https://cdn.example/f.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
-        now = 6_050L; listener.transferStarted(Transport(MediaProtocol.HTTP_1_1, openedConnection = true), spec(), isNetwork = true)
+        now = 6_050L; listener.onTransferStart(Transport(MediaProtocol.HTTP_1_1, openedConnection = true), spec(), isNetwork = true)
         listener.onPlaybackStateChanged(at(7_000), Player.STATE_IDLE)
 
         assertEquals(

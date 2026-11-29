@@ -3,6 +3,9 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -14,9 +17,13 @@ import com.theoriacodex.app.diagnostics.MediaStartListener
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingEvent
 import com.theoriacodex.app.diagnostics.MediaTimingLog
+import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
+import com.theoriacodex.domain.model.SourceKey
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +32,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class ViewerMediaDemandTest {
+    @get:Rule val compose = createComposeRule()
     private var now = 0L
     private val demand = ViewerMediaDemand { now }
     private val log = MediaTimingLog()
@@ -68,6 +76,22 @@ class ViewerMediaDemandTest {
         val event = bind(MediaKind.EPISODE, firstFrameAtMs = 4_600L)
 
         assertEquals(MediaKind.EPISODE to 600L, event.kind to event.firstFrameMs)
+    }
+
+    @Test fun `the binding that appears when the page resolves claims that resolution and the first composition's demand (ADR 0227)`() {
+        val resolution = mutableStateOf(ViewerResolutionStatus.RESOLVING)
+        val claims = mutableListOf<ViewerDemandMoment?>()
+        compose.setContent {
+            val page = rememberViewerMediaDemand(ViewerMediaKey(testPost(SourceKey.RULE34VIDEO, "kvs").id, 0), true, false, resolution.value)
+            if (!resolution.value.pending) DisposableEffect(page) {
+                claims += page.claim(readsAheadFreely = false)
+                onDispose {}
+            }
+        }
+
+        compose.runOnIdle { resolution.value = ViewerResolutionStatus.RESOLVED }
+
+        compose.runOnIdle { assertEquals(listOf(true to true), claims.map { (it != null) to (it?.resolvedAtMs != null) }) }
     }
 
     private fun bind(kind: MediaKind, firstFrameAtMs: Long): MediaTimingEvent {

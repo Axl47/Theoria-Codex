@@ -724,11 +724,12 @@ def print_scenario(scenario: str, values: dict[str, Any]) -> None:
         print(f"    {CATEGORY_OF[name]:<16} {name:<32} {totals['count']:>6} {totals['self_ms']:>10.1f}{missing}")
     for _, key, _ in PRESENTATIONS.values():
         item = values[key]
-        if not (item["shown"] or item["abandoned"] or item["open_at_end"]):
+        if not (item["shown"] or item["abandoned"] or item["open_at_end"] or item["unmeasured"]):
             continue
         print(f"  {key}: shown {item['shown']}, p50 {milliseconds(item['p50_ms'])}, "
               f"p95 {milliseconds(item['p95_ms'])}, max {milliseconds(item['max_ms'])}, "
-              f"abandoned {item['abandoned']} ({item['abandoned_over_2s']} over 2 s), open {item['open_at_end']}")
+              f"abandoned {item['abandoned']} ({item['abandoned_over_2s']} over 2 s), open {item['open_at_end']}, "
+              f"unmeasured {item['unmeasured']}")
         print(f"    per presentation ms: {item['shown_ms']}")
         if item["abandoned_ms"]:
             print(f"    abandoned ms: {item['abandoned_ms']}")

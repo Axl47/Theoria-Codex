@@ -16,6 +16,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.SeekParameters
+import com.theoriacodex.app.diagnostics.MediaStartListener
+import com.theoriacodex.app.diagnostics.MediaSurface
 
 internal const val VIEWER_PLAYER_IDLE_TIMEOUT_MS = 30_000L
 
@@ -54,9 +56,9 @@ class ViewerVideoPlayerPool(
             watchSeparateAudio(claimed, claimed.player.currentMediaItem)
             return claimed
         }
-        val request = infrastructure.bind(playback)
-        val lease = slots.acquire(request.request)
+        val lease = slots.acquire(playback)
         val player = lease.resource
+        val request = infrastructure.bind(playback, transfers = MediaStartListener.of(player))
         traceMediaSection(MediaTraceSections.VIEWER_PREPARE) {
             val source = request.mediaSourceFactory.createMediaSource(request.mediaItem)
             if (startMs > 0L) player.setMediaSource(source, startMs) else player.setMediaSource(source, true)
@@ -114,7 +116,7 @@ class ViewerVideoPlayerPool(
     fun activePlayerCount(): Int = slots.activeResourceCount
 
     private fun createPlayer(): ExoPlayer = traceMediaSection(MediaTraceSections.VIEWER_PLAYER_CREATE) {
-        infrastructure.buildPlayer(VideoPlaybackProfile.VIEWER, com.theoriacodex.app.diagnostics.MediaSurface.VIEWER) { setScrubbingModeParameters(VIEWER_SCRUBBING) }
+        infrastructure.buildPlayer(VideoPlaybackProfile.VIEWER, MediaSurface.VIEWER) { setScrubbingModeParameters(VIEWER_SCRUBBING) }
             .apply {
                 setSeekParameters(SeekParameters.EXACT)
                 setAudioAttributes(AudioAttributes.DEFAULT, true)

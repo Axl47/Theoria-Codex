@@ -10,6 +10,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
@@ -22,11 +23,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.upstream.DefaultAllocator
-import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.source.MediaSource
 import com.theoriacodex.app.diagnostics.MediaStartListener
 import com.theoriacodex.app.diagnostics.MediaSurface
-import com.theoriacodex.app.diagnostics.MediaTransferMeter
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
@@ -153,9 +152,18 @@ class VideoPlaybackInfrastructure(
     fun bind(
         request: VideoPlaybackRequest,
         boundedLocks: Boolean = false,
+        transfers: TransferListener? = null,
     ): BoundVideoPlaybackRequest {
         val cached = request.usesSharedCache()
-        val dataSourceFactory = playbackDataSourceFactory(request, boundedLocks)
+        val upstream = requestScopedHttp(request.headers)
+        val playbackSources = if (cached) {
+            videoCacheDataSourceFactory(sharedFactories.cache, upstream, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES.takeIf { boundedLocks })
+        } else {
+            DefaultDataSource.Factory(appContext, upstream)
+        }
+        val dataSourceFactory = transfers?.let { listener ->
+            DataSource.Factory { playbackSources.createDataSource().apply { addTransferListener(listener) } }
+        } ?: playbackSources
         val separateAudio = request.audioTracks.filter { it.url.isNotBlank() }
         val mediaItem = MediaItem.Builder()
             .setUri(videoLocationToUri(request.location))
@@ -170,21 +178,10 @@ class VideoPlaybackInfrastructure(
         )
     }
 
-    internal fun playbackDataSourceFactory(request: VideoPlaybackRequest, boundedLocks: Boolean = false): DataSource.Factory {
-        val upstream = requestScopedHttp(request.headers)
-        return if (request.usesSharedCache()) {
-            videoCacheDataSourceFactory(sharedFactories.cache, upstream, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES.takeIf { boundedLocks })
-        } else {
-            DefaultDataSource.Factory(appContext, upstream)
+    internal fun buildPlayer(profile: VideoPlaybackProfile, surface: MediaSurface, configure: ExoPlayer.Builder.() -> Unit = {}): ExoPlayer =
+        playerBuilder(profile).apply(configure).build().apply {
+            addAnalyticsListener(MediaStartListener(this, surface, prefetchedVideos::contains))
         }
-    }
-
-    internal fun buildPlayer(profile: VideoPlaybackProfile, surface: MediaSurface, configure: ExoPlayer.Builder.() -> Unit = {}): ExoPlayer {
-        val transfers = MediaTransferMeter(DefaultBandwidthMeter.getSingletonInstance(appContext))
-        return playerBuilder(profile).setBandwidthMeter(transfers).apply(configure).build().apply {
-            addAnalyticsListener(MediaStartListener(this, surface, prefetchedVideos::contains).also(transfers::observeWith))
-        }
-    }
 
     internal fun playerBuilder(profile: VideoPlaybackProfile): ExoPlayer.Builder {
         val renderers = SideLoadedSubtitleRenderersFactory(appContext)
@@ -220,6 +217,7 @@ class VideoPlaybackInfrastructure(
             val dataSource = cacheDataSourceFactory(
                 headers, blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES,
             ).createDataSource()
+            val alreadyCached = sharedFactories.cache.getCachedBytes(cacheKey, 0L, maxBytes)
             val writer = CacheWriter(dataSource, dataSpec, null, null)
             writer.cacheCancellable()
             currentCoroutineContext().ensureActive()
@@ -237,7 +235,7 @@ class VideoPlaybackInfrastructure(
                 maxBytes,
             )
             if (cachedBytes > 0L) {
-                prefetchedVideos.add(cacheKey)
+                if (cachedBytes > alreadyCached) prefetchedVideos.add(cacheKey)
                 ViewerPrefetchResult(
                     outcome = ViewerPrefetchOutcome.WARMED,
                     bytesCached = cachedBytes,

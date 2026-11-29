@@ -14,7 +14,10 @@ import com.theoriacodex.app.diagnostics.MediaTimingEvent
 import com.theoriacodex.app.diagnostics.MediaTimings
 import com.theoriacodex.app.diagnostics.noteMediaDemand
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,10 +37,17 @@ class VideoStartTimingTest {
     private val application = RuntimeEnvironment.getApplication()
     private val movie = application.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() }
     private val server = StreamFixtureServer(
-        mapOf("/streamed.mov" to FixtureRoute.Body(movie), "/prefetched.mov" to FixtureRoute.Body(movie), "/replayed.mov" to FixtureRoute.Body(movie)),
+        streamFixtureRoutes(application.assets) +
+            mapOf("/streamed.mov" to FixtureRoute.Body(movie), "/prefetched.mov" to FixtureRoute.Body(movie), "/replayed.mov" to FixtureRoute.Body(movie)),
         keepAlive = true,
     )
-    private val infrastructure = VideoPlaybackInfrastructure(application, OkHttpClient())
+    private val sharedClientCalls = AtomicInteger()
+    private val sharedClient = OkHttpClient.Builder().eventListener(object : EventListener() {
+        override fun callStart(call: Call) {
+            sharedClientCalls.incrementAndGet()
+        }
+    }).build()
+    private val infrastructure = VideoPlaybackInfrastructure(application, sharedClient)
 
     @Before fun unmetered() {
         val info = ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.CONNECTED)
@@ -46,7 +56,7 @@ class VideoStartTimingTest {
 
     @After fun stopServer() = server.close()
 
-    @Test fun `a viewer start reports its first byte, the negotiated protocol and how it started, and a warm-up is neither a start nor bytes (ADR 0227)`() {
+    @Test fun `a viewer start reports its first byte, the negotiated protocol and how it started, a warm-up is neither a start nor bytes, and a prefetch that adds nothing is not one (ADR 0227)`() {
         val streamed = request("/streamed.mov").copy(cache = false)
         val prefetched = request("/prefetched.mov")
         val replayed = request("/replayed.mov")
@@ -59,6 +69,7 @@ class VideoStartTimingTest {
         runBlocking { infrastructure.prefetch(prefetched, maxBytes = 64L * 1024L) }
         val fromPrefetch = play(prefetched)
         play(replayed)
+        runBlocking { infrastructure.prefetch(replayed, maxBytes = 64L * 1024L) }
         val fromCache = play(replayed)
 
         assertEquals(
@@ -71,6 +82,14 @@ class VideoStartTimingTest {
             val firstByte = checkNotNull(event.firstByteMs) { "$event" }
             assertTrue("$event", firstByte >= 0L && firstByte <= checkNotNull(event.loadedMs))
         }
+    }
+
+    @Test fun `a cold HLS start counts its playlist as the first byte on a new connection, and the shared client still hears every call (ADR 0227)`() {
+        val stream = play(VideoPlaybackRequest("${server.base}/hls/master.m3u8", STREAM_FIXTURE_HEADERS, mime = "application/x-mpegURL"))
+
+        assertEquals(MediaStartPath.NETWORK to MediaProtocol.HTTP_1_1, stream.path to stream.protocol)
+        assertTrue("${sharedClientCalls.get()} of ${server.requests.size}", sharedClientCalls.get() >= server.requests.size && server.requests.isNotEmpty())
+        assertTrue("$stream", checkNotNull(stream.firstByteMs) <= checkNotNull(stream.loadedMs))
     }
 
     private fun request(path: String) = VideoPlaybackRequest("${server.base}$path", STREAM_FIXTURE_HEADERS, mime = "video/mp4")

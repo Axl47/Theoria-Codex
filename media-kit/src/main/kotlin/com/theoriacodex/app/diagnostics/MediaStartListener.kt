@@ -12,6 +12,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
@@ -23,6 +24,11 @@ import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
+interface MediaTransport {
+    val mediaProtocol: MediaProtocol?
+    val openedConnection: Boolean
+}
+
 class MediaStartListener(
     player: Player,
     private val surface: MediaSurface,
@@ -30,7 +36,7 @@ class MediaStartListener(
     private val newStart: (MediaSurface, demandedAtMs: Long) -> MediaStart = { surface, demandedAtMs ->
         MediaStart(MediaKind.VIDEO, surface, demandedAtMs = demandedAtMs)
     },
-) : AnalyticsListener {
+) : AnalyticsListener, TransferListener {
     private val window = Timeline.Window()
     @Volatile private var current: MediaStart? = null
     private var playbackState = Player.STATE_IDLE
@@ -56,7 +62,13 @@ class MediaStartListener(
         current?.demanded(demandedAtMs, resolvedAtMs, kind, path, debug)
     }
 
-    internal fun transferStarted(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+    override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
+
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         val start = current ?: return
         val transport = source as? MediaTransport
         val path = when {

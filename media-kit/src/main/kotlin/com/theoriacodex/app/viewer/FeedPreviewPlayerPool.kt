@@ -3,6 +3,7 @@
 package com.theoriacodex.app.viewer
 
 import android.os.Handler
+import com.theoriacodex.app.diagnostics.MediaStartListener
 import com.theoriacodex.app.diagnostics.MediaSurface
 import android.os.Looper
 import android.os.SystemClock
@@ -79,9 +80,10 @@ class FeedPreviewPlayerPool(
         headers: Map<String, String>,
     ): VideoPlayerLease {
         checkMainThread()
-        val request = infrastructure.bind(VideoPlaybackRequest(location, headers), boundedLocks = true)
-        val slotLease = slots.acquire(request.request)
+        val playback = VideoPlaybackRequest(location, headers)
+        val slotLease = slots.acquire(playback)
         if (slotLease.requiresBinding || slotLease.resource.playerError != null) {
+            val request = infrastructure.bind(playback, boundedLocks = true, transfers = MediaStartListener.of(slotLease.resource))
             if (slotLease.resource.mediaItemCount > 0 || slotLease.resource.playerError != null) {
                 traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_REBIND) {
                     slotLease.resource.stop()

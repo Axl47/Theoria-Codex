@@ -28,6 +28,8 @@ import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
 
 @Composable
 fun PixivUgoiraPlayer(
@@ -106,7 +108,10 @@ private fun UgoiraLoadedPlayer(
         derivedStateOf { animationFrameIndexAt(frames.positionMs, frameEndsMs) }
     }
     val frame = playback.frames[frameIndex.coerceAtMost(playback.frames.lastIndex)]
-    load.start?.let { start -> LaunchedEffect(start) { snapshotFlow { frameIndex }.collect { start.frameShown(it) } } }
+    val lastFrame = playback.frames.lastIndex
+    load.start?.let { start ->
+        LaunchedEffect(start, lastFrame) { snapshotFlow { frameIndex.coerceAtMost(lastFrame) }.takeWhile { start.frameShown(it) }.collect() }
+    }
     if (!controls.showControls && !controls.showPassiveProgress) {
         Image(frame.bitmap.asImageBitmap(), contentDescription, modifier.then(mediaModifier), contentScale = contentScale)
         return
