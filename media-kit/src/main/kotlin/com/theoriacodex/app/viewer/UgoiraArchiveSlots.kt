@@ -1,0 +1,60 @@
+package com.theoriacodex.app.viewer
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+
+internal enum class UgoiraArchivePriority {
+    PREFETCH,
+    VISIBLE_CARD,
+    ACTIVE_VIEWER,
+}
+
+internal fun UgoiraSizeBucket.archivePriority(): UgoiraArchivePriority = when (this) {
+    UgoiraSizeBucket.CARD -> UgoiraArchivePriority.VISIBLE_CARD
+    UgoiraSizeBucket.VIEWER, UgoiraSizeBucket.EXPORT -> UgoiraArchivePriority.ACTIVE_VIEWER
+}
+
+internal class UgoiraArchiveSlots(permits: Int) {
+    private val lock = Any()
+    private var available = permits
+    private val waiting = ArrayList<Waiter>()
+
+    suspend fun <T> withSlot(priority: () -> UgoiraArchivePriority, block: suspend () -> T): T {
+        acquire(priority)
+        try {
+            return block()
+        } finally {
+            release()
+        }
+    }
+
+    private suspend fun acquire(priority: () -> UgoiraArchivePriority) {
+        val waiter = synchronized(lock) {
+            if (available > 0) {
+                available--
+                return
+            }
+            Waiter(priority).also(waiting::add)
+        }
+        try {
+            waiter.granted.await()
+        } catch (cancelled: CancellationException) {
+            val alreadyGranted = synchronized(lock) { !waiting.remove(waiter) }
+            if (alreadyGranted) release()
+            throw cancelled
+        }
+    }
+
+    private fun release() {
+        val next = synchronized(lock) {
+            val next = waiting.maxByOrNull { it.priority() }
+            if (next == null) available++ else waiting.remove(next)
+            next
+        }
+        next?.granted?.complete(Unit)
+    }
+
+    private class Waiter(val priority: () -> UgoiraArchivePriority) {
+        val granted = CompletableDeferred<Unit>()
+    }
+}

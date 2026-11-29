@@ -11,6 +11,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.onEach
 import org.junit.Assert.assertFalse
 import org.junit.runner.RunWith
@@ -337,20 +339,46 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `deadline terminates partial decoding without caching or recycling displayed frames (ADR 0112)`() = runTest {
-        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-        val partial = CompletableDeferred<Unit>()
-        val client = temporaryFolder.fixtureClient(timeoutMs = 1_000L, decode = { _, _, _, publish ->
-            publish(UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50)), listOf(50, 50)))
-            partial.complete(Unit)
-            awaitCancellation()
-        })
-        val loading = async { client.load("timeout", UgoiraSizeBucket.CARD) }
-        partial.await()
-        val result = loading.await()
+    fun `a load that shows no frame by the deadline fails without caching (ADR 0112)`() = runTest {
+        val client = temporaryFolder.fixtureClient(timeoutMs = 300L, decode = { _, _, _, _ -> awaitCancellation() })
+
+        val result = client.load("timeout", UgoiraSizeBucket.CARD)
+
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("timed out"))
         assertNull(client.cached("timeout", UgoiraSizeBucket.CARD))
+    }
+
+    @Test
+    fun `frames already playing outlive the loading deadline and finish decoding (ADR 0112)`() = runTest {
+        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val client = temporaryFolder.fixtureClient(timeoutMs = 300L, decode = { _, _, _, publish ->
+            publish(UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50)), listOf(50, 50)))
+            delay(900L)
+            UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50), UgoiraFrame(bitmap, 50)))
+        })
+
+        val updates = client.observeLoad("slow", UgoiraSizeBucket.CARD).toList()
+
+        assertEquals(listOf(1, 2), updates.map { it.getOrThrow().frames.size })
+        assertTrue(updates.last().getOrThrow().isComplete)
         assertFalse(bitmap.isRecycled)
+    }
+
+    @Test
+    fun `a fresh archive shows its first frame before its later entries are inflated (ADR 0230)`() = runTest {
+        val client = temporaryFolder.fixtureClient(
+            frames = """[{"file":"0001.png","delay":50},{"file":"0002.png","delay":50}]""",
+            download = { _, _, file ->
+                writeFramesZip(file, "0001.png", "0002.png")
+                damageEntryData(file, "0002.png")
+                BinaryResponse(200)
+            },
+        )
+
+        val updates = client.observeLoad("fresh", UgoiraSizeBucket.VIEWER).toList()
+
+        assertEquals(1, updates.first().getOrThrow().frames.size)
+        assertTrue(updates.last().isFailure)
     }
 
     @Test
@@ -477,6 +505,52 @@ class PixivUgoiraClientTest {
         release.countDown()
         assertTrue(warming.awaitAll().all { it })
         assertEquals(3, most.get())
+    }
+
+    @Test
+    fun `a waiting viewer download goes before waiting cards and prefetches, and lifts a prefetch it joins (ADR 0230)`() = runTest {
+        val started = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val gates = java.util.concurrent.ConcurrentHashMap<String, CountDownLatch>()
+        fun gate(post: String) = gates.computeIfAbsent(post) { CountDownLatch(1) }
+        val client = temporaryFolder.fixtureClient(download = { _, _, file ->
+            val post = file.name.removeSuffix(".zip")
+            started += post
+            gate(post).await(10, TimeUnit.SECONDS)
+            writeFrameZip(file)
+            BinaryResponse(200)
+        })
+        fun awaitStarted(count: Int) {
+            val deadline = System.currentTimeMillis() + 5_000
+            while (started.size < count && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            assertEquals(count, started.size)
+        }
+        val busy = List(3) { index -> async { client.warmArchive("busy-$index") } }
+        runCurrent()
+        awaitStarted(3)
+        val queued = listOf<suspend () -> Any>(
+            { client.warmArchive("prefetch") },
+            { client.load("card", UgoiraSizeBucket.CARD) },
+            { client.warmArchive("joined") },
+            { client.load("viewer", UgoiraSizeBucket.VIEWER) },
+            { client.load("joined", UgoiraSizeBucket.VIEWER) },
+        ).map { request ->
+            async { request() }.also {
+                runCurrent()
+                Thread.sleep(150)
+            }
+        }
+
+        gate("busy-0").countDown()
+        repeat(4) { index ->
+            awaitStarted(4 + index)
+            gate(started.last()).countDown()
+        }
+        gates.values.forEach(CountDownLatch::countDown)
+
+        assertEquals(setOf("joined", "viewer"), started.subList(3, 5).toSet())
+        assertEquals(listOf("card", "prefetch"), started.drop(5))
+        assertTrue(busy.awaitAll().all { it })
+        queued.awaitAll()
     }
 
     @Test

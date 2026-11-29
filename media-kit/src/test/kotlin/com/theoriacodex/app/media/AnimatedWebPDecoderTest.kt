@@ -1,26 +1,21 @@
 package com.theoriacodex.app.media
 
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import okio.Buffer
-import okio.Source
-import okio.Timeout
-import okio.buffer
+import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class AnimatedWebPDecoderTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     @Test
     fun `animated webp header reads the VP8X feature byte`() {
         val animated = extendedWebPHeader(featureFlags = 0x02, width = 1080, height = 1920)
@@ -54,57 +49,20 @@ class AnimatedWebPDecoderTest {
     }
 
     @Test
-    fun `bounded decoder input accepts the limit and rejects one byte more`() {
-        runBlocking {
-            val bytesAtLimit = byteArrayOf(1, 2, 3, 4)
+    fun `decoder input is mapped from its file off the heap, up to the limit and not one byte more (ADR 0230)`() {
+        val atLimit = temporaryFolder.newFile("limit.webp").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+        val overLimit = temporaryFolder.newFile("over.webp").apply { writeBytes(ByteArray(5)) }
 
-            assertArrayEquals(
-                bytesAtLimit,
-                readBoundedAnimatedWebPBytes(Buffer().write(bytesAtLimit), maxBytes = 4L),
-            )
-            val overflow = try {
-                readBoundedAnimatedWebPBytes(Buffer().write(ByteArray(5)), maxBytes = 4L)
-                null
-            } catch (error: IOException) {
-                error
-            }
-            assertTrue(overflow is IOException)
-        }
-    }
+        val mapped = mapAnimatedWebPFile(atLimit, maxBytes = 4L)
 
-    @Test(timeout = 5_000L)
-    fun `cancelling a decode interrupts a blocking source read`() = runBlocking {
-        val readStarted = CountDownLatch(1)
-        val readInterrupted = AtomicBoolean(false)
-        val source = object : Source {
-            override fun read(sink: Buffer, byteCount: Long): Long {
-                readStarted.countDown()
-                try {
-                    Thread.sleep(Long.MAX_VALUE)
-                } catch (error: InterruptedException) {
-                    readInterrupted.set(true)
-                    throw error
-                }
-                return -1L
-            }
-
-            override fun timeout(): Timeout = Timeout.NONE
-
-            override fun close() = Unit
-        }.buffer()
-
-        val decode = launch(start = CoroutineStart.UNDISPATCHED) {
-            readBoundedAnimatedWebPBytes(source)
-        }
-        assertTrue(readStarted.await(2L, TimeUnit.SECONDS))
-        decode.cancelAndJoin()
-
-        assertTrue(readInterrupted.get())
+        assertTrue(mapped.isDirect)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), ByteArray(4).also { mapped.duplicate().get(it) })
+        assertThrows(IOException::class.java) { mapAnimatedWebPFile(overLimit, maxBytes = 4L) }
     }
 
     @Test
     fun `byte buffer loader returns independent read only views`() {
-        val loader = animatedWebPByteBufferLoader(byteArrayOf(1, 2, 3))
+        val loader = animatedWebPByteBufferLoader(ByteBuffer.wrap(byteArrayOf(1, 2, 3)))
 
         val first = loader.byteBuffer
         val second = loader.byteBuffer

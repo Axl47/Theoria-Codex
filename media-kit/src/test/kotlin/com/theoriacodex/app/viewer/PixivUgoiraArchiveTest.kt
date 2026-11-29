@@ -82,6 +82,40 @@ class PixivUgoiraArchiveTest {
         }
     }
 
+    @Test
+    fun `the structure check rejects oversized frames and archives from the central directory, before inflating anything (ADR 0230)`() {
+        val frame = UGOIRA_MAX_FRAME_EXPANDED_BYTES.toInt()
+        val oversizedFrame = zeros("frame.zip", listOf("0001.jpg" to frame + 1))
+        val frameCount = (UGOIRA_MAX_TOTAL_EXPANDED_BYTES / frame).toInt() + 1
+        val names = List(frameCount) { index -> "$index.jpg" }
+        val oversizedArchive = zeros("archive.zip", names.map { it to frame })
+
+        assertThrows(IOException::class.java) {
+            checkUgoiraArchiveStructure(oversizedFrame, listOf(UgoiraFrameSpec("0001.jpg", 50)))
+        }
+        assertThrows(IOException::class.java) {
+            checkUgoiraArchiveStructure(oversizedArchive, names.map { UgoiraFrameSpec(it, 50) })
+        }
+    }
+
+    private fun zeros(name: String, entries: List<Pair<String, Int>>): File {
+        val file = temporaryFolder.newFile(name)
+        val block = ByteArray(1 shl 20)
+        ZipOutputStream(FileOutputStream(file)).use { zip ->
+            entries.forEach { (entryName, size) ->
+                zip.putNextEntry(ZipEntry(entryName))
+                var remaining = size
+                while (remaining > 0) {
+                    val count = minOf(remaining, block.size)
+                    zip.write(block, 0, count)
+                    remaining -= count
+                }
+                zip.closeEntry()
+            }
+        }
+        return file
+    }
+
     private fun zip(name: String, entries: Map<String, ByteArray>): File {
         val file = temporaryFolder.newFile(name)
         ZipOutputStream(FileOutputStream(file)).use { zip ->

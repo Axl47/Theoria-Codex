@@ -16,7 +16,12 @@ import java.io.File
 import java.io.IOException
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import java.lang.management.ManagementFactory
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import okio.Buffer
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -64,6 +69,41 @@ class AnimatedWebPDecodeIntegrationTest {
         } finally { loader.shutdown() }
     }
 
+    @Test fun `a large animation decodes from its file without copying the file onto the heap (ADR 0230)`() = runBlocking {
+        val file = File(context.cacheDir, "padded.webp").apply { writeBytes(paddedWebP(PAD_BYTES)) }
+        val loader = ImageLoader(context)
+        try {
+            ImageSource(file.toOkioPath(), FileSystem.SYSTEM).use { source ->
+                val options = Options(context, size = Size(1, 1), scale = Scale.FIT,
+                    parameters = Parameters.Builder().set(ANIMATED_WEBP_DECODE_MODE_PARAMETER, AnimatedWebPDecodeMode.CONTROLLABLE).build())
+                val decoder = requireNotNull(AnimatedWebPDecoder.Factory().create(SourceResult(source, "image/webp", DataSource.DISK), options, loader))
+                val before = allocatedBytes()
+                val drawable = requireNotNull(decoder.decode()).drawable as WebPDrawable
+                val allocated = allocatedBytes() - before
+
+                assertEquals(2, drawable.frameSeqDecoder.frameCount)
+                assertTrue("allocated $allocated bytes for a ${file.length()}-byte file", allocated < file.length() / 4)
+                drawable.stop()
+            }
+        } finally {
+            loader.shutdown()
+            file.delete()
+        }
+    }
+
+    private fun paddedWebP(padBytes: Int): ByteArray {
+        val chunk = ByteBuffer.allocate(8 + padBytes).order(ByteOrder.LITTLE_ENDIAN)
+            .put("JUNK".toByteArray()).putInt(padBytes).array()
+        val padded = bytes + chunk
+        ByteBuffer.wrap(padded).order(ByteOrder.LITTLE_ENDIAN).putInt(4, padded.size - 8)
+        return padded
+    }
+
+    private fun allocatedBytes(): Long {
+        val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        return threads.getThreadAllocatedBytes(threads.allThreadIds).filter { it > 0 }.sum()
+    }
+
     @Test fun `ordinary animation delegates to the platform decoder`() {
         val loader = ImageLoader(context)
         try {
@@ -83,3 +123,5 @@ class AnimatedWebPDecodeIntegrationTest {
         }
     }
 }
+
+private const val PAD_BYTES = 32 * 1024 * 1024

@@ -55,7 +55,7 @@ suspend fun prefetchViewerMedia(
         ?: media.ref.localPath
         ?: media.ref.url
         ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
-    if (media.kind == ViewerMediaKind.GIF && location.startsWith("http", ignoreCase = true)) {
+    if (media.kind == ViewerMediaKind.GIF && pageWidthPx == null && location.startsWith("http", ignoreCase = true)) {
         val bytes = warmRemoteViewerGif(context, media.key.postId.source, location)
         return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytes)
     }
@@ -87,6 +87,7 @@ private fun viewerPrefetchImageRequest(
         buildViewerImageRequest(context, location, source)
     }
     return when {
+        media.kind == ViewerMediaKind.GIF && pageWidthPx != null -> request.diskWarmOnly()
         keepDecodedInMemory -> request
         media.kind == ViewerMediaKind.IMAGE -> request.diskWarmOnly()
         else -> request.newBuilder().memoryCachePolicy(CachePolicy.READ_ONLY).build()

@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import java.io.File
 import java.io.IOException
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 data class UgoiraFrameSpec(
@@ -36,11 +37,27 @@ internal fun checkUgoiraArchiveStructure(archive: File, specs: List<UgoiraFrameS
     ZipFile(archive).use { zip -> checkEntries(zip, specs) }
 }
 
-private fun checkEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>): List<java.util.zip.ZipEntry> {
+private fun checkEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>): List<ZipEntry> {
     val expectedNames = specs.map(UgoiraFrameSpec::fileName)
     validateExpectedNames(expectedNames, specs.size)
-    val entries = zip.entries().asSequence().filterNot { entry -> entry.isDirectory }.toList()
-    validateArchiveEntries(entries.map { entry -> entry.name }, expectedNames)
+    val expected = expectedNames.toSet()
+    val entries = ArrayList<ZipEntry>(specs.size)
+    val seen = HashSet<String>(specs.size)
+    var declaredBytes = 0L
+    for (entry in zip.entries()) {
+        if (entry.isDirectory) continue
+        if (!isSafeUgoiraEntryName(entry.name) || !seen.add(entry.name)) {
+            throw IOException("Pixiv ugoira archive contains unsafe or duplicate entries")
+        }
+        if (entry.name !in expected) throw IOException("Pixiv ugoira metadata does not match archive entries")
+        if (entry.size > UGOIRA_MAX_FRAME_EXPANDED_BYTES) throw IOException("Pixiv ugoira frame exceeds expanded-byte limit")
+        declaredBytes += entry.size.coerceAtLeast(0L)
+        if (declaredBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) {
+            throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
+        }
+        entries += entry
+    }
+    if (entries.size != expected.size) throw IOException("Pixiv ugoira metadata does not match archive entries")
     return entries
 }
 
@@ -60,18 +77,9 @@ private fun validateExpectedNames(expectedNames: List<String>, frameCount: Int) 
     }
 }
 
-private fun validateArchiveEntries(names: List<String>, expectedNames: List<String>) {
-    if (names.any { name -> !isSafeUgoiraEntryName(name) } || names.toSet().size != names.size) {
-        throw IOException("Pixiv ugoira archive contains unsafe or duplicate entries")
-    }
-    if (names.toSet() != expectedNames.toSet()) {
-        throw IOException("Pixiv ugoira metadata does not match archive entries")
-    }
-}
-
 private fun measureExpandedBytes(
     zip: ZipFile,
-    entries: List<java.util.zip.ZipEntry>,
+    entries: List<ZipEntry>,
     checkCancelled: () -> Unit,
 ): Long {
     var totalExpandedBytes = 0L
@@ -85,7 +93,7 @@ private fun measureExpandedBytes(
     return totalExpandedBytes
 }
 
-private fun measureFrameBytes(zip: ZipFile, entry: java.util.zip.ZipEntry, checkCancelled: () -> Unit): Long {
+private fun measureFrameBytes(zip: ZipFile, entry: ZipEntry, checkCancelled: () -> Unit): Long {
     if (entry.size > UGOIRA_MAX_FRAME_EXPANDED_BYTES) {
         throw IOException("Pixiv ugoira frame exceeds expanded-byte limit")
     }
