@@ -3,15 +3,21 @@
 package com.theoriacodex.app.viewer
 
 import android.net.Uri
+import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.theoriacodex.app.diagnostics.MediaProtocol
+import com.theoriacodex.app.diagnostics.MediaTransport
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
+import okhttp3.Connection
 import okhttp3.Dispatcher
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -29,6 +35,7 @@ fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient = share
         maxRequests = VIDEO_MAX_REQUESTS
         maxRequestsPerHost = VIDEO_MAX_REQUESTS
     })
+    .eventListenerFactory { call -> call.request().tag(HttpTransport::class.java) ?: EventListener.NONE }
     .build()
 
 internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = client.newBuilder()
@@ -73,16 +80,29 @@ class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSo
     override fun createDataSource(): DataSource = AbandoningHttpDataSource(client)
 }
 
-private class AbandoningHttpDataSource(client: Call.Factory) : DataSource {
+private class AbandoningHttpDataSource(client: Call.Factory) : BaseDataSource(true), MediaTransport {
     private var call: Call? = null
-    private val upstream = OkHttpDataSource.Factory { request -> client.newCall(request).also { call = it } }
-        .createDataSource()
+    private var transport: HttpTransport? = null
+    private var opened = false
+    private val upstream = OkHttpDataSource.Factory { request ->
+        val observed = HttpTransport().also { transport = it }
+        client.newCall(request.newBuilder().tag(HttpTransport::class.java, observed).build()).also { call = it }
+    }.createDataSource()
 
-    override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
+    override val mediaProtocol: MediaProtocol? get() = transport?.protocol
 
-    override fun open(dataSpec: DataSpec): Long = upstream.open(dataSpec)
+    override val openedConnection: Boolean get() = transport?.openedConnection != false
 
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = upstream.read(buffer, offset, length)
+    override fun open(dataSpec: DataSpec): Long {
+        transferInitializing(dataSpec)
+        val length = upstream.open(dataSpec)
+        opened = true
+        transferStarted(dataSpec)
+        return length
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        upstream.read(buffer, offset, length).also { read -> if (read > 0) bytesTransferred(read) }
 
     override fun getUri(): Uri? = upstream.uri
 
@@ -91,6 +111,34 @@ private class AbandoningHttpDataSource(client: Call.Factory) : DataSource {
     override fun close() {
         call?.cancel()
         call = null
-        upstream.close()
+        try {
+            upstream.close()
+        } finally {
+            if (opened) {
+                opened = false
+                transferEnded()
+            }
+        }
+    }
+}
+
+internal class HttpTransport : EventListener() {
+    @Volatile var protocol: MediaProtocol? = null
+        private set
+
+    @Volatile var openedConnection = false
+        private set
+
+    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+        openedConnection = true
+    }
+
+    override fun connectionAcquired(call: Call, connection: Connection) {
+        protocol = when (connection.protocol()) {
+            Protocol.HTTP_1_1 -> MediaProtocol.HTTP_1_1
+            Protocol.HTTP_2, Protocol.H2_PRIOR_KNOWLEDGE -> MediaProtocol.HTTP_2
+            Protocol.HTTP_3, Protocol.QUIC -> MediaProtocol.HTTP_3
+            else -> MediaProtocol.HTTP
+        }
     }
 }

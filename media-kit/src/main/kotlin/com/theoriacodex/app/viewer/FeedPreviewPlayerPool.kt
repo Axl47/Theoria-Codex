@@ -3,7 +3,6 @@
 package com.theoriacodex.app.viewer
 
 import android.os.Handler
-import com.theoriacodex.app.diagnostics.MediaStartListener
 import com.theoriacodex.app.diagnostics.MediaSurface
 import android.os.Looper
 import android.os.SystemClock
@@ -150,10 +149,8 @@ class FeedPreviewPlayerPool(
 
     private fun createPlayer(): ExoPlayer {
         return traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_CREATE) {
-            infrastructure.playerBuilder(VideoPlaybackProfile.FEED_PREVIEW)
-                .build()
+            infrastructure.buildPlayer(VideoPlaybackProfile.FEED_PREVIEW, MediaSurface.FEED)
                 .apply {
-                    addAnalyticsListener(MediaStartListener(this, MediaSurface.FEED))
                     repeatMode = Player.REPEAT_MODE_ONE
                     setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
                     volume = 0f

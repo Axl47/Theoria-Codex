@@ -59,7 +59,12 @@ class DiagnosticReporterTest {
     fun `the media timing section carries timings but no source, post, address or file name, and debug references are redacted (ADR 0103, 0227)`() {
         val context = RuntimeEnvironment.getApplication()
         val ref = { MediaDebugRef("https://cdn.example/private/clip.mp4?token=abc", "post-77") }
-        val event = MediaTimingEvent(MediaKind.VIDEO, MediaSurface.VIEWER, container = MediaContainer.MP4, firstFrameMs = 480L)
+        val event = MediaTimingEvent(
+            MediaKind.EPISODE, MediaSurface.VIEWER, container = MediaContainer.MP4, protocol = MediaProtocol.HTTP_2,
+            path = MediaStartPath.WARM_CONNECTION, mediaDurationMs = 1_440_000L, byteSize = 9_000_000L, bytesLoaded = 600_000L,
+            resolveMs = 320L, firstByteMs = 410L, loadedMs = 450L, firstFrameMs = 480L, firstMotionMs = 500L,
+            stallCount = 1, stallMs = 90L, failure = MediaFailure.TIMEOUT, metered = true,
+        )
         fun report(debugEnabled: Boolean) = runBlocking {
             val timings = MediaTimingLog(debugEnabled = debugEnabled).apply { record(event, ref) }
             DiagnosticReporter(context, DiagnosticLogStore(folder.root), "1.0", { "" }, timings).build(setOf(DiagnosticSection.MEDIA_TIMING))
@@ -68,7 +73,8 @@ class DiagnosticReporterTest {
         val release = report(debugEnabled = false)
         val debug = report(debugEnabled = true)
 
-        assertTrue(release, "VIDEO VIEWER container=MP4" in release && "firstFrame=480ms" in release)
+        assertTrue(release, "EPISODE VIEWER container=MP4 protocol=HTTP_2 path=WARM_CONNECTION" in release)
+        listOf("resolve=320ms", "firstByte=410ms", "firstFrame=480ms", "firstMotion=500ms", "metered=true").forEach { assertTrue(release, it in release) }
         listOf("cdn.example", "clip.mp4", "post-77", "debugSource").forEach { assertFalse(release, it in release) }
         assertTrue(debug, "debugPost=post-77" in debug && "cdn.example/[redacted]" in debug)
         listOf("private", "clip.mp4", "abc").forEach { assertFalse(debug, it in debug) }

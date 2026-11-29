@@ -68,7 +68,7 @@ class ViewerGifFrameRendererTest {
     fun `the first shown frame times the GIF's first frame and the first changed frame its first motion (ADR 0227)`() {
         var now = 0L
         val log = MediaTimingLog()
-        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoTrace, demandedAtMs = 0L)
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
         val renderer = twoFrameRenderer(start)
 
         now = 10L
@@ -117,13 +117,14 @@ class ViewerGifFrameRendererTest {
         }
     }
 
-    private object NoTrace : MediaTraceWriter {
-        override fun begin(name: String, cookie: Int) = Unit
-        override fun end(name: String, cookie: Int) = Unit
-        override fun endAbandoned(name: String, cookie: Int) = Unit
-    }
-
     private companion object {
         const val BLUE_MS = 150
     }
+}
+
+internal object NoMediaTrace : MediaTraceWriter {
+    override fun begin(name: String, cookie: Int) = Unit
+    override fun end(name: String, cookie: Int) = Unit
+    override fun endAbandoned(name: String, cookie: Int) = Unit
+    override fun endUnmeasured(name: String, cookie: Int) = Unit
 }

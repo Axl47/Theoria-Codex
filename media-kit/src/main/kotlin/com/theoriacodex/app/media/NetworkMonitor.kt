@@ -12,20 +12,27 @@ import kotlinx.coroutines.flow.flow
 
 class NetworkMonitor(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private val mutableOnline = MutableStateFlow(connectivity.getNetworkCapabilities(connectivity.activeNetwork).hasInternet())
+    private val initial = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+    private val mutableOnline = MutableStateFlow(initial.hasInternet())
     val online: StateFlow<Boolean> = mutableOnline.asStateFlow()
+    @Volatile var metered: Boolean? = initial?.isMetered()
+        private set
 
     init {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 mutableOnline.value = capabilities.hasInternet()
+                metered = capabilities.isMetered()
             }
 
             override fun onLost(network: Network) {
                 mutableOnline.value = false
+                metered = null
             }
         })
     }
+
+    private fun NetworkCapabilities.isMetered(): Boolean = !hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
 
     private fun NetworkCapabilities?.hasInternet(): Boolean =
         this != null && hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&

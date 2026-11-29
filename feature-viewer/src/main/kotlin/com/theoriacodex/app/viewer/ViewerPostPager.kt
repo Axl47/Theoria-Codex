@@ -299,7 +299,7 @@ private fun ViewerScreenHost.rememberVideoOptions(
             onAction(ViewerAction.FallBackToStream(key, label))
         }, next),
         SubtitleTuning(config.subtitleSizePercent, episode.subtitleDelayMs),
-        resolutionPending = resolution.status.pending,
+        resolution = resolution.status,
     )
 }
 

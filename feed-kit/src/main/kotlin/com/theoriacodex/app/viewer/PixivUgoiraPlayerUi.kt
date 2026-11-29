@@ -7,17 +7,25 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import com.theoriacodex.app.diagnostics.MediaContainer
+import com.theoriacodex.app.diagnostics.MediaFailure
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import kotlinx.coroutines.delay
 
@@ -36,16 +44,19 @@ fun PixivUgoiraPlayer(
 ) {
     val load = remember(postId, client, sizeBucket, controls.loadGeneration) { UgoiraLoad(client.cached(postId, sizeBucket)) }
     val shouldLoad = controls.isActive || controls.isPreloading
+    DisposableEffect(load) { onDispose { load.start?.finish() } }
     LaunchedEffect(load, shouldLoad) {
+        if (shouldLoad && sizeBucket == UgoiraSizeBucket.VIEWER) load.startTiming()
         load.errorMessage = null
-        load.playback = client.cached(postId, sizeBucket) ?: load.playback?.takeIf { it.isComplete }
+        load.show(client.cached(postId, sizeBucket))
         if (load.playback != null || !shouldLoad) return@LaunchedEffect
         if (sizeBucket == UgoiraSizeBucket.CARD) delay(FEED_PLAYER_ACTIVATION_DELAY_MS)
         client.observeLoad(postId, sizeBucket).collect { result ->
-            result.onSuccess { load.playback = it }.onFailure { error ->
+            result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
                 load.playback = null
                 val message = error.message ?: "Could not load animation"
                 load.errorMessage = message
+                load.start?.finish(MediaFailure.OTHER)
                 events.onError(message)
             }
         }
@@ -61,6 +72,18 @@ fun PixivUgoiraPlayer(
 private class UgoiraLoad(initial: UgoiraPlayback?) {
     var playback by mutableStateOf(initial)
     var errorMessage by mutableStateOf<String?>(null)
+    var start by mutableStateOf<MediaStart?>(null)
+
+    fun startTiming() {
+        if (start == null) start = MediaStart(MediaKind.UGOIRA, MediaSurface.VIEWER).apply { container = MediaContainer.ZIP }
+    }
+
+    fun show(cached: UgoiraPlayback?) {
+        playback = cached ?: playback?.takeIf { it.isComplete }
+        if (playback == null) return
+        if (cached != null) start?.path = MediaStartPath.CACHE
+        start?.loaded()
+    }
 }
 
 @Composable
@@ -83,6 +106,7 @@ private fun UgoiraLoadedPlayer(
         derivedStateOf { animationFrameIndexAt(frames.positionMs, frameEndsMs) }
     }
     val frame = playback.frames[frameIndex.coerceAtMost(playback.frames.lastIndex)]
+    load.start?.let { start -> LaunchedEffect(start) { snapshotFlow { frameIndex }.collect { start.frameShown(it) } } }
     if (!controls.showControls && !controls.showPassiveProgress) {
         Image(frame.bitmap.asImageBitmap(), contentDescription, modifier.then(mediaModifier), contentScale = contentScale)
         return

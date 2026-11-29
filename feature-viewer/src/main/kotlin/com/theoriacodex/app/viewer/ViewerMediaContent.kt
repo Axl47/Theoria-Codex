@@ -42,26 +42,29 @@ internal fun ViewerMediaContent(
             modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
             loadingPreview = { ViewerLoadingPreview(post, media) },
         )
-        ViewerMediaKind.VIDEO -> if (rememberStandInClipHold(post, videoOptions.resolutionPending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
-            media = media, postId = post.id, sourceKey = post.id.source,
-            quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
-            playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
-            terminalMessage = videoOptions.terminalMessage,
-            modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
-            aspectRatio = viewerMediaAspectRatio(post, media),
-            controls = controls, events = events,
-            mediaKey = key, positions = videoPositions,
-            loadingPreview = { ViewerLoadingPreview(post, media, modifier) },
-            episode = videoOptions.episode?.takeIf { media.streams.isNotEmpty() }?.let { options ->
-                ViewerEpisodeStreams(
-                    options.attempts, media.streams.map { it.label }, options.pickedLabel, options.linksResolvedAtMs,
-                    ask = { onRequestMediaRecovery?.recoverStreams(post, media) ?: ViewerMediaRecovery.NOTHING_NEW },
-                    fallBack = options.fallBack,
-                    next = options.next,
-                )
-            },
-            subtitleTuning = videoOptions.subtitleTuning,
-        )
+        ViewerMediaKind.VIDEO -> {
+            val demand = rememberViewerMediaDemand(key, controls.isActive, controls.isPreloading, videoOptions.resolution)
+            if (rememberStandInClipHold(post, videoOptions.resolution.pending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
+                media = media, postId = post.id, sourceKey = post.id.source, demand = demand,
+                quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
+                playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
+                terminalMessage = videoOptions.terminalMessage,
+                modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
+                aspectRatio = viewerMediaAspectRatio(post, media),
+                controls = controls, events = events,
+                mediaKey = key, positions = videoPositions,
+                loadingPreview = { ViewerLoadingPreview(post, media, modifier) },
+                episode = videoOptions.episode?.takeIf { media.streams.isNotEmpty() }?.let { options ->
+                    ViewerEpisodeStreams(
+                        options.attempts, media.streams.map { it.label }, options.pickedLabel, options.linksResolvedAtMs,
+                        ask = { onRequestMediaRecovery?.recoverStreams(post, media) ?: ViewerMediaRecovery.NOTHING_NEW },
+                        fallBack = options.fallBack,
+                        next = options.next,
+                    )
+                },
+                subtitleTuning = videoOptions.subtitleTuning,
+            )
+        }
         ViewerMediaKind.GIF -> {
             val locations = remember(post, media, controls.loadGeneration) { viewerGifLocations(post, media) }
             var ready by remember(key, controls.loadGeneration) { mutableStateOf(false) }

@@ -18,6 +18,7 @@ import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.diagnostics.DiagnosticLogStore
 import com.theoriacodex.app.diagnostics.DiagnosticReporter
+import com.theoriacodex.app.diagnostics.MediaTimings
 import com.theoriacodex.app.diagnostics.installCrashCapture
 import com.theoriacodex.app.diagnostics.installDebugStrictMode
 import com.theoriacodex.app.diagnostics.installOffMainChecker
@@ -58,7 +59,9 @@ class TheoriaApplication :
 
     override val siteCookieBridge = SiteCookieBridge(AndroidBrowserCookieStore)
 
-    private val networkOnline by lazy { NetworkMonitor(this).online }
+    private val networkMonitor = lazy { NetworkMonitor(this) }
+
+    private val networkOnline by lazy { networkMonitor.value.online }
 
     private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }) }
 
@@ -119,6 +122,7 @@ class TheoriaApplication :
         installOffMainChecker()
         installDebugStrictMode()
         installCrashCapture(store)
+        MediaTimings.log.useMeteredCheck { networkMonitor.takeIf { it.isInitialized() }?.value?.metered }
         diagnosticReporter = DiagnosticReporter(
             this,
             store,

@@ -22,7 +22,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.source.MediaSource
+import com.theoriacodex.app.diagnostics.MediaStartListener
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTransferMeter
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
@@ -131,6 +135,7 @@ class VideoPlaybackInfrastructure(
     private val warmer = VideoConnectionWarmer(videoClient)
     private val fileTailClient = fileTailOnly(videoClient)
     private val warmUps = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefetchedVideos = RecentKeys(PREFETCHED_VIDEOS_REMEMBERED)
     private val sharedFactories = SharedVideoFactories(
         http = AbandoningHttpDataSourceFactory(videoClient),
         local = DefaultDataSource.Factory(appContext),
@@ -150,12 +155,7 @@ class VideoPlaybackInfrastructure(
         boundedLocks: Boolean = false,
     ): BoundVideoPlaybackRequest {
         val cached = request.usesSharedCache()
-        val upstream = requestScopedHttp(request.headers)
-        val dataSourceFactory = if (cached) {
-            videoCacheDataSourceFactory(sharedFactories.cache, upstream, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES.takeIf { boundedLocks })
-        } else {
-            DefaultDataSource.Factory(appContext, upstream)
-        }
+        val dataSourceFactory = playbackDataSourceFactory(request, boundedLocks)
         val separateAudio = request.audioTracks.filter { it.url.isNotBlank() }
         val mediaItem = MediaItem.Builder()
             .setUri(videoLocationToUri(request.location))
@@ -168,6 +168,22 @@ class VideoPlaybackInfrastructure(
             mediaSourceFactory = StreamMediaSourceFactory(dataSourceFactory, separateAudio, request.subtitles.filter { it.url.isNotBlank() }),
             mediaItem = mediaItem,
         )
+    }
+
+    internal fun playbackDataSourceFactory(request: VideoPlaybackRequest, boundedLocks: Boolean = false): DataSource.Factory {
+        val upstream = requestScopedHttp(request.headers)
+        return if (request.usesSharedCache()) {
+            videoCacheDataSourceFactory(sharedFactories.cache, upstream, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES.takeIf { boundedLocks })
+        } else {
+            DefaultDataSource.Factory(appContext, upstream)
+        }
+    }
+
+    internal fun buildPlayer(profile: VideoPlaybackProfile, surface: MediaSurface, configure: ExoPlayer.Builder.() -> Unit = {}): ExoPlayer {
+        val transfers = MediaTransferMeter(DefaultBandwidthMeter.getSingletonInstance(appContext))
+        return playerBuilder(profile).setBandwidthMeter(transfers).apply(configure).build().apply {
+            addAnalyticsListener(MediaStartListener(this, surface, prefetchedVideos::contains).also(transfers::observeWith))
+        }
     }
 
     internal fun playerBuilder(profile: VideoPlaybackProfile): ExoPlayer.Builder {
@@ -221,6 +237,7 @@ class VideoPlaybackInfrastructure(
                 maxBytes,
             )
             if (cachedBytes > 0L) {
+                prefetchedVideos.add(cacheKey)
                 ViewerPrefetchResult(
                     outcome = ViewerPrefetchOutcome.WARMED,
                     bytesCached = cachedBytes,
@@ -397,6 +414,20 @@ internal fun videoCacheKey(
     return "theoria-video-v1-${digest.digest().toHexString()}"
 }
 
+private class RecentKeys(private val capacity: Int) {
+    private val keys = LinkedHashSet<String>()
+
+    @Synchronized
+    fun add(key: String) {
+        keys.remove(key)
+        keys.add(key)
+        if (keys.size > capacity) keys.remove(keys.first())
+    }
+
+    @Synchronized
+    fun contains(key: String): Boolean = key in keys
+}
+
 private data class SharedVideoFactories(
     val http: DataSource.Factory,
     val local: DataSource.Factory,
@@ -412,5 +443,7 @@ private fun MessageDigest.updateLengthPrefixed(value: String) {
 private fun ByteArray.toHexString(): String = joinToString(separator = "") { byte ->
     (byte.toInt() and 0xff).toString(16).padStart(2, '0')
 }
+
+private const val PREFETCHED_VIDEOS_REMEMBERED = 64
 
 private const val VIDEO_PLAYBACK_CACHE_DIRECTORY = "theoria_codex/media3/previews"

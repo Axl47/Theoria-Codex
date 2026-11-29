@@ -63,6 +63,7 @@ object MediaTraceSections {
     const val GIF_DEMAND_TO_FIRST_FRAME = "TheoriaGifDemandToFirstFrame"
     const val GIF_DEMAND_TO_FIRST_MOTION = "TheoriaGifDemandToFirstMotion"
     const val MEDIA_START_ABANDONED = "TheoriaMediaStartAbandoned"
+    const val MEDIA_START_UNMEASURED = "TheoriaMediaStartUnmeasured"
 }
 
 object MediaTraceCounters {
@@ -145,6 +146,9 @@ object AndroidMediaTraceWriter : MediaTraceWriter {
 
     override fun endAbandoned(name: String, cookie: Int) =
         traceMediaSection(MediaTraceSections.MEDIA_START_ABANDONED) { Trace.endAsyncSection(name, cookie) }
+
+    override fun endUnmeasured(name: String, cookie: Int) =
+        traceMediaSection(MediaTraceSections.MEDIA_START_UNMEASURED) { Trace.endAsyncSection(name, cookie) }
 }
 
 internal fun videoLocationToUri(location: String): Uri {

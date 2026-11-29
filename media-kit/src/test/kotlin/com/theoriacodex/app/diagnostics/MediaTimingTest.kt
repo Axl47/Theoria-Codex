@@ -73,6 +73,49 @@ class MediaTimingTest {
     }
 
     @Test
+    fun `a GIF shown by a renderer that cannot see motion closes its first-motion slice as unmeasured, not abandoned (ADR 0227)`() {
+        val log = MediaTimingLog()
+        val trace = RecordingTrace()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { 300L }, log = log, trace = trace, demandedAtMs = 0L)
+
+        start.loaded()
+        start.firstFrame()
+        start.firstMotionUnmeasured()
+        start.firstMotion()
+        start.finish()
+
+        assertNull(log.snapshot().single().event.firstMotionMs)
+        assertEquals(
+            listOf(
+                "begin TheoriaGifDemandToLoaded", "begin TheoriaGifDemandToFirstFrame", "begin TheoriaGifDemandToFirstMotion",
+                "end TheoriaGifDemandToLoaded", "end TheoriaGifDemandToFirstFrame", "unmeasured TheoriaGifDemandToFirstMotion",
+            ),
+            trace.calls,
+        )
+    }
+
+    @Test
+    fun `a frame-indexed animation times its first frame from the first shown frame and its motion from the first different one (ADR 0227)`() {
+        var now = 100L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.UGOIRA, MediaSurface.VIEWER, clock = { now }, log = log, trace = RecordingTrace(), demandedAtMs = 0L)
+
+        val watching = listOf(3 to 100L, 3 to 150L, 4 to 220L).map { (index, atMs) -> now = atMs; start.frameShown(index) }
+        start.finish()
+
+        assertEquals(listOf(true, true, false), watching)
+        assertEquals(100L to 220L, log.snapshot().single().event.let { it.firstFrameMs to it.firstMotionMs })
+    }
+
+    @Test
+    fun `a discarded start records nothing (ADR 0227)`() {
+        val log = MediaTimingLog()
+        MediaStart(MediaKind.ANIMATED_WEBP, MediaSurface.VIEWER, clock = { 0L }, log = log, trace = RecordingTrace()).run { discard(); finish() }
+
+        assertTrue(log.snapshot().isEmpty())
+    }
+
+    @Test
     fun `a metered check fills the flag and a failing check leaves it unknown (ADR 0227)`() {
         val log = MediaTimingLog()
         log.record(MediaTimingEvent(MediaKind.VIDEO, MediaSurface.FEED))
@@ -80,8 +123,10 @@ class MediaTimingTest {
         log.record(MediaTimingEvent(MediaKind.VIDEO, MediaSurface.FEED))
         log.useMeteredCheck { error("no network service") }
         log.record(MediaTimingEvent(MediaKind.VIDEO, MediaSurface.FEED))
+        log.useMeteredCheck { null }
+        log.record(MediaTimingEvent(MediaKind.VIDEO, MediaSurface.FEED))
 
-        assertEquals(listOf(null, true, null), log.snapshot().map { it.event.metered })
+        assertEquals(listOf(null, true, null, null), log.snapshot().map { it.event.metered })
     }
 }
 
@@ -98,5 +143,9 @@ internal class RecordingTrace : MediaTraceWriter {
 
     override fun endAbandoned(name: String, cookie: Int) {
         calls += "abandoned $name"
+    }
+
+    override fun endUnmeasured(name: String, cookie: Int) {
+        calls += "unmeasured $name"
     }
 }

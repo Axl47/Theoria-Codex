@@ -114,11 +114,8 @@ class ViewerVideoPlayerPool(
     fun activePlayerCount(): Int = slots.activeResourceCount
 
     private fun createPlayer(): ExoPlayer = traceMediaSection(MediaTraceSections.VIEWER_PLAYER_CREATE) {
-        infrastructure.playerBuilder(VideoPlaybackProfile.VIEWER)
-            .setScrubbingModeParameters(VIEWER_SCRUBBING)
-            .build()
+        infrastructure.buildPlayer(VideoPlaybackProfile.VIEWER, com.theoriacodex.app.diagnostics.MediaSurface.VIEWER) { setScrubbingModeParameters(VIEWER_SCRUBBING) }
             .apply {
-                addAnalyticsListener(com.theoriacodex.app.diagnostics.MediaStartListener(this, com.theoriacodex.app.diagnostics.MediaSurface.VIEWER))
                 setSeekParameters(SeekParameters.EXACT)
                 setAudioAttributes(AudioAttributes.DEFAULT, true)
                 setHandleAudioBecomingNoisy(true)
