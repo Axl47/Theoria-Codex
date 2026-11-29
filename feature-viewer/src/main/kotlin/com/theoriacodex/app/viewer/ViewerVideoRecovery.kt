@@ -8,7 +8,6 @@ import androidx.media3.common.PlaybackException
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.domain.model.ImageRef
-import com.theoriacodex.domain.model.MediaStream
 
 internal sealed interface ViewerRecoveryDecision {
     data object RetryInPlace : ViewerRecoveryDecision
@@ -31,12 +30,12 @@ internal data class ViewerMediaLoad(val media: ViewerMediaKey, val loadGeneratio
 internal data class ViewerVideoKey(
     val load: ViewerMediaLoad,
     val label: String?,
-    val streams: List<MediaStream>,
+    val linksResolvedAtMs: Long?,
     val playback: VideoPlaybackRequest,
 ) {
     companion object {
-        fun of(load: ViewerMediaLoad, media: ImageRef, streamLabel: String?, playback: VideoPlaybackRequest) =
-            ViewerVideoKey(load, media.viewerStream(streamLabel)?.label, media.streams, playback)
+        fun of(load: ViewerMediaLoad, media: ImageRef, streamLabel: String?, linksResolvedAtMs: Long?, playback: VideoPlaybackRequest) =
+            ViewerVideoKey(load, media.viewerStream(streamLabel)?.label, linksResolvedAtMs, playback)
     }
 }
 
@@ -69,6 +68,7 @@ internal class ViewerEpisodeStreams(
     val linksResolvedAtMs: Long?,
     val ask: suspend () -> ViewerMediaRecovery,
     val fallBack: (label: String) -> Unit,
+    val next: ViewerNextEpisode? = null,
 )
 
 internal class ViewerVideoRecovery(
@@ -76,6 +76,7 @@ internal class ViewerVideoRecovery(
     private val episode: ViewerEpisodeStreams? = null,
     private val playingLabel: String? = null,
     loadStartedAtMs: Long = System.currentTimeMillis(),
+    private val currentLabels: () -> List<String>? = { episode?.labels },
 ) {
     private var retriedDecoder = false
     private var openedWithAsk = false
@@ -131,7 +132,7 @@ internal class ViewerVideoRecovery(
         playingLabel?.let(attempts.failedStreams::add)
         val playingPicked = playingLabel != null && playingLabel == episode.pickedLabel
         if (playingPicked || attempts.fallbacks >= VIEWER_MAX_STREAM_FALLBACKS) return ViewerRecoveryDecision.Fail
-        val next = episode.labels.firstOrNull { it !in attempts.failedStreams } ?: return ViewerRecoveryDecision.Fail
+        val next = (currentLabels() ?: episode.labels).firstOrNull { it !in attempts.failedStreams } ?: return ViewerRecoveryDecision.Fail
         attempts.fallbacks += 1
         return ViewerRecoveryDecision.FallBack(next)
     }

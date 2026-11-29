@@ -12,7 +12,7 @@ import com.theoriacodex.app.media.MediaDurationAcquirer
 import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.ViewerMediaPrefetcher
-import com.theoriacodex.app.viewer.ViewerPostResolver
+import com.theoriacodex.app.viewer.singlePostResolver
 import com.theoriacodex.app.viewer.ViewerScreenCallbacks
 import com.theoriacodex.app.viewer.ViewerScreenConfig
 import com.theoriacodex.app.viewer.ViewerSession
@@ -56,7 +56,7 @@ class ViewerSaveOriginTest {
                 MaterialTheme {
                     ViewerRoute(
                         dependencies = ViewerRouteDependencies(
-                            retention, ViewerPostResolver { _, _ -> post },
+                            retention, singlePostResolver { _, _ -> post },
                             ViewerMediaPrefetcher { _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
                             durations, restoreSession = { null },
                         ),
@@ -110,7 +110,7 @@ class ViewerSaveOriginTest {
                 MaterialTheme {
                     ViewerRoute(
                         dependencies = ViewerRouteDependencies(
-                            retention, ViewerPostResolver { _, _ -> post },
+                            retention, singlePostResolver { _, _ -> post },
                             ViewerMediaPrefetcher { _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
                             durations, restoreSession = { null },
                         ),

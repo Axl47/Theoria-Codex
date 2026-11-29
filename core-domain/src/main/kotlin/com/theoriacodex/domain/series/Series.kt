@@ -3,6 +3,8 @@ package com.theoriacodex.domain.series
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 data class SeriesId(val source: SourceKey, val address: String)
 
@@ -89,6 +91,8 @@ interface SeriesSource {
     suspend fun entries(series: Series, stored: List<SeriesEntry>): SeriesEntries
 
     suspend fun media(entry: SeriesEntry): EntryMedia
+
+    fun mediaUpdates(entry: SeriesEntry): Flow<EntryMedia> = flow { emit(media(entry)) }
 
     fun webUrl(series: Series): String? =
         series.id.address.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }

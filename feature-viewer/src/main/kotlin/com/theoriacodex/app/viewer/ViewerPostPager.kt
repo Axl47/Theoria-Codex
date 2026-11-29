@@ -241,7 +241,10 @@ private fun ViewerPostPage(
             transform = viewerTransform,
             onTransformChanged = { viewerTransform.value = it },
             layout = ViewerMediaLayout(frame.mediaEdgeToEdge, frame.inPictureInPicture, frame.touchExplorationEnabled),
-            videoOptions = host.rememberVideoOptions(key, pageState.resolution, frame.uiState.controls.episode, frame.uiState.session, screen, quality, qualityHeight.takeIf { active }, config),
+            videoOptions = host.rememberVideoOptions(
+                key, pageState.resolution, frame.uiState.controls.episode, frame.uiState.session, screen, quality, qualityHeight.takeIf { active }, config,
+                next = frame.nextEpisodeAfter(postPage).takeIf { active },
+            ),
             videoPositions = videoPositions,
             levelControls = levelControls,
             mediaError = frame.uiState.mediaError.takeIf { active }?.takeIf { it.mediaKey == key },
@@ -288,12 +291,13 @@ private fun ViewerScreenHost.rememberVideoOptions(
     quality: com.theoriacodex.domain.model.VideoQuality,
     qualityHeight: Int?,
     config: ViewerScreenConfig,
-): ViewerVideoOptions = remember(key, resolution, episode, session, screen, quality, qualityHeight, config.playbackDiagnosticsEnabled, config.subtitleSizePercent, this) {
+    next: ViewerNextEpisode?,
+): ViewerVideoOptions = remember(key, resolution, episode, session, screen, quality, qualityHeight, config.playbackDiagnosticsEnabled, config.subtitleSizePercent, this, next) {
     ViewerVideoOptions(
         quality, qualityHeight, episode.streamLabelFor(key), resolution.terminalMessage(), config.playbackDiagnosticsEnabled,
-        ViewerEpisodeOptions(screen.streamAttempts.forSession(session), episode.pickedStream(key), resolution.resolvedAtMs) { label ->
+        ViewerEpisodeOptions(screen.streamAttempts.forSession(session), episode.pickedStream(key), resolution.resolvedAtMs, { label ->
             onAction(ViewerAction.FallBackToStream(key, label))
-        },
+        }, next),
         SubtitleTuning(config.subtitleSizePercent, episode.subtitleDelayMs),
         resolutionPending = resolution.status.pending,
     )

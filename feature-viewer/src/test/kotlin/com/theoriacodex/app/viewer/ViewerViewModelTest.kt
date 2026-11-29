@@ -79,7 +79,7 @@ class ViewerViewModelTest {
         val handle = SavedStateHandle()
         var cancelled = false
         val gallery = post("gallery", media = listOf(video("one.mp4"), video("two.mp4")))
-        val owner = testViewerOwner(handle, postResolver = ViewerPostResolver { _, _ ->
+        val owner = testViewerOwner(handle, postResolver = singlePostResolver { _, _ ->
             try { awaitCancellation() } finally { cancelled = true }
         }, scopeOverride = this)
         owner.replaceSession(session("exit", listOf(gallery, post("next", SourceKey.HITOMI, emptyList()))))
@@ -114,7 +114,7 @@ class ViewerViewModelTest {
         val release = CompletableDeferred<Unit>()
         val posts = listOf(post("first"), post("next", SourceKey.HITOMI, emptyList()),
             post("third", SourceKey.HITOMI, emptyList()))
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             started += id
             if (id == posts[1].id) release.await()
             post(id.sourcePostId, id.source)
@@ -140,7 +140,7 @@ class ViewerViewModelTest {
         val release = CompletableDeferred<Unit>()
         fun chapter(id: String) = post(id, SourceKey.HITOMI, emptyList()).copy(full = null, galleryLengthUnknown = true)
         val chapters = listOf(chapter("one"), chapter("two"), chapter("three"))
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             started += id
             if (id == chapters[1].id) release.await()
             post(id.sourcePostId, id.source)
@@ -172,7 +172,7 @@ class ViewerViewModelTest {
         val started = mutableListOf<PostId>()
         fun chapter(id: String) = post(id, SourceKey.HITOMI, emptyList()).copy(full = null, galleryLengthUnknown = true)
         val chapters = listOf(chapter("one"), chapter("two"), chapter("three"))
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             started += id
             post(id.sourcePostId, id.source)
         }, scopeOverride = this)
@@ -208,7 +208,7 @@ class ViewerViewModelTest {
     fun `lookahead resolves the previous sparse post after the next and plans its prefetch`() = runTest {
         val started = mutableListOf<PostId>()
         val posts = listOf(post("prev", SourceKey.HITOMI, emptyList()), post("current"), post("next", SourceKey.HITOMI, emptyList()))
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             started += id
             post(id.sourcePostId, id.source, listOf(video("${id.sourcePostId}.mp4")))
         }, scopeOverride = this)
@@ -226,7 +226,7 @@ class ViewerViewModelTest {
     fun `a failing current page resolves once and retries only when the user returns to it`() = runTest {
         val attempts = AtomicInteger()
         val posts = listOf(post("sparse", SourceKey.HITOMI, emptyList()), post("next"))
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, _ ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, _ ->
             attempts.incrementAndGet()
             error("Provider unavailable")
         }, scopeOverride = this)
@@ -268,7 +268,7 @@ class ViewerViewModelTest {
     fun `jump cancels obsolete resolution without showing a timeout error`() = runTest {
         val cancelled = mutableListOf<PostId>()
         val posts = (0..3).map { post("$it", SourceKey.HITOMI, emptyList()) }
-        val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
             try { awaitCancellation() } finally { cancelled += id }
         }, scopeOverride = this)
         owner.replaceSession(session("jump", posts))
@@ -397,7 +397,7 @@ class ViewerViewModelTest {
         val handle = SavedStateHandle()
         val owner = testViewerOwner(
             handle,
-            postResolver = ViewerPostResolver { _, _ -> resolved.await() },
+            postResolver = singlePostResolver { _, _ -> resolved.await() },
             scopeOverride = this,
         )
         owner.replaceSession(session("deeplink", listOf(cover)).copy(initialMediaIndices = mapOf(cover.id to 2)))
@@ -497,7 +497,7 @@ class ViewerViewModelTest {
         val warmed = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            postResolver = ViewerPostResolver { _, _ -> resolved },
+            postResolver = singlePostResolver { _, _ -> resolved },
             mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
                 warmed += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
@@ -532,7 +532,7 @@ class ViewerViewModelTest {
     fun `missing resolved post becomes a terminal deleted post state`() = runTest {
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            postResolver = ViewerPostResolver { _, _ -> null },
+            postResolver = singlePostResolver { _, _ -> null },
             scopeOverride = this,
         )
         owner.replaceSession(
@@ -562,7 +562,7 @@ class ViewerViewModelTest {
     fun `resolution returning a different post fails instead of staying requested`() = runTest {
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            postResolver = ViewerPostResolver { _, _ -> post("newest", source = SourceKey.GELBOORU) },
+            postResolver = singlePostResolver { _, _ -> post("newest", source = SourceKey.GELBOORU) },
             scopeOverride = this,
         )
         owner.replaceSession(session("mismatch", listOf(post("asked", SourceKey.GELBOORU, listOf(video("asked.mp4"))))))
@@ -579,7 +579,7 @@ class ViewerViewModelTest {
     fun `provider resolution failure remains recoverable and distinct from deletion`() = runTest {
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            postResolver = ViewerPostResolver { _, _ -> error("Provider unavailable") },
+            postResolver = singlePostResolver { _, _ -> error("Provider unavailable") },
             scopeOverride = this,
         )
         owner.replaceSession(
@@ -609,7 +609,7 @@ class ViewerViewModelTest {
         val cancelled = CompletableDeferred<Unit>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            postResolver = ViewerPostResolver { _, _ ->
+            postResolver = singlePostResolver { _, _ ->
                 started.complete(Unit)
                 try {
                     awaitCancellation()
@@ -647,7 +647,7 @@ class ViewerViewModelTest {
         }
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            postResolver = ViewerPostResolver { _, _ ->
+            postResolver = singlePostResolver { _, _ ->
                 refreshStarted.complete(Unit)
                 awaitCancellation()
             },

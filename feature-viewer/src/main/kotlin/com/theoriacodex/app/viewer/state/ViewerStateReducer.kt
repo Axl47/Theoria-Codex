@@ -314,7 +314,7 @@ private fun ViewerUiState.prepareDismiss(): ViewerUiState {
 
 private fun ViewerUiState.reduceResolution(action: ViewerAction): ViewerReduction = when (action) {
     is ViewerAction.ResolutionCancelled -> this.ifCurrentSession(action.session) {
-        updateResolution(action.postId) { it.copy(status = ViewerResolutionStatus.IDLE) }
+        updateResolution(action.postId) { it.takeIf { it.status == ViewerResolutionStatus.RESOLVED } ?: it.copy(status = ViewerResolutionStatus.IDLE) }
     }
     is ViewerAction.ResolutionStarted -> this.reduceResolutionStarted(action)
     is ViewerAction.ResolutionCompleted -> this.ifCurrentSession(action.session) {
@@ -578,6 +578,7 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
             resolvedAtMs = resolvedAtMs,
         ),
     )
+    if (previous.receivesLateStreams(resolved, recovered)) return withLateStreams(pageIndex, previous, resolved)
     val replacement = when {
         recovered -> resolved.withLoadGenerationsAfter(previous, step = 0L)
         series is ViewerSeries.Reading && previous.hasPendingGalleryMedia() -> resolved.withLoadGenerationsAfter(previous, step = 1L)

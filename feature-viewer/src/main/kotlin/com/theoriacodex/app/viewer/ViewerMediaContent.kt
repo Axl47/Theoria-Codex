@@ -57,6 +57,7 @@ internal fun ViewerMediaContent(
                     options.attempts, media.streams.map { it.label }, options.pickedLabel, options.linksResolvedAtMs,
                     ask = { onRequestMediaRecovery?.recoverStreams(post, media) ?: ViewerMediaRecovery.NOTHING_NEW },
                     fallBack = options.fallBack,
+                    next = options.next,
                 )
             },
             subtitleTuning = videoOptions.subtitleTuning,

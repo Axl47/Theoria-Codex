@@ -9,6 +9,7 @@ import android.os.Trace
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -42,37 +43,68 @@ class ViewerVideoPlayerPool(
         }
     }
 
-    fun acquire(playback: VideoPlaybackRequest, loop: Boolean = true): VideoPlayerLease {
+    private val episodes = ViewerEpisodeHandoff(infrastructure::bind, handler, ::release)
+
+    fun acquire(playback: VideoPlaybackRequest, loop: Boolean = true, startMs: Long = 0L): VideoPlayerLease {
         checkMainThread()
         infrastructure.onViewerStreamAcquired()
+        episodes.claim(playback, startMs, ::resetForNextUse)?.let { claimed ->
+            claimed.player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            separateAudio.remove(claimed)?.let(claimed.player::removeListener)
+            watchSeparateAudio(claimed, claimed.player.currentMediaItem)
+            return claimed
+        }
         val request = infrastructure.bind(playback)
         val lease = slots.acquire(request.request)
         val player = lease.resource
         traceMediaSection(MediaTraceSections.VIEWER_PREPARE) {
-            player.setMediaSource(request.mediaSourceFactory.createMediaSource(request.mediaItem), true)
+            val source = request.mediaSourceFactory.createMediaSource(request.mediaItem)
+            if (startMs > 0L) player.setMediaSource(source, startMs) else player.setMediaSource(source, true)
             player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             player.prepare()
         }
         val playerLease = VideoPlayerLease(lease)
-        if (request.mediaItem.localConfiguration?.tag is SeparateAudioLabels) {
-            separateAudio[playerLease] = FirstSeparateAudio(player).also(player::addListener)
-        }
+        watchSeparateAudio(playerLease, request.mediaItem)
         publishCounters()
         scheduleCleanup()
         return playerLease
     }
 
+    fun queueNext(lease: VideoPlayerLease, next: VideoPlaybackRequest?) {
+        checkMainThread()
+        if (slots.isActive(lease.slotLease)) episodes.queue(lease, next)
+    }
+
+    private fun watchSeparateAudio(lease: VideoPlayerLease, item: MediaItem?) {
+        if (item?.localConfiguration?.tag is SeparateAudioLabels) {
+            separateAudio[lease] = FirstSeparateAudio(lease.player).also(lease.player::addListener)
+        }
+    }
+
     fun recycle(lease: VideoPlayerLease) {
         checkMainThread()
         if (!slots.isActive(lease.slotLease)) return
+        if (episodes.parks(lease)) {
+            lease.player.pause()
+            return
+        }
+        release(lease)
+    }
+
+    private fun resetForNextUse(player: ExoPlayer) {
+        player.setScrubbingModeEnabled(false)
+        player.clearTrackChoices()
+        player.setSubtitleDelay(0L)
+    }
+
+    private fun release(lease: VideoPlayerLease) {
+        if (!slots.isActive(lease.slotLease)) return
         traceMediaSection(MediaTraceSections.VIEWER_PLAYER_RETURN) {
-            lease.player.setScrubbingModeEnabled(false)
             lease.player.pause()
             lease.player.stop()
             lease.player.clearMediaItems()
             separateAudio.remove(lease)?.let(lease.player::removeListener)
-            lease.player.clearTrackChoices()
-            lease.player.setSubtitleDelay(0L)
+            resetForNextUse(lease.player)
         }
         slots.recycle(lease.slotLease, retainBinding = false)
         publishCounters()

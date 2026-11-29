@@ -132,6 +132,20 @@ class ViewerVideoRecoveryTest {
     }
 
     @Test
+    fun `a fallback reaches a server that joined after the player started (ADR 0228)`() {
+        val labels = mutableListOf("A")
+        val recovery = ViewerVideoRecovery(
+            ViewerMediaLoad(episode, 0),
+            ViewerEpisodeStreams(ViewerStreamAttempts(), labels.toList(), null, linksResolvedAtMs = NOW, ask = { ViewerMediaRecovery.NOTHING_NEW }, fallBack = {}),
+            "A",
+            loadStartedAtMs = NOW,
+            currentLabels = { labels },
+        )
+        labels += "B"
+        assertEquals(FallBack("B"), recovery.decide(PlayerError(badStatus)))
+    }
+
+    @Test
     fun `a decoder failure retries in place once, then the stream counts as failed`() {
         val attempts = ViewerStreamAttempts()
         val recovery = recovery(attempts)
@@ -157,7 +171,7 @@ class ViewerVideoRecoveryTest {
         val load = ViewerMediaLoad(episode, 0)
         fun key(label: String): ViewerVideoKey {
             val playback = requireNotNull(media.viewerPlayback(SourceKey.HITOMI, VideoQuality.AUTO, metered = false, streamLabel = label))
-            return ViewerVideoKey.of(load, media, label, playback)
+            return ViewerVideoKey.of(load, media, label, null, playback)
         }
         assertEquals(key("Server A").playback, key("Server B").playback)
         assertNotEquals(key("Server A"), key("Server B"))

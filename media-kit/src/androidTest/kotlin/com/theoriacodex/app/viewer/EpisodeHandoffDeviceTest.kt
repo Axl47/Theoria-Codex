@@ -1,0 +1,129 @@
+package com.theoriacodex.app.viewer
+
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class EpisodeHandoffDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val pool get() = deviceTestInfrastructure.viewerVideoPlayerPool
+    private val main = Handler(Looper.getMainLooper())
+
+    @Test
+    fun anEpisodeResumesAtItsOffsetAndRollsOnIntoTheQueuedNextInTheSamePlayer_adr_0228() {
+        StreamFixtureServer(streamFixtureRoutes(instrumentation.context.assets)).use { server ->
+            val resumed = onMain { pool.acquire(server.episode(1), loop = false, startMs = 2_500L) }
+            awaitOnMain { resumed.player.playbackState == Player.STATE_READY || resumed.player.playerError != null }
+            skipIfTheEmulatorDecoderFailed(resumed.player)
+            onMain {
+                assertTrue(resumed.player.currentPosition >= 2_000L)
+                assertFalse(server.paths().toString(), "/hls/video0.ts" in server.paths())
+                pool.recycle(resumed)
+            }
+
+            repeat(RUNS) { run ->
+                val cold = boundary(server, token = 10 + run * 4, queued = false)
+                val warm = boundary(server, token = 12 + run * 4, queued = true)
+                Log.i(DEVICE_LOG_TAG, "run=$run cold gap_ms=${cold.gapMs} requests=${cold.requests}; queued gap_ms=${warm.gapMs} requests=${warm.requests}")
+                assertEquals(0, warm.requests)
+                assertTrue(warm.samePlayer)
+                assertTrue(cold.requests > 0)
+            }
+        }
+    }
+
+    private class Boundary(val gapMs: Long, val requests: Int, val samePlayer: Boolean)
+
+    private fun boundary(server: StreamFixtureServer, token: Int, queued: Boolean): Boundary {
+        val next = server.episode(token + 1)
+        var endedAt = 0L
+        var playingAt = 0L
+        var asked = 0
+        var handed: VideoPlayerLease? = null
+        val first = onMain { pool.acquire(server.episode(token), loop = false) }
+        val firstPlayer = first.player
+        var endedAtEvent = 0L
+        val started = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && playingAt == 0L) playingAt = SystemClock.elapsedRealtime()
+            }
+        }
+        lateinit var ending: Player.Listener
+        val handOff = Runnable {
+            endedAt = endedAtEvent
+            asked = server.paths().size
+            firstPlayer.removeListener(ending)
+            pool.recycle(first)
+            handed = pool.acquire(next, loop = false).also { lease ->
+                lease.player.addListener(started)
+                lease.player.play()
+            }
+        }
+        ending = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (queued && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) handOffAfterEnd()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (!queued && playbackState == Player.STATE_ENDED) handOffAfterEnd()
+            }
+
+            private fun handOffAfterEnd() {
+                endedAtEvent = SystemClock.elapsedRealtime()
+                main.post(handOff)
+            }
+        }
+        onMain {
+            firstPlayer.addListener(ending)
+            if (queued) pool.queueNext(first, next)
+            firstPlayer.play()
+        }
+        awaitOnMain(timeoutMs = 30_000L) { playingAt != 0L || firstPlayer.playerError != null || handed?.player?.playerError != null }
+        skipIfTheEmulatorDecoderFailed(firstPlayer)
+        val lease = checkNotNull(handed)
+        return onMain {
+            assertNull(lease.player.playerError)
+            lease.player.removeListener(started)
+            Boundary(playingAt - endedAt, server.paths().size - asked, lease.player === firstPlayer).also { pool.recycle(lease) }
+        }
+    }
+
+    private fun StreamFixtureServer.episode(token: Int) =
+        VideoPlaybackRequest("$base/episode?token=$token", STREAM_FIXTURE_HEADERS, mime = "application/vnd.apple.mpegurl", cache = false)
+
+    private fun skipIfTheEmulatorDecoderFailed(player: Player) = onMain {
+        assumeTheEmulatorDecoderWorks((player.playerError?.cause as? MediaCodecDecoderException)?.codecInfo?.name)
+    }
+
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return requireNotNull(result).getOrThrow()
+    }
+
+    private fun awaitOnMain(timeoutMs: Long = 15_000L, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!onMain(condition)) {
+            check(System.currentTimeMillis() < deadline) { "Timed out waiting for the player" }
+            Thread.sleep(20L)
+        }
+    }
+
+    private companion object {
+        const val DEVICE_LOG_TAG = "EpisodeHandoffDevice"
+        const val RUNS = 3
+    }
+}

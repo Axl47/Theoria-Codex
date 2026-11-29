@@ -25,13 +25,21 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.SeriesId
+import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesKind
+import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.seriesReadingMode
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -83,7 +91,11 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         return if (sessionId == null) session else session.copy(sessionId = sessionId)
     }
 
-    suspend fun resolve(queryHash: String?, postId: PostId): Post? {
+    suspend fun resolve(queryHash: String?, postId: PostId): Post? = posts(queryHash, postId) { entry -> flow { emit(media(entry)) } }.last()
+
+    fun resolveUpdates(queryHash: String?, postId: PostId): Flow<Post?> = posts(queryHash, postId, SeriesSource::mediaUpdates)
+
+    private fun posts(queryHash: String?, postId: PostId, lookUp: SeriesSource.(SeriesEntry) -> Flow<EntryMedia>): Flow<Post?> = flow {
         val id = checkNotNull(seriesIdOf(queryHash)) { "Not a series session" }
         val stored = checkNotNull(series.repository.series(id)) { "The series is not stored" }
         val entry = checkNotNull(series.repository.listedEntry(id, postId.sourcePostId)) {
@@ -93,20 +105,26 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         val kind = id.source.seriesKind
         val source = if (downloaded == null) source(id.source) else null
         if (source != null) series.log(if (kind == SeriesKind.ANIME) LOOKING_UP_EPISODE else LOOKING_UP_CHAPTER)
-        val media = downloaded?.let(EntryMedia::Pages) ?: runCatchingPreservingCancellation { checkNotNull(source).media(entry.entry) }
-            .onFailure { Diagnostics.report("series", "${id.source.id} ${kind.mediaName} failed to load: ${failureKinds(it)}") }
-            .getOrThrow()
+        val updates = downloaded?.let { flowOf(EntryMedia.Pages(it)) } ?: checkNotNull(source).lookUp(entry.entry)
+            .catch { error ->
+                Diagnostics.report("series", "${id.source.id} ${kind.mediaName} failed to load: ${failureKinds(error)}")
+                throw error
+            }
         val cover = series.covers.address(stored.series)
-        return when (media) {
-            is EntryMedia.Pages -> {
-                check(kind == SeriesKind.MANGA) { WRONG_MEDIA }
-                media.pages.takeIf { it.isNotEmpty() }?.let { chapterPost(stored.series, entry.entry, cover, it) }
-            }
-            is EntryMedia.Streams -> {
-                check(kind == SeriesKind.ANIME) { WRONG_MEDIA }
-                episodePost(stored.series, entry.entry, cover, media.streams).also { check(it.media.isNotEmpty()) { NO_STREAM } }
-            }
-        }
+        emitAll(
+            updates.map { media ->
+                when (media) {
+                    is EntryMedia.Pages -> {
+                        check(kind == SeriesKind.MANGA) { WRONG_MEDIA }
+                        media.pages.takeIf { it.isNotEmpty() }?.let { chapterPost(stored.series, entry.entry, cover, it) }
+                    }
+                    is EntryMedia.Streams -> {
+                        check(kind == SeriesKind.ANIME) { WRONG_MEDIA }
+                        episodePost(stored.series, entry.entry, cover, media.streams).also { check(it.media.isNotEmpty()) { NO_STREAM } }
+                    }
+                }
+            },
+        )
     }
 
     fun recordPageProgress(session: ViewerSession, post: Post, page: Int, pageOffset: Float? = null) {

@@ -16,6 +16,8 @@ import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 
 class AniyomiSeriesSource internal constructor(
     private val source: AnimeSource,
@@ -63,7 +65,9 @@ class AniyomiSeriesSource internal constructor(
         }
     }
 
-    override suspend fun media(entry: SeriesEntry): EntryMedia = calls.calling {
+    override suspend fun media(entry: SeriesEntry): EntryMedia = mediaUpdates(entry).last()
+
+    override fun mediaUpdates(entry: SeriesEntry): Flow<EntryMedia> = calls.flowing {
         val episode = listedEpisodes[entry.address] ?: SEpisode.create().apply {
             url = entry.address
             name = entry.name
@@ -71,7 +75,7 @@ class AniyomiSeriesSource internal constructor(
             scanlator = entry.translatorGroup
             entry.uploadedAtEpochMs?.let { date_upload = it }
         }
-        streams.of(episode)
+        streams.updates(episode)
     }
 
     override fun webUrl(series: Series): String? =
