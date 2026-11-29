@@ -129,6 +129,7 @@ private suspend fun prefetchViewerVideoMedia(
     if (playback.usesSharedCache()) return context.videoPlaybackInfrastructure().prefetch(playback, maxBytes)
     val location = playback.location
     if (!playback.readsAheadFreely() || !playback.cache || location.startsWith("content://", true)) {
+        context.videoPlaybackInfrastructure().warm(playback)
         return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
     }
     val bytes = File(location).takeIf(File::isFile)?.length()?.takeIf { it > 0L }

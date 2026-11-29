@@ -1,5 +1,6 @@
 package com.theoriacodex.app.sourceauth
 
+import java.util.concurrent.atomic.AtomicLong
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.source.CustomSourceIds
 import com.theoriacodex.domain.source.SiteCredentials
@@ -163,6 +164,8 @@ internal class VersionedSourceCredentialsStore(
         CredentialStoreRecoveryState.Loading,
     )
     private var loadedSnapshot: SourceCredentialSnapshot? = null
+    private val writes = AtomicLong()
+    val revision: Long get() = writes.get()
 
     override val recoveryState: StateFlow<CredentialStoreRecoveryState> =
         mutableRecoveryState.asStateFlow()
@@ -208,6 +211,7 @@ internal class VersionedSourceCredentialsStore(
                 return@withLock false
             }
             loadedSnapshot = null
+            writes.incrementAndGet()
             if (envelopeStore.reset()) {
                 loadedSnapshot = SourceCredentialSnapshot()
                 mutableRecoveryState.value = CredentialStoreRecoveryState.Ready
@@ -231,6 +235,7 @@ internal class VersionedSourceCredentialsStore(
             val current = ensureLoadedLocked() ?: throw CredentialStoreUnavailableException()
             val updated = transform(current)
             if (updated == current) return@withLock
+            writes.incrementAndGet()
             when (envelopeStore.writeVerified(updated)) {
                 CredentialStoreWriteResult.Success -> {
                     loadedSnapshot = updated

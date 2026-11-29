@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,7 +142,7 @@ fun SearchResultCard(
             .fillMaxWidth()
             .newPostMarking(isNew, cardShape, MaterialTheme.colorScheme.primary)
             .testTag(searchCardTestTag(post.id))
-            .clickable {
+            .clickable(rememberFeedCardPresses(post), LocalIndication.current) {
                 viewerReturn?.openedFrom(
                     viewerReturnGrid,
                     mediaGeometry.boundsInWindow(),

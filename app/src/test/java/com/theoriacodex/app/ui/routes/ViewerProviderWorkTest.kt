@@ -12,6 +12,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.app.source.PostResolutionFlights
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -219,4 +221,46 @@ class ViewerProviderWorkTest {
             graph.shutdown()
         }
     }
+
+    @Test
+    fun `a resolution started on press opens the Viewer on the full video, and a failed open forgets it (ADR 0229)`() = runTest {
+        val listing = testPost(SourceKey.RULE34VIDEO, "kvs").copy(
+            full = null, media = listOf(ImageRef("https://cdn.test/preview.mp4", null, "video/mp4")),
+        )
+        val full = listing.copy(media = listOf(ImageRef("https://cdn.test/full.mp4", null, "video/mp4")))
+        val graph = JourneyAppContainer(
+            ApplicationProvider.getApplicationContext(), temporary.newFolder(), mapOf(SourceKey.GELBOORU to emptyList()), this,
+        )
+        try {
+            graph.awaitReady()
+            val gate = CompletableDeferred<Unit>()
+            var requests = 0
+            val delegate = requireNotNull(graph.sources.registry.adapterFor(SourceKey.GELBOORU))
+            val adapter = object : SourceAdapter by delegate {
+                override val sourceKey = SourceKey.RULE34VIDEO
+                override suspend fun resolvePost(id: PostId): Post { requests++; gate.await(); return full }
+            }
+            val registry = object : SourceAdapterRegistry by graph.sources.registry {
+                override fun adapterFor(sourceKey: SourceKey) = adapter.takeIf { sourceKey == SourceKey.RULE34VIDEO }
+            }
+            val flights = PostResolutionFlights(credentialScope = { _, _ -> "signed-out" })
+            val workflow = ViewerRouteWorkflow(
+                graph.data, this, graph.sources.copy(registry = registry, postResolutions = flights), { null },
+                graph.features.offlineMedia, providerDispatcher = StandardTestDispatcher(testScheduler),
+            )
+
+            flights.resolveAhead(listing.id, backgroundScope) { adapter.resolvePost(listing.id) }
+            val opened = async { workflow.preparePostsForLaunch(listOf(listing), ViewerLaunchContext("q", 0, ViewerStreamSource.SEARCH, 0)) }
+            runCurrent()
+            gate.complete(Unit)
+
+            assertEquals("https://cdn.test/full.mp4", opened.await().single().media.single().url)
+            assertEquals(1, requests)
+            workflow.recoverMedia(full, full.media.single(), ViewerStreamSource.SEARCH)
+            assertEquals(null, flights.cached(listing.id))
+        } finally {
+            graph.shutdown()
+        }
+    }
 }
+

@@ -24,16 +24,21 @@ import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.source.MediaSource
 import com.theoriacodex.app.diagnostics.NetworkUsage
+import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -123,6 +128,8 @@ class VideoPlaybackInfrastructure(
     internal val hasActiveViewerPlayer: Boolean
         get() = viewerPlayers.isInitialized() && viewerPlayers.value.activePlayerCount() > 0
     private val videoClient = videoHttpClient(httpClient)
+    private val warmer = VideoConnectionWarmer(videoClient)
+    private val warmUps = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sharedFactories = SharedVideoFactories(
         http = AbandoningHttpDataSourceFactory(videoClient),
         local = DefaultDataSource.Factory(appContext),
@@ -171,6 +178,12 @@ class VideoPlaybackInfrastructure(
             .setUsePlatformDiagnostics(profile.usesPlatformDiagnostics)
     }
 
+    fun warm(request: VideoPlaybackRequest): Job = warmUps.launch {
+        if (!isHttpVideoLocation(request.location) || appContext.isMediaNetworkMetered()) return@launch
+        if (request.usesSharedCache() && sharedFactories.cache.isCached(videoCacheKey(request.location, request.headers), 0L, 1L)) return@launch
+        warmer.warm(request.location, request.headers)
+    }
+
     suspend fun prefetch(
         request: VideoPlaybackRequest,
         maxBytes: Long = VIEWER_VIDEO_PREFETCH_BYTES,
@@ -193,6 +206,10 @@ class VideoPlaybackInfrastructure(
             val writer = CacheWriter(dataSource, dataSpec, null, null)
             writer.cacheCancellable()
             currentCoroutineContext().ensureActive()
+            cachedTrailingMovieSpan(sharedFactories.cache, cacheKey)?.let { tail ->
+                val tailSpec = dataSpec.buildUpon().setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
+                runCatchingPreservingCancellation { CacheWriter(dataSource, tailSpec, null, null).cacheCancellable() }
+            }
             val cachedBytes = sharedFactories.cache.getCachedBytes(
                 cacheKey,
                 0L,

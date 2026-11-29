@@ -1,0 +1,118 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.theoriacodex.app.viewer
+
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkInfo
+import android.net.Uri
+import android.os.Looper
+import androidx.media3.common.Player
+import androidx.media3.datasource.DataSpec
+import java.time.Duration
+import kotlinx.coroutines.runBlocking
+import okhttp3.Headers.Companion.toHeaders
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkInfo
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class VideoStartPathTest {
+    private val application = RuntimeEnvironment.getApplication()
+    private val movie = application.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() }
+    private val server = StreamFixtureServer(mapOf("/trailing.mov" to FixtureRoute.Body(movie)), keepAlive = true)
+    private val shared = OkHttpClient()
+    private val infrastructure = VideoPlaybackInfrastructure(application, shared)
+    private val clip = VideoPlaybackRequest("${server.base}/trailing.mov", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
+
+    @Before fun unmetered() = activeNetwork(ConnectivityManager.TYPE_WIFI)
+
+    @After fun stopServer() = server.close()
+
+    @Test fun `playback reuses the connection its warm-up opened, which a client offering other protocols cannot warm (ADR 0229)`() {
+        shared.newCall(Request.Builder().url(clip.location).headers(clip.headers.toHeaders()).header("Range", "bytes=0-0").build())
+            .execute().use { it.body.bytes() }
+        readStart()
+        assertEquals(2, server.connections.get())
+
+        runBlocking { infrastructure.warm(clip).join() }
+        val warmed = server.connections.get()
+        readStart()
+        runBlocking { infrastructure.warm(clip).join() }
+
+        assertEquals(3, warmed)
+        assertEquals(3, server.connections.get())
+        assertEquals(listOf("bytes=0-0", null, "bytes=0-0", null), server.ranges.toList())
+    }
+
+    @Test fun `a metered network never warms a connection (ADR 0229)`() {
+        activeNetwork(ConnectivityManager.TYPE_MOBILE)
+
+        runBlocking { infrastructure.warm(clip).join() }
+
+        assertEquals(0, server.connections.get())
+    }
+
+    @Test fun `prefetch also caches the movie box a file keeps after its media, so opening it never asks for the tail (ADR 0229)`() {
+        val head = 64L * 1024L
+        val moovStart = movie.size - MOOV_BYTES
+
+        runBlocking { infrastructure.prefetch(clip, maxBytes = head) }
+        assertEquals(head + MOOV_BYTES, runBlocking { infrastructure.cachedBytes(clip.location, clip.headers) })
+        val prefetched = server.ranges.size
+
+        val pool = infrastructure.viewerVideoPlayerPool
+        val lease = pool.acquire(clip)
+        until { lease.player.playbackState == Player.STATE_READY }
+        pool.recycle(lease)
+
+        val opened = server.ranges.drop(prefetched)
+        assertTrue("$opened", opened.none { range -> range?.removePrefix("bytes=")?.substringBefore('-')?.toLong() == moovStart.toLong() })
+    }
+
+    @Test fun `the box walk finds a movie box only after the media data, reading sizes in both widths (ADR 0229)`() {
+        fun box(type: String, size: Long, large: Boolean = false) =
+            if (large) bytes(1, type) + java.nio.ByteBuffer.allocate(Long.SIZE_BYTES).putLong(size).array() else bytes(size.toInt(), type)
+        val boxes = mapOf(0L to box("ftyp", 24), 24L to box("mdat", 1_000, large = true))
+        assertEquals(1_024L, mp4TrailingMovieStart(2_000) { boxes[it] })
+        assertNull(mp4TrailingMovieStart(2_000) { mapOf(0L to box("ftyp", 24), 24L to box("moov", 900))[it] })
+        assertNull(mp4TrailingMovieStart(1_024) { boxes[it] })
+    }
+
+    private fun bytes(size: Int, type: String) = java.nio.ByteBuffer.allocate(8).putInt(size).put(type.toByteArray()).array()
+
+    private fun readStart() {
+        val source = infrastructure.dataSourceFactory(clip.headers).createDataSource()
+        source.open(DataSpec(Uri.parse(clip.location)))
+        source.read(ByteArray(1_024), 0, 1_024)
+        source.close()
+    }
+
+    private fun activeNetwork(type: Int) {
+        val info = ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, type, 0, true, NetworkInfo.State.CONNECTED)
+        shadowOf(application.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(info)
+    }
+
+    private fun until(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "Timed out; requests: ${server.requests}" }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            Thread.sleep(2)
+        }
+    }
+}
+
+private const val MOOV_BYTES = 649

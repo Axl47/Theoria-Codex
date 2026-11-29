@@ -41,6 +41,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.theoriacodex.domain.model.keepingListingDataOf
 
 internal class ViewerRouteWorkflow(
     private val data: DataDependencies,
@@ -98,6 +99,7 @@ internal class ViewerRouteWorkflow(
         if (streamSource == ViewerStreamSource.SERIES) {
             return runCatchingPreservingCancellation { series?.resolve(queryHash, post.id) }.getOrNull()?.takeIf { stillApplies() }
         }
+        sources.postResolutions.forget(post.id)
         val recovered = runCatchingExceptionsPreservingCancellation {
             withContext(providerDispatcher) { recoverRemoteMedia(sources.registry, post, failedMedia) }
         }.getOrNull() ?: return null
@@ -123,13 +125,18 @@ internal class ViewerRouteWorkflow(
                 currentCoroutineContext().ensureActive()
                 val portable = offlineMedia.withoutOfflineLocations(post)
                 if (index in selected..selected + 1 && post.id in offlineIds) offlineMedia.find(post.id) ?: portable else portable
-            }
+            }.toMutableList().apply { joinPressedResolution(this, selected, offlineIds) }
         }
         return prepareViewerPostsForLaunch(availablePosts, context) { selectedPost ->
             runCatchingPreservingCancellation {
                 resolvePost(selectedPost.id, context.streamSource)
             }.getOrNull()
         }
+    }
+
+    private suspend fun joinPressedResolution(posts: MutableList<Post>, selected: Int, offlineIds: Set<PostId>) {
+        val post = posts.getOrNull(selected)?.takeIf { it.id !in offlineIds } ?: return
+        sources.postResolutions.settled(post.id, VIEWER_LAUNCH_RESOLUTION_JOIN_MS)?.let { posts[selected] = it.keepingListingDataOf(post) }
     }
 
     suspend fun restoreSession(request: ViewerRestorationRequest): ViewerSession? {
@@ -338,3 +345,5 @@ internal class ViewerRelatedShelves(private val feedOwner: (ViewerStreamSource) 
 internal fun ViewerLaunchContext.removableCodexId(): String? = queryHash.removePrefix("codex:").takeIf { id ->
     streamSource == ViewerStreamSource.CODEX && id != queryHash && id != SAVED_CODEX_ID && !isVirtualCodex(id)
 }
+
+private const val VIEWER_LAUNCH_RESOLUTION_JOIN_MS = 400L

@@ -173,6 +173,25 @@ class VersionedSourceCredentialsStoreTest {
         assertEquals(SiteCredentials("alice", "k1"), store.get("custom_booru_example"))
     }
 
+    @Test
+    fun `every credential write moves the revision and a no-op write does not (ADR 0229)`() = runTest {
+        val store = createStore(FakeEnvelopeStore())
+        val revisions = mutableListOf(store.revision)
+
+        store.saveUserApiKey(SourceKey.GELBOORU, UserApiKey("gel", "gk"))
+        revisions += store.revision
+        store.saveUserApiKey(SourceKey.GELBOORU, UserApiKey("gel", "gk"))
+        revisions += store.revision
+        store.save("custom_booru_example", SiteCredentials("alice", "k1"))
+        revisions += store.revision
+        store.clearPixivTokens()
+        revisions += store.revision
+        store.savePixivTokens(PixivAuthTokens("access", "refresh", 1234L))
+        revisions += store.revision
+
+        assertEquals(listOf(0L, 1L, 1L, 2L, 2L, 3L), revisions)
+    }
+
     private fun kotlinx.coroutines.test.TestScope.createStore(
         envelope: FakeEnvelopeStore,
     ): VersionedSourceCredentialsStore = VersionedSourceCredentialsStore(
