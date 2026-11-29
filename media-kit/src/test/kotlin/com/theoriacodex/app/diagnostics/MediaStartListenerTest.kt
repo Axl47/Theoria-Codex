@@ -27,6 +27,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class MediaStartListenerTest {
     private val log = MediaTimingLog(debugEnabled = true)
+    private var playerState = Player.STATE_IDLE
     private val player = fakePlayer()
     private val listener = MediaStartListener(player, MediaSurface.VIEWER) { surface, demandedAtMs ->
         MediaStart(MediaKind.VIDEO, surface, clock = { 0L }, log = log, trace = RecordingTrace(), demandedAtMs = demandedAtMs)
@@ -100,9 +101,12 @@ class MediaStartListenerTest {
         listener.onLoadStarted(at(400, pass = 1, window = 1), load(task = 2, bytes = 0), MediaLoadData(C.DATA_TYPE_MEDIA), 0)
         listener.onLoadCompleted(at(500, pass = 1, window = 1), load(task = 2, bytes = 200_000), MediaLoadData(C.DATA_TYPE_MEDIA))
         listener.onLoadStarted(at(600, pass = 1, window = 1), load(task = 3, bytes = 0), MediaLoadData(C.DATA_TYPE_MEDIA), 0)
+        listener.onLoadStarted(at(610, window = 1), load(task = 4, bytes = 0), MediaLoadData(C.DATA_TYPE_MANIFEST), 0)
+        listener.onLoadCompleted(at(620, window = 1), load(task = 4, bytes = 10_000), MediaLoadData(C.DATA_TYPE_MANIFEST))
         listener.onPlaybackStateChanged(at(700), Player.STATE_BUFFERING)
         listener.onPlaybackStateChanged(at(800), Player.STATE_READY)
         listener.onRenderedFirstFrame(at(950, pass = 1, window = 1), Any(), 0L)
+        playerState = Player.STATE_READY
         listener.onMediaItemTransition(at(1_000, pass = 1, window = 1, current = 1), MediaItem.fromUri("https://cdn.example/b.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         listener.onLoadCompleted(at(1_100, pass = 1, window = 1, current = 1), load(task = 3, bytes = 100_000), MediaLoadData(C.DATA_TYPE_MEDIA))
         listener.onPlaybackStateChanged(at(1_200), Player.STATE_BUFFERING)
@@ -119,16 +123,29 @@ class MediaStartListenerTest {
         assertEquals(
             listOf(
                 base.copy(protocol = MediaProtocol.HTTP, bytesLoaded = 300_000L, loadedMs = 300L, firstFrameMs = 300L, firstMotionMs = 300L, stallCount = 1, stallMs = 100L),
-                base.copy(path = MediaStartPath.QUEUED, bytesLoaded = 300_000L, loadedMs = 0L, firstFrameMs = 0L, firstMotionMs = 0L, stallCount = 1, stallMs = 300L),
+                base.copy(path = MediaStartPath.QUEUED, bytesLoaded = 310_000L, loadedMs = 0L, firstFrameMs = 0L, firstMotionMs = 0L, stallCount = 1, stallMs = 300L),
                 base.copy(path = MediaStartPath.QUEUED, loadedMs = 300L, firstFrameMs = 350L, firstMotionMs = 350L),
             ),
             log.snapshot().map { it.event },
         )
     }
 
+    @Test
+    fun `a roll-on that enters buffering in the same update is ready only when the player gets there (ADR 0227)`() {
+        listener.onMediaItemTransition(at(0), MediaItem.fromUri("https://cdn.example/a.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        listener.onPlaybackStateChanged(at(100), Player.STATE_READY)
+        playerState = Player.STATE_BUFFERING
+        listener.onMediaItemTransition(at(1_000, pass = 1, window = 1, current = 1), MediaItem.fromUri("https://cdn.example/b.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        listener.onPlaybackStateChanged(at(1_000), Player.STATE_BUFFERING)
+        listener.onPlaybackStateChanged(at(1_200), Player.STATE_READY)
+        listener.onPlaybackStateChanged(at(1_500), Player.STATE_IDLE)
+
+        assertEquals(200L, log.snapshot().last().event.loadedMs)
+    }
+
     private fun at(realtimeMs: Long, pass: Long? = null, window: Int = 0, current: Int = 0): EventTime {
-        val period = pass?.let { MediaPeriodId(Any(), it) }
-        return EventTime(realtimeMs, Timeline.EMPTY, window, period, 0L, Timeline.EMPTY, current, period, 0L, 0L)
+        val period = pass?.let { MediaPeriodId("period$window", it) }
+        return EventTime(realtimeMs, ThreeItems, window, period, 0L, ThreeItems, current, period, 0L, 0L)
     }
 
     private fun load(task: Long, bytes: Long) =
@@ -136,10 +153,29 @@ class MediaStartListenerTest {
 
     private fun position() = Player.PositionInfo(null, 0, null, null, 0, 0L, 0L, C.INDEX_UNSET, C.INDEX_UNSET)
 
+    private object ThreeItems : Timeline() {
+        override fun getWindowCount() = 3
+
+        override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window = window.set(
+            "item$windowIndex", MediaItem.EMPTY, null, C.TIME_UNSET, C.TIME_UNSET, C.TIME_UNSET,
+            false, false, null, 0L, C.TIME_UNSET, windowIndex, windowIndex, 0L,
+        )
+
+        override fun getPeriodCount() = 3
+
+        override fun getPeriod(periodIndex: Int, period: Period, setIds: Boolean): Period =
+            period.set("period$periodIndex", "period$periodIndex", periodIndex, C.TIME_UNSET, 0L)
+
+        override fun getIndexOfPeriod(uid: Any) = (uid as? String)?.removePrefix("period")?.toIntOrNull() ?: C.INDEX_UNSET
+
+        override fun getUidOfPeriod(periodIndex: Int): Any = "period$periodIndex"
+    }
+
     private fun fakePlayer(): Player = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { proxy, method, args ->
         when (method.name) {
             "hashCode" -> System.identityHashCode(proxy)
             "equals" -> proxy === args?.firstOrNull()
+            "getPlaybackState" -> playerState
             else -> null
         }
     } as Player

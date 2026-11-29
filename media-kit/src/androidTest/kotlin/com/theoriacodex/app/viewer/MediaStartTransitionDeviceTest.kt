@@ -30,7 +30,7 @@ class MediaStartTransitionDeviceTest {
     private val main = Handler(Looper.getMainLooper())
 
     @Test
-    fun aQueuedEpisodeClaimedBySeekIsTimedAsItsOwnStartFromItsPreloadedBytes_adr_0227() {
+    fun aQueuedEpisodeClaimedBySeekIsTimedAsItsOwnStartWithAllItsPreloadedBytes_adr_0227() {
         StreamFixtureServer(streamFixtureRoutes(instrumentation.context.assets)).use { server ->
             val (previous, queued) = playIntoQueued(server, token = 40) { first, next, ended ->
                 if (ended) {
@@ -42,7 +42,6 @@ class MediaStartTransitionDeviceTest {
             }
             assertNull(previous.path)
             assertEquals(MediaStartPath.QUEUED, queued.path)
-            assertTrue("$queued", (queued.bytesLoaded ?: 0L) > 0L)
         }
     }
 
@@ -51,7 +50,6 @@ class MediaStartTransitionDeviceTest {
         StreamFixtureServer(streamFixtureRoutes(instrumentation.context.assets)).use { server ->
             val (_, queued) = playIntoQueued(server, token = 50, rollOn = true) { first, _, _ -> first }
             assertEquals(MediaStartPath.QUEUED, queued.path)
-            assertTrue("$queued", (queued.bytesLoaded ?: 0L) > 0L)
         }
     }
 
@@ -109,6 +107,7 @@ class MediaStartTransitionDeviceTest {
         val (previous, queued) = events
         val firstFrameMs = checkNotNull(queued.firstFrameMs) { "$queued after $order" }
         assertTrue("$queued", firstFrameMs >= 0L)
+        assertEquals("$previous then $queued", previous.bytesLoaded, queued.bytesLoaded)
         return previous to queued
     }
 

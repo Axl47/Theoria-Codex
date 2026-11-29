@@ -36,7 +36,15 @@ data class MediaTimingEvent(
 
 data class MediaDebugRef(val source: String, val post: String? = null)
 
-class MediaTimingRecord internal constructor(val atEpochMs: Long, val event: MediaTimingEvent, val debug: MediaDebugRef?)
+val noMediaDebugRef: () -> MediaDebugRef? = { null }
+
+inline fun mediaDebugRef(crossinline ref: () -> MediaDebugRef): () -> MediaDebugRef? =
+    if (debugDiagnosticsEnabled) { { ref() } } else noMediaDebugRef
+
+class MediaTimingRecord internal constructor(val atEpochMs: Long, val event: MediaTimingEvent) {
+    var debug: MediaDebugRef? = null
+        internal set
+}
 
 class MediaTimingLog(
     private val capacity: Int = MEDIA_TIMING_CAPACITY,
@@ -54,8 +62,8 @@ class MediaTimingLog(
 
     fun record(event: MediaTimingEvent, debug: () -> MediaDebugRef? = { null }) {
         val metered = event.metered ?: meteredCheck?.let { check -> runCatching(check).getOrNull() }
-        val ref = if (debugDiagnosticsEnabled && debugEnabled) debug() else null
-        val record = MediaTimingRecord(now(), if (metered == event.metered) event else event.copy(metered = metered), ref)
+        val record = MediaTimingRecord(now(), if (metered == event.metered) event else event.copy(metered = metered))
+        if (debugDiagnosticsEnabled && debugEnabled) record.debug = debug()
         synchronized(records) {
             records[next] = record
             next = (next + 1) % capacity
@@ -91,7 +99,7 @@ private fun reportLine(record: MediaTimingRecord): String {
         "stalls=${event.stallCount}/${event.stallMs}ms",
         event.failure?.let { "failure=$it" },
         event.metered?.let { "metered=$it" },
-        record.debug?.let { ref -> "debugSource=${ref.source}" + ref.post?.let { " debugPost=$it" }.orEmpty() },
+        if (debugDiagnosticsEnabled) record.debug?.let { ref -> "debugSource=${ref.source}" + ref.post?.let { " debugPost=$it" }.orEmpty() } else null,
     )
     return "${Instant.ofEpochMilli(record.atEpochMs)} ${event.kind} ${event.surface} ${fields.joinToString(" ")}"
 }

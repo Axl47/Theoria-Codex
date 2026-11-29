@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.source.MediaLoadData
 import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.recordMediaTraceEvent
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 class MediaStartListener(
@@ -36,11 +37,13 @@ class MediaStartListener(
     private var seeking = false
     private var firstPass: Long? = null
     private val loads = HashMap<Long, Load>()
-    private val queuedBytes = HashMap<Long, Long>()
+    private val queuedBytes = HashMap<Any, Long>()
+    private val player = WeakReference(player)
+    private var currentItem: Any? = null
     private var nextFramePass: Long? = null
     private var nextFrameAt = 0L
 
-    private class Load(val pass: Long?, val current: Boolean, var counted: Long = 0L)
+    private class Load(val item: Any?, val pass: Long?, var counted: Long = 0L)
 
     init {
         synchronized(listeners) { listeners[player] = this }
@@ -123,9 +126,11 @@ class MediaStartListener(
         recordMediaTraceEvent(MediaTraceSections.MEDIA_LOAD)
         val start = current ?: return
         val pass = eventTime.mediaPeriodId?.windowSequenceNumber
-        val currentItem = eventTime.windowIndex == eventTime.currentWindowIndex
-        if (firstPass == null && currentItem) firstPass = pass
-        loads.putIfAbsent(loadEventInfo.loadTaskId, Load(pass, currentItem))
+        val item = itemOf(eventTime)
+        if (currentItem == null && eventTime.windowIndex == eventTime.currentWindowIndex) currentItem = item
+        loads.putIfAbsent(loadEventInfo.loadTaskId, Load(item, pass))
+        if (item != currentItem) return
+        if (firstPass == null) firstPass = pass
         if (start.protocol == null) start.protocol = protocolOf(loadEventInfo.uri.scheme)
         if (start.container == null) {
             start.container = when (Util.inferContentTypeForUriAndMimeType(loadEventInfo.uri, mimeTypeOf(eventTime))) {
@@ -152,7 +157,8 @@ class MediaStartListener(
 
     override fun onVideoInputFormatChanged(eventTime: EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
         val start = current ?: return
-        if (start.container == null) start.container = containerOf(format.containerMimeType)
+        val pass = eventTime.mediaPeriodId?.windowSequenceNumber
+        if (start.container == null && (pass == null || pass == firstPass)) start.container = containerOf(format.containerMimeType)
     }
 
     override fun onPlayerError(eventTime: EventTime, error: PlaybackException) {
@@ -170,9 +176,14 @@ class MediaStartListener(
         if (added <= 0L) return
         load.counted = loadEventInfo.bytesLoaded
         when {
-            load.pass == firstPass || (load.pass == null && load.current) -> start.addBytes(added)
-            load.pass != null && !load.current -> queuedBytes[load.pass] = (queuedBytes[load.pass] ?: 0L) + added
+            load.item == currentItem -> if (load.pass == null || load.pass == firstPass) start.addBytes(added)
+            load.item != null -> queuedBytes[load.item] = (queuedBytes[load.item] ?: 0L) + added
         }
+    }
+
+    private fun itemOf(eventTime: EventTime, index: Int = eventTime.windowIndex): Any? {
+        val timeline = eventTime.timeline
+        return if (timeline.isEmpty || index >= timeline.windowCount) null else timeline.getWindow(index, window).uid
     }
 
     private fun noteDuration(start: MediaStart, eventTime: EventTime) {
@@ -195,6 +206,7 @@ class MediaStartListener(
             readyOnce = false
             seeking = false
             firstPass = null
+            currentItem = itemOf(eventTime, eventTime.currentWindowIndex)
             loads.clear()
             queuedBytes.clear()
             nextFramePass = null
@@ -202,17 +214,19 @@ class MediaStartListener(
 
     private fun startQueued(eventTime: EventTime, alreadyReady: Boolean) {
         val pass = eventTime.mediaPeriodId?.windowSequenceNumber
-        val carried = pass?.let(queuedBytes::get)
-        val kept = loads.filterValues { it.pass != null && it.pass == pass }
+        val item = itemOf(eventTime)
+        val carried = item?.let(queuedBytes::get)
+        val kept = loads.filterValues { it.item != null && it.item == item }
         val shownAt = nextFrameAt.takeIf { pass != null && nextFramePass == pass }
         val beganAt = minOf(eventTime.realtimeMs, shownAt ?: eventTime.realtimeMs)
         val start = start(eventTime, beganAt)
         start.path = MediaStartPath.QUEUED
         noteDuration(start, eventTime)
+        currentItem = item
         firstPass = pass
         loads.putAll(kept)
         carried?.let(start::addBytes)
-        if (alreadyReady && playbackState == Player.STATE_READY) {
+        if (alreadyReady && player.get()?.playbackState == Player.STATE_READY) {
             readyOnce = true
             start.loaded(beganAt)
         }
