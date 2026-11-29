@@ -242,7 +242,7 @@ private fun rememberViewerOwner(
         ViewerViewModel.factory(
             playbackModeProvider = { latestConfig.value.playbackMode },
             postResolver = object : ViewerPostResolver {
-                override suspend fun resolve(session: com.theoriacodex.app.viewer.state.ViewerSessionIdentity, postId: PostId) =
+                override fun resolve(session: com.theoriacodex.app.viewer.state.ViewerSessionIdentity, postId: PostId) =
                     latestDependencies.value.postResolver.resolve(session, postId)
                 override fun requiresResolution(post: Post) = latestDependencies.value.postResolver.requiresResolution(post)
             },

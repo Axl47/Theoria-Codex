@@ -78,6 +78,7 @@ internal class ViewerEpisodeOptions(
     val pickedLabel: String?,
     val linksResolvedAtMs: Long?,
     val fallBack: (label: String) -> Unit,
+    val next: ViewerNextEpisode? = null,
 )
 
 @Composable

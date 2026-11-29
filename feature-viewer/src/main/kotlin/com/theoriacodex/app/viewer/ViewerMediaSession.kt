@@ -26,14 +26,33 @@ fun createViewerMediaSession(
             super.setPlayWhenReady(playWhenReady)
         }
         override fun getAvailableCommands(): Player.Commands =
-            super.getAvailableCommands().buildUpon().remove(Player.COMMAND_SET_REPEAT_MODE).build()
-        override fun isCommandAvailable(command: Int) = command != Player.COMMAND_SET_REPEAT_MODE && super.isCommandAvailable(command)
+            super.getAvailableCommands().buildUpon().removeAll(*VIEWER_SESSION_WITHHELD_COMMANDS).build()
+        override fun isCommandAvailable(command: Int) = command !in VIEWER_SESSION_WITHHELD_COMMANDS && super.isCommandAvailable(command)
         override fun setRepeatMode(repeatMode: Int) = Unit
+        override fun seekToNext() = Unit
+        override fun seekToNextMediaItem() = Unit
+        override fun seekToPreviousMediaItem() = Unit
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+            if (mediaItemIndex == currentMediaItemIndex) super.seekTo(mediaItemIndex, positionMs)
+        }
+        override fun seekToDefaultPosition(mediaItemIndex: Int) {
+            if (mediaItemIndex == currentMediaItemIndex) super.seekToDefaultPosition(mediaItemIndex)
+        }
     }
     return MediaSession.Builder(context.applicationContext, controlledPlayer)
         .setId("theoria-viewer-${java.util.UUID.randomUUID()}")
         .build()
 }
+
+private val VIEWER_SESSION_WITHHELD_COMMANDS = intArrayOf(
+    Player.COMMAND_SET_REPEAT_MODE,
+    Player.COMMAND_SEEK_TO_NEXT,
+    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+    Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+    Player.COMMAND_CHANGE_MEDIA_ITEMS,
+    Player.COMMAND_SET_MEDIA_ITEM,
+)
 
 fun attachViewerMediaSession(
     lifecycle: androidx.lifecycle.Lifecycle,

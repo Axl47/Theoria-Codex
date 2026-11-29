@@ -14,9 +14,16 @@ import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import java.util.IdentityHashMap
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -29,23 +36,87 @@ internal class AniyomiStreams(
     private val http = source as? AnimeHttpSource
     private val hasServerList = declaresServerList(source.javaClass)
 
-    data class Limits(val serverMs: Long = SERVER_LIMIT_MS, val listMs: Long = LIST_LIMIT_MS)
+    data class Limits(val serverMs: Long = SERVER_LIMIT_MS, val listMs: Long = LIST_LIMIT_MS, val preferredHoldMs: Long = PREFERRED_HOLD_MS)
 
-    suspend fun of(episode: SEpisode): EntryMedia.Streams {
+    suspend fun of(episode: SEpisode): EntryMedia.Streams = updates(episode).last()
+
+    fun updates(episode: SEpisode): Flow<EntryMedia.Streams> = channelFlow {
         val servers = abandoning("the server list", limits.listMs) { servers(episode) } ?: throw noServerAnswered()
-        val answers = coroutineScope {
-            servers.map { server -> async { attempt { abandoning(server.hosterName, limits.serverMs) { videos(server) } } } }.awaitAll()
+        val answers = Channel<Answer>(Channel.UNLIMITED)
+        servers.forEachIndexed { index, server ->
+            launch {
+                val outcome = attempt {
+                    abandoning(server.hosterName, limits.serverMs) {
+                        videos(server) { place, video -> answers.trySend(Answer.Resolved(index, place, video)) }
+                    }
+                }
+                answers.send(Answer.Settled(index, outcome))
+            }
         }
-        val failures = answers.mapNotNull { it.exceptionOrNull() }.map(calls::failure)
-        val found = answers.zip(servers).flatMap { (answer, server) -> answer.getOrNull().orEmpty().map { it to server } }
-        if (found.isEmpty()) {
-            failures.mostUseful()?.let { throw it }
-            if (answers.any { it.isSuccess && it.getOrNull() == null }) throw noServerAnswered()
+        val board = Board(servers)
+        var hold: Job? = null
+        var sent: List<MediaStream>? = null
+        while (!board.allSettled) {
+            board.take(answers.receive())
+            if (board.found.isNotEmpty() && !board.released && hold == null) hold = launch { delay(limits.preferredHoldMs); answers.send(Answer.HoldOver) }
+            if (board.released) board.streams().takeIf { it != sent }?.let { send(EntryMedia.Streams(it)); sent = it }
+        }
+        hold?.cancel()
+        if (board.found.isEmpty()) send(board.emptyAnswer())
+    }
+
+    private sealed interface Answer {
+        data class Resolved(val server: Int, val place: Int, val video: Video?) : Answer
+        data class Settled(val server: Int, val outcome: Result<Unit?>) : Answer
+        data object HoldOver : Answer
+    }
+
+    private inner class Board(private val servers: List<Hoster>) {
+        val found = sortedMapOf<Pair<Int, Int>, Video>(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
+        private val failures = sortedMapOf<Int, Throwable>()
+        private var holdOver = false
+        private var cutOff = false
+        private val answered = List(servers.size) { mutableSetOf<Int>() }
+        private val closed = BooleanArray(servers.size)
+
+        val allSettled get() = closed.all { it }
+
+        val released: Boolean get() {
+            val (server, place) = found.keys.firstOrNull() ?: return false
+            return holdOver || allSettled || (0 until server).all { closed[it] } &&
+                (closed[server] || (0 until place).all { it in answered[server] })
+        }
+
+        fun take(answer: Answer) {
+            when (answer) {
+                is Answer.Resolved -> answered(answer.server, answer.place, answer.video)
+                is Answer.Settled -> settled(answer.server, answer.outcome.onFailure { failures[answer.server] = calls.failure(it) })
+                Answer.HoldOver -> holdOver = true
+            }
+        }
+
+        fun emptyAnswer(): EntryMedia.Streams {
+            failures.values.toList().mostUseful()?.let { throw it }
+            if (cutOff) throw noServerAnswered()
             return EntryMedia.Streams(emptyList())
         }
-        val serverOf = found.toMap(IdentityHashMap())
-        val videos = found.map { it.first }.let { all -> http?.run { all.sortVideos() } ?: all }
-        return EntryMedia.Streams(videos.sortedByDescending { it.preferred }.map { it.toStream(serverOf[it]) })
+
+        private fun answered(server: Int, place: Int, video: Video?) {
+            if (closed[server]) return
+            answered[server] += place
+            if (video != null) found[server to place] = video
+        }
+
+        private fun settled(server: Int, outcome: Result<Unit?>) {
+            closed[server] = true
+            if (outcome.isSuccess && outcome.getOrNull() == null) cutOff = true
+        }
+
+        fun streams(): List<MediaStream> {
+            val serverOf = IdentityHashMap<Video, Hoster>().apply { found.forEach { (key, video) -> put(video, servers[key.first]) } }
+            val videos = found.values.toList().let { all -> http?.run { all.sortVideos() } ?: all }
+            return videos.sortedByDescending { it.preferred }.map { it.toStream(serverOf[it]) }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -62,12 +133,9 @@ internal class AniyomiStreams(
         return http?.run { servers.sortHosters() } ?: servers
     }
 
-    private suspend fun videos(server: Hoster): List<Video> = coroutineScope {
-        val outcomes = (server.videoList ?: source.getVideoList(server)).map { video -> async { attempt { finished(video) } } }.awaitAll()
-        outcomes.mapNotNull { it.getOrNull() }.ifEmpty {
-            outcomes.mapNotNull { it.exceptionOrNull() }.mostUseful()?.let { throw it }
-            emptyList()
-        }
+    private suspend fun videos(server: Hoster, answered: (place: Int, Video?) -> Unit) = coroutineScope {
+        val outcomes = (server.videoList ?: source.getVideoList(server)).mapIndexed { place, video -> async { attempt { finished(video) }.also { answered(place, it.getOrNull()) } } }.awaitAll()
+        if (outcomes.none { it.getOrNull() != null }) outcomes.mapNotNull { it.exceptionOrNull() }.mostUseful()?.let { throw it }
     }
 
     private fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull()
@@ -132,6 +200,8 @@ internal class AniyomiStreams(
         const val SERVER_LIMIT_MS = 6_000L
 
         const val LIST_LIMIT_MS = 50_000L
+
+        const val PREFERRED_HOLD_MS = 1_000L
         private const val HLS_MIME = "application/x-mpegURL"
         private const val DASH_MIME = "application/dash+xml"
         private val FILE_EXTENSIONS = listOf(".mp4", ".mkv", ".webm")
