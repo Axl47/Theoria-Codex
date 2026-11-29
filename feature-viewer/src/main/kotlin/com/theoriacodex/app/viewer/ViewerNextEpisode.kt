@@ -11,7 +11,7 @@ internal data class ViewerNextEpisode(val key: ViewerMediaKey, val media: ImageR
 internal fun ViewerFrame.nextEpisodeAfter(postPage: Int): ViewerNextEpisode? {
     if (!watching || uiState.controls.playback.completed) return null
     val media = navigation.pages.getOrNull(postPage + 1)?.media?.singleOrNull()?.takeIf { it.ref.streams.isNotEmpty() } ?: return null
-    return ViewerNextEpisode(media.key, media.ref, uiState.controls.episode.streamLabelFor(media.key))
+    return ViewerNextEpisode(media.key, media.ref, uiState.controls.episode.streamFor(media.key, media.ref)?.label)
 }
 
 @Composable

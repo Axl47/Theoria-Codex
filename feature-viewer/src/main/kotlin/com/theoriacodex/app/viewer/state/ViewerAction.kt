@@ -117,7 +117,13 @@ sealed interface ViewerAction {
     data object Dismiss : ViewerAction
 }
 
-data class ViewerPrefetchRequest(val key: ViewerMediaKey, val distance: Int, val decode: Boolean, val pageWidthPx: Int? = null)
+data class ViewerPrefetchRequest(
+    val key: ViewerMediaKey,
+    val distance: Int,
+    val decode: Boolean,
+    val pageWidthPx: Int? = null,
+    val streamLabel: String? = null,
+)
 
 sealed interface ViewerEffect {
     val session: ViewerSessionIdentity
