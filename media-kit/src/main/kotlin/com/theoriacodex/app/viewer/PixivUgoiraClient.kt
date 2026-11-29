@@ -169,8 +169,8 @@ class PixivUgoiraClient constructor(
                 val playback = withFirstFrameDeadline { firstFrameShown ->
                     cached(key.postId, key.sizeBucket) ?: loadOrThrow(key.postId, key.sizeBucket) { partial ->
                         if (!partial.isComplete) {
-                            updates.value = Result.success(partial)
                             firstFrameShown()
+                            updates.value = Result.success(partial)
                         }
                     }
                 }
@@ -215,6 +215,11 @@ class PixivUgoiraClient constructor(
         try {
             val archive = archiveFor(postId, UgoiraArchivePriority.PREFETCH)
             archive.file.copyTo(destination, overwrite = true)
+            if (!isValidArchive(destination, archive.metadata.frames)) {
+                destination.delete()
+                forgetCachedArchive(postId, archive.file)
+                throw InvalidUgoiraArchive()
+            }
             writeUgoiraFrameMetadata(destination, archive.metadata.frames)
             check(readUgoiraFrameMetadata(destination) != null) { "Could not save animation timing" }
         } finally {

@@ -2,6 +2,7 @@ package com.theoriacodex.app.media
 
 import java.io.IOException
 import java.nio.ByteBuffer
+import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +59,17 @@ class AnimatedWebPDecoderTest {
         assertTrue(mapped.isDirect)
         assertArrayEquals(byteArrayOf(1, 2, 3, 4), ByteArray(4).also { mapped.duplicate().get(it) })
         assertThrows(IOException::class.java) { mapAnimatedWebPFile(overLimit, maxBytes = 4L) }
+    }
+
+    @Test
+    fun `a streamed source is spooled up to the limit and its temporary file never outlives the mapping (ADR 0230)`() {
+        val directory = temporaryFolder.newFolder("spool")
+
+        val mapped = mapSpooledAnimatedWebP(Buffer().write(byteArrayOf(1, 2, 3, 4)), directory, maxBytes = 4L)
+
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), ByteArray(4).also { mapped.duplicate().get(it) })
+        assertThrows(IOException::class.java) { mapSpooledAnimatedWebP(Buffer().write(ByteArray(5)), directory, maxBytes = 4L) }
+        assertEquals(emptyList<String>(), directory.list().orEmpty().toList())
     }
 
     @Test

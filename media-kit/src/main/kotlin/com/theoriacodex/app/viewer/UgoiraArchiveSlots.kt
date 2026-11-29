@@ -47,8 +47,14 @@ internal class UgoiraArchiveSlots(permits: Int) {
 
     private fun release() {
         val next = synchronized(lock) {
-            val next = waiting.maxByOrNull { it.priority() }
-            if (next == null) available++ else waiting.remove(next)
+            val next = waiting.maxByOrNull(Waiter::rank)
+            if (next == null) {
+                available++
+            } else {
+                val index = waiting.indexOf(next)
+                waiting.subList(0, index).forEach { it.bypassed++ }
+                waiting.removeAt(index)
+            }
             next
         }
         next?.granted?.complete(Unit)
@@ -56,5 +62,10 @@ internal class UgoiraArchiveSlots(permits: Int) {
 
     private class Waiter(val priority: () -> UgoiraArchivePriority) {
         val granted = CompletableDeferred<Unit>()
+        var bypassed = 0
+
+        fun rank(): Int = if (bypassed >= UGOIRA_SLOT_MAX_BYPASSES) Int.MAX_VALUE else priority().ordinal
     }
 }
+
+internal const val UGOIRA_SLOT_MAX_BYPASSES = 3

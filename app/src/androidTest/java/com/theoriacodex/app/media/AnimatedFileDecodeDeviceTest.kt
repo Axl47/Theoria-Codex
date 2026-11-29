@@ -47,18 +47,20 @@ class AnimatedFileDecodeDeviceTest {
     private val context = instrumentation.targetContext
 
     @Test
-    fun cachedGifWithTinyDelaysPlaysAtOneHundredMillisecondsFromItsFile_adr_0230() = runBlocking {
+    fun cachedGifWithTinyDelaysPlaysAtOneHundredMillisecondsFromItsFile_adr_0230() = runBlocking<Unit> {
         val fileBacked = gifLoader("file-backed", FileBackedGifDecoder.Factory(), ImageDecoderDecoder.Factory())
         val coilRewrite = gifLoader("coil-rewrite", ImageDecoderDecoder.Factory())
         try {
             val small = tinyDelayGif(paddingBytes = 0)
-            assertEquals(GIF_PATCHED_DELAY_MS, firstFrameDelayMs(decodeCached(fileBacked, small)))
-            assertEquals(GIF_PATCHED_DELAY_MS, firstFrameDelayMs(decodeCached(coilRewrite, small)))
-            assertTrue(cachedBytes(fileBacked).toList() != small.toList())
+            assertEquals(GIF_PATCHED_DELAY_MS, firstFrameDelayMs(decodeCached(fileBacked.also { cacheGif(it, small) })))
+            assertEquals(GIF_PATCHED_DELAY_MS, firstFrameDelayMs(decodeCached(coilRewrite.also { cacheGif(it, small) })))
+            assertTrue(!cachedBytes(fileBacked).contentEquals(small))
 
             val large = tinyDelayGif(paddingBytes = LARGE_PADDING_BYTES)
-            val oldHeap = allocatedWhile { decodeCached(coilRewrite, large) }
-            val newHeap = allocatedWhile { decodeCached(fileBacked, large) }
+            cacheGif(coilRewrite, large)
+            val oldHeap = allocatedWhile { decodeCached(coilRewrite) }
+            cacheGif(fileBacked, large)
+            val newHeap = allocatedWhile { decodeCached(fileBacked) }
             Log.i(METRIC_TAG, "gif bytes=${large.size} coilRewriteAllocated=$oldHeap fileBackedAllocated=$newHeap")
             assertTrue("file-backed GIF decode allocated $newHeap bytes", newHeap < large.size / 4)
         } finally {
@@ -68,7 +70,7 @@ class AnimatedFileDecodeDeviceTest {
     }
 
     @Test
-    fun animatedWebPDecodesItsFramesFromAMappedFile_adr_0230() = runBlocking {
+    fun animatedWebPDecodesItsFramesFromAMappedFile_adr_0230() = runBlocking<Unit> {
         val fixture = Base64.decode(instrumentation.context.assets.open("animated/two-frame.webp.b64").bufferedReader().use { it.readText() }.trim(), Base64.DEFAULT)
         val file = File(context.cacheDir, "mapped-fixture.webp").apply { writeBytes(paddedWebP(fixture, LARGE_PADDING_BYTES)) }
         val loader = ImageLoader.Builder(context).components { add(AnimatedWebPDecoder.Factory()) }.build()
@@ -92,7 +94,7 @@ class AnimatedFileDecodeDeviceTest {
     }
 
     @Test
-    fun fixtureUgoiraPlaysAtItsOwnFrameDelays_adr_0230() = runBlocking {
+    fun fixtureUgoiraPlaysAtItsOwnFrameDelays_adr_0230() = runBlocking<Unit> {
         val directory = File(context.cacheDir, "ugoira-device-test").apply { deleteRecursively(); mkdirs() }
         val client = PixivUgoiraClient(
             credentialsProvider = FixtureCredentials,
@@ -130,12 +132,15 @@ class AnimatedFileDecodeDeviceTest {
             .build()
     }
 
-    private suspend fun decodeCached(loader: ImageLoader, gif: ByteArray): Drawable {
+    private fun cacheGif(loader: ImageLoader, gif: ByteArray) {
         val cache = requireNotNull(loader.diskCache)
         cache.remove(GIF_URL)
         val editor = requireNotNull(cache.openEditor(GIF_URL))
         cache.fileSystem.sink(editor.data).buffer().use { it.write(gif) }
         editor.commit()
+    }
+
+    private suspend fun decodeCached(loader: ImageLoader): Drawable {
         val request = ImageRequest.Builder(context).data(GIF_URL).allowHardware(false)
             .memoryCachePolicy(CachePolicy.DISABLED).networkCachePolicy(CachePolicy.DISABLED).build()
         return (loader.execute(request) as SuccessResult).drawable.unwrap()
@@ -224,9 +229,10 @@ class AnimatedFileDecodeDeviceTest {
     }
 
     private fun ByteArrayOutputStream.writeSubBlocks(data: ByteArray) {
-        data.toList().chunked(GIF_SUB_BLOCK_BYTES).forEach { block ->
-            write(block.size)
-            write(block.toByteArray())
+        for (offset in data.indices step GIF_SUB_BLOCK_BYTES) {
+            val size = minOf(GIF_SUB_BLOCK_BYTES, data.size - offset)
+            write(size)
+            write(data, offset, size)
         }
         write(0)
     }
