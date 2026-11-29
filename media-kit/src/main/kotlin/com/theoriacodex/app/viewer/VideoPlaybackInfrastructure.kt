@@ -354,6 +354,10 @@ fun Context.videoPlaybackInfrastructure(): VideoPlaybackInfrastructure {
     return owner.videoPlaybackInfrastructure
 }
 
+fun Context.warmVideoConnection(request: VideoPlaybackRequest) {
+    (applicationContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure?.warm(request)
+}
+
 internal fun videoCacheKey(
     location: String,
     headers: Map<String, String>,

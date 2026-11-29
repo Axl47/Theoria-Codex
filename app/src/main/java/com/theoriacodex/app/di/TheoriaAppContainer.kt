@@ -511,8 +511,8 @@ internal class DefaultTheoriaAppContainer(
     )
 
     private val postResolutions = PostResolutionFlights(
-        resolvedPostCredentialScope({ credentialStore.revision }, ::keepsOwnCredentials) { url ->
-            listOfNotNull(cookieBridge.cookiesFor(url), cookieBridge.mediaAuthorizationFor(url)).joinToString("\u0000")
+        resolvedPostCredentialScope({ credentialStore.revision }, ::keepsOwnCredentials) { source ->
+            savedSite(source)?.baseUrl?.let(cookieBridge::cookiesFor)
         },
     )
 
@@ -606,8 +606,9 @@ internal class DefaultTheoriaAppContainer(
 
     override val extensionSites: ExtensionSites? get() = extensionHost
 
-    private fun keepsOwnCredentials(source: SourceKey): Boolean =
-        source !in SourceKey.builtIns && customSites.sites.value.none { site -> site.sourceId == source.id }
+    private fun savedSite(source: SourceKey) = customSites.sites.value.firstOrNull { site -> site.sourceId == source.id }
+
+    private fun keepsOwnCredentials(source: SourceKey): Boolean = source !in SourceKey.builtIns && savedSite(source) == null
 
     private var seriesScheduling: Job? = null
 

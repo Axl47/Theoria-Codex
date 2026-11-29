@@ -109,7 +109,7 @@ class PostResolutionFlightsTest {
     fun `a resolved post is reused within its time, never across credential scopes, and is forgotten on request (ADR 0229)`() = runTest {
         var scope = "signed-in"
         var nowMs = 0L
-        val flights = PostResolutionFlights(credentialScope = { _, _ -> scope }, now = { nowMs })
+        val flights = PostResolutionFlights(credentialScope = { scope }, now = { nowMs })
         var requests = 0
         val fetch: suspend () -> Post? = { requests++; post }
 
@@ -133,31 +133,52 @@ class PostResolutionFlightsTest {
     }
 
     @Test
-    fun `a credential change during a resolution keeps its result out of the cache (ADR 0229)`() = runTest {
-        var generation = 0L
-        val flights = PostResolutionFlights(resolvedPostCredentialScope({ generation }) { null })
+    fun `a sign-out or a failed open during a resolution keeps its result out of the cache (ADR 0229)`() = runTest {
+        var cookies = "session=a"
+        val flights = PostResolutionFlights(resolvedPostCredentialScope({ 0L }, siteCookies = { cookies }))
 
-        flights.resolve(id) { generation++; post }
-
+        flights.resolve(id) { cookies = ""; post }
         assertNull(flights.cached(id))
+
+        flights.resolve(id) { flights.forget(id); post }
+        assertNull(flights.cached(id))
+    }
+
+    @Test
+    fun `callers under different credential scopes never share a resolution (ADR 0229)`() = runTest {
+        var scope = "signed-in"
+        val flights = PostResolutionFlights(credentialScope = { scope })
+        val release = CompletableDeferred<Unit>()
+        val signedOut = post.copy(pageUrl = "https://example.test/signed-out")
+        val first = async { flights.resolve(id) { release.await(); post } }
+        runCurrent()
+
+        scope = "signed-out"
+        val second = async { flights.resolve(id) { signedOut } }
+        release.complete(Unit)
+
+        assertSame(post, first.await())
+        assertSame(signedOut, second.await())
+        assertSame(signedOut, flights.cached(id))
     }
 
     @Test
     fun `the credential scope follows the site's cookies and leaves out a source that keeps its own credentials (ADR 0229)`() {
         var cookies = "session=a"
         val extension = requireNotNull(SourceKey.parse("custom_extension_test"))
-        val scope = resolvedPostCredentialScope({ 0L }, { it == extension }) { url -> cookies.takeIf { url.startsWith("https://site.test/") } }
-        val signedIn = scope(SourceKey.IWARA, "https://site.test/1")
+        val scope = resolvedPostCredentialScope({ 0L }, { it == extension }) { cookies }
+        val signedIn = scope(SourceKey.IWARA)
 
         cookies = "session=b"
 
-        assertNotEquals(signedIn, scope(SourceKey.IWARA, "https://site.test/1"))
-        assertNull(scope(extension, "https://site.test/1"))
+        assertNotEquals(signedIn, scope(SourceKey.IWARA))
+        assertNull(scope(extension))
     }
 
     @Test
     fun `a resolution started ahead is joined by a later open for a bounded time and starts nothing itself (ADR 0229)`() = runTest {
-        val flights = PostResolutionFlights(credentialScope = { _, _ -> "scope" })
+        var scope = "signed-in"
+        val flights = PostResolutionFlights(credentialScope = { scope })
         val release = CompletableDeferred<Unit>()
         var requests = 0
 
@@ -165,6 +186,9 @@ class PostResolutionFlightsTest {
         flights.resolveAhead(id, backgroundScope) { requests++; release.await(); post }
         runCurrent()
         assertNull(flights.settled(id, waitMs = 100))
+        scope = "signed-out"
+        assertNull(flights.settled(id, waitMs = 100))
+        scope = "signed-in"
         release.complete(Unit)
 
         assertSame(post, flights.settled(id, waitMs = 100))

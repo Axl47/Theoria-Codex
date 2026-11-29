@@ -24,11 +24,13 @@ internal class VideoConnectionWarmer(
         val url = location.toHttpUrlOrNull() ?: return false
         val origin = url.origin()
         val at = now()
-        val last = warmedAt[origin]
-        if (last != null && at - last < WARM_UP_REPEAT_MS) return false
-        if (!inFlight.tryAcquire()) return false
+        if (warmedAt.size > WARMED_ORIGINS_KEPT) warmedAt.values.removeIf { last -> at - last >= WARM_UP_REPEAT_MS }
+        if (warmedAt.compute(origin) { _, last -> if (last != null && at - last < WARM_UP_REPEAT_MS) last else at } != at) return false
+        if (!inFlight.tryAcquire()) {
+            warmedAt.remove(origin, at)
+            return false
+        }
         return try {
-            warmedAt[origin] = at
             runCatchingPreservingCancellation { exchange(url, headers) }.isSuccess
         } finally {
             inFlight.release()
@@ -39,7 +41,10 @@ internal class VideoConnectionWarmer(
         val request = Request.Builder().url(url).headers(headers.toHeaders()).header("Range", "bytes=0-0").build()
         val call = client.newCall(request)
         call.await { response ->
-            if (response.body.contentLength() in 0..WARM_UP_DRAIN_LIMIT_BYTES) response.body.source().readAll(blackholeSink()) else call.cancel()
+            val body = response.body
+            val length = body.contentLength()
+            val small = length in 0..WARM_UP_DRAIN_LIMIT_BYTES || length < 0 && !body.source().request(WARM_UP_DRAIN_LIMIT_BYTES + 1)
+            if (small) body.source().readAll(blackholeSink()) else call.cancel()
         }
     }
 
@@ -48,6 +53,7 @@ internal class VideoConnectionWarmer(
 
 private const val MAX_WARM_UPS_IN_FLIGHT = 2
 private const val WARM_UP_REPEAT_MS = 30_000L
+private const val WARMED_ORIGINS_KEPT = 64
 private const val WARM_UP_TIMEOUT_MS = 8_000L
 private const val WARM_UP_DRAIN_LIMIT_BYTES = 64L * 1024L
 private const val NANOS_PER_MILLI = 1_000_000L

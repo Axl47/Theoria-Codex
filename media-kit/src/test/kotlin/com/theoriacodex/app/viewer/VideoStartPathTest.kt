@@ -82,13 +82,15 @@ class VideoStartPathTest {
         assertTrue("$opened", opened.none { range -> range?.removePrefix("bytes=")?.substringBefore('-')?.toLong() == moovStart.toLong() })
     }
 
-    @Test fun `the box walk finds a movie box only after the media data, reading sizes in both widths (ADR 0229)`() {
+    @Test fun `the box walk finds a movie box only after the media data, reading sizes in both widths and refusing impossible ones (ADR 0229)`() {
         fun box(type: String, size: Long, large: Boolean = false) =
             if (large) bytes(1, type) + java.nio.ByteBuffer.allocate(Long.SIZE_BYTES).putLong(size).array() else bytes(size.toInt(), type)
         val boxes = mapOf(0L to box("ftyp", 24), 24L to box("mdat", 1_000, large = true))
         assertEquals(1_024L, mp4TrailingMovieStart(2_000) { boxes[it] })
         assertNull(mp4TrailingMovieStart(2_000) { mapOf(0L to box("ftyp", 24), 24L to box("moov", 900))[it] })
         assertNull(mp4TrailingMovieStart(1_024) { boxes[it] })
+        assertNull(mp4TrailingMovieStart(2_000) { mapOf(0L to box("ftyp", 24), 24L to box("mdat", Long.MAX_VALUE, large = true))[it] })
+        assertNull(mp4TrailingMovieStart(2_000) { mapOf(0L to box("ftyp", 24), 24L to box("mdat", 8, large = true))[it] })
     }
 
     private fun bytes(size: Int, type: String) = java.nio.ByteBuffer.allocate(8).putInt(size).put(type.toByteArray()).array()

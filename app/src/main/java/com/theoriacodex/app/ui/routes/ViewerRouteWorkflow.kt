@@ -42,6 +42,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.theoriacodex.domain.model.keepingListingDataOf
+import com.theoriacodex.app.viewer.listsStandInVideo
 
 internal class ViewerRouteWorkflow(
     private val data: DataDependencies,
@@ -125,7 +126,7 @@ internal class ViewerRouteWorkflow(
                 currentCoroutineContext().ensureActive()
                 val portable = offlineMedia.withoutOfflineLocations(post)
                 if (index in selected..selected + 1 && post.id in offlineIds) offlineMedia.find(post.id) ?: portable else portable
-            }.toMutableList().apply { joinPressedResolution(this, selected, offlineIds) }
+            }.toMutableList().apply { joinKnownResolution(this, selected, offlineIds) }
         }
         return prepareViewerPostsForLaunch(availablePosts, context) { selectedPost ->
             runCatchingPreservingCancellation {
@@ -134,9 +135,18 @@ internal class ViewerRouteWorkflow(
         }
     }
 
-    private suspend fun joinPressedResolution(posts: MutableList<Post>, selected: Int, offlineIds: Set<PostId>) {
+    private suspend fun joinKnownResolution(posts: MutableList<Post>, selected: Int, offlineIds: Set<PostId>) {
         val post = posts.getOrNull(selected)?.takeIf { it.id !in offlineIds } ?: return
-        sources.postResolutions.settled(post.id, VIEWER_LAUNCH_RESOLUTION_JOIN_MS)?.let { posts[selected] = it.keepingListingDataOf(post) }
+        val resolutions = sources.postResolutions
+        val known = if (listsStandInVideo(post)) {
+            sources.registry.adapterFor(post.id.source)?.let { adapter ->
+                resolutions.resolveAhead(post.id, cacheScope) { withContext(providerDispatcher) { adapter.resolvePost(post.id) } }
+            }
+            resolutions.settled(post.id, VIEWER_LAUNCH_RESOLUTION_JOIN_MS)
+        } else {
+            resolutions.cached(post.id)
+        }
+        known?.let { posts[selected] = it.keepingListingDataOf(post) }
     }
 
     suspend fun restoreSession(request: ViewerRestorationRequest): ViewerSession? {

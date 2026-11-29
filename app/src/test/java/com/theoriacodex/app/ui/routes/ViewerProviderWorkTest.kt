@@ -21,6 +21,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -223,7 +224,7 @@ class ViewerProviderWorkTest {
     }
 
     @Test
-    fun `a resolution started on press opens the Viewer on the full video, and a failed open forgets it (ADR 0229)`() = runTest {
+    fun `a stand-in clip opens on the full video when it resolves in time, joins a press, and a failed open forgets it (ADR 0229)`() = runTest {
         val listing = testPost(SourceKey.RULE34VIDEO, "kvs").copy(
             full = null, media = listOf(ImageRef("https://cdn.test/preview.mp4", null, "video/mp4")),
         )
@@ -243,24 +244,38 @@ class ViewerProviderWorkTest {
             val registry = object : SourceAdapterRegistry by graph.sources.registry {
                 override fun adapterFor(sourceKey: SourceKey) = adapter.takeIf { sourceKey == SourceKey.RULE34VIDEO }
             }
-            val flights = PostResolutionFlights(credentialScope = { _, _ -> "signed-out" })
+            val flights = PostResolutionFlights(credentialScope = { "signed-out" })
             val workflow = ViewerRouteWorkflow(
                 graph.data, this, graph.sources.copy(registry = registry, postResolutions = flights), { null },
                 graph.features.offlineMedia, providerDispatcher = StandardTestDispatcher(testScheduler),
             )
 
-            flights.resolveAhead(listing.id, backgroundScope) { adapter.resolvePost(listing.id) }
-            val opened = async { workflow.preparePostsForLaunch(listOf(listing), ViewerLaunchContext("q", 0, ViewerStreamSource.SEARCH, 0)) }
-            runCurrent()
+            val launch = ViewerLaunchContext("q", 0, ViewerStreamSource.SEARCH, 0)
+            val slow = async { workflow.preparePostsForLaunch(listOf(listing), launch) }
+            advanceTimeBy(VIEWER_LAUNCH_JOIN_MS + 1)
+            assertEquals("https://cdn.test/preview.mp4", slow.await().single().media.single().url)
             gate.complete(Unit)
-
-            assertEquals("https://cdn.test/full.mp4", opened.await().single().media.single().url)
-            assertEquals(1, requests)
+            runCurrent()
+            assertEquals("https://cdn.test/full.mp4", workflow.preparePostsForLaunch(listOf(listing), launch).single().media.single().url)
             workflow.recoverMedia(full, full.media.single(), ViewerStreamSource.SEARCH)
             assertEquals(null, flights.cached(listing.id))
+
+            val beforePress = requests
+            val again = CompletableDeferred<Unit>()
+            val pressed = object : SourceAdapter by adapter {
+                override suspend fun resolvePost(id: PostId): Post { requests++; again.await(); return full }
+            }
+            flights.resolveAhead(listing.id, backgroundScope) { pressed.resolvePost(listing.id) }
+            runCurrent()
+            val opened = async { workflow.preparePostsForLaunch(listOf(listing), launch) }
+            runCurrent()
+            again.complete(Unit)
+            assertEquals("https://cdn.test/full.mp4", opened.await().single().media.single().url)
+            assertEquals(beforePress + 1, requests)
         } finally {
             graph.shutdown()
         }
     }
 }
 
+private const val VIEWER_LAUNCH_JOIN_MS = 400L

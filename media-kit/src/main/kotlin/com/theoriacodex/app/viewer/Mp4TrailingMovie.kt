@@ -16,13 +16,15 @@ internal fun mp4TrailingMovieStart(contentLength: Long, boxHeader: (offset: Long
     repeat(MP4_TOP_LEVEL_BOX_LIMIT) {
         val header = boxHeader(offset)?.takeIf { it.size >= MP4_COMPACT_HEADER_BYTES } ?: return null
         val compactSize = header.unsigned(0, Int.SIZE_BYTES)
-        val size = when (compactSize) {
-            0L -> contentLength - offset
-            1L -> header.takeIf { it.size >= MP4_LARGE_HEADER_BYTES }?.unsigned(MP4_COMPACT_HEADER_BYTES, Long.SIZE_BYTES) ?: return null
+        val large = compactSize == 1L
+        val size = when {
+            compactSize == 0L -> contentLength - offset
+            large -> header.takeIf { it.size >= MP4_LARGE_HEADER_BYTES }?.unsigned(MP4_COMPACT_HEADER_BYTES, Long.SIZE_BYTES) ?: return null
             else -> compactSize
         }
         val type = String(header, Int.SIZE_BYTES, Int.SIZE_BYTES, Charsets.ISO_8859_1)
-        if (type == "moov" || size < MP4_COMPACT_HEADER_BYTES) return null
+        val headerBytes = if (large) MP4_LARGE_HEADER_BYTES else MP4_COMPACT_HEADER_BYTES
+        if (type == "moov" || size < headerBytes || size > contentLength - offset) return null
         if (type == "mdat") return (offset + size).takeIf { it < contentLength }
         offset += size
     }
