@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.theoriacodex.app.diagnostics.MediaStart
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -20,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
-    private val onShown: (positionMs: Int) -> Unit = {},
+    private val start: MediaStart? = null,
     private val drawFrame: (Canvas, positionMs: Int) -> Unit,
 ) {
     var frame by mutableStateOf<ImageBitmap?>(null)
@@ -34,6 +35,8 @@ internal class ViewerGifFrameRenderer(
     private var spare: Bitmap? = null
     private var renderedPosition = -1
     private var buffersCreated = 0
+    private var firstShownPosition = -1
+    private var moved = false
 
     fun request(positionMs: Int) {
         requested.set(positionMs.coerceAtLeast(0))
@@ -77,13 +80,21 @@ internal class ViewerGifFrameRenderer(
         val previous = shown
         shown = bitmap
         frame = bitmap.asImageBitmap()
-        onShown(positionMs)
+        if (!moved) noteStart(positionMs)
         gifRenderThread.execute { if (previous != null) spare = previous; schedule() }
     }
 
+    private fun noteStart(positionMs: Int) {
+        val start = start ?: return
+        when {
+            firstShownPosition < 0 -> { firstShownPosition = positionMs; start.firstFrame() }
+            positionMs != firstShownPosition -> { moved = true; start.firstMotion() }
+        }
+    }
+
     companion object {
-        fun of(movie: Movie, onShown: (positionMs: Int) -> Unit = {}) =
-            ViewerGifFrameRenderer(movie.width(), movie.height(), onShown) { canvas, positionMs ->
+        fun of(movie: Movie, start: MediaStart? = null) =
+            ViewerGifFrameRenderer(movie.width(), movie.height(), start) { canvas, positionMs ->
                 movie.setTime(positionMs)
                 movie.draw(canvas, 0f, 0f)
             }

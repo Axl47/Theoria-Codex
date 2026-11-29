@@ -112,6 +112,7 @@ for _prefix, _what in (
     ("gif_large_first", "50 MB GIF whose first frame is a 2.3 MB literal frame"),
 ):
     METRICS |= {
+        f"{_prefix}_first_byte_ms": ("ms", f"{_what}: request to the first response leaving the server"),
         f"{_prefix}_ready_ms": ("ms", f"{_what}: request to bytes in memory through the Viewer's GIF download"),
         f"{_prefix}_first_frame_ms": ("ms", f"{_what}: request to frame 1 drawn"),
         f"{_prefix}_first_motion_ms": ("ms", f"{_what}: request to frame 2 drawn, due one frame delay after frame 1"),
@@ -126,9 +127,9 @@ for _prefix, _what in (
     ("mp4_trailing_moov", "the same MP4 with moov after mdat"),
 ):
     METRICS |= {
-        f"{_prefix}_first_byte_ms": ("ms", f"{_what}: Viewer lease to the first response leaving the server"),
-        f"{_prefix}_ttff_ms": ("ms", f"{_what}: Viewer lease to first rendered frame"),
-        f"{_prefix}_first_motion_ms": ("ms", f"{_what}: Viewer lease to the first frame after it"),
+        f"{_prefix}_first_byte_ms": ("ms", f"{_what}: demand to the first response leaving the server"),
+        f"{_prefix}_ttff_ms": ("ms", f"{_what}: demand to first rendered frame"),
+        f"{_prefix}_first_motion_ms": ("ms", f"{_what}: demand to the first frame at a later position"),
         f"{_prefix}_first_loop_stall_ms": ("ms", f"{_what}: rebuffering before the first loop ends"),
         f"{_prefix}_requests": ("count", f"{_what}: HTTP requests until the first loop ends"),
         f"{_prefix}_wasted_mb": ("MB", f"{_what}: bytes served more than once"),
@@ -136,11 +137,13 @@ for _prefix, _what in (
     }
 for _prefix, _what in (("hls", "20 s HLS stream, 2 s segments"), ("hls_delayed_hoster", "the same stream from a delayed hoster")):
     METRICS |= {
-        f"{_prefix}_ttff_ms": ("ms", f"{_what}: Viewer lease to first rendered frame"),
-        f"{_prefix}_first_motion_ms": ("ms", f"{_what}: Viewer lease to the first frame after it"),
-        f"{_prefix}_stall_ms": ("ms", f"{_what}: rebuffering in the 6 s after the lease"),
-        f"{_prefix}_requests": ("count", f"{_what}: HTTP requests in those 6 s"),
+        f"{_prefix}_ttff_ms": ("ms", f"{_what}: demand to first rendered frame"),
+        f"{_prefix}_first_motion_ms": ("ms", f"{_what}: demand to the first frame at a later position"),
+        f"{_prefix}_first_byte_ms": ("ms", f"{_what}: demand to the first response leaving the server"),
+        f"{_prefix}_stall_ms": ("ms", f"{_what}: rebuffering in the 6 s after its first frame, counting a stall still open at the end"),
+        f"{_prefix}_requests": ("count", f"{_what}: HTTP requests until those 6 s end"),
         f"{_prefix}_wasted_mb": ("MB", f"{_what}: bytes served more than once"),
+        f"{_prefix}_peak_rss_mb": ("MB", f"{_what}: peak resident memory of the app process"),
     }
 # viewerInstantDrag: one 1 s instant-seek drag (a move every 16 ms) per stretch of the 90 s video, resting and released.
 for _kind, _where in (
@@ -390,7 +393,10 @@ def instrument(serial: str, scenario: str, args: argparse.Namespace) -> dict:
     if not payloads:
         tail = "\n".join(output.splitlines()[-40:])
         raise RuntimeError(f"{scenario} reported no result:\n{tail}")
-    return json.loads(payloads[-1])
+    result = json.loads(payloads[-1])
+    if (args.connect_ms or args.connection_mbps) and "conditions" not in result:
+        raise RuntimeError(f"{scenario}: the installed test APK predates --connect-ms and --connection-mbps; rebuild it")
+    return result
 
 
 def summarize(samples: list[dict]) -> dict:

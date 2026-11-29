@@ -85,7 +85,7 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
             if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
         }
         state.fallbackLocations = locations.map { cachedViewerGifLocation(context, source, it) }
-        if (movie == null) start.finish(MediaFailure.OTHER) else start.loaded()
+        if (movie != null) start.loaded()
         state.movie = movie
         state.loading = false
     }
@@ -125,11 +125,15 @@ private fun ViewerGifFallbackImage(
             .setParameter("viewerRestart", controls.restartRequest).build(),
         contentDescription = null,
         modifier = Modifier.fillMaxSize().then(modifier), contentScale = ContentScale.Fit,
-        onSuccess = { drawable = it.result.drawable as? android.graphics.drawable.Animatable; events.onReady() },
+        onSuccess = {
+            drawable = it.result.drawable as? android.graphics.drawable.Animatable
+            state.start?.run { loaded(); firstFrame() }
+            events.onReady()
+        },
         onError = {
             Log.w(GIF_LOG_TAG, "Coil GIF fallback failed for source=$source candidate=${state.fallbackIndex + 1}/${state.fallbackLocations.size} at ${gifLocationLabel(location)}", it.result.throwable)
             if (state.fallbackIndex < state.fallbackLocations.lastIndex) state.fallbackIndex += 1
-            else { state.failed = true; events.onError("Could not play GIF") }
+            else { state.failed = true; state.start?.finish(MediaFailure.OTHER); events.onError("Could not play GIF") }
         },
     )
 }
@@ -151,12 +155,7 @@ private fun ViewerGifMovie(
 
 @Composable
 private fun ViewerGifCanvas(movie: Movie, positionMs: () -> Long, modifier: Modifier, start: MediaStart? = null) {
-    val renderer = remember(movie, start) {
-        ViewerGifFrameRenderer.of(movie) { frameMs ->
-            start?.firstFrame()
-            if (frameMs > 0) start?.firstMotion()
-        }
-    }
+    val renderer = remember(movie, start) { ViewerGifFrameRenderer.of(movie, start) }
     val latestPosition by rememberUpdatedState(positionMs)
     DisposableEffect(renderer) { onDispose(renderer::close) }
     LaunchedEffect(renderer) { snapshotFlow { latestPosition() }.collect { renderer.request(it.toInt()) } }

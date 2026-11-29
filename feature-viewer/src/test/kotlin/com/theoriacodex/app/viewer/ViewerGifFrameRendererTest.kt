@@ -5,6 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTimingLog
+import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -60,16 +65,26 @@ class ViewerGifFrameRendererTest {
     }
 
     @Test
-    fun `each shown frame reports its position, which times the GIF's first frame and first motion (ADR 0227)`() {
-        val shown = mutableListOf<Int>()
-        val renderer = twoFrameRenderer(onShown = shown::add)
+    fun `the first shown frame times the GIF's first frame and a later frame at another position its first motion (ADR 0227)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoTrace, demandedAtMs = 0L)
+        val renderer = twoFrameRenderer(start)
 
-        renderer.request(0)
-        awaitFrame(renderer, Color.RED)
+        now = 10L
         renderer.request(BLUE_MS)
         awaitFrame(renderer, Color.BLUE)
+        now = 20L
+        renderer.request(0)
+        awaitFrame(renderer, Color.RED)
+        now = 30L
+        renderer.request(BLUE_MS)
+        awaitFrame(renderer, Color.BLUE)
+        start.finish()
 
-        assertEquals(listOf(0, BLUE_MS), shown)
+        val event = log.snapshot().single().event
+        assertEquals(10L, event.firstFrameMs)
+        assertEquals(20L, event.firstMotionMs)
     }
 
     private fun awaitFrame(renderer: ViewerGifFrameRenderer, color: Int): Bitmap {
@@ -83,8 +98,14 @@ class ViewerGifFrameRendererTest {
 
     private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun twoFrameRenderer(onShown: (Int) -> Unit = {}) = ViewerGifFrameRenderer(4, 4, onShown) { canvas, positionMs ->
+    private fun twoFrameRenderer(start: MediaStart? = null) = ViewerGifFrameRenderer(4, 4, start) { canvas, positionMs ->
         canvas.drawColor(if (positionMs < 100) Color.RED else Color.BLUE)
+    }
+
+    private object NoTrace : MediaTraceWriter {
+        override fun begin(name: String, cookie: Int) = Unit
+        override fun end(name: String, cookie: Int) = Unit
+        override fun endAbandoned(name: String, cookie: Int) = Unit
     }
 
     private companion object {

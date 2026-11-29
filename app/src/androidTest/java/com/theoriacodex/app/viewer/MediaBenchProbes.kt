@@ -14,6 +14,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import android.view.Surface
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -69,6 +70,8 @@ internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) 
     var rebufferMs = 0L
         private set
 
+    fun rebufferMsAt(now: Long): Long = rebufferMs + if (bufferingSince >= 0L) now - bufferingSince else 0L
+
     val stalls = mutableListOf<String>()
 
     fun attach() {
@@ -121,8 +124,9 @@ internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) 
 
     override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
         if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT || firstLoop.isCompleted) return
-        firstLoopRebufferMs = rebufferMs
-        firstLoop.complete(SystemClock.elapsedRealtime())
+        val now = SystemClock.elapsedRealtime()
+        firstLoopRebufferMs = rebufferMsAt(now)
+        firstLoop.complete(now)
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -250,7 +254,8 @@ internal class ServerStats(val json: JSONObject) {
 }
 
 internal fun reportMediaBench(instrumentation: Instrumentation, scenario: String, metrics: JSONObject) {
-    val payload = JSONObject().put("scenario", scenario).put("metrics", metrics).toString()
+    val conditions = BenchConditions.of(InstrumentationRegistry.getArguments()).toJson()
+    val payload = JSONObject().put("scenario", scenario).put("conditions", conditions).put("metrics", metrics).toString()
     Log.i(MEDIA_BENCH_LOG_TAG, payload)
     instrumentation.sendStatus(0, Bundle().apply { putString("mediaBench", payload) })
 }

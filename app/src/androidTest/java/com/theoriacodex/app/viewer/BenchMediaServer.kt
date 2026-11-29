@@ -185,18 +185,16 @@ internal class BenchMediaServer(
 
     companion object {
         fun fromArguments(root: File, arguments: android.os.Bundle, extraTtfbMs: Long = 0L): BenchMediaServer {
-            fun rate(name: String, default: Double) = ((arguments.getString(name)?.toDouble() ?: default) * BITS_TO_BYTES).toLong()
+            val conditions = BenchConditions.of(arguments)
             return BenchMediaServer(
                 root = root,
-                bytesPerSecond = rate("mediaBenchRateMbps", DEFAULT_RATE_MBPS),
-                ttfbMs = (arguments.getString("mediaBenchTtfbMs")?.toLong() ?: DEFAULT_TTFB_MS) + extraTtfbMs,
-                connectMs = arguments.getString("mediaBenchConnectMs")?.toLong() ?: 0L,
-                connectionBytesPerSecond = rate("mediaBenchConnectionMbps", 0.0),
+                bytesPerSecond = (conditions.rateMbps * BITS_TO_BYTES).toLong(),
+                ttfbMs = conditions.ttfbMs + extraTtfbMs,
+                connectMs = conditions.connectMs,
+                connectionBytesPerSecond = (conditions.connectionMbps * BITS_TO_BYTES).toLong(),
             )
         }
 
-        private const val DEFAULT_RATE_MBPS = 16.0
-        private const val DEFAULT_TTFB_MS = 100L
         private const val BITS_TO_BYTES = 1_000_000 / 8.0
         private const val BACKLOG = 64
         private const val CHUNK_BYTES = 16 * 1024
@@ -266,5 +264,22 @@ internal class BenchMediaServer(
         private fun httpDate(epochMs: Long): String = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("GMT") }
             .format(Date(epochMs))
+    }
+}
+
+internal data class BenchConditions(val rateMbps: Double, val ttfbMs: Long, val connectMs: Long, val connectionMbps: Double) {
+    fun toJson(): JSONObject = JSONObject().put("rateMbps", rateMbps).put("ttfbMs", ttfbMs)
+        .put("connectMs", connectMs).put("connectionMbps", connectionMbps)
+
+    companion object {
+        fun of(arguments: android.os.Bundle) = BenchConditions(
+            rateMbps = arguments.getString("mediaBenchRateMbps")?.toDouble() ?: DEFAULT_RATE_MBPS,
+            ttfbMs = arguments.getString("mediaBenchTtfbMs")?.toLong() ?: DEFAULT_TTFB_MS,
+            connectMs = arguments.getString("mediaBenchConnectMs")?.toLong() ?: 0L,
+            connectionMbps = arguments.getString("mediaBenchConnectionMbps")?.toDouble() ?: 0.0,
+        )
+
+        private const val DEFAULT_RATE_MBPS = 16.0
+        private const val DEFAULT_TTFB_MS = 100L
     }
 }

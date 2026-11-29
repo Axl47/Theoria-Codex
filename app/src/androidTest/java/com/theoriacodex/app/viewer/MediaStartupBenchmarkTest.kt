@@ -69,10 +69,16 @@ class MediaStartupBenchmarkTest {
         val metrics = JSONObject().put("hls_hoster_delay_ms", hosterDelayMs)
         val diagnostics = JSONObject()
         listOf("hls" to server, "hls_delayed_hoster" to newServer(extraTtfbMs = hosterDelayMs)).forEach { (prefix, host) ->
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val memory = MemorySampler(scope)
             val start = playVideo(host, HLS_PLAYLIST, watchMs = HLS_WATCH_MS)
-            metrics.put("${prefix}_ttff_ms", start.firstFrameMs).put("${prefix}_first_motion_ms", start.firstMotionMs)
+            val peak = memory.stop()
+            scope.cancel()
+            metrics.put("${prefix}_first_byte_ms", start.firstByteMs)
+                .put("${prefix}_ttff_ms", start.firstFrameMs).put("${prefix}_first_motion_ms", start.firstMotionMs)
                 .put("${prefix}_stall_ms", start.stallMs).put("${prefix}_requests", start.requests)
                 .put("${prefix}_wasted_mb", megabytes(start.duplicateBytes))
+                .put("${prefix}_peak_rss_mb", megabytes(peak.peakRssBytes))
             diagnostics.put(prefix, start.diagnostics)
         }
         reportMediaBench(instrumentation, "hlsDelayedHoster", metrics.put("diagnostics", diagnostics))
@@ -109,6 +115,7 @@ class MediaStartupBenchmarkTest {
             instrumentation,
             scenario,
             JSONObject()
+                .put("${prefix}_first_byte_ms", server.firstResponseAt()?.let { it - demandAt })
                 .put("${prefix}_ready_ms", readyAt - demandAt)
                 .put("${prefix}_first_frame_ms", shownAt[0] - demandAt)
                 .put("${prefix}_first_motion_ms", shownAt.getOrElse(1) { shownAt[0] } - demandAt)
@@ -152,6 +159,7 @@ class MediaStartupBenchmarkTest {
         host.reset()
         val surface = BenchSurface()
         val frames = FrameTimes()
+        val demandAt = SystemClock.elapsedRealtime()
         val (probe, lease) = onMain {
             val lease = infrastructure.viewerVideoPlayerPool.acquire(VideoPlaybackRequest(location, headers))
             frames.attach(lease.player)
@@ -162,8 +170,8 @@ class MediaStartupBenchmarkTest {
         }
         val firstFrameAt = probe.awaitFirstFrameAt()
         if (watchMs == null) probe.awaitFirstLoopAt() else delay(watchMs)
-        val stallMs = onMain { if (watchMs == null) probe.firstLoopRebufferMs else probe.rebufferMs }
-        val firstShown = frames.since(probe.attachedAt).firstOrNull()?.second
+        val stallMs = onMain { if (watchMs == null) probe.firstLoopRebufferMs else probe.rebufferMsAt(SystemClock.elapsedRealtime()) }
+        val firstShown = frames.since(demandAt).firstOrNull()?.second
         val motionAt = frames.since(firstFrameAt).firstOrNull { (_, positionMs) -> positionMs != firstShown }?.first
         val firstByteAt = host.firstResponseAt()
         onMain {
@@ -175,9 +183,9 @@ class MediaStartupBenchmarkTest {
         infrastructure.removeCached(location, headers)
         val telemetry = MediaTimings.log.snapshot().lastOrNull { it.event.surface == MediaSurface.VIEWER }?.event
         return VideoStart(
-            firstByteMs = firstByteAt?.let { it - probe.attachedAt },
-            firstFrameMs = firstFrameAt - probe.attachedAt,
-            firstMotionMs = motionAt?.let { it - probe.attachedAt },
+            firstByteMs = firstByteAt?.let { it - demandAt },
+            firstFrameMs = firstFrameAt - demandAt,
+            firstMotionMs = motionAt?.let { it - demandAt },
             stallMs = stallMs,
             requests = host.snapshot().keys().asSequence().sumOf { host.snapshot().getJSONObject(it).optInt("requests") },
             duplicateBytes = host.snapshot().keys().asSequence().sumOf { host.snapshot().getJSONObject(it).optLong("duplicateBytes") },
