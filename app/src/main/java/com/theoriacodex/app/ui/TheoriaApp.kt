@@ -281,10 +281,7 @@ private fun TheoriaNavigationSurface(shell: TheoriaShell, currentRoute: String?)
         snackbarLift = if (currentRoute == AppRoute.Home && !useNavigationRail(windowWidthDp)) barLift else 0.dp,
         containerColor = if (currentRoute == AppRoute.Viewer) Color.Black else MaterialTheme.colorScheme.background,
     ) { contentModifier ->
-        CompositionLocalProvider(
-            LocalTabReselects provides tabReselects,
-            *libraryTransferLocals(shell.transfers),
-        ) {
+        CompositionLocalProvider(LocalTabReselects provides tabReselects, *libraryTransferLocals(shell.transfers)) {
             SharedTransitionLayout(contentModifier) {
                 TheoriaNavHost(shell, this, homeChrome)
             }

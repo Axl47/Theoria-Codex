@@ -10,9 +10,12 @@ import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSpec
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
@@ -39,6 +42,7 @@ class VideoStartPathTest {
         mapOf("/trailing.mov" to FixtureRoute.Body(movie), "/head-ranges.mov" to FixtureRoute.HeadRangesOnly(movie),
             "/stale-ranges.mov" to FixtureRoute.HeadRangesOnly(movie, FixtureRoute.TailAnswer.HEAD_BYTES),
             "/wrong-total.mov" to FixtureRoute.HeadRangesOnly(movie, FixtureRoute.TailAnswer.WRONG_TOTAL),
+            "/stalled-tail.mov" to FixtureRoute.HeadRangesOnly(movie, FixtureRoute.TailAnswer.STALL),
         ),
         keepAlive = true,
     )
@@ -111,6 +115,17 @@ class VideoStartPathTest {
 
             assertEquals(path, head, runBlocking { infrastructure.cachedBytes(lying.location, lying.headers) })
         }
+    }
+
+    @Test fun `cancelling a prefetch abandons its tail read at once, even while the server stalls (ADR 0229)`() {
+        val stalled = clip.copy(location = "${server.base}/stalled-tail.mov")
+        val prefetch = CoroutineScope(Dispatchers.IO).launch { infrastructure.prefetch(stalled, maxBytes = 64L * 1024L) }
+        until { server.ranges.size == 2 }
+
+        val started = System.nanoTime()
+        runBlocking { prefetch.cancelAndJoin() }
+
+        assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(1))
     }
 
     @Test fun `a partly cached stream is still warmed, since playback needs the network past its cached head (ADR 0229)`() {

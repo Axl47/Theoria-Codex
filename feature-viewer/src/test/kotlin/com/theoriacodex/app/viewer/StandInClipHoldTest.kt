@@ -46,14 +46,29 @@ class StandInClipHoldTest {
         assertEquals(false, held())
     }
 
-    @Test fun `a resolution that stops pending, as a failure does, releases the hold at once (ADR 0229)`() {
+    @Test fun `a resolution that stops pending, as a failure does, releases the hold for good (ADR 0229)`() {
         val pending = mutableStateOf(true)
         val held = hold(mutableStateOf(listing), pending)
         compose.mainClock.advanceTimeBy(100)
         assertEquals(true, held())
 
         pending.value = false
+        assertEquals(false, held())
 
+        pending.value = true
+        assertEquals(false, held())
+    }
+
+    @Test fun `a page off screen keeps its hold until it is shown or preloaded (ADR 0229)`() {
+        val active = mutableStateOf(false)
+        val held = hold(mutableStateOf(listing), active = active)
+        compose.mainClock.advanceTimeBy(STAND_IN_CLIP_HOLD_MS * 3)
+        assertEquals(true, held())
+
+        active.value = true
+        compose.mainClock.advanceTimeBy(STAND_IN_CLIP_HOLD_MS - 50)
+        assertEquals(true, held())
+        compose.mainClock.advanceTimeBy(100)
         assertEquals(false, held())
     }
 
@@ -61,10 +76,14 @@ class StandInClipHoldTest {
         assertEquals(false, hold(mutableStateOf(resolved))())
     }
 
-    private fun hold(post: MutableState<Post>, pending: MutableState<Boolean> = mutableStateOf(true)): () -> Boolean {
+    private fun hold(
+        post: MutableState<Post>,
+        pending: MutableState<Boolean> = mutableStateOf(true),
+        active: MutableState<Boolean> = mutableStateOf(true),
+    ): () -> Boolean {
         var held: Boolean? = null
         compose.mainClock.autoAdvance = false
-        compose.setContent { held = rememberStandInClipHold(post.value, pending.value) }
+        compose.setContent { held = rememberStandInClipHold(post.value, pending.value, active.value) }
         return {
             Snapshot.sendApplyNotifications()
             compose.mainClock.advanceTimeByFrame()

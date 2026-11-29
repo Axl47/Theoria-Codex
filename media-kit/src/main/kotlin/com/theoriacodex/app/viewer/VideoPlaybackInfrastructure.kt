@@ -129,7 +129,7 @@ class VideoPlaybackInfrastructure(
         get() = viewerPlayers.isInitialized() && viewerPlayers.value.activePlayerCount() > 0
     private val videoClient = videoHttpClient(httpClient)
     private val warmer = VideoConnectionWarmer(videoClient)
-    private val fileTailHttp = AbandoningHttpDataSourceFactory(fileTailOnly(videoClient))
+    private val fileTailClient = fileTailOnly(videoClient)
     private val warmUps = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sharedFactories = SharedVideoFactories(
         http = AbandoningHttpDataSourceFactory(videoClient),
@@ -209,10 +209,11 @@ class VideoPlaybackInfrastructure(
             currentCoroutineContext().ensureActive()
             cachedTrailingMovieSpan(sharedFactories.cache, cacheKey)?.let { tail ->
                 val tailSpec = dataSpec.buildUpon().setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
-                val tailSource = videoCacheDataSourceFactory(
-                    sharedFactories.cache, requestScopedHttp(headers, fileTailHttp), true, VIDEO_CACHE_CHUNK_BYTES,
+                val calls = CancellableCalls(fileTailClient)
+                val tailSource = cacheDataSourceFactory(
+                    headers, blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES, http = AbandoningHttpDataSourceFactory(calls),
                 ).createDataSource()
-                runCatchingPreservingCancellation { readThrough(tailSource, tailSpec) }
+                runCatchingPreservingCancellation { runCancellable(calls::cancel) { readThrough(tailSource, tailSpec) } }
             }
             val cachedBytes = sharedFactories.cache.getCachedBytes(
                 cacheKey,
@@ -285,8 +286,9 @@ class VideoPlaybackInfrastructure(
         headers: Map<String, String>,
         blockOnCache: Boolean = false,
         lockChunkBytes: Long? = null,
+        http: DataSource.Factory = sharedFactories.http,
     ): CacheDataSource.Factory =
-        videoCacheDataSourceFactory(sharedFactories.cache, requestScopedHttp(headers), blockOnCache, lockChunkBytes)
+        videoCacheDataSourceFactory(sharedFactories.cache, requestScopedHttp(headers, http), blockOnCache, lockChunkBytes)
 
     internal fun dataSourceFactory(headers: Map<String, String>): DataSource.Factory =
         DefaultDataSource.Factory(appContext, requestScopedHttp(headers))
@@ -297,11 +299,11 @@ class VideoPlaybackInfrastructure(
     }
 }
 
-private suspend fun readThrough(source: DataSource, spec: DataSpec) {
+private fun readThrough(source: DataSource, spec: DataSpec) {
     try {
         source.open(spec)
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (source.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) currentCoroutineContext().ensureActive()
+        while (source.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) Unit
     } finally {
         source.close()
     }
@@ -345,11 +347,13 @@ fun videoCacheDataSourceFactory(
     )
     .apply { if (NetworkUsage.enabled) setEventListener(NetworkUsage.videoCacheListener) }
 
-private suspend fun CacheWriter.cacheCancellable() {
+private suspend fun CacheWriter.cacheCancellable() = runCancellable(::cancel, ::cache)
+
+private suspend fun runCancellable(cancel: () -> Unit, block: () -> Unit) {
     suspendCancellableCoroutine<Unit> { continuation ->
         continuation.invokeOnCancellation { cancel() }
         try {
-            cache()
+            block()
             if (continuation.isActive) continuation.resumeWith(Result.success(Unit))
         } catch (error: Throwable) {
             if (continuation.isActive) continuation.resumeWith(Result.failure(error))

@@ -20,7 +20,7 @@ sealed interface FixtureRoute {
     class Redirect(val location: String) : FixtureRoute
     class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
 
-    enum class TailAnswer { WHOLE_FILE, HEAD_BYTES, WRONG_TOTAL }
+    enum class TailAnswer { WHOLE_FILE, HEAD_BYTES, WRONG_TOTAL, STALL }
 }
 
 fun streamFixtureRoutes(assets: AssetManager): Map<String, FixtureRoute> {
@@ -93,6 +93,10 @@ class StreamFixtureServer(
                 val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size)
                 val start = range?.getOrNull(0)?.toIntOrNull()
                 val size = route.bytes.size
+                if (start != 0 && route.tail == FixtureRoute.TailAnswer.STALL) {
+                    Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
+                    return false
+                }
                 if (start != null && end != null && (start == 0 || route.tail != FixtureRoute.TailAnswer.WHOLE_FILE)) {
                     val length = end - start
                     if (start != 0 && route.tail == FixtureRoute.TailAnswer.WRONG_TOTAL) {

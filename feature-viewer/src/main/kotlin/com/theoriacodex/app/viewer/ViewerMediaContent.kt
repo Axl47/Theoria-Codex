@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
-import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.viewerMediaKind
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -40,7 +39,7 @@ internal fun ViewerMediaContent(
             modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
             loadingPreview = { ViewerLoadingPreview(post, media) },
         )
-        ViewerMediaKind.VIDEO -> if (rememberStandInClipHold(post, videoOptions.resolutionPending)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
+        ViewerMediaKind.VIDEO -> if (rememberStandInClipHold(post, videoOptions.resolutionPending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
             media = media, postId = post.id, sourceKey = post.id.source,
             quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
             playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
@@ -82,16 +81,19 @@ internal fun viewerRendererMediaKind(post: Post, media: ImageRef, hasUgoiraClien
     viewerMediaKind(post, media).takeUnless { it == ViewerMediaKind.UGOIRA && !hasUgoiraClient } ?: ViewerMediaKind.IMAGE
 
 @Composable
-internal fun rememberStandInClipHold(post: Post, resolutionPending: Boolean): Boolean {
+internal fun rememberStandInClipHold(post: Post, resolutionPending: Boolean, active: Boolean): Boolean {
     val standIn = resolutionPending && listsStandInVideo(post)
     var holding by remember(post.id) { mutableStateOf(standIn) }
-    if (holding) LaunchedEffect(post.id) {
-        delay(STAND_IN_CLIP_HOLD_MS)
-        holding = false
+    if (holding) LaunchedEffect(post.id, standIn, active) {
+        when {
+            !standIn -> holding = false
+            active -> {
+                delay(STAND_IN_CLIP_HOLD_MS)
+                holding = false
+            }
+        }
     }
     return holding && standIn
 }
 
 internal const val STAND_IN_CLIP_HOLD_MS = 400L
-
-internal val VIEWER_PENDING_RESOLUTION = setOf(ViewerResolutionStatus.IDLE, ViewerResolutionStatus.REQUESTED, ViewerResolutionStatus.RESOLVING)
