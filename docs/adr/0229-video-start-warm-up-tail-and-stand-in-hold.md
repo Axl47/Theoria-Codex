@@ -43,7 +43,7 @@ The host tests' `mp4-fixture/trailing-moov.mov` is a 30 s 440 Hz sine as 8 kHz m
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerEpisodeChoice.kt`: `streamFor`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `viewerPrefetchAction`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `ViewerPrefetchTarget`, `ViewerPrefetchLedger`, `queuePrefetch`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaPage.kt`: `ViewerVideoOptions.resolutionPending`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaPage.kt`: `ViewerVideoOptions.resolution`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAppLocals.kt`: `rememberFeedCardPress`
 
 ## Guarded by

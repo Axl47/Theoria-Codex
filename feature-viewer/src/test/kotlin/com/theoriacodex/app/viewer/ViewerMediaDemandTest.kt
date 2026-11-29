@@ -48,7 +48,7 @@ class ViewerMediaDemandTest {
     }
     private val remote = VideoPlaybackRequest("https://cdn.test/stream.m3u8", emptyMap(), mime = "application/x-mpegURL")
 
-    @Test fun `a stand-in resolved inside its hold is timed from the page's demand and reports the resolution (ADR 0227, 0229)`() {
+    @Test fun `a stand-in resolved inside its hold is timed from the page's demand and reports the resolution (ADR 0227)`() {
         demand.observe(active = true, preloading = false, ViewerResolutionStatus.RESOLVING)
         now = 300L; demand.observe(active = true, preloading = false, ViewerResolutionStatus.RESOLVED)
 
@@ -57,7 +57,7 @@ class ViewerMediaDemandTest {
         assertEquals(listOf(300L, 700L), listOf(event.resolveMs, event.firstFrameMs))
     }
 
-    @Test fun `a stand-in that outlasts its hold and its replacement both include the wait, and only the replacement reports the resolution (ADR 0227, 0229)`() {
+    @Test fun `a stand-in that outlasts its hold and its replacement both include the wait, and only the replacement reports the resolution (ADR 0227)`() {
         demand.observe(active = true, preloading = false, ViewerResolutionStatus.RESOLVING)
         now = STAND_IN_CLIP_HOLD_MS
         val clip = bind(MediaKind.VIDEO, firstFrameAtMs = 600L)
