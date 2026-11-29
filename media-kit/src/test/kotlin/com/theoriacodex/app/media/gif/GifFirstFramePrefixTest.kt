@@ -1,0 +1,39 @@
+package com.theoriacodex.app.media.gif
+
+import com.theoriacodex.app.media.gif.GifDecodeException.Reason
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class GifFirstFramePrefixTest {
+    @Test
+    fun `the first-frame prefix appears only once frame 1 has fully arrived and decodes to exactly that frame (ADR 0231)`() {
+        val bytes = randomGif(31, 50, 40, 4, 64, FrameOptions(localPalettes = true, interlaced = true, transparency = true)).encode()
+        val input = ByteArrayGifInput(bytes)
+        val firstAt = (0..bytes.size.toLong()).first { available ->
+            input.watermark = available
+            extractFirstGifFramePrefix(input, available) != null
+        }
+        input.watermark = firstAt
+        val prefix = requireNotNull(extractFirstGifFramePrefix(input, firstAt))
+        assertEquals(firstAt + 1, prefix.size.toLong())
+        assertArrayEquals(bytes.copyOf(firstAt.toInt()), prefix.copyOf(firstAt.toInt()))
+        assertEquals(0x3B.toByte(), prefix.last())
+        val whole = decodeAll(bytes)
+        assertEquals(whole.take(1), decodeAll(prefix))
+        assertEquals(ImageIoReference.render(bytes).take(1), ImageIoReference.render(prefix))
+        assertNull(extractFirstGifFramePrefix(input.also { it.watermark = firstAt - 1 }, firstAt - 1))
+    }
+
+    @Test
+    fun `a GIF that ends before any frame or whose first frame is too large fails with a typed reason (ADR 0231)`() {
+        val bytes = randomGif(3, 20, 20, 2, 4, FrameOptions()).encode()
+        val noFrames = bytes.copyOf(13 + 12) + byteArrayOf(0x3B)
+        assertEquals(Reason.NO_FRAMES, runCatching { extractFirstGifFramePrefix(ByteArrayGifInput(noFrames), noFrames.size.toLong()) }.reason())
+        assertEquals(Reason.LIMIT_EXCEEDED, runCatching { extractFirstGifFramePrefix(ByteArrayGifInput(bytes), bytes.size.toLong(), maxBytes = 40) }.reason())
+    }
+
+    private fun Result<*>.reason(): Reason? = (exceptionOrNull() as? GifDecodeException)?.reason
+}
+
