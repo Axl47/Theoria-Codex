@@ -23,6 +23,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 
 internal class ExtensionCalls(private val name: String, private val onChallenged: (host: String) -> Unit) {
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
@@ -31,6 +36,8 @@ internal class ExtensionCalls(private val name: String, private val onChallenged
     } catch (error: Throwable) {
         throw failure(extensionFailure(error))
     }
+
+    fun <T> flowing(block: () -> Flow<T>): Flow<T> = flow { emitAll(block()) }.flowOn(Dispatchers.IO).catch { throw failure(extensionFailure(it)) }
 
     fun failure(error: Throwable): SourceAdapterException {
         if (error is SourceAdapterException) return error

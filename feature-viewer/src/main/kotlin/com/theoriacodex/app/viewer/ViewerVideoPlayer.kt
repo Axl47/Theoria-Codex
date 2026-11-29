@@ -126,6 +126,11 @@ internal fun ViewerVideoPlayer(
         progress?.let { events.onPlaybackProgress?.invoke(it) }
     }
     ViewerVideoStreamRecovery(state, recovery, episode, events)
+    val next = episode?.next
+    val nextPlayback = remember(next, sourceKey, quality, qualityHeight) {
+        next?.media?.viewerPlayback(sourceKey, quality, context.isMediaNetworkMetered(), qualityHeight, next.streamLabel)
+    }
+    ViewerQueuedEpisode(state, nextPlayback.takeIf { controls.isActive && !controls.repeatsAtEnd })
     ReportViewerPlaybackProgress(state, events.onPlaybackProgress)
     CountViewerPlayingVideo(state.actuallyPlaying, looping = controls.loopPlayback && state.looped)
     FollowViewerActiveTracks(state.player, controls.isActive, loading = state.loading && !state.failed)
@@ -173,6 +178,7 @@ internal fun ViewerVideoState.captureResumeFrame(deliver: (ViewerResumeFrame) ->
 
 internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long = 0L) {
     var player by mutableStateOf<ExoPlayer?>(null)
+    var lease: VideoPlayerLease? = null
     var view: PlayerView? = null
     var subtitleView: SubtitleView? = null
     var subtitleSizePercent: Int? = null
@@ -270,7 +276,7 @@ private fun ViewerVideoBinding(
     val latestOnRelease by rememberUpdatedState(onRelease)
     DisposableEffect(state, playback, state.bindings) {
         val pool = context.videoPlaybackInfrastructure().viewerVideoPlayerPool
-        val lease = pool.acquire(playback, loop = controls.repeatsAtEnd)
+        val lease = pool.acquire(playback, loop = controls.repeatsAtEnd, startMs = start.startMs())
         val player = lease.player
         val started = start.applyTo(player)
         player.playbackParameters = PlaybackParameters(controls.playbackRate)
@@ -280,6 +286,7 @@ private fun ViewerVideoBinding(
         player.addListener(listener)
         player.addListener(seeks)
         state.started = started
+        state.lease = lease
         state.player = player
         state.updateProgress()
         state.setCues(player.currentCues.cues)
@@ -295,6 +302,7 @@ private fun ViewerVideoBinding(
             if (state.player === player) {
                 state.player = null
                 state.started = null
+                state.lease = null
             }
             runCatching { state.view?.player = null }
             pool.recycle(lease)
@@ -364,6 +372,9 @@ private fun viewerVideoListener(
             if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
                 events().onPlaybackIntentChanged(false)
             }
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && state.player === player) {
+                events().onPlaybackCompleted()
+            }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (state.player !== player) return
@@ -428,9 +439,11 @@ internal class ViewerVideoStart(
     var underWay = false
         private set
 
+    fun startMs(): Long = resume().coerceAtLeast(0L)
+
     fun applyTo(player: Player): ViewerStartedPlayback {
         val startsOver = startsOver.takeUnless { underWay } ?: { _, _ -> false }
-        return ViewerStartedPlayback(player, resume().coerceAtLeast(0L), startsOver) { underWay = true }.also(player::addListener)
+        return ViewerStartedPlayback(player, startMs(), startsOver) { underWay = true }.also(player::addListener)
     }
 }
 
@@ -442,12 +455,13 @@ internal class ViewerStartedPlayback(
 ) : Player.Listener {
     private var settled = resumeMs == 0L
     private var shown = false
+    private var endedAtItemEnd = false
     var atPosition = false
         private set
 
     init {
         if (!settled) {
-            player.seekTo(resumeMs)
+            if (player.currentPosition != resumeMs) player.seekTo(resumeMs)
             settle()
         }
     }
@@ -477,6 +491,14 @@ internal class ViewerStartedPlayback(
         arrive()
     }
 
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        endedAtItemEnd = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+    }
+
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) endedAtItemEnd = false
+    }
+
     private fun arrive() {
         if (atPosition || !settled || !shown) return
         atPosition = true
@@ -490,7 +512,7 @@ internal class ViewerStartedPlayback(
 
     fun resumeMs(): Long? = if (!atPosition) null else if (ended) 0L else player.currentPosition.coerceAtLeast(0L)
 
-    private val ended get() = player.playbackState == Player.STATE_ENDED
+    private val ended get() = player.playbackState == Player.STATE_ENDED || endedAtItemEnd
 }
 
 internal class ViewerSeekReports(

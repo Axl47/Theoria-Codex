@@ -578,6 +578,7 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
             resolvedAtMs = resolvedAtMs,
         ),
     )
+    if (previous.receivesLateStreams(resolved, recovered)) return withLateStreams(pageIndex, previous, resolved)
     val replacement = when {
         recovered -> resolved.withLoadGenerationsAfter(previous, step = 0L)
         series is ViewerSeries.Reading && previous.hasPendingGalleryMedia() -> resolved.withLoadGenerationsAfter(previous, step = 1L)

@@ -27,7 +27,6 @@ import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
-import com.theoriacodex.data.repository.ANIME_FINISHED_PERCENT
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -46,7 +45,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
@@ -55,6 +61,7 @@ import kotlinx.coroutines.sync.withPermit
 
 fun interface ViewerPostResolver {
     suspend fun resolve(session: ViewerSessionIdentity, postId: PostId): Post?
+    fun resolveUpdates(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = flow { emit(resolve(session, postId)) }
     fun requiresResolution(post: Post): Boolean = false
 }
 
@@ -88,6 +95,7 @@ class ViewerViewModel(
     private val mutableSession = MutableStateFlow<ViewerSession?>(null)
     @Volatile private var reportingSession: ViewerSession? = null
     @Volatile private var watchedThrough: PostId? = null
+    @Volatile private var lastResolutionMs = 0L
     val session: StateFlow<ViewerSession?> = mutableSession.asStateFlow()
 
     val comments = PostCommentsController(commentsLoader, workScope, beforeFirstFetch = ::awaitFirstMediaShown)
@@ -152,7 +160,8 @@ class ViewerViewModel(
     private fun noteWatchedPoint(post: Post, progress: ViewerPlaybackProgress) {
         val current = state.value
         if (current.series !is ViewerSeries.Watching || current.currentPage?.post?.id != post.id || watchedThrough == post.id) return
-        if (progress.durationMs <= 0 || progress.positionMs * 100 < progress.durationMs * ANIME_FINISHED_PERCENT) return
+        val leadMs = viewerNextEpisodeLeadMs(current.controls.playback.playbackRate, lastResolutionMs)
+        if (progress.durationMs <= 0 || progress.durationMs - progress.positionMs > leadMs) return
         watchedThrough = post.id
         reconcileResolutionLookahead()
     }
@@ -231,6 +240,7 @@ class ViewerViewModel(
         synchronized(lock) {
             sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>().filter { it.mediaKey.postId == post.id }
                 .forEach { key -> sessionJobs.remove(key)?.cancel() }
+            if (recovered) sessionJobs.remove(ViewerWorkKey.Resolution(post.id))?.cancel()
             prefetchLedger.forget(post.id)
         }
         state.value.session?.let { identity ->
@@ -351,9 +361,12 @@ class ViewerViewModel(
         launchSessionJob(ViewerWorkKey.Resolution(effect.postId)) {
             awaitResolutionTurn(effect.postId)
             onAction(ViewerAction.ResolutionStarted(effect.session, effect.postId))
+            val started = TimeSource.Monotonic.markNow()
+            val updates = postResolver.resolveUpdates(effect.session, effect.postId).map { Result.success(it) }.catch { emit(Result.failure(it)) }.buffer(Channel.UNLIMITED).produceIn(this)
             runCatchingPreservingCancellation {
-                val outcome = withTimeoutOrNull(viewerResolutionTimeoutMs(state.value.series)) { Result.success(postResolver.resolve(effect.session, effect.postId)) }
-                    ?: throw java.io.IOException("Post resolution timed out")
+                val outcome = withTimeoutOrNull(viewerResolutionTimeoutMs(state.value.series)) {
+                    Result.success(updates.firstOffering(state.value.controls.episode.streamLabel))
+                } ?: throw java.io.IOException("Post resolution timed out")
                 val resolved = outcome.getOrThrow()
                 coroutineContext.ensureActive()
                 if (resolved == null) {
@@ -376,6 +389,8 @@ class ViewerViewModel(
                     )
                 } else {
                     applyResolvedPost(resolved)
+                    lastResolutionMs = started.elapsedNow().inWholeMilliseconds
+                    for (later in updates) later.getOrNull()?.takeIf { it.id == effect.postId }?.let(::applyResolvedPost)
                 }
             }.onFailure { error ->
                 onAction(
@@ -387,7 +402,16 @@ class ViewerViewModel(
                     )
                 )
             }
+            updates.cancel()
         }
+    }
+
+    private suspend fun ReceiveChannel<Result<Post?>>.firstOffering(streamLabel: String?): Post? {
+        var post = receive().getOrThrow()
+        while (streamLabel != null && post?.media.orEmpty().none { media -> media.streams.any { it.label == streamLabel } }) {
+            post = receiveCatching().getOrNull()?.getOrNull() ?: break
+        }
+        return post
     }
 
     private fun launchPrefetch(
@@ -604,6 +628,13 @@ private class ViewerPrefetchLedger {
 internal fun viewerResolutionTimeoutMs(series: ViewerSeries?): Long =
     if (series is ViewerSeries.Watching) VIEWER_SERIES_RESOLUTION_TIMEOUT_MS else VIEWER_RESOLUTION_TIMEOUT_MS
 
+internal fun viewerNextEpisodeLeadMs(playbackRate: Float, resolutionMs: Long): Long {
+    val resolvingMs = maxOf(resolutionMs * 2, VIEWER_NEXT_EPISODE_MIN_RESOLUTION_MS) + VIEWER_PROGRESS_INTERVAL_MS
+    return VIEWER_NEXT_EPISODE_BUFFER_MS + (resolvingMs * playbackRate).toLong()
+}
+
+internal const val VIEWER_NEXT_EPISODE_BUFFER_MS = 50_000L
+internal const val VIEWER_NEXT_EPISODE_MIN_RESOLUTION_MS = 6_000L
 internal const val VIEWER_RESOLUTION_TIMEOUT_MS = 15_000L
 internal const val VIEWER_SERIES_RESOLUTION_TIMEOUT_MS = 60_000L
 internal const val VIEWER_PREFETCH_MAX_CONCURRENCY = 2

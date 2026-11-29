@@ -69,6 +69,7 @@ internal class ViewerEpisodeStreams(
     val linksResolvedAtMs: Long?,
     val ask: suspend () -> ViewerMediaRecovery,
     val fallBack: (label: String) -> Unit,
+    val next: ViewerNextEpisode? = null,
 )
 
 internal class ViewerVideoRecovery(

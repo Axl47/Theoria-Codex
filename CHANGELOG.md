@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Episodes start playing as soon as one server has a stream, instead of waiting for every server. Servers that answer later join the stream list without interrupting playback. A server you picked yourself is still waited for.
+- The next episode loads in the background before the current one ends, earlier when you watch at a faster speed, and plays on without loading from scratch.
+
 ## [2.1.0] - 2026-11-28
 
 ### Added

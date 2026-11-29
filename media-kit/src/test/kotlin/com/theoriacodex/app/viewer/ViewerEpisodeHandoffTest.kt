@@ -1,0 +1,142 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.theoriacodex.app.viewer
+
+import android.app.Application
+import android.os.Looper
+import androidx.media3.common.Player
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class ViewerEpisodeHandoffTest {
+    private val application = RuntimeEnvironment.getApplication()
+    private val server = StreamFixtureServer(
+        streamFixtureRoutes(application.assets) + mapOf(
+            "/one.wav" to FixtureRoute.Body(silence()),
+            "/two.wav" to FixtureRoute.Body(silence()),
+            "/three.wav" to FixtureRoute.Body(silence()),
+        ),
+    )
+    private val pool = VideoPlaybackInfrastructure(application).viewerVideoPlayerPool
+    private val one = episode("/one.wav")
+    private val two = episode("/two.wav")
+
+    @After fun stopServer() = server.close()
+
+    @Test fun `a resumed episode starts at its offset and never asks for the segment before it (ADR 0228)`() {
+        val lease = pool.acquire(
+            VideoPlaybackRequest("${server.base}/episode?token=1", STREAM_FIXTURE_HEADERS, mime = "application/vnd.apple.mpegurl", cache = false),
+            loop = false,
+            startMs = 2_500L,
+        )
+        until { lease.player.playbackState == Player.STATE_READY }
+
+        assertEquals(2_500L, lease.player.currentPosition)
+        assertTrue(server.paths().toString(), "/hls/video1.ts" in server.paths())
+        assertFalse(server.paths().toString(), "/hls/video0.ts" in server.paths())
+        pool.recycle(lease)
+    }
+
+    @Test fun `the next episode buffers behind the current one and plays on in the same player without asking again (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two)
+        assertEquals(2, player.mediaItemCount)
+        player.play()
+        until { !player.playWhenReady }
+        assertEquals(0, player.currentMediaItemIndex)
+        assertTrue(server.paths().toString(), "/two.wav" in server.paths())
+        val asked = server.paths()
+
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        next.player.play()
+        until { next.player.isPlaying }
+
+        assertSame(player, next.player)
+        assertEquals(1, player.mediaItemCount)
+        assertEquals(asked, server.paths())
+        assertNull(player.playerError)
+        pool.recycle(next)
+    }
+
+    @Test fun `a changed or dropped next episode replaces or removes the queued item, and a switch away never hands the player on (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two)
+        pool.queueNext(lease, episode("/three.wav"))
+        assertEquals(listOf("/one.wav", "/three.wav"), (0 until player.mediaItemCount).map { player.getMediaItemAt(it).localConfiguration?.uri?.path })
+        pool.queueNext(lease, null)
+        assertEquals(1, player.mediaItemCount)
+
+        pool.queueNext(lease, two)
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        assertEquals(1, next.player.mediaItemCount)
+        assertEquals(0L, next.player.currentPosition)
+        assertNotSame(lease, next)
+        pool.recycle(next)
+    }
+
+    @Test fun `a failing next episode never stops the current one, which ends as usual, and fails only once it plays (ADR 0228)`() {
+        for (missing in listOf(episode("/missing.wav"), episode("/missing.m3u8").copy(mime = "application/vnd.apple.mpegurl"))) {
+            val lease = pool.acquire(one, loop = false)
+            val player = lease.player
+            pool.queueNext(lease, missing)
+            val log = mutableListOf<String>()
+            player.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    log += "state=${player.playbackState} pwr=${player.playWhenReady} idx=${player.currentMediaItemIndex} pos=${player.currentPosition} err=${player.playerError?.errorCodeName}"
+                }
+            })
+            player.play()
+            until(log) { player.playerError != null || !player.playWhenReady }
+
+            assertEquals(log.toString(), null, player.playerError)
+            assertEquals(0, player.currentMediaItemIndex)
+            pool.recycle(lease)
+            val next = pool.acquire(missing, loop = false)
+            next.player.play()
+            until(log) { next.player.playerError != null }
+            assertEquals(0, next.player.currentMediaItemIndex)
+            pool.recycle(next)
+        }
+    }
+
+    private fun episode(path: String) = VideoPlaybackRequest("${server.base}$path", STREAM_FIXTURE_HEADERS, cache = false)
+
+    private fun until(log: List<String> = emptyList(), condition: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos()
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "Timed out; requests: ${server.paths()} $log" }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            Thread.sleep(2)
+        }
+    }
+}
+
+private fun silence(sampleRate: Int = 8_000): ByteArray {
+    val dataBytes = 2 * sampleRate * 2
+    return ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN).apply {
+        put("RIFF".toByteArray()).putInt(36 + dataBytes).put("WAVEfmt ".toByteArray()).putInt(16)
+        putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2)
+        putShort(2).putShort(16)
+        put("data".toByteArray()).putInt(dataBytes)
+    }.array()
+}

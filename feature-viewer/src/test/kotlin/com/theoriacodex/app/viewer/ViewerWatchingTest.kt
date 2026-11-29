@@ -117,20 +117,23 @@ class ViewerWatchingTest {
     }
 
     @Test
-    fun `the next episode is looked up once the current one passes its watched point`() = runTest {
+    fun `the next episode is looked up once the time left in the current one, at its speed, is what buffering and a lookup need (ADR 0228)`() = runTest {
         val started = mutableListOf<PostId>()
         val owner = testViewerOwner(SavedStateHandle(), postResolver = ViewerPostResolver { _, id ->
             started += id
-            null
+            post(id.sourcePostId, id.source, listOf(ViewerOwnerTestData.video("${id.sourcePostId}.mp4")))
         }, scopeOverride = this)
         owner.replaceSession(session("watching", episodes).copy(series = ViewerSeries.Watching()))
         advanceUntilIdle()
         val report: suspend (Post, ViewerPlaybackProgress, ViewerSession) -> Unit = { _, _, _ -> }
-        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_200_000, 1_440_000), report)
-        advanceUntilIdle()
-        assertEquals("Before 85% only the episode on screen resolves", listOf(episodes[0].id), started)
-
+        assertEquals(66_000L, viewerNextEpisodeLeadMs(playbackRate = 1f, resolutionMs = 0L))
         owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_224_000, 1_440_000), report)
+        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_360_000, 1_440_000), report)
+        advanceUntilIdle()
+        assertEquals("With 80 s left at normal speed only the episode on screen resolves", listOf(episodes[0].id), started)
+
+        owner.onAction(ViewerAction.SetPlaybackRate(2f))
+        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_360_000, 1_440_000), report)
         advanceUntilIdle()
         assertEquals(listOf(episodes[0].id, episodes[1].id), started)
         owner.onAction(ViewerAction.RequestPageResolution(episodes[2].id))

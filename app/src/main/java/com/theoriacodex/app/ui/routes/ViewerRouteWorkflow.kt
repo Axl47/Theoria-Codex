@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
@@ -59,6 +60,9 @@ internal class ViewerRouteWorkflow(
         if (source == ViewerStreamSource.SERIES) return checkNotNull(series).resolve(session.queryHash, postId)
         return resolvePost(postId, source)
     }
+
+    override fun resolveUpdates(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> =
+        if (session.streamKey == ViewerStreamSource.SERIES.name) checkNotNull(series).resolveUpdates(session.queryHash, postId) else super.resolveUpdates(session, postId)
 
     suspend fun persistResolvedPost(resolvedPost: Post, streamSource: ViewerStreamSource) {
         val post = offlineMedia.withoutOfflineLocations(resolvedPost)
