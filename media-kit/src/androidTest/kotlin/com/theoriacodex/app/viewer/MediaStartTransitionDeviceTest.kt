@@ -107,6 +107,7 @@ class MediaStartTransitionDeviceTest {
         val (previous, queued) = events
         val firstFrameMs = checkNotNull(queued.firstFrameMs) { "$queued after $order" }
         assertTrue("$queued", firstFrameMs >= 0L)
+        assertTrue("$previous", (previous.bytesLoaded ?: 0L) > 0L)
         assertEquals("$previous then $queued", previous.bytesLoaded, queued.bytesLoaded)
         return previous to queued
     }
