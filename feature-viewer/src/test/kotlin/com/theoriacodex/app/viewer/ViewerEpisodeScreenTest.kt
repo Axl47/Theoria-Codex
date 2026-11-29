@@ -1,0 +1,153 @@
+package com.theoriacodex.app.viewer
+
+import android.app.Application
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
+import androidx.media3.common.Timeline
+import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
+import com.theoriacodex.domain.model.PostId
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import com.theoriacodex.app.testing.waitUntilSettled
+import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
+import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.SourceKey
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ViewerEpisodeScreenTest.PlayerApplication::class)
+class ViewerEpisodeScreenTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    class PlayerApplication : Application(), VideoPlaybackInfrastructureOwner {
+        override val videoPlaybackInfrastructure by lazy { VideoPlaybackInfrastructure(this) }
+    }
+
+    @Test fun `an episode rolls on into the next in the same player, which buffered it, and each keeps its own progress (ADR 0228)`() {
+        val episodes = listOf(episode("one", seconds = 2), episode("two", seconds = 3))
+        val owner = testViewerOwner()
+        val progress = mutableListOf<Pair<String, ViewerPlaybackProgress>>()
+        owner.replaceSession(session("watching", episodes).copy(series = ViewerSeries.Watching()))
+        compose.setContent {
+            val uiState by owner.state.collectAsState()
+            MaterialTheme {
+                ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction, onPlaybackProgress = { post, at -> progress += post.id.sourcePostId to at }))
+            }
+        }
+
+        compose.waitUntilSettled(10_000) { player()?.isPlaying == true }
+        val first = requireNotNull(player())
+        compose.waitUntilSettled(5_000) { first.mediaItemCount == 2 }
+        compose.waitUntilSettled(10_000) { owner.state.value.currentPageIndex == 1 && player()?.isPlaying == true }
+
+        assertSame(first, player())
+        assertEquals(1, first.mediaItemCount)
+        assertTrue(first.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
+        assertTrue(progress.toString(), ("one" to ViewerPlaybackProgress(2_000, 2_000)) in progress)
+        assertTrue(progress.toString(), progress.filter { it.first == "one" }.all { it.second.durationMs == 2_000L })
+    }
+
+    @Test fun `a server that joins while an episode plays never rebuilds its player (ADR 0228)`() {
+        val episode = post("episode", SourceKey.HITOMI, emptyList())
+        val snapshots = Channel<List<String>>(Channel.UNLIMITED)
+        val resolver = object : ViewerPostResolver {
+            override suspend fun resolve(session: ViewerSessionIdentity, postId: PostId): Post? = error("Resolved through updates")
+
+            override fun resolveUpdates(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = snapshots.receiveAsFlow().map { labels ->
+                episode.copy(media = listOf(ImageRef(url = null, localPath = null, mime = null, streams = labels.map { MediaStream(wav(it, seconds = 4).absolutePath, it) })))
+            }
+        }
+        val owner = testViewerOwner(postResolver = resolver)
+        snapshots.trySend(listOf("B"))
+        owner.replaceSession(session("late", listOf(episode)).copy(series = ViewerSeries.Watching()))
+        compose.setContent {
+            val uiState by owner.state.collectAsState()
+            MaterialTheme { ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
+        }
+        compose.waitUntilSettled(10_000) { (player()?.currentPosition ?: 0L) >= 500L }
+        val playing = requireNotNull(player())
+        val states = mutableListOf<Int>()
+        playing.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                states += playbackState
+            }
+        })
+
+        snapshots.trySend(listOf("A", "B"))
+        compose.waitUntilSettled(5_000) { owner.state.value.currentPage?.media?.single()?.ref?.streams?.size == 2 }
+        compose.waitForIdle()
+
+        assertSame(playing, player())
+        assertTrue(states.toString(), Player.STATE_IDLE !in states)
+        assertTrue(playing.currentMediaItem?.localConfiguration?.uri.toString().endsWith("B.wav"))
+        snapshots.close()
+    }
+
+    @Test fun `a next episode watched partway is not buffered from its start, and opens where it was left (ADR 0228)`() {
+        val episodes = listOf(episode("one", seconds = 2), episode("two", seconds = 10))
+        val owner = testViewerOwner()
+        owner.replaceSession(session("resumed", episodes).copy(series = ViewerSeries.Watching(startPositionsMs = mapOf(episodes[1].id to 2_000L))))
+        compose.setContent {
+            val uiState by owner.state.collectAsState()
+            MaterialTheme { ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
+        }
+        compose.waitUntilSettled(10_000) { player()?.isPlaying == true }
+        val first = requireNotNull(player())
+        var mostItems = first.mediaItemCount
+        first.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                mostItems = maxOf(mostItems, timeline.windowCount)
+            }
+        })
+        compose.waitUntilSettled(10_000) { owner.state.value.currentPageIndex == 1 && player()?.isPlaying == true }
+
+        assertEquals(1, mostItems)
+        assertTrue(requireNotNull(player()).currentPosition >= 2_000L)
+    }
+
+    private fun player(): Player? = compose.activity.window.decorView.playerViews().firstOrNull { it.player?.isPlaying == true }?.player
+        ?: compose.activity.window.decorView.playerViews().firstNotNullOfOrNull { it.player }
+
+    private fun View.playerViews(): List<PlayerView> = when (this) {
+        is PlayerView -> listOf(this)
+        is ViewGroup -> (0 until childCount).flatMap { getChildAt(it).playerViews() }
+        else -> emptyList()
+    }
+
+    private fun episode(name: String, seconds: Int): Post =
+        post(name, SourceKey.HITOMI, listOf(ImageRef(url = null, localPath = null, mime = null, streams = listOf(MediaStream(wav(name, seconds).absolutePath, "Server A")))))
+
+    private fun wav(name: String, seconds: Int) = File(compose.activity.cacheDir, "$name.wav").apply { writeBytes(silence(seconds)) }
+}
+
+private fun silence(seconds: Int, sampleRate: Int = 8_000): ByteArray {
+    val dataBytes = seconds * sampleRate * 2
+    return ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN).apply {
+        put("RIFF".toByteArray()).putInt(36 + dataBytes).put("WAVEfmt ".toByteArray()).putInt(16)
+        putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2)
+        putShort(2).putShort(16)
+        put("data".toByteArray()).putInt(dataBytes)
+    }.array()
+}

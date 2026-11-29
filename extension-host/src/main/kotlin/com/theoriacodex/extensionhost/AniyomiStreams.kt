@@ -73,7 +73,7 @@ internal class AniyomiStreams(
 
     private inner class Board(private val servers: List<Hoster>) {
         val found = sortedMapOf<Pair<Int, Int>, Video>(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
-        private val failures = mutableListOf<Throwable>()
+        private val failures = sortedMapOf<Int, Throwable>()
         private var holdOver = false
         private var cutOff = false
         private val answered = List(servers.size) { mutableSetOf<Int>() }
@@ -90,13 +90,13 @@ internal class AniyomiStreams(
         fun take(answer: Answer) {
             when (answer) {
                 is Answer.Resolved -> answered(answer.server, answer.place, answer.video)
-                is Answer.Settled -> settled(answer.server, answer.outcome.onFailure { failures += calls.failure(it) })
+                is Answer.Settled -> settled(answer.server, answer.outcome.onFailure { failures[answer.server] = calls.failure(it) })
                 Answer.HoldOver -> holdOver = true
             }
         }
 
         fun emptyAnswer(): EntryMedia.Streams {
-            failures.mostUseful()?.let { throw it }
+            failures.values.toList().mostUseful()?.let { throw it }
             if (cutOff) throw noServerAnswered()
             return EntryMedia.Streams(emptyList())
         }

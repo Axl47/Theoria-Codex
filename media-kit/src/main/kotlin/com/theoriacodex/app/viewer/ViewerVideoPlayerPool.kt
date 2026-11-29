@@ -49,6 +49,8 @@ class ViewerVideoPlayerPool(
         checkMainThread()
         infrastructure.onViewerStreamAcquired()
         episodes.claim(playback, startMs)?.let { claimed ->
+            claimed.player.setScrubbingModeEnabled(false)
+            claimed.player.clearTrackChoices()
             claimed.player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             separateAudio.remove(claimed)?.let(claimed.player::removeListener)
             watchSeparateAudio(claimed, claimed.player.currentMediaItem)

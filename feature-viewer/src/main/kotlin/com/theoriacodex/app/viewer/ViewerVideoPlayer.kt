@@ -113,8 +113,9 @@ internal fun ViewerVideoPlayer(
         }
         return
     }
-    val key = ViewerVideoKey.of(ViewerMediaLoad(mediaKey, controls.loadGeneration), media, streamLabel, playback)
-    val recovery = remember(key) { ViewerVideoRecovery(key.load, episode, key.label) }
+    val key = ViewerVideoKey.of(ViewerMediaLoad(mediaKey, controls.loadGeneration), media, streamLabel, episode?.linksResolvedAtMs, playback)
+    val latestEpisode = rememberUpdatedState(episode)
+    val recovery = remember(key) { ViewerVideoRecovery(key.load, episode, key.label, currentLabels = { latestEpisode.value?.labels }) }
     val state = remember(key) { ViewerVideoState(recovery.opening(startMs), startMs) }
     val start = remember(mediaKey, positions) { ViewerVideoStart({ positions.position(mediaKey) }, positions::startsOver) }
     val clipReturn = remember(mediaKey) { ViewerClipReturnPosition() }
@@ -130,7 +131,7 @@ internal fun ViewerVideoPlayer(
     val nextPlayback = remember(next, sourceKey, quality, qualityHeight) {
         next?.media?.viewerPlayback(sourceKey, quality, context.isMediaNetworkMetered(), qualityHeight, next.streamLabel)
     }
-    ViewerQueuedEpisode(state, nextPlayback.takeIf { controls.isActive && !controls.repeatsAtEnd })
+    ViewerQueuedEpisode(state, nextPlayback.takeIf { controls.isActive && !controls.repeatsAtEnd && next?.let { positions.position(it.key) } == 0L })
     ReportViewerPlaybackProgress(state, events.onPlaybackProgress)
     CountViewerPlayingVideo(state.actuallyPlaying, looping = controls.loopPlayback && state.looped)
     FollowViewerActiveTracks(state.player, controls.isActive, loading = state.loading && !state.failed)
@@ -178,7 +179,7 @@ internal fun ViewerVideoState.captureResumeFrame(deliver: (ViewerResumeFrame) ->
 
 internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long = 0L) {
     var player by mutableStateOf<ExoPlayer?>(null)
-    var lease: VideoPlayerLease? = null
+    var lease by mutableStateOf<VideoPlayerLease?>(null)
     var view: PlayerView? = null
     var subtitleView: SubtitleView? = null
     var subtitleSizePercent: Int? = null

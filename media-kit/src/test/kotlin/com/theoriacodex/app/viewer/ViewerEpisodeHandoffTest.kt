@@ -4,7 +4,9 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import android.os.Looper
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
@@ -53,7 +55,7 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(lease)
     }
 
-    @Test fun `the next episode buffers behind the current one and plays on in the same player without asking again (ADR 0228)`() {
+    @Test fun `the next episode buffers behind the current one and plays on in the same player without asking again or keeping its track choices (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
         pool.queueNext(lease, two)
@@ -63,6 +65,8 @@ class ViewerEpisodeHandoffTest {
         assertEquals(0, player.currentMediaItemIndex)
         assertTrue(server.paths().toString(), "/two.wav" in server.paths())
         val asked = server.paths()
+        val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, 0)).build()
 
         pool.recycle(lease)
         val next = pool.acquire(two, loop = false)
@@ -72,6 +76,7 @@ class ViewerEpisodeHandoffTest {
         assertSame(player, next.player)
         assertEquals(1, player.mediaItemCount)
         assertEquals(asked, server.paths())
+        assertTrue(player.trackSelectionParameters.overrides.isEmpty())
         assertNull(player.playerError)
         pool.recycle(next)
     }

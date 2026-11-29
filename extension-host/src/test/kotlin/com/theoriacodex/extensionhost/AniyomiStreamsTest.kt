@@ -60,8 +60,9 @@ class AniyomiStreamsTest {
     }
 
     @Test
-    fun `when every server fails the most useful failure is still the answer, after the last one (ADR 0055, 0228)`() = runTest {
+    fun `when every server fails the most useful failure is still the answer, in the servers' order, after the last one (ADR 0055, 0228)`() = runTest {
         val source = ScriptedSource(
+            "Late" to { delay(300); throw IOException("Late") },
             "Gone" to { delay(100); throw IOException("Gone") },
             "Stuck" to { awaitCancellation() },
         )
@@ -69,7 +70,7 @@ class AniyomiStreamsTest {
 
         val failure = assertFailsWith<SourceAdapterException> { streams.updates(SEpisode.create()).collect {} }
 
-        assertEquals("Gone", failure.cause?.message ?: failure.message)
+        assertEquals("Late", failure.cause?.message ?: failure.message)
         assertEquals(AniyomiStreams.SERVER_LIMIT_MS, currentTime)
     }
 

@@ -5,6 +5,7 @@ package com.theoriacodex.app.viewer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import org.junit.Assert.assertEquals
@@ -61,6 +62,25 @@ class ViewerPlatformPlaybackTest {
             session.player.repeatMode = Player.REPEAT_MODE_ONE
             assertEquals(Player.REPEAT_MODE_OFF, player.repeatMode)
             assertFalse(session.player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE))
+        } finally { session.release(); player.release() }
+    }
+
+    @Test fun `an outside controller cannot skip into the next episode queued behind the current one (ADR 0228)`() {
+        val context = RuntimeEnvironment.getApplication()
+        val player = ExoPlayer.Builder(context).build()
+        player.setMediaItems(listOf(MediaItem.fromUri("https://cdn.test/one.mp4"), MediaItem.fromUri("https://cdn.test/two.mp4")))
+        val session = createViewerMediaSession(context, player) {}
+        try {
+            listOf(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_MEDIA_ITEM).forEach {
+                assertFalse(session.player.isCommandAvailable(it))
+            }
+            session.player.seekToNext()
+            session.player.seekToNextMediaItem()
+            session.player.seekTo(1, 0L)
+            session.player.seekToDefaultPosition(1)
+            assertEquals(0, player.currentMediaItemIndex)
+            session.player.seekTo(0, 1_000L)
+            assertEquals(1_000L, player.currentPosition)
         } finally { session.release(); player.release() }
     }
 
