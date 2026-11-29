@@ -24,16 +24,21 @@ import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.source.MediaSource
 import com.theoriacodex.app.diagnostics.NetworkUsage
+import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -123,6 +128,9 @@ class VideoPlaybackInfrastructure(
     internal val hasActiveViewerPlayer: Boolean
         get() = viewerPlayers.isInitialized() && viewerPlayers.value.activePlayerCount() > 0
     private val videoClient = videoHttpClient(httpClient)
+    private val warmer = VideoConnectionWarmer(videoClient)
+    private val fileTailClient = fileTailOnly(videoClient)
+    private val warmUps = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sharedFactories = SharedVideoFactories(
         http = AbandoningHttpDataSourceFactory(videoClient),
         local = DefaultDataSource.Factory(appContext),
@@ -171,6 +179,12 @@ class VideoPlaybackInfrastructure(
             .setUsePlatformDiagnostics(profile.usesPlatformDiagnostics)
     }
 
+    fun warm(request: VideoPlaybackRequest): Job = warmUps.launch {
+        if (!isHttpVideoLocation(request.location) || appContext.isMediaNetworkMetered()) return@launch
+        if (request.usesSharedCache() && sharedFactories.cache.isFullyCached(videoCacheKey(request.location, request.headers))) return@launch
+        warmer.warm(request.location, request.headers)
+    }
+
     suspend fun prefetch(
         request: VideoPlaybackRequest,
         maxBytes: Long = VIEWER_VIDEO_PREFETCH_BYTES,
@@ -193,6 +207,14 @@ class VideoPlaybackInfrastructure(
             val writer = CacheWriter(dataSource, dataSpec, null, null)
             writer.cacheCancellable()
             currentCoroutineContext().ensureActive()
+            cachedTrailingMovieSpan(sharedFactories.cache, cacheKey)?.let { tail ->
+                val tailSpec = dataSpec.buildUpon().setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
+                val calls = CancellableCalls(fileTailClient)
+                val tailSource = cacheDataSourceFactory(
+                    headers, blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES, http = AbandoningHttpDataSourceFactory(calls),
+                ).createDataSource()
+                runCatchingPreservingCancellation { runCancellable(calls::cancel) { readThrough(tailSource, tailSpec) } }
+            }
             val cachedBytes = sharedFactories.cache.getCachedBytes(
                 cacheKey,
                 0L,
@@ -264,16 +286,32 @@ class VideoPlaybackInfrastructure(
         headers: Map<String, String>,
         blockOnCache: Boolean = false,
         lockChunkBytes: Long? = null,
+        http: DataSource.Factory = sharedFactories.http,
     ): CacheDataSource.Factory =
-        videoCacheDataSourceFactory(sharedFactories.cache, requestScopedHttp(headers), blockOnCache, lockChunkBytes)
+        videoCacheDataSourceFactory(sharedFactories.cache, requestScopedHttp(headers, http), blockOnCache, lockChunkBytes)
 
     internal fun dataSourceFactory(headers: Map<String, String>): DataSource.Factory =
         DefaultDataSource.Factory(appContext, requestScopedHttp(headers))
 
-    private fun requestScopedHttp(headers: Map<String, String>): DataSource.Factory {
+    private fun requestScopedHttp(headers: Map<String, String>, http: DataSource.Factory = sharedFactories.http): DataSource.Factory {
         val immutableHeaders = headers.toMap()
-        return ResolvingDataSource.Factory(sharedFactories.http) { dataSpec -> dataSpec.withAdditionalHeaders(immutableHeaders) }
+        return ResolvingDataSource.Factory(http) { dataSpec -> dataSpec.withAdditionalHeaders(immutableHeaders) }
     }
+}
+
+private fun readThrough(source: DataSource, spec: DataSpec) {
+    try {
+        source.open(spec)
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (source.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) Unit
+    } finally {
+        source.close()
+    }
+}
+
+private fun Cache.isFullyCached(key: String): Boolean {
+    val length = ContentMetadata.getContentLength(getContentMetadata(key))
+    return length > 0L && isCached(key, 0L, length)
 }
 
 suspend fun copyFullyCachedVideo(cache: Cache, cacheKey: String, destination: File): Boolean {
@@ -309,11 +347,13 @@ fun videoCacheDataSourceFactory(
     )
     .apply { if (NetworkUsage.enabled) setEventListener(NetworkUsage.videoCacheListener) }
 
-private suspend fun CacheWriter.cacheCancellable() {
+private suspend fun CacheWriter.cacheCancellable() = runCancellable(::cancel, ::cache)
+
+private suspend fun runCancellable(cancel: () -> Unit, block: () -> Unit) {
     suspendCancellableCoroutine<Unit> { continuation ->
         continuation.invokeOnCancellation { cancel() }
         try {
-            cache()
+            block()
             if (continuation.isActive) continuation.resumeWith(Result.success(Unit))
         } catch (error: Throwable) {
             if (continuation.isActive) continuation.resumeWith(Result.failure(error))
@@ -335,6 +375,10 @@ fun Context.videoPlaybackInfrastructure(): VideoPlaybackInfrastructure {
     val owner = applicationContext as? VideoPlaybackInfrastructureOwner
         ?: error("Application must own VideoPlaybackInfrastructure")
     return owner.videoPlaybackInfrastructure
+}
+
+fun Context.warmVideoConnection(request: VideoPlaybackRequest) {
+    (applicationContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure?.warm(request)
 }
 
 internal fun videoCacheKey(

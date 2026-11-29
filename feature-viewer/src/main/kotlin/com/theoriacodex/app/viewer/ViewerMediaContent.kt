@@ -3,10 +3,13 @@ package com.theoriacodex.app.viewer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
@@ -14,6 +17,8 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.viewerMediaKind
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ViewerMediaContent(
@@ -37,7 +42,7 @@ internal fun ViewerMediaContent(
             modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
             loadingPreview = { ViewerLoadingPreview(post, media) },
         )
-        ViewerMediaKind.VIDEO -> ViewerVideoPlayer(
+        ViewerMediaKind.VIDEO -> if (rememberStandInClipHold(post, videoOptions.resolutionPending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
             media = media, postId = post.id, sourceKey = post.id.source,
             quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
             playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
@@ -78,3 +83,20 @@ internal fun ViewerMediaContent(
 
 internal fun viewerRendererMediaKind(post: Post, media: ImageRef, hasUgoiraClient: Boolean): ViewerMediaKind =
     viewerMediaKind(post, media).takeUnless { it == ViewerMediaKind.UGOIRA && !hasUgoiraClient } ?: ViewerMediaKind.IMAGE
+
+@Composable
+internal fun rememberStandInClipHold(post: Post, resolutionPending: Boolean, active: Boolean): Boolean {
+    val standIn = resolutionPending && listsStandInVideo(post)
+    var holding by remember(post.id) { mutableStateOf(standIn) }
+    val eligible by rememberUpdatedState(active)
+    if (holding) LaunchedEffect(post.id, standIn) {
+        if (standIn) {
+            snapshotFlow { eligible }.first { it }
+            delay(STAND_IN_CLIP_HOLD_MS)
+        }
+        holding = false
+    }
+    return holding && standIn
+}
+
+internal const val STAND_IN_CLIP_HOLD_MS = 400L

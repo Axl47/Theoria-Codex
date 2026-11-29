@@ -13,7 +13,7 @@ HTTP/2's 16 MiB stream window would let a paused player buffer far more than a T
 
 ## Consequences
 
-Seeks and scrubs do not wait on a drain; a cancelled call costs the connection of a half-read response.
+Seeks and scrubs do not wait on a drain; a cancelled call costs the connection of a half-read response. Because the pool matches connections by protocol list too, only a request through this client warms a connection video can reuse ([0229](0229-video-start-warm-up-tail-and-stand-in-hold.md)).
 
 ## Applies to
 

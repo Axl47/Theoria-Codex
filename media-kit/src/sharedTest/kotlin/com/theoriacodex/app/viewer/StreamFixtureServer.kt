@@ -1,12 +1,14 @@
 package com.theoriacodex.app.viewer
 
 import android.content.res.AssetManager
+import java.io.BufferedReader
 import java.io.Closeable
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 private const val CONNECTION_TIMEOUT_MS = 5_000
@@ -16,6 +18,9 @@ val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 sealed interface FixtureRoute {
     class Body(val bytes: ByteArray) : FixtureRoute
     class Redirect(val location: String) : FixtureRoute
+    class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
+
+    enum class TailAnswer { WHOLE_FILE, HEAD_BYTES, WRONG_TOTAL, STALL }
 }
 
 fun streamFixtureRoutes(assets: AssetManager): Map<String, FixtureRoute> {
@@ -30,10 +35,16 @@ fun streamFixtureRoutes(assets: AssetManager): Map<String, FixtureRoute> {
     )
 }
 
-class StreamFixtureServer(private val routes: Map<String, FixtureRoute>) : Closeable {
+class StreamFixtureServer(
+    private val routes: Map<String, FixtureRoute>,
+    private val keepAlive: Boolean = false,
+    private val acceptDelayMs: Long = 0L,
+) : Closeable {
     data class Request(val path: String, val authorised: Boolean)
 
     val requests = CopyOnWriteArrayList<Request>()
+    val ranges = CopyOnWriteArrayList<String?>()
+    val connections = AtomicInteger()
     private val socket = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
     val base = "http://127.0.0.1:${socket.localPort}"
 
@@ -42,9 +53,14 @@ class StreamFixtureServer(private val routes: Map<String, FixtureRoute>) : Close
             while (!socket.isClosed) {
                 val connection = runCatching { socket.accept() }.getOrNull() ?: break
                 connection.soTimeout = CONNECTION_TIMEOUT_MS
+                connections.incrementAndGet()
                 thread(isDaemon = true) {
                     try {
-                        connection.use(::answer)
+                        Thread.sleep(acceptDelayMs)
+                        connection.use { client ->
+                            val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                            while (answer(client, input) && keepAlive) Unit
+                        }
                     } catch (expected: IOException) {
                     }
                 }
@@ -54,23 +70,44 @@ class StreamFixtureServer(private val routes: Map<String, FixtureRoute>) : Close
 
     fun paths(): List<String> = requests.map { it.path }
 
-    private fun answer(connection: Socket) {
-        val input = connection.getInputStream().bufferedReader(Charsets.ISO_8859_1)
-        val target = input.readLine()?.split(' ')?.getOrNull(1) ?: return
+    private fun answer(connection: Socket, input: BufferedReader): Boolean {
+        val target = input.readLine()?.split(' ')?.getOrNull(1) ?: return false
         val headers = generateSequence { input.readLine()?.takeIf(String::isNotEmpty) }
             .associate { line -> line.substringBefore(':').trim().lowercase() to line.substringAfter(':').trim() }
         val path = target.substringBefore('?')
         val authorised = STREAM_FIXTURE_HEADERS.all { (name, value) -> headers[name.lowercase()] == value }
+        ranges += headers["range"]
         requests += Request(path, authorised)
         val output = connection.getOutputStream()
         fun respond(status: String, extra: String = "", body: ByteArray = ByteArray(0)) {
-            output.write("HTTP/1.1 $status\r\nContent-Length: ${body.size}\r\nConnection: close\r\n$extra\r\n".toByteArray())
+            val connectionHeader = if (keepAlive) "" else "Connection: close\r\n"
+            output.write("HTTP/1.1 $status\r\nContent-Length: ${body.size}\r\n$connectionHeader$extra\r\n".toByteArray())
             output.write(body)
             output.flush()
         }
         when (val route = routes[path].takeIf { authorised }) {
             null -> respond(if (authorised) "404 Not Found" else "403 Forbidden")
             is FixtureRoute.Redirect -> respond("302 Found", "Location: ${route.location}\r\n")
+            is FixtureRoute.HeadRangesOnly -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size)
+                val start = range?.getOrNull(0)?.toIntOrNull()
+                val size = route.bytes.size
+                if (start != 0 && route.tail == FixtureRoute.TailAnswer.STALL) {
+                    Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
+                    return false
+                }
+                if (start != null && end != null && (start == 0 || route.tail != FixtureRoute.TailAnswer.WHOLE_FILE)) {
+                    val length = end - start
+                    if (start != 0 && route.tail == FixtureRoute.TailAnswer.WRONG_TOTAL) {
+                        respond("206 Partial Content", "Content-Range: bytes $start-${end - 1}/${size * 2}\r\n", route.bytes.copyOfRange(start, end))
+                    } else {
+                        respond("206 Partial Content", "Content-Range: bytes 0-${length - 1}/$size\r\n", route.bytes.copyOf(length))
+                    }
+                } else {
+                    respond("200 OK", body = route.bytes)
+                }
+            }
             is FixtureRoute.Body -> {
                 val range = headers["range"]?.removePrefix("bytes=")?.split('-')
                 val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
@@ -83,6 +120,7 @@ class StreamFixtureServer(private val routes: Map<String, FixtureRoute>) : Close
                 }
             }
         }
+        return true
     }
 
     override fun close() = socket.close()

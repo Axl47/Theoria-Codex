@@ -33,11 +33,11 @@ data class ViewerMediaState(
     }
 }
 
-enum class ViewerResolutionStatus {
+enum class ViewerResolutionStatus(val pending: Boolean = false) {
     NOT_REQUIRED,
-    IDLE,
-    REQUESTED,
-    RESOLVING,
+    IDLE(pending = true),
+    REQUESTED(pending = true),
+    RESOLVING(pending = true),
     RESOLVED,
     FAILED,
 }
