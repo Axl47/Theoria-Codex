@@ -59,14 +59,18 @@ class StandInClipHoldTest {
         assertEquals(false, held())
     }
 
-    @Test fun `a page off screen keeps its hold until it is shown or preloaded (ADR 0229)`() {
+    @Test fun `a page off screen keeps its hold until it is first shown or preloaded, then ends on one deadline (ADR 0229)`() {
         val active = mutableStateOf(false)
         val held = hold(mutableStateOf(listing), active = active)
         compose.mainClock.advanceTimeBy(STAND_IN_CLIP_HOLD_MS * 3)
         assertEquals(true, held())
 
         active.value = true
+        assertEquals(true, held())
         compose.mainClock.advanceTimeBy(STAND_IN_CLIP_HOLD_MS - 50)
+        assertEquals(true, held())
+
+        active.value = false
         assertEquals(true, held())
         compose.mainClock.advanceTimeBy(100)
         assertEquals(false, held())

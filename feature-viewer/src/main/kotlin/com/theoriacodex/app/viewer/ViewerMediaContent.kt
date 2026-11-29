@@ -7,7 +7,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
@@ -16,6 +18,7 @@ import com.theoriacodex.app.viewer.state.viewerMediaKind
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ViewerMediaContent(
@@ -84,14 +87,13 @@ internal fun viewerRendererMediaKind(post: Post, media: ImageRef, hasUgoiraClien
 internal fun rememberStandInClipHold(post: Post, resolutionPending: Boolean, active: Boolean): Boolean {
     val standIn = resolutionPending && listsStandInVideo(post)
     var holding by remember(post.id) { mutableStateOf(standIn) }
-    if (holding) LaunchedEffect(post.id, standIn, active) {
-        when {
-            !standIn -> holding = false
-            active -> {
-                delay(STAND_IN_CLIP_HOLD_MS)
-                holding = false
-            }
+    val eligible by rememberUpdatedState(active)
+    if (holding) LaunchedEffect(post.id, standIn) {
+        if (standIn) {
+            snapshotFlow { eligible }.first { it }
+            delay(STAND_IN_CLIP_HOLD_MS)
         }
+        holding = false
     }
     return holding && standIn
 }

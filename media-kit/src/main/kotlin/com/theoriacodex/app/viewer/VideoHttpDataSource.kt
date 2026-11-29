@@ -38,7 +38,7 @@ internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = client.newBuilde
             val request = chain.request()
             val expected = request.header("Range")?.let(::fileTailContentRange)
             chain.proceed(request).also { response ->
-                if (expected != null && (response.code != HTTP_PARTIAL_CONTENT || !response.header("Content-Range")?.trim().equals(expected, ignoreCase = true))) {
+                if (expected != null && (response.code != HTTP_PARTIAL_CONTENT || response.header("Content-Range")?.trim() != expected)) {
                     chain.call().cancel()
                     response.close()
                     throw IOException("Range not honoured: ${response.code} ${response.header("Content-Range")}")
