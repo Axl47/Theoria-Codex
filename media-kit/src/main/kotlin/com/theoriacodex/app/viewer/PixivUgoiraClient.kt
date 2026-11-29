@@ -17,6 +17,7 @@ import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
@@ -168,8 +169,7 @@ class PixivUgoiraClient constructor(
             runCatchingExceptionsPreservingCancellation {
                 val playback = withFirstFrameDeadline { firstFrameShown ->
                     cached(key.postId, key.sizeBucket) ?: loadOrThrow(key.postId, key.sizeBucket) { partial ->
-                        if (!partial.isComplete) {
-                            firstFrameShown()
+                        if (!partial.isComplete && firstFrameShown()) {
                             updates.value = Result.success(partial)
                         }
                     }
@@ -187,17 +187,25 @@ class PixivUgoiraClient constructor(
         return SharedUgoiraLoad(deferred, updates, consumers = 1).also { loadFlights[key] = it }
     }
 
-    private suspend fun <T> withFirstFrameDeadline(block: suspend (firstFrameShown: () -> Unit) -> T): T = coroutineScope {
+    private suspend fun <T> withFirstFrameDeadline(block: suspend (firstFrameShown: () -> Boolean) -> T): T = coroutineScope {
+        val outcome = AtomicReference(FirstFrameOutcome.PENDING)
         val deadline = launch {
             delay(operationTimeoutMs)
-            throw IOException("Pixiv animation loading timed out")
+            if (outcome.compareAndSet(FirstFrameOutcome.PENDING, FirstFrameOutcome.TIMED_OUT)) {
+                throw IOException("Pixiv animation loading timed out")
+            }
         }
         try {
-            block { deadline.cancel() }
+            block {
+                outcome.compareAndSet(FirstFrameOutcome.PENDING, FirstFrameOutcome.SHOWN)
+                (outcome.get() == FirstFrameOutcome.SHOWN).also { shown -> if (shown) deadline.cancel() }
+            }
         } finally {
             deadline.cancel()
         }
     }
+
+    private enum class FirstFrameOutcome { PENDING, SHOWN, TIMED_OUT }
 
     suspend fun exportToMp4(
         context: Context,
