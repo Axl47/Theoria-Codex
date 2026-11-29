@@ -7,11 +7,17 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.theoriacodex.app.diagnostics.MediaProtocol
+import com.theoriacodex.app.diagnostics.MediaTransport
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
+import okhttp3.Connection
 import okhttp3.Dispatcher
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -21,15 +27,22 @@ private const val VIDEO_READ_TIMEOUT_MS = 24_000L
 private const val VIDEO_MAX_REQUESTS = 64
 private const val HTTP_PARTIAL_CONTENT = 206
 
-fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient = shared.newBuilder()
-    .protocols(listOf(Protocol.HTTP_1_1))
-    .connectTimeout(VIDEO_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-    .readTimeout(VIDEO_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-    .dispatcher(Dispatcher().apply {
-        maxRequests = VIDEO_MAX_REQUESTS
-        maxRequestsPerHost = VIDEO_MAX_REQUESTS
-    })
-    .build()
+fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
+    val inherited = shared.eventListenerFactory
+    return shared.newBuilder()
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .connectTimeout(VIDEO_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(VIDEO_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .dispatcher(Dispatcher().apply {
+            maxRequests = VIDEO_MAX_REQUESTS
+            maxRequestsPerHost = VIDEO_MAX_REQUESTS
+        })
+        .eventListenerFactory { call ->
+            val base = inherited.create(call)
+            call.request().tag(HttpTransport::class.java)?.let { base + it } ?: base
+        }
+        .build()
+}
 
 internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = client.newBuilder()
     .dispatcher(Dispatcher())
@@ -73,12 +86,20 @@ class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSo
     override fun createDataSource(): DataSource = AbandoningHttpDataSource(client)
 }
 
-private class AbandoningHttpDataSource(client: Call.Factory) : DataSource {
+private class AbandoningHttpDataSource(client: Call.Factory) : DataSource, MediaTransport {
     private var call: Call? = null
-    private val upstream = OkHttpDataSource.Factory { request -> client.newCall(request).also { call = it } }
-        .createDataSource()
+    private var transport: HttpTransport? = null
+    private val upstream = OkHttpDataSource.Factory { request ->
+        val observed = HttpTransport().also { transport = it }
+        client.newCall(request.newBuilder().tag(HttpTransport::class.java, observed).build()).also { call = it }
+    }.createDataSource()
 
-    override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
+    override val mediaProtocol: MediaProtocol? get() = transport?.protocol
+
+    override val openedConnection: Boolean get() = transport?.openedConnection != false
+
+    override fun addTransferListener(transferListener: TransferListener) =
+        upstream.addTransferListener(RelayedTransfers(transferListener, this))
 
     override fun open(dataSpec: DataSpec): Long = upstream.open(dataSpec)
 
@@ -92,5 +113,40 @@ private class AbandoningHttpDataSource(client: Call.Factory) : DataSource {
         call?.cancel()
         call = null
         upstream.close()
+    }
+}
+
+private class RelayedTransfers(private val listener: TransferListener, private val source: DataSource) : TransferListener {
+    override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
+        listener.onTransferInitializing(this.source, dataSpec, isNetwork)
+
+    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
+        listener.onTransferStart(this.source, dataSpec, isNetwork)
+
+    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) =
+        listener.onBytesTransferred(this.source, dataSpec, isNetwork, bytesTransferred)
+
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
+        listener.onTransferEnd(this.source, dataSpec, isNetwork)
+}
+
+internal class HttpTransport : EventListener() {
+    @Volatile var protocol: MediaProtocol? = null
+        private set
+
+    @Volatile var openedConnection = false
+        private set
+
+    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+        openedConnection = true
+    }
+
+    override fun connectionAcquired(call: Call, connection: Connection) {
+        protocol = when (connection.protocol()) {
+            Protocol.HTTP_1_1 -> MediaProtocol.HTTP_1_1
+            Protocol.HTTP_2, Protocol.H2_PRIOR_KNOWLEDGE -> MediaProtocol.HTTP_2
+            Protocol.HTTP_3, Protocol.QUIC -> MediaProtocol.HTTP_3
+            else -> MediaProtocol.HTTP
+        }
     }
 }

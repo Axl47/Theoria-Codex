@@ -80,9 +80,10 @@ class FeedPreviewPlayerPool(
         headers: Map<String, String>,
     ): VideoPlayerLease {
         checkMainThread()
-        val request = infrastructure.bind(VideoPlaybackRequest(location, headers), boundedLocks = true)
-        val slotLease = slots.acquire(request.request)
+        val playback = VideoPlaybackRequest(location, headers)
+        val slotLease = slots.acquire(playback)
         if (slotLease.requiresBinding || slotLease.resource.playerError != null) {
+            val request = infrastructure.bind(playback, boundedLocks = true, transfers = MediaStartListener.of(slotLease.resource))
             if (slotLease.resource.mediaItemCount > 0 || slotLease.resource.playerError != null) {
                 traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_REBIND) {
                     slotLease.resource.stop()
@@ -150,10 +151,8 @@ class FeedPreviewPlayerPool(
 
     private fun createPlayer(): ExoPlayer {
         return traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_CREATE) {
-            infrastructure.playerBuilder(VideoPlaybackProfile.FEED_PREVIEW)
-                .build()
+            infrastructure.buildPlayer(VideoPlaybackProfile.FEED_PREVIEW, MediaSurface.FEED)
                 .apply {
-                    addAnalyticsListener(MediaStartListener(this, MediaSurface.FEED))
                     repeatMode = Player.REPEAT_MODE_ONE
                     setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
                     volume = 0f

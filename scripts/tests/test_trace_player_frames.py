@@ -143,6 +143,19 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual([950.0], frames.presentation_summary(presentations, "gif_first_frame")["shown_ms"])
         self.assertEqual(1, frames.presentation_summary(presentations, "gif_first_motion")["abandoned"])
 
+    def test_a_gif_fallback_first_motion_is_unmeasured_not_abandoned_adr_0227(self) -> None:
+        ms = frames.NS_PER_MS
+        presentations = frames.classify_presentations(
+            [Section("TheoriaGifDemandToFirstFrame", 0, 298 * ms),
+             Section("TheoriaGifDemandToFirstMotion", 0, 300 * ms),
+             Section("TheoriaGifDemandToFirstMotion", 1_000 * ms, 500 * ms)],
+            [Section(frames.MEDIA_START_UNMEASURED, 299 * ms, 2 * ms),
+             Section(frames.MEDIA_START_ABANDONED, 1_499 * ms, 2 * ms)],
+        )
+        motion = frames.presentation_summary(presentations, "gif_first_motion")
+        self.assertEqual((0, 1, 1), (motion["shown"], motion["abandoned"], motion["unmeasured"]))
+        self.assertEqual([298.0], frames.presentation_summary(presentations, "gif_first_frame")["shown_ms"])
+
     def test_nearest_rank_percentile(self) -> None:
         self.assertEqual(95, frames.nearest_rank(list(range(1, 101)), 0.95))
         self.assertEqual(3, frames.nearest_rank([3, 1, 2], 0.95))

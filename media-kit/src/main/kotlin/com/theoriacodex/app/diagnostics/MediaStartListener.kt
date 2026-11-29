@@ -10,6 +10,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.Util
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
@@ -21,15 +24,21 @@ import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
+interface MediaTransport {
+    val mediaProtocol: MediaProtocol?
+    val openedConnection: Boolean
+}
+
 class MediaStartListener(
     player: Player,
     private val surface: MediaSurface,
+    private val prefetched: (cacheKey: String) -> Boolean = { false },
     private val newStart: (MediaSurface, demandedAtMs: Long) -> MediaStart = { surface, demandedAtMs ->
         MediaStart(MediaKind.VIDEO, surface, demandedAtMs = demandedAtMs)
     },
-) : AnalyticsListener {
+) : AnalyticsListener, TransferListener {
     private val window = Timeline.Window()
-    private var current: MediaStart? = null
+    @Volatile private var current: MediaStart? = null
     private var playbackState = Player.STATE_IDLE
     private var playWhenReady = false
     private var playing = false
@@ -49,8 +58,26 @@ class MediaStartListener(
         synchronized(listeners) { listeners[player] = this }
     }
 
-    internal fun noteDemand(demandedAtMs: Long, resolvedAtMs: Long?, kind: MediaKind, path: MediaStartPath?, debug: () -> MediaDebugRef?) {
+    internal fun noteDemand(demandedAtMs: Long?, resolvedAtMs: Long?, kind: MediaKind, path: MediaStartPath?, debug: () -> MediaDebugRef?) {
         current?.demanded(demandedAtMs, resolvedAtMs, kind, path, debug)
+    }
+
+    override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
+
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        val start = current ?: return
+        val transport = source as? MediaTransport
+        val path = when {
+            isNetwork -> if (transport?.openedConnection == false) MediaStartPath.WARM_CONNECTION else MediaStartPath.NETWORK
+            dataSpec.key?.let(prefetched) == true -> MediaStartPath.PREFETCH
+            dataSpec.key != null -> MediaStartPath.CACHE
+            else -> null
+        }
+        start.transferStarted(path, transport?.mediaProtocol)
     }
 
     override fun onMediaItemTransition(eventTime: EventTime, mediaItem: MediaItem?, reason: Int) {
@@ -60,8 +87,9 @@ class MediaStartListener(
                 if (mediaItem != null) start(eventTime)
             }
             Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> {
+                val kind = current?.mediaKind
                 finish(atMs = eventTime.realtimeMs)
-                if (mediaItem != null) startQueued(eventTime, alreadyReady = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+                if (mediaItem != null) startQueued(eventTime, alreadyReady = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, kind)
             }
         }
     }
@@ -131,7 +159,7 @@ class MediaStartListener(
         loads.putIfAbsent(loadEventInfo.loadTaskId, Load(item, pass))
         if (item != currentItem) return
         if (firstPass == null) firstPass = pass
-        if (start.protocol == null) start.protocol = protocolOf(loadEventInfo.uri.scheme)
+        protocolOf(loadEventInfo.uri.scheme)?.let(start::noteProtocol)
         if (start.container == null) {
             start.container = when (Util.inferContentTypeForUriAndMimeType(loadEventInfo.uri, mimeTypeOf(eventTime))) {
                 C.CONTENT_TYPE_HLS -> MediaContainer.HLS
@@ -212,7 +240,7 @@ class MediaStartListener(
             nextFramePass = null
         }
 
-    private fun startQueued(eventTime: EventTime, alreadyReady: Boolean) {
+    private fun startQueued(eventTime: EventTime, alreadyReady: Boolean, kind: MediaKind?) {
         val pass = eventTime.mediaPeriodId?.windowSequenceNumber
         val item = itemOf(eventTime)
         val carried = item?.let(queuedBytes::get)
@@ -220,7 +248,7 @@ class MediaStartListener(
         val shownAt = nextFrameAt.takeIf { pass != null && nextFramePass == pass }
         val beganAt = minOf(eventTime.realtimeMs, shownAt ?: eventTime.realtimeMs)
         val start = start(eventTime, beganAt)
-        start.path = MediaStartPath.QUEUED
+        start.demanded(kind = kind ?: MediaKind.VIDEO, path = MediaStartPath.QUEUED)
         noteDuration(start, eventTime)
         currentItem = item
         firstPass = pass
@@ -256,7 +284,7 @@ class MediaStartListener(
 }
 
 fun Player.noteMediaDemand(
-    demandedAtMs: Long,
+    demandedAtMs: Long? = null,
     resolvedAtMs: Long? = null,
     kind: MediaKind = MediaKind.VIDEO,
     path: MediaStartPath? = null,

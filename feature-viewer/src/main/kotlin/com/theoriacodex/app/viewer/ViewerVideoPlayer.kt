@@ -69,6 +69,10 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.snapshotFlow
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.diagnostics.MediaDebugRef
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.mediaDebugRef
+import com.theoriacodex.app.diagnostics.noteMediaDemand
 import kotlin.math.roundToInt
 
 @Composable
@@ -79,6 +83,7 @@ internal fun ViewerVideoPlayer(
     streamLabel: String?,
     postId: PostId,
     sourceKey: SourceKey,
+    demand: ViewerMediaDemand,
     playbackDiagnosticsEnabled: Boolean,
     modifier: Modifier = Modifier,
     terminalMessage: String? = null,
@@ -121,7 +126,10 @@ internal fun ViewerVideoPlayer(
     val clipReturn = remember(mediaKey) { ViewerClipReturnPosition() }
     val poster = loadingPreview.takeIf { startMs == 0L && !start.underWay }
     val cover = resumeFrame.takeIf { !start.underWay }
-    if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, events, recovery, start) { releasedMs, progress ->
+    val timing = remember(demand, sourceKey, postId, episode != null) {
+        ViewerVideoTiming(demand, episode = episode != null, mediaDebugRef { MediaDebugRef(sourceKey.id, postId.sourcePostId) })
+    }
+    if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, events, recovery, start, timing) { releasedMs, progress ->
         val resumeMs = clipReturn.ms ?: releasedMs
         context.videoPlaybackInfrastructure().feedPositionHandoff.publish(mediaKey, positions.save(mediaKey, resumeMs))
         progress?.let { events.onPlaybackProgress?.invoke(it) }
@@ -270,6 +278,7 @@ private fun ViewerVideoBinding(
     events: ViewerRendererEvents,
     recovery: ViewerVideoRecovery,
     start: ViewerVideoStart,
+    timing: ViewerVideoTiming,
     onRelease: (resumeMs: Long, progress: ViewerPlaybackProgress?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -279,6 +288,7 @@ private fun ViewerVideoBinding(
         val pool = context.videoPlaybackInfrastructure().viewerVideoPlayerPool
         val lease = pool.acquire(playback, loop = controls.repeatsAtEnd, startMs = start.startMs())
         val player = lease.player
+        timing.noteAcquired(player, playback)
         val started = start.applyTo(player)
         player.playbackParameters = PlaybackParameters(controls.playbackRate)
         player.setSubtitleDelay(subtitleDelayMs)
@@ -310,6 +320,15 @@ private fun ViewerVideoBinding(
             state.view = null
             state.subtitleView = null
         }
+    }
+}
+
+internal class ViewerVideoTiming(private val demand: ViewerMediaDemand, episode: Boolean, private val debug: () -> MediaDebugRef?) {
+    private val kind = if (episode) MediaKind.EPISODE else MediaKind.VIDEO
+
+    fun noteAcquired(player: Player, playback: VideoPlaybackRequest) {
+        val moment = demand.claim(playback.readsAheadFreely())
+        player.noteMediaDemand(moment?.demandedAtMs, moment?.resolvedAtMs, kind, debug = debug)
     }
 }
 

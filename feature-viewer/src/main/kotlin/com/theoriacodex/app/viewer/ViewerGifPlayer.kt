@@ -128,7 +128,7 @@ private fun ViewerGifFallbackImage(
         modifier = Modifier.fillMaxSize().then(modifier), contentScale = ContentScale.Fit,
         onSuccess = {
             drawable = it.result.drawable as? android.graphics.drawable.Animatable
-            state.start?.run { loaded(); firstFrame() }
+            state.start?.run { loaded(); firstFrame(); firstMotionUnmeasured() }
             events.onReady()
         },
         onError = {

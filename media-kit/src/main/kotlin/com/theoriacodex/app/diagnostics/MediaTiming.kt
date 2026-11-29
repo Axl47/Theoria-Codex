@@ -10,7 +10,7 @@ enum class MediaContainer { MP4, WEBM, MPEG_TS, HLS, DASH, GIF, WEBP, ZIP, OTHER
 
 enum class MediaProtocol { HTTP, HTTP_1_1, HTTP_2, HTTP_3, LOCAL }
 
-enum class MediaStartPath { NETWORK, CACHE, PREFETCH, QUEUED }
+enum class MediaStartPath { NETWORK, WARM_CONNECTION, CACHE, PREFETCH, QUEUED }
 
 enum class MediaFailure { CONNECTION, TIMEOUT, HTTP_STATUS, IO, PARSE, DECODE, DRM, OTHER }
 
@@ -54,9 +54,9 @@ class MediaTimingLog(
     private val records = arrayOfNulls<MediaTimingRecord>(capacity)
     private var next = 0
     private var size = 0
-    @Volatile private var meteredCheck: (() -> Boolean)? = null
+    @Volatile private var meteredCheck: (() -> Boolean?)? = null
 
-    fun useMeteredCheck(check: () -> Boolean) {
+    fun useMeteredCheck(check: () -> Boolean?) {
         meteredCheck = check
     }
 

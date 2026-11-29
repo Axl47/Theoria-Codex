@@ -9,6 +9,7 @@ interface MediaTraceWriter {
     fun begin(name: String, cookie: Int)
     fun end(name: String, cookie: Int)
     fun endAbandoned(name: String, cookie: Int)
+    fun endUnmeasured(name: String, cookie: Int)
 }
 
 class MediaStartSlices(val loaded: String? = null, val firstFrame: String? = null, val firstMotion: String? = null)
@@ -35,9 +36,13 @@ class MediaStart(
     private var stallMs = 0L
     private var bytesLoaded: Long? = null
     private var finished = false
+    private var motionUnmeasured = false
+    private var firstShownFrame: Int? = null
+    private var protocol: MediaProtocol? = null
     var container: MediaContainer? = null
-    var protocol: MediaProtocol? = null
     var path: MediaStartPath? = null
+        @Synchronized get
+        @Synchronized set
     var byteSize: Long? = null
     var mediaDurationMs: Long? = null
 
@@ -47,30 +52,37 @@ class MediaStart(
 
     val hasFirstFrame: Boolean @Synchronized get() = firstFrameAt != null
 
+    val mediaKind: MediaKind @Synchronized get() = kind
+
     @Synchronized
     fun demanded(
-        atMs: Long,
+        atMs: Long? = null,
         resolvedAtMs: Long? = null,
         kind: MediaKind = this.kind,
-        path: MediaStartPath? = this.path,
+        path: MediaStartPath? = null,
         debug: () -> MediaDebugRef? = this.debug,
     ) {
         if (finished) return
-        demandedAt = minOf(atMs, demandedAt)
-        resolvedAt = resolvedAtMs
         this.kind = kind
-        this.path = path
         this.debug = debug
+        if (this.path == MediaStartPath.QUEUED) return
+        atMs?.let { demandedAt = minOf(it, demandedAt) }
+        resolvedAtMs?.let { resolvedAt = it }
+        path?.let { this.path = it }
     }
 
     @Synchronized
-    fun resolved(atMs: Long = clock()) {
-        if (resolvedAt == null) resolvedAt = atMs
+    fun transferStarted(path: MediaStartPath?, protocol: MediaProtocol?, atMs: Long = clock()) {
+        if (finished) return
+        if (protocol != null && (this.protocol == null || this.protocol == MediaProtocol.HTTP)) this.protocol = protocol
+        if (this.path == MediaStartPath.QUEUED || firstByteAt != null) return
+        firstByteAt = atMs
+        if (this.path == null) this.path = path
     }
 
     @Synchronized
-    fun firstByte(atMs: Long = clock()) {
-        if (firstByteAt == null) firstByteAt = atMs
+    fun noteProtocol(value: MediaProtocol) {
+        if (protocol == null) protocol = value
     }
 
     @Synchronized
@@ -95,9 +107,28 @@ class MediaStart(
     @Synchronized
     fun firstMotion(atMs: Long = clock()) {
         val frameAt = firstFrameAt ?: return
-        if (finished || firstMotionAt != null) return
+        if (finished || firstMotionAt != null || motionUnmeasured) return
         firstMotionAt = maxOf(atMs, frameAt)
         slices.firstMotion?.let { trace.end(it, cookie) }
+    }
+
+    @Synchronized
+    fun firstMotionUnmeasured() {
+        if (finished || firstMotionAt != null || motionUnmeasured) return
+        motionUnmeasured = true
+        slices.firstMotion?.let { trace.endUnmeasured(it, cookie) }
+    }
+
+    @Synchronized
+    fun frameShown(index: Int, atMs: Long = clock()): Boolean {
+        val first = firstShownFrame
+        if (first == null) {
+            firstShownFrame = index
+            firstFrame(atMs)
+        } else if (index != first) {
+            firstMotion(atMs)
+        }
+        return !finished && firstMotionAt == null && !motionUnmeasured
     }
 
     @Synchronized
@@ -115,11 +146,18 @@ class MediaStart(
     }
 
     @Synchronized
+    fun discard() {
+        if (finished) return
+        finished = true
+        listOfNotNull(slices.loaded, slices.firstFrame, slices.firstMotion).forEach { trace.endUnmeasured(it, cookie) }
+    }
+
+    @Synchronized
     fun finish(failure: MediaFailure? = null, atMs: Long = clock()) {
         if (finished) return
         stallEnded(atMs)
         finished = true
-        listOf(slices.loaded to loadedAt, slices.firstFrame to firstFrameAt, slices.firstMotion to firstMotionAt)
+        listOf(slices.loaded to loadedAt, slices.firstFrame to firstFrameAt, slices.firstMotion.takeUnless { motionUnmeasured } to firstMotionAt)
             .forEach { (slice, reachedAt) -> if (slice != null && reachedAt == null) trace.endAbandoned(slice, cookie) }
         log.record(
             MediaTimingEvent(

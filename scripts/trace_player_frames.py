@@ -37,7 +37,9 @@ Definitions (one trace may hold several iterations; `report` groups traces by th
                         TheoriaGifDemandToLoaded / TheoriaGifDemandToFirstFrame / TheoriaGifDemandToFirstMotion.
                         A feed slice whose end falls inside a TheoriaPreviewAbandoned section, or a Viewer or GIF slice
                         whose end falls inside a TheoriaMediaStartAbandoned section (on any app thread), is abandoned;
-                        one still open when the trace ends is reported as open.
+                        one whose end falls inside a TheoriaMediaStartUnmeasured section (a milestone the renderer
+                        cannot observe, such as a GIF fallback's first motion) is counted apart as unmeasured; one
+                        still open when the trace ends is reported as open.
 
 Sampled capture (`config` prints it): unsampled decision runs use macrobenchmark's default capture. The sampled
 run is separate because sampling adds load. Install the benchmark APK, keep the build's R8 mapping file
@@ -130,6 +132,7 @@ DEMAND_SLICE = "TheoriaPreviewDemandToFirstFrame"
 ATTACH_SLICE = "TheoriaPreviewAttachToFirstFrame"
 ABANDONED_SECTION = "TheoriaPreviewAbandoned"
 MEDIA_START_ABANDONED = "TheoriaMediaStartAbandoned"
+MEDIA_START_UNMEASURED = "TheoriaMediaStartUnmeasured"
 # slice name -> (presentation kind, report key, the section its abandoned end falls inside)
 PRESENTATIONS = {
     DEMAND_SLICE: ("demand", "demand_to_first_frame", ABANDONED_SECTION),
@@ -359,22 +362,27 @@ class Presentation:
     ts: int
     dur_ns: int | None  # None while still open at the end of the trace
     abandoned: bool
+    unmeasured: bool = False
 
 
 def classify_presentations(slices: Iterable[Section], abandoned_sections: Iterable[Section]) -> list[Presentation]:
     marks_by_name: dict[str, list[Section]] = defaultdict(list)
     for mark in sorted(abandoned_sections, key=lambda section: section.ts):
         marks_by_name[mark.name].append(mark)
+
+    def ends_inside(name: str, end: int) -> bool:
+        marks = marks_by_name[name]
+        index = bisect.bisect_right([mark.ts for mark in marks], end) - 1
+        return index >= 0 and marks[index].ts <= end <= marks[index].end
+
     presentations = []
     for item in slices:
         kind, _, abandoned_name = PRESENTATIONS[item.name]
         if item.dur < 0:
             presentations.append(Presentation(kind, item.ts, None, abandoned=False))
             continue
-        marks = marks_by_name[abandoned_name]
-        index = bisect.bisect_right([mark.ts for mark in marks], item.end) - 1
-        abandoned = index >= 0 and marks[index].ts <= item.end <= marks[index].end
-        presentations.append(Presentation(kind, item.ts, item.dur, abandoned))
+        unmeasured = abandoned_name == MEDIA_START_ABANDONED and ends_inside(MEDIA_START_UNMEASURED, item.end)
+        presentations.append(Presentation(kind, item.ts, item.dur, ends_inside(abandoned_name, item.end), unmeasured))
     return sorted(presentations, key=lambda presentation: presentation.ts)
 
 
@@ -387,8 +395,9 @@ def nearest_rank(values: list[float], fraction: float) -> float | None:
 
 def presentation_summary(presentations: Iterable[Presentation], kind: str) -> dict[str, object]:
     own = [item for item in presentations if item.kind == kind]
-    shown = [item.dur_ns / NS_PER_MS for item in own if item.dur_ns is not None and not item.abandoned]
-    abandoned = [item.dur_ns / NS_PER_MS for item in own if item.abandoned and item.dur_ns is not None]
+    measured = [item for item in own if not item.unmeasured]
+    shown = [item.dur_ns / NS_PER_MS for item in measured if item.dur_ns is not None and not item.abandoned]
+    abandoned = [item.dur_ns / NS_PER_MS for item in measured if item.abandoned and item.dur_ns is not None]
     return {
         "shown": len(shown),
         "p50_ms": statistics.median(shown) if shown else None,
@@ -397,6 +406,7 @@ def presentation_summary(presentations: Iterable[Presentation], kind: str) -> di
         "abandoned": len(abandoned),
         "abandoned_over_2s": sum(ms * NS_PER_MS > LONG_ABANDON_NS for ms in abandoned),
         "open_at_end": sum(item.dur_ns is None for item in own),
+        "unmeasured": sum(item.unmeasured for item in own),
         "shown_ms": [round(ms, 3) for ms in shown],
         "abandoned_ms": [round(ms, 3) for ms in abandoned],
     }
@@ -616,7 +626,7 @@ def read_processes(tp: TraceProcessor, package: str) -> dict[int, ProcessRows]:
         union all
         select 'abandoned', tt_thread.upid, s.name, s.ts, s.dur, null, null, null
         from slice s join thread_track tt on s.track_id = tt.id join thread tt_thread using (utid)
-        where tt_thread.upid in (select upid from app) and s.name = '{MEDIA_START_ABANDONED}'
+        where tt_thread.upid in (select upid from app) and s.name in ({sql_list([MEDIA_START_ABANDONED, MEDIA_START_UNMEASURED])})
     """)
     processes: dict[int, ProcessRows] = defaultdict(ProcessRows)
     for row in rows:
@@ -714,11 +724,12 @@ def print_scenario(scenario: str, values: dict[str, Any]) -> None:
         print(f"    {CATEGORY_OF[name]:<16} {name:<32} {totals['count']:>6} {totals['self_ms']:>10.1f}{missing}")
     for _, key, _ in PRESENTATIONS.values():
         item = values[key]
-        if not (item["shown"] or item["abandoned"] or item["open_at_end"]):
+        if not (item["shown"] or item["abandoned"] or item["open_at_end"] or item["unmeasured"]):
             continue
         print(f"  {key}: shown {item['shown']}, p50 {milliseconds(item['p50_ms'])}, "
               f"p95 {milliseconds(item['p95_ms'])}, max {milliseconds(item['max_ms'])}, "
-              f"abandoned {item['abandoned']} ({item['abandoned_over_2s']} over 2 s), open {item['open_at_end']}")
+              f"abandoned {item['abandoned']} ({item['abandoned_over_2s']} over 2 s), open {item['open_at_end']}, "
+              f"unmeasured {item['unmeasured']}")
         print(f"    per presentation ms: {item['shown_ms']}")
         if item["abandoned_ms"]:
             print(f"    abandoned ms: {item['abandoned_ms']}")

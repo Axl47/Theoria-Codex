@@ -31,7 +31,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.drawable.ScaleDrawable
+import com.github.penfeizhou.animation.decode.FrameSeqDecoder
 import com.github.penfeizhou.animation.webp.WebPDrawable
+import coil.decode.DataSource
+import com.theoriacodex.app.diagnostics.MediaContainer
+import com.theoriacodex.app.diagnostics.MediaDebugRef
+import com.theoriacodex.app.diagnostics.MediaFailure
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.mediaDebugRef
+import java.nio.ByteBuffer
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
@@ -57,6 +68,7 @@ internal fun ViewerAnimatedWebPPlayer(
     val request = remember(context, location, sourceKey, controls.loadGeneration) {
         MediaRequestFactory.imageRequest(context, location, sourceKey, crossfade = false, controllableAnimatedWebP = true)
     }
+    ViewerWebPTiming(state, sourceKey)
     ViewerWebPCompletion(state.drawable, controls.loopPlayback, events.onPlaybackCompleted)
     val drawable = state.drawable
     LaunchedEffect(drawable, controls.restartRequest) {
@@ -77,12 +89,13 @@ internal fun ViewerAnimatedWebPPlayer(
             modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
             onLoading = { onLoading() },
             onSuccess = {
-                state.drawable = it.result.drawable.unwrapWebPDrawable()
-                state.frameCount = state.drawable?.frameSeqDecoder?.frameCount ?: 0
-                if (state.drawable == null) onStill()
+                if (state.loaded(it.result.drawable.unwrapWebPDrawable(), it.result.dataSource) == null) onStill()
                 onSuccess()
             },
-            onError = { onError(it.result.throwable) },
+            onError = {
+                state.start?.finish(MediaFailure.OTHER)
+                onError(it.result.throwable)
+            },
         )
         ViewerChromeVisibility(controls.showControls && state.drawable != null, Modifier.align(Alignment.BottomCenter)) {
             ViewerTimelineVeil { ViewerWebPFooter(state, controls, events) }
@@ -95,9 +108,27 @@ internal fun ViewerAnimatedWebPPlayer(
 }
 
 private class ViewerWebPState {
+    var start: MediaStart? = null
     var drawable by mutableStateOf<WebPDrawable?>(null)
     var frameIndex by mutableIntStateOf(0)
     var frameCount by mutableIntStateOf(0)
+
+    fun loaded(webP: WebPDrawable?, source: DataSource): WebPDrawable? {
+        drawable = webP
+        frameCount = webP?.frameSeqDecoder?.frameCount ?: 0
+        start?.run { if (webP == null) discard() else timeWebP(webP, source) }
+        return webP
+    }
+}
+
+@Composable
+private fun ViewerWebPTiming(state: ViewerWebPState, sourceKey: SourceKey) {
+    DisposableEffect(state) {
+        val start = MediaStart(MediaKind.ANIMATED_WEBP, MediaSurface.VIEWER, debug = mediaDebugRef { MediaDebugRef(sourceKey.id) })
+        start.container = MediaContainer.WEBP
+        state.start = start
+        onDispose { start.finish() }
+    }
 }
 
 @Composable
@@ -164,6 +195,21 @@ private fun ViewerWebPFooter(state: ViewerWebPState, controls: ViewerRendererCon
             }
         }
     }
+}
+
+private fun MediaStart.timeWebP(drawable: WebPDrawable, source: DataSource) {
+    path = if (source == DataSource.NETWORK) MediaStartPath.NETWORK else MediaStartPath.CACHE
+    loaded()
+    val decoder = drawable.frameSeqDecoder
+    decoder.addRenderListener(object : FrameSeqDecoder.RenderListener {
+        override fun onStart() = Unit
+
+        override fun onRender(byteBuffer: ByteBuffer?) {
+            if (!frameShown(decoder.frameIndex)) decoder.removeRenderListener(this)
+        }
+
+        override fun onEnd() = Unit
+    })
 }
 
 private tailrec fun android.graphics.drawable.Drawable.unwrapWebPDrawable(): WebPDrawable? {
