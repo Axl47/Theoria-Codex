@@ -48,11 +48,18 @@ class MediaStart(
     val hasFirstFrame: Boolean @Synchronized get() = firstFrameAt != null
 
     @Synchronized
-    fun demanded(atMs: Long, resolvedAtMs: Long? = null, kind: MediaKind = this.kind, debug: () -> MediaDebugRef? = this.debug) {
+    fun demanded(
+        atMs: Long,
+        resolvedAtMs: Long? = null,
+        kind: MediaKind = this.kind,
+        path: MediaStartPath? = this.path,
+        debug: () -> MediaDebugRef? = this.debug,
+    ) {
         if (finished) return
         demandedAt = minOf(atMs, demandedAt)
         resolvedAt = resolvedAtMs
         this.kind = kind
+        this.path = path
         this.debug = debug
     }
 

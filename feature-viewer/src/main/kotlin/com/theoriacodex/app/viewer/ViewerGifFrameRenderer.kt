@@ -20,8 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
-    private val drawFrame: (Canvas, positionMs: Int) -> Unit,
     private val onShown: (positionMs: Int) -> Unit = {},
+    private val drawFrame: (Canvas, positionMs: Int) -> Unit,
 ) {
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
@@ -83,10 +83,10 @@ internal class ViewerGifFrameRenderer(
 
     companion object {
         fun of(movie: Movie, onShown: (positionMs: Int) -> Unit = {}) =
-            ViewerGifFrameRenderer(movie.width(), movie.height(), { canvas, positionMs ->
+            ViewerGifFrameRenderer(movie.width(), movie.height(), onShown) { canvas, positionMs ->
                 movie.setTime(positionMs)
                 movie.draw(canvas, 0f, 0f)
-            }, onShown)
+            }
 
         private const val GIF_RENDER_BUFFERS = 2
         private val mainHandler = Handler(Looper.getMainLooper())

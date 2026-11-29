@@ -59,6 +59,19 @@ class ViewerGifFrameRendererTest {
         assertNull(renderer.frame)
     }
 
+    @Test
+    fun `each shown frame reports its position, which times the GIF's first frame and first motion (ADR 0227)`() {
+        val shown = mutableListOf<Int>()
+        val renderer = twoFrameRenderer(onShown = shown::add)
+
+        renderer.request(0)
+        awaitFrame(renderer, Color.RED)
+        renderer.request(BLUE_MS)
+        awaitFrame(renderer, Color.BLUE)
+
+        assertEquals(listOf(0, BLUE_MS), shown)
+    }
+
     private fun awaitFrame(renderer: ViewerGifFrameRenderer, color: Int): Bitmap {
         repeat(400) {
             idleMain()
@@ -70,7 +83,7 @@ class ViewerGifFrameRendererTest {
 
     private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun twoFrameRenderer() = ViewerGifFrameRenderer(4, 4) { canvas, positionMs ->
+    private fun twoFrameRenderer(onShown: (Int) -> Unit = {}) = ViewerGifFrameRenderer(4, 4, onShown) { canvas, positionMs ->
         canvas.drawColor(if (positionMs < 100) Color.RED else Color.BLUE)
     }
 

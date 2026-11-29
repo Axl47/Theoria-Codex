@@ -32,13 +32,14 @@ class MediaStartListener(
     private var playWhenReady = false
     private var playing = false
     private var readyOnce = false
+    private var firstPass: Long? = null
 
     init {
         synchronized(listeners) { listeners[player] = this }
     }
 
-    internal fun noteDemand(demandedAtMs: Long, resolvedAtMs: Long?, kind: MediaKind, debug: () -> MediaDebugRef?) {
-        current?.demanded(demandedAtMs, resolvedAtMs, kind, debug)
+    internal fun noteDemand(demandedAtMs: Long, resolvedAtMs: Long?, kind: MediaKind, path: MediaStartPath?, debug: () -> MediaDebugRef?) {
+        current?.demanded(demandedAtMs, resolvedAtMs, kind, path, debug)
     }
 
     override fun onMediaItemTransition(eventTime: EventTime, mediaItem: MediaItem?, reason: Int) {
@@ -99,13 +100,11 @@ class MediaStartListener(
         }
     }
 
-    override fun onLoadCompleted(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
-        current?.addBytes(loadEventInfo.bytesLoaded)
-    }
+    override fun onLoadCompleted(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) =
+        addFirstPassBytes(eventTime, loadEventInfo)
 
-    override fun onLoadCanceled(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
-        current?.addBytes(loadEventInfo.bytesLoaded)
-    }
+    override fun onLoadCanceled(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) =
+        addFirstPassBytes(eventTime, loadEventInfo)
 
     override fun onLoadError(
         eventTime: EventTime,
@@ -113,9 +112,7 @@ class MediaStartListener(
         mediaLoadData: MediaLoadData,
         error: IOException,
         wasCanceled: Boolean,
-    ) {
-        current?.addBytes(loadEventInfo.bytesLoaded)
-    }
+    ) = addFirstPassBytes(eventTime, loadEventInfo)
 
     override fun onVideoInputFormatChanged(eventTime: EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
         val start = current ?: return
@@ -130,10 +127,18 @@ class MediaStartListener(
         finish(atMs = eventTime.realtimeMs)
     }
 
+    private fun addFirstPassBytes(eventTime: EventTime, loadEventInfo: LoadEventInfo) {
+        val start = current ?: return
+        val pass = eventTime.mediaPeriodId?.windowSequenceNumber
+        if (firstPass == null) firstPass = pass
+        if (pass == firstPass) start.addBytes(loadEventInfo.bytesLoaded)
+    }
+
     private fun start(eventTime: EventTime): MediaStart =
         newStart(surface, eventTime.realtimeMs).also { start ->
             current = start
             readyOnce = false
+            firstPass = null
         }
 
     private fun finish(failure: MediaFailure? = null, atMs: Long? = null) {
@@ -159,9 +164,10 @@ fun Player.noteMediaDemand(
     demandedAtMs: Long,
     resolvedAtMs: Long? = null,
     kind: MediaKind = MediaKind.VIDEO,
+    path: MediaStartPath? = null,
     debug: () -> MediaDebugRef? = { null },
 ) {
-    MediaStartListener.of(this)?.noteDemand(demandedAtMs, resolvedAtMs, kind, debug)
+    MediaStartListener.of(this)?.noteDemand(demandedAtMs, resolvedAtMs, kind, path, debug)
 }
 
 fun mediaFailureOf(errorCode: Int): MediaFailure = when (errorCode) {

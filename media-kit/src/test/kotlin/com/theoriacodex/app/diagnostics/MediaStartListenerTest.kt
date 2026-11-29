@@ -13,6 +13,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,13 +32,14 @@ class MediaStartListenerTest {
     }
 
     @Test
-    fun `a viewer playback is timed from its demand to first frame and motion, with stalls, bytes and transport (ADR 0227)`() {
+    fun `a viewer playback is timed from its demand to first frame and motion, with stalls, first-pass bytes and transport (ADR 0227)`() {
         listener.onMediaItemTransition(at(1_000), MediaItem.fromUri("https://cdn.example/clip.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        player.noteMediaDemand(demandedAtMs = 600L, resolvedAtMs = 800L) { MediaDebugRef("rule34", "42") }
+        player.noteMediaDemand(demandedAtMs = 600L, resolvedAtMs = 800L, path = MediaStartPath.PREFETCH) { MediaDebugRef("rule34", "42") }
         listener.onPlaybackStateChanged(at(1_000), Player.STATE_BUFFERING)
         listener.onPlayWhenReadyChanged(at(1_000), true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         listener.onLoadStarted(at(1_010), load(0), MediaLoadData(C.DATA_TYPE_MEDIA), 0)
-        listener.onLoadCompleted(at(1_300), load(400_000), MediaLoadData(C.DATA_TYPE_MEDIA))
+        listener.onLoadCompleted(at(1_300, pass = 0), load(400_000), MediaLoadData(C.DATA_TYPE_MEDIA))
+        listener.onLoadCompleted(at(1_400, pass = 1), load(400_000), MediaLoadData(C.DATA_TYPE_MEDIA))
         listener.onRenderedFirstFrame(at(1_500), Any(), 0L)
         listener.onPlaybackStateChanged(at(1_500), Player.STATE_READY)
         listener.onIsPlayingChanged(at(1_550), true)
@@ -48,7 +50,8 @@ class MediaStartListenerTest {
         val record = log.snapshot().single()
         assertEquals(
             MediaTimingEvent(
-                kind = MediaKind.VIDEO, surface = MediaSurface.VIEWER, protocol = MediaProtocol.HTTP, bytesLoaded = 400_000L,
+                kind = MediaKind.VIDEO, surface = MediaSurface.VIEWER, protocol = MediaProtocol.HTTP, path = MediaStartPath.PREFETCH,
+                bytesLoaded = 400_000L,
                 resolveMs = 200L, firstFrameMs = 900L, firstMotionMs = 950L, stallCount = 1, stallMs = 300L,
             ),
             record.event,
@@ -69,7 +72,10 @@ class MediaStartListenerTest {
         assertEquals(MediaFailure.HTTP_STATUS, events[1].failure)
     }
 
-    private fun at(realtimeMs: Long) = EventTime(realtimeMs, Timeline.EMPTY, 0, null, 0L, Timeline.EMPTY, 0, null, 0L, 0L)
+    private fun at(realtimeMs: Long, pass: Long? = null): EventTime {
+        val period = pass?.let { MediaPeriodId(Any(), it) }
+        return EventTime(realtimeMs, Timeline.EMPTY, 0, period, 0L, Timeline.EMPTY, 0, period, 0L, 0L)
+    }
 
     private fun load(bytes: Long) =
         LoadEventInfo(1L, DataSpec(Uri.parse("https://cdn.example/clip.mp4")), Uri.parse("https://cdn.example/clip.mp4"), emptyMap(), 0L, 0L, bytes)
