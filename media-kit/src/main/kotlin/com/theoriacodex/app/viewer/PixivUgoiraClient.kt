@@ -17,6 +17,7 @@ import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
@@ -26,14 +27,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -75,8 +76,8 @@ class PixivUgoiraClient constructor(
     private val archiveCache = LinkedHashMap<String, UgoiraArchive>(16, 0.75f, true)
     private val archiveFlights = SharedFlights<String, UgoiraArchive>()
 
-    private val archiveWaiters = mutableMapOf<String, Int>()
-    private val archiveSlots = Semaphore(3)
+    private val archiveWaiters = mutableMapOf<String, MutableList<UgoiraArchivePriority>>()
+    private val archiveSlots = UgoiraArchiveSlots(UGOIRA_ARCHIVE_SLOTS)
     private var decodedCacheBytes = 0L
     private var offlineCopyConsumers = 0
 
@@ -95,7 +96,7 @@ class PixivUgoiraClient constructor(
     }
 
     suspend fun warmArchive(postId: String): Boolean =
-        runCatchingPreservingCancellation { archiveFor(postId) }.isSuccess
+        runCatchingPreservingCancellation { archiveFor(postId, UgoiraArchivePriority.PREFETCH) }.isSuccess
 
     suspend fun sampleFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): FrameSample =
         withContext(Dispatchers.IO) {
@@ -124,7 +125,7 @@ class PixivUgoiraClient constructor(
             withTimeoutOrNull(operationTimeoutMs) { downloadZipWithRetry(metadata.zipUrl, tokens, temporary, budgeted) }
                 ?: throw IOException("Pixiv animation download timed out")
             if (temporary.length() > budget.maxBytes) throw UgoiraArchiveTooLarge()
-            if (!isValidArchive(temporary, metadata.frames)) throw InvalidUgoiraArchive()
+            if (!isStructurallyValidArchive(temporary, metadata.frames)) throw InvalidUgoiraArchive()
             return try {
                 sampleUgoiraFrames(temporary, metadata.frames, count, sizePx)
             } catch (_: IOException) {
@@ -166,11 +167,13 @@ class PixivUgoiraClient constructor(
         val updates = MutableStateFlow<Result<UgoiraPlayback>?>(null)
         val deferred = loadScope.async(start = CoroutineStart.LAZY) {
             runCatchingExceptionsPreservingCancellation {
-                val playback = withTimeoutOrNull(operationTimeoutMs) {
+                val playback = withFirstFrameDeadline { firstFrameShown ->
                     cached(key.postId, key.sizeBucket) ?: loadOrThrow(key.postId, key.sizeBucket) { partial ->
-                        if (!partial.isComplete) updates.value = Result.success(partial)
+                        if (!partial.isComplete && firstFrameShown()) {
+                            updates.value = Result.success(partial)
+                        }
                     }
-                } ?: throw IOException("Pixiv animation loading timed out")
+                }
                 currentCoroutineContext().ensureActive()
                 cachePlayback(key, playback)
                 updates.value = Result.success(playback)
@@ -183,6 +186,26 @@ class PixivUgoiraClient constructor(
         }
         return SharedUgoiraLoad(deferred, updates, consumers = 1).also { loadFlights[key] = it }
     }
+
+    private suspend fun <T> withFirstFrameDeadline(block: suspend (firstFrameShown: () -> Boolean) -> T): T = coroutineScope {
+        val outcome = AtomicReference(FirstFrameOutcome.PENDING)
+        val deadline = launch {
+            delay(operationTimeoutMs)
+            if (outcome.compareAndSet(FirstFrameOutcome.PENDING, FirstFrameOutcome.TIMED_OUT)) {
+                throw IOException("Pixiv animation loading timed out")
+            }
+        }
+        try {
+            block {
+                outcome.compareAndSet(FirstFrameOutcome.PENDING, FirstFrameOutcome.SHOWN)
+                (outcome.get() == FirstFrameOutcome.SHOWN).also { shown -> if (shown) deadline.cancel() }
+            }
+        } finally {
+            deadline.cancel()
+        }
+    }
+
+    private enum class FirstFrameOutcome { PENDING, SHOWN, TIMED_OUT }
 
     suspend fun exportToMp4(
         context: Context,
@@ -198,8 +221,13 @@ class PixivUgoiraClient constructor(
     suspend fun copyArchiveForOffline(postId: String, destination: File) = withContext(Dispatchers.IO) {
         synchronized(cacheLock) { offlineCopyConsumers++ }
         try {
-            val archive = archiveFor(postId)
+            val archive = archiveFor(postId, UgoiraArchivePriority.PREFETCH)
             archive.file.copyTo(destination, overwrite = true)
+            if (!isValidArchive(destination, archive.metadata.frames)) {
+                destination.delete()
+                forgetCachedArchive(postId, archive.file)
+                throw InvalidUgoiraArchive()
+            }
             writeUgoiraFrameMetadata(destination, archive.metadata.frames)
             check(readUgoiraFrameMetadata(destination) != null) { "Could not save animation timing" }
         } finally {
@@ -233,7 +261,7 @@ class PixivUgoiraClient constructor(
         sizeBucket: UgoiraSizeBucket,
         publish: suspend (UgoiraPlayback) -> Unit,
     ): UgoiraPlayback = withContext(Dispatchers.IO) {
-        val archive = archiveFor(postId)
+        val archive = archiveFor(postId, sizeBucket.archivePriority())
         try {
             decode(archive.file, archive.metadata.frames, sizeBucket, publish)
         } catch (error: IOException) {
@@ -248,17 +276,17 @@ class PixivUgoiraClient constructor(
         ugoiraMetadataFile(file).delete()
     }
 
-    private suspend fun archiveFor(postId: String): UgoiraArchive {
+    private suspend fun archiveFor(postId: String, priority: UgoiraArchivePriority): UgoiraArchive {
         synchronized(cacheLock) {
             memoryArchive(postId)?.let { return it }
-            archiveWaiters[postId] = (archiveWaiters[postId] ?: 0) + 1
+            archiveWaiters.getOrPut(postId, ::mutableListOf) += priority
         }
         try {
             return archiveFlights.share(postId) {
                 synchronized(cacheLock) { memoryArchive(postId) }?.let { return@share it }
                 val archive = withContext(Dispatchers.IO) {
-                    withTimeoutOrNull(operationTimeoutMs) {
-                        archiveSlots.withPermit { loadArchiveOrThrow(postId) }
+                    archiveSlots.withSlot({ archivePriority(postId) }) {
+                        withTimeoutOrNull(operationTimeoutMs) { loadArchiveOrThrow(postId) }
                     } ?: throw IOException("Pixiv animation download timed out")
                 }
                 synchronized(cacheLock) {
@@ -271,10 +299,15 @@ class PixivUgoiraClient constructor(
             }
         } finally {
             synchronized(cacheLock) {
-                val remaining = (archiveWaiters[postId] ?: 1) - 1
-                if (remaining > 0) archiveWaiters[postId] = remaining else archiveWaiters.remove(postId)
+                val waiters = archiveWaiters[postId]
+                waiters?.remove(priority)
+                if (waiters.isNullOrEmpty()) archiveWaiters.remove(postId)
             }
         }
+    }
+
+    private fun archivePriority(postId: String): UgoiraArchivePriority = synchronized(cacheLock) {
+        archiveWaiters[postId]?.maxOrNull() ?: UgoiraArchivePriority.PREFETCH
     }
 
     private fun memoryArchive(postId: String): UgoiraArchive? = archiveCache[postId]?.takeIf { it.file.isFile }
@@ -282,7 +315,7 @@ class PixivUgoiraClient constructor(
     private suspend fun heldArchive(postId: String, markUsed: Boolean): UgoiraArchive? {
         offlineArchiveLookup(postId)?.let { offline ->
             val frames = readUgoiraFrameMetadata(offline)
-            if (frames != null && isValidArchive(offline, frames)) {
+            if (frames != null && isStructurallyValidArchive(offline, frames)) {
                 return UgoiraArchive(ParsedMetadata(zipUrl = "", frames = frames), offline)
             }
         }
@@ -317,7 +350,7 @@ class PixivUgoiraClient constructor(
             initialTokens = tokensAfterMetadata,
             destination = archive,
         )
-        if (!isValidArchive(archive, metadata.frames)) {
+        if (!isStructurallyValidArchive(archive, metadata.frames)) {
             archive.delete()
             ugoiraMetadataFile(archive).delete()
             throw IOException("Pixiv ugoira archive is invalid")
@@ -573,6 +606,7 @@ private data class SharedUgoiraLoad(
 )
 
 private const val UGOIRA_NETWORK_MAX_ATTEMPTS = 3
+private const val UGOIRA_ARCHIVE_SLOTS = 3
 private const val UGOIRA_RETRY_BASE_DELAY_MS = 350L
 internal const val UGOIRA_DECODED_CACHE_MAX_BYTES = 96L * 1024L * 1024L
 internal const val UGOIRA_ARCHIVE_CACHE_MAX_BYTES = 512L * 1024L * 1024L

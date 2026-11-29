@@ -6,10 +6,13 @@
         --variant base=build/media-bench/apks/base --variant head=build/media-bench/apks/head
     scripts/media_bench_device.py record --round 0 build/media-bench/baseline/results.json
 
-`run` generates the test media (ffmpeg), builds the debug and test APKs, proves both are the isolated debug
+`run` generates the test media (ffmpeg for video, this script for the GIFs), builds the debug and test APKs, proves both are the isolated debug
 lane (`scripts/verify_device_apk.py`) before installing them, copies the media into the debug app's
-`cache/media-bench` (through `run-as`), and runs each `MediaBufferingBenchmarkTest` scenario once per run in a
-fresh app process. The test serves that media from a throttled loopback server inside the app process. The
+`cache/media-bench` (through `run-as`), and runs each `MediaBufferingBenchmarkTest` and `MediaStartupBenchmarkTest`
+scenario once per run in a fresh app process. The tests serve that media from a throttled loopback server inside the
+app process: a link cap shared by every connection (`--rate-mbps`), a fixed time to first byte (`--ttfb-ms`), and
+optionally a connect cost paid once per new connection (`--connect-ms`, standing in for TCP and TLS set-up) and a cap
+on each connection on its own (`--connection-mbps`, like a CDN that throttles per connection). The
 summary is the median of every metric across runs. With `--variant NAME=DIR` (APK pairs saved from earlier
 builds), each run installs and measures every variant in turn, swapping their order every run, so variants share
 the phone's thermal and network conditions; one results file is written per variant. `record` writes a summary into
@@ -24,6 +27,7 @@ import argparse
 import json
 import os
 import statistics
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -34,9 +38,21 @@ METRICS_FILE = ROOT / ".docs" / "exec" / "media-buffering-metrics.json"
 APP_APK = ROOT / "app/build/outputs/apk/debug/app-debug.apk"
 TEST_APK = ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
 DEBUG_PACKAGE = "com.theoriacodex.debug"
-TEST_CLASS = "com.theoriacodex.app.viewer.MediaBufferingBenchmarkTest"
+BUFFERING_CLASS = "com.theoriacodex.app.viewer.MediaBufferingBenchmarkTest"
+STARTUP_CLASS = "com.theoriacodex.app.viewer.MediaStartupBenchmarkTest"
 RUNNER = "com.theoriacodex.debug.test/androidx.test.runner.AndroidJUnitRunner"
-SCENARIOS = ("feedToViewer", "viewerSeekAndScrub", "viewerInstantDrag", "galleryPaging", "viewerSwipe", "feedScroll")
+SCENARIO_CLASSES = {
+    **{name: BUFFERING_CLASS for name in (
+        "feedToViewer", "viewerSeekAndScrub", "viewerInstantDrag", "galleryPaging", "viewerSwipe", "feedScroll")},
+    **{name: STARTUP_CLASS for name in (
+        "gifSmallFirstFrame", "gifLargeFirstFrame", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
+}
+SCENARIOS = tuple(SCENARIO_CLASSES)
+STARTUP = MEDIA / "startup"
+GIF_TARGET_BYTES = 50_000_000
+GIF_WIDTH, GIF_HEIGHT = 1920, 1080
+GIF_DELAY_CS = 10  # MediaStartupBenchmarkTest's GIF_FRAME_DELAY_MS
+LITERAL_RUN = 250  # literal codes between clear codes: stays well below the 512 entries that widen codes to 10 bits
 DEVICE_MEDIA = "cache/media-bench"
 STATUS_PREFIX = "INSTRUMENTATION_STATUS: mediaBench="
 
@@ -87,7 +103,48 @@ METRICS = {
     "feed_scrolled_past_mb": ("MB", "bytes the two scrolled-past clips (2 s on screen) downloaded in the 8 s after leaving it"),
     "feed_scroll_back_playing_ms": ("ms", "scrolling back until the two returning cards play again"),
     "feed_scroll_session_mb": ("MB", "bytes of all six clips over the scroll session"),
+    "peak_rss_mb": ("MB", "peak resident memory of the app process while paging"),
+    "hls_hoster_delay_ms": ("ms", "extra time to first byte of every response from the delayed hoster"),
 }
+# MediaStartupBenchmarkTest: one cold start per scenario in a fresh process, codecs warmed on another server first.
+for _prefix, _what in (
+    ("gif_small_first", "50 MB GIF whose first frame is a few hundred bytes"),
+    ("gif_large_first", "50 MB GIF whose first frame is a 2.3 MB literal frame"),
+):
+    METRICS |= {
+        f"{_prefix}_first_byte_ms": ("ms", f"{_what}: request to the first response leaving the server"),
+        f"{_prefix}_ready_ms": ("ms", f"{_what}: request to bytes in memory through the Viewer's GIF download"),
+        f"{_prefix}_first_frame_ms": ("ms", f"{_what}: request to frame 1 drawn"),
+        f"{_prefix}_first_motion_ms": ("ms", f"{_what}: request to frame 2 drawn, due one frame delay after frame 1"),
+        f"{_prefix}_first_loop_stall_ms": ("ms", f"{_what}: total lateness of every frame in the first loop"),
+        f"{_prefix}_wasted_mb": ("MB", f"{_what}: bytes served beyond the file's size"),
+        f"{_prefix}_requests": ("count", f"{_what}: HTTP requests"),
+        f"{_prefix}_peak_rss_mb": ("MB", f"{_what}: peak resident memory of the app process"),
+        f"{_prefix}_peak_heap_delta_mb": ("MB", f"{_what}: peak Java plus native heap growth"),
+    }
+for _prefix, _what in (
+    ("mp4_faststart", "10 s 1080p MP4 with moov before mdat"),
+    ("mp4_trailing_moov", "the same MP4 with moov after mdat"),
+):
+    METRICS |= {
+        f"{_prefix}_first_byte_ms": ("ms", f"{_what}: demand to the first response leaving the server"),
+        f"{_prefix}_ttff_ms": ("ms", f"{_what}: demand to first rendered frame"),
+        f"{_prefix}_first_motion_ms": ("ms", f"{_what}: demand to the first frame at a later position"),
+        f"{_prefix}_first_loop_stall_ms": ("ms", f"{_what}: rebuffering before the first loop ends"),
+        f"{_prefix}_requests": ("count", f"{_what}: HTTP requests until the first loop ends"),
+        f"{_prefix}_wasted_mb": ("MB", f"{_what}: bytes served more than once"),
+        f"{_prefix}_peak_rss_mb": ("MB", f"{_what}: peak resident memory of the app process"),
+    }
+for _prefix, _what in (("hls", "20 s HLS stream, 2 s segments"), ("hls_delayed_hoster", "the same stream from a delayed hoster")):
+    METRICS |= {
+        f"{_prefix}_ttff_ms": ("ms", f"{_what}: demand to first rendered frame"),
+        f"{_prefix}_first_motion_ms": ("ms", f"{_what}: demand to the first frame at a later position"),
+        f"{_prefix}_first_byte_ms": ("ms", f"{_what}: demand to the first response leaving the server"),
+        f"{_prefix}_stall_ms": ("ms", f"{_what}: rebuffering in the 6 s after its first frame, counting a stall still open at the end"),
+        f"{_prefix}_requests": ("count", f"{_what}: HTTP requests until those 6 s end"),
+        f"{_prefix}_wasted_mb": ("MB", f"{_what}: bytes served more than once"),
+        f"{_prefix}_peak_rss_mb": ("MB", f"{_what}: peak resident memory of the app process"),
+    }
 # viewerInstantDrag: one 1 s instant-seek drag (a move every 16 ms) per stretch of the 90 s video, resting and released.
 for _kind, _where in (
     ("buffered", "forward within the buffer"),
@@ -121,6 +178,138 @@ def generate_media() -> None:
             "ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x1808:r=1:d=80",
             "-vf", "noise=alls=10:allf=t", "-q:v", "4", "-start_number", "1", str(gallery / "page_%03d.jpg"),
         ])
+    generate_startup_media()
+
+
+def generate_startup_media() -> None:
+    """MediaStartupBenchmarkTest's fixtures: two 50 MB GIFs, an MP4 faststart/trailing-moov pair and an HLS stream."""
+    (STARTUP / "hls").mkdir(parents=True, exist_ok=True)
+    for name, large_first in (("gif_small_first.gif", False), ("gif_large_first.gif", True)):
+        if not (STARTUP / name).exists():
+            (STARTUP / name).write_bytes(solid_gif(GIF_WIDTH, GIF_HEIGHT, GIF_TARGET_BYTES, large_first)[0])
+    for name, flags in (("faststart.mp4", ["-movflags", "+faststart"]), ("trailing_moov.mp4", [])):
+        output = STARTUP / name
+        if not output.exists():
+            args = [arg for arg in video_args(10, 60, keyframe_seconds=1) if arg not in ("-movflags", "+faststart")]
+            run(["ffmpeg", "-loglevel", "error", "-y", *args, *flags, str(output)])
+        boxes = mp4_top_level_boxes(output.read_bytes())
+        if (boxes.index("moov") < boxes.index("mdat")) != (name == "faststart.mp4"):
+            raise RuntimeError(f"{name} has top-level boxes {boxes}")
+    if not (STARTUP / "hls" / "index.m3u8").exists():
+        run([
+            "ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=20",
+            "-f", "lavfi", "-i", "sine=f=440:d=20", "-vf", "noise=alls=8:allf=t",
+            "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3M", "-g", "60", "-keyint_min", "60",
+            "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod",
+            "-hls_segment_filename", str(STARTUP / "hls" / "segment_%03d.ts"), str(STARTUP / "hls" / "index.m3u8"),
+        ])
+
+
+def mp4_top_level_boxes(data: bytes) -> list[str]:
+    """The four-character types of an MP4's top-level boxes, in file order."""
+    boxes, position = [], 0
+    while position + 8 <= len(data):
+        size, kind = struct.unpack(">I4s", data[position:position + 8])
+        if size == 1:
+            size = struct.unpack(">Q", data[position + 8:position + 16])[0]
+        elif size == 0:
+            size = len(data) - position
+        boxes.append(kind.decode("latin-1"))
+        if size < 8:
+            break
+        position += size
+    return boxes
+
+
+def solid_gif(width: int, height: int, target_bytes: int, large_first: bool) -> tuple[bytes, int]:
+    """An animated GIF of solid-colour frames that grows past target_bytes; returns it and where frame 1 ends.
+
+    Frame 1 is either LZW-compressed (a few hundred bytes) or written as literal codes like every later frame
+    (9 bits a pixel), so the two shapes differ only in how far into the file the first frame reaches.
+    """
+    palette = b"".join(bytes(((i * 37) % 256, (i * 91) % 256, (i * 151) % 256)) for i in range(256))
+    out = bytearray(b"GIF89a" + struct.pack("<HHBBB", width, height, 0xF7, 0, 0) + palette)
+    out += b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\x00\x00\x00"
+    first_frame_end, frame, pixels = 0, 0, width * height
+    while frame == 0 or len(out) < target_bytes:
+        index = frame % 256
+        out += b"\x21\xF9\x04\x04" + struct.pack("<H", GIF_DELAY_CS) + b"\x00\x00"
+        out += b"\x2C" + struct.pack("<HHHHB", 0, 0, width, height, 0)
+        data = literal_lzw(index, pixels) if frame or large_first else compressed_lzw(bytes([index]) * pixels)
+        out += b"\x08" + b"".join(bytes((len(data[i:i + 255]),)) + data[i:i + 255] for i in range(0, len(data), 255))
+        out += b"\x00"
+        frame += 1
+        first_frame_end = first_frame_end or len(out)
+    out += b"\x3B"
+    return bytes(out), first_frame_end
+
+
+class _Bits:
+    def __init__(self) -> None:
+        self.out, self.value, self.count = bytearray(), 0, 0
+
+    def write(self, code: int, size: int) -> None:
+        self.value |= code << self.count
+        self.count += size
+        while self.count >= 8:
+            self.out.append(self.value & 0xFF)
+            self.value >>= 8
+            self.count -= 8
+
+    def flush(self) -> bytes:
+        if self.count:
+            self.out.append(self.value & 0xFF)
+        return bytes(self.out)
+
+
+def literal_lzw(index: int, pixels: int) -> bytes:
+    """8-bit LZW data that spells every pixel as its own 9-bit code, with a clear code every LITERAL_RUN pixels."""
+    clear, end = 256, 257
+    period = LITERAL_RUN * 8  # eight runs of 251 nine-bit codes end on a byte boundary, so the bytes repeat
+    chunk = _Bits()
+    for _ in range(8):
+        chunk.write(clear, 9)
+        for _ in range(LITERAL_RUN):
+            chunk.write(index, 9)
+    tail, remaining = _Bits(), pixels % period
+    while remaining:
+        run_length = min(LITERAL_RUN, remaining)
+        tail.write(clear, 9)
+        for _ in range(run_length):
+            tail.write(index, 9)
+        remaining -= run_length
+    tail.write(end, 9)
+    return chunk.flush() * (pixels // period) + tail.flush()
+
+
+def compressed_lzw(pixels: bytes) -> bytes:
+    """Standard GIF LZW with an 8-bit minimum code size: codes widen when the next entry needs another bit."""
+    clear, end = 256, 257
+    bits = _Bits()
+    table: dict[tuple[int, int], int] = {}
+    next_code, size = end + 1, 9
+    bits.write(clear, size)
+    current = pixels[0]
+    for pixel in pixels[1:]:
+        code = table.get((current, pixel))
+        if code is not None:
+            current = code
+            continue
+        bits.write(current, size)
+        if next_code == 4096:
+            bits.write(clear, size)
+            table.clear()
+            next_code, size = end + 1, 9
+        else:
+            if next_code >= 1 << size:
+                size += 1
+            table[(current, pixel)] = next_code
+            next_code += 1
+        current = pixel
+    bits.write(current, size)
+    bits.write(end, size)
+    return bits.flush()
 
 
 def video_args(seconds: int, hue: int, keyframe_seconds: int) -> list[str]:
@@ -181,14 +370,17 @@ def push_media(serial: str) -> None:
     (MEDIA / "manifest.txt").unlink()
 
 
-def instrument(serial: str, scenario: str, rate_mbps: float, ttfb_ms: int, swipe_watch_ms: int | None = None) -> dict:
-    extras = ["-e", "mediaBenchSwipeWatchMs", str(swipe_watch_ms)] if swipe_watch_ms is not None else []
+def instrument(serial: str, scenario: str, args: argparse.Namespace) -> dict:
+    extras = ["-e", "mediaBenchSwipeWatchMs", str(args.swipe_watch_ms)] if args.swipe_watch_ms is not None else []
     command = [
         "shell", "am", "instrument", "-w", "-r",
-        "-e", "class", f"{TEST_CLASS}#{scenario}",
+        "-e", "class", f"{SCENARIO_CLASSES[scenario]}#{scenario}",
         "-e", "mediaBench", "true",
-        "-e", "mediaBenchRateMbps", str(rate_mbps),
-        "-e", "mediaBenchTtfbMs", str(ttfb_ms),
+        "-e", "mediaBenchRateMbps", str(args.rate_mbps),
+        "-e", "mediaBenchTtfbMs", str(args.ttfb_ms),
+        "-e", "mediaBenchConnectMs", str(args.connect_ms),
+        "-e", "mediaBenchConnectionMbps", str(args.connection_mbps),
+        "-e", "mediaBenchHosterDelayMs", str(args.hoster_delay_ms),
         *extras,
         RUNNER,
     ]
@@ -201,7 +393,19 @@ def instrument(serial: str, scenario: str, rate_mbps: float, ttfb_ms: int, swipe
     if not payloads:
         tail = "\n".join(output.splitlines()[-40:])
         raise RuntimeError(f"{scenario} reported no result:\n{tail}")
-    return json.loads(payloads[-1])
+    result = json.loads(payloads[-1])
+    check_conditions(scenario, result, args)
+    return result
+
+
+def check_conditions(scenario: str, result: dict, args: argparse.Namespace) -> None:
+    requested = {"rateMbps": args.rate_mbps, "ttfbMs": args.ttfb_ms,
+                 "connectMs": args.connect_ms, "connectionMbps": args.connection_mbps}
+    reported = result.get("conditions")
+    if reported is None and (args.connect_ms or args.connection_mbps):
+        raise RuntimeError(f"{scenario}: the installed test APK predates --connect-ms and --connection-mbps; rebuild it")
+    if reported is not None and reported != requested:
+        raise RuntimeError(f"{scenario}: the test ran under {reported}, not the requested {requested}")
 
 
 def summarize(samples: list[dict]) -> dict:
@@ -239,7 +443,7 @@ def command_run(args: argparse.Namespace) -> None:
             if name in variants:
                 install(args.serial, variants[name])
             for scenario in args.scenarios:
-                result = instrument(args.serial, scenario, args.rate_mbps, args.ttfb_ms, args.swipe_watch_ms)
+                result = instrument(args.serial, scenario, args)
                 samples[name][scenario].append(result["metrics"])
                 printable = {k: v for k, v in result["metrics"].items() if k not in ("server", "diagnostics")}
                 print(f"run {run_index} {name} {scenario}: {json.dumps(printable)}", flush=True)
@@ -254,7 +458,9 @@ def command_run(args: argparse.Namespace) -> None:
             "label": args.label if name == "current" else f"{args.label}/{name}",
             "commit": git_head() if name == "current" else str(variants[name]),
             "device": adb(args.serial, "shell", "getprop", "ro.product.model", capture=True).strip(),
-            "network": {"rate_mbps": args.rate_mbps, "ttfb_ms": args.ttfb_ms, "transport": "in-process loopback"},
+            "network": {"rate_mbps": args.rate_mbps, "ttfb_ms": args.ttfb_ms, "connect_ms": args.connect_ms,
+                        "connection_mbps": args.connection_mbps, "hoster_delay_ms": args.hoster_delay_ms,
+                        "transport": "in-process loopback"},
             "swipe_watch_ms": args.swipe_watch_ms,
             "runs": args.runs,
             "interleaved_with": [other for other in samples if other != name],
@@ -265,6 +471,15 @@ def command_run(args: argparse.Namespace) -> None:
         print(f"wrote {out / 'results.json'}")
         for metric, entry in results["summary"].items():
             print(f"  {metric:38s} {entry['value']:>10} {entry['unit']:6s} n={entry['n']} {entry['values']}")
+
+
+def conditions(network: dict) -> str:
+    parts = [f"{network['rate_mbps']} Mbit/s shared", f"{network['ttfb_ms']} ms TTFB"]
+    if network.get("connect_ms"):
+        parts.append(f"{network['connect_ms']} ms per new connection")
+    if network.get("connection_mbps"):
+        parts.append(f"{network['connection_mbps']} Mbit/s per connection")
+    return ", ".join([*parts, network["transport"]])
 
 
 def command_record(args: argparse.Namespace) -> None:
@@ -278,7 +493,7 @@ def command_record(args: argparse.Namespace) -> None:
         "round": args.round,
         "commit": args.commit or results["commit"],
         "device": results["device"],
-        "conditions": f"{network['rate_mbps']} Mbit/s shared, {network['ttfb_ms']} ms TTFB, {network['transport']}",
+        "conditions": conditions(network),
         "metrics": {
             name: {
                 "value": entry["value"],
@@ -305,6 +520,9 @@ def main() -> None:
     run_parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=list(SCENARIOS))
     run_parser.add_argument("--rate-mbps", type=float, default=16.0)
     run_parser.add_argument("--ttfb-ms", type=int, default=100)
+    run_parser.add_argument("--connect-ms", type=int, default=0, help="cost of each new connection (TCP and TLS set-up)")
+    run_parser.add_argument("--connection-mbps", type=float, default=0.0, help="cap on each connection; 0 is uncapped")
+    run_parser.add_argument("--hoster-delay-ms", type=int, default=1500, help="hlsDelayedHoster's extra time to first byte")
     run_parser.add_argument("--swipe-watch-ms", type=int, help="how long viewerSwipe plays the middle video (default 20000)")
     run_parser.add_argument("--skip-build", action="store_true")
     run_parser.add_argument("--skip-install", action="store_true")
