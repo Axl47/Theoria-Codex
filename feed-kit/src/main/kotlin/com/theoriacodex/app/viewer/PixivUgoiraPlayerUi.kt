@@ -109,14 +109,16 @@ private fun UgoiraLoadedPlayer(
     val frame = playback.frames[shownIndex]
     val drawn = load.start?.let { start -> remember(start) { UgoiraFrameStamp(start) }.also { it.index = shownIndex }.modifier } ?: Modifier
     if (!controls.showControls && !controls.showPassiveProgress) {
-        Image(frame.bitmap.asImageBitmap(), contentDescription, modifier.then(mediaModifier).then(drawn), contentScale = contentScale)
+        val imageModifier = remember(modifier, mediaModifier, drawn) { modifier.then(mediaModifier).then(drawn) }
+        Image(frame.bitmap.asImageBitmap(), contentDescription, imageModifier, contentScale = contentScale)
         return
     }
     AnimatedFramesPlayer(
         frames, controls, events, viewerAspectRatio(frame.bitmap.width, frame.bitmap.height), modifier,
         preview = { target -> UgoiraPreviewFrame(playback, frameEndsMs, target) },
     ) {
-        Image(frame.bitmap.asImageBitmap(), contentDescription, Modifier.fillMaxSize().then(mediaModifier).then(drawn), contentScale = contentScale)
+        val imageModifier = remember(mediaModifier, drawn) { Modifier.fillMaxSize().then(mediaModifier).then(drawn) }
+        Image(frame.bitmap.asImageBitmap(), contentDescription, imageModifier, contentScale = contentScale)
     }
 }
 
