@@ -30,12 +30,21 @@ class GifMalformedInputTest {
         assertEquals(1, decodeAll(tinyGif(byteArrayOf(0x44, 0x01))).size)
     }
 
-    private fun tinyGif(data: ByteArray, palette: Boolean = true, minCodeSize: Int = 2): ByteArray =
+    @Test
+    fun `LZW data that ends early, lacks an end code or overflows the frame keeps the pixels it decoded, like browsers (ADR 0231)`() {
+        assertEquals(listOf(0), decodeAll(tinyGif(byteArrayOf())).single().pixels.toList())
+        assertEquals(listOf(OPAQUE_GREY), decodeAll(tinyGif(byteArrayOf(0x04))).single().pixels.toList())
+        assertEquals(listOf(OPAQUE_GREY), decodeAll(tinyGif(byteArrayOf(0x04, 0x00, 0x05))).single().pixels.toList())
+    }
+
+    private fun tinyGif(data: ByteArray, palette: Boolean = true, minCodeSize: Int = 2, frameSide: Int = 1): ByteArray =
         "GIF89a".toByteArray() +
             byteArrayOf(1, 0, 1, 0, if (palette) 0x81.toByte() else 0, 0, 0) +
             (if (palette) ByteArray(12) { 0x7F } else ByteArray(0)) +
-            byteArrayOf(0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, minCodeSize.toByte(), data.size.toByte()) +
-            data +
+            byteArrayOf(0x2C, 0, 0, 0, 0) +
+            byteArrayOf(frameSide.toByte(), (frameSide shr 8).toByte(), frameSide.toByte(), (frameSide shr 8).toByte()) +
+            byteArrayOf(0, minCodeSize.toByte()) +
+            (if (data.isEmpty()) ByteArray(0) else byteArrayOf(data.size.toByte()) + data) +
             byteArrayOf(0, 0x3B)
 
     @Test
@@ -43,6 +52,7 @@ class GifMalformedInputTest {
         val huge = valid.copyOf().also { it[6] = 0xFF.toByte(); it[7] = 0xFF.toByte(); it[8] = 0xFF.toByte(); it[9] = 0xFF.toByte() }
         assertEquals(Reason.LIMIT_EXCEEDED, failure(huge))
         assertEquals(Reason.LIMIT_EXCEEDED, failure(valid, GifLimits(maxCanvasPixels = 24 * 18 - 1)))
+        assertEquals(Reason.LIMIT_EXCEEDED, failure(tinyGif(byteArrayOf(0x44, 0x01), frameSide = 0xFFFF)))
         assertEquals(Reason.LIMIT_EXCEEDED, failure(valid, GifLimits(maxFrames = 4)))
         assertEquals(5, decodeAll(valid, limits = GifLimits(maxFrames = 5, maxSnapshotBytes = 0)).size)
     }
@@ -99,5 +109,6 @@ class GifMalformedInputTest {
 
     private companion object {
         const val DEFAULT_FUZZ_ITERATIONS = 400
+        const val OPAQUE_GREY = 0xFF7F7F7F.toInt()
     }
 }

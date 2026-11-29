@@ -4,23 +4,25 @@ import com.theoriacodex.app.media.gif.GifDecodeException.Reason
 
 fun extractFirstGifFramePrefix(input: GifInput, available: Long, maxBytes: Int = MAX_FIRST_FRAME_PREFIX_BYTES): ByteArray? {
     val walker = GifBlockWalker(input)
+    val scanned = minOf(available, maxBytes - 1L)
     while (true) {
-        when (walker.next(available)) {
-            GifToken.NEED_DATA -> return null
-            GifToken.TRAILER -> throw GifDecodeException(Reason.NO_FRAMES, "GIF ends before its first frame")
-            GifToken.IMAGE_END -> return copyPrefix(input, walker.position, maxBytes)
-            else -> if (walker.position >= maxBytes) {
+        when (walker.next(scanned)) {
+            GifToken.NEED_DATA -> if (available > scanned) {
                 throw GifDecodeException(Reason.LIMIT_EXCEEDED, "First frame runs past $maxBytes bytes")
+            } else {
+                return null
             }
+            GifToken.TRAILER -> throw GifDecodeException(Reason.NO_FRAMES, "GIF ends before its first frame")
+            GifToken.IMAGE_END -> return copyPrefix(input, walker.position.toInt())
+            else -> Unit
         }
     }
 }
 
-private fun copyPrefix(input: GifInput, end: Long, maxBytes: Int): ByteArray {
-    if (end >= maxBytes) throw GifDecodeException(Reason.LIMIT_EXCEEDED, "First frame runs past $maxBytes bytes")
-    val prefix = ByteArray(end.toInt() + 1)
-    input.readFully(0, prefix, 0, end.toInt())
-    prefix[end.toInt()] = GIF_TRAILER
+private fun copyPrefix(input: GifInput, end: Int): ByteArray {
+    val prefix = ByteArray(end + 1)
+    input.readFully(0, prefix, 0, end)
+    prefix[end] = GIF_TRAILER
     return prefix
 }
 

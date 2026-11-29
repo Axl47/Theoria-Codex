@@ -32,6 +32,9 @@ class GifFirstFramePrefixTest {
         val noFrames = bytes.copyOf(13 + 12) + byteArrayOf(0x3B)
         assertEquals(Reason.NO_FRAMES, runCatching { extractFirstGifFramePrefix(ByteArrayGifInput(noFrames), noFrames.size.toLong()) }.reason())
         assertEquals(Reason.LIMIT_EXCEEDED, runCatching { extractFirstGifFramePrefix(ByteArrayGifInput(bytes), bytes.size.toLong(), maxBytes = 40) }.reason())
+        val endlessComment = bytes.copyOf(13 + 12) + byteArrayOf(0x21, 0xFE.toByte()) + ByteArray(256 * 20) { if (it % 256 == 0) 255.toByte() else 1 }
+        assertEquals(Reason.LIMIT_EXCEEDED, runCatching { extractFirstGifFramePrefix(ByteArrayGifInput(endlessComment), endlessComment.size.toLong(), maxBytes = 1000) }.reason())
+        assertNull(extractFirstGifFramePrefix(ByteArrayGifInput(endlessComment), 999, maxBytes = 1000))
     }
 
     private fun Result<*>.reason(): Reason? = (exceptionOrNull() as? GifDecodeException)?.reason

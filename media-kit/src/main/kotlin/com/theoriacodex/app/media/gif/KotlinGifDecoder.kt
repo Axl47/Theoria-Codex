@@ -114,9 +114,7 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
 
     private fun beginFrame() {
         val isNew = frameIndex == frameCount
-        if (isNew && frameCount >= limits.maxFrames) {
-            throw GifDecodeException(Reason.LIMIT_EXCEEDED, "More than ${limits.maxFrames} frames")
-        }
+        checkFrameLimits(isNew)
         applyPendingDisposal()
         if (isNew) takeSnapshot()
         val palette = when {
@@ -133,6 +131,15 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
             copyRegion(canvas, backup, frameRegion)
         }
         rasterizer.begin(canvas, width, height, walker, palette, transparentIndex)
+    }
+
+    private fun checkFrameLimits(isNew: Boolean) {
+        if (isNew && frameCount >= limits.maxFrames) {
+            throw GifDecodeException(Reason.LIMIT_EXCEEDED, "More than ${limits.maxFrames} frames")
+        }
+        if (walker.imageWidth.toLong() * walker.imageHeight > limits.maxCanvasPixels) {
+            throw GifDecodeException(Reason.LIMIT_EXCEEDED, "Frame ${walker.imageWidth}x${walker.imageHeight} exceeds ${limits.maxCanvasPixels} pixels")
+        }
     }
 
     private fun endFrame(): GifStep? {
@@ -174,6 +181,7 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
 
     private fun takeSnapshot() {
         if (frameIndex == 0 || snapshotCapacity == 0 || frameIndex % snapshotInterval != 0) return
+        if (snapshots.lastOrNull()?.frame == frameIndex) return
         if (snapshots.size == snapshotCapacity) {
             snapshotInterval *= 2
             snapshots.removeAll { snapshot ->
