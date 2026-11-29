@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimings
+import com.theoriacodex.app.diagnostics.noteMediaDemand
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
@@ -162,6 +163,7 @@ class MediaStartupBenchmarkTest {
         val demandAt = SystemClock.elapsedRealtime()
         val (probe, lease) = onMain {
             val lease = infrastructure.viewerVideoPlayerPool.acquire(VideoPlaybackRequest(location, headers))
+            lease.player.noteMediaDemand(demandedAtMs = demandAt)
             frames.attach(lease.player)
             PlayerProbe(lease.player, surface.surface).also { probe ->
                 probe.attach()
