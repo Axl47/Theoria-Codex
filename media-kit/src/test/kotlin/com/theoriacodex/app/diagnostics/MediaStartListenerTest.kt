@@ -48,6 +48,7 @@ class MediaStartListenerTest {
         listener.onPlaybackStateChanged(at(1_500), Player.STATE_READY)
         listener.onIsPlayingChanged(at(1_550), true)
         listener.onPlaybackStateChanged(at(2_000), Player.STATE_BUFFERING)
+        listener.onPositionDiscontinuity(at(2_200), position(), position(), Player.DISCONTINUITY_REASON_SEEK)
         listener.onPlaybackStateChanged(at(2_300), Player.STATE_READY)
         listener.onPositionDiscontinuity(at(2_400), position(), position(), Player.DISCONTINUITY_REASON_SEEK)
         listener.onPlaybackStateChanged(at(2_400), Player.STATE_BUFFERING)
@@ -63,7 +64,7 @@ class MediaStartListenerTest {
             MediaTimingEvent(
                 kind = MediaKind.VIDEO, surface = MediaSurface.VIEWER, protocol = MediaProtocol.HTTP, path = MediaStartPath.PREFETCH,
                 bytesLoaded = 400_000L, resolveMs = 200L, loadedMs = 900L, firstFrameMs = 900L, firstMotionMs = 950L,
-                stallCount = 2, stallMs = 400L,
+                stallCount = 2, stallMs = 300L,
             ),
             record.event,
         )

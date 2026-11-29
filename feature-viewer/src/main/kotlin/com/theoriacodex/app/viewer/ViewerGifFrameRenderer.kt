@@ -22,7 +22,7 @@ internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
     private val start: MediaStart? = null,
-    private val drawFrame: (Canvas, positionMs: Int) -> Unit,
+    private val drawFrame: (Canvas, positionMs: Int) -> Boolean,
 ) {
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
@@ -35,7 +35,7 @@ internal class ViewerGifFrameRenderer(
     private var spare: Bitmap? = null
     private var renderedPosition = -1
     private var buffersCreated = 0
-    private var firstShownPosition = -1
+    private var firstShown = false
     private var moved = false
 
     fun request(positionMs: Int) {
@@ -62,11 +62,11 @@ internal class ViewerGifFrameRenderer(
         val target = spare ?: newBuffer() ?: return
         spare = null
         renderedPosition = position
-        traceMediaSection(MediaTraceSections.VIEWER_GIF_RENDER) {
+        val changed = traceMediaSection(MediaTraceSections.VIEWER_GIF_RENDER) {
             target.eraseColor(0)
             drawFrame(Canvas(target), position)
         }
-        mainHandler.post { publish(target, position) }
+        mainHandler.post { publish(target, changed) }
     }
 
     private fun newBuffer(): Bitmap? {
@@ -75,28 +75,27 @@ internal class ViewerGifFrameRenderer(
         return Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     }
 
-    private fun publish(bitmap: Bitmap, positionMs: Int) {
+    private fun publish(bitmap: Bitmap, changed: Boolean) {
         if (closed) return
         val previous = shown
         shown = bitmap
         frame = bitmap.asImageBitmap()
-        if (!moved) noteStart(positionMs)
+        if (!moved) noteStart(changed)
         gifRenderThread.execute { if (previous != null) spare = previous; schedule() }
     }
 
-    private fun noteStart(positionMs: Int) {
+    private fun noteStart(changed: Boolean) {
         val start = start ?: return
         when {
-            firstShownPosition < 0 -> { firstShownPosition = positionMs; start.firstFrame() }
-            positionMs != firstShownPosition -> { moved = true; start.firstMotion() }
+            !firstShown -> { firstShown = true; start.firstFrame() }
+            changed -> { moved = true; start.firstMotion() }
         }
     }
 
     companion object {
         fun of(movie: Movie, start: MediaStart? = null) =
             ViewerGifFrameRenderer(movie.width(), movie.height(), start) { canvas, positionMs ->
-                movie.setTime(positionMs)
-                movie.draw(canvas, 0f, 0f)
+                movie.setTime(positionMs).also { movie.draw(canvas, 0f, 0f) }
             }
 
         private const val GIF_RENDER_BUFFERS = 2

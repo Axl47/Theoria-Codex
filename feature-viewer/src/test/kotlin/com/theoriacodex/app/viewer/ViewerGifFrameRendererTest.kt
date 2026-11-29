@@ -65,7 +65,7 @@ class ViewerGifFrameRendererTest {
     }
 
     @Test
-    fun `the first shown frame times the GIF's first frame and a later frame at another position its first motion (ADR 0227)`() {
+    fun `the first shown frame times the GIF's first frame and the first changed frame its first motion (ADR 0227)`() {
         var now = 0L
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoTrace, demandedAtMs = 0L)
@@ -75,16 +75,26 @@ class ViewerGifFrameRendererTest {
         renderer.request(BLUE_MS)
         awaitFrame(renderer, Color.BLUE)
         now = 20L
+        val held = renderer.frame
+        renderer.request(BLUE_MS + 10)
+        awaitNewFrame(renderer, held)
+        now = 30L
         renderer.request(0)
         awaitFrame(renderer, Color.RED)
-        now = 30L
-        renderer.request(BLUE_MS)
-        awaitFrame(renderer, Color.BLUE)
         start.finish()
 
         val event = log.snapshot().single().event
         assertEquals(10L, event.firstFrameMs)
-        assertEquals(20L, event.firstMotionMs)
+        assertEquals(30L, event.firstMotionMs)
+    }
+
+    private fun awaitNewFrame(renderer: ViewerGifFrameRenderer, previous: Any?) {
+        repeat(400) {
+            idleMain()
+            if (renderer.frame.let { it != null && it !== previous }) return
+            Thread.sleep(5)
+        }
+        error("No new frame was published")
     }
 
     private fun awaitFrame(renderer: ViewerGifFrameRenderer, color: Int): Bitmap {
@@ -98,8 +108,13 @@ class ViewerGifFrameRendererTest {
 
     private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun twoFrameRenderer(start: MediaStart? = null) = ViewerGifFrameRenderer(4, 4, start) { canvas, positionMs ->
-        canvas.drawColor(if (positionMs < 100) Color.RED else Color.BLUE)
+    private fun twoFrameRenderer(start: MediaStart? = null): ViewerGifFrameRenderer {
+        var drawn: Int? = null
+        return ViewerGifFrameRenderer(4, 4, start) { canvas, positionMs ->
+            val color = if (positionMs < 100) Color.RED else Color.BLUE
+            canvas.drawColor(color)
+            (color != drawn).also { drawn = color }
+        }
     }
 
     private object NoTrace : MediaTraceWriter {

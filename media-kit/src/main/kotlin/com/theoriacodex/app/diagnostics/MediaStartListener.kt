@@ -88,7 +88,9 @@ class MediaStartListener(
         newPosition: Player.PositionInfo,
         reason: Int,
     ) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) seeking = true
+        if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+        seeking = true
+        current?.stallEnded(eventTime.realtimeMs)
     }
 
     override fun onIsPlayingChanged(eventTime: EventTime, isPlaying: Boolean) {

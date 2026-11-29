@@ -394,9 +394,18 @@ def instrument(serial: str, scenario: str, args: argparse.Namespace) -> dict:
         tail = "\n".join(output.splitlines()[-40:])
         raise RuntimeError(f"{scenario} reported no result:\n{tail}")
     result = json.loads(payloads[-1])
-    if (args.connect_ms or args.connection_mbps) and "conditions" not in result:
-        raise RuntimeError(f"{scenario}: the installed test APK predates --connect-ms and --connection-mbps; rebuild it")
+    check_conditions(scenario, result, args)
     return result
+
+
+def check_conditions(scenario: str, result: dict, args: argparse.Namespace) -> None:
+    requested = {"rateMbps": args.rate_mbps, "ttfbMs": args.ttfb_ms,
+                 "connectMs": args.connect_ms, "connectionMbps": args.connection_mbps}
+    reported = result.get("conditions")
+    if reported is None and (args.connect_ms or args.connection_mbps):
+        raise RuntimeError(f"{scenario}: the installed test APK predates --connect-ms and --connection-mbps; rebuild it")
+    if reported is not None and reported != requested:
+        raise RuntimeError(f"{scenario}: the test ran under {reported}, not the requested {requested}")
 
 
 def summarize(samples: list[dict]) -> dict:
