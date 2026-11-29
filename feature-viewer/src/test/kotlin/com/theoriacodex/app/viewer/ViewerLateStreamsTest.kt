@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
@@ -63,16 +64,51 @@ class ViewerLateStreamsTest {
         owner.clearSession()
     }
 
-    private fun scripted(vararg snapshots: Pair<Long, List<String>>) = object : ViewerPostResolver {
+    @Test
+    fun `a stream keeps its name when a server with the same name sorts ahead of it, so it stays the one playing (ADR 0228)`() = runTest {
+        val playing = MediaStream("https://b.example/v.m3u8", "720p")
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = streamed(0L to listOf(playing), 2_000L to listOf(MediaStream("https://a.example/v.m3u8", "720p"), playing.copy(label = "720p (2)"))), scopeOverride = this)
+        owner.replaceSession(session("watching", listOf(episode)).copy(series = ViewerSeries.Watching()))
+        advanceUntilIdle()
+
+        val streams = owner.state.value.currentPage!!.media.single().ref.streams
+        assertEquals(listOf("720p (2)", "720p"), streams.map { it.label })
+        assertEquals(playing, streams.single { it.label == owner.state.value.controls.episode.streamLabelFor(key) })
+        owner.clearSession()
+    }
+
+    @Test
+    fun `an episode whose only stream failed moves to a server that joins, unless the stream was picked by hand (ADR 0228)`() = runTest {
+        for (byHand in listOf(false, true)) {
+            val owner = testViewerOwner(SavedStateHandle(), postResolver = scripted(0L to listOf("B"), 2_000L to listOf("A", "B")), scopeOverride = this)
+            owner.replaceSession(session("watching", listOf(episode)).copy(series = ViewerSeries.Watching()))
+            advanceTimeBy(100)
+            runCurrent()
+            if (byHand) owner.onAction(ViewerAction.ChooseStream("B"))
+            val identity = owner.state.value.session!!
+            owner.onAction(ViewerAction.MediaFailed(identity, ViewerMediaError.Recoverable(key, "Source error")))
+
+            advanceUntilIdle()
+            val state = owner.state.value
+            assertEquals(if (byHand) "B" else "A", state.controls.episode.streamLabelFor(key))
+            assertEquals(byHand, state.mediaError != null)
+            owner.clearSession()
+        }
+    }
+
+    private fun streamed(vararg snapshots: Pair<Long, List<MediaStream>>) = object : ViewerPostResolver {
         override suspend fun resolve(session: ViewerSessionIdentity, postId: PostId): Post? = error("Resolved through updates")
 
         override fun resolveUpdates(session: ViewerSessionIdentity, postId: PostId): Flow<Post?> = flow {
             var at = 0L
-            for ((time, labels) in snapshots) {
+            for ((time, streams) in snapshots) {
                 delay(time - at)
                 at = time
-                emit(episode.copy(media = listOf(ImageRef(url = null, localPath = null, mime = null, streams = labels.map { MediaStream("https://$it.example/v.m3u8", it) }))))
+                emit(episode.copy(media = listOf(ImageRef(url = null, localPath = null, mime = null, streams = streams))))
             }
         }
     }
+
+    private fun scripted(vararg snapshots: Pair<Long, List<String>>) =
+        streamed(*snapshots.map { (time, labels) -> time to labels.map { MediaStream("https://$it.example/v.m3u8", it) } }.toTypedArray())
 }

@@ -23,7 +23,7 @@ suspend fun ViewerViewModel.recoverMedia(
     recover: suspend (session: ViewerSession, stillApplies: () -> Boolean) -> Post?,
 ): ViewerMediaRecovery {
     val active = session.value ?: return ViewerMediaRecovery.NOTHING_NEW
-    fun stillApplies() = session.value?.sessionId == active.sessionId && state.value.pages.any { page -> page.post == post }
+    fun stillApplies() = session.value?.sessionId == active.sessionId && state.value.pages.any { page -> page.post == post || page.post.onlyAddedStreamsTo(post) }
     if (!stillApplies()) return ViewerMediaRecovery.NOTHING_NEW
     val recovered = runCatchingExceptionsPreservingCancellation {
         withTimeoutOrNull(viewerResolutionTimeoutMs(state.value.series)) { recover(active, ::stillApplies) }
@@ -32,5 +32,8 @@ suspend fun ViewerViewModel.recoverMedia(
     applyResolvedPost(recovered, recovered = true)
     return ViewerMediaRecovery.REPLACED
 }
+
+private fun Post.onlyAddedStreamsTo(earlier: Post): Boolean = id == earlier.id && earlier.media.isNotEmpty() &&
+    earlier.media.all { old -> old.streams.isNotEmpty() && media.any { it.streams.containsAll(old.streams) } }
 
 private fun Post.refreshes(failed: ImageRef): Boolean = failed.streams.isEmpty() || media.none { it.streams == failed.streams }

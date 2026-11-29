@@ -37,6 +37,20 @@ class ViewerMediaRecoveryTest {
     }
 
     @Test
+    fun `fresh links still replace the episode when servers joined it during the lookup (ADR 0228)`() = runTest {
+        val (owner, listed) = watching()
+        val fresh = episode("https://video.test/fresh.m3u8")
+        val outcome = owner.recoverMedia(listed, expired) { _, stillApplies ->
+            val grown = expired.copy(streams = expired.streams + MediaStream("https://video.test/late.m3u8", "720p"))
+            owner.applyResolvedPost(listed.copy(media = listOf(grown), full = grown))
+            assertTrue(stillApplies())
+            listed.copy(media = listOf(fresh), full = fresh, preview = fresh)
+        }
+        assertEquals(ViewerMediaRecovery.REPLACED, outcome)
+        owner.clearSession()
+    }
+
+    @Test
     fun `nothing new, whether no answer, a failure, the same links or too slow, leaves the media as it was`() = runTest {
         val (owner, listed) = watching()
         val answers: List<suspend () -> Post?> = listOf(

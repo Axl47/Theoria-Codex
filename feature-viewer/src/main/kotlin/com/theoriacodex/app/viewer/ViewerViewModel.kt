@@ -629,8 +629,8 @@ internal fun viewerResolutionTimeoutMs(series: ViewerSeries?): Long =
     if (series is ViewerSeries.Watching) VIEWER_SERIES_RESOLUTION_TIMEOUT_MS else VIEWER_RESOLUTION_TIMEOUT_MS
 
 internal fun viewerNextEpisodeLeadMs(playbackRate: Float, resolutionMs: Long): Long {
-    val resolvingMs = maxOf(resolutionMs * 2, VIEWER_NEXT_EPISODE_MIN_RESOLUTION_MS) + VIEWER_PROGRESS_INTERVAL_MS
-    return VIEWER_NEXT_EPISODE_BUFFER_MS + (resolvingMs * playbackRate).toLong()
+    val wallMs = VIEWER_NEXT_EPISODE_BUFFER_MS + maxOf(resolutionMs * 2, VIEWER_NEXT_EPISODE_MIN_RESOLUTION_MS) + VIEWER_PROGRESS_INTERVAL_MS
+    return (wallMs * playbackRate).toLong()
 }
 
 internal const val VIEWER_NEXT_EPISODE_BUFFER_MS = 50_000L

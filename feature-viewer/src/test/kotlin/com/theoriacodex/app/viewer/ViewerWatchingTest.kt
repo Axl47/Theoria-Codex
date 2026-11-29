@@ -127,6 +127,7 @@ class ViewerWatchingTest {
         advanceUntilIdle()
         val report: suspend (Post, ViewerPlaybackProgress, ViewerSession) -> Unit = { _, _, _ -> }
         assertEquals(66_000L, viewerNextEpisodeLeadMs(playbackRate = 1f, resolutionMs = 0L))
+        assertEquals(132_000L, viewerNextEpisodeLeadMs(playbackRate = 2f, resolutionMs = 0L))
         owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_224_000, 1_440_000), report)
         owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_360_000, 1_440_000), report)
         advanceUntilIdle()

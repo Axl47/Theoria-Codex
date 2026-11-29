@@ -71,7 +71,7 @@ class ViewerPlatformPlaybackTest {
         player.setMediaItems(listOf(MediaItem.fromUri("https://cdn.test/one.mp4"), MediaItem.fromUri("https://cdn.test/two.mp4")))
         val session = createViewerMediaSession(context, player) {}
         try {
-            listOf(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_MEDIA_ITEM).forEach {
+            listOf(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_SET_MEDIA_ITEM).forEach {
                 assertFalse(session.player.isCommandAvailable(it))
             }
             session.player.seekToNext()
