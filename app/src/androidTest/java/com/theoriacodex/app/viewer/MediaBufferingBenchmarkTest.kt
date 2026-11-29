@@ -25,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -286,7 +287,7 @@ class MediaBufferingBenchmarkTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val viewer = ViewerViewModel(
             SavedStateHandle(),
-            postResolver = { _, _ -> null },
+            postResolver = { _, _ -> flowOf(null) },
             mediaPrefetcher = viewerMediaPrefetcher(context) { VideoQuality.AUTO },
             playbackModeProvider = { ViewerPlaybackMode.LOOP },
             scopeOverride = scope,
@@ -416,7 +417,7 @@ class MediaBufferingBenchmarkTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val viewer = ViewerViewModel(
             SavedStateHandle(),
-            postResolver = { _, _ -> null },
+            postResolver = { _, _ -> flowOf(null) },
             mediaPrefetcher = viewerMediaPrefetcher(context) { VideoQuality.AUTO },
             playbackModeProvider = { ViewerPlaybackMode.LOOP },
             scopeOverride = scope,
