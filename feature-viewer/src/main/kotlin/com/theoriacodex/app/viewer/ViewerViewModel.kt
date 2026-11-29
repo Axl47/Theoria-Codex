@@ -336,7 +336,9 @@ class ViewerViewModel(
         }
         val desired = setOfNotNull(current.currentPage?.post?.id) + neighbours.map { it.post.id }
         val obsolete = synchronized(lock) {
-            sessionJobs.keys.filterIsInstance<ViewerWorkKey.Resolution>().filter { it.postId !in desired }.onEach { sessionJobs.remove(it)?.cancel() }
+            val collectingLateServers = current.pages.filter { it.resolution.status == ViewerResolutionStatus.RESOLVED }.mapTo(HashSet()) { it.post.id }
+            sessionJobs.keys.filterIsInstance<ViewerWorkKey.Resolution>().filter { it.postId !in desired && it.postId !in collectingLateServers }
+                .onEach { sessionJobs.remove(it)?.cancel() }
         }
         obsolete.forEach { key -> onAction(ViewerAction.ResolutionCancelled(session, key.postId)) }
         requestCurrentPageResolution(current)

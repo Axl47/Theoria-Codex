@@ -52,6 +52,19 @@ class ViewerLateStreamsTest {
     }
 
     @Test
+    fun `servers still join an episode the user swiped away from, so its picker is complete on return (ADR 0228)`() = runTest {
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = scripted(0L to listOf("B"), 2_000L to listOf("A", "B")), scopeOverride = this)
+        owner.replaceSession(session("watching", listOf(episode, post("episode-2", SourceKey.HITOMI, emptyList()))).copy(series = ViewerSeries.Watching()))
+        advanceTimeBy(100)
+        runCurrent()
+        owner.onAction(ViewerAction.SelectPage(1))
+
+        advanceUntilIdle()
+        assertEquals(listOf("A", "B"), owner.state.value.pages[0].media.single().ref.streams.map { it.label })
+        owner.clearSession()
+    }
+
+    @Test
     fun `a server picked by hand is waited for, while nothing else is (ADR 0228)`() = runTest {
         val owner = testViewerOwner(SavedStateHandle(), postResolver = scripted(100L to listOf("A"), 3_000L to listOf("A", "B")), scopeOverride = this)
         owner.replaceSession(session("watching", listOf(episode)).copy(series = ViewerSeries.Watching()))
