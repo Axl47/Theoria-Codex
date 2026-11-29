@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerPageState
@@ -42,6 +43,7 @@ fun viewerPrefetchAction(
     pages: List<ViewerPageState>,
     current: ViewerMediaKey?,
     swipeTarget: ViewerMediaKey?,
+    episode: ViewerEpisodeChoice = ViewerEpisodeChoice(),
     verticalPageWidthPx: (ViewerPageState) -> Int? = { null },
 ): ViewerAction.QueuePrefetch {
     val flattened = pages.flatMap(ViewerPageState::media)
@@ -54,8 +56,13 @@ fun viewerPrefetchAction(
         keys.map { key ->
             val index = flattened.indexOfFirst { media -> media.key == key }
             val distance = if (currentIndex < 0 || index < 0) Int.MAX_VALUE else abs(index - currentIndex)
-            val image = flattened.getOrNull(index)?.kind == ViewerMediaKind.IMAGE
-            ViewerPrefetchRequest(key, distance, decode = image && distance <= VIEWER_MEMORY_PREFETCH_DISTANCE, pageWidthPx = pageWidthPx(key))
+            val media = flattened.getOrNull(index)
+            ViewerPrefetchRequest(
+                key, distance,
+                decode = media?.kind == ViewerMediaKind.IMAGE && distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
+                pageWidthPx = pageWidthPx(key),
+                streamLabel = media?.let { episode.streamFor(key, it.ref)?.label },
+            )
         },
     )
 }

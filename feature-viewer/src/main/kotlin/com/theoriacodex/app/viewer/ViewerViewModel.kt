@@ -237,7 +237,7 @@ class ViewerViewModel(
         val listed = state.value.pages.firstOrNull { page -> page.post.id == resolved.id }?.post ?: return
         val post = resolved.keepingListingDataOf(listed)
         synchronized(lock) {
-            sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>().filter { it.mediaKey.postId == post.id }
+            sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>().filter { it.target.key.postId == post.id }
                 .forEach { key -> sessionJobs.remove(key)?.cancel() }
             if (recovered) sessionJobs.remove(ViewerWorkKey.Resolution(post.id))?.cancel()
             prefetchLedger.forget(post.id)
@@ -420,8 +420,8 @@ class ViewerViewModel(
         request: ViewerPrefetchRequest,
         media: ViewerMediaState,
     ) {
-        val downloaded = prefetchLedger.isDownloaded(request.key)
-        launchSessionJob(ViewerWorkKey.Prefetch(request.key)) {
+        val downloaded = prefetchLedger.isDownloaded(request.target)
+        launchSessionJob(ViewerWorkKey.Prefetch(request.target)) {
             if (media.kind == ViewerMediaKind.GIF) return@launchSessionJob withPermitWhileCurrentSettled { runGifPrefetch(session, request, media) }
             awaitFirstMediaShown()
             if (downloaded) {
@@ -471,7 +471,7 @@ class ViewerViewModel(
             ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
         }
         synchronized(lock) {
-            if (state.value.session == session) prefetchLedger.record(request.key, result)
+            if (state.value.session == session) prefetchLedger.record(request.target, result)
         }
     }
 
@@ -496,14 +496,15 @@ class ViewerViewModel(
                 .distinctBy(ViewerPrefetchRequest::key)
                 .mapNotNull { request -> mediaFor(request.key)?.let { media -> request to media } }
                 .toList()
-            desiredPrefetchKeys = wanted.mapTo(mutableSetOf()) { (request, _) -> request.key } +
-                downloadingGifs.keys.filter { key -> key == current.currentMedia?.key }
+            val wantedTargets = wanted.map { (request, _) -> request.target }.toSet()
+            val gifKeys = downloadingGifs.keys.filter { key -> key == current.currentMedia?.key }.toSet()
+            desiredPrefetchKeys = wantedTargets.mapTo(mutableSetOf(), ViewerPrefetchTarget::key) + gifKeys
             sessionJobs.keys
                 .filterIsInstance<ViewerWorkKey.Prefetch>()
-                .filterNot { key -> key.mediaKey in desiredPrefetchKeys }
+                .filterNot { key -> key.target in wantedTargets || key.target.key in gifKeys }
                 .forEach { key -> sessionJobs.remove(key)?.cancel() }
             wanted.forEach { (request, media) ->
-                if (ViewerWorkKey.Prefetch(request.key) !in sessionJobs) launchPrefetch(session, request, media)
+                if (ViewerWorkKey.Prefetch(request.target) !in sessionJobs) launchPrefetch(session, request, media)
             }
         }
     }
@@ -595,21 +596,26 @@ class ViewerViewModel(
 
     private sealed interface ViewerWorkKey {
         data class Resolution(val postId: PostId) : ViewerWorkKey
-        data class Prefetch(val mediaKey: ViewerMediaKey) : ViewerWorkKey
+        data class Prefetch(val target: ViewerPrefetchTarget) : ViewerWorkKey
     }
 }
 
+private data class ViewerPrefetchTarget(val key: ViewerMediaKey, val streamLabel: String?)
+
+private val ViewerPrefetchRequest.target get() = ViewerPrefetchTarget(key, streamLabel)
+
 private class ViewerPrefetchLedger {
-    private val downloaded = mutableSetOf<ViewerMediaKey>()
-    private val decoded = mutableSetOf<ViewerMediaKey>()
-    private val settled = mutableSetOf<ViewerMediaKey>()
+    private val downloaded = mutableSetOf<ViewerPrefetchTarget>()
+    private val decoded = mutableSetOf<ViewerPrefetchTarget>()
+    private val settled = mutableSetOf<ViewerPrefetchTarget>()
 
-    fun isDownloaded(key: ViewerMediaKey) = key in downloaded
+    fun isDownloaded(target: ViewerPrefetchTarget) = target in downloaded
 
-    fun isDone(request: ViewerPrefetchRequest) = request.key in settled ||
-        (request.key in downloaded && !(request.decode && request.key !in decoded))
+    fun isDone(request: ViewerPrefetchRequest) = request.target.let { target ->
+        target in settled || (target in downloaded && !(request.decode && target !in decoded))
+    }
 
-    fun record(key: ViewerMediaKey, result: ViewerPrefetchResult) {
+    fun record(key: ViewerPrefetchTarget, result: ViewerPrefetchResult) {
         when (result.outcome) {
             ViewerPrefetchOutcome.WARMED -> downloaded += key
             ViewerPrefetchOutcome.SKIPPED, ViewerPrefetchOutcome.FAILED -> settled += key
@@ -618,11 +624,11 @@ private class ViewerPrefetchLedger {
     }
 
     fun forget(postId: PostId) {
-        listOf(downloaded, decoded, settled).forEach { keys -> keys.removeAll { key -> key.postId == postId } }
+        listOf(downloaded, decoded, settled).forEach { keys -> keys.removeAll { target -> target.key.postId == postId } }
     }
 
     fun clear() {
-        listOf(downloaded, decoded, settled).forEach(MutableSet<ViewerMediaKey>::clear)
+        listOf(downloaded, decoded, settled).forEach(MutableSet<ViewerPrefetchTarget>::clear)
     }
 }
 
