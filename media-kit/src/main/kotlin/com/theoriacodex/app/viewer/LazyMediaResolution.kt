@@ -47,3 +47,6 @@ fun requiresLazyMediaResolution(post: Post): Boolean {
         !ref.url.isNullOrBlank()
     }
 }
+
+fun listsStandInVideo(post: Post): Boolean = post.full == null && requiresLazyMediaResolution(post) &&
+    post.media.singleOrNull()?.let { ref -> isVideoMediaRef(ref) && ref.localPath.isNullOrBlank() && !ref.url.isNullOrBlank() } == true

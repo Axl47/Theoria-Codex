@@ -141,6 +141,7 @@ fun SearchResultCard(
             .fillMaxWidth()
             .newPostMarking(isNew, cardShape, MaterialTheme.colorScheme.primary)
             .testTag(searchCardTestTag(post.id))
+            .then(rememberFeedCardTouchDown(post))
             .clickable {
                 viewerReturn?.openedFrom(
                     viewerReturnGrid,
