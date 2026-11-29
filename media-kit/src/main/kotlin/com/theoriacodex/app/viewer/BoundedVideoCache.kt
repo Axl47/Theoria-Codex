@@ -16,7 +16,7 @@ internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
 
 private const val LENGTH_UNSET = C.LENGTH_UNSET.toLong()
 
-private const val RANGES_IGNORED_METADATA = "theoria-ranges-ignored"
+internal const val RANGES_IGNORED_METADATA = "theoria-ranges-ignored"
 
 internal class BoundedLockCache(
     private val delegate: Cache,

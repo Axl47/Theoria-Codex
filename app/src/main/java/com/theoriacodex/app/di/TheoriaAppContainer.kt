@@ -123,7 +123,7 @@ import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.source.PostResolutionFlights
-import com.theoriacodex.app.source.resolvedPostCredentialScope
+import com.theoriacodex.app.source.builtInCredentialScope
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
 import com.theoriacodex.sources.http.DefaultSourceHttpClient
@@ -510,11 +510,7 @@ internal class DefaultTheoriaAppContainer(
         writeBehind = writeBehind,
     )
 
-    private val postResolutions = PostResolutionFlights(
-        resolvedPostCredentialScope({ credentialStore.revision }, ::keepsOwnCredentials) { source ->
-            savedSite(source)?.baseUrl?.let(cookieBridge::cookiesFor)
-        },
-    )
+    private val postResolutions = PostResolutionFlights(builtInCredentialScope { credentialStore.revision })
 
     override val sources = SourceDependencies(
         httpClient = sourceHttpClient,
@@ -605,10 +601,6 @@ internal class DefaultTheoriaAppContainer(
     )
 
     override val extensionSites: ExtensionSites? get() = extensionHost
-
-    private fun savedSite(source: SourceKey) = customSites.sites.value.firstOrNull { site -> site.sourceId == source.id }
-
-    private fun keepsOwnCredentials(source: SourceKey): Boolean = source !in SourceKey.builtIns && savedSite(source) == null
 
     private var seriesScheduling: Job? = null
 

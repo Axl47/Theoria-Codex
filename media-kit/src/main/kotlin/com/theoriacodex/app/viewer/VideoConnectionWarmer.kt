@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Semaphore
 import okhttp3.Headers.Companion.toHeaders
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -16,7 +17,7 @@ internal class VideoConnectionWarmer(
     client: OkHttpClient,
     private val now: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) {
-    private val client = client.newBuilder().callTimeout(WARM_UP_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    private val client = client.newBuilder().dispatcher(Dispatcher()).callTimeout(WARM_UP_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
     private val inFlight = Semaphore(MAX_WARM_UPS_IN_FLIGHT)
     private val warmedAt = ConcurrentHashMap<String, Long>()
 
@@ -25,7 +26,11 @@ internal class VideoConnectionWarmer(
         val origin = url.origin()
         val at = now()
         if (warmedAt.size > WARMED_ORIGINS_KEPT) warmedAt.values.removeIf { last -> at - last >= WARM_UP_REPEAT_MS }
-        if (warmedAt.compute(origin) { _, last -> if (last != null && at - last < WARM_UP_REPEAT_MS) last else at } != at) return false
+        var reserved = false
+        warmedAt.compute(origin) { _, last ->
+            if (last != null && at - last < WARM_UP_REPEAT_MS) last else at.also { reserved = true }
+        }
+        if (!reserved) return false
         if (!inFlight.tryAcquire()) {
             warmedAt.remove(origin, at)
             return false

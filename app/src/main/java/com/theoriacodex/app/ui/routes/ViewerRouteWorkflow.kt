@@ -138,11 +138,11 @@ internal class ViewerRouteWorkflow(
     private suspend fun joinKnownResolution(posts: MutableList<Post>, selected: Int, offlineIds: Set<PostId>) {
         val post = posts.getOrNull(selected)?.takeIf { it.id !in offlineIds } ?: return
         val resolutions = sources.postResolutions
-        val known = if (listsStandInVideo(post)) {
-            sources.registry.adapterFor(post.id.source)?.let { adapter ->
-                resolutions.resolveAhead(post.id, cacheScope) { withContext(providerDispatcher) { adapter.resolvePost(post.id) } }
+        val adapter = sources.registry.adapterFor(post.id.source)
+        val known = if (adapter != null && listsStandInVideo(post)) {
+            resolutions.resolveWithin(post.id, VIEWER_LAUNCH_RESOLUTION_JOIN_MS, cacheScope) {
+                withContext(providerDispatcher) { adapter.resolvePost(post.id) }
             }
-            resolutions.settled(post.id, VIEWER_LAUNCH_RESOLUTION_JOIN_MS)
         } else {
             resolutions.cached(post.id)
         }

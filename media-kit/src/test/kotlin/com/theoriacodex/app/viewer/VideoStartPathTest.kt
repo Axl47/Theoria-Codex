@@ -10,6 +10,9 @@ import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSpec
 import java.time.Duration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
@@ -32,7 +35,9 @@ import org.robolectric.shadows.ShadowNetworkInfo
 class VideoStartPathTest {
     private val application = RuntimeEnvironment.getApplication()
     private val movie = application.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() }
-    private val server = StreamFixtureServer(mapOf("/trailing.mov" to FixtureRoute.Body(movie)), keepAlive = true)
+    private val server = StreamFixtureServer(
+        mapOf("/trailing.mov" to FixtureRoute.Body(movie), "/head-ranges.mov" to FixtureRoute.HeadRangesOnly(movie)), keepAlive = true,
+    )
     private val shared = OkHttpClient()
     private val infrastructure = VideoPlaybackInfrastructure(application, shared)
     private val clip = VideoPlaybackRequest("${server.base}/trailing.mov", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
@@ -80,6 +85,32 @@ class VideoStartPathTest {
 
         val opened = server.ranges.drop(prefetched)
         assertTrue("$opened", opened.none { range -> range?.removePrefix("bytes=")?.substringBefore('-')?.toLong() == moovStart.toLong() })
+    }
+
+    @Test fun `a tail the server answers with the whole file is refused before its body is read (ADR 0229)`() {
+        val head = 64L * 1024L
+        val headRangesOnly = clip.copy(location = "${server.base}/head-ranges.mov")
+
+        runBlocking { infrastructure.prefetch(headRangesOnly, maxBytes = head) }
+
+        assertEquals(head, runBlocking { infrastructure.cachedBytes(headRangesOnly.location, headRangesOnly.headers) })
+        val tail = "bytes=${movie.size - MOOV_BYTES}-${movie.size - 1}"
+        assertEquals("bytes=0-${head - 1}", server.ranges.first())
+        assertTrue("${server.ranges}", server.ranges.drop(1).run { isNotEmpty() && all { it == tail || it == "bytes=${movie.size - MOOV_BYTES}-" } })
+    }
+
+    @Test fun `two warm-ups of one origin in the same millisecond open one connection (ADR 0229)`() {
+        val slow = StreamFixtureServer(mapOf("/clip.mov" to FixtureRoute.Body(movie)), keepAlive = true, acceptDelayMs = 200L)
+        val warmer = VideoConnectionWarmer(videoHttpClient(shared)) { 0L }
+        val location = "${slow.base}/clip.mov"
+
+        val warmed = runBlocking(Dispatchers.IO) {
+            listOf(async { warmer.warm(location, STREAM_FIXTURE_HEADERS) }, async { warmer.warm(location, STREAM_FIXTURE_HEADERS) }).awaitAll()
+        }
+        slow.close()
+
+        assertEquals(listOf(false, true), warmed.sorted())
+        assertEquals(1, slow.connections.get())
     }
 
     @Test fun `the box walk finds a movie box only after the media data, reading sizes in both widths and refusing impossible ones (ADR 0229)`() {

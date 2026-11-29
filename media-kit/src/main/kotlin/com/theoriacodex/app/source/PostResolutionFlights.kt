@@ -5,10 +5,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import java.security.MessageDigest
-import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -19,80 +16,77 @@ class PostResolutionFlights(
     private val credentialScope: (SourceKey) -> String? = { null },
     private val now: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) {
-    private data class FlightKey(val postId: PostId, val scope: String?)
+    private data class FlightKey(val postId: PostId, val scope: String?, val generation: Long)
     private class Resolved(val post: Post, val scope: String, val atMs: Long)
-    private class Ahead(val scope: String?, val request: Deferred<Post?>)
 
     private val flights = SharedFlights<FlightKey, Post?>()
     private val lock = Any()
     private val resolved = object : LinkedHashMap<PostId, Resolved>(RESOLVED_CAPACITY, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PostId, Resolved>) = size > RESOLVED_CAPACITY
     }
-    private val ahead = ConcurrentHashMap<PostId, Ahead>()
-    private val invalidations = AtomicLong()
+    private val ahead = ConcurrentHashMap<FlightKey, Deferred<Post?>>()
+    private var generation = 0L
 
     suspend fun resolve(postId: PostId, fetch: suspend () -> Post?): Post? {
-        val scope = credentialScope(postId.source)
-        return cached(postId, scope) ?: flights.share(FlightKey(postId, scope)) {
-            val invalidation = invalidations.get()
-            fetch()?.also { post ->
-                val unchanged = invalidations.get() == invalidation && credentialScope(postId.source) == scope
-                if (scope != null && unchanged && post.id == postId) remember(post, scope)
+        val key = keyFor(postId)
+        return cached(key) ?: share(key, fetch)
+    }
+
+    suspend fun resolveWithin(postId: PostId, waitMs: Long, scope: CoroutineScope, fetch: suspend () -> Post?): Post? {
+        val key = keyFor(postId)
+        cached(key)?.let { return it }
+        val request = ahead[key] ?: scope.async(start = CoroutineStart.LAZY) {
+            runCatchingPreservingCancellation { share(key, fetch) }.getOrNull()
+        }.let { started ->
+            ahead.putIfAbsent(key, started)?.also { started.cancel() } ?: started.also {
+                it.invokeOnCompletion { ahead.remove(key, started) }
+                it.start()
             }
         }
+        val post = withTimeoutOrNull(waitMs) { request.await() } ?: return null
+        return post.takeIf { keyFor(postId) == key }
     }
 
-    fun cached(postId: PostId): Post? = cached(postId, credentialScope(postId.source))
+    fun cached(postId: PostId): Post? = cached(keyFor(postId))
 
     fun forget(postId: PostId) {
-        invalidations.incrementAndGet()
-        ahead.remove(postId)
-        synchronized(lock) { resolved.remove(postId) }
-    }
-
-    fun resolveAhead(postId: PostId, scope: CoroutineScope, fetch: suspend () -> Post?) {
-        if (ahead.containsKey(postId)) return
-        val request = scope.async(start = CoroutineStart.LAZY) {
-            runCatchingPreservingCancellation { resolve(postId, fetch) }.getOrNull()
+        synchronized(lock) {
+            generation++
+            resolved.remove(postId)
         }
-        val pending = Ahead(credentialScope(postId.source), request)
-        if (ahead.putIfAbsent(postId, pending) != null) return request.cancel()
-        request.invokeOnCompletion { ahead.remove(postId, pending) }
-        request.start()
+        ahead.keys.removeIf { key -> key.postId == postId }
     }
 
-    suspend fun settled(postId: PostId, waitMs: Long): Post? {
+    private fun keyFor(postId: PostId): FlightKey {
         val scope = credentialScope(postId.source)
-        cached(postId, scope)?.let { return it }
-        val pending = ahead[postId]?.takeIf { it.scope == scope } ?: return null
-        val post = withTimeoutOrNull(waitMs) { pending.request.await() } ?: return null
-        return post.takeIf { it.id == postId && credentialScope(postId.source) == scope }
+        return FlightKey(postId, scope, synchronized(lock) { generation })
     }
 
-    private fun cached(postId: PostId, scope: String?): Post? {
-        if (scope == null) return null
-        val entry = synchronized(lock) { resolved[postId] } ?: return null
-        if (now() - entry.atMs <= RESOLVED_TTL_MS && entry.scope == scope) return entry.post
-        synchronized(lock) { if (resolved[postId] === entry) resolved.remove(postId) }
-        return null
+    private suspend fun share(key: FlightKey, fetch: suspend () -> Post?): Post? = flights.share(key) {
+        fetch()?.also { post -> if (post.id == key.postId) remember(key, post) }
     }
 
-    private fun remember(post: Post, scope: String) {
-        synchronized(lock) { resolved[post.id] = Resolved(post, scope, now()) }
+    private fun cached(key: FlightKey): Post? {
+        val scope = key.scope ?: return null
+        synchronized(lock) {
+            val entry = resolved[key.postId] ?: return null
+            if (now() - entry.atMs <= RESOLVED_TTL_MS && entry.scope == scope) return entry.post
+            resolved.remove(key.postId)
+            return null
+        }
+    }
+
+    private fun remember(key: FlightKey, post: Post) {
+        val scope = key.scope ?: return
+        val current = credentialScope(key.postId.source)
+        synchronized(lock) {
+            if (generation == key.generation && current == scope) resolved[key.postId] = Resolved(post, scope, now())
+        }
     }
 }
 
-fun resolvedPostCredentialScope(
-    credentialRevision: () -> Long,
-    keepsOwnCredentials: (SourceKey) -> Boolean = { false },
-    siteCookies: (SourceKey) -> String? = { null },
-): (SourceKey) -> String? = { source ->
-    if (keepsOwnCredentials(source)) {
-        null
-    } else {
-        val identity = "${credentialRevision()}\u0000${siteCookies(source).orEmpty()}"
-        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()))
-    }
+fun builtInCredentialScope(credentialRevision: () -> Long): (SourceKey) -> String? = { source ->
+    if (source in SourceKey.builtIns) "revision-${credentialRevision()}" else null
 }
 
 internal const val RESOLVED_TTL_MS = 3 * 60_000L

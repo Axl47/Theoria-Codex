@@ -265,7 +265,7 @@ class ViewerProviderWorkTest {
             val pressed = object : SourceAdapter by adapter {
                 override suspend fun resolvePost(id: PostId): Post { requests++; again.await(); return full }
             }
-            flights.resolveAhead(listing.id, backgroundScope) { pressed.resolvePost(listing.id) }
+            backgroundScope.launch { flights.resolveWithin(listing.id, waitMs = 15_000, backgroundScope) { pressed.resolvePost(listing.id) } }
             runCurrent()
             val opened = async { workflow.preparePostsForLaunch(listOf(listing), launch) }
             runCurrent()

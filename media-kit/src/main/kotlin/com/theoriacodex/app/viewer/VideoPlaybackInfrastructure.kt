@@ -129,6 +129,7 @@ class VideoPlaybackInfrastructure(
         get() = viewerPlayers.isInitialized() && viewerPlayers.value.activePlayerCount() > 0
     private val videoClient = videoHttpClient(httpClient)
     private val warmer = VideoConnectionWarmer(videoClient)
+    private val partialContentHttp = AbandoningHttpDataSourceFactory(partialContentOnly(videoClient))
     private val warmUps = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sharedFactories = SharedVideoFactories(
         http = AbandoningHttpDataSourceFactory(videoClient),
@@ -208,7 +209,10 @@ class VideoPlaybackInfrastructure(
             currentCoroutineContext().ensureActive()
             cachedTrailingMovieSpan(sharedFactories.cache, cacheKey)?.let { tail ->
                 val tailSpec = dataSpec.buildUpon().setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
-                runCatchingPreservingCancellation { CacheWriter(dataSource, tailSpec, null, null).cacheCancellable() }
+                val tailSource = videoCacheDataSourceFactory(
+                    sharedFactories.cache, requestScopedHttp(headers, partialContentHttp), true, VIDEO_CACHE_CHUNK_BYTES,
+                ).createDataSource()
+                runCatchingPreservingCancellation { CacheWriter(tailSource, tailSpec, null, null).cacheCancellable() }
             }
             val cachedBytes = sharedFactories.cache.getCachedBytes(
                 cacheKey,
@@ -287,9 +291,9 @@ class VideoPlaybackInfrastructure(
     internal fun dataSourceFactory(headers: Map<String, String>): DataSource.Factory =
         DefaultDataSource.Factory(appContext, requestScopedHttp(headers))
 
-    private fun requestScopedHttp(headers: Map<String, String>): DataSource.Factory {
+    private fun requestScopedHttp(headers: Map<String, String>, http: DataSource.Factory = sharedFactories.http): DataSource.Factory {
         val immutableHeaders = headers.toMap()
-        return ResolvingDataSource.Factory(sharedFactories.http) { dataSpec -> dataSpec.withAdditionalHeaders(immutableHeaders) }
+        return ResolvingDataSource.Factory(http) { dataSpec -> dataSpec.withAdditionalHeaders(immutableHeaders) }
     }
 }
 

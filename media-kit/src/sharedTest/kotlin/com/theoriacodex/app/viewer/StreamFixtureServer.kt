@@ -18,6 +18,7 @@ val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 sealed interface FixtureRoute {
     class Body(val bytes: ByteArray) : FixtureRoute
     class Redirect(val location: String) : FixtureRoute
+    class HeadRangesOnly(val bytes: ByteArray) : FixtureRoute
 }
 
 fun streamFixtureRoutes(assets: AssetManager): Map<String, FixtureRoute> {
@@ -85,6 +86,15 @@ class StreamFixtureServer(
         when (val route = routes[path].takeIf { authorised }) {
             null -> respond(if (authorised) "404 Not Found" else "403 Forbidden")
             is FixtureRoute.Redirect -> respond("302 Found", "Location: ${route.location}\r\n")
+            is FixtureRoute.HeadRangesOnly -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size)
+                if (range?.getOrNull(0) == "0" && end != null) {
+                    respond("206 Partial Content", "Content-Range: bytes 0-${end - 1}/${route.bytes.size}\r\n", route.bytes.copyOf(end))
+                } else {
+                    respond("200 OK", body = route.bytes)
+                }
+            }
             is FixtureRoute.Body -> {
                 val range = headers["range"]?.removePrefix("bytes=")?.split('-')
                 val start = range?.getOrNull(0)?.toIntOrNull() ?: 0

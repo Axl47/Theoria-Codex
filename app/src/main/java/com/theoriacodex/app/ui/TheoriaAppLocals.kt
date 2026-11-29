@@ -18,6 +18,7 @@ import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.series.LocalSeriesCovers
 import com.theoriacodex.app.series.LocalSeriesGenreSearch
 import com.theoriacodex.app.series.SeriesGenreRequests
+import com.theoriacodex.app.search.LocalFeedCardPress
 import com.theoriacodex.app.search.LocalPostWatchPresentation
 import com.theoriacodex.app.search.rememberPostWatchPresentation
 import com.theoriacodex.app.source.LocalSourceHealth
@@ -30,9 +31,13 @@ import com.theoriacodex.app.ui.navigation.LocalTriageOpener
 import com.theoriacodex.app.ui.trails.rememberTrailOpener
 import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
+import com.theoriacodex.app.viewer.ViewerOpenWarmup
+import com.theoriacodex.app.viewer.warmVideoConnection
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.series.SeriesCovers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 @Composable
@@ -59,6 +64,7 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
         LocalHiddenTagsOpener provides remember { HiddenTagsRequests() },
         LocalSeriesGenreSearch provides remember { SeriesGenreRequests() },
         LocalSeriesCovers provides (shell.container.series?.covers ?: SeriesCovers.Stored),
+        LocalFeedCardPress provides rememberFeedCardPress(shell),
     ) {
         content()
         SiteCheckOverlay(shell.owners.siteChecks)
@@ -79,4 +85,15 @@ private fun rememberCodexPostIds(shell: TheoriaShell): State<Set<PostId>> {
     val metadata = browsingMetadataOwner(shell.data)
     return remember(metadata) { metadata.state.map { it?.codexPostIds.orEmpty() }.distinctUntilChanged() }
         .collectAsStateWithLifecycle(emptySet())
+}
+
+@Composable
+private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remember(shell) {
+    ViewerOpenWarmup(
+        resolutions = shell.sources.postResolutions,
+        resolve = { id -> shell.sources.registry.adapterFor(id.source)?.resolvePost(id) },
+        quality = { shell.data.settingsRepository.observeSettings().first().viewer.videoQuality },
+        warm = shell.appContext::warmVideoConnection,
+        scope = shell.scope,
+    )::onPress
 }

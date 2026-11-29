@@ -21,7 +21,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import com.theoriacodex.app.search.LocalFeedCardPress
 import com.theoriacodex.app.source.creatorBrowsingSources
 import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import androidx.compose.runtime.setValue
@@ -133,7 +132,6 @@ private fun TheoriaAppShellContent(
             CompositionLocalProvider(
                 *libraryTransferLocals(shell.transfers),
                 LocalTriageOpener provides rememberTriageOpener(shell),
-                LocalFeedCardPress provides rememberFeedCardPress(shell),
             ) {
                 key(id) { CodexLibraryDestination(shell, actionCodexId = id) }
             }
@@ -285,7 +283,6 @@ private fun TheoriaNavigationSurface(shell: TheoriaShell, currentRoute: String?)
     ) { contentModifier ->
         CompositionLocalProvider(
             LocalTabReselects provides tabReselects,
-            LocalFeedCardPress provides rememberFeedCardPress(shell),
             *libraryTransferLocals(shell.transfers),
         ) {
             SharedTransitionLayout(contentModifier) {

@@ -7,6 +7,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Dispatcher
@@ -16,6 +17,7 @@ import okhttp3.Protocol
 private const val VIDEO_CONNECT_TIMEOUT_MS = 12_000L
 private const val VIDEO_READ_TIMEOUT_MS = 24_000L
 private const val VIDEO_MAX_REQUESTS = 64
+private const val HTTP_PARTIAL_CONTENT = 206
 
 fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient = shared.newBuilder()
     .protocols(listOf(Protocol.HTTP_1_1))
@@ -25,6 +27,18 @@ fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient = share
         maxRequests = VIDEO_MAX_REQUESTS
         maxRequestsPerHost = VIDEO_MAX_REQUESTS
     })
+    .build()
+
+internal fun partialContentOnly(client: OkHttpClient): OkHttpClient = client.newBuilder()
+    .addInterceptor { chain ->
+        val request = chain.request()
+        chain.proceed(request).also { response ->
+            if (request.header("Range") != null && response.code != HTTP_PARTIAL_CONTENT) {
+                response.close()
+                throw IOException("Range not honoured: ${response.code}")
+            }
+        }
+    }
     .build()
 
 class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSource.Factory {
