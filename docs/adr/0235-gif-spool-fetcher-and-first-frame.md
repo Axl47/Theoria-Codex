@@ -29,6 +29,8 @@ Risks:
 
 - The Viewer's `Movie` now always plays browser-rule delays (under 20 ms becomes 100 ms). Before, it played the delays written in its bytes: patched only when the store copied a Coil entry the feed had already prepared, and as written when the Viewer downloaded the file itself. A GIF whose author relied on near-zero delays now plays slower in the Viewer, as it already did in the feed and in browsers.
 - Feed GIFs have moved out of Coil's 512 MiB disk cache into the spool's 128 MiB in 64 files (`SpoolBudget`), shared with the Viewer's GIFs. Scrolling back to a GIF card after about 64 other GIFs have loaded downloads it again, where Coil's cache would usually still have held it. The feed's `CACHE` path rate shows how often this happens (#701 revisits the budget).
+- The open page's GIF now arrives in 2 MiB chunks with range requests (ADR 0233): on the 50 MB bench GIFs the host saw 28 requests instead of 4, so providers see more range requests per file than before.
+- The start path is read from the lease just after it attaches, not decided by the attach itself, so two readers attaching in the same instant can both record `JOINED`.
 - Feed GIFs now use the `downloads` client, not `images`. Both derive from the media base with the same browser agent, clearance cookies and rate-limit recording; they differ in timeouts, the per-host cap and redirects. The redirect difference falls back to Coil, and a slower host now stalls after 5 s per read and retries from its prefix instead of waiting out Coil's read timeout.
 
 ## Applies to
