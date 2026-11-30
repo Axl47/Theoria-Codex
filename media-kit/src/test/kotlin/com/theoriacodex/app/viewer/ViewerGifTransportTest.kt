@@ -9,6 +9,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -65,7 +66,7 @@ class ViewerGifTransportTest {
         }
         server.start()
         try {
-            assertEquals(bytes.size.toLong(), warmRemoteViewerGif(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/neighbor.gif", flowOf(AdmissionRole.NEXT_SWIPE)))
+            assertEquals(bytes.size.toLong(), warmRemoteViewerGif(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/neighbor.gif", MutableStateFlow(AdmissionRole.NEXT_SWIPE)))
             assertEquals(listOf<String?>(null), ranges)
         } finally { server.stop(0) }
     }

@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
+import com.theoriacodex.app.media.admission.AdmissionConsumer
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.admission.MediaAdmission
@@ -50,13 +51,14 @@ internal data class SpoolBudget(
     val maxConnections: Int = 4,
 )
 
+internal enum class SpoolOrigin { STARTED, JOINED, COMPLETE }
+
 internal class SpoolLease internal constructor(
     internal val entry: SpoolEntry,
-    role: AdmissionRole,
+    private val consumer: AdmissionConsumer,
     internal val hold: suspend () -> Unit,
+    val origin: SpoolOrigin,
 ) {
-    private val consumer = entry.admission.join(role)
-
     var role: AdmissionRole
         get() = consumer.role
         set(value) {
@@ -216,6 +218,7 @@ internal class MediaSpool(
     private val entries = mutableMapOf<String, SpoolEntry>()
     private var currentKeys = emptySet<String>()
     private var generations = 0L
+    private val transfers = mutableMapOf<String, AdmissionTransfer>()
 
     suspend fun <T> open(
         request: SpoolRequest,
@@ -224,12 +227,17 @@ internal class MediaSpool(
         hold: suspend () -> Unit = {},
         block: suspend (SpoolLease) -> T,
     ): T {
+        val (transfer, consumer) = synchronized(transfers) {
+            transfers.getOrPut(request.key, admission::transfer).let { transfer -> transfer to transfer.join(role) }
+        }
+        if (!role.onScreen) consumer.reserve()
         val attached = AtomicReference<SpoolLease?>()
         try {
-            attach(request, role, seed, hold, attached)
+            attach(request, transfer, consumer, seed, hold, attached)
             return block(checkNotNull(attached.get()))
         } finally {
-            attached.get()?.let { lease -> withContext(NonCancellable) { detach(lease) } }
+            val lease = attached.get()
+            if (lease == null) consumer.close() else withContext(NonCancellable) { detach(lease) }
         }
     }
 
@@ -255,21 +263,29 @@ internal class MediaSpool(
 
     private suspend fun attach(
         request: SpoolRequest,
-        role: AdmissionRole,
+        transfer: AdmissionTransfer,
+        consumer: AdmissionConsumer,
         seed: (File) -> Boolean,
         hold: suspend () -> Unit,
         attached: AtomicReference<SpoolLease?>,
     ) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val existing = entries[request.key]?.takeUnless { it.state.value.outcome.failed() || stale(it) }
-            val entry = existing ?: newEntry(request, seed).also { entries[request.key] = it }
-            val lease = SpoolLease(entry, role, hold)
+            val entry = existing ?: newEntry(request, seed, transfer).also { entries[request.key] = it }
+            val starts = entry.state.value.outcome == null && entry.transfer?.isActive != true
+            val origin = when {
+                entry.state.value.outcome == SpoolOutcome.Complete -> SpoolOrigin.COMPLETE
+                starts -> SpoolOrigin.STARTED
+                else -> SpoolOrigin.JOINED
+            }
+            if (origin == SpoolOrigin.COMPLETE) consumer.cancelReservation()
+            val lease = SpoolLease(entry, consumer, hold, origin)
             entry.update(SpoolState::attach)
             entry.leases.update { it + lease }
             attached.set(lease)
             entry.lastUsed = clock()
             entry.configure(budget.maxConnections)
-            if (entry.state.value.outcome == null && entry.transfer?.isActive != true) {
+            if (starts) {
                 entry.transfer = scope.launch { SpoolTransfer(entry, client) { settle(entry) }.run() }
             }
         }
@@ -301,7 +317,7 @@ internal class MediaSpool(
         }
     }
 
-    private fun newEntry(request: SpoolRequest, seed: (File) -> Boolean): SpoolEntry {
+    private fun newEntry(request: SpoolRequest, seed: (File) -> Boolean, transfer: AdmissionTransfer): SpoolEntry {
         directory.mkdirs()
         val final = File(directory, request.key)
         directory.listFiles().orEmpty().filter { keyOf(it) == request.key && it != final }.forEach(File::delete)
@@ -313,7 +329,7 @@ internal class MediaSpool(
         }
         val complete = final.takeIf(File::isFile)?.let { SpoolState.complete(it.length(), policy) }
         val initial = complete ?: SpoolState.start(policy)
-        return SpoolEntry(request.key, request, directory, initial, admission.transfer(), ++generations).also { entry ->
+        return SpoolEntry(request.key, request, directory, initial, transfer, ++generations).also { entry ->
             if (complete != null) entry.publish(initial.transferId)
         }
     }
@@ -342,6 +358,7 @@ internal class MediaSpool(
             entries.remove(key)
             files[key].orEmpty().forEach(File::delete)
         }
+        synchronized(transfers) { transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null } }
     }
 
     private fun fresh(file: File): Boolean =

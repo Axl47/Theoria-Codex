@@ -6,6 +6,7 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.VERSION
 import java.io.File
 import java.io.IOException
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
@@ -23,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -411,6 +413,46 @@ class MediaSpoolTest {
             host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
         }
+    }
+
+    @Test
+    fun `a speculative lease opened inside an admission batch is ranked in that batch, ahead of a farther step (ADR 0233, 0234)`() = spoolTest {
+        val admission = MediaAdmission(turns = 1)
+        val host = ScriptedMediaHost(gif(MIB))
+        val spool = spool(host, admission = admission)
+        val farther = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val image = CompletableDeferred<Unit>()
+        val jobs = admission.batch {
+            listOf(
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { farther.withTurn { order += "image"; image.await() } },
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+                        lease.views.first { it.contiguousPrefix > 0 }
+                        order += "gif"
+                        lease.awaitComplete()
+                    }
+                },
+            )
+        }
+        until { order.isNotEmpty() }
+        assertEquals("gif", order.first())
+        image.complete(Unit)
+        jobs.joinAll()
+        assertEquals(listOf("gif", "image"), order)
+    }
+
+    @Test
+    fun `a lease says whether it started the download, joined a running one or found the file complete (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
+        val spool = spool(host)
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { first ->
+            assertEquals(SpoolOrigin.STARTED, first.origin)
+            spool.open(request, AdmissionRole.ACTIVE) { second -> assertEquals(SpoolOrigin.JOINED, second.origin) }
+            host.release()
+            first.awaitComplete()
+        }
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
     }
 
     private fun spool(

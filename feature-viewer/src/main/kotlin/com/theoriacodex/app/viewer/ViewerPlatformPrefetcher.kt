@@ -18,8 +18,8 @@ import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
 import com.theoriacodex.app.media.admission.AdmissionRole
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -48,7 +48,7 @@ suspend fun prefetchViewerMedia(
     ugoiraClient: PixivUgoiraClient? = null,
     pageWidthPx: Int? = null,
     streamLabel: String? = null,
-    role: Flow<AdmissionRole> = flowOf(AdmissionRole.NEXT_SWIPE),
+    role: StateFlow<AdmissionRole> = MutableStateFlow(AdmissionRole.NEXT_SWIPE),
     hold: suspend () -> Unit = {},
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.UGOIRA && ugoiraClient != null && !context.isMediaNetworkMetered()) {

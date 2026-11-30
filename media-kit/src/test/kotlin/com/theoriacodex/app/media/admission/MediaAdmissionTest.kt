@@ -157,6 +157,31 @@ class MediaAdmissionTest {
     }
 
     @Test
+    fun `a reserved place is ranked from the moment it is reserved, the transfer's next step takes it, and leaving gives it up (ADR 0234)`() = runTest {
+        val admission = MediaAdmission(turns = 1)
+        val steps = Steps(this, admission)
+        steps.start("held", NEXT_SWIPE)
+        runCurrent()
+        val reserving = admission.transfer()
+        reserving.join(NEXT_SWIPE).reserve()
+        steps.start("later", NEXT_SWIPE)
+        val leaving = admission.transfer()
+        val gone = leaving.join(NEXT_SWIPE).apply { reserve() }
+        steps.start("distant", DISTANT_PREFETCH)
+        runCurrent()
+
+        steps.finishInTurn("held")
+        assertEquals(listOf("held"), steps.started)
+        steps.start("reserved", reserving)
+        runCurrent()
+        assertEquals(listOf("held", "reserved"), steps.started)
+
+        gone.close()
+        steps.finishInTurn("reserved", "later", "distant")
+        assertEquals(listOf("held", "reserved", "later", "distant"), steps.started)
+    }
+
+    @Test
     fun `a cancelled caller never runs its step, even when granted at once or promoted on screen before it resumes (ADR 0234)`() = runTest {
         val admission = MediaAdmission(turns = 1)
         val steps = Steps(this, admission)
