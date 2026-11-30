@@ -57,7 +57,7 @@ class NetworkUsageTest {
     }
 
     @Test
-    fun `a request tagged with a stack counts in that stack, whichever client sends it (ADR 0102)`() {
+    fun `a request tagged with a stack counts in that stack, whichever client sends it (ADR 0102, 0103)`() {
         val clients = AppHttpClients(CookieJar.NO_COOKIES)
         val request = Request.Builder().url("http://127.0.0.1:${server.address.port}/tagged")
             .tag(NetworkUsage.Stack::class.java, NetworkUsage.Stack.IMAGE).build()
