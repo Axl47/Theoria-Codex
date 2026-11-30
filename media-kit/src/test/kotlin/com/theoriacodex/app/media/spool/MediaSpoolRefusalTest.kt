@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -107,11 +108,13 @@ class MediaSpoolRefusalTest {
         val host = ScriptedMediaHost(gif(2 * MIB), bytesPerSecond = SLOW_BYTES_PER_S).apply { throttleRanges = true }
         val opened = CompletableFuture<SpoolEntry>()
         val pausedUntil = AtomicLong(Long.MAX_VALUE)
-        val retried = AtomicInteger()
+        val arrivals = Collections.synchronizedList(mutableListOf<Long>())
         host.onRequest = { _, index ->
-            if (index >= 0 && System.nanoTime() - pausedUntil.get() >= 0) {
-                retried.incrementAndGet()
-                awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            if (index >= 0) {
+                val arrived = System.nanoTime()
+                arrivals += arrived
+                if (index >= 1) awaitPaused(pausedUntil)
+                if (arrived - pausedUntil.get() >= 0) awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS))
             }
         }
         spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
@@ -121,7 +124,7 @@ class MediaSpoolRefusalTest {
             assertTrue("no 429 paused the transfer: ${host.ranges}", pausedUntil.get() != Long.MAX_VALUE)
             assertTrue("the stream ended before the pause did", host.lastWholeByteAt - pausedUntil.get() > 0)
         }
-        assertEquals("${host.ranges}", 0, retried.get())
+        assertEquals("${host.ranges}", 0, arrivals.count { it - pausedUntil.get() >= 0 })
         assertEquals(1, host.wholeRequests)
     }
 
