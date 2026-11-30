@@ -17,7 +17,7 @@ ADR 0233 ran attaching, detaching and eviction under one spool-wide lock. Work t
 
 ## Consequences
 
-A card that scrolls into view waits for the global lock only behind map updates and retention decisions,. The same key still waits for its own drain or seed, as before. An eviction can skip a busy key and leave the spool over budget until the next detach or settle re-evaluates it. Releasing turns by cancelled job can also free, a few milliseconds early, the turn of a worker of the same transfer that a version change cancelled and that is unwinding normally; admission briefly runs one more speculative step than its limit, never fewer.
+A card that scrolls into view waits for the global lock only behind map updates and retention decisions,. The same key still waits for its own drain or seed, as before: a card that opens a key whose last lease has just left (its preload, say) waits up to `SPOOL_DRAIN_MS` for that drain when a worker is stuck in code cancellation cannot reach (#714). An eviction can skip a busy key and leave the spool over budget until the next detach or settle re-evaluates it. Releasing turns by cancelled job can also free, a few milliseconds early, the turn of a worker of the same transfer that a version change cancelled and that is unwinding normally; admission briefly runs one more speculative step than its limit, never fewer.
 
 ## Applies to
 
