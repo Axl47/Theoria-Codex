@@ -47,7 +47,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
                             entry.part(transferId).delete()
                             transferId = state.transferId
                         }
-                        launchClaims(if (paused) 1 else connections)
+                        launchClaims(if (paused) 0 else connections)
                     }
                 coroutineContext.cancelChildren()
             }
@@ -124,7 +124,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     }
 
     private fun backOff() {
-        throttled.value = true
+        if (!throttled.compareAndSet(expect = false, update = true)) return
         val wait = backoffMs.getAndUpdate { minOf(it * 2, MAX_BACKOFF_MS) }
         driver.launch {
             delay(wait)
@@ -134,22 +134,25 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
 
     private suspend fun pump(input: InputStream, claim: SpoolClaim, turns: TurnPacer? = null) = PartWriter(entry).use { writer ->
         val buffer = ByteArray(BUFFER_BYTES)
-        val chunk = entry.state.value.policy.maxChunk
-        var sinceTurn = 0L
+        var sinceChunk = 0L
         while (true) {
             currentCoroutineContext().ensureActive()
-            if (turns != null && sinceTurn >= chunk) {
-                turns.next()
-                sinceTurn = 0
-            }
+            sinceChunk = chunkBoundary(sinceChunk, turns)
             val read = input.read(buffer)
-            sinceTurn += maxOf(read, 0)
             if (read < 0) {
                 advance { it.endOfStream(claim.id) }
                 return@use
             }
+            sinceChunk += read
             if (!offer(claim, buffer, read, writer)) return@use
         }
+    }
+
+    private suspend fun chunkBoundary(sinceChunk: Long, turns: TurnPacer?): Long {
+        if (sinceChunk < entry.state.value.policy.maxChunk) return sinceChunk
+        turns?.next()
+        if (entry.state.value.totalLength == null) settle()
+        return 0
     }
 
     private fun offer(claim: SpoolClaim, buffer: ByteArray, read: Int, writer: PartWriter): Boolean {
@@ -179,7 +182,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     }
 
     private inline fun advance(change: (SpoolState) -> SpoolState): SpoolState = entry.update(change).also { state ->
-        if (state.outcome == SpoolOutcome.Complete) entry.finish(state.transferId)
+        if (state.outcome == SpoolOutcome.Complete) entry.finish(state)
     }
 
     private enum class RangeAnswer { Partial, Ignored, Untrusted, Throttled, Unavailable }

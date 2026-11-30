@@ -4,11 +4,16 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.VERSION
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -117,6 +122,7 @@ class MediaSpoolTest {
         spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
             until { host.throttledRanges.get() >= 1 }
             host.release()
+            host.throttleRanges = false
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
         }
         assertEquals(1, host.wholeRequests)
@@ -195,6 +201,11 @@ class MediaSpoolTest {
         val http = spool(missing).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
         assertEquals(HTTP_NOT_FOUND, (http as SpoolFailure.Http).code)
         assertEquals(1, missing.requests.size)
+
+        val moved = ScriptedMediaHost(gif(MIB)).apply { status = HTTP_FOUND }
+        val redirect = spool(moved).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+        assertTrue("$redirect", redirect is SpoolFailure.Transport)
+        assertEquals(1, moved.requests.size)
 
         val silent = ScriptedMediaHost(gif(MIB)).apply { stalls = Int.MAX_VALUE }
         val stalled = spool(silent).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
@@ -297,6 +308,111 @@ class MediaSpoolTest {
         assertEquals(MIB.toLong(), spool.byteCount())
     }
 
+    @Test
+    fun `a 429 after the stream has stalled holds every new range until the backoff ends (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(2 * MIB)).apply {
+            throttleRanges = true
+            stalls = 1
+            stallAfter = HELD.toLong()
+        }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            until { host.throttledRanges.get() >= 1 }
+            delay(STALL_MS + SETTLE_MS * 3)
+            assertTrue("${host.throttledRanges.get()}", host.throttledRanges.get() <= MAX_TRIES)
+            host.throttleRanges = false
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+    }
+
+    @Test
+    fun `a caller cancelled while it attaches still lets go of its lease (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
+        val spool = spool(host)
+        val caller = AtomicReference<Job>()
+        caller.set(scope.launch(start = CoroutineStart.LAZY) {
+            spool.open(request, AdmissionRole.ACTIVE, seed = { caller.get().cancel(); false }) { awaitCancellation() }
+        })
+        caller.get().join()
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertEquals(1, lease.entry.leases.value.size) }
+    }
+
+    @Test
+    fun `a download whose file cannot be kept fails instead of leaving its readers waiting (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB))
+        val folder = temporary.newFolder()
+        File(folder, request.key).apply { mkdirs() }.resolve("occupied").writeText("x")
+        val spool = MediaSpool(folder, host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission())
+        val failure = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+        assertTrue("$failure", failure is SpoolFailure.Transport)
+    }
+
+    @Test
+    fun `a seed that fails midway leaves nothing behind, and one that completes is used whole (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB))
+        val cut = spool(host).open(request, AdmissionRole.NEXT_SWIPE, seed = { file ->
+            file.writeBytes(host.bytes.copyOf(HELD))
+            throw IOException("The cached copy broke off")
+        }) { lease -> lease.awaitComplete().readBytes() }
+        assertArrayEquals(host.bytes, cut)
+        assertEquals(1, host.requests.size)
+
+        val whole = spool(host).open(request, AdmissionRole.NEXT_SWIPE, seed = { file -> file.writeBytes(host.bytes); true }) { lease ->
+            lease.awaitComplete().readBytes()
+        }
+        assertArrayEquals(host.bytes, whole)
+        assertEquals(1, host.requests.size)
+    }
+
+    @Test
+    fun `a completed file deleted from disk or past its age is fetched again by the same spool (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB))
+        val folder = temporary.newFolder()
+        val now = AtomicLong(System.currentTimeMillis())
+        val spool = MediaSpool(folder, host.client, clock = now::get, scope = scope, stallMs = STALL_MS, admission = MediaAdmission())
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete() }
+        assertTrue(File(folder, request.key).delete())
+        assertNull(spool.completedFile(request.key))
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+        now.addAndGet(SpoolBudget().maxAgeMs + AGE_MARGIN_MS)
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+        assertEquals(3, host.wholeRequests)
+    }
+
+    @Test
+    fun `a lease that leaves while its hold waits no longer holds the download back (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB))
+        val spool = spool(host)
+        val waiting = scope.launch { spool.open(request, AdmissionRole.NEXT_SWIPE, hold = { awaitCancellation() }) { awaitCancellation() } }
+        delay(SETTLE_MS)
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+            delay(SETTLE_MS)
+            assertTrue(host.requests.isEmpty())
+            waiting.cancelAndJoin()
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+    }
+
+    @Test
+    fun `a download of unknown length counts against the budget as it grows (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(1_000), declaresLength = false)
+        val ticks = AtomicLong()
+        val spool = MediaSpool(
+            temporary.newFolder(), host.client, SpoolPolicy(maxBytes = 2_000, firstChunk = 100, maxChunk = 400),
+            SpoolBudget(maxBytes = 2_500), clock = ticks::incrementAndGet, scope = scope, admission = MediaAdmission(),
+        )
+        val (older, newer, arriving) = listOf("a", "b", "c").map { SpoolRequest("https://media.test/$it.gif", emptyMap()) }
+        listOf(older, newer).forEach { spool.open(it, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete() } }
+        host.bytes = gif(2_000)
+        host.holdWholeAfter = 1_200
+        spool.open(arriving, AdmissionRole.NEXT_SWIPE) { lease ->
+            lease.views.first { it.contiguousPrefix >= 1_200 }
+            until { spool.completedFile(older.key) == null }
+            assertNotNull(spool.completedFile(newer.key))
+            host.release()
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+    }
+
     private fun spool(
         host: ScriptedMediaHost,
         policy: SpoolPolicy = SpoolPolicy(),
@@ -322,7 +438,9 @@ class MediaSpoolTest {
         const val SETTLE_MS = 150L
         const val NANOS_PER_MILLI = 1_000_000L
         const val HTTP_NOT_FOUND = 404
+        const val HTTP_FOUND = 302
         const val MAX_TRIES = 4
+        const val AGE_MARGIN_MS = 60_000L
 
         fun gif(size: Int, seed: Int = size): ByteArray = Random(seed).nextBytes(size).also { "GIF89a".toByteArray().copyInto(it) }
     }
