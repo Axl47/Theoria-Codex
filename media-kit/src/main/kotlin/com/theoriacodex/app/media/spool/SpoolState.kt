@@ -1,0 +1,255 @@
+package com.theoriacodex.app.media.spool
+
+internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean)
+
+internal data class SpoolPolicy(
+    val maxBytes: Long = 64L * 1024 * 1024,
+    val firstChunk: Long = 256L * 1024,
+    val maxChunk: Long = 2L * 1024 * 1024,
+    val maxRestarts: Int = 3,
+) {
+    init {
+        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0)
+    }
+}
+
+internal data class SpoolSpan(val start: Long, val end: Long) {
+    val size: Long get() = end - start
+}
+
+internal data class SpoolClaim(val id: Long, val start: Long, val end: Long?, val committed: Long, val reserved: Long) {
+    val sequential: Boolean get() = end == null
+    val inFlight: SpoolSpan get() = SpoolSpan(committed, reserved)
+    val territory: SpoolSpan get() = SpoolSpan(committed, end ?: reserved)
+}
+
+internal sealed interface SpoolGrant {
+    data class Write(val offset: Long, val bytes: Int) : SpoolGrant
+    data class Skip(val bytes: Int) : SpoolGrant
+    data object Stop : SpoolGrant
+}
+
+internal enum class SpoolOutcome { Complete, TooLarge, Failed }
+
+internal data class SpoolView(val transferId: Long, val contiguousPrefix: Long, val totalLength: Long?, val outcome: SpoolOutcome?)
+
+@ConsistentCopyVisibility
+internal data class SpoolState private constructor(
+    val transferId: Long,
+    val head: SpoolHead?,
+    val completed: List<SpoolSpan>,
+    val claims: List<SpoolClaim>,
+    val readers: Int,
+    val rangesRefused: Boolean,
+    val chunksIssued: Int,
+    val restarts: Int,
+    val outcome: SpoolOutcome?,
+    private val nextClaimId: Long,
+    val policy: SpoolPolicy,
+) {
+    val contiguousPrefix: Long get() = completed.firstOrNull()?.takeIf { it.start == 0L }?.end ?: 0L
+
+    val totalLength: Long? get() = head?.length
+
+    val parallelRanges: Boolean get() = head != null && head.acceptsRanges && head.length != null &&
+        head.validator != null && !rangesRefused
+
+    val diskBytes: Long get() = maxOf(
+        totalLength ?: 0L,
+        completed.lastOrNull()?.end ?: 0L,
+        claims.maxOfOrNull { it.reserved } ?: 0L,
+    )
+
+    val held: Boolean get() = readers > 0 || claims.isNotEmpty()
+
+    val view: SpoolView get() = SpoolView(transferId, contiguousPrefix, totalLength, outcome)
+
+    fun claimNext(connections: Int): Pair<SpoolState, SpoolClaim?> {
+        if (outcome != null || claims.size >= connections) return this to null
+        if (head == null) return if (claims.isEmpty()) withClaim(start = 0, end = null) else this to null
+        if (!parallelRanges) {
+            if (claims.isNotEmpty()) return this to null
+            return if (head.validator != null) withClaim(start = 0, end = null) else nextTransfer(restarts).claimNext(connections)
+        }
+        val range = nextRange() ?: return this to null
+        return copy(chunksIssued = chunksIssued + 1).withClaim(range.start, range.end)
+    }
+
+    fun head(claimId: Long, head: SpoolHead): SpoolState {
+        val claim = claim(claimId) ?: return this
+        check(claim.sequential && claim.committed == 0L) { "Only a sequential answer from byte 0 carries a head" }
+        val known = this.head
+        if (known == null) {
+            return if (head.length != null && head.length > policy.maxBytes) end(SpoolOutcome.TooLarge) else copy(head = head)
+        }
+        if (head.validator != null && head.validator == known.validator && head.length == known.length) return this
+        val restarted = restart()
+        if (restarted.outcome != null) return restarted
+        return restarted.copy(claims = listOf(claim)).head(claimId, head)
+    }
+
+    fun grant(claimId: Long, bytes: Int): Pair<SpoolState, SpoolGrant> {
+        require(bytes > 0)
+        val claim = claim(claimId) ?: return this to SpoolGrant.Stop
+        check(claim.reserved == claim.committed) { "A claim commits its grant before asking again" }
+        if (claim.end != null) return grantRange(claim, claim.end, bytes)
+        val head = checkNotNull(head) { "The sequential answer sets the head before writing" }
+        return grantSequential(claim, head.length, bytes)
+    }
+
+    fun commit(claimId: Long): SpoolState {
+        val claim = claim(claimId) ?: return this
+        if (claim.reserved == claim.committed) return this
+        val done = claim.copy(committed = claim.reserved)
+        val next = copy(
+            completed = completed.including(claim.inFlight),
+            claims = if (done.committed == done.end) claims - claim else claims.replacing(done),
+        )
+        val length = next.totalLength
+        return if (length != null && next.contiguousPrefix >= length) next.end(SpoolOutcome.Complete) else next
+    }
+
+    fun endOfStream(claimId: Long): SpoolState {
+        val claim = claim(claimId) ?: return this
+        check(claim.reserved == claim.committed) { "A claim commits its grant before its stream ends" }
+        val head = head
+        if (!claim.sequential || head == null || head.length != null) return release(claimId)
+        val learned = copy(head = head.copy(length = claim.committed), claims = claims - claim)
+        return if (learned.contiguousPrefix >= claim.committed) learned.end(SpoolOutcome.Complete) else learned
+    }
+
+    fun release(claimId: Long): SpoolState = claim(claimId)?.let { copy(claims = claims - it) } ?: this
+
+    fun refuseRanges(claimId: Long): SpoolState =
+        if (claim(claimId) == null) this else copy(rangesRefused = true).release(claimId)
+
+    fun restart(): SpoolState = if (restarts >= policy.maxRestarts) fail() else nextTransfer(restarts + 1)
+
+    fun fail(): SpoolState = if (outcome == null) end(SpoolOutcome.Failed) else this
+
+    fun attach(): SpoolState = copy(readers = readers + 1)
+
+    fun detach(): SpoolState {
+        check(readers > 0) { "Every detach follows an attach" }
+        return copy(readers = readers - 1)
+    }
+
+    private fun nextTransfer(restarts: Int): SpoolState = SpoolState(
+        transferId = transferId + 1,
+        head = null,
+        completed = emptyList(),
+        claims = emptyList(),
+        readers = readers,
+        rangesRefused = rangesRefused,
+        chunksIssued = 0,
+        restarts = restarts,
+        outcome = null,
+        nextClaimId = nextClaimId,
+        policy = policy,
+    )
+
+    private fun claim(claimId: Long): SpoolClaim? = claims.firstOrNull { it.id == claimId }
+
+    private fun end(outcome: SpoolOutcome): SpoolState = copy(outcome = outcome, claims = emptyList())
+
+    private fun withClaim(start: Long, end: Long?): Pair<SpoolState, SpoolClaim> {
+        val claim = SpoolClaim(nextClaimId, start, end, committed = start, reserved = start)
+        return copy(claims = claims + claim, nextClaimId = nextClaimId + 1) to claim
+    }
+
+    private fun grantRange(claim: SpoolClaim, end: Long, bytes: Int): Pair<SpoolState, SpoolGrant> {
+        val granted = minOf(bytes.toLong(), end - claim.reserved)
+        return reserve(claim, granted)
+    }
+
+    private fun grantSequential(claim: SpoolClaim, length: Long?, bytes: Int): Pair<SpoolState, SpoolGrant> {
+        val cursor = claim.reserved
+        if (length != null && cursor >= length) return release(claim.id) to SpoolGrant.Stop
+        val blocking = occupied(except = claim).firstOrNull { cursor < it.end }
+        if (blocking != null && blocking.start <= cursor) {
+            if (parallelRanges) return release(claim.id) to SpoolGrant.Stop
+            val skipped = minOf(bytes.toLong(), blocking.end - cursor)
+            val moved = claim.copy(committed = cursor + skipped, reserved = cursor + skipped)
+            return copy(claims = claims.replacing(moved)) to SpoolGrant.Skip(skipped.toInt())
+        }
+        val limit = minOf(blocking?.start ?: Long.MAX_VALUE, length ?: Long.MAX_VALUE)
+        if (length == null && cursor + bytes > policy.maxBytes) return end(SpoolOutcome.TooLarge) to SpoolGrant.Stop
+        return reserve(claim, minOf(bytes.toLong(), limit - cursor))
+    }
+
+    private fun reserve(claim: SpoolClaim, granted: Long): Pair<SpoolState, SpoolGrant> {
+        if (granted <= 0) return release(claim.id) to SpoolGrant.Stop
+        val reserved = claim.copy(reserved = claim.reserved + granted)
+        return copy(claims = claims.replacing(reserved)) to SpoolGrant.Write(claim.reserved, granted.toInt())
+    }
+
+    private fun occupied(except: SpoolClaim? = null): List<SpoolSpan> =
+        (completed + claims.filter { it != except }.map(SpoolClaim::territory))
+            .filter { it.size > 0 }
+            .sortedBy(SpoolSpan::start)
+
+    private fun nextRange(): SpoolSpan? {
+        val length = checkNotNull(totalLength)
+        val size = if (chunksIssued >= MAX_GROWTH_STEPS) policy.maxChunk
+        else minOf(policy.maxChunk, policy.firstChunk shl chunksIssued)
+        val sequential = claims.firstOrNull(SpoolClaim::sequential)
+        val floor = sequential?.let { stream ->
+            val ahead = occupied(except = stream).firstOrNull { it.end > stream.reserved }?.start ?: length
+            minOf(stream.reserved + size, maxOf(ahead, stream.reserved))
+        } ?: 0L
+        val gap = gaps(length)
+            .map { SpoolSpan(maxOf(it.start, floor), it.end) }
+            .firstOrNull { it.size > 0 && (sequential == null || it.size >= policy.firstChunk) }
+            ?: return null
+        return SpoolSpan(gap.start, minOf(gap.end, gap.start + size))
+    }
+
+    private fun gaps(length: Long): List<SpoolSpan> {
+        val free = mutableListOf<SpoolSpan>()
+        var cursor = 0L
+        occupied().forEach { span ->
+            if (span.start > cursor) free += SpoolSpan(cursor, span.start)
+            cursor = maxOf(cursor, span.end)
+        }
+        if (cursor < length) free += SpoolSpan(cursor, length)
+        return free
+    }
+
+    companion object {
+        private const val MAX_GROWTH_STEPS = 30
+
+        fun start(policy: SpoolPolicy = SpoolPolicy()): SpoolState = SpoolState(
+            transferId = 1,
+            head = null,
+            completed = emptyList(),
+            claims = emptyList(),
+            readers = 0,
+            rangesRefused = false,
+            chunksIssued = 0,
+            restarts = 0,
+            outcome = null,
+            nextClaimId = 1,
+            policy = policy,
+        )
+    }
+}
+
+private fun List<SpoolClaim>.replacing(claim: SpoolClaim): List<SpoolClaim> = map { if (it.id == claim.id) claim else it }
+
+private fun List<SpoolSpan>.including(span: SpoolSpan): List<SpoolSpan> {
+    if (span.size <= 0) return this
+    val merged = mutableListOf<SpoolSpan>()
+    var pending = span
+    sortedBy(SpoolSpan::start).forEach { existing ->
+        when {
+            existing.end < pending.start -> merged += existing
+            existing.start > pending.end -> {
+                merged += pending
+                pending = existing
+            }
+            else -> pending = SpoolSpan(minOf(existing.start, pending.start), maxOf(existing.end, pending.end))
+        }
+    }
+    merged += pending
+    return merged.sortedBy(SpoolSpan::start)
+}
