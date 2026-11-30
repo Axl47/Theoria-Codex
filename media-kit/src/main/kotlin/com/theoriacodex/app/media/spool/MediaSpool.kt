@@ -2,11 +2,12 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
-import com.theoriacodex.app.media.validateOfflineMediaFile
 import com.theoriacodex.app.media.admission.AdmissionConsumer
+import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.admission.MediaAdmission
+import com.theoriacodex.app.media.validateOfflineMediaFile
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -21,21 +22,22 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 
 internal class SpoolRequest(
@@ -138,6 +140,7 @@ internal class SpoolEntry(
 
     @Volatile
     private var finishedTransfer: Long? = null
+    private var retired = false
     val final: File get() = File(directory, key)
 
     val partPrefix = "$key.$generation."
@@ -190,9 +193,19 @@ internal class SpoolEntry(
         finalFile.value = final
     }
 
+    fun <T> ifLive(transferId: Long, block: () -> T): T? = synchronized(this) {
+        if (retired || state.value.transferId != transferId) null else block()
+    }
+
+    fun retire() = synchronized(this) { retired = true }
+
+    fun deletePartsExcept(transferId: Long) = synchronized(this) {
+        directory.listFiles().orEmpty().filter { it.name.startsWith(partPrefix) && it != part(transferId) }.forEach(File::delete)
+    }
+
     fun finish(state: SpoolState) {
         synchronized(this) {
-            if (finalFile.value != null) return
+            if (retired || finalFile.value != null) return
             val part = part(state.transferId)
             try {
                 if (part.length() != state.totalLength) throw IOException("The finished download is missing bytes")
@@ -235,6 +248,7 @@ internal class MediaSpool(
     private val admission: MediaAdmission = MediaAdmission.shared,
 ) {
     private val client = client.newBuilder().readTimeout(stallMs, TimeUnit.MILLISECONDS).build()
+    private val drainMs = stallMs
     private val mutex = Mutex()
     private val entries = mutableMapOf<String, SpoolEntry>()
     private var currentKeys = emptySet<String>()
@@ -272,7 +286,7 @@ internal class MediaSpool(
             }
         }
         try {
-            attach(request, transfer, consumer, seed, hold, attached)
+            attach(request, transfer, consumer, seed, hold, reservation, attached)
             if (attached.get()?.origin != SpoolOrigin.STARTED) reservation?.cancel()
             block(checkNotNull(attached.get()))
         } finally {
@@ -294,6 +308,7 @@ internal class MediaSpool(
     suspend fun clear() = withContext(Dispatchers.IO) {
         mutex.withLock {
             val held = entries.filterValues { it.state.value.held }.keys
+            entries.filterKeys { it !in held }.values.forEach(SpoolEntry::retire)
             entries.keys.retainAll(held)
             directory.listFiles().orEmpty().filterNot { keyOf(it) in held }.forEach(File::delete)
         }
@@ -309,10 +324,12 @@ internal class MediaSpool(
         consumer: AdmissionConsumer,
         seed: (File) -> Boolean,
         hold: suspend () -> Unit,
+        reservation: AdmissionReservation?,
         attached: AtomicReference<SpoolLease?>,
     ) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val existing = entries[request.key]?.takeUnless { it.state.value.outcome.failed() || stale(it) }
+            if (existing == null) entries[request.key]?.let { replaced -> retire(replaced) }
             val entry = existing ?: newEntry(request, seed, transfer).also { entries[request.key] = it }
             val starts = entry.state.value.outcome == null && entry.transfer?.isActive != true
             val origin = when {
@@ -327,7 +344,7 @@ internal class MediaSpool(
             entry.lastUsed = clock()
             entry.updateConnections()
             if (starts) {
-                entry.transfer = scope.launch { SpoolTransfer(entry, client) { settle(entry) }.run() }
+                entry.transfer = scope.launch { SpoolTransfer(entry, client, reservation, drainMs) { settle(entry) }.run() }
             }
         }
     }
@@ -341,8 +358,7 @@ internal class MediaSpool(
             entry.updateConnections()
             entry.lastUsed = clock()
             if (idle) {
-                entry.transfer?.cancel()
-                entry.transfer = null
+                stop(entry)
                 if (!resumable(entry.state.value) && entries[entry.key] === entry) drop(entry)
             }
             evict()
@@ -381,8 +397,21 @@ internal class MediaSpool(
     private fun resumable(state: SpoolState): Boolean =
         state.outcome == SpoolOutcome.Complete || state.outcome == null && state.head?.validator != null
 
+    private suspend fun stop(entry: SpoolEntry) {
+        val driver = entry.transfer ?: return
+        entry.transfer = null
+        driver.cancel()
+        withTimeoutOrNull(drainMs) { driver.join() }
+    }
+
+    private suspend fun retire(entry: SpoolEntry) {
+        entry.retire()
+        stop(entry)
+    }
+
     private fun drop(entry: SpoolEntry) {
         entries.remove(entry.key, entry)
+        entry.retire()
         directory.listFiles().orEmpty().filter { it.name.startsWith(entry.partPrefix) }.forEach(File::delete)
     }
 
@@ -394,7 +423,7 @@ internal class MediaSpool(
         }
         val usages = tracked + untracked
         spoolEvictions(usages, budget.maxBytes, budget.maxFiles).forEach { key ->
-            entries.remove(key)
+            entries.remove(key)?.retire()
             files[key].orEmpty().forEach(File::delete)
         }
         synchronized(transfers) { transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null } }

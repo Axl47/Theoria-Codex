@@ -44,6 +44,8 @@ internal class ScriptedMediaHost(
 
     @Volatile var truncateAt: Int? = null
 
+    @Volatile var ignoresCancel = false
+
     @Volatile var stalls = 0
 
     @Volatile var stallAfter = 0L
@@ -119,7 +121,7 @@ internal class ScriptedMediaHost(
             val until = minOf(pacing.holdAt, pacing.stallAt)
             val chunk = minOf(if (position < until) minOf(byteCount, until - position) else byteCount, PACE_BYTES)
             bytesPerSecond?.let { rate -> Thread.sleep(maxOf(1L, chunk * MILLIS_PER_SECOND / rate)) }
-            if (call.isCanceled()) cancel()
+            if (call.isCanceled() && !ignoresCancel) cancel()
             return super.read(sink, chunk).also { if (it > 0) position += it }
         }
     }.buffer()
@@ -136,7 +138,7 @@ internal class ScriptedMediaHost(
     private fun waitForRelease(call: Call) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(HOLD_SECONDS)
         while (!released.await(POLL_MS, TimeUnit.MILLISECONDS)) {
-            if (call.isCanceled()) cancel()
+            if (call.isCanceled() && !ignoresCancel) cancel()
             check(System.nanoTime() < deadline) { "a held body was never released" }
         }
     }

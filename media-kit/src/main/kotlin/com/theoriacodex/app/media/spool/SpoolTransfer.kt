@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
+import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
 import com.theoriacodex.app.media.withResponse
@@ -11,7 +12,6 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -27,17 +27,24 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.takeWhile
-import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 
-internal class SpoolTransfer(private val entry: SpoolEntry, private val client: OkHttpClient, private val settle: () -> Unit) {
+internal class SpoolTransfer(
+    private val entry: SpoolEntry,
+    private val client: OkHttpClient,
+    private val reservation: AdmissionReservation?,
+    private val drainMs: Long,
+    private val settle: () -> Unit,
+) {
     private val throttled = MutableStateFlow(false)
     private val backoffMs = AtomicLong(FIRST_BACKOFF_MS)
     private val failures = AtomicInteger()
-    private val workers = ConcurrentHashMap<Long, Job>()
+    private val workers = HashMap<Long, Job>()
     private lateinit var driver: CoroutineScope
 
     suspend fun run() {
@@ -49,18 +56,25 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
                     .takeWhile { (state) -> state.outcome == null }
                     .collect { (state, connections, paused) ->
                         if (state.transferId != transferId) {
-                            entry.part(transferId).delete()
+                            drain(state)
+                            entry.deletePartsExcept(state.transferId)
                             transferId = state.transferId
                         }
-                        workers.forEach { (id, worker) -> if (state.claims.none { it.id == id }) worker.cancel() }
+                        workers.values.removeAll(Job::isCompleted)
                         if (!paused) launchClaims(connections)
                     }
                 coroutineContext.cancelChildren()
             }
         } finally {
-            entry.admission.cancelReservation()
+            reservation?.cancel()
             settle()
         }
+    }
+
+    private suspend fun drain(state: SpoolState) {
+        val obsolete = workers.filterKeys { id -> state.claims.none { it.id == id } }.values
+        obsolete.forEach(Job::cancel)
+        withTimeoutOrNull(drainMs) { obsolete.joinAll() }
     }
 
     private fun launchClaims(connections: Int) {
@@ -68,14 +82,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
             val (claimed, claim) = entry.step { it.claimNext(connections) }
             if (claim == null) return
             val head = claimed.head
-            driver.launch(start = CoroutineStart.ATOMIC) {
-                workers[claim.id] = coroutineContext.job
-                try {
-                    work(claim, head)
-                } finally {
-                    workers.remove(claim.id)
-                }
-            }
+            workers[claim.id] = driver.launch(start = CoroutineStart.ATOMIC) { work(claim, head) }
         }
     }
 
@@ -186,11 +193,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
             val (state, grant) = entry.step { it.grant(claim.id, read - consumed) }
             consumed += when (grant) {
                 is SpoolGrant.Write -> {
-                    writer.write(state.transferId, grant.offset, buffer, consumed, grant.bytes)
-                    if (entry.state.value.transferId != state.transferId) {
-                        entry.part(state.transferId).delete()
-                        return null
-                    }
+                    if (!writer.write(state.transferId, grant.offset, buffer, consumed, grant.bytes)) return null
                     advance { it.commit(claim.id) }
                     failures.set(0)
                     written += grant.bytes
@@ -260,11 +263,11 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
     private var transferId: Long? = null
     private var channel: FileChannel? = null
 
-    fun write(transferId: Long, offset: Long, buffer: ByteArray, from: Int, count: Int) {
+    fun write(transferId: Long, offset: Long, buffer: ByteArray, from: Int, count: Int): Boolean = entry.ifLive(transferId) {
         val target = channel?.takeIf { this.transferId == transferId } ?: open(transferId)
         val bytes = ByteBuffer.wrap(buffer, from, count)
         while (bytes.hasRemaining()) target.write(bytes, offset + bytes.position() - from)
-    }
+    } != null
 
     private fun open(transferId: Long): FileChannel {
         channel?.close()
