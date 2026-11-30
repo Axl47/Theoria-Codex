@@ -16,7 +16,7 @@ import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
-import com.theoriacodex.app.media.MediaHttpException
+import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.PreparedGifMetadata
 import com.theoriacodex.app.media.copyCachedImageEntry
 import com.theoriacodex.app.viewer.MAX_VIEWER_GIF_BYTES
@@ -41,7 +41,7 @@ class SpoolGifFetcher private constructor(
     private val factory: Factory,
 ) : Fetcher {
     override suspend fun fetch(): FetchResult? {
-        val request = SpoolRequest(data.toString(), options.headers.associate { (name, value) -> name to value })
+        val request = SpoolRequest(data.toString(), options.headers.associate { (name, value) -> name to value }, usage = NetworkUsage.Stack.IMAGE)
         if (!factory.knownTooLarge(request.key)) {
             when (val result = factory.fetchFromSpool(request, options, imageLoader)) {
                 is SpoolFetch.Fetched -> return result.source
@@ -95,7 +95,7 @@ class SpoolGifFetcher private constructor(
                     val prepared = try {
                         lease.awaitPreparedGif()
                     } catch (failure: IOException) {
-                        outcome.complete(lease.classify(failure))
+                        outcome.complete(classify(failure))
                         return@open
                     }
                     start?.run { byteSize = prepared.file.length(); loaded() }
@@ -128,9 +128,9 @@ internal sealed interface SpoolFetch {
     data object Fallback : SpoolFetch
 }
 
-private fun SpoolLease.classify(failure: IOException): SpoolFetch = when {
-    view.outcome == SpoolOutcome.TooLarge -> SpoolFetch.TooLarge
-    failure is MediaHttpException && failure.code in HTTP_CLIENT_ERROR..HTTP_LAST_ERROR -> SpoolFetch.Failed(failure)
+private fun classify(failure: IOException): SpoolFetch = when (failure) {
+    is SpoolFailure.Http -> SpoolFetch.Failed(failure)
+    is SpoolFailure.TooLarge -> SpoolFetch.TooLarge
     else -> SpoolFetch.Fallback
 }
 
@@ -153,5 +153,3 @@ const val PROGRESSIVE_GIF_PARAMETER = "theoria.progressiveGif"
 private const val GIF_MIME_TYPE = "image/gif"
 private const val SPOOL_GIF_HOLD_TIMEOUT_MS = 60_000L
 private const val TOO_LARGE_MEMORY = 256
-private const val HTTP_CLIENT_ERROR = 400
-private const val HTTP_LAST_ERROR = 599

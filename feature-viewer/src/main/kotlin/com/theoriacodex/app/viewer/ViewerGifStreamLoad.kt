@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineStart
@@ -57,7 +58,7 @@ internal suspend fun loadStreamedGifMovie(
     poster.start?.let { start -> if (start.path == null) start.path = stream.path }
     coroutineScope {
         val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, current, poster.start) }
-        val paint = launch(Dispatchers.Default) { stream.firstFramePrefixes().collect(poster::offer) }
+        val paint = launch(Dispatchers.Default) { runCatchingPreservingCancellation { stream.firstFramePrefixes().collect(poster::offer) } }
         try {
             val playable = stream.awaitPlayable()
             withContext(Dispatchers.IO) {

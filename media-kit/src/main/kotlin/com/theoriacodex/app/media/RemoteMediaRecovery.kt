@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media
 
 import coil.network.HttpException
+import com.theoriacodex.app.media.spool.SpoolFailure
 import com.theoriacodex.domain.adapter.MediaRecoverySourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.ImageRef
@@ -10,7 +11,7 @@ fun isHttpNotFound(error: Throwable): Boolean {
     val seen = mutableSetOf<Throwable>()
     var current: Throwable? = error
     while (current != null && seen.add(current)) {
-        if (current is HttpException && current.response.code == 404 || current is MediaHttpException && current.code == 404) return true
+        if (current is HttpException && current.response.code == 404 || current is SpoolFailure.Http && current.code == 404) return true
         current = current.cause
     }
     return false

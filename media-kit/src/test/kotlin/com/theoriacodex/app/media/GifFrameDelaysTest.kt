@@ -2,6 +2,9 @@ package com.theoriacodex.app.media
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,37 +79,72 @@ class GifFrameDelaysTest {
         assertArrayEquals(tinyDelayGif().bytes, userFile.readBytes())
     }
 
+    @Test
+    fun `a second preparer that starts at any point of another's patch leaves every delay patched before it returns (ADR 0230, 0235)`() {
+        val cache = temporaryFolder.newFolder("media-spool")
+        val tiny = tinyDelayGif().tinyDelayOffsets
+        (0..tiny.size).forEach { writtenByFirst ->
+            val file = File(cache, "key$writtenByFirst").apply {
+                writeBytes(tinyDelayGif().bytes.also { bytes -> tiny.take(writtenByFirst).forEach { bytes[it] = 10 } })
+            }
+
+            assertTrue(PreparedGifFiles().prepare(file, cache))
+
+            assertEquals(listOf(10, 10, 2, 10), delaysOf(file))
+        }
+    }
+
+    @Test
+    fun `two preparers racing on one file both report file playback and leave it fully patched (ADR 0230, 0235)`() {
+        val cache = temporaryFolder.newFolder("race")
+        repeat(RACE_ROUNDS) { round ->
+            val file = File(cache, "key$round").apply { writeBytes(tinyDelayGif().bytes) }
+            val barrier = CyclicBarrier(2)
+            val results = List(2) { Executors.newSingleThreadExecutor() }.map { executor ->
+                executor.submit<Boolean> { barrier.await(); PreparedGifFiles().prepare(file, cache) }.also { executor.shutdown() }
+            }.map { it.get(RACE_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+
+            assertEquals(listOf(true, true), results)
+            assertEquals(listOf(10, 10, 2, 10), delaysOf(file))
+        }
+    }
+
     private fun delaysOf(file: File): List<Int> {
         val bytes = file.readBytes()
         return tinyDelayGif().allDelayOffsets.map { offset -> (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8) }
     }
 
-    private class GifFixture(val bytes: ByteArray, val allDelayOffsets: List<Int>, val tinyDelayOffsets: List<Int>)
-
-    private fun tinyDelayGif(delays: List<Int> = listOf(0, 1, 2, 0)): GifFixture {
-        val out = ByteArrayOutputStream()
-        val delayOffsets = mutableListOf<Int>()
-        out.write("GIF89a".toByteArray())
-        out.write(byteArrayOf(1, 0, 1, 0, 0x80.toByte(), 0, 0))
-        out.write(byteArrayOf(0, 0, 0, -1, -1, -1))
-        out.write(byteArrayOf(0x21, 0xFF.toByte(), 11))
-        out.write("NETSCAPE2.0".toByteArray())
-        out.write(byteArrayOf(3, 1, 0, 0, 0))
-        out.write(byteArrayOf(0x21, 0xFE.toByte(), 8, 0x00, 0x21, 0xF9.toByte(), 0x04, 0x00, 0x00, 0x00, 0x00, 0))
-        delays.forEachIndexed { index, delay ->
-            out.write(byteArrayOf(0x21, 0xF9.toByte(), 4, 0))
-            delayOffsets += out.size()
-            out.write(byteArrayOf(delay.toByte(), (delay shr 8).toByte(), 0, 0))
-            out.write(byteArrayOf(0x2C, 0, 0, 0, 0, 1, 0, 1, 0))
-            if (index == 1) {
-                out.write(0x80)
-                out.write(byteArrayOf(0, 0, 0, 9, 9, 9))
-            } else {
-                out.write(0)
-            }
-            out.write(byteArrayOf(2, 2, 0x44, 0x01, 0))
-        }
-        out.write(0x3B)
-        return GifFixture(out.toByteArray(), delayOffsets, delayOffsets.filterIndexed { index, _ -> delays[index] < 2 })
+    private companion object {
+        const val RACE_ROUNDS = 50
+        const val RACE_TIMEOUT_SECONDS = 10L
     }
+}
+
+internal class GifFixture(val bytes: ByteArray, val allDelayOffsets: List<Int>, val tinyDelayOffsets: List<Int>)
+
+internal fun tinyDelayGif(delays: List<Int> = listOf(0, 1, 2, 0)): GifFixture {
+    val out = ByteArrayOutputStream()
+    val delayOffsets = mutableListOf<Int>()
+    out.write("GIF89a".toByteArray())
+    out.write(byteArrayOf(1, 0, 1, 0, 0x80.toByte(), 0, 0))
+    out.write(byteArrayOf(0, 0, 0, -1, -1, -1))
+    out.write(byteArrayOf(0x21, 0xFF.toByte(), 11))
+    out.write("NETSCAPE2.0".toByteArray())
+    out.write(byteArrayOf(3, 1, 0, 0, 0))
+    out.write(byteArrayOf(0x21, 0xFE.toByte(), 8, 0x00, 0x21, 0xF9.toByte(), 0x04, 0x00, 0x00, 0x00, 0x00, 0))
+    delays.forEachIndexed { index, delay ->
+        out.write(byteArrayOf(0x21, 0xF9.toByte(), 4, 0))
+        delayOffsets += out.size()
+        out.write(byteArrayOf(delay.toByte(), (delay shr 8).toByte(), 0, 0))
+        out.write(byteArrayOf(0x2C, 0, 0, 0, 0, 1, 0, 1, 0))
+        if (index == 1) {
+            out.write(0x80)
+            out.write(byteArrayOf(0, 0, 0, 9, 9, 9))
+        } else {
+            out.write(0)
+        }
+        out.write(byteArrayOf(2, 2, 0x44, 0x01, 0))
+    }
+    out.write(0x3B)
+    return GifFixture(out.toByteArray(), delayOffsets, delayOffsets.filterIndexed { index, _ -> delays[index] < 2 })
 }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.runInterruptible
 
 class PreparedGifFile internal constructor(val file: File, val playsFromFile: Boolean)
@@ -27,12 +28,16 @@ internal fun SpoolLease.startPath(): MediaStartPath = when {
     else -> MediaStartPath.NETWORK
 }
 
-internal fun SpoolLease.firstGifFramePrefixes(maxBytes: Int): Flow<ByteArray> = flow {
+internal fun SpoolLease.firstGifFramePrefixes(maxBytes: Int): Flow<ByteArray> = firstGifFrameSteps(maxBytes).mapNotNull { it.prefix }
+
+internal class FirstFrameStep(val view: SpoolView, val prefix: ByteArray?)
+
+internal fun SpoolLease.firstGifFrameSteps(maxBytes: Int): Flow<FirstFrameStep> = flow {
     var reader: FirstFrameReader? = null
     views.collect { view ->
-        val current = reader?.takeIf { it.transferId == view.transferId } ?: FirstFrameReader(this@firstGifFramePrefixes, view.transferId, maxBytes)
+        val current = reader?.takeIf { it.transferId == view.transferId } ?: FirstFrameReader(this@firstGifFrameSteps, view.transferId, maxBytes)
         reader = current
-        current.offer(view)?.let { prefix -> emit(prefix) }
+        emit(FirstFrameStep(view, current.offer(view)))
     }
 }.flowOn(Dispatchers.IO)
 
