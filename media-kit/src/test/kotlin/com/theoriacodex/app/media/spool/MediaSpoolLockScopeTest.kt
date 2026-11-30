@@ -4,6 +4,7 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
+import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -174,7 +175,7 @@ class MediaSpoolLockScopeTest {
     @Test
     fun `a driver abandoned at the drain limit gives back the turns its blocked ranges hold (ADR 0234, 0236)`() = spoolTest {
         val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1, stepLeaseMs = LONG_DRAIN_MS)
-        val host = ScriptedMediaHost(gif(MIB)).apply {
+        val host = ScriptedMediaHost(gif(MIB), bytesPerSecond = PACED_BYTES_PER_S).apply {
             holdRanges = true
             ignoresCancel = true
         }
@@ -284,6 +285,69 @@ class MediaSpoolLockScopeTest {
         assertNotNull(spool.completedFile(other.key))
     }
 
+    @Test
+    fun `an eviction purges each victim on its own, so reopening one does not wait for another's retire fence (ADR 0236)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL))
+        val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
+        val third = SpoolRequest("$URL?third", emptyMap())
+        spool.markCurrent(listOf(request.key, other.key, third.key))
+        val fenced = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry }
+        spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+        spool.open(third, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread { synchronized(fenced) { entered.countDown(); release.await() } }
+        entered.await()
+        val evicting = try {
+            spool.markCurrent(emptyList())
+            val evicting = scope.async { spool.open(third, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) } }
+            until { blockedOn(holder) }
+            val reopened = withTimeout(OTHER_KEY_MS) { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() } }
+            assertEquals("the other key was evicted with the fenced one", SpoolOrigin.STARTED to host.bytes.toList(), reopened.first to reopened.second.toList())
+            assertTrue("the fenced key's purge was still waiting", blockedOn(holder))
+            evicting
+        } finally {
+            release.countDown()
+        }
+        evicting.await()
+    }
+
+    @Test
+    fun `range workers a version restart abandons give back their turns at the drain limit (ADR 0234, 0236)`() = spoolTest {
+        abandonedRangesGiveBackTurns { entry -> entry.update { it.fallBack(entry.state.value.claims.first { claim -> !claim.sequential }.id) } }
+    }
+
+    @Test
+    fun `range workers a range refusal abandons give back their turns at the drain limit (ADR 0234, 0236)`() = spoolTest {
+        abandonedRangesGiveBackTurns { entry -> entry.update { it.refuseRanges(entry.state.value.claims.first { claim -> !claim.sequential }.id) } }
+    }
+
+    @Test
+    fun `range workers still blocked when the transfer ends give back their turns at the drain limit (ADR 0234, 0236)`() = spoolTest {
+        abandonedRangesGiveBackTurns { entry -> entry.update { it.lost(SpoolFailure.Transport(IOException("lost"))) } }
+    }
+
+    private suspend fun abandonedRangesGiveBackTurns(abandon: (SpoolEntry) -> Unit) {
+        val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1, stepLeaseMs = LONG_DRAIN_MS)
+        val host = ScriptedMediaHost(gif(MIB), bytesPerSecond = PACED_BYTES_PER_S).apply {
+            holdRanges = true
+            ignoresCancel = true
+        }
+        val spool = spool(host, admission = admission, stallMs = ABANDON_MS)
+        try {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                until { host.heldBodies.get() > 0 }
+                abandon(lease.entry)
+                lease.role = AdmissionRole.NEXT_SWIPE
+                val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+                withTimeout(OTHER_KEY_MS) { waiting.withTurn { } }
+                assertTrue("the abandoned range bodies were still blocked", host.openBodies.get() >= host.heldBodies.get())
+            }
+        } finally {
+            host.release()
+        }
+    }
+
     private class KeyAsks : SpoolLockObserver {
         private val asked = Collections.synchronizedList(ArrayList<Long>())
 
@@ -305,8 +369,9 @@ class MediaSpoolLockScopeTest {
         drainMs: Long = SHORT_DRAIN_MS,
         observer: SpoolLockObserver = SpoolLockObserver.None,
         budget: SpoolBudget = SpoolBudget(),
+        stallMs: Long = STALL_MS,
     ) = MediaSpool(
-        temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = STALL_MS, admission = admission, drainMs = drainMs, observer = observer,
+        temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = stallMs, admission = admission, drainMs = drainMs, observer = observer,
     )
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
@@ -325,6 +390,8 @@ class MediaSpoolLockScopeTest {
         const val LONG_DRAIN_MS = 60_000L
         const val OTHER_KEY_MS = 3_000L
         const val QUIET_MS = 300L
+        const val ABANDON_MS = 200L
+        const val PACED_BYTES_PER_S = 1_000_000L
         const val TIMEOUT_MS = 30_000L
         const val POLL_MS = 5L
     }

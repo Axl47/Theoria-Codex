@@ -597,32 +597,40 @@ class MediaSpoolTest {
             }
             val blockerRole = MutableStateFlow(AdmissionRole.ACTIVE)
             val blocker = scope.launch { spool.open(request, blockerRole, seed = reseed) { } }
-            seeding.await()
-            blockerRole.value = AdmissionRole.DISTANT_PREFETCH
-
-            val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
-            val following = scope.launch { spool.open(request, role) { } }
-            until { transfer.role == AdmissionRole.NEXT_SWIPE }
-            role.value = AdmissionRole.VISIBLE_CARD
-            assertEquals(AdmissionRole.VISIBLE_CARD, transfer.role)
-            following.cancel()
-            until { transfer.role == AdmissionRole.DISTANT_PREFETCH }
-
-            val reserving = scope.launch { spool.open(request, AdmissionRole.NEXT_SWIPE) { } }
-            until { admission.read { transfer.reservation != null } }
             val joined = CompletableDeferred<SpoolOrigin>()
-            val joiner = scope.launch {
-                spool.open(request, AdmissionRole.DISTANT_PREFETCH) { lease -> joined.complete(lease.origin); awaitCancellation() }
+            val joiner = try {
+                seeding.await()
+                blockerRole.value = AdmissionRole.DISTANT_PREFETCH
+
+                val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
+                val following = scope.launch { spool.open(request, role) { } }
+                until { transfer.role == AdmissionRole.NEXT_SWIPE }
+                role.value = AdmissionRole.VISIBLE_CARD
+                until { transfer.role == AdmissionRole.VISIBLE_CARD }
+                following.cancelAndJoin()
+                assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
+
+                val reserving = scope.launch { spool.open(request, AdmissionRole.NEXT_SWIPE) { } }
+                until { admission.read { transfer.reservation != null } }
+                val joiner = scope.launch {
+                    spool.open(request, AdmissionRole.DISTANT_PREFETCH) { lease -> joined.complete(lease.origin); awaitCancellation() }
+                }
+                until { admission.read { transfer.consumers.size } == WAITING_OPENERS }
+                val turned = CompletableDeferred<Unit>()
+                val probe = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }.withTurn { turned.complete(Unit) }
+                }
+                delay(SETTLE_MS)
+                assertTrue("the waiting opener's reservation held the only speculative turn", !turned.isCompleted)
+                reserving.cancel()
+                withTimeout(SETTLE_MS * 4) { probe.join() }
+                assertTrue(turned.isCompleted)
+                assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
+                assertTrue("every opener was still waiting behind the key's seed", !blocker.isCompleted && !joined.isCompleted)
+                joiner
+            } finally {
+                release.countDown()
             }
-            until { admission.read { transfer.consumers.size } == WAITING_OPENERS }
-            val probe = scope.async { admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }.withTurn { } }
-            delay(SETTLE_MS)
-            assertTrue("the waiting opener's reservation held the only speculative turn", probe.isActive)
-            reserving.cancel()
-            withTimeout(SETTLE_MS * 4) { probe.await() }
-            assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
-            assertTrue("every opener was still waiting behind the key's seed", !blocker.isCompleted && !joined.isCompleted)
-            release.countDown()
             assertEquals(SpoolOrigin.COMPLETE, joined.await())
             joiner.cancelAndJoin()
             blocker.cancelAndJoin()

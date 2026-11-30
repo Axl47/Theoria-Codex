@@ -347,7 +347,6 @@ internal class MediaSpool(
             if (attached.get() == null) {
                 replaced?.let { withContext(NonCancellable) { retire(it) } }
                 val entry = newEntry(request, seed, transfer)
-                currentCoroutineContext().ensureActive()
                 locked(SpoolLockSite.ATTACH) {
                     entries[request.key] = entry
                     register(entry, consumer, hold, reservation, attached)
@@ -469,12 +468,14 @@ internal class MediaSpool(
         directory.listFiles().orEmpty().filter { keyOf(it) == key }.forEach(File::delete)
     }
 
-    private suspend fun evict(site: SpoolLockSite) {
+    private suspend fun evict(site: SpoolLockSite) = coroutineScope {
         locked(site, ::evictions).forEach { eviction ->
-            try {
-                purge(eviction.key, eviction.entry)
-            } finally {
-                eviction.hold.release()
+            launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
+                try {
+                    purge(eviction.key, eviction.entry)
+                } finally {
+                    eviction.hold.release()
+                }
             }
         }
     }

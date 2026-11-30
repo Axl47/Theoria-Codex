@@ -112,11 +112,12 @@ class MediaSpoolOwnershipTest {
             ignoresCancel = true
         }
         val spool = spool(host)
-        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> until { lease.view.contiguousPrefix > 0 } }
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { until { host.heldBodies.get() > 0 } }
         host.holdWholeAfter = Long.MAX_VALUE
         withTimeout(REOPEN_MS) {
             spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
         }
+        assertEquals("the first driver's body was still blocked", 1, host.heldBodies.get())
         host.release()
         until { host.openBodies.get() == 0 }
         delay(SETTLE_MS)
@@ -200,7 +201,7 @@ class MediaSpoolOwnershipTest {
         val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
         spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease ->
             val entry = lease.entry
-            until { lease.view.contiguousPrefix > 0 }
+            until { host.heldBodies.get() > 0 }
             host.holdWholeAfter = Long.MAX_VALUE
             val restart = scope.launch(Dispatchers.Unconfined) {
                 val ranged = entry.state.first { state -> state.claims.any { !it.sequential } }
@@ -222,7 +223,7 @@ class MediaSpoolOwnershipTest {
         }
         spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease ->
             val entry = lease.entry
-            until { lease.view.contiguousPrefix > 0 }
+            until { host.heldBodies.get() > 0 }
             host.holdWholeAfter = Long.MAX_VALUE
             val restarts = scope.launch(Dispatchers.Unconfined) {
                 val ranged = entry.state.first { state -> state.claims.any { !it.sequential } }
