@@ -83,14 +83,13 @@ class MediaSpoolRefusalTest {
             throttledRangesLeft = 1
         }
         spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
-            until { host.throttledRanges.get() == 1 }
+            until { host.throttledRanges.get() == 1 && host.ranges.size > 1 }
             host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
             assertFalse(lease.entry.state.value.rangesRefused)
         }
         assertEquals(1, host.throttledRanges.get())
         assertEquals(1, host.wholeRequests)
-        assertTrue("${host.ranges}", host.ranges.size > host.throttledRanges.get())
     }
 
     @Test
