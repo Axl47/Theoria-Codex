@@ -78,6 +78,7 @@ class MediaSpoolRefusalTest {
             assertArrayEquals(host.bytes, bytes)
         }
         assertTrue("no range was issued: ${host.requests.map { it.header("Range") ?: "whole" }}", host.ranges.isNotEmpty())
+        assertTrue("no range was throttled: ${host.ranges}", host.throttledRanges.get() > 0)
         assertEquals(1, host.heldBodies.get())
         host.release()
     }
@@ -117,9 +118,8 @@ class MediaSpoolRefusalTest {
             opened.complete(lease.entry)
             scope.launch { pausedUntil.set(checkNotNull(lease.entry.state.first { it.pausedUntil != null }.pausedUntil)) }
             assertArrayEquals(host.bytes, withTimeout(SLOW_STREAM_MS) { lease.awaitComplete().readBytes() })
-            val completedAt = System.nanoTime()
             assertTrue("no 429 paused the transfer: ${host.ranges}", pausedUntil.get() != Long.MAX_VALUE)
-            assertTrue("the stream ended before the pause did", completedAt - pausedUntil.get() > 0)
+            assertTrue("the stream ended before the pause did", host.lastWholeByteAt - pausedUntil.get() > 0)
         }
         assertEquals("${host.ranges}", 0, retried.get())
         assertEquals(1, host.wholeRequests)
