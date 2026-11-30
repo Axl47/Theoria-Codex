@@ -15,6 +15,7 @@ import coil.request.ImageRequest
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.previewMediaDeliveryPlan
+import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -49,7 +50,7 @@ internal fun FeedImagePreloadEffect(entries: List<Post?>, gridState: LazyStagger
 private fun preloadRequest(context: Context, post: Post, screenWidthPx: Int): ImageRequest? {
     val primary = previewMediaDeliveryPlan(post).primary ?: return null
     val decodeSize = feedPreviewDecodeSize(screenWidthPx, previewAspectRatio(post))
-    return buildFeedImageRequest(context, primary.location, post.id.source, decodeSize, gif = isGifMediaRef(primary.ref))
+    return buildFeedImageRequest(context, primary.location, post.id.source, decodeSize, ProgressiveGif.FEED_PRELOAD.takeIf { isGifMediaRef(primary.ref) })
         .newBuilder()
         .setParameter(FEED_PRELOAD_PARAMETER, true, memoryCacheKey = null)
         .build()

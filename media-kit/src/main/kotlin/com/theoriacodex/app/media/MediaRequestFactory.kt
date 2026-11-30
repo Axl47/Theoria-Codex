@@ -6,8 +6,8 @@ import coil.ImageLoader
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.size.Precision
-import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.media.spool.PROGRESSIVE_GIF_PARAMETER
+import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
@@ -23,7 +23,7 @@ object MediaRequestFactory {
         controllableAnimatedWebP: Boolean = false,
         targetWidthPx: Int? = null,
         targetHeightPx: Int? = null,
-        progressiveGif: MediaSurface? = null,
+        progressiveGif: ProgressiveGif? = null,
     ): ImageRequest {
         val builder = ImageRequest.Builder(context)
             .data(normalizeMediaUrl(sourceKey, url) ?: url)
@@ -44,7 +44,7 @@ object MediaRequestFactory {
         sourceKey.requestHeaders().forEach { (name, value) ->
             builder.addHeader(name, value)
         }
-        progressiveGif?.let { surface -> builder.setParameter(PROGRESSIVE_GIF_PARAMETER, surface, memoryCacheKey = null) }
+        progressiveGif?.let { kind -> builder.setParameter(PROGRESSIVE_GIF_PARAMETER, kind, memoryCacheKey = null) }
         return builder.build()
     }
 }

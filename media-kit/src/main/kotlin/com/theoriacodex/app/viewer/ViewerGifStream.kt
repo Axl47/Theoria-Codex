@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.PreparedGifFile
 import com.theoriacodex.app.media.spool.SpoolLease
 import com.theoriacodex.app.media.spool.SpoolOutcome
@@ -26,7 +27,10 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -65,10 +69,17 @@ suspend fun loadStreamedViewerGif(
     source: SourceKey,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
-): Movie? = openViewerGifStream(context, source, location) { stream ->
-    poster.start?.let { start -> if (start.path == null) start.path = stream.path }
+): Movie? = coroutineScope {
+    val pages = current.stateIn(this)
+    openViewerGifStream(context, source, location, viewerGifPageRole(pages.value)) { stream ->
+        poster.start?.let { start -> if (start.path == null) start.path = stream.path }
+        streamMovie(stream, pages, poster)
+    }.also { coroutineContext.cancelChildren() }
+}
+
+private suspend fun streamMovie(stream: ViewerGifStream, pages: StateFlow<Boolean>, poster: ViewerGifPoster): Movie? =
     coroutineScope {
-        val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, current, poster.start) }
+        val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, poster.start) }
         val paint = launch(Dispatchers.Default) { runCatchingPreservingCancellation { stream.firstFramePrefixes().collect(poster::offer) } }
         try {
             val playable = stream.awaitPlayable()
@@ -81,7 +92,6 @@ suspend fun loadStreamedViewerGif(
             follow.cancel()
         }
     }
-}
 
 private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boolean>, start: MediaStart?) {
     var wasCurrent: Boolean? = null
@@ -91,7 +101,7 @@ private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boo
             now && wasCurrent == false && !stream.complete -> start?.promoted = true
         }
         wasCurrent = now
-        stream.foreground = now
+        stream.role = viewerGifPageRole(now)
     }
 }
 
@@ -107,10 +117,10 @@ private fun renderFirstGifFrame(prefix: ByteArray): ImageBitmap? {
 internal class ViewerGifStream(private val lease: SpoolLease) {
     val path: MediaStartPath = lease.startPath()
 
-    var foreground: Boolean
-        get() = lease.foreground
+    var role: AdmissionRole
+        get() = lease.role
         set(value) {
-            lease.foreground = value
+            lease.role = value
         }
 
     val complete: Boolean get() = lease.view.outcome == SpoolOutcome.Complete
@@ -121,8 +131,15 @@ internal class ViewerGifStream(private val lease: SpoolLease) {
         withTimeoutOrNull(VIEWER_GIF_STREAM_TIMEOUT_MS) { lease.awaitPreparedGif() } ?: throw IOException("GIF download timed out")
 }
 
-internal suspend fun <T> openViewerGifStream(context: Context, source: SourceKey, location: String, block: suspend (ViewerGifStream) -> T): T =
-    openViewerGif(context, source, location) { lease -> block(ViewerGifStream(lease)) }
+internal suspend fun <T> openViewerGifStream(
+    context: Context,
+    source: SourceKey,
+    location: String,
+    role: AdmissionRole,
+    block: suspend (ViewerGifStream) -> T,
+): T = openViewerGif(context, source, location, role) { lease -> block(ViewerGifStream(lease)) }
+
+private fun viewerGifPageRole(current: Boolean): AdmissionRole = if (current) AdmissionRole.ACTIVE else AdmissionRole.VISIBLE_CARD
 
 internal const val VIEWER_GIF_FIRST_FRAME_MAX_BYTES = 16 * 1024 * 1024
 private const val VIEWER_GIF_STREAM_TIMEOUT_MS = 120_000L

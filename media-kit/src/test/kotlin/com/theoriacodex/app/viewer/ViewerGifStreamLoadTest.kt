@@ -48,7 +48,7 @@ class ViewerGifStreamLoadTest {
     }
 
     @Test
-    fun `a neighbour paints frame 1 from its partial file, is promoted when it becomes the page, and leaving it cancels the download (ADR 0233, 0235)`() = runBlocking(Dispatchers.IO) {
+    fun `a neighbour paints frame 1 from its partial file, is promoted when it becomes the page, and leaving it cancels the download (ADR 0235)`() = runBlocking(Dispatchers.IO) {
         val requests = AtomicInteger()
         val disconnected = AtomicBoolean(false)
         server.createContext("/") { exchange ->

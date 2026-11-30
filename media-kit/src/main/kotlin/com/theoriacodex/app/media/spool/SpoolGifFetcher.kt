@@ -18,17 +18,19 @@ import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.PreparedGifMetadata
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.copyCachedImageEntry
 import com.theoriacodex.app.viewer.MAX_VIEWER_GIF_BYTES
 import com.theoriacodex.app.viewer.viewerSpool
 import java.io.Closeable
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.FileSystem
@@ -64,7 +66,7 @@ class SpoolGifFetcher private constructor(
         private val tooLarge = LinkedHashSet<String>()
 
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
-            if (options.parameters.value<MediaSurface>(PROGRESSIVE_GIF_PARAMETER) == null) return null
+            if (options.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER) == null) return null
             if (data.scheme != "http" && data.scheme != "https") return null
             if (!options.networkCachePolicy.readEnabled) return null
             return SpoolGifFetcher(data, options, imageLoader, this)
@@ -84,12 +86,13 @@ class SpoolGifFetcher private constructor(
         }
 
         internal suspend fun fetchFromSpool(request: SpoolRequest, options: Options, imageLoader: ImageLoader): SpoolFetch {
-            val start = options.parameters.value<MediaSurface>(PROGRESSIVE_GIF_PARAMETER)?.let(newStart)
+            val kind = checkNotNull(options.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER))
+            val start = kind.timedSurface?.let(newStart)
             val outcome = CompletableDeferred<SpoolFetch>()
             val released = CompletableDeferred<Unit>()
             val seed = { file: java.io.File -> copyCachedImageEntry(imageLoader, request.url, file, MAX_VIEWER_GIF_BYTES) }
             val holder = scope.launch {
-                spool().open(request, foreground = false, seed) { lease ->
+                spool().open(request, kind.role, seed) { lease ->
                     val path = lease.startPath()
                     start?.path = path
                     val prepared = try {
@@ -106,10 +109,11 @@ class SpoolGifFetcher private constructor(
             holder.invokeOnCompletion { cause -> outcome.completeExceptionally(cause ?: IOException("The GIF spool ended without a result")) }
             val result = try {
                 outcome.await()
-            } catch (cancelled: CancellationException) {
-                holder.cancel()
-                start?.discard()
-                throw cancelled
+            } finally {
+                if (!currentCoroutineContext().isActive) {
+                    holder.cancel()
+                    start?.discard()
+                }
             }
             when (result) {
                 is SpoolFetch.Fetched -> start?.finish()
@@ -148,6 +152,12 @@ private fun sourceResult(prepared: PreparedGifFile, path: MediaStartPath, releas
 
 private fun feedGifStart(surface: MediaSurface): MediaStart? =
     if (surface == MediaSurface.FEED) MediaStart(MediaKind.GIF, surface).apply { container = MediaContainer.GIF } else null
+
+enum class ProgressiveGif(internal val role: AdmissionRole, internal val timedSurface: MediaSurface?) {
+    FEED_CARD(AdmissionRole.VISIBLE_CARD, MediaSurface.FEED),
+    FEED_PRELOAD(AdmissionRole.DISTANT_PREFETCH, null),
+    VIEWER_FALLBACK(AdmissionRole.ACTIVE, null),
+}
 
 const val PROGRESSIVE_GIF_PARAMETER = "theoria.progressiveGif"
 private const val GIF_MIME_TYPE = "image/gif"

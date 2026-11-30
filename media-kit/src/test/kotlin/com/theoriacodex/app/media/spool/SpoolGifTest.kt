@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.tinyDelayGif
 import java.io.ByteArrayOutputStream
@@ -35,7 +36,7 @@ class SpoolGifTest {
     fun `frame 1 comes from the partial file once its last byte is contiguous, never before (ADR 0235)`() = spoolTest {
         val gif = paddedGif(delays = listOf(0, 1, 2, 0))
         val short = ScriptedMediaHost(gif.bytes).apply { holdWholeAfter = gif.frameEnd - 1L }
-        spool(short).open(request, foreground = false) { lease ->
+        spool(short).open(request, AdmissionRole.VISIBLE_CARD) { lease ->
             val held = lease.firstGifFrameSteps(MAX_BYTES).first { it.view.contiguousPrefix >= gif.frameEnd - 1 }
             assertEquals(gif.frameEnd - 1L, held.view.contiguousPrefix)
             assertNull(held.prefix)
@@ -43,7 +44,7 @@ class SpoolGifTest {
         }
 
         val exact = ScriptedMediaHost(gif.bytes).apply { holdWholeAfter = gif.frameEnd.toLong() }
-        spool(exact).open(request, foreground = false) { lease ->
+        spool(exact).open(request, AdmissionRole.VISIBLE_CARD) { lease ->
             val painted = lease.firstGifFrameSteps(MAX_BYTES).first { it.prefix != null }
             assertEquals(gif.frameEnd.toLong(), painted.view.contiguousPrefix)
             assertNull(painted.view.outcome)
@@ -53,11 +54,11 @@ class SpoolGifTest {
     }
 
     @Test
-    fun `a transfer that restarts with another version yields that version's frame 1 (ADR 0233, 0235)`() = spoolTest {
+    fun `a transfer that restarts with another version yields that version's frame 1 (ADR 0235)`() = spoolTest {
         val old = paddedGif(delays = listOf(0, 1, 2, 0))
         val new = paddedGif(delays = listOf(7, 1, 2, 0))
         val host = ScriptedMediaHost(old.bytes).apply { holdWholeAfter = old.frameEnd + HELD_PAST_FRAME }
-        spool(host).open(request, foreground = false) { lease ->
+        spool(host).open(request, AdmissionRole.VISIBLE_CARD) { lease ->
             val prefixes = Channel<ByteArray>(Channel.UNLIMITED)
             val collector = launch { lease.firstGifFramePrefixes(MAX_BYTES).collect(prefixes::send) }
             assertArrayEquals(old.firstFrame, prefixes.receive())
@@ -65,7 +66,7 @@ class SpoolGifTest {
 
             host.bytes = new.bytes
             host.etag = "\"v2\""
-            lease.foreground = true
+            lease.role = AdmissionRole.ACTIVE
             lease.views.first { it.transferId > first }
             host.release()
 
@@ -80,9 +81,9 @@ class SpoolGifTest {
         val host = ScriptedMediaHost(gif.bytes).apply { holdWholeAfter = gif.frameEnd.toLong() }
         val spool = spool(host)
         val firstPath = CompletableDeferred<MediaStartPath>()
-        val first = scope.async { spool.open(request, foreground = false) { lease -> firstPath.complete(lease.startPath()); lease.awaitComplete() } }
+        val first = scope.async { spool.open(request, AdmissionRole.VISIBLE_CARD) { lease -> firstPath.complete(lease.startPath()); lease.awaitComplete() } }
         firstPath.await()
-        val joined = spool.open(request, foreground = false) { lease ->
+        val joined = spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
             lease.views.first { it.contiguousPrefix >= gif.frameEnd }
             lease.startPath().also { host.release(); lease.awaitComplete() }
         }
@@ -90,7 +91,7 @@ class SpoolGifTest {
         assertEquals(MediaStartPath.NETWORK, firstPath.await())
         first.await()
         assertEquals(MediaStartPath.JOINED, joined)
-        assertEquals(MediaStartPath.CACHE, spool.open(request, foreground = false) { it.startPath() })
+        assertEquals(MediaStartPath.CACHE, spool.open(request, AdmissionRole.VISIBLE_CARD) { it.startPath() })
         assertEquals(1, host.requests.size)
     }
 

@@ -40,6 +40,7 @@ import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.media.MediaRequestFactory
+import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -127,7 +128,7 @@ private fun ViewerGifFallbackImage(
     val shown = drawable
     ViewerPlayWhileStarted(shown, controls.isActive && controls.isPlaying, { shown?.start() }, { shown?.stop() })
     AsyncImage(
-        model = MediaRequestFactory.imageRequest(context, location, source, crossfade = false, progressiveGif = MediaSurface.VIEWER).newBuilder(context)
+        model = MediaRequestFactory.imageRequest(context, location, source, crossfade = false, progressiveGif = ProgressiveGif.VIEWER_FALLBACK).newBuilder(context)
             .repeatCount(if (controls.loopPlayback) -1 else 0)
             .onAnimationEnd { if (!controls.loopPlayback) events.onPlaybackCompleted() }
             .setParameter("viewerRestart", controls.restartRequest).build(),

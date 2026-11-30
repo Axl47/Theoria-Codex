@@ -16,6 +16,7 @@ import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.media.PreparedGifMetadata
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.tinyDelayGif
@@ -62,9 +63,9 @@ class SpoolGifFetcherTest {
         val host = ScriptedMediaHost(gif.bytes).apply { holdWholeAfter = 20 }
         val spool = spool(host)
         val viewer = scope.async {
-            spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), foreground = false) { lease -> lease.awaitPreparedGif().file.readBytes() }
+            spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), AdmissionRole.VISIBLE_CARD) { lease -> lease.awaitPreparedGif().file.readBytes() }
         }
-        spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), foreground = false) { it.views.first { view -> view.contiguousPrefix >= 20 } }
+        spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), AdmissionRole.VISIBLE_CARD) { it.views.first { view -> view.contiguousPrefix >= 20 } }
         val starts = mutableListOf<MediaStart>()
         val feed = scope.async { fetch(spool, factory(spool, starts)) }
         while (starts.singleOrNull()?.path == null) delay(POLL_MS)
@@ -97,6 +98,15 @@ class SpoolGifFetcherTest {
     }
 
     @Test
+    fun `only a feed card is timed: a feed preload and the Viewer's fallback image record no start of their own (ADR 0227, 0235)`() = fetchTest {
+        val spool = spool(ScriptedMediaHost(tinyDelayGif().bytes))
+        fetch(spool, kind = ProgressiveGif.FEED_PRELOAD).source.close()
+        fetch(spool, kind = ProgressiveGif.VIEWER_FALLBACK).source.close()
+
+        assertTrue(log.snapshot().isEmpty())
+    }
+
+    @Test
     fun `an HTTP error fails once without a second request, and a 404 still triggers URL recovery (ADR 0235)`() = fetchTest {
         val host = ScriptedMediaHost(tinyDelayGif().bytes).apply { status = HTTP_NOT_FOUND }
 
@@ -124,19 +134,23 @@ class SpoolGifFetcherTest {
     }
 
     @Test
-    fun `the fetcher holds its file until Coil closes the source, so eviction cannot delete it before decoding (ADR 0233, 0235)`() = fetchTest {
+    fun `the fetcher holds its file until Coil closes the source, so eviction cannot delete it before decoding (ADR 0235)`() = fetchTest {
         val host = ScriptedMediaHost(tinyDelayGif().bytes)
         val spool = MediaSpool(temporary.newFolder(), host.client, budget = SpoolBudget(maxFiles = 1), scope = scope, stallMs = STALL_MS)
         val held = fetch(spool)
         val file = requireNotNull(held.source.fileOrNull()).toFile()
 
-        spool.open(SpoolRequest("https://media.test/other.gif", emptyMap()), foreground = false) { it.awaitComplete() }
+        spool.open(SpoolRequest("https://media.test/other.gif", emptyMap()), AdmissionRole.VISIBLE_CARD) { it.awaitComplete() }
 
         assertTrue(file.isFile)
         held.source.close()
     }
 
-    private suspend fun fetch(spool: MediaSpool, factory: SpoolGifFetcher.Factory = factory(spool)): SourceResult {
+    private suspend fun fetch(
+        spool: MediaSpool,
+        factory: SpoolGifFetcher.Factory = factory(spool),
+        kind: ProgressiveGif = ProgressiveGif.FEED_CARD,
+    ): SourceResult {
         val loader = ImageLoader.Builder(context).components {
             add(factory)
             add(Fetcher.Factory<Uri> { _, _, _ ->
@@ -149,7 +163,7 @@ class SpoolGifFetcherTest {
         val options = Options(
             context,
             headers = headersOf(REFERER_HEADER, REFERER),
-            parameters = Parameters.Builder().set(PROGRESSIVE_GIF_PARAMETER, MediaSurface.FEED).build(),
+            parameters = Parameters.Builder().set(PROGRESSIVE_GIF_PARAMETER, kind).build(),
         )
         val uri = Uri.parse(URL)
         return requireNotNull(factory.create(uri, options, loader)).fetch() as SourceResult
