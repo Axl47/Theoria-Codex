@@ -139,7 +139,7 @@ class MediaSpoolOwnershipTest {
             }
         }
         val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
-            until { lease.view.contiguousPrefix > 0 }
+            until { host.heldBodies.get() > 0 }
             host.holdWholeAfter = Long.MAX_VALUE
             checkNotNull(lease.entry.transfer).also { abandoned.complete(lease.entry to System.nanoTime()) }
         }
