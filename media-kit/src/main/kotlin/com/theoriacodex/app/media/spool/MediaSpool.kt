@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
+import com.theoriacodex.app.media.validateOfflineMediaFile
 import com.theoriacodex.app.media.admission.AdmissionConsumer
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
@@ -14,12 +15,14 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -119,6 +123,7 @@ internal class SpoolEntry(
     initial: SpoolState,
     val admission: AdmissionTransfer,
     generation: Long,
+    private val maxConnections: Int,
 ) {
     val state = MutableStateFlow(initial)
     val connections = MutableStateFlow(1)
@@ -133,18 +138,11 @@ internal class SpoolEntry(
 
     @Volatile
     private var finishedTransfer: Long? = null
-    private var maxConnections = 1
-
     val final: File get() = File(directory, key)
 
     val partPrefix = "$key.$generation."
 
     fun part(transferId: Long): File = File(directory, "$partPrefix$transferId$PART_SUFFIX")
-
-    fun configure(maxConnections: Int) {
-        this.maxConnections = maxConnections
-        updateConnections()
-    }
 
     fun updateConnections() = synchronized(connections) {
         val roles = leases.value.map(SpoolLease::role)
@@ -152,11 +150,30 @@ internal class SpoolEntry(
         onScreen.value = roles.any(AdmissionRole::onScreen)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun <T> withTurn(step: suspend () -> T): T {
-        combine(leases, onScreen, ::Pair).mapLatest { (current, visible) -> if (!visible) current.forEach { it.hold() } }.first()
+        if (held()) {
+            admission.cancelReservation()
+            awaitHolds()
+        }
+        val granted = admission.withTurn { if (held()) null else Granted(step()) }
+        if (granted != null) return granted.value
+        awaitHolds()
         return admission.withTurn(step)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun awaitHolds() {
+        combine(leases, onScreen, ::Pair).mapLatest { (current, visible) -> if (!visible) current.forEach { it.hold() } }.first()
+    }
+
+    private suspend fun held(): Boolean = !onScreen.value && coroutineScope {
+        leases.value.any { lease ->
+            val probe = launch(start = CoroutineStart.UNDISPATCHED) { lease.hold() }
+            probe.isActive.also { probe.cancel() }
+        }
+    }
+
+    private class Granted<T>(val value: T)
 
     inline fun <R> step(change: (SpoolState) -> Pair<SpoolState, R>): Pair<SpoolState, R> {
         while (true) {
@@ -177,21 +194,25 @@ internal class SpoolEntry(
         synchronized(this) {
             if (finalFile.value != null) return
             val part = part(state.transferId)
-            val empty = state.totalLength == 0L && (part.exists() || part.createNewFile())
-            if ((empty || part.length() == state.totalLength) && part.renameTo(final)) {
+            try {
+                if (part.length() != state.totalLength) throw IOException("The finished download is missing bytes")
+                validateOfflineMediaFile(part)
+                if (!part.renameTo(final)) throw IOException("The finished download could not be kept")
                 publish(state.transferId)
-            } else {
-                failure = SpoolFailure.Transport(IOException("The finished download could not be kept"))
+            } catch (failed: IOException) {
+                failure = SpoolFailure.Transport(failed)
                 update(SpoolState::lost)
             }
         }
     }
 
     fun openForRead(transferId: Long): RandomAccessFile {
-        val file = try {
-            RandomAccessFile(published(transferId) ?: part(transferId), "r")
-        } catch (missing: FileNotFoundException) {
-            published(transferId)?.let { RandomAccessFile(it, "r") } ?: throw if (state.value.transferId != transferId) SpoolRestartedException() else missing
+        val file = synchronized(this) {
+            try {
+                RandomAccessFile(published(transferId) ?: part(transferId), "r")
+            } catch (missing: FileNotFoundException) {
+                throw if (state.value.transferId != transferId) SpoolRestartedException() else missing
+            }
         }
         if (state.value.transferId != transferId) {
             file.close()
@@ -230,14 +251,38 @@ internal class MediaSpool(
         val (transfer, consumer) = synchronized(transfers) {
             transfers.getOrPut(request.key, admission::transfer).let { transfer -> transfer to transfer.join(role) }
         }
-        if (!role.onScreen) consumer.reserve()
+        val reserved = !role.onScreen && transfer.reserve()
         val attached = AtomicReference<SpoolLease?>()
         try {
             attach(request, transfer, consumer, seed, hold, attached)
+            if (reserved && attached.get()?.origin != SpoolOrigin.STARTED) transfer.cancelReservation()
             return block(checkNotNull(attached.get()))
         } finally {
-            val lease = attached.get()
-            if (lease == null) consumer.close() else withContext(NonCancellable) { detach(lease) }
+            consumer.close()
+            attached.get()?.let { lease -> withContext(NonCancellable) { detach(lease) } }
+        }
+    }
+
+    suspend fun <T> open(
+        request: SpoolRequest,
+        role: StateFlow<AdmissionRole>,
+        seed: (File) -> Boolean = { false },
+        hold: suspend () -> Unit = {},
+        block: suspend (SpoolLease) -> T,
+    ): T = coroutineScope {
+        open(request, role.value, seed, hold) { lease ->
+            val follow = launch(Dispatchers.Unconfined) {
+                try {
+                    role.collect { lease.role = it }
+                } finally {
+                    lease.close()
+                }
+            }
+            try {
+                block(lease)
+            } finally {
+                follow.cancel()
+            }
         }
     }
 
@@ -251,7 +296,7 @@ internal class MediaSpool(
 
     suspend fun clear() = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val held = entries.filterValues(::retained).keys
+            val held = entries.filterValues { it.state.value.held }.keys
             entries.keys.retainAll(held)
             directory.listFiles().orEmpty().filterNot { keyOf(it) in held }.forEach(File::delete)
         }
@@ -278,13 +323,12 @@ internal class MediaSpool(
                 starts -> SpoolOrigin.STARTED
                 else -> SpoolOrigin.JOINED
             }
-            if (origin == SpoolOrigin.COMPLETE) consumer.cancelReservation()
             val lease = SpoolLease(entry, consumer, hold, origin)
             entry.update(SpoolState::attach)
             entry.leases.update { it + lease }
             attached.set(lease)
             entry.lastUsed = clock()
-            entry.configure(budget.maxConnections)
+            entry.updateConnections()
             if (starts) {
                 entry.transfer = scope.launch { SpoolTransfer(entry, client) { settle(entry) }.run() }
             }
@@ -324,12 +368,12 @@ internal class MediaSpool(
         if (final.exists() && !fresh(final)) final.delete()
         if (!final.exists()) {
             val seeded = File(directory, "${request.key}$SEED_SUFFIX")
-            if (runCatching { seed(seeded) }.getOrDefault(false) && fresh(seeded)) seeded.renameTo(final)
+            if (runCatching { seed(seeded) }.getOrDefault(false) && fresh(seeded) && media(seeded)) seeded.renameTo(final)
             seeded.delete()
         }
         val complete = final.takeIf(File::isFile)?.let { SpoolState.complete(it.length(), policy) }
         val initial = complete ?: SpoolState.start(policy)
-        return SpoolEntry(request.key, request, directory, initial, transfer, ++generations).also { entry ->
+        return SpoolEntry(request.key, request, directory, initial, transfer, ++generations, budget.maxConnections).also { entry ->
             if (complete != null) entry.publish(initial.transferId)
         }
     }
@@ -344,8 +388,6 @@ internal class MediaSpool(
         entries.remove(entry.key, entry)
         directory.listFiles().orEmpty().filter { it.name.startsWith(entry.partPrefix) }.forEach(File::delete)
     }
-
-    private fun retained(entry: SpoolEntry): Boolean = entry.key in currentKeys || entry.state.value.held
 
     private fun evict() {
         val files = directory.listFiles().orEmpty().filter(File::isFile).groupBy(::keyOf)
@@ -363,6 +405,8 @@ internal class MediaSpool(
 
     private fun fresh(file: File): Boolean =
         file.isFile && file.length() in 1..policy.maxBytes && clock() - file.lastModified() <= budget.maxAgeMs
+
+    private fun media(file: File): Boolean = runCatching { validateOfflineMediaFile(file) }.isSuccess
 
     private fun keyOf(file: File): String = file.name.substringBefore('.')
 }

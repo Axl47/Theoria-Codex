@@ -257,15 +257,16 @@ class MediaSpoolTest {
         val host = ScriptedMediaHost(gif(MIB), bytesPerSecond = 2L * MIB)
         val spool = spool(host, SpoolPolicy(firstChunk = CHUNK / 2L, maxChunk = CHUNK.toLong()))
         val held = MutableStateFlow(true)
-        val asks = MutableStateFlow(0)
-        spool.open(request, AdmissionRole.NEXT_SWIPE, hold = { asks.update { it + 1 }; held.first { !it } }) { lease ->
-            asks.first { it == 1 }
+        val waits = MutableStateFlow(0)
+        spool.open(request, AdmissionRole.NEXT_SWIPE, hold = { if (held.value) waits.update { it + 1 }; held.first { !it } }) { lease ->
+            waits.first { it >= 1 }
             delay(SETTLE_MS)
             assertTrue(host.requests.isEmpty())
             held.value = false
             lease.views.first { it.contiguousPrefix > 0 }
             held.value = true
-            asks.first { it >= 2 }
+            val before = waits.value
+            waits.first { it > before }
             val pausedAt = lease.view.contiguousPrefix
             delay(SETTLE_MS)
             assertEquals(pausedAt, lease.view.contiguousPrefix)
@@ -294,7 +295,7 @@ class MediaSpoolTest {
     }
 
     @Test
-    fun `a clear deletes every idle file and keeps a file still arriving, which completes whole (ADR 0108)`() = spoolTest {
+    fun `a clear deletes every idle file, the current page's included, and keeps a file still arriving, which completes whole (ADR 0108)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB))
         val spool = spool(host)
         val idle = SpoolRequest("https://media.test/idle.gif", emptyMap())
@@ -302,6 +303,7 @@ class MediaSpoolTest {
         host.holdWholeAfter = HELD.toLong()
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
             lease.views.first { it.contiguousPrefix >= HELD }
+            spool.markCurrent(listOf(idle.key))
             spool.clear()
             assertNull(spool.completedFile(idle.key))
             host.release()
@@ -454,6 +456,105 @@ class MediaSpoolTest {
         }
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
     }
+
+    @Test
+    fun `a lease that joins a running download reserves no extra turn, so a reader left open after completion holds none (ADR 0233, 0234)`() = spoolTest {
+        val admission = MediaAdmission(turns = 1)
+        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
+        val spool = spool(host, admission = admission)
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { first ->
+            first.views.first { it.contiguousPrefix >= HELD }
+            spool.open(request, AdmissionRole.NEXT_SWIPE) { second ->
+                host.release()
+                first.awaitComplete()
+                second.awaitComplete()
+                val other = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+                withTimeout(SETTLE_MS * 4) { other.withTurn { } }
+            }
+        }
+    }
+
+    @Test
+    fun `a speculative turn granted after its hold applies again gives the turn back and waits before it sends a request (ADR 0226, 0233)`() = spoolTest {
+        val admission = MediaAdmission(turns = 1)
+        val host = ScriptedMediaHost(gif(MIB))
+        val spool = spool(host, admission = admission)
+        val blocker = admission.transfer().apply { join(AdmissionRole.NEXT_SWIPE) }
+        val holding = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val blocking = scope.launch { blocker.withTurn { holding.complete(Unit); release.await() } }
+        holding.await()
+        val held = MutableStateFlow(false)
+        spool.open(request, AdmissionRole.NEXT_SWIPE, hold = { held.first { !it } }) { lease ->
+            delay(SETTLE_MS)
+            held.value = true
+            val distant = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+            val ran = scope.async { distant.withTurn { true } }
+            release.complete(Unit)
+            blocking.join()
+            assertTrue(withTimeout(SETTLE_MS * 4) { ran.await() })
+            assertTrue(host.requests.isEmpty())
+            held.value = false
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+    }
+
+    @Test
+    fun `a lease following a live role applies each change and gives up its admission interest the moment its caller is cancelled (ADR 0233, 0234)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
+        val spool = spool(host)
+        val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
+        val opened = CompletableDeferred<SpoolLease>()
+        val caller = scope.launch { spool.open(request, role) { lease -> opened.complete(lease); awaitCancellation() } }
+        val transfer = opened.await().entry.admission
+        role.value = AdmissionRole.DISTANT_PREFETCH
+        assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
+        caller.cancel()
+        assertNull(transfer.role)
+        caller.join()
+    }
+
+    @Test
+    fun `a body that is not media fails as a transport error and is not kept, so the next open fetches it again (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost("<html>Service unavailable</html>".toByteArray())
+        val spool = spool(host)
+        val failure = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+        assertTrue("$failure", failure is SpoolFailure.Transport)
+        assertNull(spool.completedFile(request.key))
+        host.bytes = gif(MIB)
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+    }
+
+    @Test
+    fun `a speculative lease whose hold applies before its first turn leaves the turn to other downloads while it waits (ADR 0226, 0233, 0234)`() = spoolTest {
+        val admission = MediaAdmission(turns = 1)
+        val host = ScriptedMediaHost(gif(MIB))
+        val spool = spool(host, admission = admission)
+        val held = MutableStateFlow(true)
+        spool.open(request, AdmissionRole.NEXT_SWIPE, hold = { held.first { !it } }) { lease ->
+            delay(SETTLE_MS)
+            val other = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+            assertTrue(withTimeout(SETTLE_MS * 4) { other.withTurn { true } })
+            assertTrue(host.requests.isEmpty())
+            held.value = false
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+    }
+
+    @Test
+    fun `a host that keeps answering without a byte, or a URL that cannot be requested, fails as a transport error instead of retrying forever or crashing (ADR 0233)`() =
+        spoolTest {
+            val empty = ScriptedMediaHost(gif(MIB)).apply { emptyBodies = true }
+            val silent = spool(empty).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+            assertTrue("$silent", silent is SpoolFailure.Transport)
+            assertEquals(MAX_TRIES, empty.requests.size)
+
+            val host = ScriptedMediaHost(gif(MIB))
+            val invalid = SpoolRequest("https://media test/animation.gif", emptyMap())
+            val refused = spool(host).open(invalid, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+            assertTrue("$refused", refused is SpoolFailure.Transport)
+            assertTrue(host.requests.isEmpty())
+        }
 
     private fun spool(
         host: ScriptedMediaHost,
