@@ -2,7 +2,13 @@ package com.theoriacodex.app.media.spool
 
 import java.util.concurrent.TimeUnit
 
-internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean, val multiplexed: Boolean = false) {
+internal data class SpoolHead(
+    val length: Long?,
+    val validator: String?,
+    val acceptsRanges: Boolean,
+    val multiplexed: Boolean = false,
+    val origin: String? = null,
+) {
     init {
         require(length == null || length >= 0)
         require(validator == null || validator.isNotBlank() && !validator.startsWith("W/"))
@@ -105,7 +111,9 @@ internal data class SpoolState private constructor(
             if (head.length != null && head.length > policy.maxBytes) return end(SpoolOutcome.TooLarge)
             return copy(head = head, claims = answered).completedIfWhole()
         }
-        if (head.validator != null && head.validator == known.validator && head.length == known.length) return copy(claims = answered)
+        if (head.validator != null && head.validator == known.validator && head.length == known.length && head.origin == known.origin) {
+            return copy(claims = answered)
+        }
         val restarted = restarted()
         if (restarted.outcome != null) return restarted
         return restarted.copy(claims = listOf(claim)).head(claimId, head)

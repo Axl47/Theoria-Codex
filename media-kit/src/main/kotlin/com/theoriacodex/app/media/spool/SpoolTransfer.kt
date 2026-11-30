@@ -124,7 +124,7 @@ internal class SpoolTransfer(
             } catch (failure: IOException) {
                 return@withResponse end(claim, SpoolFailure.of(failure))
             }
-            val head = SpoolHead(length.takeIf { it >= 0 }, response.validator(), response.acceptsRanges(), response.multiplexed())
+            val head = SpoolHead(length.takeIf { it >= 0 }, response.headValidator(), response.acceptsRanges(), response.multiplexed(), response.origin())
             val headed = advance { it.head(claim.id, head) }
             settle()
             if (headed.claims.any { it.id == claim.id }) pump(response.body.byteStream(), claim, turns)
@@ -141,7 +141,7 @@ internal class SpoolTransfer(
             .withoutRateLimitRecording()
             .build()
         client.withResponse(request) { response ->
-            when (response.rangeAnswer(claim.start, end, head.length, validator)) {
+            when (response.rangeAnswer(claim.start, end, head)) {
                 RangeAnswer.Partial -> pump(response.body.byteStream(), claim)
                 RangeAnswer.Ignored -> entry.update { it.refuseRanges(claim.id) }
                 RangeAnswer.Untrusted -> entry.update { it.fallBack(claim.id) }
@@ -272,21 +272,33 @@ private class TurnPacer(entry: SpoolEntry, scope: CoroutineScope) {
 
 internal enum class RangeAnswer { Partial, Ignored, Untrusted, Throttled, Unavailable }
 
-internal fun Response.rangeAnswer(start: Long, end: Long, length: Long?, validator: String): RangeAnswer = when {
+internal fun Response.rangeAnswer(start: Long, end: Long, head: SpoolHead): RangeAnswer = when {
+    (code == HTTP_PARTIAL_CONTENT || code == HTTP_OK) && origin() != head.origin -> RangeAnswer.Ignored
     code == HTTP_PARTIAL_CONTENT -> {
-        val exact = header("Content-Range")?.trim() == "bytes $start-${end - 1}/$length" &&
+        val exact = header("Content-Range")?.trim() == "bytes $start-${end - 1}/${head.length}" &&
             body.contentLength() == end - start &&
-            validator() == validator
+            validator() == head.validator
         if (exact) RangeAnswer.Partial else RangeAnswer.Untrusted
     }
-    code == HTTP_OK -> if (validator() == validator) RangeAnswer.Ignored else RangeAnswer.Untrusted
+    code == HTTP_OK -> if (validator() == head.validator) RangeAnswer.Ignored else RangeAnswer.Untrusted
     code == HTTP_TOO_MANY_REQUESTS -> RangeAnswer.Throttled
     code >= HTTP_SERVER_ERROR -> RangeAnswer.Unavailable
     else -> RangeAnswer.Untrusted
 }
 
-internal fun Response.validator(): String? =
-    header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") } ?: header("Last-Modified")?.takeUnless(String::isBlank)
+internal fun Response.validator(): String? = strongETag() ?: header("Last-Modified")?.takeUnless(String::isBlank)
+
+internal fun Response.headValidator(): String? = strongETag() ?: header("Last-Modified")?.takeIf { strongDate() }
+
+internal fun Response.origin(): String = request.url.let { url -> "${url.scheme}://${url.host}:${url.port}${url.encodedPath}" }
+
+private fun Response.strongETag(): String? = header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") }
+
+private fun Response.strongDate(): Boolean {
+    val modified = headers.getDate("Last-Modified") ?: return false
+    val sent = headers.getDate("Date") ?: return false
+    return sent.time - modified.time >= STRONG_DATE_MS
+}
 
 private fun Response.acceptsRanges(): Boolean = header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
 
@@ -296,3 +308,4 @@ private const val HTTP_OK = 200
 private const val HTTP_PARTIAL_CONTENT = 206
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val HTTP_SERVER_ERROR = 500
+private const val STRONG_DATE_MS = 60_000L

@@ -210,6 +210,7 @@ class MediaSpoolOwnershipTest {
         val replacement = gif(2 * MIB, seed = 2)
         val host = ScriptedMediaHost(gif(2 * MIB, seed = 1), etag = null).apply {
             lastModified = OLD_DATE
+            date = SERVED_AT
             ignoresIfRange = true
             holdWholeAfter = HELD.toLong()
         }
@@ -255,5 +256,6 @@ class MediaSpoolOwnershipTest {
         const val POLL_MS = 5L
         const val OLD_DATE = "Mon, 30 Nov 2026 00:00:00 GMT"
         const val NEW_DATE = "Mon, 30 Nov 2026 00:00:01 GMT"
+        const val SERVED_AT = "Mon, 30 Nov 2026 00:05:00 GMT"
     }
 }

@@ -52,6 +52,10 @@ internal class ScriptedMediaHost(
 
     @Volatile var lastModified: String? = null
 
+    @Volatile var date: String? = null
+
+    @Volatile var redirect: (Request, Int) -> Redirect? = { _, _ -> null }
+
     @Volatile var onRequest: (Request, Int) -> Unit = { _, _ -> }
 
     @Volatile var status: Int? = null
@@ -83,24 +87,26 @@ internal class ScriptedMediaHost(
         requests += request
         val rangeIndex = if (request.header("Range") != null) rangeArrivals.getAndIncrement() else -1
         onRequest(request, rangeIndex)
-        status?.let { code -> return response(request, call, code, ByteArray(0), Pacing()) }
+        val redirected = redirect(request, rangeIndex)
+        val answered = redirected?.let { request.newBuilder().url(it.url).build() } ?: request
+        status?.let { code -> return response(answered, call, code, ByteArray(0), Pacing()) }
         val stall = synchronized(this) { (stalls > 0).also { if (it) stalls-- } }
         val pacing = if (stall) Pacing(stallAt = stallAfter, readTimeoutMs = readTimeoutMs) else Pacing()
         val range = request.header("Range")?.removePrefix("bytes=")?.split('-')?.map(String::toInt)
-        if (range != null && failRanges) return response(request, call, HTTP_UNAVAILABLE, ByteArray(0), pacing)
+        if (range != null && failRanges) return response(answered, call, HTTP_UNAVAILABLE, ByteArray(0), pacing)
         if (range != null && (throttleRanges || throttleRange(rangeIndex))) {
             throttledRanges.incrementAndGet()
-            return response(request, call, HTTP_TOO_MANY_REQUESTS, ByteArray(0), pacing)
+            return response(answered, call, HTTP_TOO_MANY_REQUESTS, ByteArray(0), pacing)
         }
-        val current = bytes
+        val current = redirected?.bytes ?: bytes
         val ifRange = request.header("If-Range")
         if (range == null || !acceptsRanges || ifRange != null && ifRange != (etag ?: lastModified) && !ignoresIfRange) {
-            return response(request, call, HTTP_OK, current, pacing.copy(holdAt = holdWholeAfter, whole = true))
+            return response(answered, call, HTTP_OK, current, pacing.copy(holdAt = holdWholeAfter, whole = true))
         }
         val (start, end) = range
         val part = current.copyOfRange(start, end + 1)
         val held = pacing.copy(holdAt = if (holdRanges) 0 else Long.MAX_VALUE)
-        return response(request, call, HTTP_PARTIAL, part, held, "bytes $start-$end/${current.size}")
+        return response(answered, call, HTTP_PARTIAL, part, held, "bytes $start-$end/${current.size}")
     }
 
     private fun response(request: Request, call: Call, code: Int, body: ByteArray, pacing: Pacing, contentRange: String? = null) =
@@ -112,6 +118,7 @@ internal class ScriptedMediaHost(
             .header("Content-Type", "image/gif")
             .apply { etag?.let { header("ETag", it) } }
             .apply { lastModified?.let { header("Last-Modified", it) } }
+            .apply { date?.let { header("Date", it) } }
             .apply { if (acceptsRanges) header("Accept-Ranges", "bytes") }
             .apply { contentRange?.let { header("Content-Range", it) } }
             .body(sent(call, body, pacing).asResponseBody("image/gif".toMediaType(), if (declaresLength) body.size.toLong() else -1))
@@ -173,6 +180,8 @@ internal class ScriptedMediaHost(
         cancelled.incrementAndGet()
         throw IOException("Canceled")
     }
+
+    class Redirect(val url: String, val bytes: ByteArray)
 
     private data class Pacing(val holdAt: Long = Long.MAX_VALUE, val stallAt: Long = Long.MAX_VALUE, val readTimeoutMs: Long = 0, val whole: Boolean = false)
 
