@@ -4,11 +4,15 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -97,6 +101,27 @@ class MediaSpoolRefusalTest {
     }
 
     @Test
+    fun `after the pause the host sees one retried range at a time, never a burst over every connection (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(8 * MIB)).apply {
+            throttleRanges = true
+            stalls = 1
+            stallAfter = HELD.toLong()
+        }
+        val pausedUntil = AtomicLong(Long.MAX_VALUE)
+        val retried = AtomicInteger()
+        host.onRequest = { _, index ->
+            val arrived = System.nanoTime()
+            if (index >= 1) awaitPaused(pausedUntil)
+            if (index >= 0 && arrived - pausedUntil.get() >= 0 && retried.incrementAndGet() == 1) Thread.sleep(PROBE_HOLD_MS)
+        }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            scope.launch { pausedUntil.set(checkNotNull(lease.entry.state.first { it.pausedUntil != null }.pausedUntil)) }
+            assertArrayEquals(host.bytes, withTimeout(REFUSAL_MS) { lease.awaitComplete().readBytes() })
+        }
+        assertEquals("${host.ranges}", 1, retried.get())
+    }
+
+    @Test
     fun `one throttled range backs off and the transfer keeps using ranges afterwards (ADR 0226, 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(2 * MIB)).apply {
             stalls = 1
@@ -124,6 +149,11 @@ class MediaSpoolRefusalTest {
         while (entry.state.value.claims.any { it.sequential } && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
     }
 
+    private fun awaitPaused(pausedUntil: AtomicLong) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+        while (pausedUntil.get() == Long.MAX_VALUE && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
+    }
+
     private fun awaitHeldBody(host: ScriptedMediaHost) {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
         while (host.heldBodies.get() == 0 && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
@@ -144,6 +174,7 @@ class MediaSpoolRefusalTest {
         const val STALL_MS = 200L
         const val REFUSAL_MS = 5_000L
         const val LIVE_STREAM_MS = 1_500L
+        const val PROBE_HOLD_MS = 400L
         const val CHUNK = 8L
         const val MAX_REFUSED_RANGES = 5
         const val TIMEOUT_MS = 40_000L

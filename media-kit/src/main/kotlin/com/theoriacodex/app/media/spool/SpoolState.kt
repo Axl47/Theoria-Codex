@@ -88,6 +88,7 @@ internal data class SpoolState private constructor(
         if (outcome != null || pausedUntil != null || claims.size >= connections) return this to null
         if (head == null) return if (claims.isEmpty()) withClaim(start = 0, end = null) else this to null
         if (!parallelRanges && claims.isNotEmpty()) return this to null
+        if (rangeRefusals > 0 && claims.any { !it.sequential }) return this to null
         if (!resumesWithRanges) {
             return if (head.validator != null) withClaim(start = 0, end = null) else restarted().claimNext(connections)
         }

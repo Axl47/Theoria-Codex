@@ -292,13 +292,13 @@ class SpoolStateTest {
     }
 
     @Test
-    fun `a counted 429 pauses new claims and hands back the ranges that hold no byte in the same step, keeping one deadline across a restart until that deadline resumes (ADR 0226, 0233)`() {
+    fun `a counted 429 pauses new claims and hands back the ranges that hold no byte in the same step, keeping one deadline across a restart until that deadline resumes, and a counted refusal allows one range in flight until a range commits (ADR 0226, 0233)`() {
         var state = SpoolState.start(policy).attach()
         val stream = state.claimed(1).also { state = it.first }.second
         state = state.head(stream.id, ranged).written(stream, 300)
         val started = state.claimed(4).also { state = it.first }.second
         state = state.written(started, 50)
-        state = state.claimed(4).first
+        val idle = state.claimed(4).also { state = it.first }.second
         val throttled = state.claimed(4).also { state = it.first }.second
 
         val paused = state.rangeThrottled(throttled.id, NOW)
@@ -320,7 +320,13 @@ class SpoolStateTest {
 
         val resumed = paused.resumed(until)
         assertNull(resumed.pausedUntil)
-        assertTrue(resumed.claimNext(4).second != null)
+        assertNull(resumed.claimNext(4).second)
+        val probe = resumed.release(started.id).claimed(4).also { assertNull(it.first.claimNext(4).second) }
+        assertTrue(probe.first.written(probe.second, 50).claimNext(4).second != null)
+
+        val unavailable = state.rangeRefused(throttled.id).release(throttled.id).release(started.id).release(idle.id)
+        assertEquals(1, unavailable.claimed(4).first.claims.count { !it.sequential })
+        assertNull(unavailable.claimed(4).first.claimNext(4).second)
     }
 
     private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }
