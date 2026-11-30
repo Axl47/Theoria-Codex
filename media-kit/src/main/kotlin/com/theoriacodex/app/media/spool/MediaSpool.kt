@@ -212,6 +212,7 @@ internal class SpoolEntry(
                 validateOfflineMediaFile(part)
                 if (!part.renameTo(final)) throw IOException("The finished download could not be kept")
                 publish(state.transferId)
+                deletePartsExcept(state.transferId)
             } catch (failed: IOException) {
                 failure = SpoolFailure.Transport(failed)
                 update(SpoolState::lost)
@@ -357,10 +358,7 @@ internal class MediaSpool(
             entry.update(SpoolState::detach)
             entry.updateConnections()
             entry.lastUsed = clock()
-            if (idle) {
-                stop(entry)
-                if (!resumable(entry.state.value) && entries[entry.key] === entry) drop(entry)
-            }
+            if (idle && !(stop(entry) && resumable(entry.state.value)) && entries[entry.key] === entry) drop(entry)
             evict()
         }
     }
@@ -397,11 +395,11 @@ internal class MediaSpool(
     private fun resumable(state: SpoolState): Boolean =
         state.outcome == SpoolOutcome.Complete || state.outcome == null && state.head?.validator != null
 
-    private suspend fun stop(entry: SpoolEntry) {
-        val driver = entry.transfer ?: return
+    private suspend fun stop(entry: SpoolEntry): Boolean {
+        val driver = entry.transfer ?: return true
         entry.transfer = null
         driver.cancel()
-        withTimeoutOrNull(drainMs) { driver.join() }
+        return withTimeoutOrNull(drainMs) { driver.join() } != null
     }
 
     private suspend fun retire(entry: SpoolEntry) {
