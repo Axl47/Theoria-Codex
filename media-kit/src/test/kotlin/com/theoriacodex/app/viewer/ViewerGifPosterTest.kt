@@ -17,6 +17,7 @@ import com.theoriacodex.app.media.spool.paddedGif
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +112,30 @@ class ViewerGifPosterTest {
             painterStuck.await()
 
             restart(host, lease, holdNewAt = Long.MAX_VALUE)
+
+            assertNotNull(load.await())
+            assertNull(poster.frame)
+        }
+    }
+
+    @Test
+    fun `an old version's frame 1 is not handed to playback when the painter is cancelled before its clear for the new version runs (ADR 0235)`() {
+        val publications = AtomicInteger()
+        val clearQueued = CompletableDeferred<Unit>()
+        restartTest(publish = { change, _ ->
+            if (publications.incrementAndGet() == 2) {
+                clearQueued.complete(Unit)
+                awaitCancellation()
+            }
+            change()
+        }) { host, lease, poster ->
+            val stream = ViewerGifStream(lease)
+            val load = async { streamDecoded(stream, MutableStateFlow(false), poster) { bytes -> bytes } }
+            until { poster.frame === oldFrame }
+
+            restart(host, lease, holdNewAt = 10L)
+            clearQueued.await()
+            host.release()
 
             assertNotNull(load.await())
             assertNull(poster.frame)

@@ -51,15 +51,20 @@ class ViewerGifPoster internal constructor(
         private set
 
     @Volatile private var shownDigest: ByteArray? = null
+
+    @Volatile private var shownTransfer: Long? = null
     private var transferId: Long? = null
 
-    suspend fun offer(prefix: ByteArray, current: () -> Boolean = { true }) {
+    suspend fun offer(prefix: ByteArray, current: () -> Boolean = { true }) = paint(prefix, null, current)
+
+    private suspend fun paint(prefix: ByteArray, transfer: Long?, current: () -> Boolean) {
         val digest = MessageDigest.getInstance("SHA-256").digest(prefix)
         if (shownDigest?.contentEquals(digest) == true) return
         val bitmap = render(prefix) ?: return
         publish {
             if (current()) {
                 shownDigest = digest
+                shownTransfer = transfer
                 frame = bitmap
                 start?.firstFrame(fromPrefix = true)
             }
@@ -70,6 +75,7 @@ class ViewerGifPoster internal constructor(
         transferId = null
         if (shownDigest == null) return
         shownDigest = null
+        shownTransfer = null
         publish { frame = null }
     }
 
@@ -81,15 +87,16 @@ class ViewerGifPoster internal constructor(
                 transferId = id
                 if (replaced) publish {
                     shownDigest = null
+                    shownTransfer = null
                     frame = null
                 }
             }
-            step.prefix?.let { prefix -> offer(prefix) { liveTransfer() == id } }
+            step.prefix?.let { prefix -> paint(prefix, id) { liveTransfer() == id } }
         }
     }
 
     internal suspend fun settle(finalTransfer: Long) {
-        if (transferId != finalTransfer) reset()
+        if (shownDigest != null && shownTransfer != finalTransfer) reset()
     }
 
     fun release() {
