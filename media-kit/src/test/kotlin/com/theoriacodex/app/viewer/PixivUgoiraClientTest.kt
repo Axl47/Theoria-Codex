@@ -87,8 +87,7 @@ class PixivUgoiraClientTest {
         }
         yield()
         metadataGate.countDown()
-        awaitUntil { decoding.get() == 2 }
-        assertEquals(1, host.wholeRequests)
+        awaitUntil { decoding.get() == 2 && host.wholeRequests == 1 }
         release.complete(Unit)
         val results = consumers.awaitAll()
 
@@ -214,7 +213,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `sampling downloads the 600 px archive without keeping it and reads a held archive without marking it used (ADR 0107)`() = runIo {
+    fun `sampling downloads the 600 px archive without keeping it and reads a held archive without a request (ADR 0107)`() = runIo {
         fun metadata(post: String) = TextResponse(
             200,
             """{"ugoira_metadata":{"zip_urls":{"original":"https://example.test/big.zip","medium":"https://example.test/600.zip"},"frames":[{"file":"0001.png","delay":50}]}}""",
@@ -242,8 +241,6 @@ class PixivUgoiraClientTest {
             temporaryFolder.fixtureClient(directory, host = ScriptedMediaHost(frameZip("0001.png")), metadataFetcher = { post, _ -> metadata(post) })
                 .warmArchive("held"),
         )
-        val held = directory.spoolFiles().single()
-        held.setLastModified(1_000L)
         val unreachable = ScriptedMediaHost(ByteArray(0)).apply { status = 500 }
 
         assertTrue(
@@ -251,7 +248,6 @@ class PixivUgoiraClientTest {
                 .sampleFrames("held", count = 2, sizePx = 2, budget) is FrameSample.Frames,
         )
         assertEquals(0, unreachable.requests.size)
-        assertEquals(1_000L, held.lastModified())
     }
 
     @Test

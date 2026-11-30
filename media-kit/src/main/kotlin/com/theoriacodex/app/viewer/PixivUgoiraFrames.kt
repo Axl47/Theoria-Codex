@@ -21,11 +21,19 @@ interface UgoiraFrameSource : Closeable {
     suspend fun frame(spec: UgoiraFrameSpec): ByteArray
 }
 
-internal class ZipFileUgoiraFrames(archive: File) : UgoiraFrameSource {
+internal interface CompleteUgoiraFrames : UgoiraFrameSource {
+    fun holds(entry: UgoiraZipEntry): Boolean
+}
+
+internal class ZipFileUgoiraFrames(archive: File) : CompleteUgoiraFrames {
     private val zip = ZipFile(archive)
 
     override suspend fun frame(spec: UgoiraFrameSpec): ByteArray =
         readUgoiraFrame(zip, zip.getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing"))
+
+    override fun holds(entry: UgoiraZipEntry): Boolean = zip.getEntry(entry.name)?.let { listed ->
+        listed.method == entry.method && listed.crc == entry.crc && listed.compressedSize == entry.compressedSize && listed.size == entry.size
+    } == true
 
     override fun close() = zip.close()
 }

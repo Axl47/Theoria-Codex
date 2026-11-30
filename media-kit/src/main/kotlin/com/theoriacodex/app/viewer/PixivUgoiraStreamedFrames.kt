@@ -1,7 +1,6 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.media.spool.SpoolLease
-import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolRestartedException
 import com.theoriacodex.app.media.spool.SpoolView
 import java.io.File
@@ -30,11 +29,12 @@ internal fun SpoolLease.asUgoiraArchive(): GrowingUgoiraArchive = object : Growi
 internal class StreamedUgoiraFrames(
     private val archive: GrowingUgoiraArchive,
     specs: List<UgoiraFrameSpec>,
-    private val openComplete: suspend (File) -> UgoiraFrameSource,
+    private val openComplete: suspend (File) -> CompleteUgoiraFrames,
 ) : UgoiraFrameSource {
     private val index = UgoiraZipIndex(specs)
     private var transferId: Long? = null
-    private var complete: UgoiraFrameSource? = null
+    private var complete: CompleteUgoiraFrames? = null
+    private val prefixEntries = ArrayList<UgoiraZipEntry>()
 
     override var streamed = false
         private set
@@ -46,19 +46,21 @@ internal class StreamedUgoiraFrames(
         complete?.let { return it.frame(spec) }
         val view = archive.views.first { view -> settled(view, spec) }
         val entry = index.entry(spec.fileName)?.takeIf { it.dataEnd <= view.contiguousPrefix }
-        if (entry == null || !fromPrefix(view)) return openCompleteArchive().frame(spec)
-        if (view.outcome == null) streamed = true
+        if (entry == null || view.outcome != null) return openCompleteArchive().frame(spec)
+        streamed = true
+        prefixEntries += entry
         val context = currentCoroutineContext()
         return entry.readFrame({ position, buffer, offset, length -> archive.read(view, position, buffer, offset, length) }) {
             context.ensureActive()
         }
     }
 
-    suspend fun finish() {
-        if (complete == null) openCompleteArchive()
+    suspend fun finish(): Boolean {
+        val archive = complete ?: openCompleteArchive()
+        return prefixEntries.all(archive::holds)
     }
 
-    private suspend fun openCompleteArchive(): UgoiraFrameSource {
+    private suspend fun openCompleteArchive(): CompleteUgoiraFrames {
         readsComplete = true
         val file = archive.complete()
         val finished = archive.views.first().transferId
@@ -68,14 +70,12 @@ internal class StreamedUgoiraFrames(
 
     private fun settled(view: SpoolView, spec: UgoiraFrameSpec): Boolean {
         if (view.transferId != (transferId ?: view.transferId.also { transferId = it })) throw SpoolRestartedException()
-        if (fromPrefix(view)) {
+        if (view.outcome == null) {
             index.advance(view.contiguousPrefix) { position, buffer, offset, length -> archive.read(view, position, buffer, offset, length) }
         }
         val ready = index.entry(spec.fileName)?.let { it.dataEnd <= view.contiguousPrefix } == true
         return view.outcome != null || !index.sequential || ready
     }
-
-    private fun fromPrefix(view: SpoolView): Boolean = view.outcome == null || view.outcome == SpoolOutcome.Complete && streamed
 
     override fun close() {
         complete?.close()

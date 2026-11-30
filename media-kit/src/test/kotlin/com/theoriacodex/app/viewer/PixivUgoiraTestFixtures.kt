@@ -37,6 +37,7 @@ internal fun TemporaryFolder.fixtureClient(
     admission: MediaAdmission = MediaAdmission(),
     offlineArchiveLookup: suspend (String) -> File? = { null },
     retiredArchiveDirectory: File? = null,
+    archiveCacheMaxFiles: Int = 128,
     metadataFetcher: (String, String) -> TextResponse = { _, _ -> fixtureMetadata(frames) },
     metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
 ) = PixivUgoiraClient(
@@ -50,6 +51,7 @@ internal fun TemporaryFolder.fixtureClient(
     downloadClient = downloadClient,
     admission = admission,
     retiredArchiveDirectory = retiredArchiveDirectory,
+    archiveCacheMaxFiles = archiveCacheMaxFiles,
     metadataCache = metadataCache,
 )
 
@@ -77,7 +79,13 @@ internal enum class ZipLayout(val deflated: Boolean, val descriptor: Boolean) {
     DESCRIPTOR_DEFLATED(deflated = true, descriptor = true),
 }
 
-internal class ZipPart(val name: String, val bytes: ByteArray, val declaredSize: Long? = null, val descriptor: Boolean? = null)
+internal class ZipPart(
+    val name: String,
+    val bytes: ByteArray,
+    val declaredSize: Long? = null,
+    val descriptor: Boolean? = null,
+    val listed: Boolean = true,
+)
 
 internal fun buildZip(parts: List<ZipPart>, layout: ZipLayout = ZipLayout.SIZED_STORED): ByteArray {
     val out = ByteArrayOutputStream()
@@ -96,13 +104,15 @@ internal fun buildZip(parts: List<ZipPart>, layout: ZipLayout = ZipLayout.SIZED_
         out.le(name.size, 2).le(0, 2).write(name)
         out.write(data)
         if (descriptor) out.le(0x08074b50, 4).le(crc, 4).le(data.size.toLong(), 4).le(size, 4)
+        if (!part.listed) return@forEach
         central.le(0x02014b50, 4).le(20, 2).le(20, 2).le(flags, 2).le(method, 2).le(0, 4)
             .le(crc, 4).le(data.size.toLong(), 4).le(size, 4).le(name.size, 2).le(0, 2).le(0, 2).le(0, 2).le(0, 2).le(0, 4)
             .le(offset.toLong(), 4).write(name)
     }
     val centralOffset = out.size()
     out.write(central.toByteArray())
-    out.le(0x06054b50, 4).le(0, 2).le(0, 2).le(parts.size, 2).le(parts.size, 2).le(central.size().toLong(), 4)
+    val listed = parts.count(ZipPart::listed)
+    out.le(0x06054b50, 4).le(0, 2).le(0, 2).le(listed, 2).le(listed, 2).le(central.size().toLong(), 4)
         .le(centralOffset.toLong(), 4).le(0, 2)
     return out.toByteArray()
 }

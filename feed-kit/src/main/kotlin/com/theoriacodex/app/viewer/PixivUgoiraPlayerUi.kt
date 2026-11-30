@@ -29,6 +29,8 @@ import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.stateIn
 
@@ -55,15 +57,18 @@ fun PixivUgoiraPlayer(
         load.show(client.cached(postId, sizeBucket))
         if (load.playback != null || !shouldLoad) return@LaunchedEffect
         if (sizeBucket == UgoiraSizeBucket.CARD) delay(FEED_PLAYER_ACTIVATION_DELAY_MS)
-        val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
-        client.observeLoad(postId, sizeBucket, role).collect { result ->
-            result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
-                load.playback = null
-                val message = error.message ?: "Could not load animation"
-                load.errorMessage = message
-                load.start?.finish(MediaFailure.OTHER)
-                events.onError(message)
+        coroutineScope {
+            val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
+            client.observeLoad(postId, sizeBucket, role).collect { result ->
+                result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
+                    load.playback = null
+                    val message = error.message ?: "Could not load animation"
+                    load.errorMessage = message
+                    load.start?.finish(MediaFailure.OTHER)
+                    events.onError(message)
+                }
             }
+            coroutineContext.cancelChildren()
         }
     }
     val playback = load.playback
@@ -103,8 +108,9 @@ private fun UgoiraLoadedPlayer(
     mediaModifier: Modifier,
 ) {
     val frameEndsMs = remember(playback.frameDelaysMs) { ugoiraFrameEndsMs(playback.frameDelaysMs) }
+    val decodeAttempt = playback.frames.first()
     val frames = rememberAnimatedFrames(
-        load, frameEndsMs, durationMs = frameEndsMs.last(), controls = controls, events = events,
+        load, decodeAttempt, frameEndsMs, durationMs = frameEndsMs.last(), controls = controls, events = events,
         availableUntilMs = frameEndsMs[playback.frames.lastIndex],
     )
     val frameIndex by remember(frames, frameEndsMs) {

@@ -10,6 +10,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -43,6 +44,31 @@ class PixivUgoiraArchiveCacheTest {
         assertEquals(1, directory.spoolFiles().size)
         assertTrue(client.clearDisposableCache())
         assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `sampling a cached archive keeps its place in the eviction order, so the archive played after it outlives it (ADR 0107)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(
+            directory, host = host, archiveCacheMaxFiles = 2,
+            metadataFetcher = { postId, _ -> fixtureMetadata(framesJson("0001.png"), "https://example.test/$postId.zip") },
+        )
+        assertTrue(client.warmArchive("older"))
+        delay(CLOCK_STEP_MS)
+        assertTrue(client.warmArchive("recent"))
+        delay(CLOCK_STEP_MS)
+        assertTrue(client.sampleFrames("older", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)) is FrameSample.Frames)
+        assertEquals(2, host.requests.size)
+        delay(CLOCK_STEP_MS)
+
+        assertTrue(client.warmArchive("newest"))
+
+        assertEquals(2, directory.spoolFiles().size)
+        assertTrue(client.warmArchive("recent"))
+        assertEquals(3, host.requests.size)
+        assertTrue(client.warmArchive("older"))
+        assertEquals(4, host.requests.size)
     }
 
     @Test
@@ -140,7 +166,7 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
-    fun `sampling a cached archive whose frame is damaged reads it under a lease and discards it (ADR 0107, 0112)`() = runIo {
+    fun `sampling a cached archive whose frame is damaged discards it (ADR 0107, 0112)`() = runIo {
         val directory = temporaryFolder.newFolder()
         val host = ScriptedMediaHost(frameZip("0001.png", "0002.png", layout = ZipLayout.SIZED_DEFLATED))
         val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"), host = host)
@@ -195,5 +221,9 @@ class PixivUgoiraArchiveCacheTest {
         assertEquals(1, host.wholeRequests)
         assertEquals(FrameSample.Unreadable, client.sampleFrames("huge", count = 2, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)))
         assertEquals(2, host.wholeRequests)
+    }
+
+    private companion object {
+        const val CLOCK_STEP_MS = 5L
     }
 }

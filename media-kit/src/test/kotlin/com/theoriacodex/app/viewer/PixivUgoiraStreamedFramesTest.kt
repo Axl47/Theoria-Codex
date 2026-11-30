@@ -152,8 +152,10 @@ class PixivUgoiraStreamedFramesTest {
     }
 
     private fun streamed(archive: FakeArchive) = StreamedUgoiraFrames(archive, specs) {
-        object : UgoiraFrameSource {
+        object : CompleteUgoiraFrames {
             override suspend fun frame(spec: UgoiraFrameSpec) = centralDirectory(spec.fileName)
+
+            override fun holds(entry: UgoiraZipEntry) = true
 
             override fun close() = Unit
         }
