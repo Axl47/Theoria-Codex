@@ -33,18 +33,12 @@ class MediaSpoolOriginTest {
 
     @Test
     fun `ranges redirected to another file with the same length and ETag are not written, so the stream finishes the first file alone (ADR 0233)`() = spoolTest {
-        val host = ScriptedMediaHost(first).apply { holdWholeAfter = HELD.toLong() }
-        host.redirect = { _, index -> if (index >= 0) Redirect(SECOND_URL, second) else Redirect(FIRST_URL, first) }
-        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
-            withTimeoutOrNull(REFUSAL_WAIT_MS) { lease.entry.state.first { it.rangesRefused } }
-            host.holdWholeAfter = Long.MAX_VALUE
-            host.release()
-            assertArrayEquals(first, lease.awaitComplete().readBytes())
-            assertTrue(lease.entry.state.value.rangesRefused)
-            assertEquals(INITIAL_TRANSFER, lease.entry.state.value.transferId)
-        }
-        assertTrue("no range was issued", host.ranges.isNotEmpty())
-        assertEquals("the first stream did not finish the file", 1, host.wholeRequests)
+        assertRangesRefusedWhenRedirectedTo(SECOND_URL)
+    }
+
+    @Test
+    fun `ranges redirected to the same path with another query are another file, so they are not written either (ADR 0233)`() = spoolTest {
+        assertRangesRefusedWhenRedirectedTo(OTHER_QUERY_URL)
     }
 
     @Test
@@ -78,6 +72,21 @@ class MediaSpoolOriginTest {
         }
     }
 
+    private suspend fun assertRangesRefusedWhenRedirectedTo(rangeUrl: String) {
+        val host = ScriptedMediaHost(first).apply { holdWholeAfter = HELD.toLong() }
+        host.redirect = { _, index -> if (index >= 0) Redirect(rangeUrl, second) else Redirect(FIRST_URL, first) }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            withTimeoutOrNull(REFUSAL_WAIT_MS) { lease.entry.state.first { it.rangesRefused } }
+            host.holdWholeAfter = Long.MAX_VALUE
+            host.release()
+            assertArrayEquals(first, lease.awaitComplete().readBytes())
+            assertTrue(lease.entry.state.value.rangesRefused)
+            assertEquals(INITIAL_TRANSFER, lease.entry.state.value.transferId)
+        }
+        assertTrue("no range was issued", host.ranges.isNotEmpty())
+        assertEquals("the first stream did not finish the file", 1, host.wholeRequests)
+    }
+
     private fun spool(host: ScriptedMediaHost) = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
@@ -90,8 +99,9 @@ class MediaSpoolOriginTest {
         const val REFUSAL_WAIT_MS = 5_000L
         const val INITIAL_TRANSFER = 1L
         const val PACED_BYTES_PER_S = 2L * 1024 * 1024
-        const val FIRST_URL = "https://cdn.media.test/a.gif"
+        const val FIRST_URL = "https://cdn.media.test/download?id=1"
         const val SECOND_URL = "https://cdn.media.test/b.gif"
+        const val OTHER_QUERY_URL = "https://cdn.media.test/download?id=2"
         const val MODIFIED = "Mon, 30 Nov 2026 00:00:00 GMT"
         const val SECONDS_LATER = "Mon, 30 Nov 2026 00:00:30 GMT"
         const val MINUTE_LATER = "Mon, 30 Nov 2026 00:01:00 GMT"

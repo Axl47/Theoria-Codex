@@ -35,7 +35,7 @@ class SpoolAnswerTest {
     }
 
     @Test
-    fun `a range answered from another redirect target than the head's is not used and refuses ranges, whatever it carries, while a changed query is the same file (ADR 0233)`() {
+    fun `a range answered from another redirect target than the head's, a changed query included, is not used and refuses ranges, whatever it carries (ADR 0233)`() {
         val rows = listOf(
             answer(PARTIAL, "ETag" to ETAG, url = "https://media.test/b.gif") to RangeAnswer.Ignored,
             answer(PARTIAL, "ETag" to ETAG, url = "https://mirror.test/animation.gif") to RangeAnswer.Ignored,
@@ -43,7 +43,8 @@ class SpoolAnswerTest {
             answer(PARTIAL, "ETag" to ETAG, url = "https://media.test:8443/animation.gif") to RangeAnswer.Ignored,
             answer(PARTIAL, "ETag" to "\"v2\"", url = "https://media.test/b.gif") to RangeAnswer.Ignored,
             answer(OK, "ETag" to ETAG, url = "https://media.test/b.gif") to RangeAnswer.Ignored,
-            answer(PARTIAL, "ETag" to ETAG, url = "${ScriptedMediaHost.URL}?sig=2") to RangeAnswer.Partial,
+            answer(PARTIAL, "ETag" to ETAG, url = "${ScriptedMediaHost.URL}?sig=2") to RangeAnswer.Ignored,
+            answer(PARTIAL, "ETag" to ETAG, url = "${ScriptedMediaHost.URL}#frame") to RangeAnswer.Partial,
             answer(TOO_MANY_REQUESTS, url = "https://media.test/b.gif") to RangeAnswer.Throttled,
         )
         rows.forEachIndexed { row, (response, expected) ->
@@ -78,7 +79,8 @@ class SpoolAnswerTest {
         state = state.head(first.id, known).release(first.id)
         val rows = listOf(
             known to state.transferId,
-            known.copy(origin = answer(OK, url = "${ScriptedMediaHost.URL}?sig=2").origin()) to state.transferId,
+            known.copy(origin = answer(OK, url = "${ScriptedMediaHost.URL}#frame").origin()) to state.transferId,
+            known.copy(origin = answer(OK, url = "${ScriptedMediaHost.URL}?sig=2").origin()) to state.transferId + 1,
             known.copy(origin = answer(OK, url = "https://media.test/b.gif").origin()) to state.transferId + 1,
             known.copy(origin = null) to state.transferId + 1,
         )

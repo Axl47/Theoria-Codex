@@ -290,7 +290,8 @@ internal fun Response.validator(): String? = strongETag() ?: header("Last-Modifi
 
 internal fun Response.headValidator(): String? = strongETag() ?: header("Last-Modified")?.takeIf { strongDate() }
 
-internal fun Response.origin(): String = request.url.let { url -> "${url.scheme}://${url.host}:${url.port}${url.encodedPath}" }
+internal fun Response.origin(): String =
+    request.url.let { url -> "${url.scheme}://${url.host}:${url.port}${url.encodedPath}" + url.encodedQuery?.let { "?$it" }.orEmpty() }
 
 private fun Response.strongETag(): String? = header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") }
 
