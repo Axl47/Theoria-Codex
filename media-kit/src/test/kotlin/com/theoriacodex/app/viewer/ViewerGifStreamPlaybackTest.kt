@@ -1,13 +1,13 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
-import androidx.compose.ui.graphics.ImageBitmap
 import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
+import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.gif.FrameOptions
 import com.theoriacodex.app.media.gif.GifFrameIndex
@@ -19,8 +19,10 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.spool.SpoolLease
 import com.theoriacodex.app.media.spool.SpoolOrigin
+import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolRequest
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -59,7 +61,6 @@ class ViewerGifStreamPlaybackTest {
     private val played = decodeAll(gif)
     private val shown = CopyOnWriteArrayList<StreamedViewerGif?>()
     private val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
-    private val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
     private lateinit var spool: MediaSpool
 
     @After
@@ -68,7 +69,7 @@ class ViewerGifStreamPlaybackTest {
     @Test
     fun `the current page plays the arrived frames while the rest downloads, and after the end loops from the spool without another request (ADR 0238)`() =
         playback(gif, holdAt = gif.size / 2L) { host, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), poster, shown::add) { it } }
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
             until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 2 }
             val streamed = checkNotNull(shown.last())
             val partial = checkNotNull(streamed.timeline.value)
@@ -89,6 +90,24 @@ class ViewerGifStreamPlaybackTest {
         }
 
     @Test
+    fun `a file that is already complete is shown after its header and frame 1 are indexed, before the rest is scanned (ADR 0238)`() =
+        playback(gif, holdAt = Long.MAX_VALUE) { _, lease ->
+            lease.views.first { it.outcome == SpoolOutcome.Complete }
+            val framesWhenShown = CopyOnWriteArrayList<Int>()
+            val load = async {
+                streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, { gif ->
+                    gif?.let { framesWhenShown += it.timeline.value?.frames?.frameCount ?: -1 }
+                    shown.add(gif)
+                }) { it }
+            }
+            until { shown.lastOrNull()?.timeline?.value?.complete == true }
+
+            assertEquals(listOf(1), framesWhenShown.toList())
+            assertEquals(played.size, checkNotNull(shown.last()).timeline.value?.frames?.frameCount)
+            load.cancel()
+        }
+
+    @Test
     fun `a download that restarts with another version drops the old player and plays the new transfer's bytes (ADR 0238)`() {
         val newer = randomGif(52, 32, 24, 30, 64, FrameOptions()).encode()
         val (older, frameEnd) = paddedAfterFirstFrame(gif)
@@ -105,7 +124,7 @@ class ViewerGifStreamPlaybackTest {
             }
         }
         playback(older, holdAt = Long.MAX_VALUE, setup = stalledOnce) { _, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), poster, shown::add) { it } }
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
             until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 1 }
             val old = checkNotNull(shown.last())
 
@@ -128,7 +147,7 @@ class ViewerGifStreamPlaybackTest {
     fun `a file the streaming decoder rejects falls back to the complete-file decoder from the same download and drops the streamed player (ADR 0231, 0238)`() {
         val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
         playback(corrupt, holdAt = Long.MAX_VALUE) { host, lease ->
-            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), poster, shown::add) { bytes -> bytes }
+            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
 
             assertEquals(corrupt.size, checkNotNull(decoded).size)
             assertSame(null, shown.last())
@@ -141,7 +160,7 @@ class ViewerGifStreamPlaybackTest {
     fun `when the complete-file decoder rejects the file too, the load ends empty and keeps the download for the last fallback (ADR 0238)`() {
         val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
         playback(corrupt, holdAt = Long.MAX_VALUE) { host, lease ->
-            val decoded = streamDecoded<ByteArray>(ViewerGifStream(lease), MutableStateFlow(true), poster, shown::add) { null }
+            val decoded = streamDecoded<ByteArray>(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { null }
 
             assertNull(decoded)
             assertSame(null, shown.lastOrNull())
@@ -152,7 +171,39 @@ class ViewerGifStreamPlaybackTest {
         }
     }
 
-    private fun paddedAfterFirstFrame(bytes: ByteArray): Pair<ByteArray, Long> {
+    @Test
+    fun `a download slower than the idle window keeps playing as long as it keeps making progress (ADR 0238)`() {
+        val (slow, _) = paddedAfterFirstFrame(gif, SLOW_PADDING_BLOCKS)
+        val host = ScriptedMediaHost(slow, bytesPerSecond = PACE_BYTES * MILLIS_PER_SECOND / PACE_CHUNK_MS)
+        playback(host) { _, lease ->
+            val began = System.nanoTime()
+            val load = async { streamDecoded(ViewerGifStream(lease, idleTimeoutMs = IDLE_MS), MutableStateFlow(true), start, shown::add) { it } }
+            until { start.hasLoaded || load.isCompleted }
+            val elapsedMs = (System.nanoTime() - began) / NANOS_PER_MILLI
+
+            assertTrue("the download took $elapsedMs ms", elapsedMs > IDLE_MS * 2)
+            assertTrue(load.isActive)
+            assertEquals(true, shown.last()?.timeline?.value?.complete)
+            load.cancel()
+        }
+    }
+
+    @Test
+    fun `a download that makes no progress for the idle window ends the load (ADR 0238)`() {
+        val host = ScriptedMediaHost(gif).apply {
+            holdWholeAfter = gif.size / 2L
+            holdRanges = true
+        }
+        playback(host) { _, lease ->
+            val failure = runCatching { streamDecoded(ViewerGifStream(lease, idleTimeoutMs = IDLE_MS), MutableStateFlow(true), start, shown::add) { it } }
+
+            assertTrue("${failure.exceptionOrNull()}", failure.exceptionOrNull() is IOException)
+            assertFalse(start.hasLoaded)
+            assertNull(lease.view.outcome)
+        }
+    }
+
+    private fun paddedAfterFirstFrame(bytes: ByteArray, blocks: Int = PADDING_BLOCKS): Pair<ByteArray, Long> {
         val index = GifFrameIndex(GifInput { position, buffer, offset, length ->
             bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + length)
             length
@@ -161,7 +212,7 @@ class ViewerGifStreamPlaybackTest {
         while (index.advance(end, inputComplete = false).frameCount == 0) end += 1
         val comment = ByteArrayOutputStream().apply {
             write(byteArrayOf(0x21, 0xFE.toByte()))
-            repeat(PADDING_BLOCKS) {
+            repeat(blocks) {
                 write(MAX_SUB_BLOCK)
                 write(ByteArray(MAX_SUB_BLOCK))
             }
@@ -175,9 +226,10 @@ class ViewerGifStreamPlaybackTest {
         holdAt: Long,
         setup: ScriptedMediaHost.() -> Unit = {},
         block: suspend CoroutineScope.(ScriptedMediaHost, SpoolLease) -> Unit,
-    ) = runBlocking(Dispatchers.IO) {
+    ) = playback(ScriptedMediaHost(bytes).apply { holdWholeAfter = holdAt }.apply(setup), block)
+
+    private fun playback(host: ScriptedMediaHost, block: suspend CoroutineScope.(ScriptedMediaHost, SpoolLease) -> Unit) = runBlocking(Dispatchers.IO) {
         withTimeout(TIMEOUT_MS) {
-            val host = ScriptedMediaHost(bytes).apply { holdWholeAfter = holdAt }.apply(setup)
             spool = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
             spool.open(SpoolRequest(URL, emptyMap()), AdmissionRole.ACTIVE) { lease -> block(host, lease) }
             host.release()
@@ -194,8 +246,21 @@ class ViewerGifStreamPlaybackTest {
         const val STALLED_PAST_FRAME = 1_000L
         const val PADDING_BLOCKS = 4_096
         const val MAX_SUB_BLOCK = 255
+        const val SLOW_PADDING_BLOCKS = 960
+        const val PACE_BYTES = 16L * 1024
+        const val PACE_CHUNK_MS = 60L
+        const val MILLIS_PER_SECOND = 1_000L
+        const val NANOS_PER_MILLI = 1_000_000L
+        const val IDLE_MS = 300L
         const val STALL_MS = 200L
         const val POLL_MS = 5L
         const val TIMEOUT_MS = 20_000L
     }
+}
+
+internal object SilentTrace : MediaTraceWriter {
+    override fun begin(name: String, cookie: Int) = Unit
+    override fun end(name: String, cookie: Int) = Unit
+    override fun endAbandoned(name: String, cookie: Int) = Unit
+    override fun endUnmeasured(name: String, cookie: Int) = Unit
 }

@@ -22,22 +22,28 @@ internal class GifMotionProgress(
     val complete: Boolean,
 )
 
-internal fun gifMotionMayStart(policy: MediaMotionStart, progress: GifMotionProgress): Boolean = when {
-    progress.complete -> true
-    progress.arrivedFrames < 2 -> false
-    policy == MediaMotionStart.INSTANT -> true
-    else -> progress.leadReady() || progress.onPace()
+enum class GifMotionRule { COMPLETE, INSTANT, PACE, LEAD }
+
+internal fun gifMotionRule(policy: MediaMotionStart, progress: GifMotionProgress, heldAtMs: Long? = null): GifMotionRule? = when {
+    progress.complete -> GifMotionRule.COMPLETE
+    progress.arrivedFrames < 2 -> null
+    policy == MediaMotionStart.INSTANT -> GifMotionRule.INSTANT
+    progress.onPaceFrom(heldAtMs ?: 0L) -> GifMotionRule.PACE
+    progress.leadFrom(heldAtMs) && (policy == MediaMotionStart.ADAPTIVE_GATE || progress.totalBytes == null) -> GifMotionRule.LEAD
+    else -> null
 }
 
-private fun GifMotionProgress.leadReady(): Boolean =
-    arrivedPlayMs >= GIF_MOTION_LEAD_MS && (totalBytes == null || arrivedBytes >= totalBytes * GIF_MOTION_LEAD_FRACTION)
+private fun GifMotionProgress.leadFrom(heldAtMs: Long?): Boolean = when (heldAtMs) {
+    null -> arrivedPlayMs >= GIF_MOTION_LEAD_MS && (totalBytes == null || arrivedBytes >= totalBytes * GIF_MOTION_LEAD_FRACTION)
+    else -> arrivedPlayMs - heldAtMs >= GIF_MOTION_LEAD_MS
+}
 
-private fun GifMotionProgress.onPace(): Boolean {
+private fun GifMotionProgress.onPaceFrom(positionMs: Long): Boolean {
     val total = totalBytes ?: return false
     val rate = bytesPerSecond?.takeIf { it > 0.0 } ?: return false
     if (arrivedFrames < GIF_MOTION_PACE_MIN_FRAMES || arrivedBytes <= 0L) return false
     val remainingDownloadMs = (total - arrivedBytes).coerceAtLeast(0L) / rate * MS_PER_SECOND
-    val playUntilEndMs = arrivedPlayMs.toDouble() * total / arrivedBytes
+    val playUntilEndMs = arrivedPlayMs.toDouble() * total / arrivedBytes - positionMs
     return remainingDownloadMs <= playUntilEndMs
 }
 

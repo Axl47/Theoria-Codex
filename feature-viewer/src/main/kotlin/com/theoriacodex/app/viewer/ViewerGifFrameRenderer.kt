@@ -23,6 +23,7 @@ internal class ViewerGifFrameRenderer(
     private val height: Int,
     private val start: MediaStart? = null,
     private val frameAt: (positionMs: Int) -> Int = { it },
+    private val partial: () -> Boolean = { false },
     private val drawFrame: (Bitmap, frame: Int) -> Boolean?,
 ) {
     var frame by mutableStateOf<ImageBitmap?>(null)
@@ -93,7 +94,7 @@ internal class ViewerGifFrameRenderer(
     private fun noteStart(changed: Boolean) {
         val start = start ?: return
         when {
-            !firstShown -> { firstShown = true; start.firstFrame() }
+            !firstShown -> { firstShown = true; start.firstFrame(fromPrefix = partial()) }
             changed -> { moved = true; start.firstMotion() }
         }
     }
@@ -106,7 +107,7 @@ internal class ViewerGifFrameRenderer(
             }
 
         fun of(gif: StreamedViewerGif, width: Int, height: Int, start: MediaStart? = null) =
-            ViewerGifFrameRenderer(width, height, start, { gif.frameAt(it.toLong()) }) { bitmap, frame ->
+            ViewerGifFrameRenderer(width, height, start, { gif.frameAt(it.toLong()) }, { gif.timeline.value?.complete == false }) { bitmap, frame ->
                 if (gif.draw(bitmap, frame)) true else null
             }
 

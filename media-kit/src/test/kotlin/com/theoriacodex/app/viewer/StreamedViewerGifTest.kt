@@ -1,6 +1,8 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.diagnostics.MediaMotionStart
+import com.theoriacodex.app.media.gif.FixtureFrame
+import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.app.media.gif.FrameOptions
 import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.GifLimits
@@ -64,6 +66,31 @@ class StreamedViewerGifTest {
         listOf(9, 2, 6, 0, 9).forEach { assertFrame(gif, it) }
         assertEquals(9, gif.frameAt(Long.MAX_VALUE))
         assertEquals(timeline.durationMs, timeline.frames.frameEndMs(9))
+    }
+
+    @Test
+    fun `after the adaptive gate opens, playback held at the frontier resumes only on a fresh 1,5 s lead or at the end of the file (ADR 0238)`() {
+        val steady = FixtureGif(
+            8, 8,
+            List(STEADY_FRAMES) { index -> FixtureFrame(0, 0, 8, 8, ByteArray(64) { (index % 4).toByte() }, delayCentiseconds = STEADY_DELAY_CS) },
+            globalPalette = IntArray(4) { it * 0x404040 },
+        ).encode()
+        val source = FakeSpool(steady)
+        val gif = source.gif(MediaMotionStart.ADAPTIVE_GATE)
+        fun arriveThrough(frame: Int, outcome: SpoolOutcome? = null): ViewerGifTimeline {
+            source.arrive(if (outcome == null) endOfFrame(frame, steady) else steady.size.toLong(), outcome)
+            gif.offer(source.view, current = true)
+            return checkNotNull(gif.timeline.value)
+        }
+
+        assertEquals(1_500L, arriveThrough(5).playableUntilMs)
+        assertEquals(GifMotionRule.LEAD, gif.motionRule)
+        val held = arriveThrough(7)
+        assertEquals(2_000L, held.durationMs)
+        assertEquals(1_500L, held.playableUntilMs)
+        assertTrue(held.stalled(1_499L, playing = true))
+        assertEquals(3_000L, arriveThrough(11).playableUntilMs)
+        assertEquals(3_000L, arriveThrough(11, SpoolOutcome.Complete).playableUntilMs)
     }
 
     @Test
@@ -135,8 +162,8 @@ class StreamedViewerGifTest {
         assertArrayEquals("frame $frame", played[frame].pixels, checkNotNull(gif.decodeFrame(frame)) { "frame $frame was not decoded" })
     }
 
-    private fun endOfFrame(frame: Int): Long {
-        val probe = FakeSpool(bytes)
+    private fun endOfFrame(frame: Int, data: ByteArray = bytes): Long {
+        val probe = FakeSpool(data)
         val gif = probe.gif(MediaMotionStart.INSTANT)
         var available = 0L
         while ((gif.timeline.value?.frames?.frameCount ?: 0) <= frame) {
@@ -173,6 +200,8 @@ class StreamedViewerGifTest {
     }
 
     private companion object {
+        const val STEADY_FRAMES = 12
+        const val STEADY_DELAY_CS = 25
         const val UNKNOWN_BLOCK: Byte = 0x55
     }
 }

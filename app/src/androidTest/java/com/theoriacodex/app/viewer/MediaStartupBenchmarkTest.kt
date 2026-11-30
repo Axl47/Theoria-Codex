@@ -70,6 +70,9 @@ class MediaStartupBenchmarkTest {
     fun gifLargeFirstFrame() = gifStartup("gifLargeFirstFrame", GIF_LARGE_FIRST, "gif_large_first")
 
     @Test
+    fun gifOrdinary() = gifStartup("gifOrdinary", GIF_ORDINARY, "gif_ordinary")
+
+    @Test
     fun mp4Faststart() = videoStartup("mp4Faststart", MP4_FASTSTART, "mp4_faststart", moovFirst = true)
 
     @Test
@@ -106,7 +109,7 @@ class MediaStartupBenchmarkTest {
         val demandAt = SystemClock.elapsedRealtime()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings, demandedAtMs = demandAt)
         val shown = MutableStateFlow<StreamedViewerGif?>(null)
-        val load = scope.async { loadStreamedViewerGif(context, url(server, name), source, flowOf(true), ViewerGifPoster(start)) { shown.value = it } }
+        val load = scope.async { loadStreamedViewerGif(context, url(server, name), source, flowOf(true), start) { shown.value = it } }
         val gif = withTimeout(GIF_TIMEOUT_MS) { shown.filterNotNull().first() }
         val renderThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val played = withContext(renderThread) { withTimeout(GIF_TIMEOUT_MS) { playFirstLoop(gif, start) } }
@@ -138,7 +141,7 @@ class MediaStartupBenchmarkTest {
                 .put("${prefix}_peak_rss_mb", megabytes(peak.peakRssBytes))
                 .put("${prefix}_peak_heap_delta_mb", megabytes(peak.peakBytes - peak.baselineBytes))
                 .put("diagnostics", JSONObject().put("fileMb", megabytes(fileBytes)).put("frames", played.frames)
-                    .put("motionStart", event.motionStart?.name).put("decoder", event.decoder?.name)
+                    .put("motionStart", event.motionStart?.name).put("motionRule", gif.motionRule?.name).put("decoder", event.decoder?.name)
                     .put("connections", server.connectionCount()).put("server", served)),
         )
     }
@@ -159,7 +162,7 @@ class MediaStartupBenchmarkTest {
             }
             val frame = gif.frameAt(playback.positionMs)
             if (frame != rendered && gif.draw(bitmap, frame)) {
-                if (rendered < 0) start.firstFrame() else start.firstMotion()
+                if (rendered < 0) start.firstFrame(fromPrefix = !now.complete) else start.firstMotion()
                 rendered = frame
             }
             if (ended) return PlayedLoop(bitmap, frame + 1)
@@ -301,6 +304,7 @@ internal fun topLevelBoxes(file: File): List<String> = RandomAccessFile(file, "r
 
 private const val GIF_SMALL_FIRST = "startup/gif_small_first.gif"
 private const val GIF_LARGE_FIRST = "startup/gif_large_first.gif"
+private const val GIF_ORDINARY = "startup/gif_ordinary.gif"
 private const val MP4_FASTSTART = "startup/faststart.mp4"
 private const val MP4_TRAILING_MOOV = "startup/trailing_moov.mp4"
 private const val HLS_PLAYLIST = "startup/hls/index.m3u8"

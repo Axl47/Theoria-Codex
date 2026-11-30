@@ -60,11 +60,14 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
             compose.onAllNodes(isSelected()).fetchSemanticsNodes()
                 .any { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() == "Open post journey-$GIF_POST" }
         }
+        poll("the loading thumbnail shows while nothing has arrived") { mediaColour() == Color.MAGENTA }
         server.release()
         val seen = mutableSetOf<Int>()
-        poll("the GIF moves while its file is still arriving") {
+        val colours = mutableSetOf<Int>()
+        poll("the GIF's pixels and position move while its file is still arriving") {
             positionSeconds()?.let(seen::add)
-            seen.size >= MOVING_SAMPLES && servedBytes() < gifBytes
+            colours += mediaColour()
+            seen.size >= MOVING_SAMPLES && colours.size > MOVING_SAMPLES && servedBytes() < gifBytes
         }
         assertFalse("no spinner sits over the playing GIF", spinnerShown())
 
@@ -93,7 +96,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         val deadline = SystemClock.uptimeMillis() + DOWNLOAD_TIMEOUT_MS
         while (!condition()) {
             if (SystemClock.uptimeMillis() > deadline) {
-                fail("Timed out waiting until $what; served ${servedBytes()} of $gifBytes bytes; progress nodes: ${progressNodes().map { "${it.className} ${it.rangeInfo?.current}" }}; labels: ${allNodes().mapNotNull { it.text ?: it.contentDescription }}")
+                fail("Timed out waiting until $what; served ${servedBytes()} of $gifBytes bytes; progress nodes: ${progressSummary()}; labels: ${allNodes().mapNotNull { it.text ?: it.contentDescription }}")
             }
             runFrames(POLL_MS)
         }
@@ -115,7 +118,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
     private fun progressNodes(): List<AccessibilityNodeInfo> =
         allNodes().filter { it.isVisibleToUser && it.className?.toString() in PROGRESS_CLASSES }
 
-    private fun shownTimeline(): AccessibilityNodeInfo? = progressNodes().firstOrNull { it.rangeInfo != null }
+    private fun shownTimeline(): AccessibilityNodeInfo? = progressNodes().firstOrNull { !it.indeterminate() }
 
     private fun timeline(): AccessibilityNodeInfo? = shownTimeline() ?: run {
         tapMedia()
@@ -138,7 +141,17 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
             ?.destructured?.let { (minutes, seconds) -> minutes.toInt() * SECONDS_PER_MINUTE + seconds.toInt() }
     }
 
-    private fun spinnerShown(): Boolean = progressNodes().any { it.rangeInfo == null }
+    private fun mediaColour(): Int {
+        val screen = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        return screen.getPixel((screen.width * SAMPLE_X_FRACTION).toInt(), screen.height / 2).also { screen.recycle() }
+    }
+
+    private fun progressSummary(): List<String> = allNodes().filter { it.className?.toString() in PROGRESS_CLASSES || it.rangeInfo != null }.map { "${it.className} visible=${it.isVisibleToUser} type=${it.rangeInfo?.type} at ${it.rangeInfo?.current} ${Rect().also(it::getBoundsInScreen)}" }
+
+    private fun spinnerShown(): Boolean = progressNodes().any { it.indeterminate() }
+
+    private fun AccessibilityNodeInfo.indeterminate(): Boolean =
+        rangeInfo.let { it == null || it.type == AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INDETERMINATE }
 
     private fun literalGif(width: Int, height: Int, frames: Int): ByteArray = ByteArrayOutputStream().apply {
         write("GIF89a".toByteArray())
@@ -212,6 +225,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         const val LATE_SECONDS = 4
         const val SECONDS_PER_MINUTE = 60
         val TIME_LABEL = Regex("""(\d+):(\d{2}) / \d+:\d{2}""")
+        const val SAMPLE_X_FRACTION = 0.3f
         const val SCRUB_FRACTION = 0.1f
         const val SCRUB_NUDGE = 20
         const val SWIPE_STEPS = 10

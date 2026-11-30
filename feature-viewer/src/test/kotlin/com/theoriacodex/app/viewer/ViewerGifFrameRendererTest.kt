@@ -15,6 +15,7 @@ import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -90,6 +91,34 @@ class ViewerGifFrameRendererTest {
         val event = log.snapshot().single().event
         assertEquals(10L, event.firstFrameMs)
         assertEquals(30L, event.firstMotionMs)
+    }
+
+    @Test
+    fun `a first frame drawn while the file is still arriving is timed once as a prefix frame, and one drawn from a complete file is not (ADR 0227, 0235)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        listOf(true, false).forEach { partial ->
+            val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
+            val renderer = ViewerGifFrameRenderer(4, 4, start, partial = { partial }) { bitmap, positionMs ->
+                bitmap.eraseColor(if (positionMs < 100) Color.RED else Color.BLUE)
+                true
+            }
+            now = 40L
+            renderer.request(0)
+            awaitFrame(renderer, Color.RED)
+            now = 90L
+            renderer.request(BLUE_MS)
+            awaitFrame(renderer, Color.BLUE)
+            start.finish()
+            renderer.close()
+        }
+
+        val (streaming, complete) = log.snapshot().map { it.event }
+        assertEquals(40L, streaming.firstFrameMs)
+        assertEquals(true, streaming.prefixFrame)
+        assertEquals(90L, streaming.firstMotionMs)
+        assertEquals(40L, complete.firstFrameMs)
+        assertNotEquals(true, complete.prefixFrame)
     }
 
     @Test

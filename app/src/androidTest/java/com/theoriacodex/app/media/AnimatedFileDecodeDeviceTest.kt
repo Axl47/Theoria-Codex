@@ -8,7 +8,6 @@ import android.os.Debug
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.ImageLoader
@@ -34,7 +33,6 @@ import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.UgoiraSizeBucket
 import com.theoriacodex.app.viewer.StreamedViewerGif
-import com.theoriacodex.app.viewer.ViewerGifPoster
 import com.theoriacodex.app.viewer.loadStreamedViewerGif
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.PixivAuthTokens
@@ -127,16 +125,7 @@ class AnimatedFileDecodeDeviceTest {
     }
 
     @Test
-    fun viewerGifPosterPaintsATransparentFirstFrameOnBlack_adr_0235() = runBlocking<Unit> {
-        val poster = ViewerGifPoster(null)
-        poster.offer(halfTransparentGif())
-        val frame = checkNotNull(poster.frame).asAndroidBitmap()
-        assertEquals(android.graphics.Color.BLACK, frame.getPixel(0, 0))
-        assertEquals(android.graphics.Color.BLUE, frame.getPixel(0, GIF_SIDE - 1))
-    }
-
-    @Test
-    fun viewerGifTimesOnlyItsColdDownloadAndAnimatesFromCacheWithoutAPoster_adr_0235() = runBlocking<Unit> {
+    fun viewerGifTimesOnlyItsColdDownloadAndAnimatesFromCache_adr_0235() = runBlocking<Unit> {
         val root = File(context.cacheDir, "viewer-gif-device-test").apply { deleteRecursively(); mkdirs() }
         val name = "viewer-${SystemClock.elapsedRealtimeNanos()}.gif"
         File(root, name).writeBytes(tinyDelayGif(paddingBytes = 0))
@@ -146,11 +135,10 @@ class AnimatedFileDecodeDeviceTest {
                 val current = MutableStateFlow(true)
                 val timings = MediaTimingLog()
                 val coldStart = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings)
-                val cold = playUntilLoaded(url, current, ViewerGifPoster(coldStart))
+                val cold = playUntilLoaded(url, current, coldStart)
                 coldStart.finish()
                 val warmStart = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings)
-                val poster = ViewerGifPoster(warmStart)
-                val playing = playUntilLoaded(url, current, poster)
+                val playing = playUntilLoaded(url, current, warmStart)
                 warmStart.finish()
                 val (coldEvent, warmEvent) = timings.snapshot().map { it.event }
 
@@ -159,7 +147,6 @@ class AnimatedFileDecodeDeviceTest {
                     android.graphics.Color.RED to android.graphics.Color.BLUE,
                     pixelAt(playing, timeMs = 0) to pixelAt(playing, timeMs = GIF_PATCHED_DELAY_MS.toInt() + GIF_PATCHED_DELAY_MS.toInt() / 2),
                 )
-                assertEquals(null, poster.frame)
                 assertEquals(1, server.snapshot().getJSONObject("/$name").optInt("requests"))
                 assertEquals(MediaStartPath.NETWORK to MediaStartPath.CACHE, coldEvent.path to warmEvent.path)
                 assertTrue("cold first byte ${coldEvent.firstByteMs}", requireNotNull(coldEvent.firstByteMs) >= 0)
@@ -291,12 +278,12 @@ class AnimatedFileDecodeDeviceTest {
         return bitmap.getPixel(0, 0)
     }
 
-    private suspend fun playUntilLoaded(url: String, current: MutableStateFlow<Boolean>, poster: ViewerGifPoster): StreamedViewerGif = coroutineScope {
+    private suspend fun playUntilLoaded(url: String, current: MutableStateFlow<Boolean>, start: MediaStart): StreamedViewerGif = coroutineScope {
         val shown = MutableStateFlow<StreamedViewerGif?>(null)
-        val load = launch(Dispatchers.IO) { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster) { gif -> if (gif != null) shown.value = gif } }
+        val load = launch(Dispatchers.IO) { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, start) { gif -> if (gif != null) shown.value = gif } }
         val gif = shown.filterNotNull().first()
         gif.timeline.first { it?.complete == true }
-        while (poster.start?.hasLoaded == false) delay(POLL_MS)
+        while (!start.hasLoaded) delay(POLL_MS)
         load.cancelAndJoin()
         gif
     }
@@ -332,26 +319,6 @@ class AnimatedFileDecodeDeviceTest {
             out.write(GIF_MIN_CODE_SIZE)
             out.writeSubBlocks(uncompressedLzw(ByteArray(GIF_SIDE * GIF_SIDE) { color.toByte() }))
         }
-        out.write(0x3B)
-        return out.toByteArray()
-    }
-
-    private fun halfTransparentGif(): ByteArray {
-        val out = ByteArrayOutputStream()
-        out.write("GIF89a".toByteArray())
-        out.writeShortLe(GIF_SIDE)
-        out.writeShortLe(GIF_SIDE)
-        out.write(byteArrayOf(0xF6.toByte(), 0, 0))
-        repeat(GIF_PALETTE_SIZE) { index -> out.write(if (index == 1) byteArrayOf(0, 0, -1) else byteArrayOf(-1, 0, 0)) }
-        out.write(byteArrayOf(0x21, 0xF9.toByte(), 4, 1, 0, 0, 0, 0))
-        out.write(0x2C)
-        out.writeShortLe(0)
-        out.writeShortLe(0)
-        out.writeShortLe(GIF_SIDE)
-        out.writeShortLe(GIF_SIDE)
-        out.write(0)
-        out.write(GIF_MIN_CODE_SIZE)
-        out.writeSubBlocks(uncompressedLzw(ByteArray(GIF_SIDE * GIF_SIDE) { if (it < GIF_SIDE * GIF_SIDE / 2) 0 else 1 }))
         out.write(0x3B)
         return out.toByteArray()
     }

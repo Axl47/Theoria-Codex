@@ -1,7 +1,6 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
-import androidx.compose.ui.graphics.ImageBitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
@@ -13,6 +12,7 @@ import com.theoriacodex.domain.model.SourceKey
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -28,7 +28,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,7 +52,7 @@ class ViewerGifStreamLoadTest {
     }
 
     @Test
-    fun `a neighbour paints frame 1 from its partial file, is promoted when it becomes the page, and leaving it cancels the download (ADR 0235)`() = runBlocking(Dispatchers.IO) {
+    fun `a neighbour indexes frame 1 from its partial file, is promoted when it becomes the page, and leaving it cancels the download (ADR 0235)`() = runBlocking(Dispatchers.IO) {
         val requests = AtomicInteger()
         val disconnected = AtomicBoolean(false)
         server.createContext("/") { exchange ->
@@ -79,13 +79,14 @@ class ViewerGifStreamLoadTest {
         server.start()
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
-        val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
         val current = MutableStateFlow(false)
         val url = "http://127.0.0.1:${server.address.port}/neighbour.gif"
+        var shown: StreamedViewerGif? = null
 
         withTimeout(TIMEOUT_MS) {
-            val load = scope.launch { loadStreamedViewerGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, current, poster) {} }
-            until { poster.frame != null }
+            val load = scope.launch { loadStreamedViewerGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, current, start) { gif -> if (gif != null) shown = gif } }
+            until { (shown?.timeline?.value?.frames?.frameCount ?: 0) >= 1 }
+            assertFalse(checkNotNull(shown?.timeline?.value).complete)
             current.value = true
             until { start.promoted == true }
             load.cancelAndJoin()
@@ -95,14 +96,13 @@ class ViewerGifStreamLoadTest {
 
         val event = log.snapshot().single().event
         assertEquals(MediaStartPath.NETWORK, event.path)
-        assertEquals(true, event.prefixFrame)
         assertEquals(true, event.promoted)
         assertEquals(null, event.loadedMs)
         assertEquals(1, requests.get())
     }
 
     @Test
-    fun `a GIF already on disk opens without a frame-1 painter and sends no second request (ADR 0235)`() = runBlocking(Dispatchers.IO) {
+    fun `a GIF already on disk opens from the cache and sends no second request (ADR 0235)`() = runBlocking(Dispatchers.IO) {
         val requests = AtomicInteger()
         server.createContext("/") { exchange ->
             requests.incrementAndGet()
@@ -115,30 +115,30 @@ class ViewerGifStreamLoadTest {
         val context = RuntimeEnvironment.getApplication()
         val current = MutableStateFlow(true)
         val warm = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
-        withTimeout(TIMEOUT_MS) { playUntilLoaded(context, url, current, ViewerGifPoster(warm, render = { ImageBitmap(1, 1) }, publish = { it() })) }
-        assertEquals(null, openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.posterSteps() })
+        withTimeout(TIMEOUT_MS) { playUntilLoaded(context, url, current, warm) }
+        assertTrue(openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.complete })
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
-        val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
 
-        val shown = withTimeout(TIMEOUT_MS) { playUntilLoaded(context, url, current, poster) }
+        val shown = withTimeout(TIMEOUT_MS) { playUntilLoaded(context, url, current, start) }
         start.finish()
 
         assertNotNull(shown.timeline.value)
 
         val event = log.snapshot().single().event
         assertEquals(MediaStartPath.CACHE, event.path)
-        assertEquals(null, poster.frame)
-        assertNotEquals(true, event.prefixFrame)
+        assertEquals(null, event.firstByteMs)
         assertEquals(1, requests.get())
     }
 
     @Test
-    fun `a candidate that paints frame 1 and times its first bytes but yields no GIF clears its poster as it fails and leaves no timing on the finished copy that follows (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
+    fun `a candidate that shows its player and times its first bytes but yields no GIF drops its player as it fails and leaves no timing on the finished copy that follows (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
         val log = MediaTimingLog()
-        fun poster() = ViewerGifPoster(MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace), render = { ImageBitmap(1, 1) }, publish = { it() })
-        val retried = poster()
+        fun start() = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
+        val retried = start()
+        val rejectedShown = AtomicBoolean(false)
         val rejectedTimed = AtomicBoolean(false)
+        val rejectedPlayers = CopyOnWriteArrayList<StreamedViewerGif?>()
         server.createContext("/") { exchange ->
             exchange.responseHeaders.add("Content-Type", "image/gif")
             exchange.sendResponseHeaders(HTTP_OK, GIF.size.toLong())
@@ -147,8 +147,8 @@ class ViewerGifStreamLoadTest {
                     body.write(REJECTED, 0, FRAME_END + SENT_PAST_FRAME)
                     body.flush()
                     val deadline = System.currentTimeMillis() + TIMEOUT_MS
-                    while ((retried.frame == null || retried.start?.hasFirstByte != true) && System.currentTimeMillis() < deadline) Thread.sleep(POLL_MS)
-                    rejectedTimed.set(retried.frame != null && retried.start?.hasFirstByte == true)
+                    while ((!rejectedShown.get() || !retried.hasFirstByte) && System.currentTimeMillis() < deadline) Thread.sleep(POLL_MS)
+                    rejectedTimed.set(rejectedShown.get() && retried.hasFirstByte)
                     body.write(REJECTED, FRAME_END + SENT_PAST_FRAME, REJECTED.size - FRAME_END - SENT_PAST_FRAME)
                 } else {
                     body.write(GIF)
@@ -160,19 +160,21 @@ class ViewerGifStreamLoadTest {
         val base = "http://127.0.0.1:${server.address.port}"
         val context = RuntimeEnvironment.getApplication()
         val current = MutableStateFlow(true)
-        val cold = poster()
+        val cold = start()
         withTimeout(TIMEOUT_MS) { playUntilLoaded(context, "$base/finished.gif", current, cold) }
-        checkNotNull(cold.start).finish()
+        cold.finish()
         withTimeout(TIMEOUT_MS) {
-            val rejected = loadStreamedGif(context, "$base/rejected.gif", SourceKey.PIXIV, current, retried, {}) { bytes -> bytes.takeIf { it.contentEquals(GIF) } }
+            val rejected = loadStreamedGif(context, "$base/rejected.gif", SourceKey.PIXIV, current, retried, { gif ->
+                rejectedPlayers += gif
+                if (gif != null) rejectedShown.set(true)
+            }) { bytes -> bytes.takeIf { it.contentEquals(GIF) } }
             assertEquals(null, rejected)
-            assertEquals(null, retried.frame)
+            assertEquals(null, rejectedPlayers.last())
             playUntilLoaded(context, "$base/finished.gif", current, retried)
         }
-        checkNotNull(retried.start).finish()
+        retried.finish()
 
         assertTrue(rejectedTimed.get())
-        assertEquals(null, retried.frame)
         val (first, second) = log.snapshot().map { it.event }
         assertEquals(MediaStartPath.NETWORK, first.path)
         assertTrue(requireNotNull(first.firstByteMs) >= 0)
@@ -180,10 +182,10 @@ class ViewerGifStreamLoadTest {
         assertEquals(null, second.firstByteMs)
     }
 
-    private suspend fun playUntilLoaded(context: Application, url: String, current: MutableStateFlow<Boolean>, poster: ViewerGifPoster): StreamedViewerGif {
+    private suspend fun playUntilLoaded(context: Application, url: String, current: MutableStateFlow<Boolean>, start: MediaStart): StreamedViewerGif {
         var shown: StreamedViewerGif? = null
-        val load = scope.launch { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster) { gif -> if (gif != null) shown = gif } }
-        until { checkNotNull(poster.start).hasLoaded && shown != null }
+        val load = scope.launch { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, start) { gif -> if (gif != null) shown = gif } }
+        until { start.hasLoaded && shown != null }
         load.cancelAndJoin()
         return checkNotNull(shown)
     }

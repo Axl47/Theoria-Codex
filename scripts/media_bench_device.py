@@ -45,12 +45,13 @@ SCENARIO_CLASSES = {
     **{name: BUFFERING_CLASS for name in (
         "feedToViewer", "viewerSeekAndScrub", "viewerInstantDrag", "galleryPaging", "viewerSwipe", "feedScroll")},
     **{name: STARTUP_CLASS for name in (
-        "gifSmallFirstFrame", "gifLargeFirstFrame", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
+        "gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
 STARTUP = MEDIA / "startup"
 GIF_TARGET_BYTES = 50_000_000
 GIF_WIDTH, GIF_HEIGHT = 1920, 1080
+ORDINARY_GIF_WIDTH, ORDINARY_GIF_HEIGHT, ORDINARY_GIF_TARGET_BYTES = 480, 270, 5_000_000
 GIF_DELAY_CS = 10  # MediaStartupBenchmarkTest's GIF_FRAME_DELAY_MS
 LITERAL_RUN = 250  # literal codes between clear codes: stays well below the 512 entries that widen codes to 10 bits
 DEVICE_MEDIA = "cache/media-bench"
@@ -110,6 +111,7 @@ METRICS = {
 for _prefix, _what in (
     ("gif_small_first", "50 MB GIF whose first frame is a few hundred bytes"),
     ("gif_large_first", "50 MB GIF whose first frame is a 2.3 MB literal frame"),
+    ("gif_ordinary", "5 MB 480x270 GIF about 3.4 s long, whose download is faster than its playback"),
 ):
     METRICS |= {
         f"{_prefix}_first_byte_ms": ("ms", f"{_what}: request to the first response leaving the server"),
@@ -192,6 +194,8 @@ def generate_startup_media() -> None:
     for name, large_first in (("gif_small_first.gif", False), ("gif_large_first.gif", True)):
         if not (STARTUP / name).exists():
             (STARTUP / name).write_bytes(solid_gif(GIF_WIDTH, GIF_HEIGHT, GIF_TARGET_BYTES, large_first)[0])
+    if not (STARTUP / "gif_ordinary.gif").exists():
+        (STARTUP / "gif_ordinary.gif").write_bytes(solid_gif(ORDINARY_GIF_WIDTH, ORDINARY_GIF_HEIGHT, ORDINARY_GIF_TARGET_BYTES, False)[0])
     for name, flags in (("faststart.mp4", ["-movflags", "+faststart"]), ("trailing_moov.mp4", [])):
         output = STARTUP / name
         if not output.exists():

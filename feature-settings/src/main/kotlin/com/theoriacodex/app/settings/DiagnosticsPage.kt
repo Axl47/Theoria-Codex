@@ -112,7 +112,15 @@ private fun GifMotionStartRow() {
                 FilterChip(
                     selected = policy == option,
                     onClick = { ViewerGifMotionStart.chooseForDebug(option); policy = option },
-                    label = { Text(if (option == MediaMotionStart.INSTANT) "Instant" else "Adaptive") },
+                    label = {
+                        Text(
+                            when (option) {
+                                MediaMotionStart.ADAPTIVE_GATE -> "Adaptive"
+                                MediaMotionStart.PACE_ONLY -> "Pace"
+                                MediaMotionStart.INSTANT -> "Instant"
+                            },
+                        )
+                    },
                 )
             }
         }

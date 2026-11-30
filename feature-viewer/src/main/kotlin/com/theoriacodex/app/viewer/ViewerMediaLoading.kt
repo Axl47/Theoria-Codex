@@ -5,6 +5,7 @@ import android.graphics.Movie
 import android.util.Log
 import androidx.core.net.toUri
 import com.theoriacodex.app.diagnostics.MediaDecoder
+import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
@@ -23,12 +24,12 @@ internal suspend fun loadFirstGifMovie(
     locations: List<String>,
     attempt: Int,
     current: Flow<Boolean>,
-    poster: ViewerGifPoster,
+    start: MediaStart?,
     show: (StreamedViewerGif?) -> Unit,
 ): Movie? {
     locations.forEachIndexed { index, location ->
         val result = runCatchingPreservingCancellation {
-            loadGifMovie(context, location, sourceKey, current, poster, show)
+            loadGifMovie(context, location, sourceKey, current, start, show)
         }
         val outcome = result.getOrNull()
         if (outcome?.movie != null) return outcome.movie
@@ -49,18 +50,18 @@ private suspend fun loadGifMovie(
     location: String,
     sourceKey: SourceKey,
     current: Flow<Boolean>,
-    poster: ViewerGifPoster,
+    start: MediaStart?,
     show: (StreamedViewerGif?) -> Unit,
 ): GifMovieLoadResult = withContext(Dispatchers.IO) {
     if (location.isRemoteGifLocation()) {
-        val movie = loadStreamedViewerGif(context, location, sourceKey, current, poster, show)
+        val movie = loadStreamedViewerGif(context, location, sourceKey, current, start, show)
         return@withContext GifMovieLoadResult(movie = movie, failure = if (movie == null) "Movie decoder rejected the GIF" else null)
     }
     val bytesResult = loadGifBytes(context, location)
     val bytes = bytesResult.bytes
         ?: return@withContext GifMovieLoadResult(failure = bytesResult.failure ?: "media unavailable")
     val decoded = Movie.decodeByteArray(bytes, 0, bytes.size)
-    if (decoded != null) poster.start?.apply { attempt(MediaStartPath.CACHE); decoder = MediaDecoder.MOVIE }
+    if (decoded != null) start?.apply { attempt(MediaStartPath.CACHE); decoder = MediaDecoder.MOVIE }
     GifMovieLoadResult(
         movie = decoded,
         failure = if (decoded == null) "Movie decoder rejected ${bytes.size} bytes" else null,

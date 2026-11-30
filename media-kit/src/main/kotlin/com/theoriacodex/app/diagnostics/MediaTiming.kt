@@ -12,7 +12,7 @@ enum class MediaProtocol { HTTP, HTTP_1_1, HTTP_2, HTTP_3, LOCAL }
 
 enum class MediaStartPath { NETWORK, WARM_CONNECTION, CACHE, PREFETCH, QUEUED, JOINED }
 
-enum class MediaMotionStart { ADAPTIVE_GATE, INSTANT }
+enum class MediaMotionStart { ADAPTIVE_GATE, PACE_ONLY, INSTANT }
 
 enum class MediaDecoder { STREAMING, MOVIE, COIL }
 

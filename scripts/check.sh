@@ -412,7 +412,7 @@ extension_symbols_kept() {
 debug_media_reference_stripped() {
   local mapping=app/build/outputs/mapping/release/mapping.txt kept
   [[ -s "$mapping" && -r "$mapping" ]] || { echo "$mapping is missing or empty: the release build did not report what R8 kept." >&2; return 1; }
-  kept="$(awk '/^[^ ]/ { table = /^ComposeStackTrace -> / } !table && /com\.theoriacodex\.app\.diagnostics\.MediaDebugRef|chooseForDebug|GifMotionStartRow/' "$mapping")" || { echo "Could not read $mapping." >&2; return 1; }
+  kept="$(awk '/^[^ ]/ { table = /^ComposeStackTrace -> / } !table && /com\.theoriacodex\.app\.diagnostics\.MediaDebugRef|chooseForDebug|debugChoice|GifMotionStartRow/' "$mapping")" || { echo "Could not read $mapping." >&2; return 1; }
   [[ -z "$kept" ]] && return
   printf 'The release build kept a debug-only media reference or control (ADR 0227, 0238):\n%s\n' "$kept" >&2
   return 1

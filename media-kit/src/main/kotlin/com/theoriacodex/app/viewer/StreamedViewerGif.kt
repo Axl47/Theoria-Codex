@@ -16,13 +16,13 @@ import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-class ViewerGifTimeline internal constructor(internal val frames: GifTimeline, val moving: Boolean) {
+class ViewerGifTimeline internal constructor(internal val frames: GifTimeline, val moving: Boolean, releasedUntilMs: Long = Long.MAX_VALUE) {
     val width: Int get() = frames.width
     val height: Int get() = frames.height
     val complete: Boolean get() = frames.complete
     val durationMs: Long = frames.durationMs.coerceAtLeast(1L)
     val playableUntilMs: Long = when {
-        moving -> durationMs
+        moving -> minOf(durationMs, releasedUntilMs.coerceAtLeast(1L))
         frames.frameCount > 0 -> frames.frameEndMs(0)
         else -> 1L
     }
@@ -30,7 +30,8 @@ class ViewerGifTimeline internal constructor(internal val frames: GifTimeline, v
     fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && !complete && playing && positionMs >= playableUntilMs - 1
 
     internal fun sameAs(other: ViewerGifTimeline?): Boolean = other != null && other.moving == moving &&
-        other.frames.frameCount == frames.frameCount && other.complete == complete && other.width == width
+        other.frames.frameCount == frames.frameCount && other.complete == complete && other.width == width &&
+        other.playableUntilMs == playableUntilMs
 }
 
 class StreamedViewerGif internal constructor(
@@ -49,13 +50,17 @@ class StreamedViewerGif internal constructor(
     private val index = GifFrameIndex(input, limits)
     private val decoder = streamingGifDecoder(input, limits)
     private val rate = TransferRate(clock)
-    private var moving = false
     private val published = MutableStateFlow<ViewerGifTimeline?>(null)
     private val failed = MutableStateFlow<GifDecodeException?>(null)
     private var pixels = IntArray(0)
     private var shown = NONE
 
     val timeline: StateFlow<ViewerGifTimeline?> = published
+
+    var motionRule: GifMotionRule? = null
+        private set
+
+    private var releasedUntilMs = Long.MAX_VALUE
 
     internal val failure: StateFlow<GifDecodeException?> = failed
 
@@ -73,11 +78,14 @@ class StreamedViewerGif internal constructor(
             return
         }
         if (!index.hasHeader) return
-        moving = moving || gifMotionMayStart(
-            motionStart,
-            GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete),
-        )
-        val next = ViewerGifTimeline(frames, moving)
+        val progress = GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete)
+        if (motionRule == null) {
+            motionRule = gifMotionRule(motionStart, progress)
+            if (motionRule != null && motionStart != MediaMotionStart.INSTANT) releasedUntilMs = progress.arrivedPlayMs
+        } else if (releasedUntilMs < progress.arrivedPlayMs && gifMotionRule(motionStart, progress, heldAtMs = releasedUntilMs) != null) {
+            releasedUntilMs = progress.arrivedPlayMs
+        }
+        val next = ViewerGifTimeline(frames, moving = motionRule != null, releasedUntilMs)
         if (!next.sameAs(published.value)) published.value = next
     }
 
