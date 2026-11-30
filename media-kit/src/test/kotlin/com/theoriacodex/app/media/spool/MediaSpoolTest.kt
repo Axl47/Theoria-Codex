@@ -286,7 +286,7 @@ class MediaSpoolTest {
     fun `a lease holds its admission consumer exactly while it is open, at its live role, and the last one to leave takes the transfer's role away (ADR 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
         val spool = spool(host)
-        val transfer = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+        val entry = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
             lease.views.first { it.contiguousPrefix >= HELD }
             val transfer = lease.entry.admission
             assertEquals(AdmissionRole.NEXT_SWIPE, transfer.role)
@@ -294,10 +294,10 @@ class MediaSpoolTest {
             assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
             spool.open(request, AdmissionRole.ACTIVE) { assertEquals(AdmissionRole.ACTIVE, transfer.role) }
             assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
-            transfer
+            lease.entry
         }
-        assertNull(transfer.role)
-        until { host.cancelled.get() >= 1 }
+        assertNull(entry.admission.role)
+        until { host.openBodies.get() == 0 && entry.state.value.claims.isEmpty() }
     }
 
     @Test

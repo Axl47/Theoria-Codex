@@ -3,8 +3,6 @@ package com.theoriacodex.app.media.spool
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,11 +32,10 @@ class MediaSpoolOwnershipTest {
 
     @Test
     fun `a claim issued just as its driver is cancelled is still released, so the next open of the key completes (ADR 0233)`() = spoolTest {
-        val subscribed = CountDownLatch(1)
         val host = ScriptedMediaHost(gif(MIB)).apply {
             stalls = 1
             stallAfter = HELD.toLong()
-            onRequest = { subscribed.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+            holdRanges = true
         }
         val spool = spool(host)
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
@@ -47,9 +44,9 @@ class MediaSpoolOwnershipTest {
                 entry.state.first { state -> state.claims.any { it.id == SECOND_CLAIM } }
                 entry.transfer?.cancel()
             }
-            subscribed.countDown()
             cut.join()
             until { entry.state.value.claims.isEmpty() }
+            host.release()
         }
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
     }
@@ -227,9 +224,8 @@ class MediaSpoolOwnershipTest {
             }
         }
         spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
-            val first = lease.entry.state.value.transferId
             assertArrayEquals(replacement, lease.awaitComplete().readBytes())
-            assertTrue(lease.entry.state.value.transferId > first)
+            assertTrue(lease.entry.state.value.transferId > INITIAL_TRANSFER)
         }
         assertTrue(host.ranges.isNotEmpty())
         assertTrue(host.requests.filter { it.header("Range") != null }.all { it.header("If-Range") == OLD_DATE })
