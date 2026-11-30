@@ -22,10 +22,10 @@ internal suspend fun SpoolLease.awaitPreparedGif(preparedFiles: PreparedGifFiles
     return PreparedGifFile(file, prepared)
 }
 
-internal fun SpoolLease.startPath(): MediaStartPath = when {
-    view.outcome == SpoolOutcome.Complete -> MediaStartPath.CACHE
-    view.contiguousPrefix > 0 || entry.leases.value.size > 1 -> MediaStartPath.JOINED
-    else -> MediaStartPath.NETWORK
+internal fun SpoolLease.startPath(): MediaStartPath = when (origin) {
+    SpoolOrigin.COMPLETE -> MediaStartPath.CACHE
+    SpoolOrigin.JOINED -> MediaStartPath.JOINED
+    SpoolOrigin.STARTED -> MediaStartPath.NETWORK
 }
 
 internal fun SpoolLease.firstGifFramePrefixes(maxBytes: Int): Flow<ByteArray> = firstGifFrameSteps(maxBytes).mapNotNull { it.prefix }
