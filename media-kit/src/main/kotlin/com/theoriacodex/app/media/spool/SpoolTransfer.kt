@@ -137,13 +137,17 @@ internal class SpoolTransfer(
                 RangeAnswer.Partial -> pump(response.body.byteStream(), claim)
                 RangeAnswer.Ignored -> entry.update { it.refuseRanges(claim.id) }
                 RangeAnswer.Untrusted -> entry.update { it.fallBack(claim.id) }
-                RangeAnswer.Throttled -> if (!entry.update { it.rangeRefused(claim.id) }.rangesRefused) backOff()
-                RangeAnswer.Unavailable -> entry.update { it.rangeRefused(claim.id) }
+                RangeAnswer.Throttled -> throttled(claim)
+                RangeAnswer.Unavailable -> entry.step { it.rangeRefused(claim.id) }
             }
         }
     }
 
-    private fun backOff() = pause(entry.backoff::start)
+    private fun throttled(claim: SpoolClaim) {
+        if (entry.step { it.rangeRefused(claim.id) }.second != RangeRefusal.Counted) return
+        pause(entry.backoff::start)
+        entry.update(SpoolState::yieldIdleRanges)
+    }
 
 
     private fun pause(waitMs: () -> Long) {
@@ -194,7 +198,7 @@ internal class SpoolTransfer(
             val (state, grant) = entry.step { it.grant(claim.id, read - consumed) }
             consumed += when (grant) {
                 is SpoolGrant.Write -> {
-                    if (!writer.write(state.transferId, grant.offset, buffer, consumed, grant.bytes)) return null
+                    if (!writer.write(state.transferId, claim.id, grant.offset, buffer, consumed, grant.bytes)) return null
                     advance { it.commit(claim.id) }
                     written += grant.bytes
                     grant.bytes
@@ -230,7 +234,7 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
     private var transferId: Long? = null
     private var channel: FileChannel? = null
 
-    fun write(transferId: Long, offset: Long, buffer: ByteArray, from: Int, count: Int): Boolean = entry.ifLive(transferId) {
+    fun write(transferId: Long, claimId: Long, offset: Long, buffer: ByteArray, from: Int, count: Int): Boolean = entry.ifGranted(transferId, claimId) {
         val target = channel?.takeIf { this.transferId == transferId } ?: open(transferId)
         val bytes = ByteBuffer.wrap(buffer, from, count)
         while (bytes.hasRemaining()) target.write(bytes, offset + bytes.position() - from)

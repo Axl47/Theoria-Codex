@@ -24,6 +24,8 @@ internal data class SpoolSpan(val start: Long, val end: Long) {
     val size: Long get() = end - start
 }
 
+internal enum class RangeRefusal { Ignored, Counted, Refused }
+
 internal data class SpoolClaim(
     val id: Long,
     val start: Long,
@@ -140,11 +142,13 @@ internal data class SpoolState private constructor(
     fun refuseRanges(claimId: Long): SpoolState =
         if (claim(claimId) == null) this else copy(rangesRefused = true, claims = claims.filter { it.sequential })
 
-    fun rangeRefused(claimId: Long): SpoolState = when {
-        claim(claimId) == null -> this
-        rangeRefusals + 1 >= policy.maxRangeRefusals -> refuseRanges(claimId)
-        else -> copy(rangeRefusals = rangeRefusals + 1).release(claimId)
+    fun rangeRefused(claimId: Long): Pair<SpoolState, RangeRefusal> = when {
+        claim(claimId) == null -> this to RangeRefusal.Ignored
+        rangeRefusals + 1 >= policy.maxRangeRefusals -> refuseRanges(claimId) to RangeRefusal.Refused
+        else -> copy(rangeRefusals = rangeRefusals + 1) to RangeRefusal.Counted
     }
+
+    fun yieldIdleRanges(): SpoolState = copy(claims = claims.filter { it.sequential || it.reserved > it.start })
 
     fun fallBack(claimId: Long): SpoolState = if (claim(claimId) == null) this else copy(rangesRefused = true).restarted()
 

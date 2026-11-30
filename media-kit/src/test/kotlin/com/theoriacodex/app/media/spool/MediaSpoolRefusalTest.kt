@@ -42,7 +42,7 @@ class MediaSpoolRefusalTest {
                     }
                 }
                 val opened = CompletableFuture<SpoolEntry>()
-                host.onRequest = { sent ->
+                host.onRequest = { sent, _ ->
                     if (sent.header("Range") != null) {
                         host.holdWholeAfter = Long.MAX_VALUE
                         host.release()
@@ -63,28 +63,47 @@ class MediaSpoolRefusalTest {
     }
 
     @Test
-    fun `refusing ranges retires every range still claimed, so the transfer finishes while a slow range answer is still held (ADR 0226, 0233)`() = spoolTest {
+    fun `a range answer held without a byte never holds the transfer back once ranges are throttled or refused (ADR 0226, 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(2 * MIB)).apply {
-            throttledRangesLeft = 2
+            throttleRange = { index -> index >= 1 }
             holdRanges = true
         }
+        host.onRequest = { _, index -> if (index >= 1) awaitHeldBody(host) }
         spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
             val bytes = withTimeout(REFUSAL_MS) { lease.awaitComplete().readBytes() }
             assertArrayEquals(host.bytes, bytes)
-            assertTrue("${host.ranges}", host.ranges.size > host.throttledRanges.get())
         }
+        assertEquals(1, host.heldBodies.get())
         host.release()
+    }
+
+    @Test
+    fun `a 429 gives the stream back the ranges that sent nothing yet, so a live stream finishes the file on its one GET without waiting out the pause (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply {
+            holdWholeAfter = 0
+            throttleRanges = true
+        }
+        val opened = CompletableFuture<SpoolEntry>()
+        host.onRequest = { _, index -> if (index >= 1) awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)) }
+        val spool = MediaSpool(temporary.newFolder(), host.client, policy = SpoolPolicy(firstChunk = CHUNK, maxChunk = 2 * CHUNK), scope = scope, stallMs = STALL_MS)
+        spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            opened.complete(lease.entry)
+            until { host.throttledRanges.get() >= 1 }
+            host.release()
+            val bytes = withTimeout(LIVE_STREAM_MS) { lease.awaitComplete().readBytes() }
+            assertArrayEquals(host.bytes, bytes)
+        }
+        assertEquals("${host.requests.map { it.header("Range") ?: "whole" }}", 1, host.wholeRequests)
     }
 
     @Test
     fun `one throttled range backs off and the transfer keeps using ranges afterwards (ADR 0226, 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(2 * MIB)).apply {
-            holdWholeAfter = HELD.toLong()
-            throttledRangesLeft = 1
+            stalls = 1
+            stallAfter = HELD.toLong()
+            throttleRange = { index -> index == 0 }
         }
         spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
-            until { host.throttledRanges.get() == 1 && host.ranges.size > 1 }
-            host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
             assertFalse(lease.entry.state.value.rangesRefused)
         }
@@ -105,6 +124,11 @@ class MediaSpoolRefusalTest {
         while (entry.state.value.claims.any { it.sequential } && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
     }
 
+    private fun awaitHeldBody(host: ScriptedMediaHost) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+        while (host.heldBodies.get() == 0 && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
+    }
+
     private fun spool(host: ScriptedMediaHost) = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
@@ -119,6 +143,8 @@ class MediaSpoolRefusalTest {
         const val HTTP_TOO_MANY_REQUESTS = 429
         const val STALL_MS = 200L
         const val REFUSAL_MS = 5_000L
+        const val LIVE_STREAM_MS = 1_500L
+        const val CHUNK = 8L
         const val MAX_REFUSED_RANGES = 5
         const val TIMEOUT_MS = 40_000L
         const val POLL_MS = 5L

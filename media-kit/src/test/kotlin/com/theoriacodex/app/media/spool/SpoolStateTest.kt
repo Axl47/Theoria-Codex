@@ -265,16 +265,20 @@ class SpoolStateTest {
         state = state.head(stream.id, ranged).written(stream, 300)
         val first = state.claimed(4).also { state = it.first }.second
         val second = state.claimed(4).also { state = it.first }.second
-        state = state.rangeRefused(first.id)
+        state = state.rangeRefused(first.id).first
         assertFalse(state.rangesRefused)
-        assertEquals(listOf(stream.id, second.id), state.claims.map(SpoolClaim::id))
-        assertEquals(state, state.rangeRefused(first.id))
+        assertEquals(listOf(stream.id, first.id, second.id), state.claims.map(SpoolClaim::id))
+        state = state.release(first.id)
+        assertEquals(state to RangeRefusal.Ignored, state.rangeRefused(first.id))
 
         state = state.written(second, 100)
+        val idle = state.claimed(4).also { state = it.first }.second
+        assertEquals(listOf(stream.id, second.id), state.yieldIdleRanges().claims.map(SpoolClaim::id))
+        state = state.release(idle.id)
         val third = state.claimed(4).also { state = it.first }.second
-        state = state.rangeRefused(third.id).written(stream, 100)
+        state = state.rangeRefused(third.id).first.release(third.id).written(stream, 100)
         assertFalse(state.rangesRefused)
-        state = state.rangeRefused(second.id)
+        state = state.rangeRefused(second.id).also { assertEquals(RangeRefusal.Refused, it.second) }.first
         assertTrue(state.rangesRefused)
         assertEquals(listOf(stream.id), state.claims.map(SpoolClaim::id))
         assertNull(state.claimNext(4).second)
