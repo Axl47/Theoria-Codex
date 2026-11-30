@@ -2,9 +2,11 @@ package com.theoriacodex.app.media
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,6 +111,28 @@ class GifFrameDelaysTest {
         }
     }
 
+    @Test
+    fun `one caller patches a completed file while a second waits for it and then finds it prepared (ADR 0230, 0235)`() {
+        val cache = temporaryFolder.newFolder("serial")
+        val file = File(cache, "key").apply { writeBytes(tinyDelayGif().bytes) }
+        val patches = AtomicInteger()
+        val inside = CountDownLatch(2)
+        val prepared = PreparedGifFiles { target, writable ->
+            patches.incrementAndGet()
+            inside.countDown()
+            inside.await(OVERLAP_WAIT_MS, TimeUnit.MILLISECONDS)
+            patchTinyGifFrameDelays(target, writable)
+        }
+        val barrier = CyclicBarrier(2)
+        val results = List(2) { Executors.newSingleThreadExecutor() }.map { executor ->
+            executor.submit<Boolean> { barrier.await(); prepared.prepare(file, cache) }.also { executor.shutdown() }
+        }.map { it.get(RACE_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+
+        assertEquals(listOf(true, true), results)
+        assertEquals(1, patches.get())
+        assertEquals(listOf(10, 10, 2, 10), delaysOf(file))
+    }
+
     private fun delaysOf(file: File): List<Int> {
         val bytes = file.readBytes()
         return tinyDelayGif().allDelayOffsets.map { offset -> (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8) }
@@ -117,6 +141,7 @@ class GifFrameDelaysTest {
     private companion object {
         const val RACE_ROUNDS = 50
         const val RACE_TIMEOUT_SECONDS = 10L
+        const val OVERLAP_WAIT_MS = 2_000L
     }
 }
 

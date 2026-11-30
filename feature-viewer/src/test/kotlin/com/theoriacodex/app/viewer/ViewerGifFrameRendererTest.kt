@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
+import coil.decode.DataSource
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
@@ -115,6 +117,21 @@ class ViewerGifFrameRendererTest {
             canvas.drawColor(color)
             (color != drawn).also { drawn = color }
         }
+    }
+
+    @Test
+    fun `the Coil fallback that shows the GIF takes the start path from where its bytes came, over a failed attempt's (ADR 0227, 0235)`() {
+        val log = MediaTimingLog()
+        listOf(DataSource.DISK, DataSource.NETWORK).forEach { source ->
+            MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { 0L }, log = log, trace = NoMediaTrace, demandedAtMs = 0L).apply {
+                path = MediaStartPath.NETWORK
+                fallbackShown(source)
+                finish()
+            }
+        }
+
+        assertEquals(listOf(MediaStartPath.CACHE, MediaStartPath.NETWORK), log.snapshot().map { it.event.path })
+        assertEquals(listOf(0L, 0L), log.snapshot().map { it.event.firstFrameMs })
     }
 
     private companion object {
