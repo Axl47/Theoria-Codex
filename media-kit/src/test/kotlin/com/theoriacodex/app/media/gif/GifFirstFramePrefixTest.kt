@@ -4,6 +4,7 @@ import com.theoriacodex.app.media.gif.GifDecodeException.Reason
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GifFirstFramePrefixTest {
@@ -24,6 +25,31 @@ class GifFirstFramePrefixTest {
         assertEquals(whole.take(1), decodeAll(prefix))
         assertEquals(ImageIoReference.render(bytes).take(1), ImageIoReference.render(prefix))
         assertNull(extractFirstGifFramePrefix(input.also { it.watermark = firstAt - 1 }, firstAt - 1))
+    }
+
+    @Test
+    fun `a finder fed a growing prefix answers at the same byte as a fresh scan and reads each byte about once (ADR 0231, 0235)`() {
+        val bytes = randomGif(47, 120, 90, 3, 64, FrameOptions(localPalettes = true, interlaced = true)).encode()
+        val oneShot = ByteArrayGifInput(bytes)
+        val firstAt = (0..bytes.size.toLong()).first { available ->
+            oneShot.watermark = available
+            extractFirstGifFramePrefix(oneShot, available) != null
+        }
+        var bytesRead = 0L
+        val growing = ByteArrayGifInput(bytes)
+        val counted = GifInput { position, buffer, offset, length ->
+            growing.read(position, buffer, offset, length).also { if (it > 0) bytesRead += it }
+        }
+        val finder = GifFirstFrameFinder(counted)
+
+        val answers = (0..firstAt).map { available ->
+            growing.watermark = available
+            finder.advance(available)
+        }
+
+        assertTrue(answers.dropLast(1).all { it == null })
+        assertArrayEquals(extractFirstGifFramePrefix(oneShot, firstAt), answers.last())
+        assertTrue("read $bytesRead bytes for a $firstAt-byte frame", bytesRead <= 3 * firstAt)
     }
 
     @Test

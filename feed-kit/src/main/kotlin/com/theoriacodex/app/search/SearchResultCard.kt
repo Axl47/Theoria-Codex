@@ -55,12 +55,14 @@ import com.theoriacodex.app.media.MediaDeliveryActivation
 import com.theoriacodex.app.media.MediaDeliveryCandidate
 import com.theoriacodex.app.media.animatedDurationLabel
 import com.theoriacodex.app.media.isAuthoritativeDurationMedia
+import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.media.mergeResolvedPostForPresentation
 import com.theoriacodex.app.media.postMediaItems
 import com.theoriacodex.app.media.postPlaybackMediaCandidate
 import com.theoriacodex.app.media.previewMediaDeliveryPlan
+import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.post.displayTitleOrNull
 import com.theoriacodex.app.ui.components.LocalFeedViewport
 import com.theoriacodex.app.viewer.ViewerReturnShelfId
@@ -420,6 +422,7 @@ private fun rememberSearchCardImageModel(
                 placeholderMemoryCacheKey = progress.posterMemoryCacheKey.takeIf {
                     candidate.activation == MediaDeliveryActivation.ANIMATION_UPGRADE
                 },
+                progressiveGif = ProgressiveGif.FEED_CARD.takeIf { isGifMediaRef(candidate.ref) },
             )
         }
     }
@@ -481,7 +484,7 @@ private suspend fun tryImageUpgrade(
     val candidate = plan.candidates[nextIndex]
     val result = runCatchingPreservingCancellation {
         context.imageLoader.execute(
-            buildFeedImageRequest(context = context, url = candidate.location, sourceKey = post.id.source, decodeSize = decodeSize)
+            buildFeedImageRequest(context = context, url = candidate.location, sourceKey = post.id.source, decodeSize = decodeSize, progressiveGif = ProgressiveGif.FEED_CARD.takeIf { isGifMediaRef(candidate.ref) })
         )
     }.getOrNull()
     if (result is SuccessResult) {

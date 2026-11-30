@@ -8,9 +8,11 @@ import android.os.Debug
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.ImageLoader
+import coil.decode.DataSource
 import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.drawable.ScaleDrawable
@@ -18,10 +20,17 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.github.penfeizhou.animation.webp.WebPDrawable
+import com.theoriacodex.app.media.spool.PROGRESSIVE_GIF_PARAMETER
+import com.theoriacodex.app.media.spool.ProgressiveGif
+import com.theoriacodex.app.media.spool.SpoolGifFetcher
+import com.theoriacodex.app.viewer.BenchMediaServer
 import com.theoriacodex.app.viewer.BinaryResponse
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.UgoiraSizeBucket
+import com.theoriacodex.app.viewer.ViewerGifPoster
+import com.theoriacodex.app.viewer.loadStreamedViewerGif
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -32,6 +41,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
@@ -66,6 +76,78 @@ class AnimatedFileDecodeDeviceTest {
         } finally {
             fileBacked.shutdown()
             coilRewrite.shutdown()
+        }
+    }
+
+    @Test
+    fun feedGifThroughTheSpoolPlaysAtOneHundredMillisecondsFromTheSpoolFile_adr_0235() = runBlocking<Unit> {
+        val root = File(context.cacheDir, "spool-gif-device-test").apply { deleteRecursively(); mkdirs() }
+        val gif = tinyDelayGif(paddingBytes = LARGE_PADDING_BYTES)
+        val name = "feed-${SystemClock.elapsedRealtimeNanos()}.gif"
+        File(root, name).writeBytes(gif)
+        val loader = ImageLoader.Builder(context)
+            .components {
+                add(SpoolGifFetcher.Factory(context))
+                add(FileBackedGifDecoder.Factory())
+                add(ImageDecoderDecoder.Factory())
+            }
+            .build()
+        try {
+            BenchMediaServer(root, LOOPBACK_BYTES_PER_SECOND, ttfbMs = 0L).use { server ->
+                val request = ImageRequest.Builder(context).data("${server.baseUrl}/$name").allowHardware(false)
+                    .memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED)
+                    .setParameter(PROGRESSIVE_GIF_PARAMETER, ProgressiveGif.FEED_CARD, memoryCacheKey = null)
+                    .build()
+                val fetched = loader.execute(request) as SuccessResult
+                var again: SuccessResult? = null
+                val allocated = allocatedWhile { again = loader.execute(request) as SuccessResult }
+                Log.i(METRIC_TAG, "spool gif bytes=${gif.size} cachedDecodeAllocated=$allocated")
+
+                assertEquals(DataSource.NETWORK to DataSource.DISK, fetched.dataSource to requireNotNull(again).dataSource)
+                assertEquals(1, server.snapshot().getJSONObject("/$name").optInt("requests"))
+                assertEquals(GIF_PATCHED_DELAY_MS, firstFrameDelayMs(requireNotNull(again).drawable.unwrap()))
+                assertTrue("spool GIF decode allocated $allocated bytes", allocated < gif.size / 4)
+            }
+        } finally {
+            loader.shutdown()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun viewerGifPosterPaintsATransparentFirstFrameOnBlack_adr_0235() = runBlocking<Unit> {
+        val poster = ViewerGifPoster(null)
+        poster.offer(halfTransparentGif())
+        val frame = checkNotNull(poster.frame).asAndroidBitmap()
+        assertEquals(android.graphics.Color.BLACK, frame.getPixel(0, 0))
+        assertEquals(android.graphics.Color.BLUE, frame.getPixel(0, GIF_SIDE - 1))
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun viewerGifAlreadyOnDiskPlaysFromItsFileWithoutAPoster_adr_0235() = runBlocking<Unit> {
+        val root = File(context.cacheDir, "viewer-gif-device-test").apply { deleteRecursively(); mkdirs() }
+        val name = "viewer-${SystemClock.elapsedRealtimeNanos()}.gif"
+        File(root, name).writeBytes(tinyDelayGif(paddingBytes = 0))
+        try {
+            BenchMediaServer(root, LOOPBACK_BYTES_PER_SECOND, ttfbMs = 0L).use { server ->
+                val url = "${server.baseUrl}/$name"
+                val current = MutableStateFlow(true)
+                val cold = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null))
+                val poster = ViewerGifPoster(null)
+                val warm = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster)
+
+                assertEquals(GIF_SIDE, checkNotNull(cold).width())
+                val playing = checkNotNull(warm)
+                assertEquals(
+                    android.graphics.Color.RED to android.graphics.Color.BLUE,
+                    pixelAt(playing, timeMs = 0) to pixelAt(playing, timeMs = GIF_PATCHED_DELAY_MS.toInt() + GIF_PATCHED_DELAY_MS.toInt() / 2),
+                )
+                assertEquals(null, poster.frame)
+                assertEquals(1, server.snapshot().getJSONObject("/$name").optInt("requests"))
+            }
+        } finally {
+            root.deleteRecursively()
         }
     }
 
@@ -183,6 +265,14 @@ class AnimatedFileDecodeDeviceTest {
         return Debug.getGlobalAllocSize().toLong()
     }
 
+    @Suppress("DEPRECATION")
+    private fun pixelAt(movie: android.graphics.Movie, timeMs: Int): Int {
+        val bitmap = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
+        movie.setTime(timeMs)
+        movie.draw(Canvas(bitmap), 0f, 0f)
+        return bitmap.getPixel(0, 0)
+    }
+
     private fun tinyDelayGif(paddingBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         out.write("GIF89a".toByteArray())
@@ -214,6 +304,26 @@ class AnimatedFileDecodeDeviceTest {
             out.write(GIF_MIN_CODE_SIZE)
             out.writeSubBlocks(uncompressedLzw(ByteArray(GIF_SIDE * GIF_SIDE) { color.toByte() }))
         }
+        out.write(0x3B)
+        return out.toByteArray()
+    }
+
+    private fun halfTransparentGif(): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write("GIF89a".toByteArray())
+        out.writeShortLe(GIF_SIDE)
+        out.writeShortLe(GIF_SIDE)
+        out.write(byteArrayOf(0xF6.toByte(), 0, 0))
+        repeat(GIF_PALETTE_SIZE) { index -> out.write(if (index == 1) byteArrayOf(0, 0, -1) else byteArrayOf(-1, 0, 0)) }
+        out.write(byteArrayOf(0x21, 0xF9.toByte(), 4, 1, 0, 0, 0, 0))
+        out.write(0x2C)
+        out.writeShortLe(0)
+        out.writeShortLe(0)
+        out.writeShortLe(GIF_SIDE)
+        out.writeShortLe(GIF_SIDE)
+        out.write(0)
+        out.write(GIF_MIN_CODE_SIZE)
+        out.writeSubBlocks(uncompressedLzw(ByteArray(GIF_SIDE * GIF_SIDE) { if (it < GIF_SIDE * GIF_SIDE / 2) 0 else 1 }))
         out.write(0x3B)
         return out.toByteArray()
     }
@@ -290,5 +400,6 @@ private const val GIF_PATCHED_DELAY_MS = 100L
 private const val DELAY_STEP_MS = 10L
 private const val DELAY_ROUNDING_MS = 5L
 private const val LARGE_PADDING_BYTES = 24 * 1024 * 1024
+private const val LOOPBACK_BYTES_PER_SECOND = 512L * 1024 * 1024
 private const val WEBP_FIXTURE_FRAME_MS = 120
 private const val UGOIRA_SIDE = 64

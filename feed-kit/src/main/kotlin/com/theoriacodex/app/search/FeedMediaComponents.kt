@@ -37,6 +37,7 @@ import coil.request.SuccessResult
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.feedPreviewLocation
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.FirstFrameTraceGate
@@ -370,6 +371,7 @@ fun buildFeedImageRequest(
     sourceKey: SourceKey,
     decodeSize: FeedPreviewDecodeSize,
     placeholderMemoryCacheKey: MemoryCache.Key? = null,
+    progressiveGif: ProgressiveGif? = null,
 ): ImageRequest {
     return MediaRequestFactory.imageRequest(
         context = context,
@@ -379,6 +381,7 @@ fun buildFeedImageRequest(
         allowHardware = true,
         targetWidthPx = decodeSize.widthPx,
         targetHeightPx = decodeSize.heightPx,
+        progressiveGif = progressiveGif,
     ).newBuilder().placeholderMemoryCacheKey(placeholderMemoryCacheKey).build()
 }
 

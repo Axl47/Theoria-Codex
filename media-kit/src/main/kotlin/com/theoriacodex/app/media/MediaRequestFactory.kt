@@ -2,9 +2,12 @@ package com.theoriacodex.app.media
 
 import android.content.Context
 import coil.annotation.ExperimentalCoilApi
+import coil.ImageLoader
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.theoriacodex.app.media.spool.PROGRESSIVE_GIF_PARAMETER
+import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
@@ -20,6 +23,7 @@ object MediaRequestFactory {
         controllableAnimatedWebP: Boolean = false,
         targetWidthPx: Int? = null,
         targetHeightPx: Int? = null,
+        progressiveGif: ProgressiveGif? = null,
     ): ImageRequest {
         val builder = ImageRequest.Builder(context)
             .data(normalizeMediaUrl(sourceKey, url) ?: url)
@@ -40,26 +44,27 @@ object MediaRequestFactory {
         sourceKey.requestHeaders().forEach { (name, value) ->
             builder.addHeader(name, value)
         }
+        progressiveGif?.let { kind -> builder.setParameter(PROGRESSIVE_GIF_PARAMETER, kind, memoryCacheKey = null) }
         return builder.build()
     }
 }
 
-@OptIn(ExperimentalCoilApi::class)
 fun copyCachedMediaBytes(
     context: Context,
     sourceKey: SourceKey,
     url: String,
     destination: File,
     maxBytes: Long = Long.MAX_VALUE,
-): Boolean {
-    val key = normalizeMediaUrl(sourceKey, url) ?: url
-    return context.imageLoader.diskCache?.openSnapshot(key)?.use { snapshot ->
+): Boolean = copyCachedImageEntry(context.imageLoader, normalizeMediaUrl(sourceKey, url) ?: url, destination, maxBytes)
+
+@OptIn(ExperimentalCoilApi::class)
+internal fun copyCachedImageEntry(imageLoader: ImageLoader, key: String, destination: File, maxBytes: Long): Boolean =
+    imageLoader.diskCache?.openSnapshot(key)?.use { snapshot ->
         val cached = snapshot.data.toFile()
         if (cached.length() !in 1..maxBytes) return@use false
         cached.copyTo(destination, overwrite = true)
         true
     } ?: false
-}
 
 fun ImageRequest.Builder.staticAnimatedWebPFrame(enabled: Boolean): ImageRequest.Builder {
     return animatedWebPDecodeMode(

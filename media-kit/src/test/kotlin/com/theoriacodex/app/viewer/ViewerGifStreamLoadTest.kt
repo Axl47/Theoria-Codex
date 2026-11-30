@@ -1,0 +1,163 @@
+package com.theoriacodex.app.viewer
+
+import android.app.Application
+import androidx.compose.ui.graphics.ImageBitmap
+import com.sun.net.httpserver.HttpServer
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTimingLog
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.domain.model.SourceKey
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ViewerGifStreamLoadTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        server.stop(0)
+    }
+
+    @Test
+    fun `a neighbour paints frame 1 from its partial file, is promoted when it becomes the page, and leaving it cancels the download (ADR 0235)`() = runBlocking(Dispatchers.IO) {
+        val requests = AtomicInteger()
+        val disconnected = AtomicBoolean(false)
+        server.createContext("/") { exchange ->
+            requests.incrementAndGet()
+            exchange.responseHeaders.add("Content-Type", "image/gif")
+            exchange.sendResponseHeaders(HTTP_OK, GIF.size.toLong())
+            try {
+                exchange.responseBody.write(GIF, 0, FRAME_END + SENT_PAST_FRAME)
+                exchange.responseBody.flush()
+                var position = FRAME_END + SENT_PAST_FRAME
+                while (position < GIF.size) {
+                    Thread.sleep(TRICKLE_MS)
+                    exchange.responseBody.write(GIF, position, 1)
+                    exchange.responseBody.flush()
+                    position += 1
+                }
+            } catch (_: IOException) {
+                disconnected.set(true)
+            } finally {
+                exchange.close()
+            }
+        }
+        server.executor = Executors.newCachedThreadPool()
+        server.start()
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
+        val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
+        val current = MutableStateFlow(false)
+        val url = "http://127.0.0.1:${server.address.port}/neighbour.gif"
+
+        withTimeout(TIMEOUT_MS) {
+            val load = scope.launch { loadStreamedViewerGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, current, poster) }
+            until { poster.frame != null }
+            current.value = true
+            until { start.promoted == true }
+            load.cancelAndJoin()
+            until { disconnected.get() }
+        }
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(MediaStartPath.NETWORK, event.path)
+        assertEquals(true, event.prefixFrame)
+        assertEquals(true, event.promoted)
+        assertEquals(null, event.loadedMs)
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun `a GIF already on disk opens without a frame-1 painter and sends no second request (ADR 0235)`() = runBlocking(Dispatchers.IO) {
+        val requests = AtomicInteger()
+        server.createContext("/") { exchange ->
+            requests.incrementAndGet()
+            exchange.responseHeaders.add("Content-Type", "image/gif")
+            exchange.sendResponseHeaders(HTTP_OK, GIF.size.toLong())
+            exchange.responseBody.use { it.write(GIF) }
+        }
+        server.start()
+        val url = "http://127.0.0.1:${server.address.port}/finished.gif"
+        val context = RuntimeEnvironment.getApplication()
+        val current = MutableStateFlow(true)
+        withTimeout(TIMEOUT_MS) {
+            loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null, render = { ImageBitmap(1, 1) }, publish = { it() }))
+        }
+        assertEquals(null, openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.posterPrefixes() })
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
+        val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
+
+        withTimeout(TIMEOUT_MS) { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster) }
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(MediaStartPath.CACHE, event.path)
+        assertEquals(null, poster.frame)
+        assertNotEquals(true, event.prefixFrame)
+        assertEquals(1, requests.get())
+    }
+
+    private suspend fun until(condition: () -> Boolean) {
+        while (!condition()) delay(POLL_MS)
+    }
+
+    private companion object {
+        const val HTTP_OK = 200
+        const val SENT_PAST_FRAME = 4_096
+        const val TRICKLE_MS = 20L
+        const val POLL_MS = 5L
+        const val TIMEOUT_MS = 15_000L
+        const val PADDING = 256 * 1024
+        val FRAME = byteArrayOf(
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 3, 0, 2, 0, 0x80.toByte(), 0, 0,
+            -1, 0, 0, 0, 0, -1,
+            0x21, 0xF9.toByte(), 4, 0, 10, 0, 0, 0,
+            0x2C, 0, 0, 0, 0, 3, 0, 2, 0, 0,
+            2, 3, 68, 108, 5, 0,
+        )
+        val FRAME_END = FRAME.size
+        val GIF: ByteArray = ByteArrayOutputStream().apply {
+            write(FRAME)
+            write(byteArrayOf(0x21, 0xFE.toByte()))
+            repeat(PADDING / 255) {
+                write(255)
+                write(ByteArray(255))
+            }
+            write(0)
+            write(0x3B)
+        }.toByteArray()
+    }
+}

@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -39,8 +40,10 @@ import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.media.MediaRequestFactory
+import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import coil.request.repeatCount
 import coil.request.onAnimationEnd
 
@@ -57,15 +60,16 @@ internal fun ViewerGifPlayer(
     ViewerGifLoadEffect(state, sourceKey, locations, controls.isActive)
     val movie = state.movie
     if (movie == null) ViewerGifFallback(state, sourceKey, modifier, mediaModifier, controls, events)
-    else ViewerGifMovie(movie, state.start, modifier, mediaModifier, controls, events)
+    else ViewerGifMovie(movie, state.start, state.poster, modifier, mediaModifier, controls, events)
 }
 
 private class ViewerGifState(locations: List<String>) {
     var movie by mutableStateOf<Movie?>(null)
     var loading by mutableStateOf(true)
-    var fallbackLocations by mutableStateOf(locations)
+    val fallbackLocations = locations
     var fallbackIndex by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
+    var poster by mutableStateOf<ViewerGifPoster?>(null)
     var start: MediaStart? = null
 }
 
@@ -79,13 +83,14 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, debug = mediaDebugRef { MediaDebugRef(source.id) })
         start.container = MediaContainer.GIF
         state.start = start
+        val poster = ViewerGifPoster(start)
+        state.poster = poster
         var movie: Movie? = null
         for (attempt in 1..GIF_MOVIE_LOAD_ATTEMPTS) {
-            movie = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent })
+            movie = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent }, poster)
             if (movie != null) break
             if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
         }
-        state.fallbackLocations = locations.map { cachedViewerGifLocation(context, source, it) }
         if (movie != null) start.loaded()
         state.movie = movie
         state.loading = false
@@ -98,10 +103,12 @@ private fun ViewerGifFallback(
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
     val location = state.fallbackLocations.getOrNull(state.fallbackIndex)
+    val poster = state.poster?.frame
     Box(modifier, contentAlignment = Alignment.Center) {
+        if (poster != null && !state.failed) ViewerGifFrameCanvas({ poster }, Modifier.fillMaxSize().then(mediaModifier))
         when {
             state.loading -> {
-                CircularProgressIndicator()
+                if (poster == null) CircularProgressIndicator()
                 ViewerPendingTimeline(controls, events, Modifier.align(Alignment.BottomCenter))
             }
             !state.failed && location != null -> ViewerGifFallbackImage(state, source, location, mediaModifier, controls, events)
@@ -120,7 +127,7 @@ private fun ViewerGifFallbackImage(
     val shown = drawable
     ViewerPlayWhileStarted(shown, controls.isActive && controls.isPlaying, { shown?.start() }, { shown?.stop() })
     AsyncImage(
-        model = MediaRequestFactory.imageRequest(context, location, source, crossfade = false).newBuilder(context)
+        model = MediaRequestFactory.imageRequest(context, location, source, crossfade = false, progressiveGif = ProgressiveGif.VIEWER_FALLBACK).newBuilder(context)
             .repeatCount(if (controls.loopPlayback) -1 else 0)
             .onAnimationEnd { if (!controls.loopPlayback) events.onPlaybackCompleted() }
             .setParameter("viewerRestart", controls.restartRequest).build(),
@@ -128,6 +135,7 @@ private fun ViewerGifFallbackImage(
         modifier = Modifier.fillMaxSize().then(modifier), contentScale = ContentScale.Fit,
         onSuccess = {
             drawable = it.result.drawable as? android.graphics.drawable.Animatable
+            state.poster?.release()
             state.start?.run { loaded(); firstFrame(); firstMotionUnmeasured() }
             events.onReady()
         },
@@ -141,7 +149,7 @@ private fun ViewerGifFallbackImage(
 
 @Composable
 private fun ViewerGifMovie(
-    movie: Movie, start: MediaStart?, modifier: Modifier, mediaModifier: Modifier,
+    movie: Movie, start: MediaStart?, poster: ViewerGifPoster?, modifier: Modifier, mediaModifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
     val duration = remember(movie) { movie.duration().takeIf { it > 0 }?.toLong() ?: GIF_FALLBACK_DURATION_MS }
@@ -150,18 +158,28 @@ private fun ViewerGifMovie(
         frames, controls, events, viewerAspectRatio(movie.width(), movie.height()), modifier,
         preview = { target -> ViewerGifCanvas(movie, { target.coerceAtMost(duration - 1L) }, Modifier.fillMaxSize()) },
     ) {
-        ViewerGifCanvas(movie, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier), start)
+        ViewerGifCanvas(movie, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier), start, poster)
     }
 }
 
 @Composable
-private fun ViewerGifCanvas(movie: Movie, positionMs: () -> Long, modifier: Modifier, start: MediaStart? = null) {
+private fun ViewerGifCanvas(movie: Movie, positionMs: () -> Long, modifier: Modifier, start: MediaStart? = null, poster: ViewerGifPoster? = null) {
     val renderer = remember(movie, start) { ViewerGifFrameRenderer.of(movie, start) }
     val latestPosition by rememberUpdatedState(positionMs)
     DisposableEffect(renderer) { onDispose(renderer::close) }
     LaunchedEffect(renderer) { snapshotFlow { latestPosition() }.collect { renderer.request(it.toInt()) } }
+    LaunchedEffect(renderer, poster) {
+        if (poster == null) return@LaunchedEffect
+        snapshotFlow { renderer.frame }.first { it != null }
+        poster.release()
+    }
+    ViewerGifFrameCanvas({ renderer.frame ?: poster?.frame }, modifier)
+}
+
+@Composable
+private fun ViewerGifFrameCanvas(frame: () -> ImageBitmap?, modifier: Modifier) {
     Canvas(modifier) {
-        val frame = renderer.frame ?: return@Canvas
+        val frame = frame() ?: return@Canvas
         val scale = minOf(size.width / frame.width, size.height / frame.height)
         val drawn = IntSize((frame.width * scale).roundToInt(), (frame.height * scale).roundToInt())
         drawImage(

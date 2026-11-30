@@ -26,6 +26,7 @@ import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.app.media.AnimatedWebPDecoder
 import com.theoriacodex.app.media.FileBackedGifDecoder
+import com.theoriacodex.app.media.spool.SpoolGifFetcher
 import com.theoriacodex.app.media.UndecodableImageEviction
 import com.theoriacodex.app.network.AppHttpClients
 import com.theoriacodex.app.network.AppHttpClientsOwner
@@ -160,6 +161,7 @@ class TheoriaApplication :
             .build()
         return ImageLoader.Builder(this)
             .components {
+                add(SpoolGifFetcher.Factory(this@TheoriaApplication))
                 add(AnimatedWebPDecoder.Factory())
                 add(FileBackedGifDecoder.Factory())
                 add(ImageDecoderDecoder.Factory())

@@ -63,7 +63,7 @@ class DiagnosticReporterTest {
             MediaKind.EPISODE, MediaSurface.VIEWER, container = MediaContainer.MP4, protocol = MediaProtocol.HTTP_2,
             path = MediaStartPath.WARM_CONNECTION, mediaDurationMs = 1_440_000L, byteSize = 9_000_000L, bytesLoaded = 600_000L,
             resolveMs = 320L, firstByteMs = 410L, loadedMs = 450L, firstFrameMs = 480L, firstMotionMs = 500L,
-            stallCount = 1, stallMs = 90L, failure = MediaFailure.TIMEOUT, metered = true,
+            stallCount = 1, stallMs = 90L, failure = MediaFailure.TIMEOUT, metered = true, promoted = true, prefixFrame = true,
         )
         fun report(debugEnabled: Boolean) = runBlocking {
             val timings = MediaTimingLog(debugEnabled = debugEnabled).apply { record(event, ref) }
@@ -74,7 +74,7 @@ class DiagnosticReporterTest {
         val debug = report(debugEnabled = true)
 
         assertTrue(release, "EPISODE VIEWER container=MP4 protocol=HTTP_2 path=WARM_CONNECTION" in release)
-        listOf("resolve=320ms", "firstByte=410ms", "firstFrame=480ms", "firstMotion=500ms", "metered=true").forEach { assertTrue(release, it in release) }
+        listOf("resolve=320ms", "firstByte=410ms", "firstFrame=480ms", "firstMotion=500ms", "metered=true", "promoted=true", "prefixFrame=true").forEach { assertTrue(release, it in release) }
         listOf("cdn.example", "clip.mp4", "post-77", "debugSource").forEach { assertFalse(release, it in release) }
         assertTrue(debug, "debugPost=post-77" in debug && "cdn.example/[redacted]" in debug)
         listOf("private", "clip.mp4", "abc").forEach { assertFalse(debug, it in debug) }
