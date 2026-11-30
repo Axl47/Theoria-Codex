@@ -2,7 +2,6 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
-import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
 import com.theoriacodex.app.media.withResponse
@@ -79,7 +78,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     }
 
     private suspend fun sequential(claim: SpoolClaim) = coroutineScope {
-        val turns = TurnPacer(entry.admission, this)
+        val turns = TurnPacer(entry, this)
         try {
             turns.acquire()
             stream(claim, turns)
@@ -102,7 +101,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
         }
     }
 
-    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.admission.withTurn {
+    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.withTurn {
         val validator = checkNotNull(head.validator)
         val end = checkNotNull(claim.end)
         val request = request()
@@ -243,12 +242,12 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
     }
 }
 
-private class TurnPacer(admission: AdmissionTransfer, scope: CoroutineScope) {
+private class TurnPacer(entry: SpoolEntry, scope: CoroutineScope) {
     private val granted = Channel<Unit>()
     private val finished = Channel<Unit>(capacity = 1)
     private val holder = scope.launch {
         while (true) {
-            admission.withTurn {
+            entry.withTurn {
                 granted.send(Unit)
                 finished.receive()
             }

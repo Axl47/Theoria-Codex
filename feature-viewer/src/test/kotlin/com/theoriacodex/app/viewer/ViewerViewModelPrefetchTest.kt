@@ -48,7 +48,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 started += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
@@ -84,7 +84,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 started += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
@@ -119,7 +119,7 @@ class ViewerViewModelPrefetchTest {
         val cancelled = CompletableDeferred<Unit>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) {
                     try { finish.await() } catch (stop: CancellationException) { cancelled.complete(Unit); throw stop }
                 }
@@ -149,7 +149,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 started += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
@@ -167,11 +167,44 @@ class ViewerViewModelPrefetchTest {
     }
 
     @Test
+    fun `a downloading neighbour GIF's next turn waits while a newly opened page loads, and goes on once it settles (ADR 0226)`() = runTest {
+        val chunk = CompletableDeferred<Unit>()
+        val resumed = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, hold ->
+                if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) {
+                    chunk.await()
+                    hold()
+                    resumed += media.key
+                }
+                ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
+            },
+            scopeOverride = this,
+        )
+        owner.replaceSession(session("gif-chunk", listOf(post("gallery", media = listOf(image("0.jpg"), gif("1.gif"), image("2.jpg"))))))
+        val session = requireNotNull(owner.state.value.session)
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        owner.onAction(ViewerAction.MediaReady(session, keys[0], 0L))
+        owner.onAction(queue(keys[1]))
+        runCurrent()
+
+        owner.onAction(ViewerAction.SelectMedia(2))
+        owner.onAction(queue(keys[1]))
+        chunk.complete(Unit)
+        runCurrent()
+        assertEquals(emptyList<Any>(), resumed)
+        owner.onAction(ViewerAction.MediaReady(session, keys[2], 0L))
+        runCurrent()
+        assertEquals(listOf(keys[1]), resumed)
+    }
+
+    @Test
     fun `decoding a downloaded image does not wait for a download slot, and happens once`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, request, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, request, _, _ ->
                 started += media.key
                 if (media.key.mediaIndex == 3) ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, decoded = request.distance <= 1) else awaitCancellation()
             },
@@ -206,7 +239,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 started += media.key
                 ViewerPrefetchResult(if (media.key.mediaIndex == 1) ViewerPrefetchOutcome.SKIPPED else ViewerPrefetchOutcome.FAILED)
             },
@@ -239,7 +272,7 @@ class ViewerViewModelPrefetchTest {
         val cancelled = mutableListOf<String?>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, _, request, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, _, request, _, _ ->
                 started += request.streamLabel
                 if (request.streamLabel == "A") {
                     try { awaitCancellation() } finally { cancelled += request.streamLabel }
@@ -273,7 +306,7 @@ class ViewerViewModelPrefetchTest {
         val cancelledKeys = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 val current = active.incrementAndGet()
                 peak.updateAndGet { previous -> maxOf(previous, current) }
                 synchronized(startedKeys) { startedKeys += media.key }
@@ -444,7 +477,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 started += media.key
                 awaitCancellation()
             },
@@ -502,7 +535,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 started += media.key
                 awaitCancellation()
             },
@@ -526,7 +559,7 @@ class ViewerViewModelPrefetchTest {
         val gifStarts = AtomicInteger()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) {
                     gifStarts.incrementAndGet()
                     try { awaitCancellation() } finally { withContext(NonCancellable) { delay(60_000) } }
@@ -558,8 +591,9 @@ class ViewerViewModelPrefetchTest {
     }
 
     private fun spoolLikePrefetcher(admission: MediaAdmission, prefetch: suspend (ViewerMediaState) -> ViewerPrefetchResult) =
-        ViewerMediaPrefetcher { _, media, _, role ->
+        ViewerMediaPrefetcher { _, media, _, role, hold ->
             if (media.kind != com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) return@ViewerMediaPrefetcher prefetch(media)
+            if (!role.value.onScreen) hold()
             coroutineScope {
                 val transfer = admission.transfer()
                 val consumer = transfer.join(role.value)

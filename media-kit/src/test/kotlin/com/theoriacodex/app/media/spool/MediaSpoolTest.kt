@@ -15,7 +15,9 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -235,6 +237,29 @@ class MediaSpoolTest {
         }
         held.cancelAndJoin()
         assertEquals(1, visible.requests.size)
+    }
+
+    @Test
+    fun `a speculative download asks every lease's hold before each turn, and a lease going on screen ends the wait (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB), bytesPerSecond = 2L * MIB)
+        val spool = spool(host, SpoolPolicy(firstChunk = CHUNK / 2L, maxChunk = CHUNK.toLong()))
+        val held = MutableStateFlow(true)
+        val asks = MutableStateFlow(0)
+        spool.open(request, AdmissionRole.NEXT_SWIPE, hold = { asks.update { it + 1 }; held.first { !it } }) { lease ->
+            asks.first { it == 1 }
+            delay(SETTLE_MS)
+            assertTrue(host.requests.isEmpty())
+            held.value = false
+            lease.views.first { it.contiguousPrefix > 0 }
+            held.value = true
+            asks.first { it >= 2 }
+            val pausedAt = lease.view.contiguousPrefix
+            delay(SETTLE_MS)
+            assertEquals(pausedAt, lease.view.contiguousPrefix)
+            assertTrue("$pausedAt", pausedAt in CHUNK until MIB)
+            lease.role = AdmissionRole.VISIBLE_CARD
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
     }
 
     @Test

@@ -68,6 +68,7 @@ fun interface ViewerMediaPrefetcher {
         media: ViewerMediaState,
         request: ViewerPrefetchRequest,
         role: StateFlow<AdmissionRole>,
+        hold: suspend () -> Unit,
     ): ViewerPrefetchResult
 }
 
@@ -478,7 +479,7 @@ class ViewerViewModel(
         val job = currentCoroutineContext().job
         synchronized(lock) { downloadingGifs[request.key] = job }
         try {
-            runPrefetch(session, request, media, role)
+            runPrefetch(session, request, media, role, ::awaitCurrentSettled)
         } finally {
             synchronized(lock) { downloadingGifs.remove(request.key, job) }
         }
@@ -489,13 +490,14 @@ class ViewerViewModel(
         request: ViewerPrefetchRequest,
         media: ViewerMediaState,
         role: StateFlow<AdmissionRole>,
+        hold: suspend () -> Unit = {},
     ) {
         currentCoroutineContext().ensureActive()
         synchronized(lock) {
             if (request.target !in desiredPrefetchTargets) throw CancellationException("Prefetch superseded")
         }
         val result = runCatchingPreservingCancellation {
-            mediaPrefetcher.prefetch(session, media, request, role).also { currentCoroutineContext().ensureActive() }
+            mediaPrefetcher.prefetch(session, media, request, role, hold).also { currentCoroutineContext().ensureActive() }
         }.getOrElse {
             ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
         }

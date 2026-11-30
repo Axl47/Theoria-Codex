@@ -24,23 +24,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-suspend fun loadRemoteViewerGifBytes(context: Context, source: SourceKey, location: String, current: Flow<Boolean>): ByteArray =
-    followingRole(context, source, location, current.map { if (it) AdmissionRole.ACTIVE else AdmissionRole.VISIBLE_CARD }) { file ->
-        file.readBytes()
-    }
+internal fun viewerGifPageRole(current: Boolean): AdmissionRole = if (current) AdmissionRole.ACTIVE else AdmissionRole.NEXT_SWIPE
 
-suspend fun warmRemoteViewerGif(context: Context, source: SourceKey, location: String, role: Flow<AdmissionRole>): Long =
-    followingRole(context, source, location, role, File::length)
+suspend fun loadRemoteViewerGifBytes(context: Context, source: SourceKey, location: String, current: Flow<Boolean>): ByteArray =
+    followingRole(context, source, location, current.map(::viewerGifPageRole), hold = {}) { file -> file.readBytes() }
+
+suspend fun warmRemoteViewerGif(
+    context: Context,
+    source: SourceKey,
+    location: String,
+    role: Flow<AdmissionRole>,
+    hold: suspend () -> Unit = {},
+): Long = followingRole(context, source, location, role, hold, File::length)
 
 private suspend fun <T> followingRole(
     context: Context,
     source: SourceKey,
     location: String,
     role: Flow<AdmissionRole>,
+    hold: suspend () -> Unit,
     read: (File) -> T,
 ): T = coroutineScope {
     val roles = role.stateIn(this)
-    openViewerGif(context, source, location, roles.value) { lease ->
+    openViewerGif(context, source, location, roles.value, hold) { lease ->
         val follow = launch { roles.collect { lease.role = it } }
         read(completeViewerGif(lease)).also { follow.cancel() }
     }.also { coroutineContext.cancelChildren() }
@@ -61,6 +67,7 @@ internal suspend fun <T> openViewerGif(
     source: SourceKey,
     location: String,
     role: AdmissionRole,
+    hold: suspend () -> Unit = {},
     block: suspend (SpoolLease) -> T,
 ): T {
     if (legacyCacheCleared.compareAndSet(false, true)) {
@@ -68,7 +75,7 @@ internal suspend fun <T> openViewerGif(
     }
     val request = gifRequest(source, location)
     val seed = { file: File -> copyCachedMediaBytes(context, source, request.url, file, MAX_VIEWER_GIF_BYTES) }
-    return viewerSpool(context).open(request, role, seed, block)
+    return viewerSpool(context).open(request, role, seed, hold, block)
 }
 
 private suspend fun completeViewerGif(lease: SpoolLease): File =
