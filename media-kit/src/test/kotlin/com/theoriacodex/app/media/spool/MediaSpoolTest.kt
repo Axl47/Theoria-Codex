@@ -52,7 +52,14 @@ class MediaSpoolTest {
     fun `a page promoted mid-prefetch joins the running download, which keeps its connection while growing ranges fetch ahead (ADR 0226, 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(3 * MIB)).apply { holdWholeAfter = HELD.toLong() }
         val spool = spool(host)
-        val prefetch = scope.async { spool.open(request, AdmissionRole.NEXT_SWIPE) { it.awaitComplete().readBytes() } }
+        val attached = CompletableDeferred<Unit>()
+        val prefetch = scope.async {
+            spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+                attached.complete(Unit)
+                lease.awaitComplete().readBytes()
+            }
+        }
+        attached.await()
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.views.first { it.contiguousPrefix >= HELD } }
         assertTrue(host.ranges.isEmpty())
 

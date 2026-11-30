@@ -3,6 +3,8 @@ package com.theoriacodex.app.media.spool
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,9 +34,11 @@ class MediaSpoolOwnershipTest {
 
     @Test
     fun `a claim issued just as its driver is cancelled is still released, so the next open of the key completes (ADR 0233)`() = spoolTest {
+        val subscribed = CountDownLatch(1)
         val host = ScriptedMediaHost(gif(MIB)).apply {
             stalls = 1
             stallAfter = HELD.toLong()
+            onRequest = { subscribed.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) }
         }
         val spool = spool(host)
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
@@ -43,6 +47,7 @@ class MediaSpoolOwnershipTest {
                 entry.state.first { state -> state.claims.any { it.id == SECOND_CLAIM } }
                 entry.transfer?.cancel()
             }
+            subscribed.countDown()
             cut.join()
             until { entry.state.value.claims.isEmpty() }
         }
@@ -203,6 +208,33 @@ class MediaSpoolOwnershipTest {
         host.release()
     }
 
+    @Test
+    fun `a range answered with a newer date by an edge that ignores If-Range restarts as a new transfer, never mixing versions (ADR 0233)`() = spoolTest {
+        val replacement = gif(2 * MIB, seed = 2)
+        val host = ScriptedMediaHost(gif(2 * MIB, seed = 1), etag = null).apply {
+            lastModified = OLD_DATE
+            ignoresIfRange = true
+            holdWholeAfter = HELD.toLong()
+        }
+        host.onRequest = { sent ->
+            if (sent.header("Range") != null) {
+                synchronized(host) {
+                    host.holdWholeAfter = Long.MAX_VALUE
+                    host.bytes = replacement
+                    host.lastModified = NEW_DATE
+                }
+                host.release()
+            }
+        }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            val first = lease.entry.state.value.transferId
+            assertArrayEquals(replacement, lease.awaitComplete().readBytes())
+            assertTrue(lease.entry.state.value.transferId > first)
+        }
+        assertTrue(host.ranges.isNotEmpty())
+        assertTrue(host.requests.filter { it.header("Range") != null }.all { it.header("If-Range") == OLD_DATE })
+    }
+
     private fun spool(host: ScriptedMediaHost, admission: MediaAdmission = MediaAdmission()) =
         MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = admission)
 
@@ -225,5 +257,7 @@ class MediaSpoolOwnershipTest {
         const val QUIET_MS = 500L
         const val INITIAL_TRANSFER = 1L
         const val POLL_MS = 5L
+        const val OLD_DATE = "Mon, 30 Nov 2026 00:00:00 GMT"
+        const val NEW_DATE = "Mon, 30 Nov 2026 00:00:01 GMT"
     }
 }
