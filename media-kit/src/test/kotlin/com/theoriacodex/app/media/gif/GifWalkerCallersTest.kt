@@ -86,6 +86,23 @@ class GifWalkerCallersTest {
         }
     }
 
+    @Test
+    fun `a graphic control ending on the read buffer's edge leaves the decoder's reads where they were (ADR 0230, 0231)`() {
+        val plain = fixture().encode()
+        val firstControl = graphicControlStarts(plain).first()
+        val padding = comment(BUFFER_BYTES - GCE_BYTES + 1 - firstControl)
+        val bytes = plain.copyOf(firstControl) + padding + plain.copyOfRange(firstControl, plain.size)
+        val reads = mutableListOf<Long>()
+        val source = ByteArrayGifInput(bytes)
+        val decoder = streamingGifDecoder(GifInput { position, buffer, offset, length -> reads += position; source.read(position, buffer, offset, length) })
+
+        while (decoder.advance(bytes.size.toLong(), inputComplete = true) != GifStep.End) Unit
+
+        assertEquals(listOf(0L, BUFFER_BYTES.toLong()), reads)
+        assertEquals(decodeAll(plain), decodeAll(bytes))
+        assertEquals(tinyDelayPositions(plain).map { it + padding.size }, findTinyGifFrameDelays(ByteArrayGifInput(bytes), bytes.size.toLong()))
+    }
+
     private fun fixture(): FixtureGif {
         val base = randomGif(17, 30, 24, DELAYS.size, 16, FrameOptions(interlaced = true, transparency = true))
         val frames = base.frames.mapIndexed { index, frame ->
@@ -121,6 +138,16 @@ class GifWalkerCallersTest {
         return descriptor + 10 + palette
     }
 
+    private fun comment(size: Int): ByteArray {
+        val payload = size - 3
+        val blocks = generateSequence(payload) { it - 256 }.takeWhile { it > 0 }.map { minOf(it, 256) }.toMutableList()
+        if (blocks.last() == 1) {
+            blocks[blocks.size - 1] = 128
+            blocks[blocks.size - 2] = 129
+        }
+        return byteArrayOf(0x21, 0xFE.toByte()) + blocks.flatMap { listOf((it - 1).toByte()) + List(it - 1) { 'c'.code.toByte() } } + 0
+    }
+
     private fun delaysAt(bytes: ByteArray, positions: List<Long>): List<Int> =
         positions.map { (bytes[it.toInt()].toInt() and 0xFF) or ((bytes[it.toInt() + 1].toInt() and 0xFF) shl 8) }
 
@@ -134,5 +161,6 @@ class GifWalkerCallersTest {
         const val PALETTE_BYTES = 48
         const val GCE_TAIL_BYTES = 4
         const val GCE_BYTES = 8
+        const val BUFFER_BYTES = 64 * 1024
     }
 }

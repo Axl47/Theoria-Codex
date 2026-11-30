@@ -16,7 +16,7 @@ internal fun findTinyGifFrameDelays(input: GifInput, length: Long): List<Long>? 
         while (true) {
             when (walker.next(length)) {
                 GifToken.HEADER -> headerRead = true
-                GifToken.GRAPHIC_CONTROL -> if (walker.canonicalGraphicControl && walker.delayCentiseconds < GIF_MIN_DELAY_CS) {
+                GifToken.GRAPHIC_CONTROL -> if (walker.isCanonicalGraphicControl(length) && walker.delayCentiseconds < GIF_MIN_DELAY_CS) {
                     offsets += walker.delayPosition
                 }
                 GifToken.NEED_DATA, GifToken.TRAILER -> return offsets.takeIf { headerRead }
