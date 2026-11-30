@@ -137,8 +137,12 @@ class AnimatedFileDecodeDeviceTest {
                 val poster = ViewerGifPoster(null)
                 val warm = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster)
 
-                assertTrue(checkNotNull(cold).width() > 0)
-                assertEquals(cold.width() to cold.height(), checkNotNull(warm).width() to warm.height())
+                assertEquals(GIF_SIDE, checkNotNull(cold).width())
+                val playing = checkNotNull(warm)
+                assertEquals(
+                    android.graphics.Color.RED to android.graphics.Color.BLUE,
+                    pixelAt(playing, timeMs = 0) to pixelAt(playing, timeMs = GIF_PATCHED_DELAY_MS.toInt() + GIF_PATCHED_DELAY_MS.toInt() / 2),
+                )
                 assertEquals(null, poster.frame)
                 assertEquals(1, server.snapshot().getJSONObject("/$name").optInt("requests"))
             }
@@ -259,6 +263,14 @@ class AnimatedFileDecodeDeviceTest {
             Debug.stopAllocCounting()
         }
         return Debug.getGlobalAllocSize().toLong()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pixelAt(movie: android.graphics.Movie, timeMs: Int): Int {
+        val bitmap = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
+        movie.setTime(timeMs)
+        movie.draw(Canvas(bitmap), 0f, 0f)
+        return bitmap.getPixel(0, 0)
     }
 
     private fun tinyDelayGif(paddingBytes: Int): ByteArray {
