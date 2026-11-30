@@ -90,7 +90,7 @@ class SpoolGifFetcher private constructor(
                     val path = lease.startPath()
                     start?.path = path
                     val prepared = try {
-                        lease.awaitPreparedGif()
+                        lease.timingFirstBytes(start) { lease.awaitPreparedGif() }
                     } catch (failure: IOException) {
                         outcome.complete(classify(failure))
                         return@open

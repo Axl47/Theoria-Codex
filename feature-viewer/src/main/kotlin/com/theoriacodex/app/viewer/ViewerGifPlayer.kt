@@ -32,11 +32,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import coil.compose.AsyncImage
+import coil.decode.DataSource
 import com.theoriacodex.app.diagnostics.MediaContainer
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaFailure
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.media.MediaRequestFactory
@@ -136,7 +138,7 @@ private fun ViewerGifFallbackImage(
         onSuccess = {
             drawable = it.result.drawable as? android.graphics.drawable.Animatable
             state.poster?.release()
-            state.start?.run { loaded(); firstFrame(); firstMotionUnmeasured() }
+            state.start?.fallbackShown(it.result.dataSource)
             events.onReady()
         },
         onError = {
@@ -188,4 +190,11 @@ private fun ViewerGifFrameCanvas(frame: () -> ImageBitmap?, modifier: Modifier) 
             dstSize = drawn,
         )
     }
+}
+
+internal fun MediaStart.fallbackShown(source: DataSource) {
+    attempt(if (source == DataSource.NETWORK) MediaStartPath.NETWORK else MediaStartPath.CACHE)
+    loaded()
+    firstFrame()
+    firstMotionUnmeasured()
 }

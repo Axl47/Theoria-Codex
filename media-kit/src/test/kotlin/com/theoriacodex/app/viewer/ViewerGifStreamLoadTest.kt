@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -115,7 +116,7 @@ class ViewerGifStreamLoadTest {
         withTimeout(TIMEOUT_MS) {
             loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null, render = { ImageBitmap(1, 1) }, publish = { it() }))
         }
-        assertEquals(null, openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.posterPrefixes() })
+        assertEquals(null, openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.posterSteps() })
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
         val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
@@ -128,6 +129,53 @@ class ViewerGifStreamLoadTest {
         assertEquals(null, poster.frame)
         assertNotEquals(true, event.prefixFrame)
         assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun `a candidate that paints frame 1 and times its first bytes but yields no GIF clears its poster as it fails and leaves no timing on the finished copy that follows (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
+        val log = MediaTimingLog()
+        fun poster() = ViewerGifPoster(MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace), render = { ImageBitmap(1, 1) }, publish = { it() })
+        val retried = poster()
+        val rejectedTimed = AtomicBoolean(false)
+        server.createContext("/") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "image/gif")
+            exchange.sendResponseHeaders(HTTP_OK, GIF.size.toLong())
+            exchange.responseBody.use { body ->
+                if (exchange.requestURI.path == "/rejected.gif") {
+                    body.write(GIF, 0, FRAME_END + SENT_PAST_FRAME)
+                    body.flush()
+                    val deadline = System.currentTimeMillis() + TIMEOUT_MS
+                    while ((retried.frame == null || retried.start?.hasFirstByte != true) && System.currentTimeMillis() < deadline) Thread.sleep(POLL_MS)
+                    rejectedTimed.set(retried.frame != null && retried.start?.hasFirstByte == true)
+                    body.write(GIF, FRAME_END + SENT_PAST_FRAME, GIF.size - FRAME_END - SENT_PAST_FRAME)
+                } else {
+                    body.write(GIF)
+                }
+            }
+        }
+        server.executor = Executors.newCachedThreadPool()
+        server.start()
+        val base = "http://127.0.0.1:${server.address.port}"
+        val context = RuntimeEnvironment.getApplication()
+        val current = MutableStateFlow(true)
+
+        val cold = poster()
+        withTimeout(TIMEOUT_MS) { loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, cold) }
+        checkNotNull(cold.start).finish()
+        withTimeout(TIMEOUT_MS) {
+            assertEquals(null, loadStreamedViewerGif(context, "$base/rejected.gif", SourceKey.PIXIV, current, retried))
+            assertEquals(null, retried.frame)
+            loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, retried)
+        }
+        checkNotNull(retried.start).finish()
+
+        assertTrue(rejectedTimed.get())
+        assertEquals(null, retried.frame)
+        val (first, second) = log.snapshot().map { it.event }
+        assertEquals(MediaStartPath.NETWORK, first.path)
+        assertTrue(requireNotNull(first.firstByteMs) >= 0)
+        assertEquals(MediaStartPath.CACHE, second.path)
+        assertEquals(null, second.firstByteMs)
     }
 
     private suspend fun until(condition: () -> Boolean) {
