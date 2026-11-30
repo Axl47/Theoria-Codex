@@ -29,6 +29,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -50,15 +51,20 @@ class ViewerGifPoster internal constructor(
         private set
 
     @Volatile private var shownDigest: ByteArray? = null
+
+    @Volatile private var shownTransfer: Long? = null
     private var transferId: Long? = null
 
-    suspend fun offer(prefix: ByteArray, current: () -> Boolean = { true }) {
+    suspend fun offer(prefix: ByteArray, current: () -> Boolean = { true }) = paint(prefix, null, current)
+
+    private suspend fun paint(prefix: ByteArray, transfer: Long?, current: () -> Boolean) {
         val digest = MessageDigest.getInstance("SHA-256").digest(prefix)
         if (shownDigest?.contentEquals(digest) == true) return
         val bitmap = render(prefix) ?: return
         publish {
             if (current()) {
                 shownDigest = digest
+                shownTransfer = transfer
                 frame = bitmap
                 start?.firstFrame(fromPrefix = true)
             }
@@ -69,6 +75,7 @@ class ViewerGifPoster internal constructor(
         transferId = null
         if (shownDigest == null) return
         shownDigest = null
+        shownTransfer = null
         publish { frame = null }
     }
 
@@ -80,11 +87,16 @@ class ViewerGifPoster internal constructor(
                 transferId = id
                 if (replaced) publish {
                     shownDigest = null
+                    shownTransfer = null
                     frame = null
                 }
             }
-            step.prefix?.let { prefix -> offer(prefix) { liveTransfer() == id } }
+            step.prefix?.let { prefix -> paint(prefix, id) { liveTransfer() == id } }
         }
+    }
+
+    internal suspend fun settle(finalTransfer: Long) {
+        if (shownDigest != null && shownTransfer != finalTransfer) reset()
     }
 
     fun release() {
@@ -98,39 +110,49 @@ suspend fun loadStreamedViewerGif(
     source: SourceKey,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
-): Movie? {
-    var movie: Movie? = null
-    try {
-        movie = streamViewerGif(context, location, source, current, poster)
-    } finally {
-        if (movie == null && currentCoroutineContext().isActive) poster.reset()
-    }
-    return movie
-}
+): Movie? = loadStreamedGif(context, location, source, current, poster) { bytes -> Movie.decodeByteArray(bytes, 0, bytes.size) }
 
-private suspend fun streamViewerGif(
+internal suspend fun <T : Any> loadStreamedGif(
     context: Context,
     location: String,
     source: SourceKey,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
-): Movie? = coroutineScope {
+    decode: (ByteArray) -> T?,
+): T? {
+    var decoded: T? = null
+    try {
+        decoded = streamViewerGif(context, location, source, current, poster, decode)
+    } finally {
+        if (decoded == null && currentCoroutineContext().isActive) poster.reset()
+    }
+    return decoded
+}
+
+private suspend fun <T : Any> streamViewerGif(
+    context: Context,
+    location: String,
+    source: SourceKey,
+    current: Flow<Boolean>,
+    poster: ViewerGifPoster,
+    decode: (ByteArray) -> T?,
+): T? = coroutineScope {
     val pages = current.stateIn(this)
     openViewerGifStream(context, source, location, viewerGifPageRole(pages.value)) { stream ->
         poster.start?.attempt(stream.path)
-        stream.timingFirstBytes(poster.start) { streamMovie(stream, pages, poster) }
+        stream.timingFirstBytes(poster.start) { streamDecoded(stream, pages, poster, decode) }
     }.also { coroutineContext.cancelChildren() }
 }
 
-private suspend fun streamMovie(stream: ViewerGifStream, pages: StateFlow<Boolean>, poster: ViewerGifPoster): Movie? =
+internal suspend fun <T : Any> streamDecoded(stream: ViewerGifStream, pages: StateFlow<Boolean>, poster: ViewerGifPoster, decode: (ByteArray) -> T?): T? =
     coroutineScope {
         val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, poster.start) }
         val paint = stream.posterSteps()?.let { steps -> launch(Dispatchers.Default) { runCatchingPreservingCancellation { poster.follow(steps) { stream.transferId } } } }
         try {
             val playable = stream.awaitPlayable()
-            withContext(Dispatchers.IO) {
-                val bytes = playable.file.readBytes()
-                Movie.decodeByteArray(bytes, 0, bytes.size)
+            withContext(Dispatchers.IO) { decode(playable.file.readBytes()) }.also {
+                paint?.cancelAndJoin()
+                poster.settle(stream.transferId)
             }
         } finally {
             paint?.cancel()

@@ -134,6 +134,23 @@ class ViewerGifFrameRendererTest {
         assertEquals(listOf(0L, 0L), log.snapshot().map { it.event.firstFrameMs })
     }
 
+    @Test
+    fun `a Coil fallback shown from the network and replayed from cache keeps the network path it was timed on (ADR 0227, 0235)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L).apply {
+            now = 40L
+            fallbackShown(DataSource.NETWORK)
+            now = 90L
+            fallbackShown(DataSource.MEMORY_CACHE)
+            finish()
+        }
+
+        val event = log.snapshot().single().event
+        assertEquals(MediaStartPath.NETWORK, event.path)
+        assertEquals(40L, event.loadedMs)
+    }
+
     private companion object {
         const val BLUE_MS = 150
     }

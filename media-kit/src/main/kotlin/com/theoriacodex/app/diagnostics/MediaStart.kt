@@ -111,6 +111,13 @@ class MediaStart(
     }
 
     @Synchronized
+    fun loadedThrough(path: MediaStartPath, atMs: Long = clock()) {
+        if (finished || loadedAt != null) return
+        attempt(path)
+        loaded(atMs)
+    }
+
+    @Synchronized
     fun firstFrame(atMs: Long = clock(), fromPrefix: Boolean = false) {
         if (finished || firstFrameAt != null) return
         firstFrameAt = atMs
