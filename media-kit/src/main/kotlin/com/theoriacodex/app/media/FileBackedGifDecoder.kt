@@ -40,19 +40,30 @@ class FileBackedGifDecoder internal constructor(
 @OptIn(ExperimentalCoilApi::class)
 internal object PreparedGifMetadata : ImageSource.Metadata()
 
-internal class PreparedGifFiles(private val capacity: Int = PREPARED_GIF_MEMORY_ENTRIES) {
+internal class PreparedGifFiles(
+    private val capacity: Int = PREPARED_GIF_MEMORY_ENTRIES,
+    private val patch: (File, Boolean) -> GifDelayPatch = ::patchTinyGifFrameDelays,
+) {
     private val stamps = LinkedHashMap<String, GifFileStamp>(capacity, LOAD_FACTOR, true)
+    private val fileLocks = Array(PREPARE_LOCK_STRIPES) { Any() }
 
     fun prepare(file: File, patchableDirectory: File?): Boolean {
-        val stamp = GifFileStamp(file)
-        if (synchronized(stamps) { stamps[file.path] == stamp }) return true
+        if (stamped(file)) return true
+        return synchronized(fileLocks[Math.floorMod(file.path.hashCode(), PREPARE_LOCK_STRIPES)]) {
+            stamped(file) || patchAndStamp(file, patchableDirectory)
+        }
+    }
+
+    private fun stamped(file: File): Boolean = synchronized(stamps) { stamps[file.path] == GifFileStamp(file) }
+
+    private fun patchAndStamp(file: File, patchableDirectory: File?): Boolean {
         val writable = patchableDirectory != null && file.isInside(patchableDirectory)
-        val patch = try {
-            patchTinyGifFrameDelays(file, writable)
+        val result = try {
+            patch(file, writable)
         } catch (_: IOException) {
             return false
         }
-        if (patch != GifDelayPatch.CLEAN && patch != GifDelayPatch.PATCHED) return false
+        if (result != GifDelayPatch.CLEAN && result != GifDelayPatch.PATCHED) return false
         synchronized(stamps) {
             stamps[file.path] = GifFileStamp(file)
             while (stamps.size > capacity) stamps.remove(stamps.keys.first())
@@ -71,3 +82,4 @@ private fun File.isInside(directory: File): Boolean =
 internal val sharedPreparedGifFiles = PreparedGifFiles()
 private const val PREPARED_GIF_MEMORY_ENTRIES = 512
 private const val LOAD_FACTOR = 0.75f
+private const val PREPARE_LOCK_STRIPES = 64

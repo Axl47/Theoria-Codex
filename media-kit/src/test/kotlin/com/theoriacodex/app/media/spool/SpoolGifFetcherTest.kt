@@ -98,6 +98,29 @@ class SpoolGifFetcherTest {
     }
 
     @Test
+    fun `a feed card times its first committed bytes only when it started the download, not for a join or a finished file (ADR 0227, 0235)`() = fetchTest {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes).apply { holdWholeAfter = 20 }
+        val spool = spool(host)
+        val starts = mutableListOf<MediaStart>()
+        val started = scope.async { fetch(spool, factory(spool, starts)) }
+        while (synchronized(starts) { starts.singleOrNull()?.path } == null) delay(POLL_MS)
+        spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), AdmissionRole.VISIBLE_CARD) { it.views.first { view -> view.contiguousPrefix >= 20 } }
+        val joined = scope.async { fetch(spool, factory(spool, starts)) }
+        while (synchronized(starts) { starts.count { it.path != null } } < 2) delay(POLL_MS)
+        host.release()
+        started.await().source.close()
+        joined.await().source.close()
+        fetch(spool).source.close()
+
+        val firstBytes = log.snapshot().associate { it.event.path to it.event.firstByteMs }
+        assertEquals(setOf(MediaStartPath.NETWORK, MediaStartPath.JOINED, MediaStartPath.CACHE), firstBytes.keys)
+        assertTrue(requireNotNull(firstBytes[MediaStartPath.NETWORK]) >= 0)
+        assertEquals(null, firstBytes[MediaStartPath.JOINED])
+        assertEquals(null, firstBytes[MediaStartPath.CACHE])
+        assertEquals(1, host.requests.size)
+    }
+
+    @Test
     fun `only a feed card is timed, while a feed preload and the Viewer's fallback image record no start of their own (ADR 0227, 0235)`() = fetchTest {
         val spool = spool(ScriptedMediaHost(tinyDelayGif().bytes))
         fetch(spool, kind = ProgressiveGif.FEED_PRELOAD).source.close()

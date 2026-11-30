@@ -20,6 +20,11 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.github.penfeizhou.animation.webp.WebPDrawable
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.media.spool.PROGRESSIVE_GIF_PARAMETER
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.media.spool.SpoolGifFetcher
@@ -125,7 +130,7 @@ class AnimatedFileDecodeDeviceTest {
 
     @Test
     @Suppress("DEPRECATION")
-    fun viewerGifAlreadyOnDiskPlaysFromItsFileWithoutAPoster_adr_0235() = runBlocking<Unit> {
+    fun viewerGifTimesOnlyItsColdDownloadAndAnimatesFromCacheWithoutAPoster_adr_0235() = runBlocking<Unit> {
         val root = File(context.cacheDir, "viewer-gif-device-test").apply { deleteRecursively(); mkdirs() }
         val name = "viewer-${SystemClock.elapsedRealtimeNanos()}.gif"
         File(root, name).writeBytes(tinyDelayGif(paddingBytes = 0))
@@ -133,9 +138,15 @@ class AnimatedFileDecodeDeviceTest {
             BenchMediaServer(root, LOOPBACK_BYTES_PER_SECOND, ttfbMs = 0L).use { server ->
                 val url = "${server.baseUrl}/$name"
                 val current = MutableStateFlow(true)
-                val cold = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null))
-                val poster = ViewerGifPoster(null)
+                val timings = MediaTimingLog()
+                val coldStart = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings)
+                val cold = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(coldStart))
+                coldStart.finish()
+                val warmStart = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings)
+                val poster = ViewerGifPoster(warmStart)
                 val warm = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster)
+                warmStart.finish()
+                val (coldEvent, warmEvent) = timings.snapshot().map { it.event }
 
                 assertEquals(GIF_SIDE, checkNotNull(cold).width())
                 val playing = checkNotNull(warm)
@@ -145,6 +156,9 @@ class AnimatedFileDecodeDeviceTest {
                 )
                 assertEquals(null, poster.frame)
                 assertEquals(1, server.snapshot().getJSONObject("/$name").optInt("requests"))
+                assertEquals(MediaStartPath.NETWORK to MediaStartPath.CACHE, coldEvent.path to warmEvent.path)
+                assertTrue("cold first byte ${coldEvent.firstByteMs}", requireNotNull(coldEvent.firstByteMs) >= 0)
+                assertEquals(null, warmEvent.firstByteMs)
             }
         } finally {
             root.deleteRecursively()

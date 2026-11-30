@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Movie
 import android.util.Log
 import androidx.core.net.toUri
+import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import java.io.ByteArrayOutputStream
@@ -56,6 +57,7 @@ private suspend fun loadGifMovie(
     val bytes = bytesResult.bytes
         ?: return@withContext GifMovieLoadResult(failure = bytesResult.failure ?: "media unavailable")
     val decoded = Movie.decodeByteArray(bytes, 0, bytes.size)
+    if (decoded != null) poster.start?.path = MediaStartPath.CACHE
     GifMovieLoadResult(
         movie = decoded,
         failure = if (decoded == null) "Movie decoder rejected ${bytes.size} bytes" else null,

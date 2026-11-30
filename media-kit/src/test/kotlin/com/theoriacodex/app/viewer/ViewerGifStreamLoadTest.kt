@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -115,7 +116,7 @@ class ViewerGifStreamLoadTest {
         withTimeout(TIMEOUT_MS) {
             loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null, render = { ImageBitmap(1, 1) }, publish = { it() }))
         }
-        assertEquals(null, openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.posterPrefixes() })
+        assertEquals(null, openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.posterSteps() })
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
         val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
@@ -130,12 +131,49 @@ class ViewerGifStreamLoadTest {
         assertEquals(1, requests.get())
     }
 
+    @Test
+    fun `the Viewer's start path and first byte come from the attempt that reached the GIF, so a failed download before a finished copy reports a cache hit (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
+        server.createContext("/") { exchange ->
+            if (exchange.requestURI.path == "/missing.gif") {
+                exchange.sendResponseHeaders(HTTP_NOT_FOUND, -1)
+                exchange.close()
+                return@createContext
+            }
+            exchange.responseHeaders.add("Content-Type", "image/gif")
+            exchange.sendResponseHeaders(HTTP_OK, GIF.size.toLong())
+            exchange.responseBody.use { it.write(GIF) }
+        }
+        server.start()
+        val base = "http://127.0.0.1:${server.address.port}"
+        val context = RuntimeEnvironment.getApplication()
+        val current = MutableStateFlow(true)
+        val log = MediaTimingLog()
+        fun poster() = ViewerGifPoster(MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace), render = { null }, publish = { it() })
+
+        val cold = poster()
+        withTimeout(TIMEOUT_MS) { loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, cold) }
+        checkNotNull(cold.start).finish()
+        val retried = poster()
+        withTimeout(TIMEOUT_MS) {
+            runCatching { loadStreamedViewerGif(context, "$base/missing.gif", SourceKey.PIXIV, current, retried) }
+            loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, retried)
+        }
+        checkNotNull(retried.start).finish()
+
+        val (first, second) = log.snapshot().map { it.event }
+        assertEquals(MediaStartPath.NETWORK, first.path)
+        assertTrue(requireNotNull(first.firstByteMs) >= 0)
+        assertEquals(MediaStartPath.CACHE, second.path)
+        assertEquals(null, second.firstByteMs)
+    }
+
     private suspend fun until(condition: () -> Boolean) {
         while (!condition()) delay(POLL_MS)
     }
 
     private companion object {
         const val HTTP_OK = 200
+        const val HTTP_NOT_FOUND = 404
         const val SENT_PAST_FRAME = 4_096
         const val TRICKLE_MS = 20L
         const val POLL_MS = 5L

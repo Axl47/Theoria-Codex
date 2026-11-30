@@ -14,12 +14,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.spool.FirstFrameStep
 import com.theoriacodex.app.media.spool.PreparedGifFile
 import com.theoriacodex.app.media.spool.SpoolLease
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.awaitPreparedGif
-import com.theoriacodex.app.media.spool.firstGifFramePrefixes
+import com.theoriacodex.app.media.spool.firstGifFrameSteps
 import com.theoriacodex.app.media.spool.startPath
+import com.theoriacodex.app.media.spool.timingFirstBytes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
@@ -45,16 +47,34 @@ class ViewerGifPoster internal constructor(
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
 
-    private var shownDigest: ByteArray? = null
+    @Volatile private var shownDigest: ByteArray? = null
+    private var transferId: Long? = null
 
-    suspend fun offer(prefix: ByteArray) {
+    suspend fun offer(prefix: ByteArray, current: () -> Boolean = { true }) {
         val digest = MessageDigest.getInstance("SHA-256").digest(prefix)
         if (shownDigest?.contentEquals(digest) == true) return
         val bitmap = render(prefix) ?: return
-        shownDigest = digest
         publish {
-            frame = bitmap
-            start?.firstFrame(fromPrefix = true)
+            if (current()) {
+                shownDigest = digest
+                frame = bitmap
+                start?.firstFrame(fromPrefix = true)
+            }
+        }
+    }
+
+    internal suspend fun follow(steps: Flow<FirstFrameStep>, liveTransfer: () -> Long) {
+        steps.collect { step ->
+            val id = step.view.transferId
+            if (id != transferId) {
+                val replaced = transferId != null
+                transferId = id
+                if (replaced) publish {
+                    shownDigest = null
+                    frame = null
+                }
+            }
+            step.prefix?.let { prefix -> offer(prefix) { liveTransfer() == id } }
         }
     }
 
@@ -72,15 +92,15 @@ suspend fun loadStreamedViewerGif(
 ): Movie? = coroutineScope {
     val pages = current.stateIn(this)
     openViewerGifStream(context, source, location, viewerGifPageRole(pages.value)) { stream ->
-        poster.start?.let { start -> if (start.path == null) start.path = stream.path }
-        streamMovie(stream, pages, poster)
+        poster.start?.path = stream.path
+        stream.timingFirstBytes(poster.start) { streamMovie(stream, pages, poster) }
     }.also { coroutineContext.cancelChildren() }
 }
 
 private suspend fun streamMovie(stream: ViewerGifStream, pages: StateFlow<Boolean>, poster: ViewerGifPoster): Movie? =
     coroutineScope {
         val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, poster.start) }
-        val paint = stream.posterPrefixes()?.let { prefixes -> launch(Dispatchers.Default) { runCatchingPreservingCancellation { prefixes.collect(poster::offer) } } }
+        val paint = stream.posterSteps()?.let { steps -> launch(Dispatchers.Default) { runCatchingPreservingCancellation { poster.follow(steps) { stream.transferId } } } }
         try {
             val playable = stream.awaitPlayable()
             withContext(Dispatchers.IO) {
@@ -126,7 +146,11 @@ internal class ViewerGifStream(private val lease: SpoolLease) {
 
     val complete: Boolean get() = lease.view.outcome == SpoolOutcome.Complete
 
-    fun posterPrefixes(maxBytes: Int = VIEWER_GIF_FIRST_FRAME_MAX_BYTES): Flow<ByteArray>? = if (complete) null else lease.firstGifFramePrefixes(maxBytes)
+    val transferId: Long get() = lease.view.transferId
+
+    suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T = lease.timingFirstBytes(start, block)
+
+    fun posterSteps(maxBytes: Int = VIEWER_GIF_FIRST_FRAME_MAX_BYTES): Flow<FirstFrameStep>? = if (complete) null else lease.firstGifFrameSteps(maxBytes)
 
     suspend fun awaitPlayable(): PreparedGifFile =
         withTimeoutOrNull(VIEWER_GIF_STREAM_TIMEOUT_MS) { lease.awaitPreparedGif() } ?: throw IOException("GIF download timed out")

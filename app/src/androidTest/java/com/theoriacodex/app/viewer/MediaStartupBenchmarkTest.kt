@@ -126,6 +126,7 @@ class MediaStartupBenchmarkTest {
             scenario,
             JSONObject()
                 .put("${prefix}_first_byte_ms", server.firstResponseAt()?.let { it - demandAt })
+                .put("${prefix}_client_first_byte_ms", event.firstByteMs)
                 .put("${prefix}_ready_ms", readyAt - demandAt)
                 .put("${prefix}_first_frame_ms", checkNotNull(event.firstFrameMs))
                 .put("${prefix}_first_motion_ms", checkNotNull(event.firstMotionMs))
