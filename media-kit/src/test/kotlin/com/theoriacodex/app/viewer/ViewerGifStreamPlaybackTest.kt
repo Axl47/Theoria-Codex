@@ -92,7 +92,9 @@ class ViewerGifStreamPlaybackTest {
     fun `a download that restarts with another version drops the old player and plays the new transfer's bytes (ADR 0238)`() {
         val newer = randomGif(52, 32, 24, 30, 64, FrameOptions()).encode()
         val (older, frameEnd) = paddedAfterFirstFrame(gif)
-        playback(older, holdAt = frameEnd + HELD_PAST_FRAME) { host, lease ->
+        playback(older, holdAt = Long.MAX_VALUE) { host, lease ->
+            host.stalls = 1
+            host.stallAfter = frameEnd + STALLED_PAST_FRAME
             val oldShown = CountDownLatch(1)
             host.onRequest = { request, _ ->
                 if (request.header("Range") != null && host.etag != NEWER_VERSION) {
@@ -108,7 +110,6 @@ class ViewerGifStreamPlaybackTest {
             val first = lease.view.transferId
             oldShown.countDown()
             lease.views.first { it.transferId > first }
-            host.release()
             until { shown.lastOrNull()?.let { it !== old && it.timeline.value?.complete == true } == true }
 
             val new = checkNotNull(shown.last())
@@ -183,7 +184,7 @@ class ViewerGifStreamPlaybackTest {
     private companion object {
         const val UNKNOWN_BLOCK: Byte = 0x55
         const val NEWER_VERSION = "\"v2\""
-        const val HELD_PAST_FRAME = 1_000L
+        const val STALLED_PAST_FRAME = 1_000L
         const val PADDING_BLOCKS = 4_096
         const val MAX_SUB_BLOCK = 255
         const val STALL_MS = 200L

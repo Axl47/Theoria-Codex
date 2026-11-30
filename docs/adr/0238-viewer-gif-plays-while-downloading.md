@@ -62,5 +62,6 @@ Risks:
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/viewer/AnimatedFramesReadyTest.kt`: `a length that is still growing reports neither ready nor the duration until it is final, then ready again when the page becomes active (ADR 0238)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/viewer/MediaTimelineBarTest.kt`: `a length that grows during a drag keeps the drag and its target time, and the next move maps onto the new length (ADR 0238)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifFrameRendererTest.kt`: `a frame that cannot be drawn yet is retried on refresh, and positions inside one frame draw it once (ADR 0169, 0238)`
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerGifStreamingJourneyTest.kt`: `aGifMovesWhileItDownloadsWithNoSpinnerOverItAndItsTimelineScrubsBeforeTheEnd_adr_0238`
 - `scripts/check.sh`: `debug_media_reference_stripped`
 - Left to prose: the motion-start constants are tuned from bench and phone measurements, which no test can judge.

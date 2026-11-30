@@ -16,6 +16,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -30,7 +31,9 @@ internal class BenchMediaServer(
     private val connectMs: Long = 0L,
     private val connectionBytesPerSecond: Long = 0L,
     private val ranges: Boolean = true,
+    holdUntilReleased: Boolean = false,
 ) : AutoCloseable {
+    private val held = CountDownLatch(if (holdUntilReleased) 1 else 0)
     private val server = ServerSocket(0, BACKLOG, InetAddress.getByName("127.0.0.1"))
     private val bucket = TokenBucket(bytesPerSecond)
     private val connections = AtomicLong()
@@ -53,6 +56,8 @@ internal class BenchMediaServer(
         responses.clear()
         connections.set(0)
     }
+
+    fun release() = held.countDown()
 
     fun connectionCount(): Long = connections.get()
 
@@ -110,6 +115,7 @@ internal class BenchMediaServer(
         val size = file.length()
         val etag = "\"$size-${file.lastModified()}\""
         Thread.sleep(ttfbMs)
+        held.await()
         if (request.headers["if-none-match"] == etag) {
             responses.getOrPut(path) { CopyOnWriteArrayList() } += Response(0L, notModified = true)
             output.write("HTTP/1.1 304 Not Modified\r\nETag: $etag\r\nContent-Length: 0\r\n\r\n".toByteArray())
