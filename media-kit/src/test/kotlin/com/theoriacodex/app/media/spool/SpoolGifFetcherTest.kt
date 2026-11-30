@@ -160,20 +160,15 @@ class SpoolGifFetcherTest {
     fun `a host that throttles every range still loads, for a feed card resuming after a stall and for the Viewer's fallback image (ADR 0233, 0235)`() = runBlocking(Dispatchers.IO) {
         withTimeout(THROTTLED_TIMEOUT_MS) {
             val policy = SpoolPolicy(firstChunk = 8, maxChunk = 16)
-            val card = ScriptedMediaHost(tinyDelayGif().bytes).apply { throttleRanges = true; stalls = 1; stallAfter = 20 }
-            val cardSpool = MediaSpool(temporary.newFolder(), card.client, policy, scope = scope, stallMs = STALL_MS)
-            val cardResult = fetch(cardSpool, kind = ProgressiveGif.FEED_CARD)
-            assertEquals(card.bytes.size.toLong(), requireNotNull(cardResult.source.fileOrNull()).toFile().length())
-            cardResult.source.close()
-
-            val viewer = ScriptedMediaHost(tinyDelayGif().bytes).apply { throttleRanges = true; holdWholeAfter = 20 }
-            val viewerSpool = MediaSpool(temporary.newFolder(), viewer.client, policy, scope = scope, stallMs = STALL_MS)
-            val viewerLoad = async { fetch(viewerSpool, kind = ProgressiveGif.VIEWER_FALLBACK) }
-            while (viewer.throttledRanges.get() < 1) delay(POLL_MS)
-            viewer.release()
-            val viewerResult = viewerLoad.await()
-            assertEquals(viewer.bytes.size.toLong(), requireNotNull(viewerResult.source.fileOrNull()).toFile().length())
-            viewerResult.source.close()
+            for (kind in listOf(ProgressiveGif.FEED_CARD, ProgressiveGif.VIEWER_FALLBACK)) {
+                val host = ScriptedMediaHost(tinyDelayGif().bytes).apply { throttleRanges = true; stalls = 1; stallAfter = 20 }
+                val spool = MediaSpool(temporary.newFolder(), host.client, policy, scope = scope, stallMs = STALL_MS)
+                val result = fetch(spool, kind = kind)
+                assertEquals(host.bytes.size.toLong(), requireNotNull(result.source.fileOrNull()).toFile().length())
+                result.source.close()
+                assertTrue("$kind: no range was throttled", host.throttledRanges.get() >= 1)
+                assertTrue("$kind: the stalled GET was not replaced", host.wholeRequests >= 2)
+            }
             assertEquals(0, fallbacks.get())
         }
     }

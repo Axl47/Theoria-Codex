@@ -29,6 +29,8 @@ import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.UgoiraSizeBucket
 import com.theoriacodex.app.viewer.ViewerGifPoster
+import com.theoriacodex.app.viewer.loadStreamedViewerGif
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -39,6 +41,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
@@ -92,7 +95,8 @@ class AnimatedFileDecodeDeviceTest {
         try {
             BenchMediaServer(root, LOOPBACK_BYTES_PER_SECOND, ttfbMs = 0L).use { server ->
                 val request = ImageRequest.Builder(context).data("${server.baseUrl}/$name").allowHardware(false)
-                    .memoryCachePolicy(CachePolicy.DISABLED).setParameter(PROGRESSIVE_GIF_PARAMETER, ProgressiveGif.FEED_CARD, memoryCacheKey = null)
+                    .memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED)
+                    .setParameter(PROGRESSIVE_GIF_PARAMETER, ProgressiveGif.FEED_CARD, memoryCacheKey = null)
                     .build()
                 val fetched = loader.execute(request) as SuccessResult
                 var again: SuccessResult? = null
@@ -117,6 +121,30 @@ class AnimatedFileDecodeDeviceTest {
         val frame = checkNotNull(poster.frame).asAndroidBitmap()
         assertEquals(android.graphics.Color.BLACK, frame.getPixel(0, 0))
         assertEquals(android.graphics.Color.BLUE, frame.getPixel(0, GIF_SIDE - 1))
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun viewerGifAlreadyOnDiskPlaysFromItsFileWithoutAPoster_adr_0235() = runBlocking<Unit> {
+        val root = File(context.cacheDir, "viewer-gif-device-test").apply { deleteRecursively(); mkdirs() }
+        val name = "viewer-${SystemClock.elapsedRealtimeNanos()}.gif"
+        File(root, name).writeBytes(tinyDelayGif(paddingBytes = 0))
+        try {
+            BenchMediaServer(root, LOOPBACK_BYTES_PER_SECOND, ttfbMs = 0L).use { server ->
+                val url = "${server.baseUrl}/$name"
+                val current = MutableStateFlow(true)
+                val cold = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null))
+                val poster = ViewerGifPoster(null)
+                val warm = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster)
+
+                assertTrue(checkNotNull(cold).width() > 0)
+                assertEquals(cold.width() to cold.height(), checkNotNull(warm).width() to warm.height())
+                assertEquals(null, poster.frame)
+                assertEquals(1, server.snapshot().getJSONObject("/$name").optInt("requests"))
+            }
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test

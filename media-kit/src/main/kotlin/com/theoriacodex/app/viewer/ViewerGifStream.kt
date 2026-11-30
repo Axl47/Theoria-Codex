@@ -80,7 +80,7 @@ suspend fun loadStreamedViewerGif(
 private suspend fun streamMovie(stream: ViewerGifStream, pages: StateFlow<Boolean>, poster: ViewerGifPoster): Movie? =
     coroutineScope {
         val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, poster.start) }
-        val paint = if (stream.complete) null else launch(Dispatchers.Default) { runCatchingPreservingCancellation { stream.firstFramePrefixes().collect(poster::offer) } }
+        val paint = stream.posterPrefixes()?.let { prefixes -> launch(Dispatchers.Default) { runCatchingPreservingCancellation { prefixes.collect(poster::offer) } } }
         try {
             val playable = stream.awaitPlayable()
             withContext(Dispatchers.IO) {
@@ -126,7 +126,7 @@ internal class ViewerGifStream(private val lease: SpoolLease) {
 
     val complete: Boolean get() = lease.view.outcome == SpoolOutcome.Complete
 
-    fun firstFramePrefixes(maxBytes: Int = VIEWER_GIF_FIRST_FRAME_MAX_BYTES): Flow<ByteArray> = lease.firstGifFramePrefixes(maxBytes)
+    fun posterPrefixes(maxBytes: Int = VIEWER_GIF_FIRST_FRAME_MAX_BYTES): Flow<ByteArray>? = if (complete) null else lease.firstGifFramePrefixes(maxBytes)
 
     suspend fun awaitPlayable(): PreparedGifFile =
         withTimeoutOrNull(VIEWER_GIF_STREAM_TIMEOUT_MS) { lease.awaitPreparedGif() } ?: throw IOException("GIF download timed out")

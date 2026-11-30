@@ -8,6 +8,7 @@ import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.domain.model.SourceKey
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -99,7 +100,7 @@ class ViewerGifStreamLoadTest {
     }
 
     @Test
-    fun `a GIF already on disk plays from the file with no frame-1 poster and no second request (ADR 0235)`() = runBlocking(Dispatchers.IO) {
+    fun `a GIF already on disk opens without a frame-1 painter and sends no second request (ADR 0235)`() = runBlocking(Dispatchers.IO) {
         val requests = AtomicInteger()
         server.createContext("/") { exchange ->
             requests.incrementAndGet()
@@ -114,6 +115,7 @@ class ViewerGifStreamLoadTest {
         withTimeout(TIMEOUT_MS) {
             loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null, render = { ImageBitmap(1, 1) }, publish = { it() }))
         }
+        assertEquals(null, openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.posterPrefixes() })
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
         val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
