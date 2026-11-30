@@ -8,6 +8,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -39,8 +40,8 @@ class ViewerGifTransportTest {
         server.start()
         val url = "http://127.0.0.1:${server.address.port}/media.gif"
         try {
-            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = true))
-            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = true))
+            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = flowOf(true)))
+            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = flowOf(true)))
             assertEquals(1, calls.get())
             assertEquals("https://www.pixiv.net/", referer)
             val cached = cachedViewerGifLocation(context, SourceKey.PIXIV, url)
@@ -85,7 +86,7 @@ class ViewerGifTransportTest {
         server.start()
         try {
             val request = async {
-                loadRemoteViewerGifBytes(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/stalled.gif", current = true)
+                loadRemoteViewerGifBytes(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/stalled.gif", current = flowOf(true))
             }
             withTimeout(2_000L) { started.await(); request.cancelAndJoin() }
         } finally { release.countDown(); server.stop(0) }

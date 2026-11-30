@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,7 +90,7 @@ class MediaStartupBenchmarkTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val memory = MemorySampler(scope)
         val demandAt = SystemClock.elapsedRealtime()
-        val bytes = loadRemoteViewerGifBytes(context, source, url(server, name), current = true)
+        val bytes = loadRemoteViewerGifBytes(context, source, url(server, name), current = flowOf(true))
         val readyAt = SystemClock.elapsedRealtime()
         @Suppress("DEPRECATION")
         val movie = checkNotNull(android.graphics.Movie.decodeByteArray(bytes, 0, bytes.size)) { "Movie rejected $name" }

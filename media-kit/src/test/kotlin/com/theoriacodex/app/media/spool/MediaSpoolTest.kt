@@ -1,0 +1,210 @@
+package com.theoriacodex.app.media.spool
+
+import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.VERSION
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Protocol
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class MediaSpoolTest {
+    @get:Rule val temporary = TemporaryFolder()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val request = SpoolRequest(URL, mapOf("Referer" to REFERER))
+
+    @After
+    fun tearDown() = scope.cancel()
+
+    @Test
+    fun `a page promoted mid-prefetch joins the running download, which keeps its connection while growing ranges fetch ahead (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(3 * MIB)).apply { holdWholeAfter = HELD.toLong() }
+        val spool = spool(host)
+        val prefetch = scope.async { spool.open(request, foreground = false) { it.awaitComplete().readBytes() } }
+        spool.open(request, foreground = false) { lease -> lease.views.first { it.contiguousPrefix >= HELD } }
+        assertTrue(host.ranges.isEmpty())
+
+        val page = scope.async { spool.open(request, foreground = true) { it.awaitComplete().readBytes() } }
+        until { host.ranges.size >= 3 }
+        assertEquals(1, host.wholeRequests)
+        val first = HELD + CHUNK
+        assertEquals(
+            setOf("bytes=$first-${first + CHUNK - 1}", "bytes=${first + CHUNK}-${first + 3 * CHUNK - 1}", "bytes=${first + 3 * CHUNK}-${first + 7 * CHUNK - 1}"),
+            host.ranges.take(3).toSet(),
+        )
+        host.release()
+
+        assertArrayEquals(host.bytes, page.await())
+        assertArrayEquals(host.bytes, prefetch.await())
+        assertEquals(1, host.wholeRequests)
+        assertTrue(host.requests.all { it.header("Referer") == REFERER })
+        assertTrue(host.requests.filter { it.header("Range") != null }.all { it.header("If-Range") == VERSION })
+    }
+
+    @Test
+    fun `a range answered with another version restarts as a new transfer whose readers start over, never mixing versions (ADR 0233)`() = spoolTest {
+        val old = gif(MIB, seed = 1)
+        val new = gif(MIB + 10, seed = 2)
+        val host = ScriptedMediaHost(old).apply { holdWholeAfter = HELD.toLong() }
+        spool(host).open(request, foreground = false) { lease ->
+            val sampled = lease.views.first { it.contiguousPrefix >= HELD }
+            val read = ByteArray(READ)
+            assertEquals(READ, lease.read(sampled, 0, read))
+            assertArrayEquals(old.copyOf(READ), read)
+            assertEquals(0, lease.read(sampled, sampled.contiguousPrefix, read))
+
+            host.bytes = new
+            host.etag = "\"v2\""
+            lease.foreground = true
+            lease.views.first { it.transferId == sampled.transferId + 1 }
+            host.release()
+            assertArrayEquals(new, lease.awaitComplete().readBytes())
+            assertThrows(SpoolRestartedException::class.java) { lease.read(sampled, 0, read) }
+        }
+        assertEquals(2, host.wholeRequests)
+        assertEquals(listOf(VERSION), host.requests.mapNotNull { it.header("If-Range") }.distinct())
+    }
+
+    @Test
+    fun `a host without ranges, a strong validator or a length, or one on HTTP 2, stays on one connection even for the open page (ADR 0226, 0233)`() = spoolTest {
+        listOf(
+            ScriptedMediaHost(gif(MIB), acceptsRanges = false),
+            ScriptedMediaHost(gif(MIB), etag = null),
+            ScriptedMediaHost(gif(MIB), etag = "W/\"weak\""),
+            ScriptedMediaHost(gif(MIB), declaresLength = false),
+            ScriptedMediaHost(gif(MIB), protocol = Protocol.HTTP_2),
+        ).forEachIndexed { index, host ->
+            host.holdWholeAfter = HELD.toLong()
+            spool(host).open(request, foreground = true) { lease ->
+                lease.views.first { it.contiguousPrefix >= HELD }
+                host.release()
+                assertArrayEquals("host $index", host.bytes, lease.awaitComplete().readBytes())
+            }
+            assertEquals("host $index", 1, host.requests.size)
+        }
+    }
+
+    @Test
+    fun `a 429 on an extra range backs off without failing the stream or marking the site rate limited (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(2 * MIB)).apply {
+            holdWholeAfter = HELD.toLong()
+            throttleRanges = true
+        }
+        spool(host).open(request, foreground = true) { lease ->
+            until { host.throttledRanges.get() >= 1 }
+            host.release()
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+        assertEquals(1, host.wholeRequests)
+        assertFalse(host.outages.isSiteRateLimited(URL))
+    }
+
+    @Test
+    fun `cancelling the last consumer cancels the stream and every range (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(3 * MIB)).apply {
+            holdWholeAfter = HELD.toLong()
+            holdRanges = true
+        }
+        val spool = spool(host)
+        val waiting = scope.launch { spool.open(request, foreground = true) { it.awaitComplete() } }
+        until { host.ranges.size == 3 }
+        waiting.cancelAndJoin()
+        until { host.cancelled.get() == 4 }
+        assertEquals(4, host.requests.size)
+    }
+
+    @Test
+    fun `the byte cap fails a file by its declared length or its streamed bytes (ADR 0233)`() = spoolTest {
+        val policy = SpoolPolicy(maxBytes = 1_000, firstChunk = 100, maxChunk = 400)
+        listOf(ScriptedMediaHost(gif(2_000)), ScriptedMediaHost(gif(2_000), declaresLength = false)).forEach { host ->
+            spool(host, policy).open(request, foreground = false) { lease ->
+                assertThrows(IOException::class.java) { runBlocking { lease.awaitComplete() } }
+            }
+        }
+    }
+
+    @Test
+    fun `the budget evicts the oldest idle file, counts a file still arriving and never evicts the current page (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(1_000))
+        val ticks = AtomicLong()
+        val spool = MediaSpool(
+            temporary.newFolder(), host.client, SpoolPolicy(maxBytes = 1_000, firstChunk = 100, maxChunk = 400),
+            SpoolBudget(maxBytes = 2_500), clock = ticks::incrementAndGet, scope = scope,
+        )
+        val (current, older, newer, arriving) = listOf("a", "b", "c", "d").map { SpoolRequest("https://media.test/$it.gif", emptyMap()) }
+        spool.markCurrent(listOf(current.key))
+        listOf(current, older, newer).forEach { spool.open(it, foreground = false) { lease -> lease.awaitComplete() } }
+        until { spool.completedFile(older.key) == null }
+        assertNotNull(spool.completedFile(current.key))
+        assertNotNull(spool.completedFile(newer.key))
+
+        host.holdWholeAfter = 10
+        spool.open(arriving, foreground = false) { lease ->
+            lease.views.first { it.totalLength != null }
+            until { spool.completedFile(newer.key) == null }
+            assertNotNull(spool.completedFile(current.key))
+            host.release()
+            lease.awaitComplete()
+        }
+        assertNull(spool.completedFile(older.key))
+    }
+
+    @Test
+    fun `a clear deletes every idle file and keeps a file still arriving, which completes whole (ADR 0108)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB))
+        val spool = spool(host)
+        val idle = SpoolRequest("https://media.test/idle.gif", emptyMap())
+        spool.open(idle, foreground = false) { lease -> lease.awaitComplete() }
+        host.holdWholeAfter = HELD.toLong()
+        spool.open(request, foreground = false) { lease ->
+            lease.views.first { it.contiguousPrefix >= HELD }
+            spool.clear()
+            assertNull(spool.completedFile(idle.key))
+            host.release()
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+        assertEquals(MIB.toLong(), spool.byteCount())
+    }
+
+    private fun spool(host: ScriptedMediaHost, policy: SpoolPolicy = SpoolPolicy()) =
+        MediaSpool(temporary.newFolder(), host.client, policy, scope = scope)
+
+    private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
+
+    private suspend fun until(condition: suspend () -> Boolean) {
+        while (!condition()) delay(POLL_MS)
+    }
+
+    private companion object {
+        const val MIB = 1024 * 1024
+        const val CHUNK = 256 * 1024
+        const val HELD = 100_000
+        const val READ = 4_096
+        const val REFERER = "https://provider.test/"
+        const val TIMEOUT_MS = 20_000L
+        const val POLL_MS = 5L
+
+        fun gif(size: Int, seed: Int = size): ByteArray = Random(seed).nextBytes(size).also { "GIF89a".toByteArray().copyInto(it) }
+    }
+}

@@ -28,7 +28,7 @@ class ViewerGifCurrentPageTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun `only the current GIF page asks for its file in parts, not one swiping into view (ADR 0226)`() {
+    fun `only the current GIF page adds range requests to its download, not one swiping into view (ADR 0226, 0233)`() {
         val bytes = Random(7).nextBytes(GIF_BYTES).also { "GIF89a".toByteArray().copyInto(it) }
         val requests = Collections.synchronizedList(mutableListOf<Pair<String, String?>>())
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -47,10 +47,10 @@ class ViewerGifCurrentPageTest {
                 }
             }
             compose.waitUntilSettled(WAIT_MS) {
-                requests.count { it.first == "/current.gif" } == 4 && requests.any { it.first == "/incoming.gif" }
+                requests.any { (path, range) -> path == "/current.gif" && range != null } && requests.any { it.first == "/incoming.gif" }
             }
 
-            assertEquals(3, requests.count { (path, range) -> path == "/current.gif" && range != null })
+            assertEquals(1, requests.count { (path, range) -> path == "/current.gif" && range == null })
             assertEquals(listOf("/incoming.gif" to null), requests.filter { it.first == "/incoming.gif" })
         } finally {
             server.stop(0)

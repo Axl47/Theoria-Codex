@@ -1,0 +1,221 @@
+package com.theoriacodex.app.media.spool
+
+import com.theoriacodex.app.media.checkedMediaLength
+import com.theoriacodex.app.media.mediaRequest
+import com.theoriacodex.app.media.withResponse
+import com.theoriacodex.app.network.withoutRateLimitRecording
+import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+
+internal class SpoolTransfer(private val entry: SpoolEntry, private val client: OkHttpClient, private val settle: () -> Unit) {
+    private val throttled = MutableStateFlow(false)
+    private val backoffMs = AtomicLong(FIRST_BACKOFF_MS)
+    private val failures = AtomicInteger()
+    private lateinit var driver: CoroutineScope
+
+    suspend fun run() {
+        try {
+            coroutineScope {
+                driver = this
+                var transferId = entry.state.value.transferId
+                combine(entry.state, entry.connections, throttled) { state, connections, paused -> Triple(state, connections, paused) }
+                    .takeWhile { (state) -> state.outcome == null }
+                    .collect { (state, connections, paused) ->
+                        if (state.transferId != transferId) {
+                            entry.part(transferId).delete()
+                            transferId = state.transferId
+                        }
+                        launchClaims(if (paused) 1 else connections)
+                    }
+                coroutineContext.cancelChildren()
+            }
+        } finally {
+            settle()
+        }
+    }
+
+    private fun launchClaims(connections: Int) {
+        while (true) {
+            val (claimed, claim) = entry.step { it.claimNext(connections) }
+            if (claim == null) return
+            val head = claimed.head
+            driver.launch { work(claim, head) }
+        }
+    }
+
+    private suspend fun work(claim: SpoolClaim, head: SpoolHead?) {
+        try {
+            if (claim.sequential) sequential(claim) else range(claim, checkNotNull(head))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: IOException) {
+            if (failures.incrementAndGet() > MAX_FAILURES) end(claim, failure)
+        } finally {
+            entry.update { it.release(claim.id) }
+        }
+    }
+
+    private suspend fun sequential(claim: SpoolClaim) = turn {
+        client.withResponse(mediaRequest(entry.request.url, entry.request.headers)) { response, _ ->
+            val length = try {
+                checkedMediaLength(response, Long.MAX_VALUE)
+            } catch (failure: IOException) {
+                return@withResponse end(claim, failure)
+            }
+            val head = SpoolHead(length.takeIf { it >= 0 }, response.validator(), response.acceptsRanges())
+            val headed = advance { it.head(claim.id, head) }
+            settle()
+            if (headed.claims.any { it.id == claim.id }) pump(response.body.byteStream(), claim)
+        }
+    }
+
+    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = turn {
+        val validator = checkNotNull(head.validator)
+        val end = checkNotNull(claim.end)
+        val request = mediaRequest(entry.request.url, entry.request.headers).newBuilder()
+            .header("Range", "bytes=${claim.start}-${end - 1}")
+            .header("If-Range", validator)
+            .withoutRateLimitRecording()
+            .build()
+        client.withResponse(request) { response, _ ->
+            when (response.rangeAnswer(claim, head, validator)) {
+                RangeAnswer.Partial -> {
+                    backoffMs.set(FIRST_BACKOFF_MS)
+                    pump(response.body.byteStream(), claim)
+                }
+                RangeAnswer.Ignored -> entry.update { it.refuseRanges(claim.id) }
+                RangeAnswer.Untrusted -> entry.update { it.fallBack(claim.id) }
+                RangeAnswer.Throttled -> backOff()
+                RangeAnswer.Unavailable -> throw IOException("A media range returned HTTP ${response.code}")
+            }
+        }
+    }
+
+    private fun backOff() {
+        throttled.value = true
+        val wait = backoffMs.getAndUpdate { minOf(it * 2, MAX_BACKOFF_MS) }
+        driver.launch {
+            delay(wait)
+            throttled.value = false
+        }
+    }
+
+    private suspend fun pump(input: InputStream, claim: SpoolClaim) = PartWriter(entry).use { writer ->
+        val buffer = ByteArray(BUFFER_BYTES)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val read = input.read(buffer)
+            if (read < 0) {
+                advance { it.endOfStream(claim.id) }
+                return@use
+            }
+            if (!offer(claim, buffer, read, writer)) return@use
+        }
+    }
+
+    private fun offer(claim: SpoolClaim, buffer: ByteArray, read: Int, writer: PartWriter): Boolean {
+        var consumed = 0
+        while (consumed < read) {
+            val (state, grant) = entry.step { it.grant(claim.id, read - consumed) }
+            consumed += when (grant) {
+                is SpoolGrant.Write -> {
+                    writer.write(state.transferId, grant.offset, buffer, consumed, grant.bytes)
+                    advance { it.commit(claim.id) }
+                    failures.set(0)
+                    grant.bytes
+                }
+                is SpoolGrant.Skip -> grant.bytes
+                SpoolGrant.Stop -> return false
+            }
+        }
+        return true
+    }
+
+    private fun end(claim: SpoolClaim, failure: IOException) {
+        entry.failure = failure
+        entry.update { it.fail(claim.id) }
+    }
+
+    private inline fun advance(change: (SpoolState) -> SpoolState): SpoolState = entry.update(change).also { state ->
+        if (state.outcome == SpoolOutcome.Complete) entry.finish(state.transferId)
+    }
+
+    private suspend fun <T> turn(step: suspend () -> T): T = step()
+
+    private enum class RangeAnswer { Partial, Ignored, Untrusted, Throttled, Unavailable }
+
+    private fun Response.rangeAnswer(claim: SpoolClaim, head: SpoolHead, validator: String): RangeAnswer {
+        val end = checkNotNull(claim.end)
+        return when {
+            code == HTTP_PARTIAL_CONTENT -> {
+                val exact = header("Content-Range")?.trim() == "bytes ${claim.start}-${end - 1}/${head.length}" &&
+                    body.contentLength() == end - claim.start &&
+                    (!validator.startsWith('"') || header("ETag") == validator)
+                if (exact) RangeAnswer.Partial else RangeAnswer.Untrusted
+            }
+            code == HTTP_OK -> if (validator() == validator) RangeAnswer.Ignored else RangeAnswer.Untrusted
+            code == HTTP_TOO_MANY_REQUESTS -> RangeAnswer.Throttled
+            code >= HTTP_SERVER_ERROR -> RangeAnswer.Unavailable
+            else -> RangeAnswer.Untrusted
+        }
+    }
+
+    private fun Response.validator(): String? =
+        header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") } ?: header("Last-Modified")?.takeUnless(String::isBlank)
+
+    private fun Response.acceptsRanges(): Boolean =
+        protocol == Protocol.HTTP_1_1 && header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
+
+    private companion object {
+        const val BUFFER_BYTES = 64 * 1024
+        const val MAX_FAILURES = 3
+        const val FIRST_BACKOFF_MS = 2_000L
+        const val MAX_BACKOFF_MS = 30_000L
+        const val HTTP_OK = 200
+        const val HTTP_PARTIAL_CONTENT = 206
+        const val HTTP_TOO_MANY_REQUESTS = 429
+        const val HTTP_SERVER_ERROR = 500
+    }
+}
+
+private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
+    private var transferId: Long? = null
+    private var channel: FileChannel? = null
+
+    fun write(transferId: Long, offset: Long, buffer: ByteArray, from: Int, count: Int) {
+        val target = channel?.takeIf { this.transferId == transferId } ?: open(transferId)
+        val bytes = ByteBuffer.wrap(buffer, from, count)
+        while (bytes.hasRemaining()) target.write(bytes, offset + bytes.position() - from)
+    }
+
+    private fun open(transferId: Long): FileChannel {
+        channel?.close()
+        return FileChannel.open(entry.part(transferId).toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE).also {
+            this.transferId = transferId
+            channel = it
+        }
+    }
+
+    override fun close() {
+        channel?.close()
+    }
+}
