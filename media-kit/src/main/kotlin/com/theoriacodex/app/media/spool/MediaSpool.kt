@@ -307,7 +307,7 @@ internal class MediaSpool(
         (locked(SpoolLockSite.COMPLETED) { entries[key]?.finalFile?.value } ?: File(directory, key)).takeIf(::fresh)
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO) {
+    suspend fun clear() = withContext(Dispatchers.IO + NonCancellable) {
         val known = locked(SpoolLockSite.CLEAR) { entries.keys + directory.listFiles().orEmpty().map(::keyOf) }
         known.forEach { key ->
             keyed(key) {
@@ -485,9 +485,10 @@ internal class MediaSpool(
     private class Eviction(val key: String, val entry: SpoolEntry?, val hold: SpoolKeyHold)
 
     private fun evictions(): List<Eviction> {
+        val busy = keys.busy()
         val files = directory.listFiles().orEmpty().filter(File::isFile).groupBy(::keyOf)
         val tracked = entries.map { (key, entry) -> SpoolUsage(key, entry.state.value, key in currentKeys, entry.lastUsed) }
-        val untracked = (files - entries.keys).filterKeys(keys::idle).map { (key, group) ->
+        val untracked = (files - entries.keys - busy).map { (key, group) ->
             SpoolUsage(key, group.sumOf(File::length), retained = key in currentKeys, lastUsed = group.maxOf(File::lastModified))
         }
         val evicted = spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles).mapNotNull { key ->

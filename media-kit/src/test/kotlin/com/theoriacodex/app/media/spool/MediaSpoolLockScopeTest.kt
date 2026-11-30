@@ -388,7 +388,7 @@ class MediaSpoolLockScopeTest {
             drainMs = SHORT_DRAIN_MS,
             observer = { site, _, _ -> if (site == SpoolLockSite.CURRENT && blockCurrent.get()) { holding.countDown(); unblock.await() } },
         )
-        spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+        spool.open(other, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
         val copying = CountDownLatch(1)
         val land = CountDownLatch(1)
         val seed = { file: File -> copying.countDown(); land.await(); file.writeBytes(bytes); true }
@@ -403,6 +403,7 @@ class MediaSpoolLockScopeTest {
             until { File(directory, request.key).isFile }
             delay(QUIET_MS)
             assertTrue("the spool lock was still held after the seed landed", busy.isActive)
+            assertTrue("the cancelled open was still waiting to publish", !cancelled.isCompleted)
             busy
         } finally {
             land.countDown()
@@ -412,6 +413,45 @@ class MediaSpoolLockScopeTest {
         runCatching { cancelled.await() }
         withTimeout(OTHER_KEY_MS) { until { spool.completedFile(other.key) == null } }
         assertArrayEquals(bytes, spool.completedFile(request.key)?.readBytes())
+    }
+
+    @Test
+    fun `an eviction does not count a file whose deletion ends while it reads the directory (ADR 0236)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL))
+        val armed = AtomicBoolean()
+        val release = CountDownLatch(1)
+        val endDeletionAfterCheck = { file: File, exists: Boolean ->
+            if (exists && armed.get() && Thread.currentThread().stackTrace.any { it.methodName == "evictions" } && armed.compareAndSet(true, false)) {
+                release.countDown()
+                while (file.exists()) Thread.sleep(POLL_MS)
+                Thread.sleep(QUIET_MS)
+            }
+        }
+        val directory = object : File(temporary.newFolder().path) {
+            override fun listFiles(): Array<File>? = super.listFiles()?.map { child ->
+                object : File(child.path) {
+                    override fun isFile(): Boolean = super.isFile().also { exists -> if (name == request.key) endDeletionAfterCheck(this, exists) }
+                }
+            }?.toTypedArray()
+        }
+        val spool = MediaSpool(directory, host.client, budget = SpoolBudget(maxFiles = 1), scope = scope, stallMs = STALL_MS, admission = MediaAdmission())
+        val evicted = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry }
+        val entered = CountDownLatch(1)
+        val holder = thread { synchronized(evicted) { entered.countDown(); release.await() } }
+        entered.await()
+        val firstPass = try {
+            val firstPass = scope.async { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
+            until { blockedOn(holder) }
+            spool.markCurrent(listOf(request.key))
+            armed.set(true)
+            spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
+            assertTrue("the second eviction read the directory while the first deletion ended", !armed.get() && !File(directory, request.key).exists())
+            firstPass
+        } finally {
+            release.countDown()
+        }
+        firstPass.await()
+        assertNotNull("the second eviction kept the only file left", spool.completedFile(other.key))
     }
 
     private class KeyAsks : SpoolLockObserver {
