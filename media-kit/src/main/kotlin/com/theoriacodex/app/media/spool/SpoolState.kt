@@ -13,9 +13,10 @@ internal data class SpoolPolicy(
     val maxChunk: Long = 2L * 1024 * 1024,
     val maxRestarts: Int = 3,
     val maxFailures: Int = 3,
+    val maxRangeRefusals: Int = 2,
 ) {
     init {
-        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0)
+        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1)
     }
 }
 
@@ -62,6 +63,7 @@ internal data class SpoolState private constructor(
     val policy: SpoolPolicy,
     private val failures: Int = 0,
     val failure: SpoolFailure? = null,
+    private val rangeRefusals: Int = 0,
 ) {
     val contiguousPrefix: Long get() = completed.firstOrNull()?.takeIf { it.start == 0L }?.end ?: 0L
 
@@ -120,6 +122,7 @@ internal data class SpoolState private constructor(
             completed = completed.including(claim.inFlight),
             claims = if (done.committed == done.end) claims - claim else claims.replacing(done),
             failures = 0,
+            rangeRefusals = if (claim.sequential) rangeRefusals else 0,
         ).completedIfWhole()
     }
 
@@ -136,6 +139,12 @@ internal data class SpoolState private constructor(
 
     fun refuseRanges(claimId: Long): SpoolState =
         if (claim(claimId) == null) this else copy(rangesRefused = true).release(claimId)
+
+    fun rangeRefused(claimId: Long): SpoolState = when {
+        claim(claimId) == null -> this
+        rangeRefusals + 1 >= policy.maxRangeRefusals -> refuseRanges(claimId)
+        else -> copy(rangeRefusals = rangeRefusals + 1).release(claimId)
+    }
 
     fun fallBack(claimId: Long): SpoolState = if (claim(claimId) == null) this else copy(rangesRefused = true).restarted()
 

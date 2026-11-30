@@ -1,7 +1,6 @@
 package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
-import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
@@ -13,7 +12,6 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -140,17 +138,14 @@ internal class SpoolTransfer(
                 }
                 RangeAnswer.Ignored -> entry.update { it.refuseRanges(claim.id) }
                 RangeAnswer.Untrusted -> entry.update { it.fallBack(claim.id) }
-                RangeAnswer.Throttled -> refusedOr(claim) { backOff() }
-                RangeAnswer.Unavailable -> refusedOr(claim) { throw MediaHttpException(response.code) }
+                RangeAnswer.Throttled -> if (!entry.update { it.rangeRefused(claim.id) }.rangesRefused) backOff()
+                RangeAnswer.Unavailable -> entry.update { it.rangeRefused(claim.id) }
             }
         }
     }
 
     private fun backOff() = pause(entry.backoff::start)
 
-    private inline fun refusedOr(claim: SpoolClaim, retry: () -> Unit) {
-        if (entry.backoff.refused()) entry.update { it.refuseRanges(claim.id) } else retry()
-    }
 
     private fun pause(waitMs: () -> Long) {
         if (!throttled.compareAndSet(expect = false, update = true)) return
@@ -257,7 +252,6 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
 
 internal class SpoolBackoff {
     private val nextMs = AtomicLong(FIRST_BACKOFF_MS)
-    private val refusals = AtomicInteger()
 
     @Volatile
     private var untilNanos = System.nanoTime()
@@ -268,17 +262,11 @@ internal class SpoolBackoff {
 
     fun remainingMs(): Long = TimeUnit.NANOSECONDS.toMillis(untilNanos - System.nanoTime())
 
-    fun refused(): Boolean = refusals.incrementAndGet() >= MAX_RANGE_REFUSALS
-
-    fun reset() {
-        nextMs.set(FIRST_BACKOFF_MS)
-        refusals.set(0)
-    }
+    fun reset() = nextMs.set(FIRST_BACKOFF_MS)
 
     private companion object {
         const val FIRST_BACKOFF_MS = 2_000L
         const val MAX_BACKOFF_MS = 30_000L
-        const val MAX_RANGE_REFUSALS = 2
     }
 }
 

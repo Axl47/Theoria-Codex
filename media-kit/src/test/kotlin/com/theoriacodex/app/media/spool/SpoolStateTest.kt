@@ -258,6 +258,36 @@ class SpoolStateTest {
         assertSame(cause, state.fail(progress.id, stale).attemptFailed(progress.id, stale).failure)
     }
 
+    @Test
+    fun `range refusals count only for a live range claim and reset only on a range's progress, the second refuses ranges for good, and a restart keeps that with nothing claimed (ADR 0226, 0233)`() {
+        var state = SpoolState.start(policy).attach()
+        val stream = state.claimed(1).also { state = it.first }.second
+        state = state.head(stream.id, ranged).written(stream, 300)
+        val first = state.claimed(4).also { state = it.first }.second
+        val second = state.claimed(4).also { state = it.first }.second
+        state = state.rangeRefused(first.id)
+        assertFalse(state.rangesRefused)
+        assertEquals(listOf(stream.id, second.id), state.claims.map(SpoolClaim::id))
+        assertEquals(state, state.rangeRefused(first.id))
+
+        state = state.written(second, 100)
+        val third = state.claimed(4).also { state = it.first }.second
+        state = state.rangeRefused(third.id).written(stream, 100)
+        assertFalse(state.rangesRefused)
+        state = state.rangeRefused(second.id)
+        assertTrue(state.rangesRefused)
+        assertEquals(listOf(stream.id), state.claims.map(SpoolClaim::id))
+        assertNull(state.claimNext(4).second)
+
+        val sequential = state.release(stream.id).claimed(4).also { state = it.first }.second
+        assertTrue(sequential.sequential && sequential.start == 0L && sequential.end == null)
+        val restarted = state.fallBack(sequential.id)
+        assertEquals(state.transferId + 1, restarted.transferId)
+        assertTrue(restarted.rangesRefused && restarted.claims.isEmpty())
+        val again = restarted.claimed(4).second
+        assertTrue(again.sequential && again.start == 0L && again.end == null)
+    }
+
     private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }
 
     private fun SpoolState.claimed(connections: Int): Pair<SpoolState, SpoolClaim> =
