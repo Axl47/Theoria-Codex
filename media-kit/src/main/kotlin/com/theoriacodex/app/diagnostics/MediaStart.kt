@@ -4,6 +4,8 @@ import android.os.SystemClock
 import com.theoriacodex.app.viewer.AndroidMediaTraceWriter
 import com.theoriacodex.app.viewer.mediaStartSlices
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 interface MediaTraceWriter {
     fun begin(name: String, cookie: Int)
@@ -172,6 +174,14 @@ class MediaStart(
         val startedAt = stallStartedAt ?: return
         stallMs += (atMs - startedAt).coerceAtLeast(0L)
         stallStartedAt = null
+    }
+
+    suspend fun followStalls(stalled: Flow<Boolean>) {
+        try {
+            stalled.distinctUntilChanged().collect { if (it) stallStarted() else stallEnded() }
+        } finally {
+            stallEnded()
+        }
     }
 
     @Synchronized

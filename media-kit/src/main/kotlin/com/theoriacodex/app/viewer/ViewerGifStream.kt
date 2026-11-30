@@ -63,6 +63,8 @@ class ViewerGifPoster internal constructor(
     @Volatile private var shownDigest: ByteArray? = null
 
     @Volatile private var shownTransfer: Long? = null
+
+    @Volatile private var released = false
     private var transferId: Long? = null
 
     suspend fun offer(prefix: ByteArray, current: () -> Boolean = { true }) = paint(prefix, null, current)
@@ -72,7 +74,7 @@ class ViewerGifPoster internal constructor(
         if (shownDigest?.contentEquals(digest) == true) return
         val bitmap = render(prefix) ?: return
         publish {
-            if (current()) {
+            if (current() && !released) {
                 shownDigest = digest
                 shownTransfer = transfer
                 frame = bitmap
@@ -83,6 +85,7 @@ class ViewerGifPoster internal constructor(
 
     suspend fun reset() {
         transferId = null
+        released = false
         if (shownDigest == null) return
         shownDigest = null
         shownTransfer = null
@@ -96,6 +99,7 @@ class ViewerGifPoster internal constructor(
                 val replaced = transferId != null
                 transferId = id
                 if (replaced) publish {
+                    released = false
                     shownDigest = null
                     shownTransfer = null
                     frame = null
@@ -110,6 +114,7 @@ class ViewerGifPoster internal constructor(
     }
 
     fun release() {
+        released = true
         frame = null
     }
 }

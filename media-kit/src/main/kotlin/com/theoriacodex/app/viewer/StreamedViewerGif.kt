@@ -66,7 +66,7 @@ class StreamedViewerGif internal constructor(
         val frames = try {
             when {
                 current -> index.advance(view.contiguousPrefix, complete)
-                !index.hasHeader -> index.advance(view.contiguousPrefix, complete, headerOnly = true)
+                (published.value?.frames?.frameCount ?: 0) < NEIGHBOUR_FRAMES -> index.advance(view.contiguousPrefix, complete, NEIGHBOUR_FRAMES)
                 else -> return
             }
         } catch (_: SpoolRestartedException) {
@@ -118,5 +118,6 @@ class StreamedViewerGif internal constructor(
 
     private companion object {
         const val NONE = -1
+        const val NEIGHBOUR_FRAMES = 1
     }
 }

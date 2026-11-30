@@ -75,17 +75,18 @@ class GifFrameIndexTest {
     }
 
     @Test
-    fun `a header-only walk reads the canvas size and nothing after it (ADR 0238)`() {
+    fun `a walk limited to a frame count reads the canvas size and stops after that many frames (ADR 0238)`() {
         val bytes = randomGif(8, 12, 9, 3, 4, FrameOptions()).encode()
         val input = ByteArrayGifInput(bytes)
         val index = GifFrameIndex(input)
 
-        val timeline = index.advance(bytes.size.toLong(), inputComplete = true, headerOnly = true)
+        val timeline = index.advance(bytes.size.toLong(), inputComplete = true, frameLimit = 0)
 
         assertTrue(index.hasHeader)
         assertEquals(12, timeline.width)
         assertEquals(0, timeline.frameCount)
         assertFalse(timeline.complete)
+        assertEquals(1, index.advance(bytes.size.toLong(), inputComplete = true, frameLimit = 1).frameCount)
         assertEquals(3, index.advance(bytes.size.toLong(), inputComplete = true).frameCount)
     }
 

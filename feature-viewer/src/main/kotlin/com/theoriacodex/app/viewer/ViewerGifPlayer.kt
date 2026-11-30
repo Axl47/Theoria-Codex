@@ -19,6 +19,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +51,6 @@ import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import coil.request.repeatCount
 import coil.request.onAnimationEnd
@@ -69,7 +70,7 @@ internal fun ViewerGifPlayer(
     val streamed = state.streamed
     when {
         movie != null -> ViewerGifMovie(movie, state.start, state.poster, modifier, mediaModifier, controls, events)
-        streamed != null -> ViewerGifStreamed(streamed, state.start, state.poster, modifier, mediaModifier, controls, events)
+        streamed != null -> key(streamed) { ViewerGifStreamed(streamed, state.start, state.poster, modifier, mediaModifier, controls, events) }
         else -> ViewerGifFallback(state, sourceKey, modifier, mediaModifier, controls, events)
     }
 }
@@ -195,7 +196,10 @@ private fun ViewerGifStreamed(
         },
     ) {
         val renderer = remember(gif, start) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, start) }
-        ViewerGifCanvas(renderer, { frames.positionMs }, Modifier.fillMaxSize().background(Color.Black).then(mediaModifier), poster, refresh = gif)
+        val painted by remember(renderer, poster) { derivedStateOf { renderer.frame != null || poster?.frame != null } }
+        val backing = if (painted) Modifier.background(Color.Black) else Modifier
+        ViewerGifCanvas(renderer, { frames.positionMs }, Modifier.fillMaxSize().then(backing).then(mediaModifier), poster, refresh = gif)
+        if (!painted) CircularProgressIndicator()
     }
 }
 
@@ -204,11 +208,7 @@ private fun ViewerGifStallEffect(frames: AnimatedFrames, timeline: ViewerGifTime
     if (start == null) return
     val playing by rememberUpdatedState(controls.isActive && controls.isPlaying)
     val latest by rememberUpdatedState(timeline)
-    LaunchedEffect(frames, start) {
-        snapshotFlow { latest.stalled(frames.positionMs, playing) }
-            .distinctUntilChanged()
-            .collect { stalled -> if (stalled) start.stallStarted() else start.stallEnded() }
-    }
+    LaunchedEffect(frames, start) { start.followStalls(snapshotFlow { latest.stalled(frames.positionMs, playing) }) }
 }
 
 @Composable

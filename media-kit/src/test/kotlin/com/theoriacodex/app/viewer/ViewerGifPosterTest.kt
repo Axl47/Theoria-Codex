@@ -34,6 +34,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Rule
@@ -166,6 +167,20 @@ class ViewerGifPosterTest {
         assertEquals(40L, event.firstFrameMs)
         assertEquals(true, event.prefixFrame)
         assertNull(event.firstMotionMs)
+    }
+
+    @Test
+    fun `a frame 1 that finishes rendering after playback took over is not kept, until the poster is reset (ADR 0238)`() = runBlocking {
+        val poster = ViewerGifPoster(null, render = { ImageBitmap(2, 2) }, publish = { it() })
+        poster.offer(byteArrayOf(1, 2, 3))
+        poster.release()
+
+        poster.offer(byteArrayOf(1, 2, 4))
+        assertNull(poster.frame)
+
+        poster.reset()
+        poster.offer(byteArrayOf(1, 2, 5))
+        assertNotNull(poster.frame)
     }
 
     private fun restartTest(

@@ -1,5 +1,10 @@
 package com.theoriacodex.app.diagnostics
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,6 +42,30 @@ class MediaTimingTest {
         assertNull(release.snapshot().single().debug)
         assertFalse(release.report(), "gelbooru" in release.report() || "post-9137" in release.report())
         assertTrue(debug.report(), "debugSource=gelbooru debugPost=post-9137" in debug.report())
+    }
+
+    @Test
+    fun `a stall that is open when its follower is cancelled ends at the cancel, not at the later finish (ADR 0238)`() = runBlocking {
+        var now = 1_000L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = RecordingTrace())
+        val follower = launch(start = CoroutineStart.UNDISPATCHED) {
+            start.followStalls(flow {
+                emit(false)
+                emit(true)
+                awaitCancellation()
+            })
+        }
+
+        now = 1_400L
+        follower.cancel()
+        follower.join()
+        now = 9_000L
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(1, event.stallCount)
+        assertEquals(400L, event.stallMs)
     }
 
     @Test

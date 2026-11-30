@@ -83,14 +83,19 @@ class StreamedViewerGifTest {
     }
 
     @Test
-    fun `a page that is not shown indexes no frames and can still show frame 1 (ADR 0238)`() {
+    fun `a page that is not shown indexes only frame 1, and publishes it when it arrives after the header (ADR 0238)`() {
         val gif = spool.gif(MediaMotionStart.INSTANT)
+        spool.arrive(endOfFrame(0) - 1)
+        gif.offer(spool.view, current = false)
+        assertEquals(0, checkNotNull(gif.timeline.value).frames.frameCount)
+
         spool.arrive(bytes.size.toLong(), SpoolOutcome.Complete)
         gif.offer(spool.view, current = false)
         val timeline = checkNotNull(gif.timeline.value)
         assertEquals(24, timeline.width)
-        assertEquals(0, timeline.frames.frameCount)
-        assertEquals(1L, timeline.playableUntilMs)
+        assertEquals(1, timeline.frames.frameCount)
+        assertFalse(timeline.complete)
+        assertEquals(timeline.frames.frameEndMs(0), timeline.playableUntilMs)
         assertFrame(gif, 0)
     }
 

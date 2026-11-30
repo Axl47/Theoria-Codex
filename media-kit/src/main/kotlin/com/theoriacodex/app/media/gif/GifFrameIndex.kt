@@ -36,8 +36,8 @@ class GifFrameIndex(input: GifInput, private val limits: GifLimits = GifLimits()
 
     val hasHeader: Boolean get() = width > 0
 
-    fun advance(available: Long, inputComplete: Boolean, headerOnly: Boolean = false): GifTimeline {
-        while (!complete && !(headerOnly && hasHeader)) {
+    fun advance(available: Long, inputComplete: Boolean, frameLimit: Int = Int.MAX_VALUE): GifTimeline {
+        while (!complete && !(hasHeader && frames >= frameLimit)) {
             when (walker.next(available)) {
                 GifToken.NEED_DATA -> {
                     if (inputComplete) end { walker.requireEndAt(available, frames) }
