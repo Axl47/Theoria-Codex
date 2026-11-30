@@ -92,17 +92,19 @@ class ViewerGifStreamPlaybackTest {
     fun `a download that restarts with another version drops the old player and plays the new transfer's bytes (ADR 0238)`() {
         val newer = randomGif(52, 32, 24, 30, 64, FrameOptions()).encode()
         val (older, frameEnd) = paddedAfterFirstFrame(gif)
-        playback(older, holdAt = Long.MAX_VALUE) { host, lease ->
-            host.stalls = 1
-            host.stallAfter = frameEnd + STALLED_PAST_FRAME
-            val oldShown = CountDownLatch(1)
-            host.onRequest = { request, _ ->
-                if (request.header("Range") != null && host.etag != NEWER_VERSION) {
+        val oldShown = CountDownLatch(1)
+        val stalledOnce: ScriptedMediaHost.() -> Unit = {
+            stalls = 1
+            stallAfter = frameEnd + STALLED_PAST_FRAME
+            onRequest = { request, _ ->
+                if (request.header("Range") != null && etag != NEWER_VERSION) {
                     oldShown.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                    host.bytes = newer
-                    host.etag = NEWER_VERSION
+                    bytes = newer
+                    etag = NEWER_VERSION
                 }
             }
+        }
+        playback(older, holdAt = Long.MAX_VALUE, setup = stalledOnce) { _, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), poster, shown::add) { it } }
             until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 1 }
             val old = checkNotNull(shown.last())
@@ -168,9 +170,14 @@ class ViewerGifStreamPlaybackTest {
         return bytes.copyOf(end.toInt()) + comment + bytes.copyOfRange(end.toInt(), bytes.size) to end
     }
 
-    private fun playback(bytes: ByteArray, holdAt: Long, block: suspend CoroutineScope.(ScriptedMediaHost, SpoolLease) -> Unit) = runBlocking(Dispatchers.IO) {
+    private fun playback(
+        bytes: ByteArray,
+        holdAt: Long,
+        setup: ScriptedMediaHost.() -> Unit = {},
+        block: suspend CoroutineScope.(ScriptedMediaHost, SpoolLease) -> Unit,
+    ) = runBlocking(Dispatchers.IO) {
         withTimeout(TIMEOUT_MS) {
-            val host = ScriptedMediaHost(bytes).apply { holdWholeAfter = holdAt }
+            val host = ScriptedMediaHost(bytes).apply { holdWholeAfter = holdAt }.apply(setup)
             spool = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
             spool.open(SpoolRequest(URL, emptyMap()), AdmissionRole.ACTIVE) { lease -> block(host, lease) }
             host.release()
