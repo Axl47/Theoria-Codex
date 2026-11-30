@@ -2,7 +2,8 @@ package com.theoriacodex.app.media.spool
 
 internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean) {
     init {
-        require((length == null || length >= 0) && validator?.isBlank() != true)
+        require(length == null || length >= 0)
+        require(validator == null || validator.isNotBlank() && !validator.startsWith("W/"))
     }
 }
 
@@ -118,7 +119,7 @@ internal data class SpoolState private constructor(
 
     fun endOfStream(claimId: Long): SpoolState {
         val claim = claim(claimId) ?: return this
-        check(claim.reserved == claim.committed) { "A claim commits its grant before its stream ends" }
+        check(claim.reserved == claim.committed && !claim.awaitingHead) { "A stream ends after its head and its last commit" }
         val head = head
         if (!claim.sequential || head == null || head.length != null) return release(claimId)
         if (claim.committed < extent) return restarted()
@@ -205,7 +206,7 @@ internal data class SpoolState private constructor(
     private fun nextRange(): SpoolSpan? {
         val length = checkNotNull(totalLength)
         var size = policy.firstChunk
-        repeat(minOf(chunksIssued, MAX_GROWTH_STEPS)) { size = minOf(policy.maxChunk, size * 2) }
+        repeat(minOf(chunksIssued, MAX_GROWTH_STEPS)) { size = if (size > policy.maxChunk / 2) policy.maxChunk else size * 2 }
         val sequential = claims.firstOrNull(SpoolClaim::sequential)
         val floor = sequential?.let { stream ->
             val ahead = occupied(except = stream).firstOrNull { it.end > stream.reserved }?.start ?: length

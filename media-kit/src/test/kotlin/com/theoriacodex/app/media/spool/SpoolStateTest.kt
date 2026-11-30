@@ -175,6 +175,7 @@ class SpoolStateTest {
 
         unknown = unknown.release(open.id)
         val shorter = unknown.claimed(1).also { unknown = it.first }.second
+        assertThrows(IllegalStateException::class.java) { unknown.endOfStream(shorter.id) }
         unknown = unknown.head(shorter.id, ranged.copy(length = null))
         assertEquals(1L, unknown.transferId)
         val (skipped, skip) = unknown.grant(shorter.id, 400)
@@ -206,6 +207,7 @@ class SpoolStateTest {
         assertEquals(SpoolView(1, 0, 0, SpoolOutcome.Complete), empty.view)
         assertTrue(empty.claims.isEmpty())
         assertThrows(IllegalArgumentException::class.java) { SpoolHead(-1, null, acceptsRanges = false) }
+        assertThrows(IllegalArgumentException::class.java) { SpoolHead(10, "W/\"v1\"", acceptsRanges = true) }
         assertEquals(SpoolView(1, 700, 700, SpoolOutcome.Complete), SpoolState.complete(700, policy).view)
         assertThrows(IllegalArgumentException::class.java) { SpoolState.complete(policy.maxBytes + 1, policy) }
     }
