@@ -24,6 +24,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -31,8 +36,8 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowNetworkInfo
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkInfo
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -91,12 +96,16 @@ class ViewerUgoiraPrefetchTest {
                 """{"ugoira_metadata":{"zip_urls":{"medium":"https://example.test/a.zip"},"frames":[{"file":"0001.jpg","delay":50}]}}""",
             )
         },
-        zipDownloader = { _, _, destination ->
-            archiveDownloads.incrementAndGet()
-            writeZip(destination)
-            BinaryResponse(200)
-        },
+        downloadClient = archiveClient { archiveDownloads.incrementAndGet() },
     )
+
+    private fun archiveClient(onRequest: () -> Unit = {}): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
+        onRequest()
+        val archive = File.createTempFile("ugoira", ".zip").also(::writeZip)
+        val bytes = archive.readBytes().also { archive.delete() }
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body(bytes.toResponseBody("application/zip".toMediaType())).build()
+    }.build()
 
     private fun writeZip(destination: File) {
         ZipOutputStream(FileOutputStream(destination)).use { zip ->

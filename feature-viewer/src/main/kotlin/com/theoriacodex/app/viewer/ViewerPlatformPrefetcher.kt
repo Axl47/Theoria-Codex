@@ -52,7 +52,7 @@ suspend fun prefetchViewerMedia(
     hold: suspend () -> Unit = {},
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.UGOIRA && ugoiraClient != null && !context.isMediaNetworkMetered()) {
-        val ready = ugoiraClient.warmArchive(media.key.postId.sourcePostId)
+        val ready = ugoiraClient.warmArchive(media.key.postId.sourcePostId, role, hold)
         return ViewerPrefetchResult(if (ready) ViewerPrefetchOutcome.WARMED else ViewerPrefetchOutcome.FAILED)
     }
     if (media.kind == ViewerMediaKind.VIDEO) {

@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipEntry
@@ -11,11 +12,26 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal typealias UgoiraFrameDecoder = suspend (
-    File, List<UgoiraFrameSpec>, UgoiraSizeBucket, suspend (UgoiraPlayback) -> Unit,
+    UgoiraFrameSource, List<UgoiraFrameSpec>, UgoiraSizeBucket, suspend (UgoiraPlayback) -> Unit,
 ) -> UgoiraPlayback
 
+interface UgoiraFrameSource : Closeable {
+    val streamed: Boolean get() = false
+
+    suspend fun frame(spec: UgoiraFrameSpec): ByteArray
+}
+
+internal class ZipFileUgoiraFrames(archive: File) : UgoiraFrameSource {
+    private val zip = ZipFile(archive)
+
+    override suspend fun frame(spec: UgoiraFrameSpec): ByteArray =
+        readUgoiraFrame(zip, zip.getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing"))
+
+    override fun close() = zip.close()
+}
+
 internal suspend fun decodeUgoiraFrames(
-    archive: File,
+    source: UgoiraFrameSource,
     specs: List<UgoiraFrameSpec>,
     sizeBucket: UgoiraSizeBucket,
     publish: suspend (UgoiraPlayback) -> Unit,
@@ -25,33 +41,30 @@ internal suspend fun decodeUgoiraFrames(
     val budget = ugoiraPlaybackBudget(sizeBucket)
     var decodedBytes = 0L
     var expandedBytes = 0L
-    ZipFile(archive).use { zip ->
-        specs.forEach { spec ->
+    specs.forEach { spec ->
+        currentCoroutineContext().ensureActive()
+        val bytes = source.frame(spec)
+        expandedBytes += bytes.size
+        if (expandedBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val sampleSize = ugoiraFrameSampleSize(bounds.outWidth, bounds.outHeight, specs.size, sizeBucket)
+        val bitmap = decodeUgoiraFrame(bytes, sampleSize, sizeBucket)
+            ?: throw IOException("Pixiv ugoira frame could not be decoded")
+        decodedBytes += bitmap.allocationByteCount.toLong()
+        if (decodedBytes > budget) {
+            bitmap.recycle()
+            throw IOException("Pixiv ugoira decoded frames exceed memory limit")
+        }
+        frames += UgoiraFrame(bitmap, spec.delayMs)
+        if (frames.size == UGOIRA_INITIAL_FRAME_BATCH || frames.size % UGOIRA_FRAME_BATCH == 0) {
             currentCoroutineContext().ensureActive()
-            val entry = zip.getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing")
-            val bytes = readUgoiraFrame(zip, entry)
-            expandedBytes += bytes.size
-            if (expandedBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val sampleSize = ugoiraFrameSampleSize(bounds.outWidth, bounds.outHeight, specs.size, sizeBucket)
-            val bitmap = decodeUgoiraFrame(bytes, sampleSize, sizeBucket)
-                ?: throw IOException("Pixiv ugoira frame could not be decoded")
-            decodedBytes += bitmap.allocationByteCount.toLong()
-            if (decodedBytes > budget) {
-                bitmap.recycle()
-                throw IOException("Pixiv ugoira decoded frames exceed memory limit")
-            }
-            frames += UgoiraFrame(bitmap, spec.delayMs)
-            if (frames.size == UGOIRA_INITIAL_FRAME_BATCH || frames.size % UGOIRA_FRAME_BATCH == 0) {
-                currentCoroutineContext().ensureActive()
-                publish(UgoiraPlayback(frames.toList(), delays))
-            }
+            publish(UgoiraPlayback(frames.toList(), delays, source.streamed))
         }
     }
     currentCoroutineContext().ensureActive()
     if (frames.isEmpty()) throw IOException("Pixiv ugoira zip could not be decoded")
-    return UgoiraPlayback(frames.toList(), delays)
+    return UgoiraPlayback(frames.toList(), delays, source.streamed)
 }
 
 private fun decodeUgoiraFrame(bytes: ByteArray, sampleSize: Int, sizeBucket: UgoiraSizeBucket): Bitmap? {

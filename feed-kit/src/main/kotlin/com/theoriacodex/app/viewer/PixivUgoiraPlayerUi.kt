@@ -13,7 +13,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -28,6 +30,7 @@ import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.stateIn
 
 @Composable
 fun PixivUgoiraPlayer(
@@ -44,6 +47,7 @@ fun PixivUgoiraPlayer(
 ) {
     val load = remember(postId, client, sizeBucket, controls.loadGeneration) { UgoiraLoad(client.cached(postId, sizeBucket)) }
     val shouldLoad = controls.isActive || controls.isPreloading
+    val active = rememberUpdatedState(controls.isActive)
     DisposableEffect(load) { onDispose { load.start?.finish() } }
     LaunchedEffect(load, shouldLoad) {
         if (shouldLoad && sizeBucket == UgoiraSizeBucket.VIEWER) load.startTiming()
@@ -51,7 +55,8 @@ fun PixivUgoiraPlayer(
         load.show(client.cached(postId, sizeBucket))
         if (load.playback != null || !shouldLoad) return@LaunchedEffect
         if (sizeBucket == UgoiraSizeBucket.CARD) delay(FEED_PLAYER_ACTIVATION_DELAY_MS)
-        client.observeLoad(postId, sizeBucket).collect { result ->
+        val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
+        client.observeLoad(postId, sizeBucket, role).collect { result ->
             result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
                 load.playback = null
                 val message = error.message ?: "Could not load animation"
@@ -107,7 +112,12 @@ private fun UgoiraLoadedPlayer(
     }
     val shownIndex = frameIndex.coerceAtMost(playback.frames.lastIndex)
     val frame = playback.frames[shownIndex]
-    val drawn = load.start?.let { start -> remember(start) { UgoiraFrameStamp(start) }.also { it.index = shownIndex }.modifier } ?: Modifier
+    val drawn = load.start?.let { start ->
+        remember(start) { UgoiraFrameStamp(start) }.also { stamp ->
+            stamp.index = shownIndex
+            stamp.fromPrefix = playback.streamed
+        }.modifier
+    } ?: Modifier
     if (!controls.showControls && !controls.showPassiveProgress) {
         val imageModifier = remember(modifier, mediaModifier, drawn) { modifier.then(mediaModifier).then(drawn) }
         Image(frame.bitmap.asImageBitmap(), contentDescription, imageModifier, contentScale = contentScale)
@@ -124,10 +134,11 @@ private fun UgoiraLoadedPlayer(
 
 private class UgoiraFrameStamp(private val start: MediaStart) {
     var index = 0
+    var fromPrefix = false
     private var timing = true
     val modifier = Modifier.drawWithContent {
         drawContent()
-        if (timing) timing = start.frameShown(index)
+        if (timing) timing = start.frameShown(index, fromPrefix = fromPrefix)
     }
 }
 

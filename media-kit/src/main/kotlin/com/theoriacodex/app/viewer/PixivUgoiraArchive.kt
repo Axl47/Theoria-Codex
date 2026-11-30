@@ -38,9 +38,8 @@ internal fun checkUgoiraArchiveStructure(archive: File, specs: List<UgoiraFrameS
 }
 
 private fun checkEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>): List<ZipEntry> {
-    val expectedNames = specs.map(UgoiraFrameSpec::fileName)
-    validateExpectedNames(expectedNames, specs.size)
-    val expected = expectedNames.toSet()
+    checkUgoiraFrameSpecs(specs)
+    val expected = specs.mapTo(HashSet(), UgoiraFrameSpec::fileName)
     val entries = ArrayList<ZipEntry>(specs.size)
     val seen = HashSet<String>(specs.size)
     var declaredBytes = 0L
@@ -66,13 +65,15 @@ private fun validateArchiveEnvelope(archive: File, specs: List<UgoiraFrameSpec>)
     if (archive.length() > UGOIRA_MAX_COMPRESSED_BYTES) {
         throw IOException("Pixiv ugoira archive exceeds compressed-byte limit")
     }
+    checkUgoiraFrameSpecs(specs)
+}
+
+internal fun checkUgoiraFrameSpecs(specs: List<UgoiraFrameSpec>) {
     if (specs.isEmpty() || specs.size > UGOIRA_MAX_FRAME_COUNT) {
         throw IOException("Pixiv ugoira frame count is outside the supported range")
     }
-}
-
-private fun validateExpectedNames(expectedNames: List<String>, frameCount: Int) {
-    if (expectedNames.any { name -> !isSafeUgoiraEntryName(name) } || expectedNames.toSet().size != frameCount) {
+    val names = specs.map(UgoiraFrameSpec::fileName)
+    if (names.any { name -> !isSafeUgoiraEntryName(name) } || names.toSet().size != specs.size) {
         throw IOException("Pixiv ugoira metadata contains unsafe or duplicate frame names")
     }
 }
@@ -113,7 +114,7 @@ private fun measureFrameBytes(zip: ZipFile, entry: ZipEntry, checkCancelled: () 
     return frameBytes
 }
 
-private fun isSafeUgoiraEntryName(name: String): Boolean {
+internal fun isSafeUgoiraEntryName(name: String): Boolean {
     return name.isNotBlank() &&
         name.length <= UGOIRA_MAX_ENTRY_NAME_LENGTH &&
         '/' !in name &&

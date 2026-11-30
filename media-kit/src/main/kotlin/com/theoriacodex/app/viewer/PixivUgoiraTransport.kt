@@ -61,11 +61,17 @@ internal class PixivUgoiraTransport(private val client: OkHttpClient) {
 
     private fun request(url: String, accessToken: String): Request = Request.Builder()
         .url(url)
-        .header("Authorization", "Bearer $accessToken")
-        .header("Referer", "https://www.pixiv.net/")
-        .header("User-Agent", "Mozilla/5.0")
+        .apply { ugoiraRequestHeaders(accessToken).forEach { (name, value) -> header(name, value) } }
         .build()
 }
+
+internal fun ugoiraRequestHeaders(accessToken: String): Map<String, String> = mapOf(
+    UGOIRA_AUTHORIZATION_HEADER to "Bearer $accessToken",
+    "Referer" to "https://www.pixiv.net/",
+    "User-Agent" to "Mozilla/5.0",
+)
+
+internal const val UGOIRA_AUTHORIZATION_HEADER = "Authorization"
 
 private const val PIXIV_API_BASE = "https://app-api.pixiv.net"
 private const val UGOIRA_DOWNLOAD_BUFFER_BYTES = 64 * 1024

@@ -26,10 +26,10 @@ import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.JourneyNoNetworkHttpClient
 import com.theoriacodex.app.media.MediaDurationState
 import com.theoriacodex.app.media.mediaDurationKey
+import com.theoriacodex.app.network.AppHttpClients
 import com.theoriacodex.app.search.LAST_ACTIVE_QUERY_KEY
 import com.theoriacodex.app.search.state.modeKey
 import com.theoriacodex.app.ui.TheoriaAppContent
-import com.theoriacodex.app.viewer.BinaryResponse
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
@@ -55,6 +55,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import okhttp3.CookieJar
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 
 internal class BenchmarkAppJourney private constructor(
     private val fixture: JourneyAppContainer,
@@ -89,12 +95,7 @@ internal class BenchmarkAppJourney private constructor(
                 fixture.sources.accounts, JourneyNoNetworkHttpClient, archiveDirectory = storage.resolve("ugoira"),
                 metadataFetcher = { _, _ -> TextResponse(200,
                     """{"ugoira_metadata":{"zip_urls":{"medium":"https://fixture.invalid/ugoira.zip"},"frames":[{"file":"0.png","delay":120},{"file":"1.png","delay":120}]}}""") },
-                zipDownloader = { _, _, destination ->
-                    context.resources.openRawResource(R.raw.benchmark_ugoira).use { input ->
-                        destination.outputStream().use(input::copyTo)
-                    }
-                    BinaryResponse(200)
-                },
+                downloadClient = fixedResponseClient { context.resources.openRawResource(R.raw.benchmark_ugoira).use { it.readBytes() } },
             )
             val container = object : TheoriaAppContainer by fixture {
                 override val sources = fixture.sources.copy(pixivUgoiraClient = ugoira)
@@ -234,3 +235,8 @@ private const val JOURNEY_POSTS = 24
 internal const val BENCHMARK_JOURNEY_STATUS = "benchmark_journey_status"
 internal const val BENCHMARK_COLLECTION_NAME = "Benchmark collection"
 internal const val TRACE_JOURNEY_DURATION_BATCH = "TheoriaJourneyDurationBatch"
+
+private fun fixedResponseClient(bytes: () -> ByteArray): OkHttpClient = AppHttpClients(CookieJar.NO_COOKIES).shared.newBuilder().addInterceptor { chain ->
+    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+        .body(bytes().toResponseBody("application/zip".toMediaType())).build()
+}.build()

@@ -22,6 +22,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -85,8 +90,16 @@ class ViewerUgoiraReadyTest {
                 """{"ugoira_metadata":{"zip_urls":{"medium":"https://example.test/a.zip"},"frames":[{"file":"0.png","delay":50}]}}""",
             )
         },
-        zipDownloader = { _, _, destination -> writeZip(destination); BinaryResponse(200) },
+        downloadClient = archiveClient(),
     )
+
+    private fun archiveClient(onRequest: () -> Unit = {}): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
+        onRequest()
+        val archive = File.createTempFile("ugoira", ".zip").also(::writeZip)
+        val bytes = archive.readBytes().also { archive.delete() }
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body(bytes.toResponseBody("application/zip".toMediaType())).build()
+    }.build()
 
     private fun writeZip(destination: File) {
         val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
