@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
+import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
 import com.theoriacodex.app.media.withResponse
@@ -16,6 +17,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -76,7 +78,17 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
         }
     }
 
-    private suspend fun sequential(claim: SpoolClaim) = turn {
+    private suspend fun sequential(claim: SpoolClaim) = coroutineScope {
+        val turns = TurnPacer(entry.admission, this)
+        try {
+            turns.acquire()
+            stream(claim, turns)
+        } finally {
+            turns.close()
+        }
+    }
+
+    private suspend fun stream(claim: SpoolClaim, turns: TurnPacer) {
         client.withResponse(request().build()) { response, _ ->
             val length = try {
                 checkedMediaLength(response, Long.MAX_VALUE)
@@ -86,11 +98,11 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
             val head = SpoolHead(length.takeIf { it >= 0 }, response.validator(), response.acceptsRanges(), response.multiplexed())
             val headed = advance { it.head(claim.id, head) }
             settle()
-            if (headed.claims.any { it.id == claim.id }) pump(response.body.byteStream(), claim)
+            if (headed.claims.any { it.id == claim.id }) pump(response.body.byteStream(), claim, turns)
         }
     }
 
-    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = turn {
+    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.admission.withTurn {
         val validator = checkNotNull(head.validator)
         val end = checkNotNull(claim.end)
         val request = request()
@@ -121,11 +133,18 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
         }
     }
 
-    private suspend fun pump(input: InputStream, claim: SpoolClaim) = PartWriter(entry).use { writer ->
+    private suspend fun pump(input: InputStream, claim: SpoolClaim, turns: TurnPacer? = null) = PartWriter(entry).use { writer ->
         val buffer = ByteArray(BUFFER_BYTES)
+        val chunk = entry.state.value.policy.maxChunk
+        var sinceTurn = 0L
         while (true) {
             currentCoroutineContext().ensureActive()
+            if (turns != null && sinceTurn >= chunk) {
+                turns.next()
+                sinceTurn = 0
+            }
             val read = input.read(buffer)
+            sinceTurn += maxOf(read, 0)
             if (read < 0) {
                 advance { it.endOfStream(claim.id) }
                 return@use
@@ -163,8 +182,6 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     private inline fun advance(change: (SpoolState) -> SpoolState): SpoolState = entry.update(change).also { state ->
         if (state.outcome == SpoolOutcome.Complete) entry.finish(state.transferId)
     }
-
-    private suspend fun <T> turn(step: suspend () -> T): T = step()
 
     private enum class RangeAnswer { Partial, Ignored, Untrusted, Throttled, Unavailable }
 
@@ -224,4 +241,26 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
     override fun close() {
         channel?.close()
     }
+}
+
+private class TurnPacer(admission: AdmissionTransfer, scope: CoroutineScope) {
+    private val granted = Channel<Unit>()
+    private val finished = Channel<Unit>(capacity = 1)
+    private val holder = scope.launch {
+        while (true) {
+            admission.withTurn {
+                granted.send(Unit)
+                finished.receive()
+            }
+        }
+    }
+
+    suspend fun acquire() = granted.receive()
+
+    suspend fun next() {
+        finished.trySend(Unit)
+        acquire()
+    }
+
+    fun close() = holder.cancel()
 }

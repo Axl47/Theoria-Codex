@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.sun.net.httpserver.HttpServer
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.domain.model.SourceKey
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
@@ -64,7 +65,7 @@ class ViewerGifTransportTest {
         }
         server.start()
         try {
-            assertEquals(bytes.size.toLong(), warmRemoteViewerGif(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/neighbor.gif"))
+            assertEquals(bytes.size.toLong(), warmRemoteViewerGif(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/neighbor.gif", flowOf(AdmissionRole.NEXT_SWIPE)))
             assertEquals(listOf<String?>(null), ranges)
         } finally { server.stop(0) }
     }

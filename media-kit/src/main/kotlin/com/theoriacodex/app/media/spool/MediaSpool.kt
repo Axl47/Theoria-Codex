@@ -2,6 +2,9 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.AdmissionTransfer
+import com.theoriacodex.app.media.admission.MediaAdmission
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -42,10 +45,13 @@ internal data class SpoolBudget(
     val maxConnections: Int = 4,
 )
 
-internal class SpoolLease internal constructor(internal val entry: SpoolEntry, foreground: Boolean) {
-    var foreground: Boolean = foreground
+internal class SpoolLease internal constructor(internal val entry: SpoolEntry, role: AdmissionRole) {
+    private val consumer = entry.admission.join(role)
+
+    var role: AdmissionRole
+        get() = consumer.role
         set(value) {
-            field = value
+            consumer.role = value
             entry.updateConnections()
         }
 
@@ -63,6 +69,8 @@ internal class SpoolLease internal constructor(internal val entry: SpoolEntry, f
             file.read(buffer, offset, count)
         }
     }
+
+    internal fun close() = consumer.close()
 
     suspend fun awaitComplete(): File {
         val state = entry.state.first { it.outcome != null }
@@ -92,7 +100,13 @@ internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : 
     }
 }
 
-internal class SpoolEntry(val key: String, val request: SpoolRequest, private val directory: File, initial: SpoolState) {
+internal class SpoolEntry(
+    val key: String,
+    val request: SpoolRequest,
+    private val directory: File,
+    initial: SpoolState,
+    val admission: AdmissionTransfer,
+) {
     val state = MutableStateFlow(initial)
     val connections = MutableStateFlow(1)
     val finalFile = MutableStateFlow<File?>(null)
@@ -114,7 +128,7 @@ internal class SpoolEntry(val key: String, val request: SpoolRequest, private va
     }
 
     fun updateConnections() {
-        connections.value = synchronized(leases) { if (leases.any(SpoolLease::foreground)) maxConnections else 1 }
+        connections.value = synchronized(leases) { if (leases.any { it.role == AdmissionRole.ACTIVE }) maxConnections else 1 }
     }
 
     inline fun <R> step(change: (SpoolState) -> Pair<SpoolState, R>): Pair<SpoolState, R> {
@@ -147,6 +161,7 @@ internal class MediaSpool(
     private val clock: () -> Long = System::currentTimeMillis,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     stallMs: Long = SPOOL_STALL_MS,
+    private val admission: MediaAdmission = MediaAdmission.shared,
 ) {
     private val client = client.newBuilder().readTimeout(stallMs, TimeUnit.MILLISECONDS).build()
     private val mutex = Mutex()
@@ -155,11 +170,11 @@ internal class MediaSpool(
 
     suspend fun <T> open(
         request: SpoolRequest,
-        foreground: Boolean,
+        role: AdmissionRole,
         seed: (File) -> Boolean = { false },
         block: suspend (SpoolLease) -> T,
     ): T {
-        val lease = attach(request, foreground, seed)
+        val lease = attach(request, role, seed)
         try {
             return block(lease)
         } finally {
@@ -187,12 +202,12 @@ internal class MediaSpool(
         mutex.withLock { directory.listFiles().orEmpty().filter(File::isFile).sumOf(File::length) }
     }
 
-    private suspend fun attach(request: SpoolRequest, foreground: Boolean, seed: (File) -> Boolean): SpoolLease =
+    private suspend fun attach(request: SpoolRequest, role: AdmissionRole, seed: (File) -> Boolean): SpoolLease =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val existing = entries[request.key]?.takeUnless { it.state.value.outcome.failed() }
                 val entry = existing ?: newEntry(request, seed).also { entries[request.key] = it }
-                val lease = SpoolLease(entry, foreground)
+                val lease = SpoolLease(entry, role)
                 entry.update(SpoolState::attach)
                 synchronized(entry.leases) { entry.leases += lease }
                 entry.lastUsed = clock()
@@ -211,6 +226,7 @@ internal class MediaSpool(
                 entry.leases -= lease
                 entry.leases.isEmpty()
             }
+            lease.close()
             entry.update(SpoolState::detach)
             entry.updateConnections()
             entry.lastUsed = clock()
@@ -239,7 +255,7 @@ internal class MediaSpool(
         if (final.exists() && !fresh(final)) final.delete()
         if (!final.exists() && runCatching { seed(final) }.getOrDefault(false) && !fresh(final)) final.delete()
         val complete = final.takeIf(File::isFile)?.let { SpoolState.complete(it.length(), policy) }
-        return SpoolEntry(request.key, request, directory, complete ?: SpoolState.start(policy)).also { entry ->
+        return SpoolEntry(request.key, request, directory, complete ?: SpoolState.start(policy), admission.transfer()).also { entry ->
             if (complete != null) entry.finalFile.value = final
         }
     }
