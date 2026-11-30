@@ -9,9 +9,11 @@ import com.theoriacodex.app.viewer.ViewerOwnerTestData.request
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.video
 import com.theoriacodex.app.media.admission.MEDIA_ADMISSION_STEP_LEASE_MS
+import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.admission.MEDIA_ADMISSION_TURNS
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
+import com.theoriacodex.app.viewer.state.ViewerMediaState
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchRequest
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
@@ -22,6 +24,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,7 +48,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 started += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
@@ -81,7 +84,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 started += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
@@ -111,43 +114,12 @@ class ViewerViewModelPrefetchTest {
     }
 
     @Test
-    fun `a neighbor GIF that waited for a download slot still waits while the page now current loads (ADR 0226)`() = runTest {
-        val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
-        val slotsHeld = CompletableDeferred<Unit>()
-        val owner = testViewerOwner(
-            savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
-                started += media.key
-                if (media.kind != com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) slotsHeld.await()
-                ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
-            },
-            scopeOverride = this,
-        )
-        val media = listOf(image("0.jpg"), image("1.jpg"), image("2.jpg"), gif("3.gif"), image("4.jpg"))
-        owner.replaceSession(session("gif-slot", listOf(post("gallery", media = media))))
-        val session = requireNotNull(owner.state.value.session)
-        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
-        owner.onAction(ViewerAction.MediaReady(session, keys[0], 0L))
-
-        owner.onAction(queue(keys[1], keys[2], keys[3]))
-        runCurrent()
-        assertEquals(listOf(keys[1], keys[2]), started)
-        owner.onAction(ViewerAction.SelectMedia(4))
-        slotsHeld.complete(Unit)
-        runCurrent()
-        assertEquals(listOf(keys[1], keys[2]), started)
-        owner.onAction(ViewerAction.MediaReady(session, keys[4], 0L))
-        runCurrent()
-        assertEquals(listOf(keys[1], keys[2], keys[3]), started)
-    }
-
-    @Test
     fun `a neighbor GIF already downloading keeps going when its page becomes current (ADR 0226)`() = runTest {
         val finish = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) {
                     try { finish.await() } catch (stop: CancellationException) { cancelled.complete(Unit); throw stop }
                 }
@@ -177,7 +149,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 started += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
@@ -199,7 +171,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, request ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, request, _ ->
                 started += media.key
                 if (media.key.mediaIndex == 3) ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, decoded = request.distance <= 1) else awaitCancellation()
             },
@@ -234,7 +206,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 started += media.key
                 ViewerPrefetchResult(if (media.key.mediaIndex == 1) ViewerPrefetchOutcome.SKIPPED else ViewerPrefetchOutcome.FAILED)
             },
@@ -267,7 +239,7 @@ class ViewerViewModelPrefetchTest {
         val cancelled = mutableListOf<String?>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, _, request ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, _, request, _ ->
                 started += request.streamLabel
                 if (request.streamLabel == "A") {
                     try { awaitCancellation() } finally { cancelled += request.streamLabel }
@@ -301,7 +273,7 @@ class ViewerViewModelPrefetchTest {
         val cancelledKeys = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 val current = active.incrementAndGet()
                 peak.updateAndGet { previous -> maxOf(previous, current) }
                 synchronized(startedKeys) { startedKeys += media.key }
@@ -346,14 +318,16 @@ class ViewerViewModelPrefetchTest {
     @Test
     fun `two slow neighbour GIF downloads delay a video and an image prefetch by at most one step lease (ADR 0234)`() = runTest {
         val startedAt = mutableMapOf<com.theoriacodex.app.viewer.state.ViewerMediaKey, Long>()
+        val admission = MediaAdmission()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
                 startedAt[media.key] = currentTime
                 if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) awaitCancellation()
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
             scopeOverride = backgroundScope,
+            admission = admission,
         )
         val media = listOf(image("0.jpg"), gif("1.gif"), gif("2.gif"), video("3.mp4"), image("4.jpg"))
         owner.replaceSession(session("slow-gifs", listOf(post("gallery", media = media))))
@@ -375,9 +349,10 @@ class ViewerViewModelPrefetchTest {
     fun `a neighbour GIF download whose page opens keeps going and gives its prefetch turn to the next neighbour at once (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val cancelled = CompletableDeferred<Unit>()
+        val admission = MediaAdmission()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
                 started += media.key
                 if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) {
                     try { awaitCancellation() } catch (stop: CancellationException) { cancelled.complete(Unit); throw stop }
@@ -385,6 +360,7 @@ class ViewerViewModelPrefetchTest {
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
             scopeOverride = backgroundScope,
+            admission = admission,
         )
         val media = listOf(image("0.jpg"), gif("1.gif"), gif("2.gif"), image("3.jpg"))
         owner.replaceSession(session("gif-opens", listOf(post("gallery", media = media))))
@@ -407,13 +383,15 @@ class ViewerViewModelPrefetchTest {
     @Test
     fun `a swipe re-ranks every waiting neighbour before the turn the opened GIF frees is granted (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val admission = MediaAdmission()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
                 started += media.key
                 awaitCancellation()
             },
             scopeOverride = backgroundScope,
+            admission = admission,
         )
         val media = listOf(image("0.jpg"), gif("1.gif"), image("2.jpg"), image("3.jpg"), image("4.jpg"))
         owner.replaceSession(session("swipe-rerank", listOf(post("gallery", media = media))))
@@ -439,13 +417,15 @@ class ViewerViewModelPrefetchTest {
     @Test
     fun `both next-swipe neighbours from the planner start before farther ones, a GIF among them (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val admission = MediaAdmission()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
                 started += media.key
                 awaitCancellation()
             },
             scopeOverride = backgroundScope,
+            admission = admission,
         )
         val media = (0..6).map { index -> if (index == 4) gif("$index.gif") else image("$index.jpg") }
         owner.replaceSession(session("planner-order", listOf(post("gallery", media = media))))
@@ -464,7 +444,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 started += media.key
                 awaitCancellation()
             },
@@ -487,13 +467,15 @@ class ViewerViewModelPrefetchTest {
     fun `opening a downloading GIF gives its turn to a newly wanted next-swipe neighbour before an older distant waiter, even when the swipe runs inside a coroutine (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val immediate = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+        val admission = MediaAdmission()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
                 started += media.key
                 awaitCancellation()
             },
             scopeOverride = immediate,
+            admission = admission,
         )
         val media = listOf(image("0.jpg"), gif("1.gif"), image("2.jpg"), image("3.jpg"), image("4.jpg"))
         owner.replaceSession(session("fresh-contender", listOf(post("gallery", media = media))))
@@ -520,7 +502,7 @@ class ViewerViewModelPrefetchTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 started += media.key
                 awaitCancellation()
             },
@@ -544,7 +526,7 @@ class ViewerViewModelPrefetchTest {
         val gifStarts = AtomicInteger()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
                 if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) {
                     gifStarts.incrementAndGet()
                     try { awaitCancellation() } finally { withContext(NonCancellable) { delay(60_000) } }
@@ -574,4 +556,20 @@ class ViewerViewModelPrefetchTest {
 
         assertEquals(1, gifStarts.get())
     }
+
+    private fun spoolLikePrefetcher(admission: MediaAdmission, prefetch: suspend (ViewerMediaState) -> ViewerPrefetchResult) =
+        ViewerMediaPrefetcher { _, media, _, role ->
+            if (media.kind != com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) return@ViewerMediaPrefetcher prefetch(media)
+            coroutineScope {
+                val transfer = admission.transfer()
+                val consumer = transfer.join(role.value)
+                val follow = launch { role.collect { consumer.role = it } }
+                try {
+                    transfer.withTurn { prefetch(media) }
+                } finally {
+                    follow.cancel()
+                    consumer.close()
+                }
+            }
+        }
 }

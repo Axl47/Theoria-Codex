@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.flow
 fun testViewerOwner(
     savedStateHandle: SavedStateHandle = SavedStateHandle(),
     postResolver: ViewerPostResolver = singlePostResolver { _, _ -> null },
-    mediaPrefetcher: ViewerMediaPrefetcher = ViewerMediaPrefetcher { _, _, _ ->
+    mediaPrefetcher: ViewerMediaPrefetcher = ViewerMediaPrefetcher { _, _, _, _ ->
         ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
     },
     scopeOverride: CoroutineScope? = null,
