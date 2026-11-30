@@ -39,7 +39,7 @@ fun rememberAnimatedFrames(
         frames.durationMs = durationMs
     }
     LaunchedEffect(frames, durationFinal) { if (durationFinal) events.onDurationKnown(durationMs) }
-    LaunchedEffect(frames, controls.isActive) { events.onReady() }
+    LaunchedEffect(frames, controls.isActive, durationFinal) { if (durationFinal) events.onReady() }
     AnimatePlayback(
         frames.playback, controls.isActive && controls.isPlaying, controls.playbackRate,
         controls.loopPlayback, events.onPlaybackCompleted, availableUntilMs, durationFinal,

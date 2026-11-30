@@ -182,7 +182,7 @@ internal suspend fun <T : Any> streamDecoded(
         show(null)
         val playable = ready.await()
         withContext(Dispatchers.IO) { decode(playable.file.readBytes()) }.also { decoded ->
-            if (decoded == null) stream.discard() else poster.start?.decoder = MediaDecoder.MOVIE
+            if (decoded != null) poster.start?.decoder = MediaDecoder.MOVIE
         }
     } finally {
         paint?.cancel()
@@ -256,8 +256,6 @@ internal class ViewerGifStream(private val lease: SpoolLease) {
 
     fun streamed(transferId: Long, policy: MediaMotionStart): StreamedViewerGif =
         StreamedViewerGif(transferId, { lease.view }, lease::read, policy, SystemClock::elapsedRealtime)
-
-    suspend fun discard() = Unit
 
     suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T = lease.timingFirstBytes(start, block)
 

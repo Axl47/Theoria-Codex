@@ -18,6 +18,7 @@ import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.spool.SpoolLease
+import com.theoriacodex.app.media.spool.SpoolOrigin
 import com.theoriacodex.app.media.spool.SpoolRequest
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
@@ -59,6 +60,7 @@ class ViewerGifStreamPlaybackTest {
     private val shown = CopyOnWriteArrayList<StreamedViewerGif?>()
     private val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
     private val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
+    private lateinit var spool: MediaSpool
 
     @After
     fun tearDown() = scope.cancel()
@@ -120,26 +122,30 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a file the streaming decoder rejects falls back to the complete-file decoder and drops the streamed player (ADR 0231, 0238)`() {
+    fun `a file the streaming decoder rejects falls back to the complete-file decoder from the same download and drops the streamed player (ADR 0231, 0238)`() {
         val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
-        playback(corrupt, holdAt = Long.MAX_VALUE) { _, lease ->
+        playback(corrupt, holdAt = Long.MAX_VALUE) { host, lease ->
             val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), poster, shown::add) { bytes -> bytes }
 
             assertEquals(corrupt.size, checkNotNull(decoded).size)
             assertSame(null, shown.last())
             assertEquals(MediaDecoder.MOVIE, start.decoder)
+            assertEquals(1, host.requests.size)
         }
     }
 
     @Test
-    fun `when the complete-file decoder rejects the file too, the load ends empty so the caller moves on (ADR 0238)`() {
+    fun `when the complete-file decoder rejects the file too, the load ends empty and keeps the download for the last fallback (ADR 0238)`() {
         val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
-        playback(corrupt, holdAt = Long.MAX_VALUE) { _, lease ->
+        playback(corrupt, holdAt = Long.MAX_VALUE) { host, lease ->
             val decoded = streamDecoded<ByteArray>(ViewerGifStream(lease), MutableStateFlow(true), poster, shown::add) { null }
 
             assertNull(decoded)
             assertSame(null, shown.lastOrNull())
             assertEquals(MediaDecoder.STREAMING, start.decoder)
+            val fallback = spool.open(SpoolRequest(URL, emptyMap()), AdmissionRole.ACTIVE) { it.origin to it.awaitComplete().length() }
+            assertEquals(SpoolOrigin.COMPLETE to corrupt.size.toLong(), fallback)
+            assertEquals(1, host.requests.size)
         }
     }
 
@@ -164,8 +170,8 @@ class ViewerGifStreamPlaybackTest {
     private fun playback(bytes: ByteArray, holdAt: Long, block: suspend CoroutineScope.(ScriptedMediaHost, SpoolLease) -> Unit) = runBlocking(Dispatchers.IO) {
         withTimeout(TIMEOUT_MS) {
             val host = ScriptedMediaHost(bytes).apply { holdWholeAfter = holdAt }
-            MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
-                .open(SpoolRequest(URL, emptyMap()), AdmissionRole.ACTIVE) { lease -> block(host, lease) }
+            spool = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
+            spool.open(SpoolRequest(URL, emptyMap()), AdmissionRole.ACTIVE) { lease -> block(host, lease) }
             host.release()
         }
     }

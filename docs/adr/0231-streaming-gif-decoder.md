@@ -46,7 +46,7 @@ The decoder can sit in front of `Movie` without changing what users see: anythin
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/gif/StreamingGifDecoderTest.kt`: `frameAt maps a playback position onto the decoded frames (ADR 0231)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/gif/StreamingGifDecoderTest.kt`: `a forward seek keeps decoding from where the decoder is, including to frames not decoded yet, and matches playing through (ADR 0231, 0238)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/StreamedViewerGifTest.kt`: `a decode error is reported once and the decoder is not used again (ADR 0231, 0238)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifStreamPlaybackTest.kt`: `a file the streaming decoder rejects falls back to the complete-file decoder and drops the streamed player (ADR 0231, 0238)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifStreamPlaybackTest.kt`: `a file the streaming decoder rejects falls back to the complete-file decoder from the same download and drops the streamed player (ADR 0231, 0238)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/gif/GifMalformedInputTest.kt`: `corrupt structure fails with a typed reason (ADR 0231)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/gif/GifMalformedInputTest.kt`: `LZW data that ends early, lacks an end code or overflows the frame keeps the pixels it decoded, like browsers (ADR 0231)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/gif/GifMalformedInputTest.kt`: `declared limits stop huge canvases and frame floods before they allocate (ADR 0231)`
