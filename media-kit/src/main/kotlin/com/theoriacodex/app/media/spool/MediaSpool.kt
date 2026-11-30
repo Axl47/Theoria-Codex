@@ -259,6 +259,9 @@ internal class MediaSpool(
     private val generations = AtomicLong()
     private val transfers = mutableMapOf<String, AdmissionTransfer>()
 
+    @Volatile
+    private var retentionDeferred = false
+
     suspend fun <T> open(
         request: SpoolRequest,
         role: AdmissionRole,
@@ -297,7 +300,10 @@ internal class MediaSpool(
             follow.cancel()
             consumer.close()
             if (attached.get()?.origin != SpoolOrigin.STARTED) reservation?.cancel()
-            attached.get()?.let { lease -> withContext(NonCancellable) { detach(lease) } }
+            withContext(NonCancellable) {
+                val lease = attached.get()
+                if (lease != null) detach(lease) else if (retentionDeferred) evict(SpoolLockSite.DETACH)
+            }
         }
     }
 
@@ -307,8 +313,12 @@ internal class MediaSpool(
         (locked(SpoolLockSite.COMPLETED) { entries[key]?.finalFile?.value } ?: File(directory, key)).takeIf(::fresh)
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO + NonCancellable) {
+    suspend fun clear() = withContext(Dispatchers.IO) {
         val known = locked(SpoolLockSite.CLEAR) { entries.keys + directory.listFiles().orEmpty().map(::keyOf) }
+        withContext(NonCancellable) { sweep(known) }
+    }
+
+    private suspend fun sweep(known: Set<String>) {
         known.forEach { key ->
             keyed(key) {
                 val (keep, entry) = locked(SpoolLockSite.CLEAR) {
@@ -491,9 +501,9 @@ internal class MediaSpool(
         val untracked = (files - entries.keys - busy).map { (key, group) ->
             SpoolUsage(key, group.sumOf(File::length), retained = key in currentKeys, lastUsed = group.maxOf(File::lastModified))
         }
-        val evicted = spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles).mapNotNull { key ->
-            keys.tryLock(key)?.let { hold -> Eviction(key, entries.remove(key), hold) }
-        }
+        val chosen = spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles)
+        val evicted = chosen.mapNotNull { key -> keys.tryLock(key)?.let { hold -> Eviction(key, entries.remove(key), hold) } }
+        retentionDeferred = evicted.size < chosen.size
         synchronized(transfers) { transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null && keys.idle(key) } }
         return evicted
     }

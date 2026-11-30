@@ -454,6 +454,58 @@ class MediaSpoolLockScopeTest {
         assertNotNull("the second eviction kept the only file left", spool.completedFile(other.key))
     }
 
+    @Test
+    fun `an eviction that skips a key held by an open cancelled before it attaches runs again when that open leaves (ADR 0236)`() = spoolTest {
+        val bytes = gif(SMALL)
+        val host = ScriptedMediaHost(bytes)
+        val armed = AtomicBoolean()
+        val detaches = AtomicInteger()
+        val holding = CountDownLatch(1)
+        val unhold = CountDownLatch(1)
+        val deciding = CountDownLatch(1)
+        val decided = CountDownLatch(1)
+        val spoolRef = CompletableDeferred<MediaSpool>()
+        val observer = SpoolLockObserver { site, _, _ ->
+            if (!armed.get()) return@SpoolLockObserver
+            when (site) {
+                SpoolLockSite.CURRENT -> { holding.countDown(); unhold.await() }
+                SpoolLockSite.DETACH -> when (detaches.incrementAndGet()) {
+                    1 -> { scope.launch { spoolRef.await().markCurrent(emptyList()) }; Thread.sleep(QUIET_MS) }
+                    2 -> { deciding.countDown(); decided.await() }
+                    else -> Unit
+                }
+                else -> Unit
+            }
+        }
+        val spool = spool(host, budget = SpoolBudget(maxFiles = 1), observer = observer).also(spoolRef::complete)
+        val seed = { file: File -> file.writeBytes(bytes); true }
+        spool.open(request, AdmissionRole.ACTIVE, seed = seed) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
+        val close = CompletableDeferred<Unit>()
+        val newer = scope.async { spool.open(other, AdmissionRole.ACTIVE, seed = seed) { close.await() } }
+        until { spool.completedFile(other.key) != null }
+        armed.set(true)
+        val reopen = try {
+            close.complete(Unit)
+            holding.await()
+            delay(QUIET_MS)
+            val reopen = scope.async { spool.open(request, AdmissionRole.ACTIVE) { } }
+            delay(QUIET_MS)
+            unhold.countDown()
+            deciding.await()
+            assertTrue("the reopen still held its key while the eviction decided", reopen.isActive)
+            reopen.cancel()
+            delay(QUIET_MS)
+            reopen
+        } finally {
+            unhold.countDown()
+            decided.countDown()
+        }
+        newer.await()
+        runCatching { reopen.await() }
+        withTimeout(OTHER_KEY_MS) { until { spool.completedFile(request.key) == null } }
+        assertNotNull("the newer file the budget fits stayed", spool.completedFile(other.key))
+    }
+
     private class KeyAsks : SpoolLockObserver {
         private val asked = Collections.synchronizedList(ArrayList<Long>())
 
