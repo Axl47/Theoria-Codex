@@ -1,0 +1,219 @@
+package com.theoriacodex.app.media.spool
+
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.util.Collections
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class MediaSpoolRefusalTest {
+    @get:Rule val temporary = TemporaryFolder()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val request = SpoolRequest(URL, emptyMap())
+
+    @After
+    fun tearDown() = scope.cancel()
+
+    @Test
+    fun `a host that refuses every range with a 429 or a 5xx finishes on one sequential connection within one backoff, after its stream stopped at the ranges or stalled (ADR 0226, 0233)`() = spoolTest {
+        for (throttles in listOf(true, false)) {
+            for (stalled in listOf(false, true)) {
+                val host = ScriptedMediaHost(gif(2 * MIB)).apply {
+                    throttleRanges = throttles
+                    failRanges = !throttles
+                    holdWholeAfter = HELD.toLong()
+                    if (stalled) {
+                        stalls = 1
+                        stallAfter = HELD.toLong()
+                    }
+                }
+                val opened = CompletableFuture<SpoolEntry>()
+                host.onRequest = { sent, _ ->
+                    if (sent.header("Range") != null) {
+                        host.holdWholeAfter = Long.MAX_VALUE
+                        host.release()
+                        awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                    }
+                }
+                val case = "throttles=$throttles stalled=$stalled"
+                spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+                    opened.complete(lease.entry)
+                    val bytes = withTimeout(REFUSAL_MS) { lease.awaitComplete().readBytes() }
+                    assertArrayEquals(case, host.bytes, bytes)
+                }
+                assertTrue("$case ${host.ranges}", host.ranges.size <= MAX_REFUSED_RANGES)
+                assertEquals(case, 2, host.wholeRequests)
+                assertFalse(case, host.outages.isSiteRateLimited(URL))
+            }
+        }
+    }
+
+    @Test
+    fun `a range answer held without a byte never holds the transfer back once ranges are throttled or refused (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(2 * MIB), bytesPerSecond = PACED_BYTES_PER_S).apply {
+            throttleRange = { index -> index >= 1 }
+            holdRanges = true
+        }
+        host.onRequest = { _, index -> if (index >= 1) awaitHeldBody(host) }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            val bytes = withTimeout(REFUSAL_MS) { lease.awaitComplete().readBytes() }
+            assertArrayEquals(host.bytes, bytes)
+        }
+        assertTrue("no range was issued: ${host.requests.map { it.header("Range") ?: "whole" }}", host.ranges.isNotEmpty())
+        assertTrue("no range was throttled: ${host.ranges}", host.throttledRanges.get() > 0)
+        assertEquals(1, host.heldBodies.get())
+        host.release()
+    }
+
+    @Test
+    fun `a 429 gives the stream back the ranges that sent nothing yet, so a live stream finishes the file on its one GET without waiting out the pause (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply {
+            holdWholeAfter = 0
+            throttleRanges = true
+        }
+        val opened = CompletableFuture<SpoolEntry>()
+        host.onRequest = { _, index -> if (index >= 1) awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)) }
+        val spool = MediaSpool(temporary.newFolder(), host.client, policy = SpoolPolicy(firstChunk = CHUNK, maxChunk = 2 * CHUNK), scope = scope, stallMs = STALL_MS)
+        spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            opened.complete(lease.entry)
+            until { lease.entry.state.value.pausedUntil != null }
+            host.release()
+            val bytes = withTimeout(LIVE_STREAM_MS) { lease.awaitComplete().readBytes() }
+            assertArrayEquals(host.bytes, bytes)
+        }
+        assertEquals("${host.requests.map { it.header("Range") ?: "whole" }}", 1, host.wholeRequests)
+    }
+
+    @Test
+    fun `a stream still alive when the pause ends finishes the file on its one GET, with no range retried ahead of it (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(2 * MIB), bytesPerSecond = SLOW_BYTES_PER_S).apply { throttleRanges = true }
+        val opened = CompletableFuture<SpoolEntry>()
+        val pausedUntil = AtomicLong(Long.MAX_VALUE)
+        val resumedAt = AtomicLong(Long.MAX_VALUE)
+        val arrivals = Collections.synchronizedList(mutableListOf<Long>())
+        host.onRequest = { _, index ->
+            if (index >= 0) {
+                val arrived = System.nanoTime()
+                arrivals += arrived
+                if (index >= 1) awaitPaused(pausedUntil)
+                if (arrived - pausedUntil.get() >= 0) awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            }
+        }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            opened.complete(lease.entry)
+            scope.launch {
+                pausedUntil.set(checkNotNull(lease.entry.state.first { it.pausedUntil != null }.pausedUntil))
+                lease.entry.state.first { it.pausedUntil == null }
+                resumedAt.set(System.nanoTime())
+            }
+            assertArrayEquals(host.bytes, withTimeout(SLOW_STREAM_MS) { lease.awaitComplete().readBytes() })
+            assertTrue("no 429 paused the transfer: ${host.ranges}", pausedUntil.get() != Long.MAX_VALUE)
+            assertTrue("the pause never ended while the stream ran", resumedAt.get() != Long.MAX_VALUE && host.lastWholeByteAt - resumedAt.get() > 0)
+        }
+        assertEquals("${host.ranges}", 0, arrivals.count { it - pausedUntil.get() >= 0 })
+        assertEquals(1, host.wholeRequests)
+    }
+
+    @Test
+    fun `after the pause the host sees one retried range at a time, never a burst over every connection (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(8 * MIB)).apply {
+            throttleRanges = true
+            stalls = 1
+            stallAfter = HELD.toLong()
+        }
+        val pausedUntil = AtomicLong(Long.MAX_VALUE)
+        val retried = AtomicInteger()
+        host.onRequest = { _, index ->
+            val arrived = System.nanoTime()
+            if (index >= 1) awaitPaused(pausedUntil)
+            if (index >= 0 && arrived - pausedUntil.get() >= 0 && retried.incrementAndGet() == 1) Thread.sleep(PROBE_HOLD_MS)
+        }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            scope.launch { pausedUntil.set(checkNotNull(lease.entry.state.first { it.pausedUntil != null }.pausedUntil)) }
+            assertArrayEquals(host.bytes, withTimeout(REFUSAL_MS) { lease.awaitComplete().readBytes() })
+        }
+        assertEquals("${host.ranges}", 1, retried.get())
+    }
+
+    @Test
+    fun `one throttled range backs off and the transfer keeps using ranges afterwards (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(2 * MIB)).apply {
+            stalls = 1
+            stallAfter = HELD.toLong()
+            throttleRange = { index -> index == 0 }
+        }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+            assertFalse(lease.entry.state.value.rangesRefused)
+        }
+        assertEquals(1, host.throttledRanges.get())
+        assertEquals(1, host.wholeRequests)
+    }
+
+    @Test
+    fun `a whole GET answered with a 429 fails the entry once as that status (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply { status = HTTP_TOO_MANY_REQUESTS }
+        val failure = spool(host).open(request, AdmissionRole.ACTIVE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+        assertEquals(HTTP_TOO_MANY_REQUESTS, (failure as SpoolFailure.Http).code)
+        assertEquals(1, host.requests.size)
+    }
+
+    private fun awaitStreamEnded(entry: SpoolEntry) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+        while (entry.state.value.claims.any { it.sequential } && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
+    }
+
+    private fun awaitPaused(pausedUntil: AtomicLong) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+        while (pausedUntil.get() == Long.MAX_VALUE && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
+    }
+
+    private fun awaitHeldBody(host: ScriptedMediaHost) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+        while (host.heldBodies.get() == 0 && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
+    }
+
+    private fun spool(host: ScriptedMediaHost) = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
+
+    private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
+
+    private suspend fun until(condition: suspend () -> Boolean) {
+        while (!condition()) delay(POLL_MS)
+    }
+
+    private companion object {
+        const val MIB = 1024 * 1024
+        const val HELD = 100_000
+        const val HTTP_TOO_MANY_REQUESTS = 429
+        const val STALL_MS = 200L
+        const val REFUSAL_MS = 5_000L
+        const val LIVE_STREAM_MS = 1_500L
+        const val PROBE_HOLD_MS = 400L
+        const val SLOW_BYTES_PER_S = 512L * 1024
+        const val PACED_BYTES_PER_S = 2L * 1024 * 1024
+        const val SLOW_STREAM_MS = 10_000L
+        const val CHUNK = 8L
+        const val MAX_REFUSED_RANGES = 5
+        const val TIMEOUT_MS = 40_000L
+        const val POLL_MS = 5L
+    }
+}

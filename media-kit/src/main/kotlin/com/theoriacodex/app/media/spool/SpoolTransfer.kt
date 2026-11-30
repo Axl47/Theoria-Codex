@@ -1,7 +1,6 @@
 package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.diagnostics.NetworkUsage
-import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
@@ -12,8 +11,6 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -24,12 +21,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.nanoseconds
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -41,17 +38,16 @@ internal class SpoolTransfer(
     private val drainMs: Long,
     private val settle: () -> Unit,
 ) {
-    private val throttled = MutableStateFlow(false)
     private val workers = HashMap<Long, Job>()
+    private var resuming: Long? = null
     private lateinit var driver: CoroutineScope
 
     suspend fun run() {
         try {
             coroutineScope {
                 driver = this
-                entry.backoff.remainingMs().takeIf { it > 0 }?.let { remaining -> pause { remaining } }
                 var transferId = entry.state.value.transferId
-                combine(entry.state, entry.connections, throttled) { _, _, _ -> }
+                combine(entry.state, entry.connections) { _, _ -> }
                     .takeWhile { entry.state.value.outcome == null }
                     .collect {
                         val state = entry.state.value
@@ -60,7 +56,9 @@ internal class SpoolTransfer(
                             entry.deleteStaleParts()
                             transferId = state.transferId
                         }
+                        cancelUnclaimed(state)
                         workers.values.removeAll(Job::isCompleted)
+                        resumeAt(state.pausedUntil)
                         launchClaims(entry.connections.value)
                     }
                 coroutineContext.cancelChildren()
@@ -72,13 +70,24 @@ internal class SpoolTransfer(
     }
 
     private suspend fun drain(state: SpoolState) {
-        val obsolete = workers.filterKeys { id -> state.claims.none { it.id == id } }.values
-        obsolete.forEach(Job::cancel)
+        val obsolete = cancelUnclaimed(state)
         withTimeoutOrNull(drainMs) { obsolete.joinAll() }
     }
 
+    private fun cancelUnclaimed(state: SpoolState): Collection<Job> =
+        workers.filterKeys { id -> state.claims.none { it.id == id } }.values.onEach(Job::cancel)
+
+    private fun resumeAt(pausedUntil: Long?) {
+        if (pausedUntil == null || pausedUntil == resuming) return
+        resuming = pausedUntil
+        driver.launch {
+            delay((pausedUntil - System.nanoTime()).nanoseconds)
+            entry.update { it.resumed(pausedUntil) }
+        }
+    }
+
     private fun launchClaims(connections: Int) {
-        while (!throttled.value) {
+        while (true) {
             val (claimed, claim) = entry.step { it.claimNext(connections) }
             if (claim == null) return
             val head = claimed.head
@@ -102,7 +111,7 @@ internal class SpoolTransfer(
         val turns = TurnPacer(entry, this)
         try {
             turns.acquire()
-            if (!throttled.value) stream(claim, turns)
+            if (mayStart(claim)) stream(claim, turns)
         } finally {
             turns.close()
         }
@@ -123,7 +132,7 @@ internal class SpoolTransfer(
     }
 
     private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.withTurn {
-        if (throttled.value) return@withTurn
+        if (!mayStart(claim)) return@withTurn
         val validator = checkNotNull(head.validator)
         val end = checkNotNull(claim.end)
         val request = request()
@@ -133,28 +142,17 @@ internal class SpoolTransfer(
             .build()
         client.withResponse(request) { response ->
             when (response.rangeAnswer(claim.start, end, head.length, validator)) {
-                RangeAnswer.Partial -> {
-                    entry.backoff.reset()
-                    pump(response.body.byteStream(), claim)
-                }
+                RangeAnswer.Partial -> pump(response.body.byteStream(), claim)
                 RangeAnswer.Ignored -> entry.update { it.refuseRanges(claim.id) }
                 RangeAnswer.Untrusted -> entry.update { it.fallBack(claim.id) }
-                RangeAnswer.Throttled -> backOff()
-                RangeAnswer.Unavailable -> throw MediaHttpException(response.code)
+                RangeAnswer.Throttled -> entry.update { it.rangeThrottled(claim.id, System.nanoTime()) }
+                RangeAnswer.Unavailable -> entry.update { it.rangeRefused(claim.id) }
             }
         }
     }
 
-    private fun backOff() = pause(entry.backoff::start)
-
-    private fun pause(waitMs: () -> Long) {
-        if (!throttled.compareAndSet(expect = false, update = true)) return
-        val wait = waitMs()
-        driver.launch {
-            delay(wait)
-            throttled.value = false
-        }
-    }
+    private fun mayStart(claim: SpoolClaim): Boolean =
+        entry.state.value.let { state -> state.pausedUntil == null && state.claims.any { it.id == claim.id } }
 
     private suspend fun pump(input: InputStream, claim: SpoolClaim, turns: TurnPacer? = null) = PartWriter(entry).use { writer ->
         val buffer = ByteArray(BUFFER_BYTES)
@@ -195,7 +193,7 @@ internal class SpoolTransfer(
             val (state, grant) = entry.step { it.grant(claim.id, read - consumed) }
             consumed += when (grant) {
                 is SpoolGrant.Write -> {
-                    if (!writer.write(state.transferId, grant.offset, buffer, consumed, grant.bytes)) return null
+                    if (!writer.write(state.transferId, claim.id, grant.offset, buffer, consumed, grant.bytes)) return null
                     advance { it.commit(claim.id) }
                     written += grant.bytes
                     grant.bytes
@@ -231,7 +229,7 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
     private var transferId: Long? = null
     private var channel: FileChannel? = null
 
-    fun write(transferId: Long, offset: Long, buffer: ByteArray, from: Int, count: Int): Boolean = entry.ifLive(transferId) {
+    fun write(transferId: Long, claimId: Long, offset: Long, buffer: ByteArray, from: Int, count: Int): Boolean = entry.ifGranted(transferId, claimId) {
         val target = channel?.takeIf { this.transferId == transferId } ?: open(transferId)
         val bytes = ByteBuffer.wrap(buffer, from, count)
         while (bytes.hasRemaining()) target.write(bytes, offset + bytes.position() - from)
@@ -247,26 +245,6 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
 
     override fun close() {
         channel?.close()
-    }
-}
-
-internal class SpoolBackoff {
-    private val nextMs = AtomicLong(FIRST_BACKOFF_MS)
-
-    @Volatile
-    private var untilNanos = System.nanoTime()
-
-    fun start(): Long = nextMs.getAndUpdate { minOf(it * 2, MAX_BACKOFF_MS) }.also { wait ->
-        untilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wait)
-    }
-
-    fun remainingMs(): Long = TimeUnit.NANOSECONDS.toMillis(untilNanos - System.nanoTime())
-
-    fun reset() = nextMs.set(FIRST_BACKOFF_MS)
-
-    private companion object {
-        const val FIRST_BACKOFF_MS = 2_000L
-        const val MAX_BACKOFF_MS = 30_000L
     }
 }
 
