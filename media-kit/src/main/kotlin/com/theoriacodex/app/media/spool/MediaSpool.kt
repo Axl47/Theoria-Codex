@@ -44,9 +44,13 @@ internal class SpoolRequest(
     val url: String,
     val headers: Map<String, String>,
     val usage: NetworkUsage.Stack = NetworkUsage.Stack.DOWNLOAD,
+    unkeyedHeaders: Set<String> = emptySet(),
 ) {
     val key: String = MessageDigest.getInstance("SHA-256")
-        .digest((listOf(url) + headers.toSortedMap().map { (name, value) -> "$name: $value" }).joinToString("\n").toByteArray())
+        .digest(
+            (listOf(url) + headers.filterKeys { name -> unkeyedHeaders.none { it.equals(name, ignoreCase = true) } }
+                .toSortedMap().map { (name, value) -> "$name: $value" }).joinToString("\n").toByteArray(),
+        )
         .toHexString()
 }
 
@@ -126,6 +130,7 @@ internal class SpoolEntry(
     val admission: AdmissionTransfer,
     generation: Long,
     private val maxConnections: Int,
+    private val accepts: (File) -> Unit = ::validateOfflineMediaFile,
 ) {
     val state = MutableStateFlow(initial)
     val connections = MutableStateFlow(1)
@@ -208,7 +213,7 @@ internal class SpoolEntry(
             val part = part(state.transferId)
             try {
                 if (part.length() != state.totalLength) throw IOException("The finished download is missing bytes")
-                validateOfflineMediaFile(part)
+                accepts(part)
                 if (!part.renameTo(final)) throw IOException("The finished download could not be kept")
                 publish(state.transferId)
                 deleteStaleParts()
@@ -246,6 +251,7 @@ internal class MediaSpool(
     private val stallMs: Long = SPOOL_STALL_MS,
     private val admission: MediaAdmission = MediaAdmission.shared,
     private val drainMs: Long = SPOOL_DRAIN_MS,
+    private val accepts: (File) -> Unit = ::validateOfflineMediaFile,
 ) {
     private val client = client.newBuilder().readTimeout(stallMs, TimeUnit.MILLISECONDS).build()
     private val mutex = Mutex()
@@ -390,7 +396,7 @@ internal class MediaSpool(
         }
         val complete = final.takeIf(File::isFile)?.let { SpoolState.complete(it.length(), policy) }
         val initial = complete ?: SpoolState.start(policy)
-        return SpoolEntry(request.key, request, directory, initial, transfer, ++generations, budget.maxConnections).also { entry ->
+        return SpoolEntry(request.key, request, directory, initial, transfer, ++generations, budget.maxConnections, accepts).also { entry ->
             if (complete != null) entry.publish(initial.transferId)
         }
     }
@@ -436,7 +442,7 @@ internal class MediaSpool(
     private fun fresh(file: File): Boolean =
         file.isFile && file.length() in 1..policy.maxBytes && clock() - file.lastModified() <= budget.maxAgeMs
 
-    private fun media(file: File): Boolean = runCatching { validateOfflineMediaFile(file) }.isSuccess
+    private fun media(file: File): Boolean = runCatching { accepts(file) }.isSuccess
 
     private fun keyOf(file: File): String = file.name.substringBefore('.')
 }
