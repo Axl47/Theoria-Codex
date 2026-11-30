@@ -29,6 +29,7 @@ internal fun SpoolLease.asUgoiraArchive(): GrowingUgoiraArchive = object : Growi
 internal class StreamedUgoiraFrames(
     private val archive: GrowingUgoiraArchive,
     specs: List<UgoiraFrameSpec>,
+    private val fromPrefix: Boolean = true,
     private val openComplete: suspend (File) -> CompleteUgoiraFrames,
 ) : UgoiraFrameSource {
     private val index = UgoiraZipIndex(specs)
@@ -44,6 +45,7 @@ internal class StreamedUgoiraFrames(
 
     override suspend fun frame(spec: UgoiraFrameSpec): ByteArray {
         complete?.let { return it.frame(spec) }
+        if (!fromPrefix) return openCompleteArchive().frame(spec)
         val view = archive.views.first { view -> settled(view, spec) }
         val entry = index.entry(spec.fileName)?.takeIf { it.dataEnd <= view.contiguousPrefix }
         if (entry == null || view.outcome != null) return openCompleteArchive().frame(spec)

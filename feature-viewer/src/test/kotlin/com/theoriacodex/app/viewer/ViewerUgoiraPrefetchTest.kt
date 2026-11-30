@@ -23,13 +23,24 @@ import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.MediaAdmission
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -69,6 +80,27 @@ class ViewerUgoiraPrefetchTest {
 
         assertEquals(ViewerPrefetchOutcome.SKIPPED, result.outcome)
         assertEquals(0, archiveDownloads.get())
+    }
+
+    @Test
+    fun `on a metered network the poster warm waits for an admission turn at the neighbour's live role (ADR 0239)`() = runBlocking(Dispatchers.IO) {
+        setMetered(true)
+        val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
+        val holding = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val holder = launch { admission.admitted(MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) { holding.complete(Unit); gate.await() } }
+        holding.await()
+
+        val prefetch = async {
+            prefetchViewerMedia(context, ugoiraMedia(), VideoQuality.AUTO, ugoiraClient = client(), admission = admission)
+        }
+        delay(SETTLE_MS)
+        assertFalse(prefetch.isCompleted)
+
+        gate.complete(Unit)
+        assertEquals(ViewerPrefetchOutcome.SKIPPED, withTimeout(TIMEOUT_MS) { prefetch.await() }.outcome)
+        assertEquals(0, archiveDownloads.get())
+        holder.join()
     }
 
     private fun setMetered(metered: Boolean) {
@@ -127,5 +159,10 @@ class ViewerUgoiraPrefetchTest {
 
         override suspend fun postForm(url: String, form: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
             error("unused")
+    }
+
+    private companion object {
+        const val SETTLE_MS = 300L
+        const val TIMEOUT_MS = 10_000L
     }
 }

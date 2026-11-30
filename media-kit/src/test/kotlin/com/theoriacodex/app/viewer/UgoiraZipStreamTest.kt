@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import java.io.IOException
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -73,31 +72,36 @@ class UgoiraZipStreamTest {
     }
 
     @Test
-    fun `a frame over the per-frame limit or a running total over the archive limit fails when its header arrives, after earlier frames were readable (ADR 0239)`() {
+    fun `a frame over the per-frame limit or a running total over the archive limit is never read from the prefix, after earlier frames were readable (ADR 0239)`() {
         val oversized = ZipPart("000001.jpg", ByteArray(4), declaredSize = UGOIRA_MAX_FRAME_EXPANDED_BYTES + 1)
         val zip = buildZip(listOf(first, oversized), ZipLayout.SIZED_DEFLATED)
         val index = indexOf(listOf(first, oversized))
         index.advance(dataEnd(zip, first.name).toLong(), zip.bytes())
         assertNotNull(index.entry(first.name))
-        assertThrows(IOException::class.java) { index.advance(zip.size.toLong(), zip.bytes()) }
+        index.advance(zip.size.toLong(), zip.bytes())
+        assertFalse(index.sequential)
+        assertNull(index.entry(oversized.name))
 
         val many = List(17) { ZipPart("%06d.jpg".format(it), ByteArray(4), declaredSize = UGOIRA_MAX_FRAME_EXPANDED_BYTES) }
         val total = buildZip(many, ZipLayout.SIZED_DEFLATED)
-        val totalIndex = indexOf(many)
-        val failure = assertThrows(IOException::class.java) { totalIndex.advance(total.size.toLong(), total.bytes()) }
-        assertEquals("Pixiv ugoira archive exceeds expanded-byte limit", failure.message)
+        val totalIndex = indexOf(many).apply { advance(total.size.toLong(), total.bytes()) }
+        assertFalse(totalIndex.sequential)
         assertNotNull(totalIndex.entry(many[15].name))
+        assertNull(totalIndex.entry(many[16].name))
     }
 
     @Test
-    fun `unknown, duplicate and unsafe names are refused as they arrive (ADR 0239)`() {
+    fun `unknown, duplicate and unsafe names stop the prefix reader, so the central directory decides (ADR 0239)`() {
         listOf(
-            listOf(first, ZipPart("stray.jpg", ByteArray(3))),
-            listOf(first, first),
-            listOf(first, ZipPart("../000001.jpg", ByteArray(3))),
+            listOf(first, ZipPart("stray.jpg", ByteArray(3)), second),
+            listOf(first, first, second),
+            listOf(first, ZipPart("../000001.jpg", ByteArray(3)), second),
         ).forEach { parts ->
             val zip = buildZip(parts)
-            assertThrows(IOException::class.java) { indexOf(listOf(first, second)).advance(zip.size.toLong(), zip.bytes()) }
+            val index = indexOf(listOf(first, second)).apply { advance(zip.size.toLong(), zip.bytes()) }
+            assertFalse(index.sequential)
+            assertEquals(dataEnd(zip, first.name).toLong(), checkNotNull(index.entry(first.name)).dataEnd)
+            assertNull(index.entry(second.name))
         }
     }
 

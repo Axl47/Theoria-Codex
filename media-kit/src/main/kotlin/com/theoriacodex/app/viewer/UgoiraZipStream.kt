@@ -72,13 +72,13 @@ internal class UgoiraZipIndex(specs: List<UgoiraFrameSpec>) {
     }
 
     private fun admit(entry: UgoiraZipEntry) {
-        if (!isSafeUgoiraEntryName(entry.name) || entry.name in entries) {
-            throw IOException("Pixiv ugoira archive contains unsafe or duplicate entries")
+        val trusted = isSafeUgoiraEntryName(entry.name) && entry.name !in entries && entry.name in expected &&
+            entry.size <= UGOIRA_MAX_FRAME_EXPANDED_BYTES && declaredBytes + entry.size <= UGOIRA_MAX_TOTAL_EXPANDED_BYTES
+        if (!trusted) {
+            sequential = false
+            return
         }
-        if (entry.name !in expected) throw IOException("Pixiv ugoira metadata does not match archive entries")
-        if (entry.size > UGOIRA_MAX_FRAME_EXPANDED_BYTES) throw IOException("Pixiv ugoira frame exceeds expanded-byte limit")
         declaredBytes += entry.size
-        if (declaredBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
         entries[entry.name] = entry
     }
 }

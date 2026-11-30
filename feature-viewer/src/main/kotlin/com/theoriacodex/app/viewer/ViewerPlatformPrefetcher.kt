@@ -18,6 +18,7 @@ import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
 import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.MediaAdmission
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -50,11 +51,28 @@ suspend fun prefetchViewerMedia(
     streamLabel: String? = null,
     role: StateFlow<AdmissionRole> = MutableStateFlow(AdmissionRole.NEXT_SWIPE),
     hold: suspend () -> Unit = {},
+    admission: MediaAdmission = MediaAdmission.shared,
 ): ViewerPrefetchResult {
-    if (media.kind == ViewerMediaKind.UGOIRA && ugoiraClient != null && !context.isMediaNetworkMetered()) {
-        val ready = ugoiraClient.warmArchive(media.key.postId.sourcePostId, role, hold)
-        return ViewerPrefetchResult(if (ready) ViewerPrefetchOutcome.WARMED else ViewerPrefetchOutcome.FAILED)
+    if (media.kind == ViewerMediaKind.UGOIRA) {
+        if (ugoiraClient != null && !context.isMediaNetworkMetered()) {
+            val ready = ugoiraClient.warmArchive(media.key.postId.sourcePostId, role, hold)
+            return ViewerPrefetchResult(if (ready) ViewerPrefetchOutcome.WARMED else ViewerPrefetchOutcome.FAILED)
+        }
+        return admission.admitted(role) { prefetchViewerFile(context, media, videoQuality, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold) }
     }
+    return prefetchViewerFile(context, media, videoQuality, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold)
+}
+
+private suspend fun prefetchViewerFile(
+    context: Context,
+    media: ViewerMediaState,
+    videoQuality: VideoQuality,
+    keepDecodedInMemory: Boolean,
+    pageWidthPx: Int?,
+    streamLabel: String?,
+    role: StateFlow<AdmissionRole>,
+    hold: suspend () -> Unit,
+): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.VIDEO) {
         val playback = media.ref.viewerPlayback(media.key.postId.source, videoQuality, context.isMediaNetworkMetered(), streamLabel = streamLabel)
         return prefetchViewerVideoMedia(context, playback, maxBytes = VIEWER_VIDEO_PREFETCH_BYTES)

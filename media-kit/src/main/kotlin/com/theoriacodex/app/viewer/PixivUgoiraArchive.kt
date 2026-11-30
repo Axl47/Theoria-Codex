@@ -37,6 +37,10 @@ internal fun checkUgoiraArchiveStructure(archive: File, specs: List<UgoiraFrameS
     ZipFile(archive).use { zip -> checkEntries(zip, specs) }
 }
 
+internal fun checkUgoiraArchiveEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>) {
+    checkEntries(zip, specs)
+}
+
 private fun checkEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>): List<ZipEntry> {
     checkUgoiraFrameSpecs(specs)
     val expected = specs.mapTo(HashSet(), UgoiraFrameSpec::fileName)
