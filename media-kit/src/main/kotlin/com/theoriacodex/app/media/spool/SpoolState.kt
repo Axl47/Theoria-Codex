@@ -138,7 +138,7 @@ internal data class SpoolState private constructor(
     fun release(claimId: Long): SpoolState = claim(claimId)?.let { copy(claims = claims - it) } ?: this
 
     fun refuseRanges(claimId: Long): SpoolState =
-        if (claim(claimId) == null) this else copy(rangesRefused = true).release(claimId)
+        if (claim(claimId) == null) this else copy(rangesRefused = true, claims = claims.filter { it.sequential })
 
     fun rangeRefused(claimId: Long): SpoolState = when {
         claim(claimId) == null -> this

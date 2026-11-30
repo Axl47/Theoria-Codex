@@ -12,7 +12,6 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -59,6 +58,7 @@ internal class SpoolTransfer(
                             entry.deleteStaleParts()
                             transferId = state.transferId
                         }
+                        cancelUnclaimed(state)
                         workers.values.removeAll(Job::isCompleted)
                         launchClaims(entry.connections.value)
                     }
@@ -71,10 +71,12 @@ internal class SpoolTransfer(
     }
 
     private suspend fun drain(state: SpoolState) {
-        val obsolete = workers.filterKeys { id -> state.claims.none { it.id == id } }.values
-        obsolete.forEach(Job::cancel)
+        val obsolete = cancelUnclaimed(state)
         withTimeoutOrNull(drainMs) { obsolete.joinAll() }
     }
+
+    private fun cancelUnclaimed(state: SpoolState): Collection<Job> =
+        workers.filterKeys { id -> state.claims.none { it.id == id } }.values.onEach(Job::cancel)
 
     private fun launchClaims(connections: Int) {
         while (!throttled.value) {
@@ -132,10 +134,7 @@ internal class SpoolTransfer(
             .build()
         client.withResponse(request) { response ->
             when (response.rangeAnswer(claim.start, end, head.length, validator)) {
-                RangeAnswer.Partial -> {
-                    entry.backoff.reset()
-                    pump(response.body.byteStream(), claim)
-                }
+                RangeAnswer.Partial -> pump(response.body.byteStream(), claim)
                 RangeAnswer.Ignored -> entry.update { it.refuseRanges(claim.id) }
                 RangeAnswer.Untrusted -> entry.update { it.fallBack(claim.id) }
                 RangeAnswer.Throttled -> if (!entry.update { it.rangeRefused(claim.id) }.rangesRefused) backOff()
@@ -251,22 +250,15 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
 }
 
 internal class SpoolBackoff {
-    private val nextMs = AtomicLong(FIRST_BACKOFF_MS)
-
     @Volatile
     private var untilNanos = System.nanoTime()
 
-    fun start(): Long = nextMs.getAndUpdate { minOf(it * 2, MAX_BACKOFF_MS) }.also { wait ->
-        untilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wait)
-    }
+    fun start(): Long = BACKOFF_MS.also { wait -> untilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wait) }
 
     fun remainingMs(): Long = TimeUnit.NANOSECONDS.toMillis(untilNanos - System.nanoTime())
 
-    fun reset() = nextMs.set(FIRST_BACKOFF_MS)
-
     private companion object {
-        const val FIRST_BACKOFF_MS = 2_000L
-        const val MAX_BACKOFF_MS = 30_000L
+        const val BACKOFF_MS = 2_000L
     }
 }
 

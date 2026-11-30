@@ -35,13 +35,20 @@ class MediaSpoolRefusalTest {
                 val host = ScriptedMediaHost(gif(2 * MIB)).apply {
                     throttleRanges = throttles
                     failRanges = !throttles
+                    holdWholeAfter = HELD.toLong()
                     if (stalled) {
                         stalls = 1
                         stallAfter = HELD.toLong()
                     }
                 }
                 val opened = CompletableFuture<SpoolEntry>()
-                host.onRequest = { sent -> if (sent.header("Range") != null) awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)) }
+                host.onRequest = { sent ->
+                    if (sent.header("Range") != null) {
+                        host.holdWholeAfter = Long.MAX_VALUE
+                        host.release()
+                        awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                    }
+                }
                 val case = "throttles=$throttles stalled=$stalled"
                 spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
                     opened.complete(lease.entry)
@@ -53,6 +60,20 @@ class MediaSpoolRefusalTest {
                 assertFalse(case, host.outages.isSiteRateLimited(URL))
             }
         }
+    }
+
+    @Test
+    fun `refusing ranges retires every range still claimed, so the transfer finishes while a slow range answer is still held (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(2 * MIB)).apply {
+            throttledRangesLeft = 2
+            holdRanges = true
+        }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            val bytes = withTimeout(REFUSAL_MS) { lease.awaitComplete().readBytes() }
+            assertArrayEquals(host.bytes, bytes)
+            assertTrue("${host.ranges}", host.ranges.size > host.throttledRanges.get())
+        }
+        host.release()
     }
 
     @Test
