@@ -455,7 +455,7 @@ class ViewerViewModel(
         val limit = launch { delay(VIEWER_GIF_HOLD_MAX_MS); holdOver.value = true }
         fun released(state: ViewerUiState) = holdOver.value || state.currentMediaSettled
         while (true) {
-            combine(mutableState, holdOver) { state, _ -> released(state) }.first { it }
+            if (!released(mutableState.value)) combine(mutableState, holdOver) { state, _ -> released(state) }.first { it }
             val ran = transfer.withTurn {
                 released(mutableState.value).also { free -> if (free) { limit.cancel(); block() } }
             }
