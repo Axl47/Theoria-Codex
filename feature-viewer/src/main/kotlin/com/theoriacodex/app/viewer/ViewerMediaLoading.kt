@@ -53,7 +53,6 @@ private suspend fun loadGifMovie(
         val movie = loadStreamedViewerGif(context, location, sourceKey, current, poster)
         return@withContext GifMovieLoadResult(movie = movie, failure = if (movie == null) "Movie decoder rejected the GIF" else null)
     }
-    poster.reset()
     val bytesResult = loadGifBytes(context, location)
     val bytes = bytesResult.bytes
         ?: return@withContext GifMovieLoadResult(failure = bytesResult.failure ?: "media unavailable")

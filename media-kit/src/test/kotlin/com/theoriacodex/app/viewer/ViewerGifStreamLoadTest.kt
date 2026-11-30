@@ -132,7 +132,7 @@ class ViewerGifStreamLoadTest {
     }
 
     @Test
-    fun `a candidate that paints frame 1 and times its first bytes but yields no GIF leaves neither its poster nor its timing on the finished copy that follows (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
+    fun `a candidate that paints frame 1 and times its first bytes but yields no GIF clears its poster as it fails and leaves no timing on the finished copy that follows (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
         val log = MediaTimingLog()
         fun poster() = ViewerGifPoster(MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace), render = { ImageBitmap(1, 1) }, publish = { it() })
         val retried = poster()
@@ -164,6 +164,7 @@ class ViewerGifStreamLoadTest {
         checkNotNull(cold.start).finish()
         withTimeout(TIMEOUT_MS) {
             assertEquals(null, loadStreamedViewerGif(context, "$base/rejected.gif", SourceKey.PIXIV, current, retried))
+            assertEquals(null, retried.frame)
             loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, retried)
         }
         checkNotNull(retried.start).finish()

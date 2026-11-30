@@ -30,9 +30,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -96,10 +98,25 @@ suspend fun loadStreamedViewerGif(
     source: SourceKey,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
+): Movie? {
+    var movie: Movie? = null
+    try {
+        movie = streamViewerGif(context, location, source, current, poster)
+    } finally {
+        if (movie == null && currentCoroutineContext().isActive) poster.reset()
+    }
+    return movie
+}
+
+private suspend fun streamViewerGif(
+    context: Context,
+    location: String,
+    source: SourceKey,
+    current: Flow<Boolean>,
+    poster: ViewerGifPoster,
 ): Movie? = coroutineScope {
     val pages = current.stateIn(this)
     openViewerGifStream(context, source, location, viewerGifPageRole(pages.value)) { stream ->
-        poster.reset()
         poster.start?.attempt(stream.path)
         stream.timingFirstBytes(poster.start) { streamMovie(stream, pages, poster) }
     }.also { coroutineContext.cancelChildren() }
