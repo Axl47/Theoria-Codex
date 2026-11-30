@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -182,6 +183,26 @@ class MediaAdmissionTest {
         gone.close()
         steps.finishInTurn("reserved", "later", "distant")
         assertEquals(listOf("held", "reserved", "later", "distant"), steps.started)
+    }
+
+    @Test
+    fun `a reservation can be cancelled only through the token that made it, never once its step took it and the transfer reserved again (ADR 0234)`() = runTest {
+        val admission = MediaAdmission(turns = 1)
+        val steps = Steps(this, admission)
+        val transfer = admission.transfer().apply { join(NEXT_SWIPE) }
+        val first = checkNotNull(transfer.reserve())
+        assertNull(transfer.reserve())
+        steps.start("first", transfer)
+        runCurrent()
+        steps.finishInTurn("first")
+        val second = checkNotNull(transfer.reserve())
+        first.cancel()
+        steps.start("other", DISTANT_PREFETCH)
+        runCurrent()
+        assertEquals(listOf("first"), steps.started)
+        second.cancel()
+        runCurrent()
+        assertEquals(listOf("first", "other"), steps.started)
     }
 
     @Test

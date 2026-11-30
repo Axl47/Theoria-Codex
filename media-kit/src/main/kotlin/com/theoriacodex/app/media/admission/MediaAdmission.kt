@@ -62,14 +62,22 @@ class MediaAdmission(
 
     internal fun <T> read(value: () -> T): T = synchronized(lock, value)
 
-    internal fun reserve(transfer: AdmissionTransfer): Boolean {
-        var reserved = false
+    internal fun reserve(transfer: AdmissionTransfer): AdmissionReservation? {
+        var reservation: AdmissionReservation? = null
         update {
             val busy = waiting.any { it.transfer === transfer } || running.any { it.transfer === transfer }
-            reserved = !busy && transfer.currentRole() != null
-            if (reserved) transfer.reservation = Waiter(transfer, Turn(transfer)).also { waiting += it }
+            if (!busy && transfer.currentRole() != null) {
+                val waiter = Waiter(transfer, Turn(transfer)).also { waiting += it }
+                transfer.reservation = waiter
+                reservation = AdmissionReservation(this, waiter)
+            }
         }
-        return reserved
+        return reservation
+    }
+
+    internal fun cancel(reservation: AdmissionReservation) = update {
+        val transfer = reservation.waiter.transfer
+        if (transfer.reservation === reservation.waiter) transfer.dropReservation()
     }
 
     internal fun cancelReservation(transfer: AdmissionTransfer) = update { transfer.dropReservation() }
@@ -170,11 +178,15 @@ class AdmissionTransfer internal constructor(private val admission: MediaAdmissi
 
     internal fun update(change: () -> Unit) = admission.update(change)
 
-    fun reserve(): Boolean = admission.reserve(this)
+    fun reserve(): AdmissionReservation? = admission.reserve(this)
 
     fun cancelReservation() = admission.cancelReservation(this)
 
     internal fun leave(consumer: AdmissionConsumer) = admission.leave(this, consumer)
+}
+
+class AdmissionReservation internal constructor(private val admission: MediaAdmission, internal val waiter: MediaAdmission.Waiter) {
+    fun cancel() = admission.cancel(this)
 }
 
 class AdmissionConsumer internal constructor(private val transfer: AdmissionTransfer, role: AdmissionRole) : AutoCloseable {

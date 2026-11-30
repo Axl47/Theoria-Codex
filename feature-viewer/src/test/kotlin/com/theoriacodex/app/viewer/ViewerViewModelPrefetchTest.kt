@@ -146,11 +146,12 @@ class ViewerViewModelPrefetchTest {
     }
 
     @Test
-    fun `a neighbor GIF stops waiting once the hold limit passes, even if the current page never settles (ADR 0226)`() = runTest {
+    fun `a neighbor GIF stops waiting once the hold limit passes, and its hold stays open while that page stays current, even if it never settles (ADR 0226)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, hold ->
+                hold()
                 started += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
@@ -165,6 +166,44 @@ class ViewerViewModelPrefetchTest {
         advanceTimeBy(2)
         runCurrent()
         assertEquals(listOf(keys[1]), started)
+    }
+
+    @Test
+    fun `the hold limit runs per visit of the current page, so a page reached just before it passes and a page visited again each wait their own (ADR 0226)`() = runTest {
+        val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, hold ->
+                hold()
+                started += media.key
+                ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
+            },
+            scopeOverride = this,
+        )
+        val media = listOf(image("0.jpg"), image("1.jpg"), gif("2.gif"), gif("3.gif"))
+        owner.replaceSession(session("gif-visits", listOf(post("gallery", media = media))))
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+
+        owner.onAction(queue(keys[2]))
+        advanceTimeBy(VIEWER_GIF_HOLD_MAX_MS - 1)
+        owner.onAction(ViewerAction.SelectMedia(1))
+        owner.onAction(queue(keys[2]))
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(emptyList<Any>(), started)
+        advanceTimeBy(VIEWER_GIF_HOLD_MAX_MS)
+        runCurrent()
+        assertEquals(listOf(keys[2]), started)
+
+        owner.onAction(ViewerAction.SelectMedia(0))
+        owner.onAction(ViewerAction.SelectMedia(1))
+        owner.onAction(queue(keys[3]))
+        advanceTimeBy(VIEWER_GIF_HOLD_MAX_MS - 1)
+        runCurrent()
+        assertEquals(listOf(keys[2]), started)
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(listOf(keys[2], keys[3]), started)
     }
 
     @Test

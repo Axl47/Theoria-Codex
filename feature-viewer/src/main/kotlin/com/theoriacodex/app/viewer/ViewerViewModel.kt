@@ -56,6 +56,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 
 fun interface ViewerPostResolver {
     fun resolve(session: ViewerSessionIdentity, postId: PostId): Flow<Post?>
@@ -101,6 +102,8 @@ class ViewerViewModel(
     @Volatile private var reportingSession: ViewerSession? = null
     @Volatile private var watchedThrough: PostId? = null
     @Volatile private var lastResolutionMs = 0L
+    private val visit = MutableStateFlow(ViewerVisit(mutableState.value.currentMedia?.key, 0))
+    @Volatile private var heldPastLimit = NO_VISIT
     val session: StateFlow<ViewerSession?> = mutableSession.asStateFlow()
 
     val comments = PostCommentsController(commentsLoader, workScope, beforeFirstFetch = ::awaitFirstMediaShown)
@@ -137,6 +140,7 @@ class ViewerViewModel(
             }
             result.also {
                 mutableState.value = result.state
+                noteVisit(result.state)
                 persist(result.state)
                 noteFirstMediaShown(result.state)
             }
@@ -187,6 +191,7 @@ class ViewerViewModel(
             lastCurrentPostId = null
             watchedThrough = null
             lastResolutionMs = 0L
+            heldPastLimit = NO_VISIT
             comments.reset()
         }
         cancelSessionJobs()
@@ -321,6 +326,7 @@ class ViewerViewModel(
                     playback = current.controls.playback.copy(playing = false),
                 ),
             ) else ViewerUiState.Empty
+            noteVisit(mutableState.value)
             clearSavedState()
         }
     }
@@ -465,9 +471,23 @@ class ViewerViewModel(
         sessionJobs.remove(key)?.cancel()
     }
 
+    private fun noteVisit(state: ViewerUiState) {
+        val media = state.currentMedia?.key
+        visit.update { current -> if (current.media == media) current else ViewerVisit(media, current.number + 1) }
+    }
+
     private suspend fun awaitCurrentSettled() {
-        if (mutableState.value.currentMediaSettled) return
-        withTimeoutOrNull(VIEWER_GIF_HOLD_MAX_MS) { mutableState.first { state -> state.currentMediaSettled } }
+        while (true) {
+            val waiting = visit.value.number
+            if (mutableState.value.currentMediaSettled || heldPastLimit == waiting) return
+            val ended = withTimeoutOrNull(VIEWER_GIF_HOLD_MAX_MS) {
+                combine(mutableState, visit) { state, now -> state.currentMediaSettled || now.number != waiting }.first { it }
+            }
+            if (ended == null) {
+                heldPastLimit = waiting
+                return
+            }
+        }
     }
 
     private suspend fun runGifPrefetch(
@@ -698,6 +718,10 @@ internal const val VIEWER_NEXT_SWIPE_DISTANCE = 1
 internal const val VIEWER_PREFETCH_READY_WAIT_MS = 1_500L
 internal const val VIEWER_CHAPTER_READY_WAIT_MS = 30_000L
 internal const val VIEWER_GIF_HOLD_MAX_MS = 30_000L
+
+private data class ViewerVisit(val media: ViewerMediaKey?, val number: Long)
+
+private const val NO_VISIT = -1L
 
 private val ViewerUiState.currentMediaSettled: Boolean
     get() = !(series is ViewerSeries.Reading && currentPage?.loadingGalleryMedia() == true) &&

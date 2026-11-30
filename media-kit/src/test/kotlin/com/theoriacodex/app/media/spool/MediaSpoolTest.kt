@@ -7,9 +7,9 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.VERSION
 import java.io.File
 import java.io.IOException
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -475,7 +475,7 @@ class MediaSpoolTest {
     }
 
     @Test
-    fun `a speculative turn granted after its hold applies again gives the turn back and waits before it sends a request (ADR 0226, 0233)`() = spoolTest {
+    fun `a speculative turn granted while its hold applies again gives the turn back and waits, at every grant, before it sends a request (ADR 0226, 0233)`() = spoolTest {
         val admission = MediaAdmission(turns = 1)
         val host = ScriptedMediaHost(gif(MIB))
         val spool = spool(host, admission = admission)
@@ -493,6 +493,17 @@ class MediaSpoolTest {
             release.complete(Unit)
             blocking.join()
             assertTrue(withTimeout(SETTLE_MS * 4) { ran.await() })
+            assertTrue(host.requests.isEmpty())
+            val holdingAgain = CompletableDeferred<Unit>()
+            val releaseAgain = CompletableDeferred<Unit>()
+            val blockingAgain = scope.launch { blocker.withTurn { holdingAgain.complete(Unit); releaseAgain.await() } }
+            holdingAgain.await()
+            held.value = false
+            delay(SETTLE_MS)
+            held.value = true
+            releaseAgain.complete(Unit)
+            blockingAgain.join()
+            delay(SETTLE_MS)
             assertTrue(host.requests.isEmpty())
             held.value = false
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
@@ -542,18 +553,58 @@ class MediaSpoolTest {
     }
 
     @Test
-    fun `a host that keeps answering without a byte, or a URL that cannot be requested, fails as a transport error instead of retrying forever or crashing (ADR 0233)`() =
+    fun `a host that keeps answering without a byte the file lacks, or a URL that cannot be requested, fails as a transport error instead of retrying forever or crashing (ADR 0233)`() =
         spoolTest {
-            val empty = ScriptedMediaHost(gif(MIB)).apply { emptyBodies = true }
+            val empty = ScriptedMediaHost(gif(MIB)).apply { truncateAt = 0 }
             val silent = spool(empty).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
             assertTrue("$silent", silent is SpoolFailure.Transport)
             assertEquals(MAX_TRIES, empty.requests.size)
+
+            val replaying = ScriptedMediaHost(gif(MIB), acceptsRanges = false, protocol = Protocol.HTTP_2).apply { truncateAt = HELD }
+            val stuck = spool(replaying).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+            assertTrue("$stuck", stuck is SpoolFailure.Transport)
+            assertEquals(MAX_TRIES + 1, replaying.requests.size)
 
             val host = ScriptedMediaHost(gif(MIB))
             val invalid = SpoolRequest("https://media test/animation.gif", emptyMap())
             val refused = spool(host).open(invalid, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
             assertTrue("$refused", refused is SpoolFailure.Transport)
             assertTrue(host.requests.isEmpty())
+        }
+
+    @Test
+    fun `an opener still waiting to attach follows its live role, and once cancelled gives up its consumer and its reservation even when a joiner finds the file complete (ADR 0233, 0234)`() =
+        spoolTest {
+            val admission = MediaAdmission(turns = 1)
+            val host = ScriptedMediaHost(gif(MIB))
+            val spool = spool(host, admission = admission)
+            val transfer = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().let { lease.entry.admission } }
+            val seeding = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            val other = SpoolRequest("https://media.test/other.gif", emptyMap())
+            val blocker = scope.launch { spool.open(other, AdmissionRole.ACTIVE, seed = { seeding.complete(Unit); release.await(); false }) { } }
+            seeding.await()
+
+            val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
+            val following = scope.launch { spool.open(request, role) { } }
+            until { transfer.role == AdmissionRole.NEXT_SWIPE }
+            role.value = AdmissionRole.DISTANT_PREFETCH
+            assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
+            following.cancel()
+            assertNull(transfer.role)
+
+            val reserving = scope.launch { spool.open(request, AdmissionRole.NEXT_SWIPE) { } }
+            until { transfer.role == AdmissionRole.NEXT_SWIPE }
+            val joined = CompletableDeferred<SpoolOrigin>()
+            val joiner = scope.launch { spool.open(request, AdmissionRole.ACTIVE) { lease -> joined.complete(lease.origin); awaitCancellation() } }
+            until { transfer.role == AdmissionRole.ACTIVE }
+            reserving.cancel()
+            release.countDown()
+            assertEquals(SpoolOrigin.COMPLETE, joined.await())
+            val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+            withTimeout(SETTLE_MS * 4) { waiting.withTurn { } }
+            joiner.cancelAndJoin()
+            blocker.cancelAndJoin()
         }
 
     private fun spool(
@@ -584,7 +635,5 @@ class MediaSpoolTest {
         const val HTTP_FOUND = 302
         const val MAX_TRIES = 4
         const val AGE_MARGIN_MS = 60_000L
-
-        fun gif(size: Int, seed: Int = size): ByteArray = Random(seed).nextBytes(size).also { "GIF89a".toByteArray().copyInto(it) }
     }
 }
