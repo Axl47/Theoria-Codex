@@ -131,6 +131,78 @@ class MediaSpoolOwnershipTest {
         assertEquals(listOf(entry.final.name), directory.list().orEmpty().toList())
     }
 
+    @Test
+    fun `an idle entry kept for resume holds only its current version's part, whoever saw the version change (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
+        val entry = spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+            until { lease.view.contiguousPrefix > 0 }
+            lease.entry.also { it.part(it.state.value.transferId - 1).writeBytes(gif(SMALL)) }
+        }
+        val current = entry.part(entry.state.value.transferId)
+        assertEquals(listOf(current.name), current.parentFile?.list().orEmpty().toList())
+    }
+
+    @Test
+    fun `a 429 pause outlives a swipe away and back, so reopening the entry sends nothing until it ends (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(2 * MIB)).apply {
+            holdWholeAfter = HELD.toLong()
+            throttleRanges = true
+        }
+        val spool = spool(host)
+        spool.open(request, AdmissionRole.ACTIVE) { until { host.throttledRanges.get() >= 1 } }
+        val sent = host.requests.size
+        spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            delay(QUIET_MS)
+            assertEquals(sent, host.requests.size)
+            host.throttleRanges = false
+            host.release()
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+    }
+
+    @Test
+    fun `a new version's claim issued before the driver sees the restart keeps its request, so the restart costs one whole request (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
+        spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+            val entry = lease.entry
+            until { lease.view.contiguousPrefix > 0 }
+            host.holdWholeAfter = Long.MAX_VALUE
+            val restart = scope.launch(Dispatchers.Unconfined) {
+                val ranged = entry.state.first { state -> state.claims.any { !it.sequential } }
+                entry.update { it.fallBack(ranged.claims.first { claim -> !claim.sequential }.id) }
+            }
+            lease.role = AdmissionRole.ACTIVE
+            restart.join()
+            host.release()
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+        assertEquals(2, host.wholeRequests)
+    }
+
+    @Test
+    fun `two version changes between driver steps keep the newer version's part, so the transfer completes (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB)).apply {
+            holdWholeAfter = HELD.toLong()
+            ignoresCancel = true
+        }
+        spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+            val entry = lease.entry
+            until { lease.view.contiguousPrefix > 0 }
+            host.holdWholeAfter = Long.MAX_VALUE
+            val restarts = scope.launch(Dispatchers.Unconfined) {
+                val ranged = entry.state.first { state -> state.claims.any { !it.sequential } }
+                entry.update { it.fallBack(ranged.claims.first { claim -> !claim.sequential }.id) }
+                val streaming = entry.state.first { state -> state.transferId == ranged.transferId + 1 && state.claims.isNotEmpty() }
+                entry.update { it.fallBack(streaming.claims.first().id) }
+            }
+            lease.role = AdmissionRole.ACTIVE
+            restarts.join()
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+            assertTrue(entry.state.value.transferId >= INITIAL_TRANSFER + 2)
+        }
+        host.release()
+    }
+
     private fun spool(host: ScriptedMediaHost, admission: MediaAdmission = MediaAdmission()) =
         MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = admission)
 
@@ -150,6 +222,8 @@ class MediaSpoolOwnershipTest {
         const val SETTLE_MS = 600L
         const val TIMEOUT_MS = 20_000L
         const val REOPEN_MS = 5_000L
+        const val QUIET_MS = 500L
+        const val INITIAL_TRANSFER = 1L
         const val POLL_MS = 5L
     }
 }
