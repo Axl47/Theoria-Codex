@@ -12,6 +12,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -42,7 +43,6 @@ internal class SpoolTransfer(
     private val settle: () -> Unit,
 ) {
     private val throttled = MutableStateFlow(false)
-    private val backoffMs = AtomicLong(FIRST_BACKOFF_MS)
     private val failures = AtomicInteger()
     private val workers = HashMap<Long, Job>()
     private lateinit var driver: CoroutineScope
@@ -51,17 +51,19 @@ internal class SpoolTransfer(
         try {
             coroutineScope {
                 driver = this
+                entry.backoff.remainingMs().takeIf { it > 0 }?.let { remaining -> pause { remaining } }
                 var transferId = entry.state.value.transferId
-                combine(entry.state, entry.connections, throttled) { state, connections, paused -> Triple(state, connections, paused) }
-                    .takeWhile { (state) -> state.outcome == null }
-                    .collect { (state, connections, paused) ->
+                combine(entry.state, entry.connections, throttled) { _, _, _ -> }
+                    .takeWhile { entry.state.value.outcome == null }
+                    .collect {
+                        val state = entry.state.value
                         if (state.transferId != transferId) {
                             drain(state)
-                            entry.deletePartsExcept(state.transferId)
+                            entry.deleteStaleParts()
                             transferId = state.transferId
                         }
                         workers.values.removeAll(Job::isCompleted)
-                        if (!paused) launchClaims(connections)
+                        launchClaims(entry.connections.value)
                     }
                 coroutineContext.cancelChildren()
             }
@@ -134,7 +136,7 @@ internal class SpoolTransfer(
         client.withResponse(request) { response ->
             when (response.rangeAnswer(claim, head, validator)) {
                 RangeAnswer.Partial -> {
-                    backoffMs.set(FIRST_BACKOFF_MS)
+                    entry.backoff.reset()
                     pump(response.body.byteStream(), claim)
                 }
                 RangeAnswer.Ignored -> entry.update { it.refuseRanges(claim.id) }
@@ -145,9 +147,11 @@ internal class SpoolTransfer(
         }
     }
 
-    private fun backOff() {
+    private fun backOff() = pause(entry.backoff::start)
+
+    private fun pause(waitMs: () -> Long) {
         if (!throttled.compareAndSet(expect = false, update = true)) return
-        val wait = backoffMs.getAndUpdate { minOf(it * 2, MAX_BACKOFF_MS) }
+        val wait = waitMs()
         driver.launch {
             delay(wait)
             throttled.value = false
@@ -250,8 +254,6 @@ internal class SpoolTransfer(
     private companion object {
         const val BUFFER_BYTES = 64 * 1024
         const val MAX_FAILURES = 3
-        const val FIRST_BACKOFF_MS = 2_000L
-        const val MAX_BACKOFF_MS = 30_000L
         const val HTTP_OK = 200
         const val HTTP_PARTIAL_CONTENT = 206
         const val HTTP_TOO_MANY_REQUESTS = 429
@@ -279,6 +281,26 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
 
     override fun close() {
         channel?.close()
+    }
+}
+
+internal class SpoolBackoff {
+    private val nextMs = AtomicLong(FIRST_BACKOFF_MS)
+
+    @Volatile
+    private var untilNanos = System.nanoTime()
+
+    fun start(): Long = nextMs.getAndUpdate { minOf(it * 2, MAX_BACKOFF_MS) }.also { wait ->
+        untilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wait)
+    }
+
+    fun remainingMs(): Long = TimeUnit.NANOSECONDS.toMillis(untilNanos - System.nanoTime())
+
+    fun reset() = nextMs.set(FIRST_BACKOFF_MS)
+
+    private companion object {
+        const val FIRST_BACKOFF_MS = 2_000L
+        const val MAX_BACKOFF_MS = 30_000L
     }
 }
 

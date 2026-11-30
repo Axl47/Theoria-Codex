@@ -132,6 +132,7 @@ internal class SpoolEntry(
     val onScreen = MutableStateFlow(false)
     val finalFile = MutableStateFlow<File?>(null)
     val leases = MutableStateFlow(emptyList<SpoolLease>())
+    val backoff = SpoolBackoff()
     var transfer: Job? = null
     var lastUsed = 0L
 
@@ -199,8 +200,9 @@ internal class SpoolEntry(
 
     fun retire() = synchronized(this) { retired = true }
 
-    fun deletePartsExcept(transferId: Long) = synchronized(this) {
-        directory.listFiles().orEmpty().filter { it.name.startsWith(partPrefix) && it != part(transferId) }.forEach(File::delete)
+    fun deleteStaleParts() = synchronized(this) {
+        val current = part(state.value.transferId)
+        directory.listFiles().orEmpty().filter { it.name.startsWith(partPrefix) && it != current }.forEach(File::delete)
     }
 
     fun finish(state: SpoolState) {
@@ -212,7 +214,7 @@ internal class SpoolEntry(
                 validateOfflineMediaFile(part)
                 if (!part.renameTo(final)) throw IOException("The finished download could not be kept")
                 publish(state.transferId)
-                deletePartsExcept(state.transferId)
+                deleteStaleParts()
             } catch (failed: IOException) {
                 failure = SpoolFailure.Transport(failed)
                 update(SpoolState::lost)
@@ -358,8 +360,16 @@ internal class MediaSpool(
             entry.update(SpoolState::detach)
             entry.updateConnections()
             entry.lastUsed = clock()
-            if (idle && !(stop(entry) && resumable(entry.state.value)) && entries[entry.key] === entry) drop(entry)
+            if (idle) keepOrDrop(entry)
             evict()
+        }
+    }
+
+    private suspend fun keepOrDrop(entry: SpoolEntry) {
+        if (stop(entry) && resumable(entry.state.value)) {
+            entry.deleteStaleParts()
+        } else if (entries[entry.key] === entry) {
+            drop(entry)
         }
     }
 

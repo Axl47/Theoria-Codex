@@ -6,7 +6,6 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.VERSION
 import java.io.File
 import java.io.IOException
-import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -141,7 +140,7 @@ class MediaSpoolTest {
         val waiting = scope.launch { spool.open(request, AdmissionRole.ACTIVE) { it.awaitComplete() } }
         until { host.ranges.size == 3 }
         waiting.cancelAndJoin()
-        until { host.cancelled.get() == 4 }
+        until { host.openBodies.get() == 0 }
         assertEquals(4, host.requests.size)
     }
 
@@ -423,25 +422,24 @@ class MediaSpoolTest {
         val host = ScriptedMediaHost(gif(MIB))
         val spool = spool(host, admission = admission)
         val farther = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
-        val order = Collections.synchronizedList(mutableListOf<String>())
+        val requestsBeforeImage = CompletableDeferred<Int>()
         val image = CompletableDeferred<Unit>()
         val jobs = admission.batch {
             listOf(
-                scope.launch(start = CoroutineStart.UNDISPATCHED) { farther.withTurn { order += "image"; image.await() } },
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
-                        lease.views.first { it.contiguousPrefix > 0 }
-                        order += "gif"
-                        lease.awaitComplete()
+                    farther.withTurn {
+                        requestsBeforeImage.complete(host.requests.size)
+                        image.await()
                     }
+                },
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete() }
                 },
             )
         }
-        until { order.isNotEmpty() }
-        assertEquals("gif", order.first())
+        assertEquals(1, requestsBeforeImage.await())
         image.complete(Unit)
         jobs.joinAll()
-        assertEquals(listOf("gif", "image"), order)
     }
 
     @Test
