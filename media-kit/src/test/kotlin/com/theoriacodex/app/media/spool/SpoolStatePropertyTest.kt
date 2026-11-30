@@ -20,7 +20,7 @@ private class SpoolSimulation(private val seed: Int) {
     private val random = Random(seed)
     private val policy = SpoolPolicy(maxBytes = 1L shl 20, firstChunk = 64, maxChunk = 1_024)
     private val length = random.nextInt(1, 20_000)
-    private val kind = random.nextInt(4)
+    private val kind = random.nextInt(KINDS)
     private var serverVersion = 1
     private var versionChanges = 0
     private val versions = mutableMapOf<Long, Int>()
@@ -99,7 +99,7 @@ private class SpoolSimulation(private val seed: Int) {
                 return
             }
             val validator = if (kind == NO_VALIDATOR) null else "\"v$serverVersion\""
-            val head = SpoolHead(if (kind == NO_LENGTH) null else length.toLong(), validator, kind != NO_RANGES)
+            val head = SpoolHead(if (kind == NO_LENGTH) null else length.toLong(), validator, kind != NO_RANGES, multiplexed = kind == MULTIPLEXED)
             val fresh = state.head == null
             state = state.head(worker.claimId, head)
             if (fresh || state.transferId != worker.transferId) versions[state.transferId] = serverVersion
@@ -169,6 +169,7 @@ private class SpoolSimulation(private val seed: Int) {
         assertTrue(state.diskBytes >= (state.claims.maxOfOrNull(SpoolClaim::reserved) ?: 0L))
         spans.forEach(::assertWritten)
         if (state.outcome == SpoolOutcome.Complete) assertTrue(state.claims.isEmpty())
+        if (state.head?.multiplexed == true) assertTrue("seed $seed multiplexed claims", state.claims.size <= 1)
     }
 
     private fun assertWritten(span: SpoolSpan) {
@@ -191,5 +192,7 @@ private class SpoolSimulation(private val seed: Int) {
         const val NO_RANGES = 1
         const val NO_VALIDATOR = 2
         const val NO_LENGTH = 3
+        const val MULTIPLEXED = 4
+        const val KINDS = 5
     }
 }

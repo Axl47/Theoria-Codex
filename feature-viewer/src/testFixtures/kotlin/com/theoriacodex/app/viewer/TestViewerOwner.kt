@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import androidx.lifecycle.SavedStateHandle
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.comments.UnsupportedCommentsLoader
+import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.model.ViewerPlaybackMode
@@ -21,6 +22,7 @@ fun testViewerOwner(
     scopeOverride: CoroutineScope? = null,
     playbackModeProvider: () -> ViewerPlaybackMode = { ViewerPlaybackMode.LOOP },
     commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
+    admission: MediaAdmission = MediaAdmission(),
 ): ViewerViewModel = ViewerViewModel(
     savedStateHandle = savedStateHandle,
     postResolver = postResolver,
@@ -28,6 +30,7 @@ fun testViewerOwner(
     playbackModeProvider = playbackModeProvider,
     scopeOverride = scopeOverride,
     commentsLoader = commentsLoader,
+    admission = admission,
 )
 
 fun singlePostResolver(resolve: suspend (session: ViewerSessionIdentity, postId: PostId) -> Post?) =

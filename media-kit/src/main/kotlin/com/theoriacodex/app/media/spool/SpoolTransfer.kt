@@ -1,5 +1,7 @@
 package com.theoriacodex.app.media.spool
 
+import com.theoriacodex.app.diagnostics.NetworkUsage
+import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
 import com.theoriacodex.app.media.withResponse
@@ -68,20 +70,20 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: IOException) {
-            if (failures.incrementAndGet() > MAX_FAILURES) end(claim, failure)
+            if (failures.incrementAndGet() > MAX_FAILURES) end(claim, SpoolFailure.of(failure))
         } finally {
             entry.update { it.release(claim.id) }
         }
     }
 
     private suspend fun sequential(claim: SpoolClaim) = turn {
-        client.withResponse(mediaRequest(entry.request.url, entry.request.headers)) { response, _ ->
+        client.withResponse(request().build()) { response, _ ->
             val length = try {
                 checkedMediaLength(response, Long.MAX_VALUE)
             } catch (failure: IOException) {
-                return@withResponse end(claim, failure)
+                return@withResponse end(claim, SpoolFailure.of(failure))
             }
-            val head = SpoolHead(length.takeIf { it >= 0 }, response.validator(), response.acceptsRanges())
+            val head = SpoolHead(length.takeIf { it >= 0 }, response.validator(), response.acceptsRanges(), response.multiplexed())
             val headed = advance { it.head(claim.id, head) }
             settle()
             if (headed.claims.any { it.id == claim.id }) pump(response.body.byteStream(), claim)
@@ -91,7 +93,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     private suspend fun range(claim: SpoolClaim, head: SpoolHead) = turn {
         val validator = checkNotNull(head.validator)
         val end = checkNotNull(claim.end)
-        val request = mediaRequest(entry.request.url, entry.request.headers).newBuilder()
+        val request = request()
             .header("Range", "bytes=${claim.start}-${end - 1}")
             .header("If-Range", validator)
             .withoutRateLimitRecording()
@@ -105,7 +107,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
                 RangeAnswer.Ignored -> entry.update { it.refuseRanges(claim.id) }
                 RangeAnswer.Untrusted -> entry.update { it.fallBack(claim.id) }
                 RangeAnswer.Throttled -> backOff()
-                RangeAnswer.Unavailable -> throw IOException("A media range returned HTTP ${response.code}")
+                RangeAnswer.Unavailable -> throw MediaHttpException(response.code)
             }
         }
     }
@@ -150,7 +152,10 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
         return true
     }
 
-    private fun end(claim: SpoolClaim, failure: IOException) {
+    private fun request() = mediaRequest(entry.request.url, entry.request.headers).newBuilder()
+        .tag(NetworkUsage.Stack::class.java, entry.request.usage)
+
+    private fun end(claim: SpoolClaim, failure: SpoolFailure) {
         entry.failure = failure
         entry.update { it.fail(claim.id) }
     }
@@ -182,8 +187,9 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     private fun Response.validator(): String? =
         header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") } ?: header("Last-Modified")?.takeUnless(String::isBlank)
 
-    private fun Response.acceptsRanges(): Boolean =
-        protocol == Protocol.HTTP_1_1 && header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
+    private fun Response.acceptsRanges(): Boolean = header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
+
+    private fun Response.multiplexed(): Boolean = protocol != Protocol.HTTP_1_1 && protocol != Protocol.HTTP_1_0
 
     private companion object {
         const val BUFFER_BYTES = 64 * 1024

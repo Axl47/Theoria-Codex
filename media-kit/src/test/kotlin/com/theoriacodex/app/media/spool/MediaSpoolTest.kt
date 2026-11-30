@@ -2,7 +2,6 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.VERSION
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -139,7 +138,7 @@ class MediaSpoolTest {
         val policy = SpoolPolicy(maxBytes = 1_000, firstChunk = 100, maxChunk = 400)
         listOf(ScriptedMediaHost(gif(2_000)), ScriptedMediaHost(gif(2_000), declaresLength = false)).forEach { host ->
             spool(host, policy).open(request, foreground = false) { lease ->
-                assertThrows(IOException::class.java) { runBlocking { lease.awaitComplete() } }
+                assertThrows(SpoolFailure.TooLarge::class.java) { runBlocking { lease.awaitComplete() } }
             }
         }
     }
@@ -171,6 +170,35 @@ class MediaSpoolTest {
     }
 
     @Test
+    fun `a stream that stops sending is cut after the stall timeout and resumes from the prefix with If-Range, over HTTP 1 and HTTP 2 (ADR 0233)`() = spoolTest {
+        listOf(Protocol.HTTP_1_1, Protocol.HTTP_2).forEach { protocol ->
+            val host = ScriptedMediaHost(gif(MIB), protocol = protocol).apply {
+                stalls = 1
+                stallAfter = HELD.toLong()
+            }
+            val started = System.nanoTime()
+            spool(host).open(request, foreground = false) { lease -> assertArrayEquals("$protocol", host.bytes, lease.awaitComplete().readBytes()) }
+            assertTrue("$protocol", System.nanoTime() - started >= STALL_MS * NANOS_PER_MILLI)
+            assertEquals("$protocol", 1, host.wholeRequests)
+            assertTrue("$protocol ${host.ranges}", host.ranges.first().startsWith("bytes=$HELD-"))
+            assertTrue("$protocol", host.requests.filter { it.header("Range") != null }.all { it.header("If-Range") == VERSION })
+        }
+    }
+
+    @Test
+    fun `a failure says whether it was an HTTP status or anything else, and a host that keeps stalling fails after four tries (ADR 0233)`() = spoolTest {
+        val missing = ScriptedMediaHost(gif(MIB)).apply { status = HTTP_NOT_FOUND }
+        val http = spool(missing).open(request, foreground = false) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+        assertEquals(HTTP_NOT_FOUND, (http as SpoolFailure.Http).code)
+        assertEquals(1, missing.requests.size)
+
+        val silent = ScriptedMediaHost(gif(MIB)).apply { stalls = Int.MAX_VALUE }
+        val stalled = spool(silent).open(request, foreground = false) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+        assertTrue("$stalled", stalled is SpoolFailure.Transport)
+        assertEquals(MAX_TRIES, silent.requests.size)
+    }
+
+    @Test
     fun `a clear deletes every idle file and keeps a file still arriving, which completes whole (ADR 0108)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB))
         val spool = spool(host)
@@ -187,8 +215,8 @@ class MediaSpoolTest {
         assertEquals(MIB.toLong(), spool.byteCount())
     }
 
-    private fun spool(host: ScriptedMediaHost, policy: SpoolPolicy = SpoolPolicy()) =
-        MediaSpool(temporary.newFolder(), host.client, policy, scope = scope)
+    private fun spool(host: ScriptedMediaHost, policy: SpoolPolicy = SpoolPolicy(), stallMs: Long = STALL_MS) =
+        MediaSpool(temporary.newFolder(), host.client, policy, scope = scope, stallMs = stallMs)
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
@@ -204,6 +232,10 @@ class MediaSpoolTest {
         const val REFERER = "https://provider.test/"
         const val TIMEOUT_MS = 20_000L
         const val POLL_MS = 5L
+        const val STALL_MS = 200L
+        const val NANOS_PER_MILLI = 1_000_000L
+        const val HTTP_NOT_FOUND = 404
+        const val MAX_TRIES = 4
 
         fun gif(size: Int, seed: Int = size): ByteArray = Random(seed).nextBytes(size).also { "GIF89a".toByteArray().copyInto(it) }
     }

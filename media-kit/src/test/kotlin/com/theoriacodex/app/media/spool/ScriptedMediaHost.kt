@@ -3,6 +3,7 @@ package com.theoriacodex.app.media.spool
 import com.theoriacodex.app.network.recordingRateLimits
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -36,13 +37,19 @@ internal class ScriptedMediaHost(
 
     @Volatile var throttleRanges = false
 
+    @Volatile var status: Int? = null
+
+    @Volatile var stalls = 0
+
+    @Volatile var stallAfter = 0L
+
     private val released = CountDownLatch(1)
 
     val outages = HostOutageTracker()
 
     val client: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(recordingRateLimits(outages))
-        .addInterceptor { chain -> serve(chain.request(), chain.call()) }
+        .addInterceptor { chain -> serve(chain.request(), chain.call(), chain.readTimeoutMillis().toLong()) }
         .build()
 
     val ranges: List<String> get() = synchronized(requests) { requests.mapNotNull { it.header("Range") } }
@@ -51,24 +58,28 @@ internal class ScriptedMediaHost(
 
     fun release() = released.countDown()
 
-    private fun serve(request: Request, call: Call): Response {
+    private fun serve(request: Request, call: Call, readTimeoutMs: Long): Response {
         requests += request
+        status?.let { code -> return response(request, call, code, ByteArray(0), Pacing()) }
+        val stall = synchronized(this) { (stalls > 0).also { if (it) stalls-- } }
+        val pacing = if (stall) Pacing(stallAt = stallAfter, readTimeoutMs = readTimeoutMs) else Pacing()
         val range = request.header("Range")?.removePrefix("bytes=")?.split('-')?.map(String::toInt)
         if (range != null && throttleRanges) {
             throttledRanges.incrementAndGet()
-            return response(request, call, HTTP_TOO_MANY_REQUESTS, ByteArray(0), hold = Long.MAX_VALUE)
+            return response(request, call, HTTP_TOO_MANY_REQUESTS, ByteArray(0), pacing)
         }
         val current = bytes
         val ifRange = request.header("If-Range")
         if (range == null || !acceptsRanges || ifRange != null && ifRange != etag) {
-            return response(request, call, HTTP_OK, current, hold = holdWholeAfter)
+            return response(request, call, HTTP_OK, current, pacing.copy(holdAt = holdWholeAfter))
         }
         val (start, end) = range
         val part = current.copyOfRange(start, end + 1)
-        return response(request, call, HTTP_PARTIAL, part, if (holdRanges) 0 else Long.MAX_VALUE, "bytes $start-$end/${current.size}")
+        val held = pacing.copy(holdAt = if (holdRanges) 0 else Long.MAX_VALUE)
+        return response(request, call, HTTP_PARTIAL, part, held, "bytes $start-$end/${current.size}")
     }
 
-    private fun response(request: Request, call: Call, code: Int, body: ByteArray, hold: Long, contentRange: String? = null) =
+    private fun response(request: Request, call: Call, code: Int, body: ByteArray, pacing: Pacing, contentRange: String? = null) =
         Response.Builder()
             .request(request)
             .protocol(protocol)
@@ -78,20 +89,31 @@ internal class ScriptedMediaHost(
             .apply { etag?.let { header("ETag", it) } }
             .apply { if (acceptsRanges) header("Accept-Ranges", "bytes") }
             .apply { contentRange?.let { header("Content-Range", it) } }
-            .body(body(call, body, hold).asResponseBody("image/gif".toMediaType(), if (declaresLength) body.size.toLong() else -1))
+            .body(body(call, body, pacing).asResponseBody("image/gif".toMediaType(), if (declaresLength) body.size.toLong() else -1))
             .build()
 
-    private fun body(call: Call, body: ByteArray, hold: Long) = object : ForwardingSource(Buffer().write(body)) {
+    private fun body(call: Call, body: ByteArray, pacing: Pacing) = object : ForwardingSource(Buffer().write(body)) {
         private var position = 0L
 
         override fun read(sink: Buffer, byteCount: Long): Long {
-            if (position >= hold) waitForRelease(call)
-            val chunk = minOf(if (position < hold) minOf(byteCount, hold - position) else byteCount, PACE_BYTES)
+            if (position >= pacing.stallAt) stall(call, pacing.readTimeoutMs)
+            if (position >= pacing.holdAt) waitForRelease(call)
+            val until = minOf(pacing.holdAt, pacing.stallAt)
+            val chunk = minOf(if (position < until) minOf(byteCount, until - position) else byteCount, PACE_BYTES)
             bytesPerSecond?.let { rate -> Thread.sleep(maxOf(1L, chunk * MILLIS_PER_SECOND / rate)) }
             if (call.isCanceled()) cancel()
             return super.read(sink, chunk).also { if (it > 0) position += it }
         }
     }.buffer()
+
+    private fun stall(call: Call, readTimeoutMs: Long): Nothing {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(readTimeoutMs)
+        while (System.nanoTime() < deadline) {
+            if (call.isCanceled()) cancel()
+            Thread.sleep(POLL_MS)
+        }
+        throw SocketTimeoutException("timeout")
+    }
 
     private fun waitForRelease(call: Call) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(HOLD_SECONDS)
@@ -105,6 +127,8 @@ internal class ScriptedMediaHost(
         cancelled.incrementAndGet()
         throw IOException("Canceled")
     }
+
+    private data class Pacing(val holdAt: Long = Long.MAX_VALUE, val stallAt: Long = Long.MAX_VALUE, val readTimeoutMs: Long = 0)
 
     companion object {
         const val VERSION = "\"v1\""
