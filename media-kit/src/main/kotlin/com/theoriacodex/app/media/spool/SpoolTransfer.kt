@@ -15,7 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -40,6 +39,7 @@ internal class SpoolTransfer(
     private val settle: () -> Unit,
 ) {
     private val workers = HashMap<Long, Job>()
+    private val watchdogs = ArrayList<Job>()
     private var resuming: Long? = null
     private lateinit var driver: CoroutineScope
 
@@ -58,13 +58,14 @@ internal class SpoolTransfer(
                             transferId = state.transferId
                         }
                         val dropped = cancelUnclaimed(state)
-                        if (dropped.isNotEmpty()) driver.launch { abandon(dropped) }
+                        if (dropped.isNotEmpty()) watchdogs += driver.launch { abandon(dropped) }
                         workers.values.removeAll(Job::isCompleted)
+                        watchdogs.removeAll(Job::isCompleted)
                         resumeAt(state.pausedUntil)
                         launchClaims(entry.connections.value)
                     }
-                val remaining = coroutineContext.job.children.toList()
-                coroutineContext.cancelChildren()
+                val remaining = coroutineContext.job.children.filterNot(watchdogs::contains).toList()
+                remaining.forEach(Job::cancel)
                 abandon(remaining)
             }
         } finally {

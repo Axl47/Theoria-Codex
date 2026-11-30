@@ -347,9 +347,11 @@ internal class MediaSpool(
             if (attached.get() == null) {
                 replaced?.let { withContext(NonCancellable) { retire(it) } }
                 val entry = newEntry(request, seed, transfer)
-                locked(SpoolLockSite.ATTACH) {
-                    entries[request.key] = entry
-                    register(entry, consumer, hold, reservation, attached)
+                withContext(NonCancellable) {
+                    locked(SpoolLockSite.ATTACH) {
+                        entries[request.key] = entry
+                        register(entry, consumer, hold, reservation, attached)
+                    }
                 }
             }
         }

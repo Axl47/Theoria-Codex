@@ -8,16 +8,19 @@ import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -318,8 +321,32 @@ class MediaSpoolLockScopeTest {
     }
 
     @Test
-    fun `range workers a range refusal abandons give back their turns at the drain limit (ADR 0234, 0236)`() = spoolTest {
-        abandonedRangesGiveBackTurns { entry -> entry.update { it.refuseRanges(entry.state.value.claims.first { claim -> !claim.sequential }.id) } }
+    fun `range workers a range refusal abandons give back their turns at the drain limit while the transfer goes on (ADR 0234, 0236)`() = spoolTest {
+        val admission = MediaAdmission(turns = 2, maxSpeculativeInFlight = 2, stepLeaseMs = LONG_DRAIN_MS)
+        val host = ScriptedMediaHost(gif(2 * MIB), bytesPerSecond = PACED_BYTES_PER_S).apply {
+            holdRanges = true
+            ignoresCancel = true
+        }
+        val spool = spool(host, admission = admission, stallMs = ABANDON_MS)
+        try {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                val entry = lease.entry
+                until { host.heldBodies.get() > 0 }
+                lease.role = AdmissionRole.NEXT_SWIPE
+                val outcome = CompletableDeferred<SpoolOutcome?>()
+                val probe = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }.withTurn { outcome.complete(entry.state.value.outcome) }
+                }
+                delay(QUIET_MS)
+                assertTrue("the live sequential worker and the blocked ranges filled the speculative turns", !outcome.isCompleted)
+                entry.update { it.refuseRanges(it.claims.first { claim -> !claim.sequential }.id) }
+                withTimeout(OTHER_KEY_MS) { probe.join() }
+                assertEquals("the probe ran while the sequential download was still going", null, outcome.await())
+                assertTrue("the abandoned range bodies were still blocked", host.openBodies.get() >= host.heldBodies.get())
+            }
+        } finally {
+            host.release()
+        }
     }
 
     @Test
@@ -346,6 +373,45 @@ class MediaSpoolLockScopeTest {
         } finally {
             host.release()
         }
+    }
+
+    @Test
+    fun `an open cancelled while its seed lands still registers and runs retention when the spool lock is busy as it publishes (ADR 0233, 0236)`() = spoolTest {
+        val bytes = gif(SMALL)
+        val host = ScriptedMediaHost(bytes)
+        val holding = CountDownLatch(1)
+        val unblock = CountDownLatch(1)
+        val blockCurrent = AtomicBoolean()
+        val directory = temporary.newFolder()
+        val spool = MediaSpool(
+            directory, host.client, budget = SpoolBudget(maxFiles = 1), scope = scope, stallMs = STALL_MS, admission = MediaAdmission(),
+            drainMs = SHORT_DRAIN_MS,
+            observer = { site, _, _ -> if (site == SpoolLockSite.CURRENT && blockCurrent.get()) { holding.countDown(); unblock.await() } },
+        )
+        spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+        val copying = CountDownLatch(1)
+        val land = CountDownLatch(1)
+        val seed = { file: File -> copying.countDown(); land.await(); file.writeBytes(bytes); true }
+        val cancelled = scope.async { spool.open(request, AdmissionRole.ACTIVE, seed = seed) { } }
+        val busy = try {
+            copying.await()
+            blockCurrent.set(true)
+            val busy = scope.async { spool.markCurrent(emptyList()) }
+            holding.await()
+            cancelled.cancel()
+            land.countDown()
+            until { File(directory, request.key).isFile }
+            delay(QUIET_MS)
+            assertTrue("the spool lock was still held after the seed landed", busy.isActive)
+            busy
+        } finally {
+            land.countDown()
+            unblock.countDown()
+        }
+        busy.await()
+        runCatching { cancelled.await() }
+        withTimeout(OTHER_KEY_MS) { until { spool.completedFile(other.key) == null } }
+        assertArrayEquals(bytes, spool.completedFile(request.key)?.readBytes())
     }
 
     private class KeyAsks : SpoolLockObserver {
