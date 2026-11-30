@@ -132,7 +132,6 @@ internal class SpoolEntry(
     val onScreen = MutableStateFlow(false)
     val finalFile = MutableStateFlow<File?>(null)
     val leases = MutableStateFlow(emptyList<SpoolLease>())
-    val backoff = SpoolBackoff()
     var transfer: Job? = null
     var lastUsed = 0L
 
@@ -191,8 +190,9 @@ internal class SpoolEntry(
         finalFile.value = final
     }
 
-    fun <T> ifLive(transferId: Long, block: () -> T): T? = synchronized(this) {
-        if (retired || state.value.transferId != transferId) null else block()
+    fun <T> ifGranted(transferId: Long, claimId: Long, block: () -> T): T? = synchronized(this) {
+        val granted = state.value.claims.any { it.id == claimId && it.reserved > it.committed }
+        if (retired || state.value.transferId != transferId || !granted) null else block()
     }
 
     fun retire() = synchronized(this) { retired = true }

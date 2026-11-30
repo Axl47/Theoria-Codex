@@ -33,6 +33,10 @@ internal class ScriptedMediaHost(
     val cancelled = AtomicInteger()
     val throttledRanges = AtomicInteger()
     val openBodies = AtomicInteger()
+    val heldBodies = AtomicInteger()
+    private val rangeArrivals = AtomicInteger()
+
+    @Volatile var lastWholeByteAt = 0L
 
     @Volatile var holdWholeAfter: Long = Long.MAX_VALUE
 
@@ -40,11 +44,15 @@ internal class ScriptedMediaHost(
 
     @Volatile var throttleRanges = false
 
+    @Volatile var throttleRange: (Int) -> Boolean = { false }
+
+    @Volatile var failRanges = false
+
     @Volatile var ignoresIfRange = false
 
     @Volatile var lastModified: String? = null
 
-    @Volatile var onRequest: (Request) -> Unit = {}
+    @Volatile var onRequest: (Request, Int) -> Unit = { _, _ -> }
 
     @Volatile var status: Int? = null
 
@@ -73,19 +81,21 @@ internal class ScriptedMediaHost(
 
     private fun serve(request: Request, call: Call, readTimeoutMs: Long): Response {
         requests += request
-        onRequest(request)
+        val rangeIndex = if (request.header("Range") != null) rangeArrivals.getAndIncrement() else -1
+        onRequest(request, rangeIndex)
         status?.let { code -> return response(request, call, code, ByteArray(0), Pacing()) }
         val stall = synchronized(this) { (stalls > 0).also { if (it) stalls-- } }
         val pacing = if (stall) Pacing(stallAt = stallAfter, readTimeoutMs = readTimeoutMs) else Pacing()
         val range = request.header("Range")?.removePrefix("bytes=")?.split('-')?.map(String::toInt)
-        if (range != null && throttleRanges) {
+        if (range != null && failRanges) return response(request, call, HTTP_UNAVAILABLE, ByteArray(0), pacing)
+        if (range != null && (throttleRanges || throttleRange(rangeIndex))) {
             throttledRanges.incrementAndGet()
             return response(request, call, HTTP_TOO_MANY_REQUESTS, ByteArray(0), pacing)
         }
         val current = bytes
         val ifRange = request.header("If-Range")
         if (range == null || !acceptsRanges || ifRange != null && ifRange != (etag ?: lastModified) && !ignoresIfRange) {
-            return response(request, call, HTTP_OK, current, pacing.copy(holdAt = holdWholeAfter))
+            return response(request, call, HTTP_OK, current, pacing.copy(holdAt = holdWholeAfter, whole = true))
         }
         val (start, end) = range
         val part = current.copyOfRange(start, end + 1)
@@ -112,6 +122,7 @@ internal class ScriptedMediaHost(
 
     private fun body(call: Call, body: ByteArray, pacing: Pacing) = object : ForwardingSource(Buffer().write(body)) {
         private var position = 0L
+        private var held = false
         private val closed = AtomicBoolean(false)
 
         init {
@@ -125,12 +136,19 @@ internal class ScriptedMediaHost(
 
         override fun read(sink: Buffer, byteCount: Long): Long {
             if (position >= pacing.stallAt) stall(call, pacing.readTimeoutMs)
-            if (position >= pacing.holdAt) waitForRelease(call)
+            if (position >= pacing.holdAt) {
+                if (!held) heldBodies.incrementAndGet()
+                held = true
+                waitForRelease(call)
+            }
             val until = minOf(pacing.holdAt, pacing.stallAt)
             val chunk = minOf(if (position < until) minOf(byteCount, until - position) else byteCount, PACE_BYTES)
             bytesPerSecond?.let { rate -> Thread.sleep(maxOf(1L, chunk * MILLIS_PER_SECOND / rate)) }
             if (call.isCanceled() && !ignoresCancel) cancel()
-            return super.read(sink, chunk).also { if (it > 0) position += it }
+            return super.read(sink, chunk).also { read ->
+                if (read > 0) position += read
+                if (read > 0 && pacing.whole) lastWholeByteAt = System.nanoTime()
+            }
         }
     }.buffer()
 
@@ -156,7 +174,7 @@ internal class ScriptedMediaHost(
         throw IOException("Canceled")
     }
 
-    private data class Pacing(val holdAt: Long = Long.MAX_VALUE, val stallAt: Long = Long.MAX_VALUE, val readTimeoutMs: Long = 0)
+    private data class Pacing(val holdAt: Long = Long.MAX_VALUE, val stallAt: Long = Long.MAX_VALUE, val readTimeoutMs: Long = 0, val whole: Boolean = false)
 
     companion object {
         const val VERSION = "\"v1\""
@@ -164,6 +182,7 @@ internal class ScriptedMediaHost(
         private const val HTTP_OK = 200
         private const val HTTP_PARTIAL = 206
         private const val HTTP_TOO_MANY_REQUESTS = 429
+        private const val HTTP_UNAVAILABLE = 503
         private const val POLL_MS = 5L
         private const val HOLD_SECONDS = 20L
         private const val PACE_BYTES = 16L * 1024

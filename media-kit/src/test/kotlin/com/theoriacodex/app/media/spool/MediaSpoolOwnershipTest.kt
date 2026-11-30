@@ -213,7 +213,7 @@ class MediaSpoolOwnershipTest {
             ignoresIfRange = true
             holdWholeAfter = HELD.toLong()
         }
-        host.onRequest = { sent ->
+        host.onRequest = { sent, _ ->
             if (sent.header("Range") != null) {
                 synchronized(host) {
                     host.holdWholeAfter = Long.MAX_VALUE
