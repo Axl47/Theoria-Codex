@@ -8,8 +8,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -33,13 +35,10 @@ class MediaSpoolOriginTest {
     fun `ranges redirected to another file with the same length and ETag are not written, so the stream finishes the first file alone (ADR 0233)`() = spoolTest {
         val host = ScriptedMediaHost(first).apply { holdWholeAfter = HELD.toLong() }
         host.redirect = { _, index -> if (index >= 0) Redirect(SECOND_URL, second) else Redirect(FIRST_URL, first) }
-        host.onRequest = { _, index ->
-            if (index >= 0) {
-                host.holdWholeAfter = Long.MAX_VALUE
-                host.release()
-            }
-        }
         spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            withTimeoutOrNull(REFUSAL_WAIT_MS) { lease.entry.state.first { it.rangesRefused } }
+            host.holdWholeAfter = Long.MAX_VALUE
+            host.release()
             assertArrayEquals(first, lease.awaitComplete().readBytes())
             assertTrue(lease.entry.state.value.rangesRefused)
             assertEquals(INITIAL_TRANSFER, lease.entry.state.value.transferId)
@@ -88,6 +87,7 @@ class MediaSpoolOriginTest {
         const val HELD = 100_000
         const val STALL_MS = 200L
         const val TIMEOUT_MS = 30_000L
+        const val REFUSAL_WAIT_MS = 5_000L
         const val INITIAL_TRANSFER = 1L
         const val PACED_BYTES_PER_S = 2L * 1024 * 1024
         const val FIRST_URL = "https://cdn.media.test/a.gif"
