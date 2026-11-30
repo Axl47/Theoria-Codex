@@ -115,12 +115,15 @@ class SpoolStateTest {
         assertEquals(SpoolGrant.Skip(300), skip)
         assertEquals(SpoolGrant.Write(300, 1_000), skipping.grant(again.id, 1_000).second)
 
-        val changed = state.head(again.id, sequentialOnly.copy(validator = "\"v2\""))
-        assertEquals(2L, changed.transferId)
-        assertEquals(0L, changed.contiguousPrefix)
-        assertEquals(listOf(again.id), changed.claims.map(SpoolClaim::id))
-        assertEquals("\"v2\"", changed.head?.validator)
-        assertEquals(SpoolGrant.Write(0, 100), changed.grant(again.id, 100).second)
+        val adopted = listOf(sequentialOnly.copy(validator = "\"v2\""), sequentialOnly.copy(length = 6_000), sequentialOnly.copy(validator = null))
+        for (answer in adopted) {
+            val changed = state.head(again.id, answer)
+            assertEquals("$answer", 2L, changed.transferId)
+            assertEquals(0L, changed.contiguousPrefix)
+            assertEquals(listOf(again.id), changed.claims.map(SpoolClaim::id))
+            assertEquals(answer, changed.head)
+            assertEquals(SpoolGrant.Write(0, 100), changed.grant(again.id, 100).second)
+        }
     }
 
     @Test

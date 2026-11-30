@@ -36,8 +36,8 @@ The transport accepts an answer only where it can prove the bytes belong to the 
 | Range, 200 with the head's validator | Refuse ranges and keep the stream (`SpoolAnswerTest`, `ranges refused with the same version keep the running stream…`) | Same (`SpoolAnswerTest`) | Not sent |
 | Range, 200 with another or no validator | Fall back (`a range answered with another version restarts as a new transfer…`) | Fall back (`SpoolAnswerTest`) | Not sent |
 | Range, 429 | Back off, uncounted (`a 429 on an extra range backs off…`) | Same (`SpoolAnswerTest`) | Not sent |
-| Range, 5xx | Counted failure, retried (`SpoolAnswerTest`, `failures count only for a live claim…`) | Same | Not sent |
-| Range, any other status | Fall back (`SpoolAnswerTest`) | Same | Not sent |
+| Range, status 500 or above | Counted failure, retried (`SpoolAnswerTest`, `failures count only for a live claim…`) | Same | Not sent |
+| Range, any other status below 500 | Fall back (`SpoolAnswerTest`) | Same | Not sent |
 | Resumed GET, 200 with the head's validator and length | Continue, skipping written bytes (`a new answer from byte 0 with another version adopts the stream…`) | Same | Never resumed: the dead stream starts a counted new transfer (`a host without ranges, a strong validator or a known length stays on one connection…`) |
 | Resumed GET, 200 with another validator or length, or none | Adopt it as a new transfer (`a new answer from byte 0 with another version adopts the stream…`) | Same | Same |
 
