@@ -33,6 +33,10 @@ internal class GifBlockWalker(private val input: GifInput) {
         private set
     var delayCentiseconds = 0
         private set
+    var delayPosition = 0L
+        private set
+    var canonicalGraphicControl = false
+        private set
     var transparentIndex = NO_TRANSPARENCY
         private set
     var loopCount = 0
@@ -143,6 +147,8 @@ internal class GifBlockWalker(private val input: GifInput) {
         val packed = byteAt(1)
         disposal = (packed shr 2) and DISPOSAL_MASK
         delayCentiseconds = shortAt(2)
+        delayPosition = position + 2
+        canonicalGraphicControl = length == GRAPHIC_CONTROL_BYTES && ensure(2 + length) && byteAt(1 + length) == 0
         transparentIndex = if (packed and 1 != 0) byteAt(4) else NO_TRANSPARENCY
         return GifToken.GRAPHIC_CONTROL
     }
