@@ -17,11 +17,15 @@ import com.theoriacodex.app.media.spool.paddedGif
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -29,6 +33,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Rule
@@ -92,6 +97,27 @@ class ViewerGifPosterTest {
     }
 
     @Test
+    fun `an old version's frame 1 is not handed to playback when the restarted download finishes before the painter sees the new version (ADR 0235)`() {
+        val painterStuck = CompletableDeferred<Unit>()
+        restartTest(publish = { change, poster ->
+            change()
+            if (poster.frame === oldFrame && !painterStuck.isCompleted) {
+                painterStuck.complete(Unit)
+                awaitCancellation()
+            }
+        }) { host, lease, poster ->
+            val stream = ViewerGifStream(lease)
+            val load = async { streamDecoded(stream, MutableStateFlow(false), poster) { bytes -> bytes } }
+            painterStuck.await()
+
+            restart(host, lease, holdNewAt = Long.MAX_VALUE)
+
+            assertNotNull(load.await())
+            assertNull(poster.frame)
+        }
+    }
+
+    @Test
     fun `the same frame 1 offered again keeps the painted frame, a different one repaints, and frame 1 is timed once from the prefix (ADR 0227, 0235)`() = runBlocking {
         var now = 0L
         val log = MediaTimingLog()
@@ -118,12 +144,13 @@ class ViewerGifPosterTest {
 
     private fun restartTest(
         render: (ByteArray) -> ImageBitmap? = { prefix -> if (prefix.contentEquals(old.firstFrame)) oldFrame else newFrame },
+        publish: suspend (() -> Unit, ViewerGifPoster) -> Unit = { change, poster -> change(); shown += poster.frame },
         block: suspend CoroutineScope.(ScriptedMediaHost, SpoolLease, ViewerGifPoster) -> Unit,
     ) = runBlocking(Dispatchers.IO) {
         withTimeout(TIMEOUT_MS) {
             val host = ScriptedMediaHost(old.bytes).apply { holdWholeAfter = old.frameEnd + HELD_PAST_FRAME }
             lateinit var poster: ViewerGifPoster
-            poster = ViewerGifPoster(null, render = render, publish = { change -> change(); shown += poster.frame })
+            poster = ViewerGifPoster(null, render = render, publish = { change -> publish(change, poster) })
             MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
                 .open(SpoolRequest(URL, emptyMap()), AdmissionRole.VISIBLE_CARD) { lease -> block(host, lease, poster) }
             host.release()

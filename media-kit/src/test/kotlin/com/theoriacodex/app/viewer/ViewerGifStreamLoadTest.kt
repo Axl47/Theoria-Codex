@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,12 +143,12 @@ class ViewerGifStreamLoadTest {
             exchange.sendResponseHeaders(HTTP_OK, GIF.size.toLong())
             exchange.responseBody.use { body ->
                 if (exchange.requestURI.path == "/rejected.gif") {
-                    body.write(GIF, 0, FRAME_END + SENT_PAST_FRAME)
+                    body.write(REJECTED, 0, FRAME_END + SENT_PAST_FRAME)
                     body.flush()
                     val deadline = System.currentTimeMillis() + TIMEOUT_MS
                     while ((retried.frame == null || retried.start?.hasFirstByte != true) && System.currentTimeMillis() < deadline) Thread.sleep(POLL_MS)
                     rejectedTimed.set(retried.frame != null && retried.start?.hasFirstByte == true)
-                    body.write(GIF, FRAME_END + SENT_PAST_FRAME, GIF.size - FRAME_END - SENT_PAST_FRAME)
+                    body.write(REJECTED, FRAME_END + SENT_PAST_FRAME, REJECTED.size - FRAME_END - SENT_PAST_FRAME)
                 } else {
                     body.write(GIF)
                 }
@@ -158,14 +159,16 @@ class ViewerGifStreamLoadTest {
         val base = "http://127.0.0.1:${server.address.port}"
         val context = RuntimeEnvironment.getApplication()
         val current = MutableStateFlow(true)
+        suspend fun load(name: String, poster: ViewerGifPoster) =
+            loadStreamedGif(context, "$base/$name", SourceKey.PIXIV, current, poster) { bytes -> bytes.takeIf { it.contentEquals(GIF) } }
 
         val cold = poster()
-        withTimeout(TIMEOUT_MS) { loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, cold) }
+        withTimeout(TIMEOUT_MS) { assertNotNull(load("finished.gif", cold)) }
         checkNotNull(cold.start).finish()
         withTimeout(TIMEOUT_MS) {
-            assertEquals(null, loadStreamedViewerGif(context, "$base/rejected.gif", SourceKey.PIXIV, current, retried))
+            assertEquals(null, load("rejected.gif", retried))
             assertEquals(null, retried.frame)
-            loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, retried)
+            assertNotNull(load("finished.gif", retried))
         }
         checkNotNull(retried.start).finish()
 
@@ -189,6 +192,7 @@ class ViewerGifStreamLoadTest {
         const val POLL_MS = 5L
         const val TIMEOUT_MS = 15_000L
         const val PADDING = 256 * 1024
+        const val COMMENT_DATA = 3
         val FRAME = byteArrayOf(
             0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 3, 0, 2, 0, 0x80.toByte(), 0, 0,
             -1, 0, 0, 0, 0, -1,
@@ -207,5 +211,6 @@ class ViewerGifStreamLoadTest {
             write(0)
             write(0x3B)
         }.toByteArray()
+        val REJECTED: ByteArray = GIF.copyOf().also { it[FRAME_END + COMMENT_DATA] = 1 }
     }
 }
