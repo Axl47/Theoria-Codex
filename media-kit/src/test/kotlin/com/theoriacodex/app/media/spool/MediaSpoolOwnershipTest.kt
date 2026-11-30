@@ -3,9 +3,12 @@ package com.theoriacodex.app.media.spool
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -118,6 +121,37 @@ class MediaSpoolOwnershipTest {
         until { host.openBodies.get() == 0 }
         delay(SETTLE_MS)
         assertArrayEquals(host.bytes, spool.completedFile(request.key)?.readBytes())
+    }
+
+    @Test
+    fun `a detach whose driver ignores cancellation gives up after the drain limit, so an attach of another key waiting behind it is not held for the stall timeout, and the abandoned writer leaves nothing (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply {
+            holdWholeAfter = HELD.toLong()
+            ignoresCancel = true
+        }
+        val spool = MediaSpool(temporary.newFolder(), host.client, scope = scope)
+        val abandoned = CompletableDeferred<SpoolEntry>()
+        val other = scope.async {
+            abandoned.await().state.first { it.readers == 0 }
+            val waited = System.nanoTime()
+            spool.open(SpoolRequest("$URL?other", emptyMap()), AdmissionRole.ACTIVE) { lease ->
+                (System.nanoTime() - waited).also { lease.awaitComplete() }
+            }
+        }
+        val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            until { lease.view.contiguousPrefix > 0 }
+            host.holdWholeAfter = Long.MAX_VALUE
+            abandoned.complete(lease.entry)
+            checkNotNull(lease.entry.transfer)
+        }
+        val attachMs = TimeUnit.NANOSECONDS.toMillis(other.await())
+        assertTrue("the other key's attach waited $attachMs ms", attachMs < DRAIN_BOUND_MS)
+        assertEquals(1, host.heldBodies.get())
+        val entry = abandoned.await()
+        host.release()
+        driver.join()
+        assertTrue(entry.part(entry.state.value.transferId).parentFile?.list().orEmpty().none { it.startsWith(entry.partPrefix) })
+        assertEquals(null, spool.completedFile(request.key))
     }
 
     @Test
@@ -251,6 +285,7 @@ class MediaSpoolOwnershipTest {
         const val SETTLE_MS = 600L
         const val TIMEOUT_MS = 20_000L
         const val REOPEN_MS = 5_000L
+        const val DRAIN_BOUND_MS = 1_500L
         const val QUIET_MS = 500L
         const val INITIAL_TRANSFER = 1L
         const val POLL_MS = 5L
