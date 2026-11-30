@@ -132,7 +132,6 @@ internal class SpoolEntry(
     val onScreen = MutableStateFlow(false)
     val finalFile = MutableStateFlow<File?>(null)
     val leases = MutableStateFlow(emptyList<SpoolLease>())
-    val backoff = SpoolBackoff()
     var transfer: Job? = null
     var lastUsed = 0L
 

@@ -88,7 +88,7 @@ class MediaSpoolRefusalTest {
         val spool = MediaSpool(temporary.newFolder(), host.client, policy = SpoolPolicy(firstChunk = CHUNK, maxChunk = 2 * CHUNK), scope = scope, stallMs = STALL_MS)
         spool.open(request, AdmissionRole.ACTIVE) { lease ->
             opened.complete(lease.entry)
-            until { host.throttledRanges.get() >= 1 }
+            until { lease.entry.state.value.pausedUntil != null }
             host.release()
             val bytes = withTimeout(LIVE_STREAM_MS) { lease.awaitComplete().readBytes() }
             assertArrayEquals(host.bytes, bytes)

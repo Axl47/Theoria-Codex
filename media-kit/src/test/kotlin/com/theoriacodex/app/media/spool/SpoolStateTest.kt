@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media.spool
 
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -265,20 +266,18 @@ class SpoolStateTest {
         state = state.head(stream.id, ranged).written(stream, 300)
         val first = state.claimed(4).also { state = it.first }.second
         val second = state.claimed(4).also { state = it.first }.second
-        state = state.rangeRefused(first.id).first
+        state = state.rangeRefused(first.id)
         assertFalse(state.rangesRefused)
         assertEquals(listOf(stream.id, first.id, second.id), state.claims.map(SpoolClaim::id))
         state = state.release(first.id)
-        assertEquals(state to RangeRefusal.Ignored, state.rangeRefused(first.id))
+        assertEquals(state, state.rangeRefused(first.id))
+        assertEquals(state, state.rangeThrottled(first.id, NOW))
 
         state = state.written(second, 100)
-        val idle = state.claimed(4).also { state = it.first }.second
-        assertEquals(listOf(stream.id, second.id), state.yieldIdleRanges().claims.map(SpoolClaim::id))
-        state = state.release(idle.id)
         val third = state.claimed(4).also { state = it.first }.second
-        state = state.rangeRefused(third.id).first.release(third.id).written(stream, 100)
+        state = state.rangeRefused(third.id).release(third.id).written(stream, 100)
         assertFalse(state.rangesRefused)
-        state = state.rangeRefused(second.id).also { assertEquals(RangeRefusal.Refused, it.second) }.first
+        state = state.rangeRefused(second.id)
         assertTrue(state.rangesRefused)
         assertEquals(listOf(stream.id), state.claims.map(SpoolClaim::id))
         assertNull(state.claimNext(4).second)
@@ -290,6 +289,38 @@ class SpoolStateTest {
         assertTrue(restarted.rangesRefused && restarted.claims.isEmpty())
         val again = restarted.claimed(4).second
         assertTrue(again.sequential && again.start == 0L && again.end == null)
+    }
+
+    @Test
+    fun `a counted 429 pauses new claims and hands back the ranges that hold no byte in the same step, keeping one deadline across a restart until that deadline resumes (ADR 0226, 0233)`() {
+        var state = SpoolState.start(policy).attach()
+        val stream = state.claimed(1).also { state = it.first }.second
+        state = state.head(stream.id, ranged).written(stream, 300)
+        val started = state.claimed(4).also { state = it.first }.second
+        state = state.written(started, 50)
+        state = state.claimed(4).first
+        val throttled = state.claimed(4).also { state = it.first }.second
+
+        val paused = state.rangeThrottled(throttled.id, NOW)
+        val until = NOW + TimeUnit.MILLISECONDS.toNanos(policy.backoffMs)
+        assertEquals(until, paused.pausedUntil)
+        assertEquals(listOf(stream.id, started.id), paused.claims.map(SpoolClaim::id))
+        assertFalse(paused.rangesRefused)
+        assertNull(paused.release(started.id).release(stream.id).claimNext(4).second)
+        assertEquals(paused, paused.resumed(until - 1))
+        assertEquals(until, paused.fallBack(stream.id).pausedUntil)
+
+        val refused = paused.rangeThrottled(started.id, NOW + 1)
+        assertTrue(refused.rangesRefused)
+        assertEquals(until, refused.pausedUntil)
+        assertEquals(listOf(stream.id), refused.claims.map(SpoolClaim::id))
+        val later = paused.written(started, 25).rangeThrottled(started.id, until + 5)
+        assertEquals(until + 5 + TimeUnit.MILLISECONDS.toNanos(policy.backoffMs), later.pausedUntil)
+        assertFalse(later.rangesRefused)
+
+        val resumed = paused.resumed(until)
+        assertNull(resumed.pausedUntil)
+        assertTrue(resumed.claimNext(4).second != null)
     }
 
     private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }
@@ -305,6 +336,7 @@ class SpoolStateTest {
 
     private companion object {
         const val HTTP_GONE = 410
+        const val NOW = 1_000_000_000L
         val policy = SpoolPolicy(maxBytes = 10_000, firstChunk = 100, maxChunk = 400)
         val ranged = SpoolHead(length = 5_000, validator = "\"v1\"", acceptsRanges = true)
         val sequentialOnly = ranged.copy(acceptsRanges = false)
