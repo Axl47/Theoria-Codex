@@ -581,22 +581,32 @@ class MediaSpoolTest {
     fun `an opener still waiting to attach follows its live role, and once cancelled gives up its consumer and its reservation even when a joiner finds the file complete (ADR 0233, 0234)`() =
         spoolTest {
             val admission = MediaAdmission(turns = 1)
-            val host = ScriptedMediaHost(gif(MIB))
-            val spool = spool(host, admission = admission)
+            val bytes = gif(MIB)
+            val host = ScriptedMediaHost(bytes)
+            val now = AtomicLong(System.currentTimeMillis())
+            val spool = MediaSpool(temporary.newFolder(), host.client, clock = now::get, scope = scope, stallMs = STALL_MS, admission = admission)
             val transfer = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().let { lease.entry.admission } }
+            now.addAndGet(SpoolBudget().maxAgeMs + AGE_MARGIN_MS)
             val seeding = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
-            val other = SpoolRequest("https://media.test/other.gif", emptyMap())
-            val blocker = scope.launch { spool.open(other, AdmissionRole.ACTIVE, seed = { seeding.complete(Unit); release.await(); false }) { } }
+            val reseed = { file: File ->
+                seeding.complete(Unit)
+                release.await()
+                file.writeBytes(bytes)
+                file.setLastModified(now.get())
+            }
+            val blockerRole = MutableStateFlow(AdmissionRole.ACTIVE)
+            val blocker = scope.launch { spool.open(request, blockerRole, seed = reseed) { } }
             seeding.await()
+            blockerRole.value = AdmissionRole.DISTANT_PREFETCH
 
             val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
             val following = scope.launch { spool.open(request, role) { } }
             until { transfer.role == AdmissionRole.NEXT_SWIPE }
-            role.value = AdmissionRole.DISTANT_PREFETCH
-            assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
+            role.value = AdmissionRole.VISIBLE_CARD
+            assertEquals(AdmissionRole.VISIBLE_CARD, transfer.role)
             following.cancel()
-            assertNull(transfer.role)
+            until { transfer.role == AdmissionRole.DISTANT_PREFETCH }
 
             val reserving = scope.launch { spool.open(request, AdmissionRole.NEXT_SWIPE) { } }
             until { transfer.role == AdmissionRole.NEXT_SWIPE }
@@ -604,6 +614,7 @@ class MediaSpoolTest {
             val joiner = scope.launch { spool.open(request, AdmissionRole.ACTIVE) { lease -> joined.complete(lease.origin); awaitCancellation() } }
             until { transfer.role == AdmissionRole.ACTIVE }
             reserving.cancel()
+            assertTrue("every opener was still waiting behind the key's seed", !blocker.isCompleted && !joined.isCompleted)
             release.countDown()
             assertEquals(SpoolOrigin.COMPLETE, joined.await())
             val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }

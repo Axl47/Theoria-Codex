@@ -1,0 +1,235 @@
+package com.theoriacodex.app.media.spool
+
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.MediaAdmission
+import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.io.File
+import java.lang.management.ManagementFactory
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class MediaSpoolLockScopeTest {
+    @get:Rule val temporary = TemporaryFolder()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val request = SpoolRequest(URL, emptyMap())
+    private val other = SpoolRequest("$URL?other", emptyMap())
+
+    @After
+    fun tearDown() = scope.cancel()
+
+    @Test
+    fun `a drain that waits on one key's driver does not delay opening another key (ADR 0236)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply {
+            holdWholeAfter = HELD
+            ignoresCancel = true
+        }
+        val spool = spool(host, drainMs = LONG_DRAIN_MS)
+        val driver = CompletableDeferred<Pair<SpoolEntry, Job>>()
+        val first = scope.async {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                until { lease.view.contiguousPrefix > 0 }
+                driver.complete(lease.entry to checkNotNull(lease.entry.transfer))
+            }
+        }
+        val (entry, job) = driver.await()
+        until { entry.transfer == null }
+        host.holdWholeAfter = Long.MAX_VALUE
+        withTimeout(OTHER_KEY_MS) {
+            spool.open(other, AdmissionRole.ACTIVE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+        }
+        assertTrue("the first key's drain was still waiting", !job.isCompleted && first.isActive)
+        host.release()
+        first.await()
+    }
+
+    @Test
+    fun `a seed copy still running for one key does not delay opening another key (ADR 0236)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL))
+        val spool = spool(host)
+        val copying = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val seeded = scope.async {
+            spool.open(request, AdmissionRole.VISIBLE_CARD, seed = { copying.countDown(); finish.await(); false }) { lease -> lease.awaitComplete().length() }
+        }
+        copying.await()
+        withTimeout(OTHER_KEY_MS) {
+            spool.open(other, AdmissionRole.VISIBLE_CARD) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+        }
+        assertTrue("the first key's seed was still copying", seeded.isActive && finish.count == 1L)
+        finish.countDown()
+        assertEquals(SMALL.toLong(), seeded.await())
+    }
+
+    @Test
+    fun `two opens of one key that arrive while it seeds share one entry and one seed (ADR 0233, 0236)`() = spoolTest {
+        val bytes = gif(SMALL)
+        val host = ScriptedMediaHost(bytes)
+        val spool = spool(host)
+        val copying = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val seeds = AtomicInteger()
+        val attached = AtomicInteger()
+        val seed = { file: File ->
+            seeds.incrementAndGet()
+            copying.countDown()
+            finish.await()
+            file.writeBytes(bytes)
+            true
+        }
+        val opens = List(2) {
+            scope.async {
+                spool.open(request, AdmissionRole.VISIBLE_CARD, seed) { lease ->
+                    attached.incrementAndGet()
+                    lease.awaitComplete()
+                    lease.entry
+                }
+            }
+        }
+        copying.await()
+        delay(QUIET_MS)
+        assertEquals("no open attached while the key was still seeding", 0, attached.get())
+        finish.countDown()
+        val (one, two) = opens.map { it.await() }
+        assertSame(one, two)
+        assertEquals(1, seeds.get())
+        assertEquals(0, host.requests.size)
+    }
+
+    @Test
+    fun `two opens of one key that arrive while its driver drains wait for the drain and then share one entry (ADR 0233, 0236)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply {
+            holdWholeAfter = HELD
+            ignoresCancel = true
+        }
+        val spool = spool(host, drainMs = LONG_DRAIN_MS)
+        val driver = CompletableDeferred<Pair<SpoolEntry, Job>>()
+        val first = scope.async {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                until { lease.view.contiguousPrefix > 0 }
+                driver.complete(lease.entry to checkNotNull(lease.entry.transfer))
+            }
+        }
+        val (stopping, job) = driver.await()
+        until { stopping.transfer == null }
+        host.holdWholeAfter = Long.MAX_VALUE
+        val attached = AtomicInteger()
+        val reopens = List(2) {
+            scope.async {
+                spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                    attached.incrementAndGet()
+                    lease.awaitComplete()
+                    lease.entry
+                }
+            }
+        }
+        delay(QUIET_MS)
+        assertTrue("the drain was still waiting", !job.isCompleted && first.isActive)
+        assertEquals("no open attached while the key was still draining", 0, attached.get())
+        host.release()
+        first.await()
+        val (one, two) = reopens.map { it.await() }
+        assertSame(one, two)
+        assertSame("the drained entry kept its bytes for resume", stopping, one)
+    }
+
+    @Test
+    fun `a driver abandoned at the drain limit gives back the turns its blocked ranges hold (ADR 0234, 0236)`() = spoolTest {
+        val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1, stepLeaseMs = LONG_DRAIN_MS)
+        val host = ScriptedMediaHost(gif(MIB)).apply {
+            holdRanges = true
+            ignoresCancel = true
+        }
+        val spool = spool(host, admission = admission, drainMs = SHORT_DRAIN_MS)
+        val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            until { host.heldBodies.get() > 0 }
+            checkNotNull(lease.entry.transfer)
+        }
+        assertTrue("the abandoned driver's ranges were still blocked", !driver.isCompleted && host.heldBodies.get() > 0)
+        val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+        withTimeout(OTHER_KEY_MS) { waiting.withTurn { } }
+        host.release()
+        driver.join()
+    }
+
+    @Test
+    fun `retiring an entry waits for its writer outside the spool lock, and a reopen of that key waits for the fence (ADR 0233, 0236)`() = spoolTest {
+        val bytes = gif(SMALL)
+        val host = ScriptedMediaHost(bytes).apply { status = HTTP_NOT_FOUND }
+        val spool = spool(host)
+        val writer = CompletableDeferred<Thread>()
+        val release = CountDownLatch(1)
+        val failed = scope.async {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                assertTrue(runCatching { lease.awaitComplete() }.exceptionOrNull() is SpoolFailure.Http)
+                val entered = CountDownLatch(1)
+                writer.complete(thread { synchronized(lease.entry) { entered.countDown(); release.await() } })
+                entered.await()
+            }
+        }
+        val holder = writer.await()
+        until { blockedOn(holder) }
+        host.status = null
+        val reopened = AtomicInteger()
+        val reopen = scope.async {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                reopened.incrementAndGet()
+                lease.awaitComplete().readBytes()
+            }
+        }
+        withTimeout(OTHER_KEY_MS) {
+            spool.open(other, AdmissionRole.ACTIVE) { lease -> assertArrayEquals(bytes, lease.awaitComplete().readBytes()) }
+        }
+        assertTrue("the retire was still waiting for the writer", failed.isActive && blockedOn(holder))
+        assertEquals("the same key's reopen waited for the fence", 0, reopened.get())
+        release.countDown()
+        failed.await()
+        assertArrayEquals(bytes, reopen.await())
+    }
+
+    private fun blockedOn(holder: Thread): Boolean =
+        ManagementFactory.getThreadMXBean().dumpAllThreads(true, false).any { info ->
+            info.threadState == Thread.State.BLOCKED && info.lockOwnerId == holder.id
+        }
+
+    private fun spool(host: ScriptedMediaHost, admission: MediaAdmission = MediaAdmission(), drainMs: Long = SHORT_DRAIN_MS) =
+        MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = admission, drainMs = drainMs)
+
+    private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
+
+    private suspend fun until(condition: suspend () -> Boolean) {
+        while (!condition()) delay(POLL_MS)
+    }
+
+    private companion object {
+        const val MIB = 1024 * 1024
+        const val SMALL = 4_000
+        const val HELD = 100_000L
+        const val HTTP_NOT_FOUND = 404
+        const val STALL_MS = 10_000L
+        const val SHORT_DRAIN_MS = 100L
+        const val LONG_DRAIN_MS = 60_000L
+        const val OTHER_KEY_MS = 3_000L
+        const val QUIET_MS = 300L
+        const val TIMEOUT_MS = 30_000L
+        const val POLL_MS = 5L
+    }
+}
