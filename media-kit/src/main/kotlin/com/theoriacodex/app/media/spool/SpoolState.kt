@@ -12,9 +12,10 @@ internal data class SpoolPolicy(
     val firstChunk: Long = 256L * 1024,
     val maxChunk: Long = 2L * 1024 * 1024,
     val maxRestarts: Int = 3,
+    val maxFailures: Int = 3,
 ) {
     init {
-        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0)
+        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0)
     }
 }
 
@@ -59,6 +60,8 @@ internal data class SpoolState private constructor(
     private val extent: Long,
     private val nextClaimId: Long,
     val policy: SpoolPolicy,
+    private val failures: Int = 0,
+    val failure: SpoolFailure? = null,
 ) {
     val contiguousPrefix: Long get() = completed.firstOrNull()?.takeIf { it.start == 0L }?.end ?: 0L
 
@@ -116,6 +119,7 @@ internal data class SpoolState private constructor(
         return copy(
             completed = completed.including(claim.inFlight),
             claims = if (done.committed == done.end) claims - claim else claims.replacing(done),
+            failures = 0,
         ).completedIfWhole()
     }
 
@@ -135,9 +139,16 @@ internal data class SpoolState private constructor(
 
     fun fallBack(claimId: Long): SpoolState = if (claim(claimId) == null) this else copy(rangesRefused = true).restarted()
 
-    fun fail(claimId: Long): SpoolState = if (claim(claimId) == null) this else end(SpoolOutcome.Failed)
+    fun fail(claimId: Long, cause: SpoolFailure): SpoolState =
+        if (claim(claimId) == null) this else end(SpoolOutcome.Failed).copy(failure = cause)
 
-    fun lost(): SpoolState = end(SpoolOutcome.Failed)
+    fun attemptFailed(claimId: Long, cause: SpoolFailure): SpoolState = when {
+        claim(claimId) == null -> this
+        failures >= policy.maxFailures -> fail(claimId, cause)
+        else -> copy(failures = failures + 1).release(claimId)
+    }
+
+    fun lost(cause: SpoolFailure): SpoolState = end(SpoolOutcome.Failed).copy(failure = cause)
 
     fun attach(): SpoolState = copy(readers = readers + 1)
 

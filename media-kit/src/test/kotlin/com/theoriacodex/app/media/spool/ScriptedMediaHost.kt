@@ -40,6 +40,12 @@ internal class ScriptedMediaHost(
 
     @Volatile var throttleRanges = false
 
+    @Volatile var ignoresIfRange = false
+
+    @Volatile var lastModified: String? = null
+
+    @Volatile var onRequest: (Request) -> Unit = {}
+
     @Volatile var status: Int? = null
 
     @Volatile var truncateAt: Int? = null
@@ -67,6 +73,7 @@ internal class ScriptedMediaHost(
 
     private fun serve(request: Request, call: Call, readTimeoutMs: Long): Response {
         requests += request
+        onRequest(request)
         status?.let { code -> return response(request, call, code, ByteArray(0), Pacing()) }
         val stall = synchronized(this) { (stalls > 0).also { if (it) stalls-- } }
         val pacing = if (stall) Pacing(stallAt = stallAfter, readTimeoutMs = readTimeoutMs) else Pacing()
@@ -77,7 +84,7 @@ internal class ScriptedMediaHost(
         }
         val current = bytes
         val ifRange = request.header("If-Range")
-        if (range == null || !acceptsRanges || ifRange != null && ifRange != etag) {
+        if (range == null || !acceptsRanges || ifRange != null && ifRange != (etag ?: lastModified) && !ignoresIfRange) {
             return response(request, call, HTTP_OK, current, pacing.copy(holdAt = holdWholeAfter))
         }
         val (start, end) = range
@@ -94,6 +101,7 @@ internal class ScriptedMediaHost(
             .message("")
             .header("Content-Type", "image/gif")
             .apply { etag?.let { header("ETag", it) } }
+            .apply { lastModified?.let { header("Last-Modified", it) } }
             .apply { if (acceptsRanges) header("Accept-Ranges", "bytes") }
             .apply { contentRange?.let { header("Content-Range", it) } }
             .body(sent(call, body, pacing).asResponseBody("image/gif".toMediaType(), if (declaresLength) body.size.toLong() else -1))

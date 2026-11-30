@@ -95,7 +95,7 @@ internal class SpoolLease internal constructor(
         return when (state.outcome) {
             SpoolOutcome.Complete -> checkNotNull(file)
             SpoolOutcome.TooLarge -> throw SpoolFailure.TooLarge(state.policy.maxBytes)
-            else -> throw entry.failure ?: SpoolFailure.Transport(IOException("The media download failed"))
+            else -> throw state.failure ?: SpoolFailure.Transport(IOException("The media download failed"))
         }
     }
 }
@@ -135,9 +135,6 @@ internal class SpoolEntry(
     val backoff = SpoolBackoff()
     var transfer: Job? = null
     var lastUsed = 0L
-
-    @Volatile
-    var failure: SpoolFailure? = null
 
     @Volatile
     private var finishedTransfer: Long? = null
@@ -216,8 +213,7 @@ internal class SpoolEntry(
                 publish(state.transferId)
                 deleteStaleParts()
             } catch (failed: IOException) {
-                failure = SpoolFailure.Transport(failed)
-                update(SpoolState::lost)
+                update { it.lost(SpoolFailure.Transport(failed)) }
             }
         }
     }

@@ -13,7 +13,6 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,7 +42,6 @@ internal class SpoolTransfer(
     private val settle: () -> Unit,
 ) {
     private val throttled = MutableStateFlow(false)
-    private val failures = AtomicInteger()
     private val workers = HashMap<Long, Job>()
     private lateinit var driver: CoroutineScope
 
@@ -94,7 +92,7 @@ internal class SpoolTransfer(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: IOException) {
-            if (failures.incrementAndGet() > MAX_FAILURES) end(claim, SpoolFailure.of(failure))
+            entry.update { it.attemptFailed(claim.id, SpoolFailure.of(failure)) }
         } finally {
             entry.update { it.release(claim.id) }
         }
@@ -134,7 +132,7 @@ internal class SpoolTransfer(
             .withoutRateLimitRecording()
             .build()
         client.withResponse(request) { response ->
-            when (response.rangeAnswer(claim, head, validator)) {
+            when (response.rangeAnswer(claim.start, end, head.length, validator)) {
                 RangeAnswer.Partial -> {
                     entry.backoff.reset()
                     pump(response.body.byteStream(), claim)
@@ -199,7 +197,6 @@ internal class SpoolTransfer(
                 is SpoolGrant.Write -> {
                     if (!writer.write(state.transferId, grant.offset, buffer, consumed, grant.bytes)) return null
                     advance { it.commit(claim.id) }
-                    failures.set(0)
                     written += grant.bytes
                     grant.bytes
                 }
@@ -218,46 +215,15 @@ internal class SpoolTransfer(
         .tag(NetworkUsage.Stack::class.java, entry.request.usage)
 
     private fun end(claim: SpoolClaim, failure: SpoolFailure) {
-        entry.failure = failure
-        entry.update { it.fail(claim.id) }
+        entry.update { it.fail(claim.id, failure) }
     }
 
     private inline fun advance(change: (SpoolState) -> SpoolState): SpoolState = entry.update(change).also { state ->
         if (state.outcome == SpoolOutcome.Complete) entry.finish(state)
     }
 
-    private enum class RangeAnswer { Partial, Ignored, Untrusted, Throttled, Unavailable }
-
-    private fun Response.rangeAnswer(claim: SpoolClaim, head: SpoolHead, validator: String): RangeAnswer {
-        val end = checkNotNull(claim.end)
-        return when {
-            code == HTTP_PARTIAL_CONTENT -> {
-                val exact = header("Content-Range")?.trim() == "bytes ${claim.start}-${end - 1}/${head.length}" &&
-                    body.contentLength() == end - claim.start &&
-                    (!validator.startsWith('"') || header("ETag") == validator)
-                if (exact) RangeAnswer.Partial else RangeAnswer.Untrusted
-            }
-            code == HTTP_OK -> if (validator() == validator) RangeAnswer.Ignored else RangeAnswer.Untrusted
-            code == HTTP_TOO_MANY_REQUESTS -> RangeAnswer.Throttled
-            code >= HTTP_SERVER_ERROR -> RangeAnswer.Unavailable
-            else -> RangeAnswer.Untrusted
-        }
-    }
-
-    private fun Response.validator(): String? =
-        header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") } ?: header("Last-Modified")?.takeUnless(String::isBlank)
-
-    private fun Response.acceptsRanges(): Boolean = header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
-
-    private fun Response.multiplexed(): Boolean = protocol != Protocol.HTTP_1_1 && protocol != Protocol.HTTP_1_0
-
     private companion object {
         const val BUFFER_BYTES = 64 * 1024
-        const val MAX_FAILURES = 3
-        const val HTTP_OK = 200
-        const val HTTP_PARTIAL_CONTENT = 206
-        const val HTTP_TOO_MANY_REQUESTS = 429
-        const val HTTP_SERVER_ERROR = 500
     }
 }
 
@@ -325,3 +291,30 @@ private class TurnPacer(entry: SpoolEntry, scope: CoroutineScope) {
 
     fun close() = holder.cancel()
 }
+
+internal enum class RangeAnswer { Partial, Ignored, Untrusted, Throttled, Unavailable }
+
+internal fun Response.rangeAnswer(start: Long, end: Long, length: Long?, validator: String): RangeAnswer = when {
+    code == HTTP_PARTIAL_CONTENT -> {
+        val exact = header("Content-Range")?.trim() == "bytes $start-${end - 1}/$length" &&
+            body.contentLength() == end - start &&
+            validator() == validator
+        if (exact) RangeAnswer.Partial else RangeAnswer.Untrusted
+    }
+    code == HTTP_OK -> if (validator() == validator) RangeAnswer.Ignored else RangeAnswer.Untrusted
+    code == HTTP_TOO_MANY_REQUESTS -> RangeAnswer.Throttled
+    code >= HTTP_SERVER_ERROR -> RangeAnswer.Unavailable
+    else -> RangeAnswer.Untrusted
+}
+
+internal fun Response.validator(): String? =
+    header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") } ?: header("Last-Modified")?.takeUnless(String::isBlank)
+
+private fun Response.acceptsRanges(): Boolean = header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
+
+private fun Response.multiplexed(): Boolean = protocol != Protocol.HTTP_1_1 && protocol != Protocol.HTTP_1_0
+
+private const val HTTP_OK = 200
+private const val HTTP_PARTIAL_CONTENT = 206
+private const val HTTP_TOO_MANY_REQUESTS = 429
+private const val HTTP_SERVER_ERROR = 500
