@@ -22,6 +22,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -479,15 +483,16 @@ class ViewerViewModelPrefetchTest {
     }
 
     @Test
-    fun `opening a downloading GIF gives its turn to a newly wanted next-swipe neighbour before an older distant waiter (ADR 0234)`() = runTest {
+    fun `opening a downloading GIF gives its turn to a newly wanted next-swipe neighbour before an older distant waiter, even when the swipe runs inside a coroutine (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val immediate = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
             mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
                 started += media.key
                 awaitCancellation()
             },
-            scopeOverride = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            scopeOverride = immediate,
         )
         val media = listOf(image("0.jpg"), gif("1.gif"), image("2.jpg"), image("3.jpg"), image("4.jpg"))
         owner.replaceSession(session("fresh-contender", listOf(post("gallery", media = media))))
@@ -499,11 +504,73 @@ class ViewerViewModelPrefetchTest {
         runCurrent()
         assertEquals(setOf(keys[1], keys[2]), started.toSet())
 
-        owner.onAction(ViewerAction.SelectMedia(1))
-        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[0], distance = 1), request(keys[2], distance = 1), request(keys[3]))))
+        immediate.launch {
+            owner.onAction(ViewerAction.SelectMedia(1))
+            owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[0], distance = 1), request(keys[2], distance = 1), request(keys[3]))))
+        }
         runCurrent()
 
         assertEquals(keys[0], started.last())
         assertFalse(keys[3] in started)
+    }
+
+    @Test
+    fun `a resolution that replaces a post cancels its prefetches without handing a freed turn to another of them (ADR 0234)`() = runTest {
+        val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+                started += media.key
+                awaitCancellation()
+            },
+            scopeOverride = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+        )
+        val gallery = post("gallery", media = (0..3).map { index -> image("$index.jpg") })
+        owner.replaceSession(session("resolution-batch", listOf(gallery)))
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), keys[0], 0L))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1), request(keys[2]))))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1), request(keys[2]), request(keys[3], distance = 3))))
+        assertEquals(listOf(keys[1], keys[2]), started)
+
+        owner.applyResolvedPost(gallery)
+
+        assertEquals(listOf(keys[1], keys[2]), started)
+    }
+
+    @Test
+    fun `a cancelled GIF download still unwinding does not keep a newer queued prefetch of it alive when its page opens (ADR 0234)`() = runTest {
+        val gifStarts = AtomicInteger()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+                if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) {
+                    gifStarts.incrementAndGet()
+                    try { awaitCancellation() } finally { withContext(NonCancellable) { delay(60_000) } }
+                }
+                ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
+            },
+            scopeOverride = backgroundScope,
+        )
+        val media = listOf(image("0.jpg"), gif("1.gif"), image("2.jpg"), image("3.jpg"))
+        owner.replaceSession(session("stale-gif", listOf(post("gallery", media = media))))
+        val session = requireNotNull(owner.state.value.session)
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        owner.onAction(ViewerAction.MediaReady(session, keys[0], 0L))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1))))
+        runCurrent()
+        assertEquals(1, gifStarts.get())
+
+        owner.onAction(ViewerAction.SelectMedia(3))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[2], distance = 1))))
+        runCurrent()
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[2], distance = 1), request(keys[1]))))
+        runCurrent()
+        owner.onAction(ViewerAction.SelectMedia(1))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[0], distance = 1), request(keys[2], distance = 1))))
+        owner.onAction(ViewerAction.MediaReady(session, keys[1], 0L))
+        runCurrent()
+
+        assertEquals(1, gifStarts.get())
     }
 }

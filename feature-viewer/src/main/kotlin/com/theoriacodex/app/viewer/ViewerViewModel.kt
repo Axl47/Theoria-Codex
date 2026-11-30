@@ -240,8 +240,9 @@ class ViewerViewModel(
         val listed = state.value.pages.firstOrNull { page -> page.post.id == resolved.id }?.post ?: return
         val post = resolved.keepingListingDataOf(listed)
         synchronized(lock) {
-            sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>().filter { it.target.key.postId == post.id }
-                .forEach(::cancelPrefetch)
+            val replaced = sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>().filter { it.target.key.postId == post.id }
+            desiredPrefetchTargets -= replaced.map(ViewerWorkKey.Prefetch::target).toSet()
+            admission.batch { replaced.forEach(::cancelPrefetch) }
             if (recovered) sessionJobs.remove(ViewerWorkKey.Resolution(post.id))?.cancel()
             prefetchLedger.forget(post.id)
         }
@@ -425,7 +426,7 @@ class ViewerViewModel(
     ) {
         val key = ViewerWorkKey.Prefetch(request.target)
         if (media.kind != ViewerMediaKind.GIF && prefetchLedger.isDownloaded(request.target)) {
-            launchSessionJob(key) {
+            launchSessionJob(key, CoroutineStart.UNDISPATCHED) {
                 awaitFirstMediaShown()
                 runPrefetch(session, request, media)
             }
@@ -434,7 +435,7 @@ class ViewerViewModel(
         val transfer = admission.transfer()
         val consumer = transfer.join(request.role)
         prefetchConsumers[request.target] = consumer
-        launchSessionJob(key) {
+        launchSessionJob(key, CoroutineStart.UNDISPATCHED) {
             if (media.kind == ViewerMediaKind.GIF) return@launchSessionJob withTurnWhileCurrentSettled(transfer) { runGifPrefetch(session, request, media) }
             awaitFirstMediaShown()
             transfer.withTurn { runPrefetch(session, request, media) }
@@ -493,6 +494,7 @@ class ViewerViewModel(
     }
 
     private suspend fun awaitFirstMediaShown() {
+        if (firstMediaShown.value) return
         withTimeoutOrNull(firstMediaWaitMs(state.value.series)) { firstMediaShown.first { shown -> shown } }
     }
 
@@ -514,7 +516,7 @@ class ViewerViewModel(
                 .mapNotNull { request -> mediaFor(request.key)?.let { media -> request to media } }
                 .toList()
             val wantedTargets = wanted.map { (request, _) -> request.target }.toSet()
-            val gifKeys = downloadingGifs.keys.filter { key -> key == current.currentMedia?.key }.toSet()
+            val gifKeys = downloadingGifs.filter { (key, job) -> key == current.currentMedia?.key && job.isActive }.keys
             val prefetches = sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>()
             desiredPrefetchTargets = wantedTargets + prefetches.map(ViewerWorkKey.Prefetch::target).filter { target -> target.key in gifKeys }
             val roles = wanted.associate { (request, _) -> request.target to request.role }
@@ -528,10 +530,14 @@ class ViewerViewModel(
         }
     }
 
-    private fun launchSessionJob(key: ViewerWorkKey, block: suspend CoroutineScope.() -> Unit): Job =
+    private fun launchSessionJob(
+        key: ViewerWorkKey,
+        start: CoroutineStart = CoroutineStart.LAZY,
+        block: suspend CoroutineScope.() -> Unit,
+    ): Job =
         synchronized(lock) {
             sessionJobs.remove(key)?.cancel()
-            val job = workScope.launch(start = CoroutineStart.LAZY, block = block)
+            val job = workScope.launch(start = start, block = block)
             sessionJobs[key] = job
             job.invokeOnCompletion {
                 synchronized(lock) {
