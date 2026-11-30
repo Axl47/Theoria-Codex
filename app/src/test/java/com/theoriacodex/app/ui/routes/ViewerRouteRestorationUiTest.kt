@@ -268,7 +268,7 @@ class ViewerRouteRestorationUiTest {
                     ViewerRoute(
                         dependencies = ViewerRouteDependencies(
                             retention, singlePostResolver { _, _ -> post },
-                            ViewerMediaPrefetcher { _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
+                            ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
                             durations, restoreSession = { restore() }, onCodexUsageTargetChanged = onUsage,
                         ),
                         config = ViewerScreenConfig(),

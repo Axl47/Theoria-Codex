@@ -19,9 +19,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,7 +48,11 @@ internal data class SpoolBudget(
     val maxConnections: Int = 4,
 )
 
-internal class SpoolLease internal constructor(internal val entry: SpoolEntry, role: AdmissionRole) {
+internal class SpoolLease internal constructor(
+    internal val entry: SpoolEntry,
+    role: AdmissionRole,
+    internal val hold: suspend () -> Unit,
+) {
     private val consumer = entry.admission.join(role)
 
     var role: AdmissionRole
@@ -109,6 +116,7 @@ internal class SpoolEntry(
 ) {
     val state = MutableStateFlow(initial)
     val connections = MutableStateFlow(1)
+    val onScreen = MutableStateFlow(false)
     val finalFile = MutableStateFlow<File?>(null)
     val leases = mutableListOf<SpoolLease>()
     var transfer: Job? = null
@@ -128,7 +136,15 @@ internal class SpoolEntry(
     }
 
     fun updateConnections() {
-        connections.value = synchronized(leases) { if (leases.any { it.role == AdmissionRole.ACTIVE }) maxConnections else 1 }
+        val roles = synchronized(leases) { leases.map(SpoolLease::role) }
+        connections.value = if (AdmissionRole.ACTIVE in roles) maxConnections else 1
+        onScreen.value = roles.any(AdmissionRole::onScreen)
+    }
+
+    suspend fun <T> withTurn(step: suspend () -> T): T {
+        val holds = synchronized(leases) { leases.map(SpoolLease::hold) }
+        merge(flow { holds.forEach { it() }; emit(Unit) }, onScreen.filter { it }.map { }).first()
+        return admission.withTurn(step)
     }
 
     inline fun <R> step(change: (SpoolState) -> Pair<SpoolState, R>): Pair<SpoolState, R> {
@@ -172,9 +188,10 @@ internal class MediaSpool(
         request: SpoolRequest,
         role: AdmissionRole,
         seed: (File) -> Boolean = { false },
+        hold: suspend () -> Unit = {},
         block: suspend (SpoolLease) -> T,
     ): T {
-        val lease = attach(request, role, seed)
+        val lease = attach(request, role, seed, hold)
         try {
             return block(lease)
         } finally {
@@ -202,12 +219,12 @@ internal class MediaSpool(
         mutex.withLock { directory.listFiles().orEmpty().filter(File::isFile).sumOf(File::length) }
     }
 
-    private suspend fun attach(request: SpoolRequest, role: AdmissionRole, seed: (File) -> Boolean): SpoolLease =
+    private suspend fun attach(request: SpoolRequest, role: AdmissionRole, seed: (File) -> Boolean, hold: suspend () -> Unit): SpoolLease =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val existing = entries[request.key]?.takeUnless { it.state.value.outcome.failed() }
                 val entry = existing ?: newEntry(request, seed).also { entries[request.key] = it }
-                val lease = SpoolLease(entry, role)
+                val lease = SpoolLease(entry, role, hold)
                 entry.update(SpoolState::attach)
                 synchronized(entry.leases) { entry.leases += lease }
                 entry.lastUsed = clock()

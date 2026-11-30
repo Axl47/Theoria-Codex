@@ -498,7 +498,7 @@ class ViewerViewModelTest {
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
             postResolver = singlePostResolver { _, _ -> resolved },
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
                 warmed += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },
