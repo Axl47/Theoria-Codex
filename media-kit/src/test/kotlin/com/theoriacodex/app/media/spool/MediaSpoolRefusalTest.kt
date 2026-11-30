@@ -108,6 +108,7 @@ class MediaSpoolRefusalTest {
         val host = ScriptedMediaHost(gif(2 * MIB), bytesPerSecond = SLOW_BYTES_PER_S).apply { throttleRanges = true }
         val opened = CompletableFuture<SpoolEntry>()
         val pausedUntil = AtomicLong(Long.MAX_VALUE)
+        val resumedAt = AtomicLong(Long.MAX_VALUE)
         val arrivals = Collections.synchronizedList(mutableListOf<Long>())
         host.onRequest = { _, index ->
             if (index >= 0) {
@@ -119,10 +120,14 @@ class MediaSpoolRefusalTest {
         }
         spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
             opened.complete(lease.entry)
-            scope.launch { pausedUntil.set(checkNotNull(lease.entry.state.first { it.pausedUntil != null }.pausedUntil)) }
+            scope.launch {
+                pausedUntil.set(checkNotNull(lease.entry.state.first { it.pausedUntil != null }.pausedUntil))
+                lease.entry.state.first { it.pausedUntil == null }
+                resumedAt.set(System.nanoTime())
+            }
             assertArrayEquals(host.bytes, withTimeout(SLOW_STREAM_MS) { lease.awaitComplete().readBytes() })
             assertTrue("no 429 paused the transfer: ${host.ranges}", pausedUntil.get() != Long.MAX_VALUE)
-            assertTrue("the stream ended before the pause did", host.lastWholeByteAt - pausedUntil.get() > 0)
+            assertTrue("the pause never ended while the stream ran", resumedAt.get() != Long.MAX_VALUE && host.lastWholeByteAt - resumedAt.get() > 0)
         }
         assertEquals("${host.ranges}", 0, arrivals.count { it - pausedUntil.get() >= 0 })
         assertEquals(1, host.wholeRequests)
