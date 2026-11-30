@@ -29,6 +29,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -593,12 +594,14 @@ class ViewerViewModelPrefetchTest {
     private fun spoolLikePrefetcher(admission: MediaAdmission, prefetch: suspend (ViewerMediaState) -> ViewerPrefetchResult) =
         ViewerMediaPrefetcher { _, media, _, role, hold ->
             if (media.kind != com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) return@ViewerMediaPrefetcher prefetch(media)
-            if (!role.value.onScreen) hold()
+            val transfer = admission.transfer()
+            val consumer = transfer.join(role.value)
+            if (!role.value.onScreen) consumer.reserve()
             coroutineScope {
-                val transfer = admission.transfer()
-                val consumer = transfer.join(role.value)
                 val follow = launch { role.collect { consumer.role = it } }
                 try {
+                    yield()
+                    if (!role.value.onScreen) hold()
                     transfer.withTurn { prefetch(media) }
                 } finally {
                     follow.cancel()
