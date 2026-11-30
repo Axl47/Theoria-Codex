@@ -1,6 +1,6 @@
 package com.theoriacodex.app.media.spool
 
-internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean) {
+internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean, val multiplexed: Boolean = false) {
     init {
         require(length == null || length >= 0)
         require(validator == null || validator.isNotBlank() && !validator.startsWith("W/"))
@@ -64,8 +64,10 @@ internal data class SpoolState private constructor(
 
     val totalLength: Long? get() = head?.length
 
-    val parallelRanges: Boolean get() = head != null && head.acceptsRanges && head.length != null &&
+    val resumesWithRanges: Boolean get() = head != null && head.acceptsRanges && head.length != null &&
         head.validator != null && !rangesRefused
+
+    val parallelRanges: Boolean get() = resumesWithRanges && head?.multiplexed == false
 
     val diskBytes: Long get() = maxOf(totalLength ?: 0L, extent)
 
@@ -76,8 +78,8 @@ internal data class SpoolState private constructor(
     fun claimNext(connections: Int): Pair<SpoolState, SpoolClaim?> {
         if (outcome != null || claims.size >= connections) return this to null
         if (head == null) return if (claims.isEmpty()) withClaim(start = 0, end = null) else this to null
-        if (!parallelRanges) {
-            if (claims.isNotEmpty()) return this to null
+        if (!parallelRanges && claims.isNotEmpty()) return this to null
+        if (!resumesWithRanges) {
             return if (head.validator != null) withClaim(start = 0, end = null) else restarted().claimNext(connections)
         }
         val range = nextRange() ?: return this to null

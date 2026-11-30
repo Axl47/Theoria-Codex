@@ -59,9 +59,10 @@ object NetworkUsage {
     }
 
     fun counting(stack: Stack) = Interceptor { chain ->
-        requests.getValue(stack).incrementAndGet()
+        val counted = chain.request().tag(Stack::class.java) ?: stack
+        requests.getValue(counted).incrementAndGet()
         val response = chain.proceed(chain.request())
-        response.newBuilder().body(CountingResponseBody(response.body, bytes.getValue(stack))).build()
+        response.newBuilder().body(CountingResponseBody(response.body, bytes.getValue(counted))).build()
     }
 
     private class CountingResponseBody(private val delegate: ResponseBody, total: AtomicLong) : ResponseBody() {

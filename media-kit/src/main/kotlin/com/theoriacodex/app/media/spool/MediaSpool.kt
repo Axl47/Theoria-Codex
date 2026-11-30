@@ -1,10 +1,13 @@
 package com.theoriacodex.app.media.spool
 
+import com.theoriacodex.app.diagnostics.NetworkUsage
+import com.theoriacodex.app.media.MediaHttpException
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,7 +25,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
-internal class SpoolRequest(val url: String, val headers: Map<String, String>) {
+internal class SpoolRequest(
+    val url: String,
+    val headers: Map<String, String>,
+    val usage: NetworkUsage.Stack = NetworkUsage.Stack.DOWNLOAD,
+) {
     val key: String = MessageDigest.getInstance("SHA-256")
         .digest((listOf(url) + headers.toSortedMap().map { (name, value) -> "$name: $value" }).joinToString("\n").toByteArray())
         .toHexString()
@@ -61,13 +68,29 @@ internal class SpoolLease internal constructor(internal val entry: SpoolEntry, f
         val state = entry.state.first { it.outcome != null }
         return when (state.outcome) {
             SpoolOutcome.Complete -> entry.finalFile.filterNotNull().first()
-            SpoolOutcome.TooLarge -> throw IOException("Media exceeds its ${state.policy.maxBytes}-byte limit")
-            else -> throw entry.failure ?: IOException("The media download failed")
+            SpoolOutcome.TooLarge -> throw SpoolFailure.TooLarge(state.policy.maxBytes)
+            else -> throw entry.failure ?: SpoolFailure.Transport(IOException("The media download failed"))
         }
     }
 }
 
 internal class SpoolRestartedException : IOException("The file changed while it was read; start again from its new transfer")
+
+internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : IOException(message, cause) {
+    class Http(val code: Int) : SpoolFailure("The media host answered HTTP $code")
+
+    class TooLarge(val maxBytes: Long) : SpoolFailure("Media exceeds its $maxBytes-byte limit")
+
+    class Transport(cause: IOException) : SpoolFailure(cause.message ?: "The media download failed", cause)
+
+    companion object {
+        fun of(failure: IOException): SpoolFailure = when (failure) {
+            is SpoolFailure -> failure
+            is MediaHttpException -> Http(failure.code)
+            else -> Transport(failure)
+        }
+    }
+}
 
 internal class SpoolEntry(val key: String, val request: SpoolRequest, private val directory: File, initial: SpoolState) {
     val state = MutableStateFlow(initial)
@@ -78,7 +101,7 @@ internal class SpoolEntry(val key: String, val request: SpoolRequest, private va
     var lastUsed = 0L
 
     @Volatile
-    var failure: Throwable? = null
+    var failure: SpoolFailure? = null
     private var maxConnections = 1
 
     val final: File get() = File(directory, key)
@@ -118,12 +141,14 @@ internal class SpoolEntry(val key: String, val request: SpoolRequest, private va
 
 internal class MediaSpool(
     private val directory: File,
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val policy: SpoolPolicy = SpoolPolicy(),
     private val budget: SpoolBudget = SpoolBudget(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    stallMs: Long = SPOOL_STALL_MS,
 ) {
+    private val client = client.newBuilder().readTimeout(stallMs, TimeUnit.MILLISECONDS).build()
     private val mutex = Mutex()
     private val entries = mutableMapOf<String, SpoolEntry>()
     private var currentKeys = emptySet<String>()
@@ -251,3 +276,4 @@ internal class MediaSpool(
 private fun SpoolOutcome?.failed(): Boolean = this == SpoolOutcome.Failed || this == SpoolOutcome.TooLarge
 
 private const val PART_SUFFIX = ".part"
+private const val SPOOL_STALL_MS = 5_000L
