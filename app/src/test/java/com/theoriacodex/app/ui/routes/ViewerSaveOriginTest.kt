@@ -57,7 +57,7 @@ class ViewerSaveOriginTest {
                     ViewerRoute(
                         dependencies = ViewerRouteDependencies(
                             retention, singlePostResolver { _, _ -> post },
-                            ViewerMediaPrefetcher { _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
+                            ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
                             durations, restoreSession = { null },
                         ),
                         config = ViewerScreenConfig(),
@@ -111,7 +111,7 @@ class ViewerSaveOriginTest {
                     ViewerRoute(
                         dependencies = ViewerRouteDependencies(
                             retention, singlePostResolver { _, _ -> post },
-                            ViewerMediaPrefetcher { _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
+                            ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
                             durations, restoreSession = { null },
                         ),
                         config = ViewerScreenConfig(),

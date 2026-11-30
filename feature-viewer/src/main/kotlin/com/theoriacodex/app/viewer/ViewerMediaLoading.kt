@@ -11,6 +11,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
 @Suppress("DEPRECATION")
@@ -19,7 +20,7 @@ internal suspend fun loadFirstGifMovie(
     sourceKey: SourceKey,
     locations: List<String>,
     attempt: Int,
-    current: Boolean,
+    current: Flow<Boolean>,
 ): Movie? {
     locations.forEachIndexed { index, location ->
         val result = runCatchingPreservingCancellation {
@@ -43,7 +44,7 @@ private suspend fun loadGifMovie(
     context: Context,
     location: String,
     sourceKey: SourceKey,
-    current: Boolean,
+    current: Flow<Boolean>,
 ): GifMovieLoadResult = withContext(Dispatchers.IO) {
     val bytesResult = loadGifBytes(context, location, sourceKey, current)
     val bytes = bytesResult.bytes
@@ -59,7 +60,7 @@ private suspend fun loadGifBytes(
     context: Context,
     location: String,
     sourceKey: SourceKey,
-    current: Boolean,
+    current: Flow<Boolean>,
 ): GifBytesLoadResult = when {
     location.startsWith("http://", ignoreCase = true) ||
         location.startsWith("https://", ignoreCase = true) -> GifBytesLoadResult(bytes = loadRemoteViewerGifBytes(context, sourceKey, location, current))

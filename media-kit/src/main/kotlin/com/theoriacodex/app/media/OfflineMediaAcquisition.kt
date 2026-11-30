@@ -25,7 +25,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -100,13 +99,13 @@ suspend fun downloadMediaFile(
     client: OkHttpClient,
 ) {
     withContext(Dispatchers.IO) {
-        client.withResponse(mediaRequest(url, headers)) { response, _ ->
+        client.withResponse(mediaRequest(url, headers)) { response ->
             writeWholeMedia(response, destination, maxBytes, checkedMediaLength(response, maxBytes))
         }
     }
 }
 
-internal suspend fun <T> OkHttpClient.withResponse(request: Request, block: suspend CoroutineScope.(Response, Call) -> T): T = coroutineScope {
+internal suspend fun <T> OkHttpClient.withResponse(request: Request, block: suspend CoroutineScope.(Response) -> T): T = coroutineScope {
     val call = newCall(request)
     val finished = AtomicBoolean(false)
     val canceller = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -117,7 +116,7 @@ internal suspend fun <T> OkHttpClient.withResponse(request: Request, block: susp
         }
     }
     try {
-        call.execute().use { response -> block(response, call) }
+        call.execute().use { response -> block(response) }
     } catch (failure: IOException) {
         ensureActive()
         throw failure
@@ -146,7 +145,7 @@ internal fun checkedMediaLength(response: Response, maxBytes: Long): Long {
     return expected
 }
 
-internal fun writeWholeMedia(response: Response, destination: File, maxBytes: Long, expected: Long) {
+private fun writeWholeMedia(response: Response, destination: File, maxBytes: Long, expected: Long) {
     val written = copyMediaResponse(response.body.byteStream(), destination, maxBytes)
     if (written <= 0 || expected >= 0 && expected != written) {
         throw IOException("The media download was incomplete")

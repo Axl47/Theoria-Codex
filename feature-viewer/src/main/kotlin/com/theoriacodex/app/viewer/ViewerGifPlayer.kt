@@ -81,7 +81,7 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
         state.start = start
         var movie: Movie? = null
         for (attempt in 1..GIF_MOVIE_LOAD_ATTEMPTS) {
-            movie = loadFirstGifMovie(context, source, locations, attempt, isCurrent)
+            movie = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent })
             if (movie != null) break
             if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
         }

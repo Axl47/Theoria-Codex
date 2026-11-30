@@ -1,6 +1,6 @@
 package com.theoriacodex.app.media.spool
 
-internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean) {
+internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean, val multiplexed: Boolean = false) {
     init {
         require(length == null || length >= 0)
         require(validator == null || validator.isNotBlank() && !validator.startsWith("W/"))
@@ -12,9 +12,10 @@ internal data class SpoolPolicy(
     val firstChunk: Long = 256L * 1024,
     val maxChunk: Long = 2L * 1024 * 1024,
     val maxRestarts: Int = 3,
+    val maxFailures: Int = 3,
 ) {
     init {
-        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0)
+        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0)
     }
 }
 
@@ -59,13 +60,17 @@ internal data class SpoolState private constructor(
     private val extent: Long,
     private val nextClaimId: Long,
     val policy: SpoolPolicy,
+    private val failures: Int = 0,
+    val failure: SpoolFailure? = null,
 ) {
     val contiguousPrefix: Long get() = completed.firstOrNull()?.takeIf { it.start == 0L }?.end ?: 0L
 
     val totalLength: Long? get() = head?.length
 
-    val parallelRanges: Boolean get() = head != null && head.acceptsRanges && head.length != null &&
+    val resumesWithRanges: Boolean get() = head != null && head.acceptsRanges && head.length != null &&
         head.validator != null && !rangesRefused
+
+    val parallelRanges: Boolean get() = resumesWithRanges && head?.multiplexed == false
 
     val diskBytes: Long get() = maxOf(totalLength ?: 0L, extent)
 
@@ -76,8 +81,8 @@ internal data class SpoolState private constructor(
     fun claimNext(connections: Int): Pair<SpoolState, SpoolClaim?> {
         if (outcome != null || claims.size >= connections) return this to null
         if (head == null) return if (claims.isEmpty()) withClaim(start = 0, end = null) else this to null
-        if (!parallelRanges) {
-            if (claims.isNotEmpty()) return this to null
+        if (!parallelRanges && claims.isNotEmpty()) return this to null
+        if (!resumesWithRanges) {
             return if (head.validator != null) withClaim(start = 0, end = null) else restarted().claimNext(connections)
         }
         val range = nextRange() ?: return this to null
@@ -114,6 +119,7 @@ internal data class SpoolState private constructor(
         return copy(
             completed = completed.including(claim.inFlight),
             claims = if (done.committed == done.end) claims - claim else claims.replacing(done),
+            failures = 0,
         ).completedIfWhole()
     }
 
@@ -133,7 +139,16 @@ internal data class SpoolState private constructor(
 
     fun fallBack(claimId: Long): SpoolState = if (claim(claimId) == null) this else copy(rangesRefused = true).restarted()
 
-    fun fail(claimId: Long): SpoolState = if (claim(claimId) == null) this else end(SpoolOutcome.Failed)
+    fun fail(claimId: Long, cause: SpoolFailure): SpoolState =
+        if (claim(claimId) == null) this else end(SpoolOutcome.Failed).copy(failure = cause)
+
+    fun attemptFailed(claimId: Long, cause: SpoolFailure): SpoolState = when {
+        claim(claimId) == null -> this
+        failures >= policy.maxFailures -> fail(claimId, cause)
+        else -> copy(failures = failures + 1).release(claimId)
+    }
+
+    fun lost(cause: SpoolFailure): SpoolState = end(SpoolOutcome.Failed).copy(failure = cause)
 
     fun attach(): SpoolState = copy(readers = readers + 1)
 

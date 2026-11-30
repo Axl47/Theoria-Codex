@@ -57,6 +57,19 @@ class NetworkUsageTest {
     }
 
     @Test
+    fun `a request tagged with a stack counts in that stack, whichever client sends it (ADR 0102, 0103)`() {
+        val clients = AppHttpClients(CookieJar.NO_COOKIES)
+        val request = Request.Builder().url("http://127.0.0.1:${server.address.port}/tagged")
+            .tag(NetworkUsage.Stack::class.java, NetworkUsage.Stack.IMAGE).build()
+
+        clients.downloads.newCall(request).execute().use { it.body.bytes() }
+
+        val stacks = NetworkUsage.snapshot().getJSONObject("stacks")
+        assertEquals(BODY_BYTES, stacks.getJSONObject("image").getInt("bytes"))
+        assertEquals(0, stacks.getJSONObject("download").getInt("requests"))
+    }
+
+    @Test
     fun `a redirect counts as its own request and a body counts as it arrived, before gzip decoding (ADR 0103)`() {
         val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(ByteArray(BODY_BYTES)) } }.toByteArray()
         server.createContext("/moved") { exchange ->

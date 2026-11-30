@@ -246,8 +246,8 @@ private fun rememberViewerOwner(
                     latestDependencies.value.postResolver.resolve(session, postId)
                 override fun requiresResolution(post: Post) = latestDependencies.value.postResolver.requiresResolution(post)
             },
-            mediaPrefetcher = ViewerMediaPrefetcher { session, media, request ->
-                latestDependencies.value.mediaPrefetcher.prefetch(session, media, request)
+            mediaPrefetcher = ViewerMediaPrefetcher { session, media, request, role, hold ->
+                latestDependencies.value.mediaPrefetcher.prefetch(session, media, request, role, hold)
             },
             commentsLoader = latestDependencies.value.commentsLoader,
         )

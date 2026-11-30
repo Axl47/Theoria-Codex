@@ -3,11 +3,14 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.sun.net.httpserver.HttpServer
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.domain.model.SourceKey
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -39,8 +42,8 @@ class ViewerGifTransportTest {
         server.start()
         val url = "http://127.0.0.1:${server.address.port}/media.gif"
         try {
-            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = true))
-            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = true))
+            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = flowOf(true)))
+            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = flowOf(true)))
             assertEquals(1, calls.get())
             assertEquals("https://www.pixiv.net/", referer)
             val cached = cachedViewerGifLocation(context, SourceKey.PIXIV, url)
@@ -63,7 +66,7 @@ class ViewerGifTransportTest {
         }
         server.start()
         try {
-            assertEquals(bytes.size.toLong(), warmRemoteViewerGif(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/neighbor.gif"))
+            assertEquals(bytes.size.toLong(), warmRemoteViewerGif(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/neighbor.gif", MutableStateFlow(AdmissionRole.NEXT_SWIPE)))
             assertEquals(listOf<String?>(null), ranges)
         } finally { server.stop(0) }
     }
@@ -85,7 +88,7 @@ class ViewerGifTransportTest {
         server.start()
         try {
             val request = async {
-                loadRemoteViewerGifBytes(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/stalled.gif", current = true)
+                loadRemoteViewerGifBytes(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/stalled.gif", current = flowOf(true))
             }
             withTimeout(2_000L) { started.await(); request.cancelAndJoin() }
         } finally { release.countDown(); server.stop(0) }

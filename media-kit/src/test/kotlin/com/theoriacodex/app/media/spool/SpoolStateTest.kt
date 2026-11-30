@@ -1,8 +1,10 @@
 package com.theoriacodex.app.media.spool
 
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +57,24 @@ class SpoolStateTest {
     }
 
     @Test
+    fun `a multiplexed host never runs two claims at once, and its dead stream resumes one range at a time from the prefix (ADR 0232)`() {
+        var state = SpoolState.start(policy)
+        val stream = state.claimed(4).also { state = it.first }.second
+        state = state.head(stream.id, ranged.copy(multiplexed = true)).written(stream, 300)
+        assertFalse(state.parallelRanges)
+        assertNull(state.claimNext(4).second)
+
+        state = state.release(stream.id)
+        val resumed = state.claimed(4).also { state = it.first }.second
+        assertEquals(SpoolSpan(300, 400), SpoolSpan(resumed.start, resumed.end!!))
+        assertNull(state.claimNext(4).second)
+        state = state.written(resumed, 100)
+        val next = state.claimed(4).second
+        assertEquals(SpoolSpan(400, 600), SpoolSpan(next.start, next.end!!))
+        assertEquals(1L, state.transferId)
+    }
+
+    @Test
     fun `a range answer that is not the transfer's version falls back to a new sequential transfer, old claims can no longer write and readers see the id and prefix together (ADR 0232)`() {
         var state = SpoolState.start(policy).attach()
         val stream = state.claimed(1).also { state = it.first }.second
@@ -68,7 +88,7 @@ class SpoolStateTest {
         assertEquals(SpoolView(2, 0, null, null), state.view)
         assertEquals(1, state.readers)
         assertEquals(1, state.restarts)
-        assertEquals(state, state.fallBack(stream.id).fallBack(range.id).fail(range.id).commit(range.id).commit(stream.id).release(range.id))
+        assertEquals(state, state.fallBack(stream.id).fallBack(range.id).fail(range.id, SpoolFailure.Http(HTTP_GONE)).commit(range.id).commit(stream.id).release(range.id))
         assertEquals(SpoolGrant.Stop, state.grant(stream.id, 10).second)
 
         val fresh = state.claimed(1).also { state = it.first }.second
@@ -95,12 +115,15 @@ class SpoolStateTest {
         assertEquals(SpoolGrant.Skip(300), skip)
         assertEquals(SpoolGrant.Write(300, 1_000), skipping.grant(again.id, 1_000).second)
 
-        val changed = state.head(again.id, sequentialOnly.copy(validator = "\"v2\""))
-        assertEquals(2L, changed.transferId)
-        assertEquals(0L, changed.contiguousPrefix)
-        assertEquals(listOf(again.id), changed.claims.map(SpoolClaim::id))
-        assertEquals("\"v2\"", changed.head?.validator)
-        assertEquals(SpoolGrant.Write(0, 100), changed.grant(again.id, 100).second)
+        val adopted = listOf(sequentialOnly.copy(validator = "\"v2\""), sequentialOnly.copy(length = 6_000), sequentialOnly.copy(validator = null))
+        for (answer in adopted) {
+            val changed = state.head(again.id, answer)
+            assertEquals("$answer", 2L, changed.transferId)
+            assertEquals(0L, changed.contiguousPrefix)
+            assertEquals(listOf(again.id), changed.claims.map(SpoolClaim::id))
+            assertEquals(answer, changed.head)
+            assertEquals(SpoolGrant.Write(0, 100), changed.grant(again.id, 100).second)
+        }
     }
 
     @Test
@@ -212,6 +235,31 @@ class SpoolStateTest {
         assertThrows(IllegalArgumentException::class.java) { SpoolState.complete(policy.maxBytes + 1, policy) }
     }
 
+    @Test
+    fun `failures count only for a live claim and reset on progress, the transfer fails past the bound with its own cause, and no later failure replaces it (ADR 0232, 0233)`() {
+        var state = SpoolState.start(policy).attach()
+        val stream = state.claimed(1).also { state = it.first }.second
+        state = state.head(stream.id, ranged).written(stream, 300)
+        val range = state.claimed(4).also { state = it.first }.second
+        state = state.fallBack(range.id)
+        val stale = SpoolFailure.Http(HTTP_GONE)
+        assertEquals(state, state.attemptFailed(range.id, stale).attemptFailed(stream.id, stale).fail(stream.id, stale))
+
+        val cause = SpoolFailure.Transport(IOException("cut"))
+        repeat(policy.maxFailures) { state = state.failedOnce(cause) }
+        assertNull(state.outcome)
+        val progress = state.claimed(1).also { state = it.first }.second
+        state = state.head(progress.id, ranged).written(progress, 100).attemptFailed(progress.id, cause)
+        repeat(policy.maxFailures - 1) { state = state.failedOnce(cause) }
+        assertNull(state.outcome)
+        state = state.failedOnce(cause)
+        assertEquals(SpoolOutcome.Failed, state.outcome)
+        assertSame(cause, state.failure)
+        assertSame(cause, state.fail(progress.id, stale).attemptFailed(progress.id, stale).failure)
+    }
+
+    private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }
+
     private fun SpoolState.claimed(connections: Int): Pair<SpoolState, SpoolClaim> =
         claimNext(connections).let { (state, claim) -> state to checkNotNull(claim) }
 
@@ -222,6 +270,7 @@ class SpoolStateTest {
     }
 
     private companion object {
+        const val HTTP_GONE = 410
         val policy = SpoolPolicy(maxBytes = 10_000, firstChunk = 100, maxChunk = 400)
         val ranged = SpoolHead(length = 5_000, validator = "\"v1\"", acceptsRanges = true)
         val sequentialOnly = ranged.copy(acceptsRanges = false)

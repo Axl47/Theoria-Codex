@@ -17,6 +17,9 @@ import com.theoriacodex.domain.model.VideoQuality
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
+import com.theoriacodex.app.media.admission.AdmissionRole
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -25,9 +28,11 @@ fun viewerMediaPrefetcher(
     context: Context,
     ugoiraClient: PixivUgoiraClient? = null,
     videoQuality: () -> VideoQuality,
-) = ViewerMediaPrefetcher { _, media, request ->
+) = ViewerMediaPrefetcher { _, media, request, role, hold ->
     prefetchViewerMedia(
         context, media, videoQuality(),
+        role = role,
+        hold = hold,
         keepDecodedInMemory = request.distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
         ugoiraClient = ugoiraClient,
         pageWidthPx = request.pageWidthPx,
@@ -43,6 +48,8 @@ suspend fun prefetchViewerMedia(
     ugoiraClient: PixivUgoiraClient? = null,
     pageWidthPx: Int? = null,
     streamLabel: String? = null,
+    role: StateFlow<AdmissionRole> = MutableStateFlow(AdmissionRole.NEXT_SWIPE),
+    hold: suspend () -> Unit = {},
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.UGOIRA && ugoiraClient != null && !context.isMediaNetworkMetered()) {
         val ready = ugoiraClient.warmArchive(media.key.postId.sourcePostId)
@@ -58,7 +65,7 @@ suspend fun prefetchViewerMedia(
         ?: media.ref.url
         ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
     if (media.kind == ViewerMediaKind.GIF && location.startsWith("http", ignoreCase = true)) {
-        val bytes = warmRemoteViewerGif(context, media.key.postId.source, location)
+        val bytes = warmRemoteViewerGif(context, media.key.postId.source, location, role, hold)
         return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytes)
     }
     if (media.kind == ViewerMediaKind.IMAGE) {

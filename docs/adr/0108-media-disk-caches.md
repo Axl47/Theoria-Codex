@@ -11,7 +11,7 @@ Images, videos, GIFs and Pixiv animations each have a cache with its own owner. 
 - `MediaCacheMaintenance` lets disposable owners clear their own stores; pinned offline media is deliberately separate and never cleared there. `clear` returns false when an active animation kept its archive so callers can offer another clear later.
 - `UndecodableImageEviction` drops a request's disk entry when the load fails with an exception that is neither an `IOException` nor an HTTP error (such as an HTML error page sent with 200), so the next load downloads the file again; a failure reported as an `IOException` keeps the entry, as a network failure does.
 - `copyCachedMediaBytes` copies Coil's raw disk entry keyed by the normalized URL that `MediaRequestFactory.imageRequest` loads, without decoding or networking, never writes Coil metadata, and returns false unless an entry of 1 to `maxBytes` exists.
-- `ViewerGifByteStore` fills each entry into a `.tmp` staging file first, so prefetch can warm an entry without holding it in memory; `store` publishes only if the cache was not cleared meanwhile. `warmRemoteViewerGif` reuses Coil's raw entry when a feed image already warmed it and bounds the download by `GIF_DOWNLOAD_TIMEOUT_MS`, leaving room for large files on slow links (the connection read timeout catches stalls).
+- The Viewer's GIF spool (ADR 0233) writes each download to a part file of its own and publishes it under its final name only once every byte is committed, so prefetch can warm an entry without holding it in memory and no reader sees a partial file as complete. `clear` (`MediaSpool.clear`) deletes every idle entry and keeps one a reader or a transfer is using, which then completes whole. `warmRemoteViewerGif` reuses Coil's raw entry when a feed image already warmed it and bounds the download by `GIF_DOWNLOAD_TIMEOUT_MS`, leaving room for large files on slow links (the connection read timeout catches stalls).
 
 ## Consequences
 
@@ -22,11 +22,12 @@ A poisoned cache entry costs one failed load, not a permanently broken image. Of
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaCacheMaintenance.kt`: `MediaCacheMaintenance`, `clear`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/UndecodableImageEviction.kt`: `UndecodableImageEviction`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaRequestFactory.kt`: `copyCachedMediaBytes`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`: `ViewerGifByteStore`, `warmRemoteViewerGif`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`: `warmRemoteViewerGif`, `clearViewerGifCache`, `GIF_DOWNLOAD_TIMEOUT_MS`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/MediaSpool.kt`: `MediaSpool.clear`, `SpoolEntry.finish`
 
 ## Guarded by
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/UndecodableImageEvictionTest.kt`: `a cached body that fails to decode is dropped while network and HTTP failures keep the cache (ADR 0108)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/MediaRequestFactoryTest.kt`: `cached bytes are copied from the entry keyed by the normalized url, only within the size bounds (ADR 0108)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifByteStoreTest.kt`: `a fill is staged in a temporary file and a clear during it publishes nothing (ADR 0108)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `a clear deletes every idle file, the current page's included, and keeps a file still arriving, which completes whole (ADR 0108)`
 - Left to prose: that `MediaCacheMaintenance` never clears offline copies holds because it has no reference to them, and its `clear` result passing on the Pixiv archive's answer has no host test (it reaches the context's video and image singletons); that `copyCachedMediaBytes` never writes Coil metadata, that `warmRemoteViewerGif` reuses Coil's entry, and the length of `GIF_DOWNLOAD_TIMEOUT_MS` are not guarded; not yet guarded, testable in media-kit once the timeout can be injected: that a viewer GIF download stops at that bound (the fill runs on the IO dispatcher, so only a two-minute real-time test could show it today).

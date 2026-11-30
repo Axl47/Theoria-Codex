@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -154,6 +155,54 @@ class MediaAdmissionTest {
         orphan.close()
         steps.finishInTurn("held")
         assertEquals(listOf("held", "wanted"), steps.started)
+    }
+
+    @Test
+    fun `a transfer's one reserved place is ranked from the moment it is reserved, its next step takes it, and its last consumer leaving gives it up (ADR 0234)`() = runTest {
+        val admission = MediaAdmission(turns = 1)
+        val steps = Steps(this, admission)
+        steps.start("held", NEXT_SWIPE)
+        runCurrent()
+        val reserving = admission.transfer()
+        reserving.join(NEXT_SWIPE)
+        reserving.reserve()
+        reserving.reserve()
+        steps.start("later", NEXT_SWIPE)
+        val leaving = admission.transfer()
+        val gone = leaving.join(NEXT_SWIPE)
+        leaving.reserve()
+        steps.start("distant", DISTANT_PREFETCH)
+        runCurrent()
+
+        steps.finishInTurn("held")
+        assertEquals(listOf("held"), steps.started)
+        steps.start("reserved", reserving)
+        runCurrent()
+        assertEquals(listOf("held", "reserved"), steps.started)
+
+        gone.close()
+        steps.finishInTurn("reserved", "later", "distant")
+        assertEquals(listOf("held", "reserved", "later", "distant"), steps.started)
+    }
+
+    @Test
+    fun `a reservation can be cancelled only through the token that made it, never once its step took it and the transfer reserved again (ADR 0234)`() = runTest {
+        val admission = MediaAdmission(turns = 1)
+        val steps = Steps(this, admission)
+        val transfer = admission.transfer().apply { join(NEXT_SWIPE) }
+        val first = checkNotNull(transfer.reserve())
+        assertNull(transfer.reserve())
+        steps.start("first", transfer)
+        runCurrent()
+        steps.finishInTurn("first")
+        val second = checkNotNull(transfer.reserve())
+        first.cancel()
+        steps.start("other", DISTANT_PREFETCH)
+        runCurrent()
+        assertEquals(listOf("first"), steps.started)
+        second.cancel()
+        runCurrent()
+        assertEquals(listOf("first", "other"), steps.started)
     }
 
     @Test

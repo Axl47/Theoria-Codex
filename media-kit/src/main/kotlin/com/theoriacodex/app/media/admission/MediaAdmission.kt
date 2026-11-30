@@ -62,6 +62,40 @@ class MediaAdmission(
 
     internal fun <T> read(value: () -> T): T = synchronized(lock, value)
 
+    internal fun reserve(transfer: AdmissionTransfer): AdmissionReservation? {
+        var reservation: AdmissionReservation? = null
+        update {
+            val busy = waiting.any { it.transfer === transfer } || running.any { it.transfer === transfer }
+            if (!busy && transfer.currentRole() != null) {
+                val waiter = Waiter(transfer, Turn(transfer)).also { waiting += it }
+                transfer.reservation = waiter
+                reservation = AdmissionReservation(this, waiter)
+            }
+        }
+        return reservation
+    }
+
+    internal fun cancel(reservation: AdmissionReservation) = update {
+        val transfer = reservation.waiter.transfer
+        if (transfer.reservation === reservation.waiter) transfer.dropReservation()
+    }
+
+    internal fun cancelReservation(transfer: AdmissionTransfer) = update { transfer.dropReservation() }
+
+    private fun AdmissionTransfer.dropReservation() {
+        reservation?.let(::forget)
+        reservation = null
+    }
+
+    private fun forget(waiter: Waiter) {
+        if (!waiting.remove(waiter)) running.remove(waiter.turn)
+    }
+
+    internal fun leave(transfer: AdmissionTransfer, consumer: AdmissionConsumer) = update {
+        transfer.consumers.remove(consumer)
+        if (transfer.consumers.isEmpty()) transfer.dropReservation()
+    }
+
     internal fun update(change: () -> Unit) {
         val granted = synchronized(lock) {
             change()
@@ -71,14 +105,17 @@ class MediaAdmission(
     }
 
     private suspend fun acquire(transfer: AdmissionTransfer): Turn {
-        val waiter = Waiter(transfer, Turn(transfer))
-        update { waiting += waiter }
+        lateinit var waiter: Waiter
+        update {
+            waiter = transfer.reservation ?: Waiter(transfer, Turn(transfer)).also { waiting += it }
+            transfer.reservation = null
+        }
         var acquired = false
         try {
             waiter.granted.await()
             acquired = true
         } finally {
-            if (!acquired) update { if (!waiting.remove(waiter)) running.remove(waiter.turn) }
+            if (!acquired) update { forget(waiter) }
         }
         return waiter.turn
     }
@@ -112,11 +149,11 @@ class MediaAdmission(
     private fun rank(waiter: Waiter): Int =
         if (waiter.bypassed >= maxBypasses) Int.MAX_VALUE else waiter.transfer.currentRole()?.ordinal ?: -1
 
-    private class Turn(val transfer: AdmissionTransfer) {
+    internal class Turn(val transfer: AdmissionTransfer) {
         var leaseOver = false
     }
 
-    private class Waiter(val transfer: AdmissionTransfer, val turn: Turn) {
+    internal class Waiter(val transfer: AdmissionTransfer, val turn: Turn) {
         val granted = CompletableDeferred<Unit>()
         var bypassed = 0
     }
@@ -127,7 +164,8 @@ class MediaAdmission(
 }
 
 class AdmissionTransfer internal constructor(private val admission: MediaAdmission) {
-    private val consumers = ArrayList<AdmissionConsumer>()
+    internal val consumers = ArrayList<AdmissionConsumer>()
+    internal var reservation: MediaAdmission.Waiter? = null
 
     val role: AdmissionRole? get() = admission.read(::currentRole)
 
@@ -140,7 +178,15 @@ class AdmissionTransfer internal constructor(private val admission: MediaAdmissi
 
     internal fun update(change: () -> Unit) = admission.update(change)
 
-    internal fun leave(consumer: AdmissionConsumer) = admission.update { consumers.remove(consumer) }
+    fun reserve(): AdmissionReservation? = admission.reserve(this)
+
+    fun cancelReservation() = admission.cancelReservation(this)
+
+    internal fun leave(consumer: AdmissionConsumer) = admission.leave(this, consumer)
+}
+
+class AdmissionReservation internal constructor(private val admission: MediaAdmission, internal val waiter: MediaAdmission.Waiter) {
+    fun cancel() = admission.cancel(this)
 }
 
 class AdmissionConsumer internal constructor(private val transfer: AdmissionTransfer, role: AdmissionRole) : AutoCloseable {
