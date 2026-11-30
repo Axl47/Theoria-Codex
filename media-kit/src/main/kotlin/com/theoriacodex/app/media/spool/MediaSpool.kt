@@ -243,11 +243,11 @@ internal class MediaSpool(
     private val budget: SpoolBudget = SpoolBudget(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    stallMs: Long = SPOOL_STALL_MS,
+    private val stallMs: Long = SPOOL_STALL_MS,
     private val admission: MediaAdmission = MediaAdmission.shared,
+    private val drainMs: Long = SPOOL_DRAIN_MS,
 ) {
     private val client = client.newBuilder().readTimeout(stallMs, TimeUnit.MILLISECONDS).build()
-    private val drainMs = stallMs
     private val mutex = Mutex()
     private val entries = mutableMapOf<String, SpoolEntry>()
     private var currentKeys = emptySet<String>()
@@ -343,7 +343,7 @@ internal class MediaSpool(
             entry.lastUsed = clock()
             entry.updateConnections()
             if (starts) {
-                entry.transfer = scope.launch { SpoolTransfer(entry, client, reservation, drainMs) { settle(entry) }.run() }
+                entry.transfer = scope.launch { SpoolTransfer(entry, client, reservation, stallMs) { settle(entry) }.run() }
             }
         }
     }
@@ -447,3 +447,4 @@ private const val PART_SUFFIX = ".part"
 private const val SEED_SUFFIX = ".seed"
 private const val HTTP_CLIENT_ERROR = 400
 private const val SPOOL_STALL_MS = 5_000L
+private const val SPOOL_DRAIN_MS = 250L

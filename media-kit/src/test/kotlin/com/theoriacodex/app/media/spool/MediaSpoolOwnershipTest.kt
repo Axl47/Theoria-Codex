@@ -3,9 +3,12 @@ package com.theoriacodex.app.media.spool
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -121,6 +124,36 @@ class MediaSpoolOwnershipTest {
     }
 
     @Test
+    fun `a detach whose driver ignores cancellation gives up after the drain limit, so an attach of another key waiting behind it is not held for the stall timeout, and the abandoned writer leaves nothing (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply {
+            holdWholeAfter = HELD.toLong()
+            ignoresCancel = true
+        }
+        val spool = MediaSpool(temporary.newFolder(), host.client, scope = scope)
+        val abandoned = CompletableDeferred<Pair<SpoolEntry, Long>>()
+        val other = scope.async {
+            val (entry, left) = abandoned.await()
+            entry.state.first { it.readers == 0 }
+            spool.open(SpoolRequest("$URL?other", emptyMap()), AdmissionRole.ACTIVE) { lease ->
+                (System.nanoTime() - left).also { lease.awaitComplete() }
+            }
+        }
+        val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            until { lease.view.contiguousPrefix > 0 }
+            host.holdWholeAfter = Long.MAX_VALUE
+            checkNotNull(lease.entry.transfer).also { abandoned.complete(lease.entry to System.nanoTime()) }
+        }
+        val attachMs = TimeUnit.NANOSECONDS.toMillis(other.await())
+        assertTrue("the other key's attach came $attachMs ms after the first lease left", attachMs < DRAIN_BOUND_MS)
+        assertEquals(1, host.heldBodies.get())
+        val entry = abandoned.await().first
+        host.release()
+        driver.join()
+        assertTrue(entry.part(entry.state.value.transferId).parentFile?.list().orEmpty().none { it.startsWith(entry.partPrefix) })
+        assertEquals(null, spool.completedFile(request.key))
+    }
+
+    @Test
     fun `publishing a version deletes the parts its earlier versions left, whoever observes the change (ADR 0233)`() {
         val directory = temporary.newFolder()
         val bytes = gif(SMALL)
@@ -210,6 +243,7 @@ class MediaSpoolOwnershipTest {
         val replacement = gif(2 * MIB, seed = 2)
         val host = ScriptedMediaHost(gif(2 * MIB, seed = 1), etag = null).apply {
             lastModified = OLD_DATE
+            date = SERVED_AT
             ignoresIfRange = true
             holdWholeAfter = HELD.toLong()
         }
@@ -250,10 +284,12 @@ class MediaSpoolOwnershipTest {
         const val SETTLE_MS = 600L
         const val TIMEOUT_MS = 20_000L
         const val REOPEN_MS = 5_000L
+        const val DRAIN_BOUND_MS = 1_500L
         const val QUIET_MS = 500L
         const val INITIAL_TRANSFER = 1L
         const val POLL_MS = 5L
         const val OLD_DATE = "Mon, 30 Nov 2026 00:00:00 GMT"
         const val NEW_DATE = "Mon, 30 Nov 2026 00:00:01 GMT"
+        const val SERVED_AT = "Mon, 30 Nov 2026 00:05:00 GMT"
     }
 }
