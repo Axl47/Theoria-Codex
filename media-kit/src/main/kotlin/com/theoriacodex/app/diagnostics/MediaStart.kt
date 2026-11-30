@@ -56,6 +56,8 @@ class MediaStart(
 
     val hasFirstFrame: Boolean @Synchronized get() = firstFrameAt != null
 
+    val hasFirstByte: Boolean @Synchronized get() = firstByteAt != null
+
     val mediaKind: MediaKind @Synchronized get() = kind
 
     @Synchronized
@@ -82,6 +84,13 @@ class MediaStart(
         if (this.path == MediaStartPath.QUEUED || firstByteAt != null) return
         firstByteAt = atMs
         if (this.path == null) this.path = path
+    }
+
+    @Synchronized
+    fun attempt(path: MediaStartPath?) {
+        if (finished) return
+        firstByteAt = null
+        this.path = path
     }
 
     @Synchronized

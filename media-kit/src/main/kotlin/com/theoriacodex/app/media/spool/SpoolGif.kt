@@ -29,7 +29,7 @@ internal suspend fun SpoolLease.awaitPreparedGif(preparedFiles: PreparedGifFiles
 
 internal suspend fun <T> SpoolLease.timingFirstBytes(start: MediaStart?, block: suspend () -> T): T = coroutineScope {
     val watch = if (start != null && origin == SpoolOrigin.STARTED) {
-        launch(start = CoroutineStart.UNDISPATCHED) {
+        launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             views.first { it.contiguousPrefix > 0 }
             start.transferStarted(startPath(), protocol = null)
         }
@@ -37,7 +37,7 @@ internal suspend fun <T> SpoolLease.timingFirstBytes(start: MediaStart?, block: 
         null
     }
     try {
-        block()
+        block().also { if (view.contiguousPrefix > 0) watch?.join() }
     } finally {
         watch?.cancel()
     }

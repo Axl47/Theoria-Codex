@@ -98,13 +98,15 @@ class SpoolGifFetcherTest {
     }
 
     @Test
-    fun `a feed card times its first committed bytes only when it started the download, not for a join or a finished file (ADR 0227, 0235)`() = fetchTest {
+    fun `a feed card times its first committed bytes while the rest is still held, only when it started the download, not for a join or a finished file (ADR 0227, 0235)`() = fetchTest {
         val host = ScriptedMediaHost(tinyDelayGif().bytes).apply { holdWholeAfter = 20 }
         val spool = spool(host)
         val starts = mutableListOf<MediaStart>()
         val started = scope.async { fetch(spool, factory(spool, starts)) }
         while (synchronized(starts) { starts.singleOrNull()?.path } == null) delay(POLL_MS)
         spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), AdmissionRole.VISIBLE_CARD) { it.views.first { view -> view.contiguousPrefix >= 20 } }
+        val first = synchronized(starts) { starts.single() }
+        while (!first.hasFirstByte) delay(POLL_MS)
         val joined = scope.async { fetch(spool, factory(spool, starts)) }
         while (synchronized(starts) { starts.count { it.path != null } } < 2) delay(POLL_MS)
         host.release()

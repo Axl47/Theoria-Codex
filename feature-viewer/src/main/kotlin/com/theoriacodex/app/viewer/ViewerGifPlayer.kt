@@ -193,7 +193,7 @@ private fun ViewerGifFrameCanvas(frame: () -> ImageBitmap?, modifier: Modifier) 
 }
 
 internal fun MediaStart.fallbackShown(source: DataSource) {
-    path = if (source == DataSource.NETWORK) MediaStartPath.NETWORK else MediaStartPath.CACHE
+    attempt(if (source == DataSource.NETWORK) MediaStartPath.NETWORK else MediaStartPath.CACHE)
     loaded()
     firstFrame()
     firstMotionUnmeasured()

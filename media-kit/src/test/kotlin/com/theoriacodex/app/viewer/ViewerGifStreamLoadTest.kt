@@ -132,34 +132,44 @@ class ViewerGifStreamLoadTest {
     }
 
     @Test
-    fun `the Viewer's start path and first byte come from the attempt that reached the GIF, so a failed download before a finished copy reports a cache hit (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
+    fun `a candidate that paints frame 1 and times its first bytes but yields no GIF leaves neither its poster nor its timing on the finished copy that follows (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
+        val log = MediaTimingLog()
+        fun poster() = ViewerGifPoster(MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace), render = { ImageBitmap(1, 1) }, publish = { it() })
+        val retried = poster()
+        val rejectedTimed = AtomicBoolean(false)
         server.createContext("/") { exchange ->
-            if (exchange.requestURI.path == "/missing.gif") {
-                exchange.sendResponseHeaders(HTTP_NOT_FOUND, -1)
-                exchange.close()
-                return@createContext
-            }
             exchange.responseHeaders.add("Content-Type", "image/gif")
             exchange.sendResponseHeaders(HTTP_OK, GIF.size.toLong())
-            exchange.responseBody.use { it.write(GIF) }
+            exchange.responseBody.use { body ->
+                if (exchange.requestURI.path == "/rejected.gif") {
+                    body.write(GIF, 0, FRAME_END + SENT_PAST_FRAME)
+                    body.flush()
+                    val deadline = System.currentTimeMillis() + TIMEOUT_MS
+                    while ((retried.frame == null || retried.start?.hasFirstByte != true) && System.currentTimeMillis() < deadline) Thread.sleep(POLL_MS)
+                    rejectedTimed.set(retried.frame != null && retried.start?.hasFirstByte == true)
+                    body.write(GIF, FRAME_END + SENT_PAST_FRAME, GIF.size - FRAME_END - SENT_PAST_FRAME)
+                } else {
+                    body.write(GIF)
+                }
+            }
         }
+        server.executor = Executors.newCachedThreadPool()
         server.start()
         val base = "http://127.0.0.1:${server.address.port}"
         val context = RuntimeEnvironment.getApplication()
         val current = MutableStateFlow(true)
-        val log = MediaTimingLog()
-        fun poster() = ViewerGifPoster(MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace), render = { null }, publish = { it() })
 
         val cold = poster()
         withTimeout(TIMEOUT_MS) { loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, cold) }
         checkNotNull(cold.start).finish()
-        val retried = poster()
         withTimeout(TIMEOUT_MS) {
-            runCatching { loadStreamedViewerGif(context, "$base/missing.gif", SourceKey.PIXIV, current, retried) }
+            assertEquals(null, loadStreamedViewerGif(context, "$base/rejected.gif", SourceKey.PIXIV, current, retried))
             loadStreamedViewerGif(context, "$base/finished.gif", SourceKey.PIXIV, current, retried)
         }
         checkNotNull(retried.start).finish()
 
+        assertTrue(rejectedTimed.get())
+        assertEquals(null, retried.frame)
         val (first, second) = log.snapshot().map { it.event }
         assertEquals(MediaStartPath.NETWORK, first.path)
         assertTrue(requireNotNull(first.firstByteMs) >= 0)
@@ -173,7 +183,6 @@ class ViewerGifStreamLoadTest {
 
     private companion object {
         const val HTTP_OK = 200
-        const val HTTP_NOT_FOUND = 404
         const val SENT_PAST_FRAME = 4_096
         const val TRICKLE_MS = 20L
         const val POLL_MS = 5L

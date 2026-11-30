@@ -63,6 +63,13 @@ class ViewerGifPoster internal constructor(
         }
     }
 
+    suspend fun reset() {
+        transferId = null
+        if (shownDigest == null) return
+        shownDigest = null
+        publish { frame = null }
+    }
+
     internal suspend fun follow(steps: Flow<FirstFrameStep>, liveTransfer: () -> Long) {
         steps.collect { step ->
             val id = step.view.transferId
@@ -92,7 +99,8 @@ suspend fun loadStreamedViewerGif(
 ): Movie? = coroutineScope {
     val pages = current.stateIn(this)
     openViewerGifStream(context, source, location, viewerGifPageRole(pages.value)) { stream ->
-        poster.start?.path = stream.path
+        poster.reset()
+        poster.start?.attempt(stream.path)
         stream.timingFirstBytes(poster.start) { streamMovie(stream, pages, poster) }
     }.also { coroutineContext.cancelChildren() }
 }
