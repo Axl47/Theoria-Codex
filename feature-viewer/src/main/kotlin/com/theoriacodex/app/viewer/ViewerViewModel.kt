@@ -101,6 +101,7 @@ class ViewerViewModel(
     @Volatile private var reportingSession: ViewerSession? = null
     @Volatile private var watchedThrough: PostId? = null
     @Volatile private var lastResolutionMs = 0L
+    @Volatile private var heldPastLimit: HoldLimitPassed? = null
     val session: StateFlow<ViewerSession?> = mutableSession.asStateFlow()
 
     val comments = PostCommentsController(commentsLoader, workScope, beforeFirstFetch = ::awaitFirstMediaShown)
@@ -466,8 +467,11 @@ class ViewerViewModel(
     }
 
     private suspend fun awaitCurrentSettled() {
-        if (mutableState.value.currentMediaSettled) return
-        withTimeoutOrNull(VIEWER_GIF_HOLD_MAX_MS) { mutableState.first { state -> state.currentMediaSettled } }
+        val state = mutableState.value
+        val passed = heldPastLimit
+        if (state.currentMediaSettled || passed != null && passed.media == state.currentMedia?.key) return
+        val settled = withTimeoutOrNull(VIEWER_GIF_HOLD_MAX_MS) { mutableState.first { current -> current.currentMediaSettled } }
+        if (settled == null) heldPastLimit = HoldLimitPassed(mutableState.value.currentMedia?.key)
     }
 
     private suspend fun runGifPrefetch(
@@ -698,6 +702,8 @@ internal const val VIEWER_NEXT_SWIPE_DISTANCE = 1
 internal const val VIEWER_PREFETCH_READY_WAIT_MS = 1_500L
 internal const val VIEWER_CHAPTER_READY_WAIT_MS = 30_000L
 internal const val VIEWER_GIF_HOLD_MAX_MS = 30_000L
+
+private class HoldLimitPassed(val media: ViewerMediaKey?)
 
 private val ViewerUiState.currentMediaSettled: Boolean
     get() = !(series is ViewerSeries.Reading && currentPage?.loadingGalleryMedia() == true) &&

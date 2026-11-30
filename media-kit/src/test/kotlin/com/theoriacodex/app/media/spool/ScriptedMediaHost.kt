@@ -7,7 +7,9 @@ import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -30,6 +32,7 @@ internal class ScriptedMediaHost(
     val requests: MutableList<Request> = Collections.synchronizedList(mutableListOf())
     val cancelled = AtomicInteger()
     val throttledRanges = AtomicInteger()
+    val openBodies = AtomicInteger()
 
     @Volatile var holdWholeAfter: Long = Long.MAX_VALUE
 
@@ -39,7 +42,7 @@ internal class ScriptedMediaHost(
 
     @Volatile var status: Int? = null
 
-    @Volatile var emptyBodies = false
+    @Volatile var truncateAt: Int? = null
 
     @Volatile var stalls = 0
 
@@ -95,10 +98,20 @@ internal class ScriptedMediaHost(
             .build()
 
     private fun sent(call: Call, body: ByteArray, pacing: Pacing) =
-        body(call, if (emptyBodies) ByteArray(0) else body, pacing)
+        body(call, truncateAt?.let { body.copyOf(minOf(it, body.size)) } ?: body, pacing)
 
     private fun body(call: Call, body: ByteArray, pacing: Pacing) = object : ForwardingSource(Buffer().write(body)) {
         private var position = 0L
+        private val closed = AtomicBoolean(false)
+
+        init {
+            openBodies.incrementAndGet()
+        }
+
+        override fun close() {
+            if (closed.compareAndSet(false, true)) openBodies.decrementAndGet()
+            super.close()
+        }
 
         override fun read(sink: Buffer, byteCount: Long): Long {
             if (position >= pacing.stallAt) stall(call, pacing.readTimeoutMs)
@@ -147,3 +160,5 @@ internal class ScriptedMediaHost(
         private const val MILLIS_PER_SECOND = 1_000L
     }
 }
+
+internal fun gif(size: Int, seed: Int = size): ByteArray = Random(seed).nextBytes(size).also { "GIF89a".toByteArray().copyInto(it) }

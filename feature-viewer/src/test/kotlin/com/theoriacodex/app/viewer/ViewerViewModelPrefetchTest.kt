@@ -146,11 +146,12 @@ class ViewerViewModelPrefetchTest {
     }
 
     @Test
-    fun `a neighbor GIF stops waiting once the hold limit passes, even if the current page never settles (ADR 0226)`() = runTest {
+    fun `a neighbor GIF stops waiting once the hold limit passes, and its hold stays open while that page stays current, even if it never settles (ADR 0226)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
-            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, _ ->
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, hold ->
+                hold()
                 started += media.key
                 ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
             },

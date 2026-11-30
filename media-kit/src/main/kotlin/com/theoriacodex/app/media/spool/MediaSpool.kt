@@ -151,14 +151,14 @@ internal class SpoolEntry(
     }
 
     suspend fun <T> withTurn(step: suspend () -> T): T {
-        if (held()) {
-            admission.cancelReservation()
-            awaitHolds()
+        while (true) {
+            if (held()) {
+                admission.cancelReservation()
+                awaitHolds()
+            }
+            val granted = admission.withTurn { if (held()) null else Granted(step()) }
+            if (granted != null) return granted.value
         }
-        val granted = admission.withTurn { if (held()) null else Granted(step()) }
-        if (granted != null) return granted.value
-        awaitHolds()
-        return admission.withTurn(step)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -247,21 +247,7 @@ internal class MediaSpool(
         seed: (File) -> Boolean = { false },
         hold: suspend () -> Unit = {},
         block: suspend (SpoolLease) -> T,
-    ): T {
-        val (transfer, consumer) = synchronized(transfers) {
-            transfers.getOrPut(request.key, admission::transfer).let { transfer -> transfer to transfer.join(role) }
-        }
-        val reserved = !role.onScreen && transfer.reserve()
-        val attached = AtomicReference<SpoolLease?>()
-        try {
-            attach(request, transfer, consumer, seed, hold, attached)
-            if (reserved && attached.get()?.origin != SpoolOrigin.STARTED) transfer.cancelReservation()
-            return block(checkNotNull(attached.get()))
-        } finally {
-            consumer.close()
-            attached.get()?.let { lease -> withContext(NonCancellable) { detach(lease) } }
-        }
-    }
+    ): T = open(request, MutableStateFlow(role), seed, hold, block)
 
     suspend fun <T> open(
         request: SpoolRequest,
@@ -270,19 +256,30 @@ internal class MediaSpool(
         hold: suspend () -> Unit = {},
         block: suspend (SpoolLease) -> T,
     ): T = coroutineScope {
-        open(request, role.value, seed, hold) { lease ->
-            val follow = launch(Dispatchers.Unconfined) {
-                try {
-                    role.collect { lease.role = it }
-                } finally {
-                    lease.close()
-                }
-            }
+        val (transfer, consumer) = synchronized(transfers) {
+            transfers.getOrPut(request.key, admission::transfer).let { transfer -> transfer to transfer.join(role.value) }
+        }
+        val reservation = if (role.value.onScreen) null else transfer.reserve()
+        val attached = AtomicReference<SpoolLease?>()
+        val follow = launch(Dispatchers.Unconfined) {
             try {
-                block(lease)
+                role.collect { value ->
+                    consumer.role = value
+                    attached.get()?.entry?.updateConnections()
+                }
             } finally {
-                follow.cancel()
+                consumer.close()
             }
+        }
+        try {
+            attach(request, transfer, consumer, seed, hold, attached)
+            if (attached.get()?.origin != SpoolOrigin.STARTED) reservation?.cancel()
+            block(checkNotNull(attached.get()))
+        } finally {
+            follow.cancel()
+            consumer.close()
+            if (attached.get()?.origin != SpoolOrigin.STARTED) reservation?.cancel()
+            attached.get()?.let { lease -> withContext(NonCancellable) { detach(lease) } }
         }
     }
 
