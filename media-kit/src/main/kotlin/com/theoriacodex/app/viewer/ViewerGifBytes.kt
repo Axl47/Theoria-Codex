@@ -42,7 +42,7 @@ internal suspend fun clearViewerGifCache(context: Context) = viewerSpool(context
 
 internal suspend fun viewerGifCacheBytes(context: Context): Long = viewerSpool(context).byteCount()
 
-private suspend fun <T> openViewerGif(
+internal suspend fun <T> openViewerGif(
     context: Context,
     source: SourceKey,
     location: String,
@@ -62,7 +62,7 @@ private suspend fun completeViewerGif(lease: SpoolLease): File =
 private fun gifRequest(source: SourceKey, location: String): SpoolRequest =
     SpoolRequest(normalizeMediaUrl(source, location) ?: location, source.requestHeaders())
 
-private fun viewerSpool(context: Context): MediaSpool = synchronized(spools) {
+internal fun viewerSpool(context: Context): MediaSpool = synchronized(spools) {
     val directory = File(context.cacheDir, "media-spool")
     spools.getOrPut(directory) {
         MediaSpool(directory, context.appHttpClients.downloads, SpoolPolicy(maxBytes = MAX_VIEWER_GIF_BYTES))
