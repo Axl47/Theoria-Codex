@@ -47,17 +47,18 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
                             entry.part(transferId).delete()
                             transferId = state.transferId
                         }
-                        launchClaims(if (paused) 0 else connections)
+                        if (!paused) launchClaims(connections)
                     }
                 coroutineContext.cancelChildren()
             }
         } finally {
+            entry.admission.cancelReservation()
             settle()
         }
     }
 
     private fun launchClaims(connections: Int) {
-        while (true) {
+        while (!throttled.value) {
             val (claimed, claim) = entry.step { it.claimNext(connections) }
             if (claim == null) return
             val head = claimed.head
@@ -88,7 +89,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     }
 
     private suspend fun stream(claim: SpoolClaim, turns: TurnPacer) {
-        client.withResponse(request().build()) { response, _ ->
+        client.withResponse(request().build()) { response ->
             val length = try {
                 checkedMediaLength(response, Long.MAX_VALUE)
             } catch (failure: IOException) {
@@ -102,6 +103,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     }
 
     private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.withTurn {
+        if (throttled.value) return@withTurn
         val validator = checkNotNull(head.validator)
         val end = checkNotNull(claim.end)
         val request = request()
@@ -109,7 +111,7 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
             .header("If-Range", validator)
             .withoutRateLimitRecording()
             .build()
-        client.withResponse(request) { response, _ ->
+        client.withResponse(request) { response ->
             when (response.rangeAnswer(claim, head, validator)) {
                 RangeAnswer.Partial -> {
                     backoffMs.set(FIRST_BACKOFF_MS)
@@ -135,15 +137,18 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
     private suspend fun pump(input: InputStream, claim: SpoolClaim, turns: TurnPacer? = null) = PartWriter(entry).use { writer ->
         val buffer = ByteArray(BUFFER_BYTES)
         var sinceChunk = 0L
+        var received = 0L
         while (true) {
             currentCoroutineContext().ensureActive()
             sinceChunk = chunkBoundary(sinceChunk, turns)
             val read = input.read(buffer)
             if (read < 0) {
+                if (received == 0L) throw IOException("The media host ended the response before sending any bytes")
                 advance { it.endOfStream(claim.id) }
                 return@use
             }
             sinceChunk += read
+            received += read
             if (!offer(claim, buffer, read, writer)) return@use
         }
     }
@@ -173,7 +178,11 @@ internal class SpoolTransfer(private val entry: SpoolEntry, private val client: 
         return true
     }
 
-    private fun request() = mediaRequest(entry.request.url, entry.request.headers).newBuilder()
+    private fun request() = try {
+        mediaRequest(entry.request.url, entry.request.headers)
+    } catch (invalid: IllegalArgumentException) {
+        throw IOException(invalid)
+    }.newBuilder()
         .tag(NetworkUsage.Stack::class.java, entry.request.usage)
 
     private fun end(claim: SpoolClaim, failure: SpoolFailure) {

@@ -62,12 +62,30 @@ class MediaAdmission(
 
     internal fun <T> read(value: () -> T): T = synchronized(lock, value)
 
-    internal fun reserve(transfer: AdmissionTransfer, consumer: AdmissionConsumer) = update {
-        if (consumer.reservation == null) consumer.reservation = Waiter(transfer, Turn(transfer)).also { waiter -> waiting += waiter }
+    internal fun reserve(transfer: AdmissionTransfer): Boolean {
+        var reserved = false
+        update {
+            val busy = waiting.any { it.transfer === transfer } || running.any { it.transfer === transfer }
+            reserved = !busy && transfer.currentRole() != null
+            if (reserved) transfer.reservation = Waiter(transfer, Turn(transfer)).also { waiting += it }
+        }
+        return reserved
     }
 
-    internal fun forget(waiter: Waiter) {
+    internal fun cancelReservation(transfer: AdmissionTransfer) = update { transfer.dropReservation() }
+
+    private fun AdmissionTransfer.dropReservation() {
+        reservation?.let(::forget)
+        reservation = null
+    }
+
+    private fun forget(waiter: Waiter) {
         if (!waiting.remove(waiter)) running.remove(waiter.turn)
+    }
+
+    internal fun leave(transfer: AdmissionTransfer, consumer: AdmissionConsumer) = update {
+        transfer.consumers.remove(consumer)
+        if (transfer.consumers.isEmpty()) transfer.dropReservation()
     }
 
     internal fun update(change: () -> Unit) {
@@ -79,7 +97,11 @@ class MediaAdmission(
     }
 
     private suspend fun acquire(transfer: AdmissionTransfer): Turn {
-        val waiter = read(transfer::takeReservation) ?: Waiter(transfer, Turn(transfer)).also { fresh -> update { waiting += fresh } }
+        lateinit var waiter: Waiter
+        update {
+            waiter = transfer.reservation ?: Waiter(transfer, Turn(transfer)).also { waiting += it }
+            transfer.reservation = null
+        }
         var acquired = false
         try {
             waiter.granted.await()
@@ -134,7 +156,8 @@ class MediaAdmission(
 }
 
 class AdmissionTransfer internal constructor(private val admission: MediaAdmission) {
-    private val consumers = ArrayList<AdmissionConsumer>()
+    internal val consumers = ArrayList<AdmissionConsumer>()
+    internal var reservation: MediaAdmission.Waiter? = null
 
     val role: AdmissionRole? get() = admission.read(::currentRole)
 
@@ -147,36 +170,19 @@ class AdmissionTransfer internal constructor(private val admission: MediaAdmissi
 
     internal fun update(change: () -> Unit) = admission.update(change)
 
-    internal fun reserve(consumer: AdmissionConsumer) = admission.reserve(this, consumer)
+    fun reserve(): Boolean = admission.reserve(this)
 
-    internal fun takeReservation(): MediaAdmission.Waiter? =
-        consumers.firstNotNullOfOrNull { consumer -> consumer.reservation?.also { consumer.reservation = null } }
+    fun cancelReservation() = admission.cancelReservation(this)
 
-    internal fun cancelReservation(consumer: AdmissionConsumer) = admission.update { consumer.dropReservation() }
-
-    internal fun leave(consumer: AdmissionConsumer) = admission.update {
-        consumers.remove(consumer)
-        consumer.dropReservation()
-    }
-
-    private fun AdmissionConsumer.dropReservation() {
-        reservation?.let(admission::forget)
-        reservation = null
-    }
+    internal fun leave(consumer: AdmissionConsumer) = admission.leave(this, consumer)
 }
 
 class AdmissionConsumer internal constructor(private val transfer: AdmissionTransfer, role: AdmissionRole) : AutoCloseable {
     @Volatile private var current = role
 
-    internal var reservation: MediaAdmission.Waiter? = null
-
     var role: AdmissionRole
         get() = current
         set(value) = transfer.update { current = value }
-
-    fun reserve() = transfer.reserve(this)
-
-    fun cancelReservation() = transfer.cancelReservation(this)
 
     override fun close() = transfer.leave(this)
 }

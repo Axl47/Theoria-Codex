@@ -48,11 +48,9 @@ private suspend fun <T> followingRole(
     role: StateFlow<AdmissionRole>,
     hold: suspend () -> Unit,
     read: (File) -> T,
-): T = coroutineScope {
-    openViewerGif(context, source, location, role.value, hold) { lease ->
-        val follow = launch { role.collect { lease.role = it } }
-        read(completeViewerGif(lease)).also { follow.cancel() }
-    }.also { coroutineContext.cancelChildren() }
+): T {
+    val request = gifRequest(source, location)
+    return viewerSpool(context).open(request, role, gifSeed(context, source, request), hold) { lease -> read(completeViewerGif(lease)) }
 }
 
 suspend fun markCurrentViewerGifs(context: Context, source: SourceKey, locations: List<String>) =
@@ -74,9 +72,11 @@ internal suspend fun <T> openViewerGif(
     block: suspend (SpoolLease) -> T,
 ): T {
     val request = gifRequest(source, location)
-    val seed = { file: File -> copyCachedMediaBytes(context, source, request.url, file, MAX_VIEWER_GIF_BYTES) }
-    return viewerSpool(context).open(request, role, seed, hold, block)
+    return viewerSpool(context).open(request, role, gifSeed(context, source, request), hold, block)
 }
+
+private fun gifSeed(context: Context, source: SourceKey, request: SpoolRequest): (File) -> Boolean =
+    { file -> copyCachedMediaBytes(context, source, request.url, file, MAX_VIEWER_GIF_BYTES) }
 
 private suspend fun completeViewerGif(lease: SpoolLease): File =
     withTimeoutOrNull(GIF_DOWNLOAD_TIMEOUT_MS) { lease.awaitComplete() } ?: throw IOException("GIF download timed out")

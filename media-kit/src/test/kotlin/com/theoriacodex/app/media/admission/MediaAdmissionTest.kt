@@ -157,16 +157,19 @@ class MediaAdmissionTest {
     }
 
     @Test
-    fun `a reserved place is ranked from the moment it is reserved, the transfer's next step takes it, and leaving gives it up (ADR 0234)`() = runTest {
+    fun `a transfer's one reserved place is ranked from the moment it is reserved, its next step takes it, and its last consumer leaving gives it up (ADR 0234)`() = runTest {
         val admission = MediaAdmission(turns = 1)
         val steps = Steps(this, admission)
         steps.start("held", NEXT_SWIPE)
         runCurrent()
         val reserving = admission.transfer()
-        reserving.join(NEXT_SWIPE).reserve()
+        reserving.join(NEXT_SWIPE)
+        reserving.reserve()
+        reserving.reserve()
         steps.start("later", NEXT_SWIPE)
         val leaving = admission.transfer()
-        val gone = leaving.join(NEXT_SWIPE).apply { reserve() }
+        val gone = leaving.join(NEXT_SWIPE)
+        leaving.reserve()
         steps.start("distant", DISTANT_PREFETCH)
         runCurrent()
 

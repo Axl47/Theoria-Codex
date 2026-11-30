@@ -39,6 +39,8 @@ internal class ScriptedMediaHost(
 
     @Volatile var status: Int? = null
 
+    @Volatile var emptyBodies = false
+
     @Volatile var stalls = 0
 
     @Volatile var stallAfter = 0L
@@ -89,8 +91,11 @@ internal class ScriptedMediaHost(
             .apply { etag?.let { header("ETag", it) } }
             .apply { if (acceptsRanges) header("Accept-Ranges", "bytes") }
             .apply { contentRange?.let { header("Content-Range", it) } }
-            .body(body(call, body, pacing).asResponseBody("image/gif".toMediaType(), if (declaresLength) body.size.toLong() else -1))
+            .body(sent(call, body, pacing).asResponseBody("image/gif".toMediaType(), if (declaresLength) body.size.toLong() else -1))
             .build()
+
+    private fun sent(call: Call, body: ByteArray, pacing: Pacing) =
+        body(call, if (emptyBodies) ByteArray(0) else body, pacing)
 
     private fun body(call: Call, body: ByteArray, pacing: Pacing) = object : ForwardingSource(Buffer().write(body)) {
         private var position = 0L

@@ -596,7 +596,7 @@ class ViewerViewModelPrefetchTest {
             if (media.kind != com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) return@ViewerMediaPrefetcher prefetch(media)
             val transfer = admission.transfer()
             val consumer = transfer.join(role.value)
-            if (!role.value.onScreen) consumer.reserve()
+            if (!role.value.onScreen) transfer.reserve()
             coroutineScope {
                 val follow = launch { role.collect { consumer.role = it } }
                 try {

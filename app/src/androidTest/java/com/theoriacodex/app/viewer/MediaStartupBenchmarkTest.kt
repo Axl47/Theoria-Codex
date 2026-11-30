@@ -112,7 +112,7 @@ class MediaStartupBenchmarkTest {
         scope.cancel()
         val served = server.snapshot().optJSONObject("/$name") ?: JSONObject()
         val fileBytes = File(media, name).length()
-        File(context.cacheDir, "viewer-gif-bytes").deleteRecursively()
+        File(context.cacheDir, "media-spool").deleteRecursively()
         reportMediaBench(
             instrumentation,
             scenario,

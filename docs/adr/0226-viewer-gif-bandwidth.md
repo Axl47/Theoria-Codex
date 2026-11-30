@@ -45,4 +45,6 @@ The current GIF's wait no longer grows with how many neighbour GIFs are queued, 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `a 429 after the stream has stalled holds every new range until the backoff ends (ADR 0226, 0233)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `cancelling the last consumer cancels the stream and every range (ADR 0226, 0233)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `the budget evicts the oldest idle file, counts a file still arriving and never evicts the current page (ADR 0226, 0233)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `a speculative turn granted after its hold applies again gives the turn back and waits before it sends a request (ADR 0226, 0233)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `a speculative lease whose hold applies before its first turn leaves the turn to other downloads while it waits (ADR 0226, 0233, 0234)`
 
