@@ -98,7 +98,7 @@ class SpoolGifFetcherTest {
     }
 
     @Test
-    fun `only a feed card is timed: a feed preload and the Viewer's fallback image record no start of their own (ADR 0227, 0235)`() = fetchTest {
+    fun `only a feed card is timed, while a feed preload and the Viewer's fallback image record no start of their own (ADR 0227, 0235)`() = fetchTest {
         val spool = spool(ScriptedMediaHost(tinyDelayGif().bytes))
         fetch(spool, kind = ProgressiveGif.FEED_PRELOAD).source.close()
         fetch(spool, kind = ProgressiveGif.VIEWER_FALLBACK).source.close()

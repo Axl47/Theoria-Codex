@@ -50,7 +50,7 @@ internal fun FeedImagePreloadEffect(entries: List<Post?>, gridState: LazyStagger
 private fun preloadRequest(context: Context, post: Post, screenWidthPx: Int): ImageRequest? {
     val primary = previewMediaDeliveryPlan(post).primary ?: return null
     val decodeSize = feedPreviewDecodeSize(screenWidthPx, previewAspectRatio(post))
-    return buildFeedImageRequest(context, primary.location, post.id.source, decodeSize, ProgressiveGif.FEED_PRELOAD.takeIf { isGifMediaRef(primary.ref) })
+    return buildFeedImageRequest(context, primary.location, post.id.source, decodeSize, progressiveGif = ProgressiveGif.FEED_PRELOAD.takeIf { isGifMediaRef(primary.ref) })
         .newBuilder()
         .setParameter(FEED_PRELOAD_PARAMETER, true, memoryCacheKey = null)
         .build()

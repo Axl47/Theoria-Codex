@@ -139,7 +139,5 @@ internal suspend fun <T> openViewerGifStream(
     block: suspend (ViewerGifStream) -> T,
 ): T = openViewerGif(context, source, location, role) { lease -> block(ViewerGifStream(lease)) }
 
-private fun viewerGifPageRole(current: Boolean): AdmissionRole = if (current) AdmissionRole.ACTIVE else AdmissionRole.VISIBLE_CARD
-
 internal const val VIEWER_GIF_FIRST_FRAME_MAX_BYTES = 16 * 1024 * 1024
 private const val VIEWER_GIF_STREAM_TIMEOUT_MS = 120_000L
