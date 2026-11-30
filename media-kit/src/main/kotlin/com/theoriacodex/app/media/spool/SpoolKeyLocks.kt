@@ -22,7 +22,7 @@ internal class SpoolKeyLocks {
         return null
     }
 
-    fun idle(key: String): Boolean = tryLock(key)?.release() != null
+    fun idle(key: String): Boolean = synchronized(slots) { key !in slots }
 
     private fun unlock(key: String, slot: Slot) {
         slot.mutex.unlock()

@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,14 +52,17 @@ class MediaSpoolLockScopeTest {
                 driver.complete(lease.entry to checkNotNull(lease.entry.transfer))
             }
         }
-        val (entry, job) = driver.await()
-        until { entry.transfer == null }
-        host.holdWholeAfter = Long.MAX_VALUE
-        withTimeout(OTHER_KEY_MS) {
-            spool.open(other, AdmissionRole.ACTIVE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+        try {
+            val (entry, job) = driver.await()
+            until { entry.transfer == null }
+            host.holdWholeAfter = Long.MAX_VALUE
+            withTimeout(OTHER_KEY_MS) {
+                spool.open(other, AdmissionRole.ACTIVE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+            }
+            assertTrue("the first key's drain was still waiting", !job.isCompleted && first.isActive)
+        } finally {
+            host.release()
         }
-        assertTrue("the first key's drain was still waiting", !job.isCompleted && first.isActive)
-        host.release()
         first.await()
     }
 
@@ -71,12 +75,15 @@ class MediaSpoolLockScopeTest {
         val seeded = scope.async {
             spool.open(request, AdmissionRole.VISIBLE_CARD, seed = { copying.countDown(); finish.await(); false }) { lease -> lease.awaitComplete().length() }
         }
-        copying.await()
-        withTimeout(OTHER_KEY_MS) {
-            spool.open(other, AdmissionRole.VISIBLE_CARD) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+        try {
+            copying.await()
+            withTimeout(OTHER_KEY_MS) {
+                spool.open(other, AdmissionRole.VISIBLE_CARD) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+            }
+            assertTrue("the first key's seed was still copying", seeded.isActive && finish.count == 1L)
+        } finally {
+            finish.countDown()
         }
-        assertTrue("the first key's seed was still copying", seeded.isActive && finish.count == 1L)
-        finish.countDown()
         assertEquals(SMALL.toLong(), seeded.await())
     }
 
@@ -172,14 +179,18 @@ class MediaSpoolLockScopeTest {
             ignoresCancel = true
         }
         val spool = spool(host, admission = admission, drainMs = SHORT_DRAIN_MS)
-        val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
-            until { host.heldBodies.get() > 0 }
-            checkNotNull(lease.entry.transfer)
+        val driver = try {
+            val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                until { host.heldBodies.get() > 0 }
+                checkNotNull(lease.entry.transfer)
+            }
+            assertTrue("the abandoned driver's ranges were still blocked", !driver.isCompleted && host.heldBodies.get() > 0)
+            val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+            withTimeout(OTHER_KEY_MS) { waiting.withTurn { } }
+            driver
+        } finally {
+            host.release()
         }
-        assertTrue("the abandoned driver's ranges were still blocked", !driver.isCompleted && host.heldBodies.get() > 0)
-        val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
-        withTimeout(OTHER_KEY_MS) { waiting.withTurn { } }
-        host.release()
         driver.join()
     }
 
@@ -213,6 +224,7 @@ class MediaSpoolLockScopeTest {
             withTimeout(OTHER_KEY_MS) {
                 spool.open(other, AdmissionRole.ACTIVE) { lease -> assertArrayEquals(bytes, lease.awaitComplete().readBytes()) }
             }
+            delay(QUIET_MS)
             assertTrue("the retire was still waiting for the writer", failed.isActive && blockedOn(holder))
             assertEquals("the same key's reopen waited for the fence", 0, reopened.get())
             reopen to System.nanoTime()
@@ -247,6 +259,31 @@ class MediaSpoolLockScopeTest {
         assertEquals("the cancelled open, the other key's open and the reopen asked for their keys while the seed ran", 4, asks.before(released))
     }
 
+    @Test
+    fun `an eviction does not count a file another eviction is still deleting, so it keeps an entry the budget fits (ADR 0236)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL))
+        val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
+        val evicted = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry }
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread { synchronized(evicted) { entered.countDown(); release.await() } }
+        entered.await()
+        val firstPass = try {
+            val firstPass = scope.async { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
+            until { blockedOn(holder) }
+            spool.markCurrent(listOf(request.key))
+            spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
+            assertTrue("the first eviction was still deleting the other file", blockedOn(holder))
+            assertNotNull("the second eviction kept the file the budget fits once the first deletion ends", spool.completedFile(other.key))
+            firstPass
+        } finally {
+            release.countDown()
+        }
+        firstPass.await()
+        until { spool.completedFile(request.key) == null }
+        assertNotNull(spool.completedFile(other.key))
+    }
+
     private class KeyAsks : SpoolLockObserver {
         private val asked = Collections.synchronizedList(ArrayList<Long>())
 
@@ -267,7 +304,10 @@ class MediaSpoolLockScopeTest {
         admission: MediaAdmission = MediaAdmission(),
         drainMs: Long = SHORT_DRAIN_MS,
         observer: SpoolLockObserver = SpoolLockObserver.None,
-    ) = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = admission, drainMs = drainMs, observer = observer)
+        budget: SpoolBudget = SpoolBudget(),
+    ) = MediaSpool(
+        temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = STALL_MS, admission = admission, drainMs = drainMs, observer = observer,
+    )
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 

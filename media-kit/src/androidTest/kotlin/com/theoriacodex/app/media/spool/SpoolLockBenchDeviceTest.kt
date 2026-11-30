@@ -80,7 +80,7 @@ class SpoolLockBenchDeviceTest {
             try {
                 spool.open(SpoolRequest(url(index), emptyMap()), role, seed) { lease ->
                     record(if (role.onScreen) "card_open_to_lease" else "preload_open_to_lease", System.nanoTime() - asked)
-                    runCatching { lease.awaitComplete() }
+                    lease.awaitComplete()
                     awaitCancellation()
                 }
             } catch (failure: IOException) {

@@ -347,6 +347,7 @@ internal class MediaSpool(
             if (attached.get() == null) {
                 replaced?.let { withContext(NonCancellable) { retire(it) } }
                 val entry = newEntry(request, seed, transfer)
+                currentCoroutineContext().ensureActive()
                 locked(SpoolLockSite.ATTACH) {
                     entries[request.key] = entry
                     register(entry, consumer, hold, reservation, attached)
@@ -483,7 +484,7 @@ internal class MediaSpool(
     private fun evictions(): List<Eviction> {
         val files = directory.listFiles().orEmpty().filter(File::isFile).groupBy(::keyOf)
         val tracked = entries.map { (key, entry) -> SpoolUsage(key, entry.state.value, key in currentKeys, entry.lastUsed) }
-        val untracked = (files - entries.keys).map { (key, group) ->
+        val untracked = (files - entries.keys).filterKeys(keys::idle).map { (key, group) ->
             SpoolUsage(key, group.sumOf(File::length), retained = key in currentKeys, lastUsed = group.maxOf(File::lastModified))
         }
         val evicted = spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles).mapNotNull { key ->

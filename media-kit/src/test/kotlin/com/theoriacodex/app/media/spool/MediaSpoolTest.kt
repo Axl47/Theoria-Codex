@@ -609,16 +609,21 @@ class MediaSpoolTest {
             until { transfer.role == AdmissionRole.DISTANT_PREFETCH }
 
             val reserving = scope.launch { spool.open(request, AdmissionRole.NEXT_SWIPE) { } }
-            until { transfer.role == AdmissionRole.NEXT_SWIPE }
+            until { admission.read { transfer.reservation != null } }
             val joined = CompletableDeferred<SpoolOrigin>()
-            val joiner = scope.launch { spool.open(request, AdmissionRole.ACTIVE) { lease -> joined.complete(lease.origin); awaitCancellation() } }
-            until { transfer.role == AdmissionRole.ACTIVE }
+            val joiner = scope.launch {
+                spool.open(request, AdmissionRole.DISTANT_PREFETCH) { lease -> joined.complete(lease.origin); awaitCancellation() }
+            }
+            until { admission.read { transfer.consumers.size } == WAITING_OPENERS }
+            val probe = scope.async { admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }.withTurn { } }
+            delay(SETTLE_MS)
+            assertTrue("the waiting opener's reservation held the only speculative turn", probe.isActive)
             reserving.cancel()
+            withTimeout(SETTLE_MS * 4) { probe.await() }
+            assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
             assertTrue("every opener was still waiting behind the key's seed", !blocker.isCompleted && !joined.isCompleted)
             release.countDown()
             assertEquals(SpoolOrigin.COMPLETE, joined.await())
-            val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
-            withTimeout(SETTLE_MS * 4) { waiting.withTurn { } }
             joiner.cancelAndJoin()
             blocker.cancelAndJoin()
         }
@@ -646,6 +651,7 @@ class MediaSpoolTest {
         const val POLL_MS = 5L
         const val STALL_MS = 200L
         const val SETTLE_MS = 150L
+        const val WAITING_OPENERS = 3
         const val NANOS_PER_MILLI = 1_000_000L
         const val HTTP_NOT_FOUND = 404
         const val HTTP_FOUND = 302
