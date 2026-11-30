@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -126,7 +127,7 @@ class MediaAdmissionTest {
     }
 
     @Test
-    fun `assigned roles change together before the next grant (ADR 0234)`() = runTest {
+    fun `changes inside a batch all apply before the next grant (ADR 0234)`() = runTest {
         val admission = MediaAdmission(turns = 1)
         val steps = Steps(this, admission)
         val opened = steps.start("opened", NEXT_SWIPE)
@@ -134,9 +135,50 @@ class MediaAdmissionTest {
         val adjacent = steps.start("adjacent", DISTANT_PREFETCH)
         runCurrent()
 
-        admission.assign(mapOf(opened to ACTIVE, adjacent to NEXT_SWIPE))
+        admission.batch {
+            opened.role = ACTIVE
+            adjacent.role = NEXT_SWIPE
+        }
         runCurrent()
         assertEquals(listOf("opened", "adjacent"), steps.started)
+    }
+
+    @Test
+    fun `a transfer whose consumers have all left gets no turn (ADR 0234)`() = runTest {
+        val steps = Steps(this, MediaAdmission(turns = 1))
+        steps.start("held", NEXT_SWIPE)
+        val orphan = steps.start("orphan", NEXT_SWIPE)
+        steps.start("wanted", DISTANT_PREFETCH)
+        runCurrent()
+
+        orphan.close()
+        steps.finishInTurn("held")
+        assertEquals(listOf("held", "wanted"), steps.started)
+    }
+
+    @Test
+    fun `a cancelled caller never runs its step, even when granted at once or promoted on screen before it resumes (ADR 0234)`() = runTest {
+        val admission = MediaAdmission(turns = 1)
+        val steps = Steps(this, admission)
+        var ran = false
+        backgroundScope.launch {
+            coroutineContext.job.cancel()
+            admission.transfer().also { it.join(NEXT_SWIPE) }.withTurn { ran = true }
+        }
+        runCurrent()
+        assertEquals(false, ran)
+
+        steps.start("held", NEXT_SWIPE)
+        val promoted = steps.start("promoted", DISTANT_PREFETCH)
+        runCurrent()
+        promoted.role = ACTIVE
+        steps.jobs.getValue("promoted").cancel()
+        runCurrent()
+        promoted.role = DISTANT_PREFETCH
+        steps.finishInTurn("held")
+        steps.start("after", DISTANT_PREFETCH)
+        runCurrent()
+        assertEquals(listOf("held", "after"), steps.started)
     }
 
     @Test
@@ -225,7 +267,7 @@ class MediaAdmissionTest {
         fun gate(name: String) = gates.getOrPut(name) { CompletableDeferred() }
 
         fun start(name: String, role: AdmissionRole): AdmissionConsumer =
-            admission.transfer().join(role).also { consumer -> start(name, consumer.transfer) }
+            admission.transfer().let { transfer -> transfer.join(role).also { start(name, transfer) } }
 
         fun start(name: String, transfer: AdmissionTransfer) {
             jobs[name] = test.backgroundScope.launch {

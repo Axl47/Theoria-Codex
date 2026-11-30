@@ -19,9 +19,11 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -209,10 +211,12 @@ class ViewerViewModelPrefetchTest {
         runCurrent()
         assertEquals(listOf(keys[3]), started)
 
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1]), request(keys[2]))))
+        runCurrent()
         val close = ViewerPrefetchRequest(keys[3], distance = 1, decode = true)
         owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1]), request(keys[2]), close)))
         runCurrent()
-        assertEquals(listOf(keys[3], keys[3], keys[1], keys[2]), started)
+        assertEquals(listOf(keys[3], keys[1], keys[2], keys[3]), started)
 
         owner.onAction(ViewerAction.QueuePrefetch(listOf(close)))
         runCurrent()
@@ -448,5 +452,58 @@ class ViewerViewModelPrefetchTest {
         runCurrent()
 
         assertEquals(listOf(keys[4], keys[2]), started)
+    }
+
+    @Test
+    fun `a swipe that cancels a neighbour hands its turn to the new next-swipe neighbour, even when cancellation resumes at once (ADR 0234)`() = runTest {
+        val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+                started += media.key
+                awaitCancellation()
+            },
+            scopeOverride = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+        )
+        owner.replaceSession(session("swipe-cancel", listOf(post("gallery", media = (0..5).map { index -> image("$index.jpg") }))))
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), keys[0], 0L))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1), request(keys[2]))))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1), request(keys[2]), request(keys[5], distance = 5), request(keys[3], distance = 3))))
+        assertEquals(listOf(keys[1], keys[2]), started)
+
+        owner.onAction(ViewerAction.SelectMedia(2))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1), request(keys[3], distance = 1), request(keys[5], distance = 3))))
+
+        assertEquals(listOf(keys[1], keys[2], keys[3]), started)
+    }
+
+    @Test
+    fun `opening a downloading GIF gives its turn to a newly wanted next-swipe neighbour before an older distant waiter (ADR 0234)`() = runTest {
+        val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+                started += media.key
+                awaitCancellation()
+            },
+            scopeOverride = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+        )
+        val media = listOf(image("0.jpg"), gif("1.gif"), image("2.jpg"), image("3.jpg"), image("4.jpg"))
+        owner.replaceSession(session("fresh-contender", listOf(post("gallery", media = media))))
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        val session = requireNotNull(owner.state.value.session)
+        owner.onAction(ViewerAction.MediaReady(session, keys[0], 0L))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1), request(keys[2]))))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1), request(keys[2]), request(keys[3], distance = 3))))
+        runCurrent()
+        assertEquals(setOf(keys[1], keys[2]), started.toSet())
+
+        owner.onAction(ViewerAction.SelectMedia(1))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[0], distance = 1), request(keys[2], distance = 1), request(keys[3]))))
+        runCurrent()
+
+        assertEquals(keys[0], started.last())
+        assertFalse(keys[3] in started)
     }
 }

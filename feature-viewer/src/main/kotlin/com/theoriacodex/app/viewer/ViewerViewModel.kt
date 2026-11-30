@@ -76,7 +76,7 @@ class ViewerViewModel(
     private val playbackModeProvider: () -> ViewerPlaybackMode,
     scopeOverride: CoroutineScope? = null,
     commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
-    private val admission: MediaAdmission = MediaAdmission(),
+    private val admission: MediaAdmission = MediaAdmission.shared,
 ) : ViewModel(), RouteStateOwner<ViewerUiState, ViewerAction, ViewerEffect.Route> {
     private val lock = Any()
     private val workScope = scopeOverride ?: viewModelScope
@@ -84,7 +84,7 @@ class ViewerViewModel(
     private val sessionJobs = mutableMapOf<ViewerWorkKey, Job>()
     private val recordedVisiblePosts = mutableSetOf<PostId>()
     private val prefetchConsumers = mutableMapOf<ViewerPrefetchTarget, AdmissionConsumer>()
-    private var desiredPrefetchKeys = emptySet<ViewerMediaKey>()
+    private var desiredPrefetchTargets = emptySet<ViewerPrefetchTarget>()
     private val downloadingGifs = mutableMapOf<ViewerMediaKey, Job>()
     private val prefetchLedger = ViewerPrefetchLedger()
     private val firstMediaShown = MutableStateFlow(false)
@@ -241,7 +241,7 @@ class ViewerViewModel(
         val post = resolved.keepingListingDataOf(listed)
         synchronized(lock) {
             sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>().filter { it.target.key.postId == post.id }
-                .forEach { key -> sessionJobs.remove(key)?.cancel() }
+                .forEach(::cancelPrefetch)
             if (recovered) sessionJobs.remove(ViewerWorkKey.Resolution(post.id))?.cancel()
             prefetchLedger.forget(post.id)
         }
@@ -423,23 +423,30 @@ class ViewerViewModel(
         request: ViewerPrefetchRequest,
         media: ViewerMediaState,
     ) {
-        val downloaded = prefetchLedger.isDownloaded(request.target)
-        val consumer = admission.transfer().join(request.role)
+        val key = ViewerWorkKey.Prefetch(request.target)
+        if (media.kind != ViewerMediaKind.GIF && prefetchLedger.isDownloaded(request.target)) {
+            launchSessionJob(key) {
+                awaitFirstMediaShown()
+                runPrefetch(session, request, media)
+            }
+            return
+        }
+        val transfer = admission.transfer()
+        val consumer = transfer.join(request.role)
         prefetchConsumers[request.target] = consumer
-        val transfer = consumer.transfer
-        val job = launchSessionJob(ViewerWorkKey.Prefetch(request.target)) {
+        launchSessionJob(key) {
             if (media.kind == ViewerMediaKind.GIF) return@launchSessionJob withTurnWhileCurrentSettled(transfer) { runGifPrefetch(session, request, media) }
             awaitFirstMediaShown()
-            if (downloaded) {
-                runPrefetch(session, request, media)
-            } else {
-                transfer.withTurn { runPrefetch(session, request, media) }
-            }
-        }
-        job.invokeOnCompletion {
+            transfer.withTurn { runPrefetch(session, request, media) }
+        }.invokeOnCompletion {
             consumer.close()
             synchronized(lock) { prefetchConsumers.remove(request.target, consumer) }
         }
+    }
+
+    private fun cancelPrefetch(key: ViewerWorkKey.Prefetch) {
+        prefetchConsumers.remove(key.target)?.close()
+        sessionJobs.remove(key)?.cancel()
     }
 
     private suspend fun withTurnWhileCurrentSettled(transfer: AdmissionTransfer, block: suspend () -> Unit) = coroutineScope {
@@ -473,7 +480,7 @@ class ViewerViewModel(
     ) {
         currentCoroutineContext().ensureActive()
         synchronized(lock) {
-            if (request.key !in desiredPrefetchKeys) throw CancellationException("Prefetch superseded")
+            if (request.target !in desiredPrefetchTargets) throw CancellationException("Prefetch superseded")
         }
         val result = runCatchingPreservingCancellation {
             mediaPrefetcher.prefetch(session, media, request).also { currentCoroutineContext().ensureActive() }
@@ -508,19 +515,15 @@ class ViewerViewModel(
                 .toList()
             val wantedTargets = wanted.map { (request, _) -> request.target }.toSet()
             val gifKeys = downloadingGifs.keys.filter { key -> key == current.currentMedia?.key }.toSet()
-            desiredPrefetchKeys = wantedTargets.mapTo(mutableSetOf(), ViewerPrefetchTarget::key) + gifKeys
-            sessionJobs.keys
-                .filterIsInstance<ViewerWorkKey.Prefetch>()
-                .filterNot { key -> key.target in wantedTargets || key.target.key in gifKeys }
-                .forEach { key -> sessionJobs.remove(key)?.cancel() }
+            val prefetches = sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>()
+            desiredPrefetchTargets = wantedTargets + prefetches.map(ViewerWorkKey.Prefetch::target).filter { target -> target.key in gifKeys }
             val roles = wanted.associate { (request, _) -> request.target to request.role }
-            admission.assign(
-                prefetchConsumers.mapNotNull { (target, consumer) ->
-                    (roles[target] ?: AdmissionRole.ACTIVE.takeIf { target.key in gifKeys })?.let { role -> consumer to role }
-                }.toMap(),
-            )
-            wanted.sortedByDescending { (request, _) -> request.role }.forEach { (request, media) ->
-                if (ViewerWorkKey.Prefetch(request.target) !in sessionJobs) launchPrefetch(session, request, media)
+            admission.batch {
+                prefetches.filterNot { key -> key.target in desiredPrefetchTargets }.forEach(::cancelPrefetch)
+                prefetchConsumers.forEach { (target, consumer) -> consumer.role = roles[target] ?: AdmissionRole.ACTIVE }
+                wanted.sortedByDescending { (request, _) -> request.role }.forEach { (request, media) ->
+                    if (ViewerWorkKey.Prefetch(request.target) !in sessionJobs) launchPrefetch(session, request, media)
+                }
             }
         }
     }
@@ -540,8 +543,10 @@ class ViewerViewModel(
         }
 
     private fun cancelSessionJobs() {
-        desiredPrefetchKeys = emptySet()
+        desiredPrefetchTargets = emptySet()
         prefetchLedger.clear()
+        prefetchConsumers.values.toList().forEach(AdmissionConsumer::close)
+        prefetchConsumers.clear()
         sessionJobs.values.toList().forEach(Job::cancel)
         sessionJobs.clear()
     }
