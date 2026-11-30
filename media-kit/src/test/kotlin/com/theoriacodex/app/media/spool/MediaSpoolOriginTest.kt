@@ -45,6 +45,7 @@ class MediaSpoolOriginTest {
             assertEquals(INITIAL_TRANSFER, lease.entry.state.value.transferId)
         }
         assertTrue("no range was issued", host.ranges.isNotEmpty())
+        assertEquals("the first stream did not finish the file", 1, host.wholeRequests)
     }
 
     @Test
