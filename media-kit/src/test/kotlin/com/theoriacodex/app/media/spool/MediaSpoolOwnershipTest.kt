@@ -130,24 +130,23 @@ class MediaSpoolOwnershipTest {
             ignoresCancel = true
         }
         val spool = MediaSpool(temporary.newFolder(), host.client, scope = scope)
-        val abandoned = CompletableDeferred<SpoolEntry>()
+        val abandoned = CompletableDeferred<Pair<SpoolEntry, Long>>()
         val other = scope.async {
-            abandoned.await().state.first { it.readers == 0 }
-            val waited = System.nanoTime()
+            val (entry, left) = abandoned.await()
+            entry.state.first { it.readers == 0 }
             spool.open(SpoolRequest("$URL?other", emptyMap()), AdmissionRole.ACTIVE) { lease ->
-                (System.nanoTime() - waited).also { lease.awaitComplete() }
+                (System.nanoTime() - left).also { lease.awaitComplete() }
             }
         }
         val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
             until { lease.view.contiguousPrefix > 0 }
             host.holdWholeAfter = Long.MAX_VALUE
-            abandoned.complete(lease.entry)
-            checkNotNull(lease.entry.transfer)
+            checkNotNull(lease.entry.transfer).also { abandoned.complete(lease.entry to System.nanoTime()) }
         }
         val attachMs = TimeUnit.NANOSECONDS.toMillis(other.await())
-        assertTrue("the other key's attach waited $attachMs ms", attachMs < DRAIN_BOUND_MS)
+        assertTrue("the other key's attach came $attachMs ms after the first lease left", attachMs < DRAIN_BOUND_MS)
         assertEquals(1, host.heldBodies.get())
-        val entry = abandoned.await()
+        val entry = abandoned.await().first
         host.release()
         driver.join()
         assertTrue(entry.part(entry.state.value.transferId).parentFile?.list().orEmpty().none { it.startsWith(entry.partPrefix) })
