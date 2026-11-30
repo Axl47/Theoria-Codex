@@ -127,12 +127,15 @@ class ScenarioTest(unittest.TestCase):
 
     def test_a_result_is_refused_unless_it_ran_under_the_requested_conditions_adr_0227(self) -> None:
         args = argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, connect_ms=150, connection_mbps=8.0)
-        bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 150, "connectionMbps": 8}}, args)
+        bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 150, "connectionMbps": 8}}, args, ranges=True)
+        bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 150, "connectionMbps": 8, "ranges": False}}, args, ranges=False)
         with self.assertRaises(RuntimeError):
-            bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 0, "connectionMbps": 0}}, args)
+            bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 0, "connectionMbps": 0}}, args, ranges=True)
         with self.assertRaises(RuntimeError):
-            bench.check_conditions("mp4Faststart", {"metrics": {}}, args)
-        bench.check_conditions("feedToViewer", {"metrics": {}}, argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, connect_ms=0, connection_mbps=0.0))
+            bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 150, "connectionMbps": 8, "ranges": True}}, args, ranges=False)
+        with self.assertRaises(RuntimeError):
+            bench.check_conditions("mp4Faststart", {"metrics": {}}, args, ranges=True)
+        bench.check_conditions("feedToViewer", {"metrics": {}}, argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, connect_ms=0, connection_mbps=0.0), ranges=True)
 
 
 if __name__ == "__main__":
