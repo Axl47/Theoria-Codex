@@ -29,6 +29,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -235,6 +236,41 @@ class ViewerViewModelPrefetchTest {
         runCurrent()
         assertEquals(emptyList<Any>(), resumed)
         owner.onAction(ViewerAction.MediaReady(session, keys[2], 0L))
+        runCurrent()
+        assertEquals(listOf(keys[1]), resumed)
+    }
+
+    @Test
+    fun `a downloading neighbour's hold that restarts partway through a visit waits only what is left of that visit's limit (ADR 0226)`() = runTest {
+        val chunk = CompletableDeferred<Unit>()
+        val resumed = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _, _, hold ->
+                if (media.kind == com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) {
+                    chunk.await()
+                    withTimeoutOrNull(VIEWER_GIF_HOLD_MAX_MS - 1) { hold() }
+                    hold()
+                    resumed += media.key
+                }
+                ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
+            },
+            scopeOverride = this,
+        )
+        owner.replaceSession(session("gif-restart", listOf(post("gallery", media = listOf(image("0.jpg"), gif("1.gif"), image("2.jpg"))))))
+        val session = requireNotNull(owner.state.value.session)
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        owner.onAction(ViewerAction.MediaReady(session, keys[0], 0L))
+        owner.onAction(queue(keys[1]))
+        runCurrent()
+
+        owner.onAction(ViewerAction.SelectMedia(2))
+        owner.onAction(queue(keys[1]))
+        chunk.complete(Unit)
+        advanceTimeBy(VIEWER_GIF_HOLD_MAX_MS - 1)
+        runCurrent()
+        assertEquals(emptyList<Any>(), resumed)
+        advanceTimeBy(2)
         runCurrent()
         assertEquals(listOf(keys[1]), resumed)
     }

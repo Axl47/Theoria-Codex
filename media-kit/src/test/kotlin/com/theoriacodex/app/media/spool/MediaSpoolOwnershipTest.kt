@@ -12,8 +12,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.Protocol
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,7 +51,7 @@ class MediaSpoolOwnershipTest {
 
     @Test
     fun `a write granted just before its version fell back is refused, so no part of the old version is left behind (ADR 0233)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(MIB))
+        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
         val spool = spool(host)
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
             val entry = lease.entry
@@ -58,6 +60,7 @@ class MediaSpoolOwnershipTest {
                 val granted = entry.state.first { state -> state.claims.any { it.reserved > it.committed } }
                 entry.update { it.fallBack(granted.claims.first { claim -> claim.reserved > claim.committed }.id) }
             }
+            host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
             fall.join()
             assertTrue(entry.state.value.transferId != first)
@@ -97,6 +100,37 @@ class MediaSpoolOwnershipTest {
         assertArrayEquals(current, spool.completedFile(request.key)?.readBytes())
     }
 
+    @Test
+    fun `a resumable entry whose driver outlives the stop timeout is replaced, so reopening it completes while the old body is still blocked (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(MIB), protocol = Protocol.HTTP_2).apply {
+            holdWholeAfter = HELD.toLong()
+            ignoresCancel = true
+        }
+        val spool = spool(host)
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> until { lease.view.contiguousPrefix > 0 } }
+        host.holdWholeAfter = Long.MAX_VALUE
+        withTimeout(REOPEN_MS) {
+            spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
+        }
+        host.release()
+        until { host.openBodies.get() == 0 }
+        delay(SETTLE_MS)
+        assertArrayEquals(host.bytes, spool.completedFile(request.key)?.readBytes())
+    }
+
+    @Test
+    fun `publishing a version deletes the parts its earlier versions left, whoever observes the change (ADR 0233)`() {
+        val directory = temporary.newFolder()
+        val bytes = gif(SMALL)
+        val complete = SpoolState.complete(bytes.size.toLong())
+        val entry = SpoolEntry(request.key, request, directory, complete, MediaAdmission().transfer(), generation = 1, maxConnections = 1)
+        entry.part(complete.transferId - 1).writeBytes(gif(MIB))
+        entry.part(complete.transferId).writeBytes(bytes)
+        entry.finish(complete)
+        assertArrayEquals(bytes, entry.final.readBytes())
+        assertEquals(listOf(entry.final.name), directory.list().orEmpty().toList())
+    }
+
     private fun spool(host: ScriptedMediaHost, admission: MediaAdmission = MediaAdmission()) =
         MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = admission)
 
@@ -115,6 +149,7 @@ class MediaSpoolOwnershipTest {
         const val STALL_MS = 200L
         const val SETTLE_MS = 600L
         const val TIMEOUT_MS = 20_000L
+        const val REOPEN_MS = 5_000L
         const val POLL_MS = 5L
     }
 }
