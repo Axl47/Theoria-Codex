@@ -44,6 +44,7 @@ internal data class SpoolState private constructor(
     val chunksIssued: Int,
     val restarts: Int,
     val outcome: SpoolOutcome?,
+    private val extent: Long,
     private val nextClaimId: Long,
     val policy: SpoolPolicy,
 ) {
@@ -54,11 +55,7 @@ internal data class SpoolState private constructor(
     val parallelRanges: Boolean get() = head != null && head.acceptsRanges && head.length != null &&
         head.validator != null && !rangesRefused
 
-    val diskBytes: Long get() = maxOf(
-        totalLength ?: 0L,
-        completed.lastOrNull()?.end ?: 0L,
-        claims.maxOfOrNull { it.reserved } ?: 0L,
-    )
+    val diskBytes: Long get() = maxOf(totalLength ?: 0L, extent)
 
     val held: Boolean get() = readers > 0 || claims.isNotEmpty()
 
@@ -69,7 +66,7 @@ internal data class SpoolState private constructor(
         if (head == null) return if (claims.isEmpty()) withClaim(start = 0, end = null) else this to null
         if (!parallelRanges) {
             if (claims.isNotEmpty()) return this to null
-            return if (head.validator != null) withClaim(start = 0, end = null) else nextTransfer(restarts).claimNext(connections)
+            return if (head.validator != null) withClaim(start = 0, end = null) else restarted().claimNext(connections)
         }
         val range = nextRange() ?: return this to null
         return copy(chunksIssued = chunksIssued + 1).withClaim(range.start, range.end)
@@ -80,10 +77,10 @@ internal data class SpoolState private constructor(
         check(claim.sequential && claim.committed == 0L) { "Only a sequential answer from byte 0 carries a head" }
         val known = this.head
         if (known == null) {
-            return if (head.length != null && head.length > policy.maxBytes) end(SpoolOutcome.TooLarge) else copy(head = head)
+            return if (head.length != null && head.length > policy.maxBytes) end(SpoolOutcome.TooLarge) else copy(head = head).completedIfWhole()
         }
         if (head.validator != null && head.validator == known.validator && head.length == known.length) return this
-        val restarted = restart()
+        val restarted = restarted()
         if (restarted.outcome != null) return restarted
         return restarted.copy(claims = listOf(claim)).head(claimId, head)
     }
@@ -101,12 +98,10 @@ internal data class SpoolState private constructor(
         val claim = claim(claimId) ?: return this
         if (claim.reserved == claim.committed) return this
         val done = claim.copy(committed = claim.reserved)
-        val next = copy(
+        return copy(
             completed = completed.including(claim.inFlight),
             claims = if (done.committed == done.end) claims - claim else claims.replacing(done),
-        )
-        val length = next.totalLength
-        return if (length != null && next.contiguousPrefix >= length) next.end(SpoolOutcome.Complete) else next
+        ).completedIfWhole()
     }
 
     fun endOfStream(claimId: Long): SpoolState {
@@ -114,8 +109,8 @@ internal data class SpoolState private constructor(
         check(claim.reserved == claim.committed) { "A claim commits its grant before its stream ends" }
         val head = head
         if (!claim.sequential || head == null || head.length != null) return release(claimId)
-        val learned = copy(head = head.copy(length = claim.committed), claims = claims - claim)
-        return if (learned.contiguousPrefix >= claim.committed) learned.end(SpoolOutcome.Complete) else learned
+        if (claim.committed < extent) return restart(claimId)
+        return copy(head = head.copy(length = claim.committed), claims = claims - claim).completedIfWhole()
     }
 
     fun release(claimId: Long): SpoolState = claim(claimId)?.let { copy(claims = claims - it) } ?: this
@@ -123,9 +118,9 @@ internal data class SpoolState private constructor(
     fun refuseRanges(claimId: Long): SpoolState =
         if (claim(claimId) == null) this else copy(rangesRefused = true).release(claimId)
 
-    fun restart(): SpoolState = if (restarts >= policy.maxRestarts) fail() else nextTransfer(restarts + 1)
+    fun restart(claimId: Long): SpoolState = if (claim(claimId) == null) this else restarted()
 
-    fun fail(): SpoolState = if (outcome == null) end(SpoolOutcome.Failed) else this
+    fun fail(claimId: Long): SpoolState = if (claim(claimId) == null) this else end(SpoolOutcome.Failed)
 
     fun attach(): SpoolState = copy(readers = readers + 1)
 
@@ -134,7 +129,7 @@ internal data class SpoolState private constructor(
         return copy(readers = readers - 1)
     }
 
-    private fun nextTransfer(restarts: Int): SpoolState = SpoolState(
+    private fun restarted(): SpoolState = if (restarts >= policy.maxRestarts) end(SpoolOutcome.Failed) else SpoolState(
         transferId = transferId + 1,
         head = null,
         completed = emptyList(),
@@ -142,11 +137,17 @@ internal data class SpoolState private constructor(
         readers = readers,
         rangesRefused = rangesRefused,
         chunksIssued = 0,
-        restarts = restarts,
+        restarts = restarts + 1,
         outcome = null,
+        extent = 0,
         nextClaimId = nextClaimId,
         policy = policy,
     )
+
+    private fun completedIfWhole(): SpoolState {
+        val length = totalLength
+        return if (length != null && contiguousPrefix >= length) end(SpoolOutcome.Complete) else this
+    }
 
     private fun claim(claimId: Long): SpoolClaim? = claims.firstOrNull { it.id == claimId }
 
@@ -180,7 +181,8 @@ internal data class SpoolState private constructor(
     private fun reserve(claim: SpoolClaim, granted: Long): Pair<SpoolState, SpoolGrant> {
         if (granted <= 0) return release(claim.id) to SpoolGrant.Stop
         val reserved = claim.copy(reserved = claim.reserved + granted)
-        return copy(claims = claims.replacing(reserved)) to SpoolGrant.Write(claim.reserved, granted.toInt())
+        val grown = copy(claims = claims.replacing(reserved), extent = maxOf(extent, reserved.reserved))
+        return grown to SpoolGrant.Write(claim.reserved, granted.toInt())
     }
 
     private fun occupied(except: SpoolClaim? = null): List<SpoolSpan> =
@@ -228,6 +230,7 @@ internal data class SpoolState private constructor(
             chunksIssued = 0,
             restarts = 0,
             outcome = null,
+            extent = 0,
             nextClaimId = 1,
             policy = policy,
         )

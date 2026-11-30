@@ -93,11 +93,11 @@ private class SpoolSimulation(private val seed: Int) {
     }
 
     private fun answer(worker: Worker, refuse: Boolean) {
-        if (state.claims.none { it.id == worker.claimId }) {
-            workers -= worker
-            return
-        }
         if (worker.sequential) {
+            if (state.claims.none { it.id == worker.claimId }) {
+                workers -= worker
+                return
+            }
             val validator = if (kind == NO_VALIDATOR) null else "\"v$serverVersion\""
             val head = SpoolHead(if (kind == NO_LENGTH) null else length.toLong(), validator, kind != NO_RANGES)
             val fresh = state.head == null
@@ -109,7 +109,7 @@ private class SpoolSimulation(private val seed: Int) {
         }
         when {
             versions[worker.transferId] != serverVersion -> {
-                state = state.restart()
+                state = state.restart(worker.claimId)
                 workers -= worker
             }
             refuse -> {

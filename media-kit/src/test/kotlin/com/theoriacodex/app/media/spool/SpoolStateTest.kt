@@ -62,11 +62,11 @@ class SpoolStateTest {
         val before = state.view
         state = state.grant(range.id, 50).first
 
-        state = state.restart()
+        state = state.restart(range.id)
         assertEquals(SpoolView(1, 300, 5_000, null), before)
         assertEquals(SpoolView(2, 0, null, null), state.view)
         assertEquals(1, state.readers)
-        assertEquals(state, state.commit(range.id).commit(stream.id).release(range.id))
+        assertEquals(state, state.restart(stream.id).restart(range.id).fail(range.id).commit(range.id).commit(stream.id).release(range.id))
         assertEquals(SpoolGrant.Stop, state.grant(stream.id, 10).second)
 
         val fresh = state.claimed(1).also { state = it.first }.second
@@ -99,18 +99,20 @@ class SpoolStateTest {
     @Test
     fun `restarts end in failure past the policy's bound, and a transfer whose ranges were refused stays on one connection after restarting (ADR 0232)`() {
         var state = SpoolState.start(policy)
-        repeat(policy.maxRestarts) { state = state.restart() }
+        repeat(policy.maxRestarts) { state = state.claimed(1).let { (claimed, claim) -> claimed.restart(claim.id) } }
         assertNull(state.outcome)
         assertEquals(1L + policy.maxRestarts, state.transferId)
-        state = state.restart()
+        val last = state.claimed(1).also { state = it.first }.second
+        state = state.restart(last.id)
         assertEquals(SpoolOutcome.Failed, state.outcome)
         assertNull(state.claimNext(4).second)
+        assertEquals(state, state.restart(last.id).attach().detach())
 
         var refused = SpoolState.start(policy)
         val stream = refused.claimed(1).also { refused = it.first }.second
         refused = refused.head(stream.id, ranged).written(stream, 300)
         val range = refused.claimed(4).also { refused = it.first }.second
-        refused = refused.refuseRanges(range.id).restart()
+        refused = refused.refuseRanges(range.id).restart(stream.id)
         val next = refused.claimed(4).also { refused = it.first }.second
         refused = refused.head(next.id, ranged)
         assertTrue(refused.rangesRefused)
@@ -140,7 +142,7 @@ class SpoolStateTest {
     }
 
     @Test
-    fun `a host without ranges, a strong validator or a known length stays on one connection, and without a validator a dead stream starts a new transfer (ADR 0232)`() {
+    fun `a host without ranges, a strong validator or a known length stays on one connection, and a dead stream without a validator or one that ends early starts a counted new transfer (ADR 0232)`() {
         listOf(ranged.copy(acceptsRanges = false), ranged.copy(validator = null), ranged.copy(length = null)).forEach { head ->
             var state = SpoolState.start(policy).attach()
             val stream = state.claimed(1).also { state = it.first }.second
@@ -153,19 +155,29 @@ class SpoolStateTest {
         state = state.head(stream.id, ranged.copy(validator = null)).written(stream, 300).release(stream.id)
         val restarted = state.claimed(4).also { state = it.first }.second
         assertEquals(2L, state.transferId)
-        assertEquals(0, state.restarts)
+        assertEquals(1, state.restarts)
         assertEquals(0L, state.contiguousPrefix)
         assertTrue(restarted.sequential)
 
         var unknown = SpoolState.start(policy)
         val open = unknown.claimed(1).also { unknown = it.first }.second
-        unknown = unknown.head(open.id, ranged.copy(length = null)).written(open, 700).endOfStream(open.id)
-        assertEquals(SpoolOutcome.Complete, unknown.outcome)
-        assertEquals(700L, unknown.totalLength)
+        unknown = unknown.head(open.id, ranged.copy(length = null)).written(open, 700)
+        assertEquals(SpoolOutcome.Complete, unknown.endOfStream(open.id).outcome)
+        assertEquals(700L, unknown.endOfStream(open.id).totalLength)
+
+        unknown = unknown.release(open.id)
+        val shorter = unknown.claimed(1).also { unknown = it.first }.second
+        unknown = unknown.head(shorter.id, ranged.copy(length = null))
+        assertEquals(1L, unknown.transferId)
+        val (skipped, skip) = unknown.grant(shorter.id, 400)
+        assertEquals(SpoolGrant.Skip(400), skip)
+        unknown = skipped.endOfStream(shorter.id)
+        assertEquals(SpoolView(2, 0, null, null), unknown.view)
+        assertEquals(1, unknown.restarts)
     }
 
     @Test
-    fun `a file over the byte cap ends as too large from its declared length or from the bytes it streams (ADR 0232)`() {
+    fun `a file over the byte cap ends as too large from its declared length or from the bytes it streams, and an empty file completes at once (ADR 0232)`() {
         var declared = SpoolState.start(policy)
         val stream = declared.claimed(1).also { declared = it.first }.second
         declared = declared.head(stream.id, ranged.copy(length = policy.maxBytes + 1))
@@ -179,6 +191,12 @@ class SpoolStateTest {
         assertEquals(SpoolGrant.Stop, stop)
         assertEquals(SpoolOutcome.TooLarge, over.outcome)
         assertEquals(policy.maxBytes, over.contiguousPrefix)
+
+        var empty = SpoolState.start(policy)
+        val nothing = empty.claimed(1).also { empty = it.first }.second
+        empty = empty.head(nothing.id, ranged.copy(length = 0))
+        assertEquals(SpoolView(1, 0, 0, SpoolOutcome.Complete), empty.view)
+        assertTrue(empty.claims.isEmpty())
     }
 
     private fun SpoolState.claimed(connections: Int): Pair<SpoolState, SpoolClaim> =
