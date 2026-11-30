@@ -40,6 +40,10 @@ internal class ScriptedMediaHost(
 
     @Volatile var throttleRanges = false
 
+    @Volatile var throttledRangesLeft = 0
+
+    @Volatile var failRanges = false
+
     @Volatile var ignoresIfRange = false
 
     @Volatile var lastModified: String? = null
@@ -78,7 +82,8 @@ internal class ScriptedMediaHost(
         val stall = synchronized(this) { (stalls > 0).also { if (it) stalls-- } }
         val pacing = if (stall) Pacing(stallAt = stallAfter, readTimeoutMs = readTimeoutMs) else Pacing()
         val range = request.header("Range")?.removePrefix("bytes=")?.split('-')?.map(String::toInt)
-        if (range != null && throttleRanges) {
+        if (range != null && failRanges) return response(request, call, HTTP_UNAVAILABLE, ByteArray(0), pacing)
+        if (range != null && (throttleRanges || synchronized(this) { (throttledRangesLeft > 0).also { if (it) throttledRangesLeft-- } })) {
             throttledRanges.incrementAndGet()
             return response(request, call, HTTP_TOO_MANY_REQUESTS, ByteArray(0), pacing)
         }
@@ -164,6 +169,7 @@ internal class ScriptedMediaHost(
         private const val HTTP_OK = 200
         private const val HTTP_PARTIAL = 206
         private const val HTTP_TOO_MANY_REQUESTS = 429
+        private const val HTTP_UNAVAILABLE = 503
         private const val POLL_MS = 5L
         private const val HOLD_SECONDS = 20L
         private const val PACE_BYTES = 16L * 1024
