@@ -10,7 +10,7 @@ enum class MediaContainer { MP4, WEBM, MPEG_TS, HLS, DASH, GIF, WEBP, ZIP, OTHER
 
 enum class MediaProtocol { HTTP, HTTP_1_1, HTTP_2, HTTP_3, LOCAL }
 
-enum class MediaStartPath { NETWORK, WARM_CONNECTION, CACHE, PREFETCH, QUEUED }
+enum class MediaStartPath { NETWORK, WARM_CONNECTION, CACHE, PREFETCH, QUEUED, JOINED }
 
 enum class MediaFailure { CONNECTION, TIMEOUT, HTTP_STATUS, IO, PARSE, DECODE, DRM, OTHER }
 
@@ -32,6 +32,8 @@ data class MediaTimingEvent(
     val stallMs: Long = 0L,
     val failure: MediaFailure? = null,
     val metered: Boolean? = null,
+    val promoted: Boolean? = null,
+    val prefixFrame: Boolean? = null,
 )
 
 data class MediaDebugRef(val source: String, val post: String? = null)
@@ -99,6 +101,8 @@ private fun reportLine(record: MediaTimingRecord): String {
         "stalls=${event.stallCount}/${event.stallMs}ms",
         event.failure?.let { "failure=$it" },
         event.metered?.let { "metered=$it" },
+        event.promoted?.let { "promoted=$it" },
+        event.prefixFrame?.let { "prefixFrame=$it" },
         if (debugDiagnosticsEnabled) record.debug?.let { ref -> "debugSource=${ref.source}" + ref.post?.let { " debugPost=$it" }.orEmpty() } else null,
     )
     return "${Instant.ofEpochMilli(record.atEpochMs)} ${event.kind} ${event.surface} ${fields.joinToString(" ")}"

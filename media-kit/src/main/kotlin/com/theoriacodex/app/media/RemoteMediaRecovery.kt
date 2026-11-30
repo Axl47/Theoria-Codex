@@ -10,7 +10,7 @@ fun isHttpNotFound(error: Throwable): Boolean {
     val seen = mutableSetOf<Throwable>()
     var current: Throwable? = error
     while (current != null && seen.add(current)) {
-        if (current is HttpException && current.response.code == 404) return true
+        if (current is HttpException && current.response.code == 404 || current is MediaHttpException && current.code == 404) return true
         current = current.cause
     }
     return false

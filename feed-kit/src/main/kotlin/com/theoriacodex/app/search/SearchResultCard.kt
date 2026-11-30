@@ -55,6 +55,7 @@ import com.theoriacodex.app.media.MediaDeliveryActivation
 import com.theoriacodex.app.media.MediaDeliveryCandidate
 import com.theoriacodex.app.media.animatedDurationLabel
 import com.theoriacodex.app.media.isAuthoritativeDurationMedia
+import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.media.mergeResolvedPostForPresentation
@@ -420,6 +421,7 @@ private fun rememberSearchCardImageModel(
                 placeholderMemoryCacheKey = progress.posterMemoryCacheKey.takeIf {
                     candidate.activation == MediaDeliveryActivation.ANIMATION_UPGRADE
                 },
+                gif = isGifMediaRef(candidate.ref),
             )
         }
     }
@@ -481,7 +483,7 @@ private suspend fun tryImageUpgrade(
     val candidate = plan.candidates[nextIndex]
     val result = runCatchingPreservingCancellation {
         context.imageLoader.execute(
-            buildFeedImageRequest(context = context, url = candidate.location, sourceKey = post.id.source, decodeSize = decodeSize)
+            buildFeedImageRequest(context = context, url = candidate.location, sourceKey = post.id.source, decodeSize = decodeSize, gif = isGifMediaRef(candidate.ref))
         )
     }.getOrNull()
     if (result is SuccessResult) {

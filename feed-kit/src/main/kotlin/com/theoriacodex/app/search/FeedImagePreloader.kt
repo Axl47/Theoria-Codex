@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import coil.imageLoader
 import coil.request.Disposable
 import coil.request.ImageRequest
+import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.previewMediaDeliveryPlan
 import com.theoriacodex.domain.model.Post
@@ -46,9 +47,9 @@ internal fun FeedImagePreloadEffect(entries: List<Post?>, gridState: LazyStagger
 }
 
 private fun preloadRequest(context: Context, post: Post, screenWidthPx: Int): ImageRequest? {
-    val location = previewMediaDeliveryPlan(post).primary?.location ?: return null
+    val primary = previewMediaDeliveryPlan(post).primary ?: return null
     val decodeSize = feedPreviewDecodeSize(screenWidthPx, previewAspectRatio(post))
-    return buildFeedImageRequest(context, location, post.id.source, decodeSize)
+    return buildFeedImageRequest(context, primary.location, post.id.source, decodeSize, gif = isGifMediaRef(primary.ref))
         .newBuilder()
         .setParameter(FEED_PRELOAD_PARAMETER, true, memoryCacheKey = null)
         .build()

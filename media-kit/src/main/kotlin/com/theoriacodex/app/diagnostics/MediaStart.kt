@@ -45,6 +45,10 @@ class MediaStart(
         @Synchronized set
     var byteSize: Long? = null
     var mediaDurationMs: Long? = null
+    var promoted: Boolean? = null
+        @Synchronized get
+        @Synchronized set
+    private var prefixFrame: Boolean? = null
 
     init {
         listOfNotNull(slices.loaded, slices.firstFrame, slices.firstMotion).forEach { trace.begin(it, cookie) }
@@ -98,9 +102,10 @@ class MediaStart(
     }
 
     @Synchronized
-    fun firstFrame(atMs: Long = clock()) {
+    fun firstFrame(atMs: Long = clock(), fromPrefix: Boolean = false) {
         if (finished || firstFrameAt != null) return
         firstFrameAt = atMs
+        if (fromPrefix) prefixFrame = true
         slices.firstFrame?.let { trace.end(it, cookie) }
     }
 
@@ -177,6 +182,8 @@ class MediaStart(
                 stallCount = stallCount,
                 stallMs = stallMs,
                 failure = failure,
+                promoted = promoted,
+                prefixFrame = prefixFrame,
             ),
             debug,
         )

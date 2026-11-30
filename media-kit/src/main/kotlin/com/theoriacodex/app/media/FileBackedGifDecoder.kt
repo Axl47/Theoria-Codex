@@ -7,6 +7,7 @@ import coil.decode.Decoder
 import coil.decode.ImageDecoderDecoder
 import coil.decode.ImageSource
 import coil.decode.isGif
+import coil.annotation.ExperimentalCoilApi
 import coil.fetch.SourceResult
 import coil.request.Options
 import java.io.File
@@ -20,8 +21,9 @@ class FileBackedGifDecoder internal constructor(
     private val patchableDirectory: File?,
     private val preparedFiles: PreparedGifFiles = sharedPreparedGifFiles,
 ) : Decoder {
+    @OptIn(ExperimentalCoilApi::class)
     override suspend fun decode(): DecodeResult {
-        val playsFromFile = runInterruptible(Dispatchers.IO) {
+        val playsFromFile = source.metadata is PreparedGifMetadata || runInterruptible(Dispatchers.IO) {
             source.fileOrNull()?.toFile()?.let { file -> preparedFiles.prepare(file, patchableDirectory) } == true
         }
         return ImageDecoderDecoder(source, options, enforceMinimumFrameDelay = !playsFromFile).decode()
@@ -34,6 +36,9 @@ class FileBackedGifDecoder internal constructor(
         }
     }
 }
+
+@OptIn(ExperimentalCoilApi::class)
+internal object PreparedGifMetadata : ImageSource.Metadata()
 
 internal class PreparedGifFiles(private val capacity: Int = PREPARED_GIF_MEMORY_ENTRIES) {
     private val stamps = LinkedHashMap<String, GifFileStamp>(capacity, LOAD_FACTOR, true)
@@ -63,6 +68,6 @@ private data class GifFileStamp(val bytes: Long, val modifiedMs: Long) {
 private fun File.isInside(directory: File): Boolean =
     canonicalFile.toPath().startsWith(directory.canonicalFile.toPath())
 
-private val sharedPreparedGifFiles = PreparedGifFiles()
+internal val sharedPreparedGifFiles = PreparedGifFiles()
 private const val PREPARED_GIF_MEMORY_ENTRIES = 512
 private const val LOAD_FACTOR = 0.75f

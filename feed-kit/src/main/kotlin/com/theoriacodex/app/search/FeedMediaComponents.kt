@@ -2,6 +2,7 @@
 
 package com.theoriacodex.app.search
 
+import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import android.content.Context
 import android.graphics.drawable.Animatable
@@ -370,6 +371,7 @@ fun buildFeedImageRequest(
     sourceKey: SourceKey,
     decodeSize: FeedPreviewDecodeSize,
     placeholderMemoryCacheKey: MemoryCache.Key? = null,
+    gif: Boolean = false,
 ): ImageRequest {
     return MediaRequestFactory.imageRequest(
         context = context,
@@ -379,6 +381,7 @@ fun buildFeedImageRequest(
         allowHardware = true,
         targetWidthPx = decodeSize.widthPx,
         targetHeightPx = decodeSize.heightPx,
+        progressiveGif = MediaSurface.FEED.takeIf { gif },
     ).newBuilder().placeholderMemoryCacheKey(placeholderMemoryCacheKey).build()
 }
 

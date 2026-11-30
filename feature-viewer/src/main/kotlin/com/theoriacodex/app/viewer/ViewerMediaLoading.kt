@@ -21,10 +21,11 @@ internal suspend fun loadFirstGifMovie(
     locations: List<String>,
     attempt: Int,
     current: Flow<Boolean>,
+    poster: ViewerGifPoster,
 ): Movie? {
     locations.forEachIndexed { index, location ->
         val result = runCatchingPreservingCancellation {
-            loadGifMovie(context, location, sourceKey, current)
+            loadGifMovie(context, location, sourceKey, current, poster)
         }
         val outcome = result.getOrNull()
         if (outcome?.movie != null) return outcome.movie
@@ -45,8 +46,13 @@ private suspend fun loadGifMovie(
     location: String,
     sourceKey: SourceKey,
     current: Flow<Boolean>,
+    poster: ViewerGifPoster,
 ): GifMovieLoadResult = withContext(Dispatchers.IO) {
-    val bytesResult = loadGifBytes(context, location, sourceKey, current)
+    if (location.isRemoteGifLocation()) {
+        val movie = loadStreamedGifMovie(context, location, sourceKey, current, poster)
+        return@withContext GifMovieLoadResult(movie = movie, failure = if (movie == null) "Movie decoder rejected the GIF" else null)
+    }
+    val bytesResult = loadGifBytes(context, location)
     val bytes = bytesResult.bytes
         ?: return@withContext GifMovieLoadResult(failure = bytesResult.failure ?: "media unavailable")
     val decoded = Movie.decodeByteArray(bytes, 0, bytes.size)
@@ -56,14 +62,10 @@ private suspend fun loadGifMovie(
     )
 }
 
-private suspend fun loadGifBytes(
-    context: Context,
-    location: String,
-    sourceKey: SourceKey,
-    current: Flow<Boolean>,
-): GifBytesLoadResult = when {
-    location.startsWith("http://", ignoreCase = true) ||
-        location.startsWith("https://", ignoreCase = true) -> GifBytesLoadResult(bytes = loadRemoteViewerGifBytes(context, sourceKey, location, current))
+private fun String.isRemoteGifLocation(): Boolean =
+    startsWith("http://", ignoreCase = true) || startsWith("https://", ignoreCase = true)
+
+private fun loadGifBytes(context: Context, location: String): GifBytesLoadResult = when {
     location.startsWith("content://", ignoreCase = true) -> {
         val bytes = context.contentResolver.openInputStream(location.toUri())?.use(InputStream::readBoundedGifBytes)
         GifBytesLoadResult(bytes = bytes, failure = if (bytes == null) "content unavailable" else null)
