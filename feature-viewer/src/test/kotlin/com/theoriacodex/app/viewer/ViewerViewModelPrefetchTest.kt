@@ -212,7 +212,7 @@ class ViewerViewModelPrefetchTest {
         val close = ViewerPrefetchRequest(keys[3], distance = 1, decode = true)
         owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1]), request(keys[2]), close)))
         runCurrent()
-        assertEquals(listOf(keys[3], keys[1], keys[2], keys[3]), started)
+        assertEquals(listOf(keys[3], keys[3], keys[1], keys[2]), started)
 
         owner.onAction(ViewerAction.QueuePrefetch(listOf(close)))
         runCurrent()
@@ -394,5 +394,59 @@ class ViewerViewModelPrefetchTest {
 
         assertEquals(listOf(keys[1], keys[2], keys[3]), started)
         assertFalse(cancelled.isCompleted)
+    }
+
+    @Test
+    fun `a swipe re-ranks every waiting neighbour before the turn the opened GIF frees is granted (ADR 0234)`() = runTest {
+        val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+                started += media.key
+                awaitCancellation()
+            },
+            scopeOverride = backgroundScope,
+        )
+        val media = listOf(image("0.jpg"), gif("1.gif"), image("2.jpg"), image("3.jpg"), image("4.jpg"))
+        owner.replaceSession(session("swipe-rerank", listOf(post("gallery", media = media))))
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), keys[0], 0L))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[1], distance = 1), request(keys[4], distance = 4))))
+        runCurrent()
+        owner.onAction(
+            ViewerAction.QueuePrefetch(
+                listOf(request(keys[1], distance = 1), request(keys[4], distance = 4), request(keys[3], distance = 3), request(keys[2])),
+            ),
+        )
+        runCurrent()
+        assertEquals(listOf(keys[4], keys[1]), started)
+
+        owner.onAction(ViewerAction.SelectMedia(1))
+        owner.onAction(ViewerAction.QueuePrefetch(listOf(request(keys[2], distance = 1), request(keys[3]), request(keys[4], distance = 3))))
+        runCurrent()
+
+        assertEquals(listOf(keys[4], keys[1], keys[2]), started)
+    }
+
+    @Test
+    fun `both next-swipe neighbours from the planner start before farther ones (ADR 0234)`() = runTest {
+        val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, _ ->
+                started += media.key
+                awaitCancellation()
+            },
+            scopeOverride = backgroundScope,
+        )
+        owner.replaceSession(session("planner-order", listOf(post("gallery", media = (0..6).map { index -> image("$index.jpg") }))))
+        owner.onAction(ViewerAction.SelectMedia(3))
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), keys[3], 0L))
+
+        owner.onAction(viewerPrefetchAction(owner.state.value.pages, current = keys[3], swipeTarget = null))
+        runCurrent()
+
+        assertEquals(listOf(keys[4], keys[2]), started)
     }
 }

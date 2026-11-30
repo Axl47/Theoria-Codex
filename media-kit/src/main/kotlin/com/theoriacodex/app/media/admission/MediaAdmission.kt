@@ -27,7 +27,12 @@ class MediaAdmission(
 
     fun transfer(): AdmissionTransfer = AdmissionTransfer(this)
 
-    suspend fun <T> withTurn(transfer: AdmissionTransfer, step: suspend () -> T): T {
+    fun assign(roles: Map<AdmissionConsumer, AdmissionRole>) {
+        require(roles.keys.all { consumer -> consumer.transfer.admission === this })
+        update { roles.forEach { (consumer, role) -> consumer.currentRole = role } }
+    }
+
+    internal suspend fun <T> withTurn(transfer: AdmissionTransfer, step: suspend () -> T): T {
         val turn = acquire(transfer)
         try {
             return coroutineScope {
@@ -108,7 +113,7 @@ class MediaAdmission(
     }
 }
 
-class AdmissionTransfer internal constructor(private val admission: MediaAdmission) {
+class AdmissionTransfer internal constructor(internal val admission: MediaAdmission) {
     private val consumers = ArrayList<AdmissionConsumer>()
 
     val role: AdmissionRole get() = synchronized(admission.lock) { currentRole() }
@@ -116,20 +121,19 @@ class AdmissionTransfer internal constructor(private val admission: MediaAdmissi
     fun join(role: AdmissionRole): AdmissionConsumer =
         AdmissionConsumer(this, role).also { consumer -> admission.update { consumers += consumer } }
 
-    internal fun currentRole(): AdmissionRole = consumers.maxOfOrNull(AdmissionConsumer::currentRole) ?: AdmissionRole.DISTANT_PREFETCH
+    suspend fun <T> withTurn(step: suspend () -> T): T = admission.withTurn(this, step)
 
-    internal fun change(update: () -> Unit) = admission.update(update)
+    internal fun currentRole(): AdmissionRole = consumers.maxOfOrNull(AdmissionConsumer::currentRole) ?: AdmissionRole.DISTANT_PREFETCH
 
     internal fun leave(consumer: AdmissionConsumer) = admission.update { consumers.remove(consumer) }
 }
 
 class AdmissionConsumer internal constructor(val transfer: AdmissionTransfer, role: AdmissionRole) : AutoCloseable {
     @Volatile internal var currentRole = role
-        private set
 
     var role: AdmissionRole
         get() = currentRole
-        set(value) = transfer.change { currentRole = value }
+        set(value) = transfer.admission.update { currentRole = value }
 
     override fun close() = transfer.leave(this)
 }

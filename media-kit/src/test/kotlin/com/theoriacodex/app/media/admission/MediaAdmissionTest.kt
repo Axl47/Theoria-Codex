@@ -103,26 +103,73 @@ class MediaAdmissionTest {
     @Test
     fun `under a steady stream of higher-priority steps a waiter behind two others starts within three leases (ADR 0234)`() = runTest {
         val admission = MediaAdmission(turns = 2, maxBypasses = 3, stepLeaseMs = LEASE_MS)
-        val started = mutableListOf<String>()
-        var stream = 0
-        fun next(): Job = backgroundScope.launch {
-            val name = "next-${stream++}"
-            admission.withTurn(admission.transfer().also { it.join(NEXT_SWIPE) }) {
-                started += name
-                next()
-                delay(LEASE_MS)
-            }
-        }
-        next()
-        next()
+        nextSwipeStream(admission)
+        nextSwipeStream(admission)
         runCurrent()
-        var distantStartedAt = -1L
-        backgroundScope.launch {
-            admission.withTurn(admission.transfer().also { it.join(DISTANT_PREFETCH) }) { distantStartedAt = currentTime }
-        }
-        advanceTimeBy(3 * LEASE_MS + 1)
 
-        assertEquals(3 * LEASE_MS, distantStartedAt)
+        assertEquals(3 * LEASE_MS, distantStartTime(admission, 3 * LEASE_MS))
+    }
+
+    @Test
+    fun `with three slow steps past their lease one turn turns over, and a waiter behind one other starts within five leases (ADR 0234)`() = runTest {
+        val admission = MediaAdmission(stepLeaseMs = LEASE_MS)
+        val steps = Steps(this, admission)
+        (1..3).forEach { index -> steps.start("slow-$index", DISTANT_PREFETCH) }
+        advanceTimeBy(2 * LEASE_MS)
+        runCurrent()
+        assertEquals(3, steps.started.size)
+        val streamStart = currentTime
+        nextSwipeStream(admission)
+        runCurrent()
+
+        assertEquals(streamStart + 5 * LEASE_MS, distantStartTime(admission, 5 * LEASE_MS))
+    }
+
+    @Test
+    fun `assigned roles change together before the next grant (ADR 0234)`() = runTest {
+        val admission = MediaAdmission(turns = 1)
+        val steps = Steps(this, admission)
+        val opened = steps.start("opened", NEXT_SWIPE)
+        steps.start("older", DISTANT_PREFETCH)
+        val adjacent = steps.start("adjacent", DISTANT_PREFETCH)
+        runCurrent()
+
+        admission.assign(mapOf(opened to ACTIVE, adjacent to NEXT_SWIPE))
+        runCurrent()
+        assertEquals(listOf("opened", "adjacent"), steps.started)
+    }
+
+    @Test
+    fun `a step that moves off screen keeps running over the in-flight cap and new speculative steps wait for room (ADR 0234)`() = runTest {
+        val steps = Steps(this, MediaAdmission(stepLeaseMs = LEASE_MS))
+        val page = steps.start("page", ACTIVE)
+        (1..4).forEach { index -> steps.start("slow-$index", DISTANT_PREFETCH) }
+        advanceTimeBy(2 * LEASE_MS)
+        runCurrent()
+        assertEquals(5, steps.started.size)
+
+        page.role = NEXT_SWIPE
+        steps.start("image", NEXT_SWIPE)
+        steps.finishInTurn("slow-1")
+        assertEquals(5, steps.started.size)
+        steps.finishInTurn("slow-2")
+        assertEquals("image", steps.started.last())
+    }
+
+    private fun TestScope.nextSwipeStream(admission: MediaAdmission): Job = backgroundScope.launch {
+        admission.transfer().also { it.join(NEXT_SWIPE) }.withTurn {
+            nextSwipeStream(admission)
+            delay(LEASE_MS)
+        }
+    }
+
+    private fun TestScope.distantStartTime(admission: MediaAdmission, withinMs: Long): Long {
+        var startedAt = -1L
+        backgroundScope.launch {
+            admission.transfer().also { it.join(DISTANT_PREFETCH) }.withTurn { startedAt = currentTime }
+        }
+        advanceTimeBy(withinMs + 1)
+        return startedAt
     }
 
     @Test
@@ -182,7 +229,7 @@ class MediaAdmissionTest {
 
         fun start(name: String, transfer: AdmissionTransfer) {
             jobs[name] = test.backgroundScope.launch {
-                admission.withTurn(transfer) {
+                transfer.withTurn {
                     started += name
                     gate(name).await()
                 }

@@ -433,7 +433,7 @@ class ViewerViewModel(
             if (downloaded) {
                 runPrefetch(session, request, media)
             } else {
-                admission.withTurn(transfer) { runPrefetch(session, request, media) }
+                transfer.withTurn { runPrefetch(session, request, media) }
             }
         }
         job.invokeOnCompletion {
@@ -448,7 +448,7 @@ class ViewerViewModel(
         fun released(state: ViewerUiState) = holdOver.value || state.currentMediaSettled
         while (true) {
             combine(mutableState, holdOver) { state, _ -> released(state) }.first { it }
-            val ran = admission.withTurn(transfer) {
+            val ran = transfer.withTurn {
                 released(mutableState.value).also { free -> if (free) { limit.cancel(); block() } }
             }
             if (ran) break
@@ -514,10 +514,12 @@ class ViewerViewModel(
                 .filterNot { key -> key.target in wantedTargets || key.target.key in gifKeys }
                 .forEach { key -> sessionJobs.remove(key)?.cancel() }
             val roles = wanted.associate { (request, _) -> request.target to request.role }
-            prefetchConsumers.toList().forEach { (target, consumer) ->
-                (roles[target] ?: AdmissionRole.ACTIVE.takeIf { target.key in gifKeys })?.let { role -> consumer.role = role }
-            }
-            wanted.forEach { (request, media) ->
+            admission.assign(
+                prefetchConsumers.mapNotNull { (target, consumer) ->
+                    (roles[target] ?: AdmissionRole.ACTIVE.takeIf { target.key in gifKeys })?.let { role -> consumer to role }
+                }.toMap(),
+            )
+            wanted.sortedByDescending { (request, _) -> request.role }.forEach { (request, media) ->
                 if (ViewerWorkKey.Prefetch(request.target) !in sessionJobs) launchPrefetch(session, request, media)
             }
         }
