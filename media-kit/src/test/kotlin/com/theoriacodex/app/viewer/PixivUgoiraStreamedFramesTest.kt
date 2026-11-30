@@ -97,6 +97,43 @@ class PixivUgoiraStreamedFramesTest {
     }
 
     @Test
+    fun `a restart while a later frame waits for the complete file stops the decode, so frames of two versions never mix (ADR 0239)`() = runTest {
+        val mixed = buildZip(listOf(a, ZipPart(b.name, b.bytes, descriptor = true)))
+        val archive = FakeArchive(mixed)
+        val frames = streamed(archive)
+        archive.grow(archive.end(a.name))
+        assertArrayEquals(a.bytes, frames.frame(specs[0]))
+        archive.grow(mixed.size.toLong())
+        val pending = async { runCatching { frames.frame(specs[1]) } }
+        runCurrent()
+        assertEquals(1, archive.completions)
+        assertFalse(pending.isCompleted)
+
+        archive.restart(buildZip(listOf(a, b)))
+        archive.finish()
+
+        assertTrue(pending.await().exceptionOrNull() is SpoolRestartedException)
+    }
+
+    @Test
+    fun `finishing a streamed decode waits for the complete file and opens it through the central directory (ADR 0239)`() = runTest {
+        val archive = FakeArchive(buildZip(listOf(a, b)))
+        val frames = streamed(archive)
+        archive.grow(archive.bytes.size.toLong())
+        assertArrayEquals(a.bytes, frames.frame(specs[0]))
+        assertArrayEquals(b.bytes, frames.frame(specs[1]))
+        val finishing = async { frames.finish() }
+        runCurrent()
+        assertFalse(finishing.isCompleted)
+
+        archive.finish()
+        finishing.await()
+
+        assertTrue(frames.readsComplete)
+        assertEquals(1, archive.completions)
+    }
+
+    @Test
     fun `a download that fails before a frame arrives fails that frame (ADR 0239)`() = runTest {
         val archive = FakeArchive(buildZip(listOf(a, b)))
         val frames = streamed(archive)

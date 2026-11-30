@@ -10,9 +10,12 @@ import com.theoriacodex.app.media.spool.SpoolBudget
 import com.theoriacodex.app.media.spool.SpoolRequest
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
+import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -113,20 +117,26 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `a swipe neighbour's preload waits behind prefetch traffic and is promoted mid-wait when it becomes the open page (ADR 0239)`() = spoolTest {
+    fun `a swipe neighbour's preload, its frame-list request included, waits behind prefetch traffic and is promoted mid-wait when it becomes the open page (ADR 0239)`() = spoolTest {
         val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
         val host = ScriptedMediaHost(frameZip("0001.png"))
-        val client = temporaryFolder.fixtureClient(host = host, admission = admission, metadataFetcher = perPostMetadata())
+        val metadataRequests = AtomicInteger()
+        val client = temporaryFolder.fixtureClient(host = host, admission = admission, metadataFetcher = { postId, token ->
+            metadataRequests.incrementAndGet()
+            perPostMetadata()(postId, token)
+        })
         val gate = occupySpeculativeTurn(admission)
         val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
 
         val warming = async { client.warmArchive("neighbour", role) }
-        delay(SETTLE_MS)
+        until { admission.waitingSteps == 1 }
+        assertEquals(0, metadataRequests.get())
         assertTrue(host.requestsFor("neighbour").isEmpty())
 
         role.value = AdmissionRole.ACTIVE
 
         assertTrue(warming.await())
+        assertEquals(1, host.requestsFor("neighbour").size)
         assertFalse(gate.isCompleted)
         gate.complete(Unit)
     }
@@ -138,18 +148,18 @@ class PixivUgoiraSpoolTest {
         val client = temporaryFolder.fixtureClient(host = host, admission = admission, metadataFetcher = perPostMetadata())
         val gate = occupySpeculativeTurn(admission)
         val neighbour = async { client.warmArchive("neighbour", MutableStateFlow(AdmissionRole.NEXT_SWIPE)) }
-        delay(SETTLE_MS)
-        assertTrue(host.requestsFor("neighbour").isEmpty())
+        until { admission.waitingSteps == 1 }
 
         assertTrue(client.load("card", UgoiraSizeBucket.CARD).isSuccess)
 
+        assertEquals(1, admission.waitingSteps)
         assertTrue(host.requestsFor("neighbour").isEmpty())
         gate.complete(Unit)
         assertTrue(neighbour.await())
     }
 
     @Test
-    fun `every visible Ugoira card on a mixed feed shows frame 1 at once beside a visible GIF and prefetch traffic (ADR 0239)`() = spoolTest {
+    fun `every visible Ugoira card on a mixed feed shows frame 1 while all of them still download, beside a visible GIF and prefetch traffic (ADR 0239)`() = spoolTest {
         val admission = MediaAdmission()
         val zip = frameZip("0001.png", "0002.png")
         val host = ScriptedMediaHost(zip).apply { holdWholeAfter = firstFrameEnd(zip) }
@@ -157,17 +167,92 @@ class PixivUgoiraSpoolTest {
         val gifHost = ScriptedMediaHost(ByteArray(GIF_BYTES) { 7 }).apply { holdWholeAfter = 1_000 }
         val gifSpool = MediaSpool(temporaryFolder.newFolder(), gifHost.client, admission = admission, accepts = {})
         val gif = launch { gifSpool.open(SpoolRequest(ScriptedMediaHost.URL, emptyMap()), AdmissionRole.VISIBLE_CARD) { it.awaitComplete() } }
-        repeat(MAX_SPECULATIVE) { index ->
+        val prefetch = List(MAX_SPECULATIVE) { index ->
             launch { client.warmArchive("prefetch-$index", MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) }
         }
+        until { gifHost.heldBodies.get() == 1 && (0 until MAX_SPECULATIVE).count { host.requestsFor("prefetch-$it").isNotEmpty() } >= 2 }
 
-        val firstFrames = List(CARDS) { index -> async { client.observeLoad("card-$index", UgoiraSizeBucket.CARD).first().getOrThrow() } }.awaitAll()
+        val firstFrames = List(CARDS) { CompletableDeferred<UgoiraPlayback>() }
+        val hold = CompletableDeferred<Unit>()
+        val cards = List(CARDS) { index ->
+            launch {
+                client.observeLoad("card-$index", UgoiraSizeBucket.CARD).collect { result ->
+                    firstFrames[index].complete(result.getOrThrow())
+                    hold.await()
+                }
+            }
+        }
 
-        assertTrue(firstFrames.all { it.frames.size == 1 && it.streamed })
+        val shown = firstFrames.awaitAll()
+        assertTrue(shown.all { it.frames.size == 1 && it.streamed })
+        assertTrue((0 until CARDS).all { host.requestsFor("card-$it").size == 1 })
         assertEquals(1, gifHost.heldBodies.get())
+        hold.complete(Unit)
         host.release()
         gifHost.release()
+        cards.joinAll()
+        prefetch.joinAll()
         gif.join()
+    }
+
+    @Test
+    fun `a streamed load reports complete only once the whole archive arrived and passed its central-directory check, so the archive stays cached (ADR 0239)`() = spoolTest {
+        val directory = temporaryFolder.newFolder()
+        val zip = frameZip("0001.png", "0002.png")
+        val host = ScriptedMediaHost(zip).apply { holdWholeAfter = centralDirectoryStart(zip) }
+        val client = temporaryFolder.fixtureClient(directory, frames = twoFrames, host = host)
+        val emissions = mutableListOf<UgoiraPlayback>()
+        val collecting = launch { client.observeLoad("tail", UgoiraSizeBucket.CARD).collect { emissions += it.getOrThrow() } }
+        until { host.heldBodies.get() == 1 && emissions.isNotEmpty() }
+        delay(SETTLE_MS)
+        assertTrue(emissions.none { it.isComplete })
+
+        host.release()
+        collecting.join()
+
+        assertTrue(emissions.last().isComplete)
+        assertEquals(1, directory.spoolFiles().count { !it.name.endsWith(".part") })
+        client.releaseMemoryCaches()
+        assertTrue(client.load("tail", UgoiraSizeBucket.CARD).isSuccess)
+        assertEquals(1, host.wholeRequests)
+    }
+
+    @Test
+    fun `an entry the frame list does not name after the last frame fails a streamed load at completion and discards the archive (ADR 0239)`() = spoolTest {
+        val directory = temporaryFolder.newFolder()
+        val zip = buildZip(listOf(ZipPart("0001.png", pngFrame()), ZipPart("0002.png", pngFrame()), ZipPart("stray.png", pngFrame())))
+        val host = ScriptedMediaHost(zip).apply { holdWholeAfter = centralDirectoryStart(zip) }
+        val client = temporaryFolder.fixtureClient(directory, frames = twoFrames, host = host)
+        val results = mutableListOf<Result<UgoiraPlayback>>()
+        val collecting = launch { client.observeLoad("stray", UgoiraSizeBucket.CARD).collect { results += it } }
+        until { results.isNotEmpty() }
+        assertTrue(results.first().getOrThrow().streamed)
+
+        host.release()
+        collecting.join()
+
+        assertTrue(results.last().isFailure)
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `an archive played through a frame list another lookup already held is saved with that list, so a fresh client plays it without credentials (ADR 0239)`() = spoolTest {
+        val directory = temporaryFolder.newFolder()
+        val shared = PixivUgoiraMetadataCache().apply { put("held", fixtureMetadata(framesJson("0001.png")).body) }
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val failing: (String, String) -> TextResponse = { _, _ -> error("no frame-list request expected") }
+        val first = temporaryFolder.fixtureClient(directory, host = host, metadataFetcher = failing, metadataCache = shared)
+        assertTrue(first.load("held", UgoiraSizeBucket.CARD).isSuccess)
+
+        val fresh = temporaryFolder.fixtureClient(
+            directory,
+            host = host,
+            credentials = CancellingCredentialsProvider(CancellationException("no credentials")),
+            metadataFetcher = failing,
+        )
+
+        assertTrue(fresh.load("held", UgoiraSizeBucket.CARD).isSuccess)
+        assertEquals(1, host.wholeRequests)
     }
 
     @Test
@@ -300,6 +385,11 @@ class PixivUgoiraSpoolTest {
         return gate
     }
 
+    private fun centralDirectoryStart(zip: ByteArray): Long {
+        val end = zip.size - END_OF_CENTRAL_DIRECTORY_BYTES
+        return (0 until 4).sumOf { (zip[end + 16 + it].toLong() and 0xFF) shl (8 * it) }
+    }
+
     private fun firstFrameEnd(zip: ByteArray): Long {
         fun u16(at: Int) = (zip[at].toLong() and 0xFF) or ((zip[at + 1].toLong() and 0xFF) shl 8)
         return 30L + u16(26) + u16(28) + (u16(18) or (u16(20) shl 16))
@@ -334,6 +424,7 @@ class PixivUgoiraSpoolTest {
         const val OPAQUE = 0xFF shl 24
         const val SECRET_TOKEN = "tok-SECRET-7f3a91"
         const val CENTRAL_TAIL_BYTES = 40
+        const val END_OF_CENTRAL_DIRECTORY_BYTES = 22
         const val GIF_BYTES = 64 * 1024
         const val CARDS = 4
         const val MAX_SPECULATIVE = 4

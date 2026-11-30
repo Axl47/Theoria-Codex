@@ -30,6 +30,8 @@ class MediaAdmission(
 
     fun transfer(): AdmissionTransfer = AdmissionTransfer(this)
 
+    internal val waitingSteps: Int get() = read { waiting.size }
+
     fun <T> batch(block: () -> T): T {
         synchronized(lock) { batches++ }
         try {

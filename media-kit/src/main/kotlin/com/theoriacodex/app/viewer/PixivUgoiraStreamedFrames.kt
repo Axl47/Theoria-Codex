@@ -46,15 +46,24 @@ internal class StreamedUgoiraFrames(
         complete?.let { return it.frame(spec) }
         val view = archive.views.first { view -> settled(view, spec) }
         val entry = index.entry(spec.fileName)?.takeIf { it.dataEnd <= view.contiguousPrefix }
-        if (entry == null || !fromPrefix(view)) {
-            readsComplete = true
-            return openComplete(archive.complete()).also { complete = it }.frame(spec)
-        }
+        if (entry == null || !fromPrefix(view)) return openCompleteArchive().frame(spec)
         if (view.outcome == null) streamed = true
         val context = currentCoroutineContext()
         return entry.readFrame({ position, buffer, offset, length -> archive.read(view, position, buffer, offset, length) }) {
             context.ensureActive()
         }
+    }
+
+    suspend fun finish() {
+        if (complete == null) openCompleteArchive()
+    }
+
+    private suspend fun openCompleteArchive(): UgoiraFrameSource {
+        readsComplete = true
+        val file = archive.complete()
+        val finished = archive.views.first().transferId
+        if (finished != (transferId ?: finished)) throw SpoolRestartedException()
+        return openComplete(file).also { complete = it }
     }
 
     private fun settled(view: SpoolView, spec: UgoiraFrameSpec): Boolean {

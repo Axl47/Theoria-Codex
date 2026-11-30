@@ -8,6 +8,7 @@ import com.theoriacodex.sources.credentials.PixivCredentialSession
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
+import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -37,6 +38,7 @@ internal fun TemporaryFolder.fixtureClient(
     offlineArchiveLookup: suspend (String) -> File? = { null },
     retiredArchiveDirectory: File? = null,
     metadataFetcher: (String, String) -> TextResponse = { _, _ -> fixtureMetadata(frames) },
+    metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
 ) = PixivUgoiraClient(
     credentialsProvider = credentials,
     httpClient = httpClient,
@@ -48,6 +50,7 @@ internal fun TemporaryFolder.fixtureClient(
     downloadClient = downloadClient,
     admission = admission,
     retiredArchiveDirectory = retiredArchiveDirectory,
+    metadataCache = metadataCache,
 )
 
 internal fun fixtureMetadata(frames: String, zipUrl: String = FIXTURE_ZIP_URL) = TextResponse(

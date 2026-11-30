@@ -111,6 +111,51 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
+    fun `a warm of an archive that lacks a listed frame reports failure and discards it, so the open page downloads it again (ADR 0112, 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"))
+
+        assertFalse(client.warmArchive("partial"))
+
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `an offline copy of an animation already saved offline copies that file without credentials or a download (ADR 0112)`() = runIo {
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply { writeFramesZip(this, "0001.png") }
+        writeUgoiraFrameMetadata(saved, listOf(UgoiraFrameSpec("0001.png", 50)))
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(
+            host = host,
+            credentials = CancellingCredentialsProvider(CancellationException("no credentials")),
+            offlineArchiveLookup = { saved },
+        )
+        val copy = File(temporaryFolder.newFolder("copy"), "animation.zip")
+
+        client.copyArchiveForOffline("saved", copy)
+
+        assertEquals(saved.readBytes().toList(), copy.readBytes().toList())
+        assertNotNull(readUgoiraFrameMetadata(copy))
+        assertEquals(0, host.requests.size)
+    }
+
+    @Test
+    fun `sampling a cached archive whose frame is damaged reads it under a lease and discards it (ADR 0107, 0112)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png", "0002.png", layout = ZipLayout.SIZED_DEFLATED))
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"), host = host)
+        assertTrue(client.warmArchive("cached"))
+        val archive = directory.spoolFiles().single()
+        damageEntryData(archive, "0002.png")
+
+        val sample = client.sampleFrames("cached", count = 2, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20))
+
+        assertFalse(sample is FrameSample.Frames)
+        assertEquals(1, host.wholeRequests)
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
     fun `an offline archive that fails validation is left untouched (ADR 0112)`() = runIo {
         val offline = File(temporaryFolder.newFolder("offline"), "animation.zip").apply { writeBytes(ByteArray(64) { 7 }) }
         writeUgoiraFrameMetadata(offline, listOf(UgoiraFrameSpec("0001.png", 50)))
