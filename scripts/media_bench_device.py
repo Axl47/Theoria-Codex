@@ -446,8 +446,9 @@ def command_run(args: argparse.Namespace) -> None:
         if name not in variant_extras:
             raise SystemExit(f"--variant-extra names unknown variant {name}")
         variant_extras[name][key] = value
-    if not variants and not args.skip_install:
-        install(args.serial)
+    if not args.skip_install:
+        # The media goes into the app's own cache through run-as, so an app must be installed before the push.
+        install(args.serial, next(iter(variants.values()), None))
     push_media(args.serial)
     samples = {name: {scenario: [] for scenario in args.scenarios} for name in variants or {"current": None}}
     for run_index in range(1, args.runs + 1):
