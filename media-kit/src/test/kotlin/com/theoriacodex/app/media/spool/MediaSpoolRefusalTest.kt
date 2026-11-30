@@ -101,6 +101,27 @@ class MediaSpoolRefusalTest {
     }
 
     @Test
+    fun `a stream still alive when the pause ends finishes the file on its one GET, with no range retried ahead of it (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(2 * MIB), bytesPerSecond = SLOW_BYTES_PER_S).apply { throttleRanges = true }
+        val opened = CompletableFuture<SpoolEntry>()
+        val pausedUntil = AtomicLong(Long.MAX_VALUE)
+        val retried = AtomicInteger()
+        host.onRequest = { _, index ->
+            if (index >= 0 && System.nanoTime() - pausedUntil.get() >= 0) {
+                retried.incrementAndGet()
+                awaitStreamEnded(opened.get(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            }
+        }
+        spool(host).open(request, AdmissionRole.ACTIVE) { lease ->
+            opened.complete(lease.entry)
+            scope.launch { pausedUntil.set(checkNotNull(lease.entry.state.first { it.pausedUntil != null }.pausedUntil)) }
+            assertArrayEquals(host.bytes, withTimeout(SLOW_STREAM_MS) { lease.awaitComplete().readBytes() })
+        }
+        assertEquals("${host.ranges}", 0, retried.get())
+        assertEquals(1, host.wholeRequests)
+    }
+
+    @Test
     fun `after the pause the host sees one retried range at a time, never a burst over every connection (ADR 0226, 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(8 * MIB)).apply {
             throttleRanges = true
@@ -175,6 +196,8 @@ class MediaSpoolRefusalTest {
         const val REFUSAL_MS = 5_000L
         const val LIVE_STREAM_MS = 1_500L
         const val PROBE_HOLD_MS = 400L
+        const val SLOW_BYTES_PER_S = 512L * 1024
+        const val SLOW_STREAM_MS = 10_000L
         const val CHUNK = 8L
         const val MAX_REFUSED_RANGES = 5
         const val TIMEOUT_MS = 40_000L
