@@ -156,6 +156,28 @@ class SpoolGifFetcherTest {
         held.source.close()
     }
 
+    @Test
+    fun `a host that throttles every range still loads, for a feed card resuming after a stall and for the Viewer's fallback image (ADR 0233, 0235)`() = runBlocking(Dispatchers.IO) {
+        withTimeout(THROTTLED_TIMEOUT_MS) {
+            val policy = SpoolPolicy(firstChunk = 8, maxChunk = 16)
+            val card = ScriptedMediaHost(tinyDelayGif().bytes).apply { throttleRanges = true; stalls = 1; stallAfter = 20 }
+            val cardSpool = MediaSpool(temporary.newFolder(), card.client, policy, scope = scope, stallMs = STALL_MS)
+            val cardResult = fetch(cardSpool, kind = ProgressiveGif.FEED_CARD)
+            assertEquals(card.bytes.size.toLong(), requireNotNull(cardResult.source.fileOrNull()).toFile().length())
+            cardResult.source.close()
+
+            val viewer = ScriptedMediaHost(tinyDelayGif().bytes).apply { throttleRanges = true; holdWholeAfter = 20 }
+            val viewerSpool = MediaSpool(temporary.newFolder(), viewer.client, policy, scope = scope, stallMs = STALL_MS)
+            val viewerLoad = async { fetch(viewerSpool, kind = ProgressiveGif.VIEWER_FALLBACK) }
+            while (viewer.throttledRanges.get() < 1) delay(POLL_MS)
+            viewer.release()
+            val viewerResult = viewerLoad.await()
+            assertEquals(viewer.bytes.size.toLong(), requireNotNull(viewerResult.source.fileOrNull()).toFile().length())
+            viewerResult.source.close()
+            assertEquals(0, fallbacks.get())
+        }
+    }
+
     private suspend fun fetch(
         spool: MediaSpool,
         factory: SpoolGifFetcher.Factory = factory(spool),
@@ -199,6 +221,7 @@ class SpoolGifFetcherTest {
         const val STALLS = 10
         const val STALL_MS = 100L
         const val TIMEOUT_MS = 20_000L
+        const val THROTTLED_TIMEOUT_MS = 90_000L
         const val POLL_MS = 5L
     }
 }
