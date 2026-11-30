@@ -52,7 +52,7 @@ class SpoolGifFetcher private constructor(
                 SpoolFetch.Fallback -> Unit
             }
         }
-        return factory.fallback(data, options, imageLoader)
+        return null
     }
 
     class Factory internal constructor(
@@ -77,12 +77,6 @@ class SpoolGifFetcher private constructor(
         internal fun rememberTooLarge(key: String) = synchronized(tooLarge) {
             tooLarge += key
             if (tooLarge.size > TOO_LARGE_MEMORY) tooLarge.remove(tooLarge.first())
-        }
-
-        internal suspend fun fallback(data: Uri, options: Options, imageLoader: ImageLoader): FetchResult? {
-            val registry = imageLoader.components
-            val next = registry.fetcherFactories.indexOfFirst { (factory) -> factory === this } + 1
-            return registry.newFetcher(data, options, imageLoader, next)?.first?.fetch()
         }
 
         internal suspend fun fetchFromSpool(request: SpoolRequest, options: Options, imageLoader: ImageLoader): SpoolFetch {
@@ -133,7 +127,7 @@ internal sealed interface SpoolFetch {
 }
 
 private fun classify(failure: IOException): SpoolFetch = when (failure) {
-    is SpoolFailure.Http -> SpoolFetch.Failed(failure)
+    is SpoolFailure.Http -> if (failure.code in HTTP_REDIRECTS) SpoolFetch.Fallback else SpoolFetch.Failed(failure)
     is SpoolFailure.TooLarge -> SpoolFetch.TooLarge
     else -> SpoolFetch.Fallback
 }
@@ -163,3 +157,4 @@ const val PROGRESSIVE_GIF_PARAMETER = "theoria.progressiveGif"
 private const val GIF_MIME_TYPE = "image/gif"
 private const val SPOOL_GIF_HOLD_TIMEOUT_MS = 60_000L
 private const val TOO_LARGE_MEMORY = 256
+private val HTTP_REDIRECTS = 300..399

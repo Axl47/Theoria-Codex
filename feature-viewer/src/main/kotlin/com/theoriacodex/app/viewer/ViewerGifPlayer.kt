@@ -66,7 +66,7 @@ internal fun ViewerGifPlayer(
 private class ViewerGifState(locations: List<String>) {
     var movie by mutableStateOf<Movie?>(null)
     var loading by mutableStateOf(true)
-    var fallbackLocations by mutableStateOf(locations)
+    val fallbackLocations = locations
     var fallbackIndex by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
     var poster by mutableStateOf<ViewerGifPoster?>(null)
@@ -91,7 +91,6 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
             if (movie != null) break
             if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
         }
-        state.fallbackLocations = locations.map { cachedViewerGifLocation(context, source, it) }
         if (movie != null) start.loaded()
         state.movie = movie
         state.loading = false
@@ -136,6 +135,7 @@ private fun ViewerGifFallbackImage(
         modifier = Modifier.fillMaxSize().then(modifier), contentScale = ContentScale.Fit,
         onSuccess = {
             drawable = it.result.drawable as? android.graphics.drawable.Animatable
+            state.poster?.release()
             state.start?.run { loaded(); firstFrame(); firstMotionUnmeasured() }
             events.onReady()
         },

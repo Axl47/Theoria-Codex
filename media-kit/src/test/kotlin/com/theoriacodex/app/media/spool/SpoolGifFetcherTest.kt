@@ -119,7 +119,7 @@ class SpoolGifFetcherTest {
     }
 
     @Test
-    fun `a GIF over the spool cap or one the spool cannot fetch falls back to Coil's own fetcher, and a known oversize skips the spool (ADR 0235)`() = fetchTest {
+    fun `a GIF over the spool cap, a redirect the spool refuses or one it cannot fetch falls back to Coil's own fetcher, and a known oversize skips the spool (ADR 0235)`() = fetchTest {
         val large = ScriptedMediaHost(tinyDelayGif().bytes)
         val capped = MediaSpool(temporary.newFolder(), large.client, SpoolPolicy(maxBytes = 16, firstChunk = 8, maxChunk = 16), scope = scope, stallMs = STALL_MS)
         val factory = factory(capped)
@@ -131,6 +131,11 @@ class SpoolGifFetcherTest {
         val stalled = ScriptedMediaHost(tinyDelayGif().bytes).apply { stalls = STALLS }
         fetch(spool(stalled))
         assertEquals(3, fallbacks.get())
+
+        val redirected = ScriptedMediaHost(tinyDelayGif().bytes).apply { status = HTTP_FOUND }
+        fetch(spool(redirected))
+        assertEquals(1, redirected.requests.size)
+        assertEquals(4, fallbacks.get())
     }
 
     @Test
@@ -166,7 +171,12 @@ class SpoolGifFetcherTest {
             parameters = Parameters.Builder().set(PROGRESSIVE_GIF_PARAMETER, kind).build(),
         )
         val uri = Uri.parse(URL)
-        return requireNotNull(factory.create(uri, options, loader)).fetch() as SourceResult
+        var index = 0
+        while (true) {
+            val (fetcher, at) = requireNotNull(loader.components.newFetcher(uri, options, loader, index))
+            fetcher.fetch()?.let { return it as SourceResult }
+            index = at + 1
+        }
     }
 
     private fun factory(spool: MediaSpool, starts: MutableList<MediaStart> = mutableListOf()) =
@@ -180,6 +190,7 @@ class SpoolGifFetcherTest {
         const val REFERER_HEADER = "Referer"
         const val REFERER = "https://provider.test/"
         const val HTTP_NOT_FOUND = 404
+        const val HTTP_FOUND = 302
         const val STALLS = 10
         const val STALL_MS = 100L
         const val TIMEOUT_MS = 20_000L
