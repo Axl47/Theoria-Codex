@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.ImageLoader
+import coil.decode.DataSource
 import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.drawable.ScaleDrawable
@@ -18,6 +19,10 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.github.penfeizhou.animation.webp.WebPDrawable
+import com.theoriacodex.app.media.spool.PROGRESSIVE_GIF_PARAMETER
+import com.theoriacodex.app.media.spool.ProgressiveGif
+import com.theoriacodex.app.media.spool.SpoolGifFetcher
+import com.theoriacodex.app.viewer.BenchMediaServer
 import com.theoriacodex.app.viewer.BinaryResponse
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
@@ -66,6 +71,40 @@ class AnimatedFileDecodeDeviceTest {
         } finally {
             fileBacked.shutdown()
             coilRewrite.shutdown()
+        }
+    }
+
+    @Test
+    fun feedGifThroughTheSpoolPlaysAtOneHundredMillisecondsFromTheSpoolFile_adr_0235() = runBlocking<Unit> {
+        val root = File(context.cacheDir, "spool-gif-device-test").apply { deleteRecursively(); mkdirs() }
+        val gif = tinyDelayGif(paddingBytes = LARGE_PADDING_BYTES)
+        val name = "feed-${SystemClock.elapsedRealtimeNanos()}.gif"
+        File(root, name).writeBytes(gif)
+        val loader = ImageLoader.Builder(context)
+            .components {
+                add(SpoolGifFetcher.Factory(context))
+                add(FileBackedGifDecoder.Factory())
+                add(ImageDecoderDecoder.Factory())
+            }
+            .build()
+        try {
+            BenchMediaServer(root, LOOPBACK_BYTES_PER_SECOND, ttfbMs = 0L).use { server ->
+                val request = ImageRequest.Builder(context).data("${server.baseUrl}/$name").allowHardware(false)
+                    .memoryCachePolicy(CachePolicy.DISABLED).setParameter(PROGRESSIVE_GIF_PARAMETER, ProgressiveGif.FEED_CARD, memoryCacheKey = null)
+                    .build()
+                val fetched = loader.execute(request) as SuccessResult
+                var again: SuccessResult? = null
+                val allocated = allocatedWhile { again = loader.execute(request) as SuccessResult }
+                Log.i(METRIC_TAG, "spool gif bytes=${gif.size} cachedDecodeAllocated=$allocated")
+
+                assertEquals(DataSource.NETWORK to DataSource.DISK, fetched.dataSource to requireNotNull(again).dataSource)
+                assertEquals(1, server.snapshot().getJSONObject("/$name").optInt("requests"))
+                assertEquals(GIF_PATCHED_DELAY_MS, firstFrameDelayMs(requireNotNull(again).drawable.unwrap()))
+                assertTrue("spool GIF decode allocated $allocated bytes", allocated < gif.size / 4)
+            }
+        } finally {
+            loader.shutdown()
+            root.deleteRecursively()
         }
     }
 
@@ -290,5 +329,6 @@ private const val GIF_PATCHED_DELAY_MS = 100L
 private const val DELAY_STEP_MS = 10L
 private const val DELAY_ROUNDING_MS = 5L
 private const val LARGE_PADDING_BYTES = 24 * 1024 * 1024
+private const val LOOPBACK_BYTES_PER_SECOND = 512L * 1024 * 1024
 private const val WEBP_FIXTURE_FRAME_MS = 120
 private const val UGOIRA_SIDE = 64
