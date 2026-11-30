@@ -119,7 +119,7 @@ class SpoolGifFetcherTest {
     }
 
     @Test
-    fun `a GIF over the spool cap, a redirect the spool refuses or one it cannot fetch falls back to Coil's own fetcher, and a known oversize skips the spool (ADR 0235)`() = fetchTest {
+    fun `a GIF over the spool cap, a redirect the spool refuses, a body that is not media or one it cannot fetch falls back to Coil's own fetcher, and a known oversize skips the spool (ADR 0235)`() = fetchTest {
         val large = ScriptedMediaHost(tinyDelayGif().bytes)
         val capped = MediaSpool(temporary.newFolder(), large.client, SpoolPolicy(maxBytes = 16, firstChunk = 8, maxChunk = 16), scope = scope, stallMs = STALL_MS)
         val factory = factory(capped)
@@ -136,6 +136,11 @@ class SpoolGifFetcherTest {
         fetch(spool(redirected))
         assertEquals(1, redirected.requests.size)
         assertEquals(4, fallbacks.get())
+
+        val page = ScriptedMediaHost("<html>no media here</html>".toByteArray())
+        fetch(spool(page))
+        assertEquals(1, page.requests.size)
+        assertEquals(5, fallbacks.get())
     }
 
     @Test
