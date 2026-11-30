@@ -33,6 +33,10 @@ internal class GifBlockWalker(private val input: GifInput) {
         private set
     var delayCentiseconds = 0
         private set
+    var delayPosition = 0L
+        private set
+    private var graphicControlLength = 0
+    private val terminator = ByteArray(1)
     var transparentIndex = NO_TRANSPARENCY
         private set
     var loopCount = 0
@@ -57,6 +61,14 @@ internal class GifBlockWalker(private val input: GifInput) {
 
     fun atBlockBoundary(available: Long): Boolean =
         (state == State.BLOCK && position == available) || state == State.DONE
+
+    fun isCanonicalGraphicControl(available: Long): Boolean {
+        if (graphicControlLength != GRAPHIC_CONTROL_BYTES || position >= available) return false
+        val offset = position - bufferStart
+        if (offset in 0 until bufferLength) return buffer[offset.toInt()] == 0.toByte()
+        input.readFully(position, terminator, 0, 1)
+        return terminator[0] == 0.toByte()
+    }
 
     fun restart(at: Long) {
         position = at
@@ -143,6 +155,8 @@ internal class GifBlockWalker(private val input: GifInput) {
         val packed = byteAt(1)
         disposal = (packed shr 2) and DISPOSAL_MASK
         delayCentiseconds = shortAt(2)
+        delayPosition = position + 2
+        graphicControlLength = length
         transparentIndex = if (packed and 1 != 0) byteAt(4) else NO_TRANSPARENCY
         return GifToken.GRAPHIC_CONTROL
     }
