@@ -24,7 +24,7 @@ internal suspend fun SpoolLease.awaitPreparedGif(preparedFiles: PreparedGifFiles
 
 internal fun SpoolLease.startPath(): MediaStartPath = when {
     view.outcome == SpoolOutcome.Complete -> MediaStartPath.CACHE
-    view.contiguousPrefix > 0 || synchronized(entry.leases) { entry.leases.size } > 1 -> MediaStartPath.JOINED
+    view.contiguousPrefix > 0 || entry.leases.value.size > 1 -> MediaStartPath.JOINED
     else -> MediaStartPath.NETWORK
 }
 

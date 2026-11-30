@@ -127,7 +127,7 @@ internal sealed interface SpoolFetch {
 }
 
 private fun classify(failure: IOException): SpoolFetch = when (failure) {
-    is SpoolFailure.Http -> if (failure.code in HTTP_REDIRECTS) SpoolFetch.Fallback else SpoolFetch.Failed(failure)
+    is SpoolFailure.Http -> SpoolFetch.Failed(failure)
     is SpoolFailure.TooLarge -> SpoolFetch.TooLarge
     else -> SpoolFetch.Fallback
 }
@@ -157,4 +157,3 @@ const val PROGRESSIVE_GIF_PARAMETER = "theoria.progressiveGif"
 private const val GIF_MIME_TYPE = "image/gif"
 private const val SPOOL_GIF_HOLD_TIMEOUT_MS = 60_000L
 private const val TOO_LARGE_MEMORY = 256
-private val HTTP_REDIRECTS = 300..399
