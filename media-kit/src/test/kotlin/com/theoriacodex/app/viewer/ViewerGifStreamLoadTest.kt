@@ -27,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -94,6 +95,36 @@ class ViewerGifStreamLoadTest {
         assertEquals(true, event.prefixFrame)
         assertEquals(true, event.promoted)
         assertEquals(null, event.loadedMs)
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun `a GIF already on disk plays from the file with no frame-1 poster and no second request (ADR 0235)`() = runBlocking(Dispatchers.IO) {
+        val requests = AtomicInteger()
+        server.createContext("/") { exchange ->
+            requests.incrementAndGet()
+            exchange.responseHeaders.add("Content-Type", "image/gif")
+            exchange.sendResponseHeaders(HTTP_OK, GIF.size.toLong())
+            exchange.responseBody.use { it.write(GIF) }
+        }
+        server.start()
+        val url = "http://127.0.0.1:${server.address.port}/finished.gif"
+        val context = RuntimeEnvironment.getApplication()
+        val current = MutableStateFlow(true)
+        withTimeout(TIMEOUT_MS) {
+            loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null, render = { ImageBitmap(1, 1) }, publish = { it() }))
+        }
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
+        val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
+
+        withTimeout(TIMEOUT_MS) { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster) }
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(MediaStartPath.CACHE, event.path)
+        assertEquals(null, poster.frame)
+        assertNotEquals(true, event.prefixFrame)
         assertEquals(1, requests.get())
     }
 

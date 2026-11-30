@@ -80,7 +80,7 @@ suspend fun loadStreamedViewerGif(
 private suspend fun streamMovie(stream: ViewerGifStream, pages: StateFlow<Boolean>, poster: ViewerGifPoster): Movie? =
     coroutineScope {
         val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, poster.start) }
-        val paint = launch(Dispatchers.Default) { runCatchingPreservingCancellation { stream.firstFramePrefixes().collect(poster::offer) } }
+        val paint = if (stream.complete) null else launch(Dispatchers.Default) { runCatchingPreservingCancellation { stream.firstFramePrefixes().collect(poster::offer) } }
         try {
             val playable = stream.awaitPlayable()
             withContext(Dispatchers.IO) {
@@ -88,7 +88,7 @@ private suspend fun streamMovie(stream: ViewerGifStream, pages: StateFlow<Boolea
                 Movie.decodeByteArray(bytes, 0, bytes.size)
             }
         } finally {
-            paint.cancel()
+            paint?.cancel()
             follow.cancel()
         }
     }
@@ -109,6 +109,7 @@ private fun renderFirstGifFrame(prefix: ByteArray): ImageBitmap? {
     val movie = Movie.decodeByteArray(prefix, 0, prefix.size) ?: return null
     if (movie.width() <= 0 || movie.height() <= 0) return null
     val bitmap = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
+    bitmap.eraseColor(android.graphics.Color.BLACK)
     movie.setTime(0)
     movie.draw(Canvas(bitmap), 0f, 0f)
     return bitmap.asImageBitmap()

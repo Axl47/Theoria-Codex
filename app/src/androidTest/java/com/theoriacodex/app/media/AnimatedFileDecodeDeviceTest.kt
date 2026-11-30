@@ -8,6 +8,7 @@ import android.os.Debug
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.ImageLoader
@@ -27,6 +28,7 @@ import com.theoriacodex.app.viewer.BinaryResponse
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.UgoiraSizeBucket
+import com.theoriacodex.app.viewer.ViewerGifPoster
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -106,6 +108,15 @@ class AnimatedFileDecodeDeviceTest {
             loader.shutdown()
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun viewerGifPosterPaintsATransparentFirstFrameOnBlack_adr_0235() = runBlocking<Unit> {
+        val poster = ViewerGifPoster(null)
+        poster.offer(halfTransparentGif())
+        val frame = checkNotNull(poster.frame).asAndroidBitmap()
+        assertEquals(android.graphics.Color.BLACK, frame.getPixel(0, 0))
+        assertEquals(android.graphics.Color.BLUE, frame.getPixel(0, GIF_SIDE - 1))
     }
 
     @Test
@@ -253,6 +264,26 @@ class AnimatedFileDecodeDeviceTest {
             out.write(GIF_MIN_CODE_SIZE)
             out.writeSubBlocks(uncompressedLzw(ByteArray(GIF_SIDE * GIF_SIDE) { color.toByte() }))
         }
+        out.write(0x3B)
+        return out.toByteArray()
+    }
+
+    private fun halfTransparentGif(): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write("GIF89a".toByteArray())
+        out.writeShortLe(GIF_SIDE)
+        out.writeShortLe(GIF_SIDE)
+        out.write(byteArrayOf(0xF6.toByte(), 0, 0))
+        repeat(GIF_PALETTE_SIZE) { index -> out.write(if (index == 1) byteArrayOf(0, 0, -1) else byteArrayOf(-1, 0, 0)) }
+        out.write(byteArrayOf(0x21, 0xF9.toByte(), 4, 1, 0, 0, 0, 0))
+        out.write(0x2C)
+        out.writeShortLe(0)
+        out.writeShortLe(0)
+        out.writeShortLe(GIF_SIDE)
+        out.writeShortLe(GIF_SIDE)
+        out.write(0)
+        out.write(GIF_MIN_CODE_SIZE)
+        out.writeSubBlocks(uncompressedLzw(ByteArray(GIF_SIDE * GIF_SIDE) { if (it < GIF_SIDE * GIF_SIDE / 2) 0 else 1 }))
         out.write(0x3B)
         return out.toByteArray()
     }
