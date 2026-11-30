@@ -5,6 +5,7 @@ import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
 import java.lang.management.ManagementFactory
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -46,7 +47,7 @@ class MediaSpoolLockScopeTest {
         val driver = CompletableDeferred<Pair<SpoolEntry, Job>>()
         val first = scope.async {
             spool.open(request, AdmissionRole.ACTIVE) { lease ->
-                until { lease.view.contiguousPrefix > 0 }
+                until { host.heldBodies.get() > 0 }
                 driver.complete(lease.entry to checkNotNull(lease.entry.transfer))
             }
         }
@@ -83,7 +84,8 @@ class MediaSpoolLockScopeTest {
     fun `two opens of one key that arrive while it seeds share one entry and one seed (ADR 0233, 0236)`() = spoolTest {
         val bytes = gif(SMALL)
         val host = ScriptedMediaHost(bytes)
-        val spool = spool(host)
+        val asks = KeyAsks()
+        val spool = spool(host, observer = asks)
         val copying = CountDownLatch(1)
         val finish = CountDownLatch(1)
         val seeds = AtomicInteger()
@@ -104,11 +106,16 @@ class MediaSpoolLockScopeTest {
                 }
             }
         }
-        copying.await()
-        delay(QUIET_MS)
-        assertEquals("no open attached while the key was still seeding", 0, attached.get())
-        finish.countDown()
+        val released = try {
+            copying.await()
+            delay(QUIET_MS)
+            assertEquals("no open attached while the key was still seeding", 0, attached.get())
+            System.nanoTime()
+        } finally {
+            finish.countDown()
+        }
         val (one, two) = opens.map { it.await() }
+        assertEquals("both opens asked for the key while it seeded", 2, asks.before(released))
         assertSame(one, two)
         assertEquals(1, seeds.get())
         assertEquals(0, host.requests.size)
@@ -120,11 +127,12 @@ class MediaSpoolLockScopeTest {
             holdWholeAfter = HELD
             ignoresCancel = true
         }
-        val spool = spool(host, drainMs = LONG_DRAIN_MS)
+        val asks = KeyAsks()
+        val spool = spool(host, drainMs = LONG_DRAIN_MS, observer = asks)
         val driver = CompletableDeferred<Pair<SpoolEntry, Job>>()
         val first = scope.async {
             spool.open(request, AdmissionRole.ACTIVE) { lease ->
-                until { lease.view.contiguousPrefix > 0 }
+                until { host.heldBodies.get() > 0 }
                 driver.complete(lease.entry to checkNotNull(lease.entry.transfer))
             }
         }
@@ -141,12 +149,17 @@ class MediaSpoolLockScopeTest {
                 }
             }
         }
-        delay(QUIET_MS)
-        assertTrue("the drain was still waiting", !job.isCompleted && first.isActive)
-        assertEquals("no open attached while the key was still draining", 0, attached.get())
-        host.release()
+        val released = try {
+            delay(QUIET_MS)
+            assertTrue("the drain was still waiting", !job.isCompleted && first.isActive)
+            assertEquals("no open attached while the key was still draining", 0, attached.get())
+            System.nanoTime()
+        } finally {
+            host.release()
+        }
         first.await()
         val (one, two) = reopens.map { it.await() }
+        assertEquals("the first open's attach and detach and both reopens asked for the key while it drained", 4, asks.before(released))
         assertSame(one, two)
         assertSame("the drained entry kept its bytes for resume", stopping, one)
     }
@@ -174,7 +187,8 @@ class MediaSpoolLockScopeTest {
     fun `retiring an entry waits for its writer outside the spool lock, and a reopen of that key waits for the fence (ADR 0233, 0236)`() = spoolTest {
         val bytes = gif(SMALL)
         val host = ScriptedMediaHost(bytes).apply { status = HTTP_NOT_FOUND }
-        val spool = spool(host)
+        val asks = KeyAsks()
+        val spool = spool(host, observer = asks)
         val writer = CompletableDeferred<Thread>()
         val release = CountDownLatch(1)
         val failed = scope.async {
@@ -185,24 +199,62 @@ class MediaSpoolLockScopeTest {
                 entered.await()
             }
         }
-        val holder = writer.await()
-        until { blockedOn(holder) }
-        host.status = null
         val reopened = AtomicInteger()
-        val reopen = scope.async {
-            spool.open(request, AdmissionRole.ACTIVE) { lease ->
-                reopened.incrementAndGet()
-                lease.awaitComplete().readBytes()
+        val (reopen, released) = try {
+            val holder = writer.await()
+            until { blockedOn(holder) }
+            host.status = null
+            val reopen = scope.async {
+                spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                    reopened.incrementAndGet()
+                    lease.awaitComplete().readBytes()
+                }
             }
+            withTimeout(OTHER_KEY_MS) {
+                spool.open(other, AdmissionRole.ACTIVE) { lease -> assertArrayEquals(bytes, lease.awaitComplete().readBytes()) }
+            }
+            assertTrue("the retire was still waiting for the writer", failed.isActive && blockedOn(holder))
+            assertEquals("the same key's reopen waited for the fence", 0, reopened.get())
+            reopen to System.nanoTime()
+        } finally {
+            release.countDown()
         }
-        withTimeout(OTHER_KEY_MS) {
-            spool.open(other, AdmissionRole.ACTIVE) { lease -> assertArrayEquals(bytes, lease.awaitComplete().readBytes()) }
-        }
-        assertTrue("the retire was still waiting for the writer", failed.isActive && blockedOn(holder))
-        assertEquals("the same key's reopen waited for the fence", 0, reopened.get())
-        release.countDown()
         failed.await()
         assertArrayEquals(bytes, reopen.await())
+        assertEquals("both opens of each key and the reopen asked for their key before the fence ended", 5, asks.before(released))
+    }
+
+    @Test
+    fun `an open cancelled while it seeds cannot leave a later open of the same key on a forgotten admission transfer (ADR 0233, 0236)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL))
+        val asks = KeyAsks()
+        val spool = spool(host, observer = asks)
+        val copying = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val cancelled = scope.async { spool.open(request, AdmissionRole.ACTIVE, seed = { copying.countDown(); finish.await(); false }) { } }
+        val (reopen, released) = try {
+            copying.await()
+            cancelled.cancel()
+            spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+            val reopen = scope.async { spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() } }
+            delay(QUIET_MS)
+            assertTrue("the cancelled open was still seeding", finish.count == 1L && !cancelled.isCompleted)
+            reopen to System.nanoTime()
+        } finally {
+            finish.countDown()
+        }
+        assertArrayEquals(host.bytes, withTimeout(OTHER_KEY_MS) { reopen.await() })
+        assertEquals("the cancelled open, the other key's open and the reopen asked for their keys while the seed ran", 4, asks.before(released))
+    }
+
+    private class KeyAsks : SpoolLockObserver {
+        private val asked = Collections.synchronizedList(ArrayList<Long>())
+
+        override fun locked(site: SpoolLockSite, waitNanos: Long, holdNanos: Long) {
+            if (site == SpoolLockSite.KEY) asked += System.nanoTime() - holdNanos - waitNanos
+        }
+
+        fun before(instant: Long): Int = synchronized(asked) { asked.count { it < instant } }
     }
 
     private fun blockedOn(holder: Thread): Boolean =
@@ -210,8 +262,12 @@ class MediaSpoolLockScopeTest {
             info.threadState == Thread.State.BLOCKED && info.lockOwnerId == holder.id
         }
 
-    private fun spool(host: ScriptedMediaHost, admission: MediaAdmission = MediaAdmission(), drainMs: Long = SHORT_DRAIN_MS) =
-        MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = admission, drainMs = drainMs)
+    private fun spool(
+        host: ScriptedMediaHost,
+        admission: MediaAdmission = MediaAdmission(),
+        drainMs: Long = SHORT_DRAIN_MS,
+        observer: SpoolLockObserver = SpoolLockObserver.None,
+    ) = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = admission, drainMs = drainMs, observer = observer)
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 

@@ -24,6 +24,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -332,6 +334,7 @@ internal class MediaSpool(
         attached: AtomicReference<SpoolLease?>,
     ) = withContext(Dispatchers.IO) {
         keyed(request.key) {
+            currentCoroutineContext().ensureActive()
             val replaced = locked(SpoolLockSite.ATTACH) {
                 val current = entries[request.key]
                 if (current != null && !current.state.value.outcome.failed() && !stale(current)) {
@@ -486,7 +489,7 @@ internal class MediaSpool(
         val evicted = spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles).mapNotNull { key ->
             keys.tryLock(key)?.let { hold -> Eviction(key, entries.remove(key), hold) }
         }
-        synchronized(transfers) { transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null } }
+        synchronized(transfers) { transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null && keys.idle(key) } }
         return evicted
     }
 

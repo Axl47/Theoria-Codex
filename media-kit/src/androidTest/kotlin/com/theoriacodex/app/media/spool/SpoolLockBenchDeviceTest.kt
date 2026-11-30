@@ -70,18 +70,21 @@ class SpoolLockBenchDeviceTest {
         val host = BenchHost(fixtures, slowDnsMs)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val spool = MediaSpool(File(root, "spool"), host.client, SpoolPolicy(maxBytes = MAX_GIF_BYTES), scope = scope, admission = MediaAdmission(), observer = observer)
+        val failures: MutableList<String> = Collections.synchronizedList(ArrayList())
         val cards = ArrayDeque<Job>()
         val preloads = HashMap<Int, Job>()
         val all = ArrayList<Job>()
         fun open(index: Int, role: AdmissionRole): Job = scope.launch {
             val asked = System.nanoTime()
             val seed = { file: File -> File(coil, "$index").takeIf(File::isFile)?.copyTo(file, overwrite = true) != null }
-            runCatching {
+            try {
                 spool.open(SpoolRequest(url(index), emptyMap()), role, seed) { lease ->
                     record(if (role.onScreen) "card_open_to_lease" else "preload_open_to_lease", System.nanoTime() - asked)
                     runCatching { lease.awaitComplete() }
                     awaitCancellation()
                 }
+            } catch (failure: IOException) {
+                failures.add("${failure.javaClass.simpleName}: ${failure.message}")
             }
         }.also(all::add)
         val path = (0 until KEYS) + (KEYS - 2 downTo KEYS - BACK)
@@ -97,11 +100,17 @@ class SpoolLockBenchDeviceTest {
         }
         all.forEach(Job::cancel)
         withTimeoutOrNull(WIND_DOWN_MS) { all.joinAll() }
+        val unfinished = all.count { !it.isCompleted }
         scope.cancel()
         val label = arguments.getString(LABEL) ?: "unlabelled"
-        val report = report(scenario, label, slowDnsMs, host, samples)
+        val report = report(scenario, label, slowDnsMs, host, samples).apply {
+            put("opens", all.size)
+            put("unfinished", unfinished)
+            put("failures", JSONArray(synchronized(failures) { failures.toList() }))
+        }
         File(context.filesDir, "spool-lock-bench-$scenario-$label.json").writeText(report.toString())
-        Log.i(TAG, "scenario=$scenario label=$label ${report.getJSONObject("summary")}")
+        Log.i(TAG, "scenario=$scenario label=$label opens=${all.size} unfinished=$unfinished failures=${failures.size} ${report.getJSONObject("summary")}")
+        check(unfinished == 0 && failures.isEmpty()) { "The bench run is incomplete: $unfinished opens never ended, failures $failures" }
     }
 
     private fun report(scenario: String, label: String, slowDnsMs: Long, host: BenchHost, samples: Map<String, List<Long>>) = JSONObject().apply {
