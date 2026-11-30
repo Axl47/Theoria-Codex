@@ -42,6 +42,7 @@ The current GIF's wait no longer grows with how many neighbour GIFs are queued, 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `a page promoted mid-prefetch joins the running download, which keeps its connection while growing ranges fetch ahead (ADR 0226, 0233)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `a host without ranges, a strong validator or a length, or one on HTTP 2, stays on one connection even for the open page (ADR 0226, 0233)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `a 429 on an extra range backs off without failing the stream or marking the site rate limited (ADR 0226, 0233)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `a 429 after the stream has stalled holds every new range until the backoff ends (ADR 0226, 0233)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `cancelling the last consumer cancels the stream and every range (ADR 0226, 0233)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolTest.kt`: `the budget evicts the oldest idle file, counts a file still arriving and never evicts the current page (ADR 0226, 0233)`
 

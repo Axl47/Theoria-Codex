@@ -137,6 +137,8 @@ internal data class SpoolState private constructor(
 
     fun fail(claimId: Long): SpoolState = if (claim(claimId) == null) this else end(SpoolOutcome.Failed)
 
+    fun lost(): SpoolState = end(SpoolOutcome.Failed)
+
     fun attach(): SpoolState = copy(readers = readers + 1)
 
     fun detach(): SpoolState {
