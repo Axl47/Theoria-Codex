@@ -1,0 +1,122 @@
+package com.theoriacodex.app.viewer
+
+import android.graphics.Bitmap
+import com.theoriacodex.app.diagnostics.MediaMotionStart
+import com.theoriacodex.app.media.gif.GifDecodeException
+import com.theoriacodex.app.media.gif.GifFrameIndex
+import com.theoriacodex.app.media.gif.GifInput
+import com.theoriacodex.app.media.gif.GifLimits
+import com.theoriacodex.app.media.gif.GifStep
+import com.theoriacodex.app.media.gif.GifTimeline
+import com.theoriacodex.app.media.gif.streamingGifDecoder
+import com.theoriacodex.app.media.spool.SpoolOutcome
+import com.theoriacodex.app.media.spool.SpoolRestartedException
+import com.theoriacodex.app.media.spool.SpoolView
+import java.io.IOException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+class ViewerGifTimeline internal constructor(internal val frames: GifTimeline, val moving: Boolean) {
+    val width: Int get() = frames.width
+    val height: Int get() = frames.height
+    val complete: Boolean get() = frames.complete
+    val durationMs: Long = frames.durationMs.coerceAtLeast(1L)
+    val playableUntilMs: Long = when {
+        moving -> durationMs
+        frames.frameCount > 0 -> frames.frameEndMs(0)
+        else -> 1L
+    }
+
+    fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && !complete && playing && positionMs >= playableUntilMs - 1
+
+    internal fun sameAs(other: ViewerGifTimeline?): Boolean = other != null && other.moving == moving &&
+        other.frames.frameCount == frames.frameCount && other.complete == complete && other.width == width
+}
+
+class StreamedViewerGif internal constructor(
+    internal val transferId: Long,
+    private val currentView: () -> SpoolView,
+    private val readSpool: (SpoolView, Long, ByteArray, Int, Int) -> Int,
+    val motionStart: MediaMotionStart,
+    clock: () -> Long,
+    limits: GifLimits = GifLimits(),
+) {
+    private val input = GifInput { position, buffer, offset, length ->
+        val view = currentView()
+        if (view.transferId != transferId) throw SpoolRestartedException()
+        readSpool(view, position, buffer, offset, length)
+    }
+    private val index = GifFrameIndex(input, limits)
+    private val decoder = streamingGifDecoder(input, limits)
+    private val rate = TransferRate(clock)
+    private var moving = false
+    private val published = MutableStateFlow<ViewerGifTimeline?>(null)
+    private val failed = MutableStateFlow<GifDecodeException?>(null)
+    private var pixels = IntArray(0)
+    private var shown = NONE
+
+    val timeline: StateFlow<ViewerGifTimeline?> = published
+
+    internal val failure: StateFlow<GifDecodeException?> = failed
+
+    internal fun offer(view: SpoolView, current: Boolean) {
+        if (view.transferId != transferId) return
+        rate.observe(view.contiguousPrefix)
+        val complete = view.outcome == SpoolOutcome.Complete
+        val frames = try {
+            when {
+                current -> index.advance(view.contiguousPrefix, complete)
+                !index.hasHeader -> index.advance(view.contiguousPrefix, complete, headerOnly = true)
+                else -> return
+            }
+        } catch (_: SpoolRestartedException) {
+            return
+        }
+        if (!index.hasHeader) return
+        moving = moving || gifMotionMayStart(
+            motionStart,
+            GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete),
+        )
+        val next = ViewerGifTimeline(frames, moving)
+        if (!next.sameAs(published.value)) published.value = next
+    }
+
+    fun frameAt(positionMs: Long): Int = published.value?.frames?.frameAt(positionMs) ?: 0
+
+    fun draw(target: Bitmap, frame: Int): Boolean {
+        val frames = published.value ?: return false
+        val pixels = decodeFrame(frame) ?: return false
+        target.setPixels(pixels, 0, frames.width, 0, 0, frames.width, frames.height)
+        return true
+    }
+
+    internal fun decodeFrame(frame: Int): IntArray? {
+        if (failed.value != null) return null
+        if (frame == shown) return pixels
+        val view = currentView()
+        if (view.transferId != transferId) return null
+        return try {
+            shown = NONE
+            decoder.seek(frame)
+            while (true) {
+                val step = decoder.advance(view.contiguousPrefix, view.outcome == SpoolOutcome.Complete)
+                if (step !is GifStep.Frame) return null
+                if (step.index == frame) break
+            }
+            val size = decoder.width * decoder.height
+            if (pixels.size != size) pixels = IntArray(size)
+            decoder.copyPixels(pixels)
+            shown = frame
+            pixels
+        } catch (failure: GifDecodeException) {
+            failed.value = failure
+            null
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private companion object {
+        const val NONE = -1
+    }
+}

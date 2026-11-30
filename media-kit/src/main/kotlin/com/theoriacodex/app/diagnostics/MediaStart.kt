@@ -49,6 +49,12 @@ class MediaStart(
         @Synchronized get
         @Synchronized set
     private var prefixFrame: Boolean? = null
+    var motionStart: MediaMotionStart? = null
+        @Synchronized get
+        @Synchronized set
+    var decoder: MediaDecoder? = null
+        @Synchronized get
+        @Synchronized set
 
     init {
         listOfNotNull(slices.loaded, slices.firstFrame, slices.firstMotion).forEach { trace.begin(it, cookie) }
@@ -57,6 +63,8 @@ class MediaStart(
     val hasFirstFrame: Boolean @Synchronized get() = firstFrameAt != null
 
     val hasFirstByte: Boolean @Synchronized get() = firstByteAt != null
+
+    val hasLoaded: Boolean @Synchronized get() = loadedAt != null
 
     val mediaKind: MediaKind @Synchronized get() = kind
 
@@ -200,6 +208,8 @@ class MediaStart(
                 failure = failure,
                 promoted = promoted,
                 prefixFrame = prefixFrame,
+                motionStart = motionStart,
+                decoder = decoder,
             ),
             debug,
         )

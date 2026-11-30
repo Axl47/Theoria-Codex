@@ -22,7 +22,8 @@ internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
     private val start: MediaStart? = null,
-    private val drawFrame: (Canvas, positionMs: Int) -> Boolean,
+    private val frameAt: (positionMs: Int) -> Int = { it },
+    private val drawFrame: (Bitmap, frame: Int) -> Boolean?,
 ) {
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
@@ -33,7 +34,7 @@ internal class ViewerGifFrameRenderer(
     @Volatile private var closed = false
     private var shown: Bitmap? = null
     private var spare: Bitmap? = null
-    private var renderedPosition = -1
+    private var renderedFrame = -1
     private var buffersCreated = 0
     private var firstShown = false
     private var moved = false
@@ -42,6 +43,8 @@ internal class ViewerGifFrameRenderer(
         requested.set(positionMs.coerceAtLeast(0))
         schedule()
     }
+
+    fun refresh() = schedule()
 
     fun close() {
         closed = true
@@ -58,14 +61,17 @@ internal class ViewerGifFrameRenderer(
         scheduled.set(false)
         if (closed) return
         val position = requested.get()
-        if (position < 0 || position == renderedPosition) return
+        if (position < 0) return
+        val frame = frameAt(position)
+        if (frame == renderedFrame) return
         val target = spare ?: newBuffer() ?: return
         spare = null
-        renderedPosition = position
-        val changed = traceMediaSection(MediaTraceSections.VIEWER_GIF_RENDER) {
-            target.eraseColor(0)
-            drawFrame(Canvas(target), position)
+        val changed = traceMediaSection(MediaTraceSections.VIEWER_GIF_RENDER) { drawFrame(target, frame) }
+        if (changed == null) {
+            spare = target
+            return
         }
+        renderedFrame = frame
         mainHandler.post { publish(target, changed) }
     }
 
@@ -94,8 +100,14 @@ internal class ViewerGifFrameRenderer(
 
     companion object {
         fun of(movie: Movie, start: MediaStart? = null) =
-            ViewerGifFrameRenderer(movie.width(), movie.height(), start) { canvas, positionMs ->
-                movie.setTime(positionMs).also { movie.draw(canvas, 0f, 0f) }
+            ViewerGifFrameRenderer(movie.width(), movie.height(), start) { bitmap, positionMs ->
+                bitmap.eraseColor(0)
+                movie.setTime(positionMs).also { movie.draw(Canvas(bitmap), 0f, 0f) }
+            }
+
+        fun of(gif: StreamedViewerGif, width: Int, height: Int, start: MediaStart? = null) =
+            ViewerGifFrameRenderer(width, height, start, { gif.frameAt(it.toLong()) }) { bitmap, frame ->
+                if (gif.draw(bitmap, frame)) true else null
             }
 
         private const val GIF_RENDER_BUFFERS = 2

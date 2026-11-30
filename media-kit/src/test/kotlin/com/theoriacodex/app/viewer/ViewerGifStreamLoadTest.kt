@@ -84,7 +84,7 @@ class ViewerGifStreamLoadTest {
         val url = "http://127.0.0.1:${server.address.port}/neighbour.gif"
 
         withTimeout(TIMEOUT_MS) {
-            val load = scope.launch { loadStreamedViewerGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, current, poster) }
+            val load = scope.launch { loadStreamedViewerGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, current, poster) {} }
             until { poster.frame != null }
             current.value = true
             until { start.promoted == true }
@@ -114,16 +114,17 @@ class ViewerGifStreamLoadTest {
         val url = "http://127.0.0.1:${server.address.port}/finished.gif"
         val context = RuntimeEnvironment.getApplication()
         val current = MutableStateFlow(true)
-        withTimeout(TIMEOUT_MS) {
-            loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(null, render = { ImageBitmap(1, 1) }, publish = { it() }))
-        }
+        val warm = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
+        withTimeout(TIMEOUT_MS) { playUntilLoaded(context, url, current, ViewerGifPoster(warm, render = { ImageBitmap(1, 1) }, publish = { it() })) }
         assertEquals(null, openViewerGifStream(context, SourceKey.PIXIV, url, AdmissionRole.ACTIVE) { it.posterSteps() })
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
         val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
 
-        withTimeout(TIMEOUT_MS) { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster) }
+        val shown = withTimeout(TIMEOUT_MS) { playUntilLoaded(context, url, current, poster) }
         start.finish()
+
+        assertNotNull(shown.timeline.value)
 
         val event = log.snapshot().single().event
         assertEquals(MediaStartPath.CACHE, event.path)
@@ -159,16 +160,14 @@ class ViewerGifStreamLoadTest {
         val base = "http://127.0.0.1:${server.address.port}"
         val context = RuntimeEnvironment.getApplication()
         val current = MutableStateFlow(true)
-        suspend fun load(name: String, poster: ViewerGifPoster) =
-            loadStreamedGif(context, "$base/$name", SourceKey.PIXIV, current, poster) { bytes -> bytes.takeIf { it.contentEquals(GIF) } }
-
         val cold = poster()
-        withTimeout(TIMEOUT_MS) { assertNotNull(load("finished.gif", cold)) }
+        withTimeout(TIMEOUT_MS) { playUntilLoaded(context, "$base/finished.gif", current, cold) }
         checkNotNull(cold.start).finish()
         withTimeout(TIMEOUT_MS) {
-            assertEquals(null, load("rejected.gif", retried))
+            val rejected = loadStreamedGif(context, "$base/rejected.gif", SourceKey.PIXIV, current, retried, {}) { bytes -> bytes.takeIf { it.contentEquals(GIF) } }
+            assertEquals(null, rejected)
             assertEquals(null, retried.frame)
-            assertNotNull(load("finished.gif", retried))
+            playUntilLoaded(context, "$base/finished.gif", current, retried)
         }
         checkNotNull(retried.start).finish()
 
@@ -179,6 +178,14 @@ class ViewerGifStreamLoadTest {
         assertTrue(requireNotNull(first.firstByteMs) >= 0)
         assertEquals(MediaStartPath.CACHE, second.path)
         assertEquals(null, second.firstByteMs)
+    }
+
+    private suspend fun playUntilLoaded(context: Application, url: String, current: MutableStateFlow<Boolean>, poster: ViewerGifPoster): StreamedViewerGif {
+        var shown: StreamedViewerGif? = null
+        val load = scope.launch { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster) { gif -> if (gif != null) shown = gif } }
+        until { checkNotNull(poster.start).hasLoaded && shown != null }
+        load.cancelAndJoin()
+        return checkNotNull(shown)
     }
 
     private suspend fun until(condition: () -> Boolean) {
@@ -192,7 +199,7 @@ class ViewerGifStreamLoadTest {
         const val POLL_MS = 5L
         const val TIMEOUT_MS = 15_000L
         const val PADDING = 256 * 1024
-        const val COMMENT_DATA = 3
+        const val UNKNOWN_BLOCK: Byte = 0x55
         val FRAME = byteArrayOf(
             0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 3, 0, 2, 0, 0x80.toByte(), 0, 0,
             -1, 0, 0, 0, 0, -1,
@@ -211,6 +218,6 @@ class ViewerGifStreamLoadTest {
             write(0)
             write(0x3B)
         }.toByteArray()
-        val REJECTED: ByteArray = GIF.copyOf().also { it[FRAME_END + COMMENT_DATA] = 1 }
+        val REJECTED: ByteArray = GIF.copyOf().also { it[FRAME_END] = UNKNOWN_BLOCK }
     }
 }

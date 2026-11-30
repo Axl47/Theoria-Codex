@@ -29,6 +29,7 @@ internal class BenchMediaServer(
     private val ttfbMs: Long,
     private val connectMs: Long = 0L,
     private val connectionBytesPerSecond: Long = 0L,
+    private val ranges: Boolean = true,
 ) : AutoCloseable {
     private val server = ServerSocket(0, BACKLOG, InetAddress.getByName("127.0.0.1"))
     private val bucket = TokenBucket(bytesPerSecond)
@@ -115,7 +116,7 @@ internal class BenchMediaServer(
             output.flush()
             return
         }
-        val range = request.headers["range"]?.let { parseRange(it, size) }
+        val range = request.headers["range"]?.takeIf { ranges }?.let { parseRange(it, size) }
         val start = range?.first ?: 0L
         val end = range?.second ?: (size - 1)
         val length = end - start + 1
@@ -124,7 +125,7 @@ internal class BenchMediaServer(
             append("HTTP/1.1 $status\r\n")
             append("Content-Type: ${contentType(file.name)}\r\n")
             append("Content-Length: $length\r\n")
-            append("Accept-Ranges: bytes\r\n")
+            if (ranges) append("Accept-Ranges: bytes\r\n")
             append("ETag: $etag\r\n")
             append("Last-Modified: ${httpDate(file.lastModified())}\r\n")
             if (range != null) append("Content-Range: bytes $start-$end/$size\r\n")
@@ -192,6 +193,7 @@ internal class BenchMediaServer(
                 ttfbMs = conditions.ttfbMs + extraTtfbMs,
                 connectMs = conditions.connectMs,
                 connectionBytesPerSecond = (conditions.connectionMbps * BITS_TO_BYTES).toLong(),
+                ranges = conditions.ranges,
             )
         }
 
@@ -267,9 +269,9 @@ internal class BenchMediaServer(
     }
 }
 
-internal data class BenchConditions(val rateMbps: Double, val ttfbMs: Long, val connectMs: Long, val connectionMbps: Double) {
+internal data class BenchConditions(val rateMbps: Double, val ttfbMs: Long, val connectMs: Long, val connectionMbps: Double, val ranges: Boolean) {
     fun toJson(): JSONObject = JSONObject().put("rateMbps", rateMbps).put("ttfbMs", ttfbMs)
-        .put("connectMs", connectMs).put("connectionMbps", connectionMbps)
+        .put("connectMs", connectMs).put("connectionMbps", connectionMbps).put("ranges", ranges)
 
     companion object {
         fun of(arguments: android.os.Bundle) = BenchConditions(
@@ -277,6 +279,7 @@ internal data class BenchConditions(val rateMbps: Double, val ttfbMs: Long, val 
             ttfbMs = arguments.getString("mediaBenchTtfbMs")?.toLong() ?: DEFAULT_TTFB_MS,
             connectMs = arguments.getString("mediaBenchConnectMs")?.toLong() ?: 0L,
             connectionMbps = arguments.getString("mediaBenchConnectionMbps")?.toDouble() ?: 0.0,
+            ranges = arguments.getString("mediaBenchRanges") != "false",
         )
 
         private const val DEFAULT_RATE_MBPS = 16.0

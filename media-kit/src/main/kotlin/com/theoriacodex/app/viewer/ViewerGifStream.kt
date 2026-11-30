@@ -6,18 +6,23 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Movie
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.theoriacodex.app.diagnostics.MediaDecoder
+import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.FirstFrameStep
 import com.theoriacodex.app.media.spool.PreparedGifFile
 import com.theoriacodex.app.media.spool.SpoolLease
+import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.spool.SpoolOutcome
+import com.theoriacodex.app.media.spool.SpoolView
 import com.theoriacodex.app.media.spool.awaitPreparedGif
 import com.theoriacodex.app.media.spool.firstGifFrameSteps
 import com.theoriacodex.app.media.spool.startPath
@@ -27,6 +32,7 @@ import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancelAndJoin
@@ -34,6 +40,10 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -110,7 +120,8 @@ suspend fun loadStreamedViewerGif(
     source: SourceKey,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
-): Movie? = loadStreamedGif(context, location, source, current, poster) { bytes -> Movie.decodeByteArray(bytes, 0, bytes.size) }
+    show: (StreamedViewerGif?) -> Unit,
+): Movie? = loadStreamedGif(context, location, source, current, poster, show) { bytes -> Movie.decodeByteArray(bytes, 0, bytes.size) }
 
 internal suspend fun <T : Any> loadStreamedGif(
     context: Context,
@@ -118,13 +129,17 @@ internal suspend fun <T : Any> loadStreamedGif(
     source: SourceKey,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
+    show: (StreamedViewerGif?) -> Unit,
     decode: (ByteArray) -> T?,
 ): T? {
     var decoded: T? = null
     try {
-        decoded = streamViewerGif(context, location, source, current, poster, decode)
+        decoded = streamViewerGif(context, location, source, current, poster, show, decode)
     } finally {
-        if (decoded == null && currentCoroutineContext().isActive) poster.reset()
+        if (decoded == null) {
+            show(null)
+            if (currentCoroutineContext().isActive) poster.reset()
+        }
     }
     return decoded
 }
@@ -135,30 +150,72 @@ private suspend fun <T : Any> streamViewerGif(
     source: SourceKey,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
+    show: (StreamedViewerGif?) -> Unit,
     decode: (ByteArray) -> T?,
 ): T? = coroutineScope {
     val pages = current.stateIn(this)
     openViewerGifStream(context, source, location, viewerGifPageRole(pages.value)) { stream ->
         poster.start?.attempt(stream.path)
-        stream.timingFirstBytes(poster.start) { streamDecoded(stream, pages, poster, decode) }
+        stream.timingFirstBytes(poster.start) { streamDecoded(stream, pages, poster, show, decode) }
     }.also { coroutineContext.cancelChildren() }
 }
 
-internal suspend fun <T : Any> streamDecoded(stream: ViewerGifStream, pages: StateFlow<Boolean>, poster: ViewerGifPoster, decode: (ByteArray) -> T?): T? =
-    coroutineScope {
-        val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, poster.start) }
-        val paint = stream.posterSteps()?.let { steps -> launch(Dispatchers.Default) { runCatchingPreservingCancellation { poster.follow(steps) { stream.transferId } } } }
-        try {
-            val playable = stream.awaitPlayable()
-            withContext(Dispatchers.IO) { decode(playable.file.readBytes()) }.also {
-                paint?.cancelAndJoin()
-                poster.settle(stream.transferId)
-            }
-        } finally {
-            paint?.cancel()
-            follow.cancel()
+internal suspend fun <T : Any> streamDecoded(
+    stream: ViewerGifStream,
+    pages: StateFlow<Boolean>,
+    poster: ViewerGifPoster,
+    show: (StreamedViewerGif?) -> Unit,
+    decode: (ByteArray) -> T?,
+): T? = coroutineScope {
+    val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, poster.start) }
+    val paint = stream.posterSteps()?.let { steps -> launch(Dispatchers.Default) { runCatchingPreservingCancellation { poster.follow(steps) { stream.transferId } } } }
+    val ready = async {
+        stream.awaitPlayable().also {
+            paint?.cancelAndJoin()
+            poster.settle(stream.transferId)
+            poster.start?.loaded()
         }
     }
+    try {
+        playWhileDownloading(stream, pages, poster.start, show)
+    } catch (_: GifDecodeException) {
+        show(null)
+        val playable = ready.await()
+        withContext(Dispatchers.IO) { decode(playable.file.readBytes()) }.also { decoded ->
+            if (decoded == null) stream.discard() else poster.start?.decoder = MediaDecoder.MOVIE
+        }
+    } finally {
+        paint?.cancel()
+        follow.cancel()
+    }
+}
+
+private suspend fun playWhileDownloading(
+    stream: ViewerGifStream,
+    pages: StateFlow<Boolean>,
+    start: MediaStart?,
+    show: (StreamedViewerGif?) -> Unit,
+): Nothing {
+    val policy = ViewerGifMotionStart.policy
+    start?.motionStart = policy
+    start?.decoder = MediaDecoder.STREAMING
+    var transferId = stream.transferId
+    while (true) {
+        val gif = stream.streamed(transferId, policy)
+        var shown = false
+        transferId = combine(stream.views, pages, gif.failure) { view, current, failure ->
+            if (failure != null) throw failure
+            if (view.transferId != gif.transferId) return@combine view.transferId
+            gif.offer(view, current)
+            if (!shown && gif.timeline.value != null) {
+                shown = true
+                show(gif)
+            }
+            null
+        }.flowOn(Dispatchers.IO).filterNotNull().first()
+        show(null)
+    }
+}
 
 private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boolean>, start: MediaStart?) {
     var wasCurrent: Boolean? = null
@@ -194,6 +251,13 @@ internal class ViewerGifStream(private val lease: SpoolLease) {
     val complete: Boolean get() = lease.view.outcome == SpoolOutcome.Complete
 
     val transferId: Long get() = lease.view.transferId
+
+    val views: Flow<SpoolView> get() = lease.views
+
+    fun streamed(transferId: Long, policy: MediaMotionStart): StreamedViewerGif =
+        StreamedViewerGif(transferId, { lease.view }, lease::read, policy, SystemClock::elapsedRealtime)
+
+    suspend fun discard() = Unit
 
     suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T = lease.timingFirstBytes(start, block)
 

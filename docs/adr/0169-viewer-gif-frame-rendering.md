@@ -10,13 +10,19 @@ GIF scrubbing and speed control need to jump to any time. `Movie` is deprecated,
 
 - `ViewerGifFrameRenderer` and `ViewerGifPlayer` keep `Movie` (`@file:Suppress("DEPRECATION")`) because it seeks to any time.
 - Every Viewer GIF shares one render thread (`gifRenderThread`), so all `setTime`/`draw` calls on a `Movie` are serialized, even when a page and its scrub preview render the same instance. Only the newest requested position is rendered, so scrubbing builds no backlog.
+- ADR 0238's `StreamedViewerGif` is the second kind of frame source and uses the same thread and the same two buffers: the renderer maps a position to a frame (`frameAt`) and draws only when the frame changes. A frame source that cannot draw yet (a frame past the download's frontier) returns null, the target goes back to `spare` untouched, and `refresh()` renders again when more frames arrive. The streaming decoder is not thread-safe either, and it is called only from this thread.
 - Two bitmaps alternate (`GIF_RENDER_BUFFERS = 2`). `shown` belongs to the main thread; `spare`, `renderedPosition` and `buffersCreated` belong to the render thread. A bitmap is drawn into only after the main thread has replaced it with a newer frame, so the bitmap on screen is never written. When both buffers are out, `publish()` reschedules the render.
 
 ## Consequences
 
-Replacing `Movie` means replacing seek-anywhere support. Any new GIF consumer must go through the shared render thread.
+Replacing `Movie` means replacing seek-anywhere support; ADR 0238's streaming decoder seeks through snapshots instead. Any new GIF consumer must go through the shared render thread.
 
 ## Applies to
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifFrameRenderer.kt`: `ViewerGifFrameRenderer`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifPlayer.kt`: `ViewerGifCanvas`
+
+## Guarded by
+
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifFrameRendererTest.kt`: `a frame that cannot be drawn yet is retried on refresh, and positions inside one frame draw it once (ADR 0169, 0238)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/StreamedViewerGifTest.kt`: `at the end of the file playback loops to frame 1 from the spool without a gap, and seeks reach any frame (ADR 0169, 0238)`, `while downloading a seek reaches every arrived frame and stops at the frontier (ADR 0169, 0238)`

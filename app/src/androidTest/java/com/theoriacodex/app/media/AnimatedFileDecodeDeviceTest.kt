@@ -33,6 +33,7 @@ import com.theoriacodex.app.viewer.BinaryResponse
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.UgoiraSizeBucket
+import com.theoriacodex.app.viewer.StreamedViewerGif
 import com.theoriacodex.app.viewer.ViewerGifPoster
 import com.theoriacodex.app.viewer.loadStreamedViewerGif
 import com.theoriacodex.domain.model.SourceKey
@@ -46,7 +47,13 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
@@ -129,7 +136,6 @@ class AnimatedFileDecodeDeviceTest {
     }
 
     @Test
-    @Suppress("DEPRECATION")
     fun viewerGifTimesOnlyItsColdDownloadAndAnimatesFromCacheWithoutAPoster_adr_0235() = runBlocking<Unit> {
         val root = File(context.cacheDir, "viewer-gif-device-test").apply { deleteRecursively(); mkdirs() }
         val name = "viewer-${SystemClock.elapsedRealtimeNanos()}.gif"
@@ -140,16 +146,15 @@ class AnimatedFileDecodeDeviceTest {
                 val current = MutableStateFlow(true)
                 val timings = MediaTimingLog()
                 val coldStart = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings)
-                val cold = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, ViewerGifPoster(coldStart))
+                val cold = playUntilLoaded(url, current, ViewerGifPoster(coldStart))
                 coldStart.finish()
                 val warmStart = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings)
                 val poster = ViewerGifPoster(warmStart)
-                val warm = loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster)
+                val playing = playUntilLoaded(url, current, poster)
                 warmStart.finish()
                 val (coldEvent, warmEvent) = timings.snapshot().map { it.event }
 
-                assertEquals(GIF_SIDE, checkNotNull(cold).width())
-                val playing = checkNotNull(warm)
+                assertEquals(GIF_SIDE, checkNotNull(cold.timeline.value).width)
                 assertEquals(
                     android.graphics.Color.RED to android.graphics.Color.BLUE,
                     pixelAt(playing, timeMs = 0) to pixelAt(playing, timeMs = GIF_PATCHED_DELAY_MS.toInt() + GIF_PATCHED_DELAY_MS.toInt() / 2),
@@ -280,11 +285,20 @@ class AnimatedFileDecodeDeviceTest {
     }
 
     @Suppress("DEPRECATION")
-    private fun pixelAt(movie: android.graphics.Movie, timeMs: Int): Int {
-        val bitmap = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
-        movie.setTime(timeMs)
-        movie.draw(Canvas(bitmap), 0f, 0f)
+    private fun pixelAt(gif: StreamedViewerGif, timeMs: Int): Int {
+        val bitmap = Bitmap.createBitmap(GIF_SIDE, GIF_SIDE, Bitmap.Config.ARGB_8888)
+        check(gif.draw(bitmap, gif.frameAt(timeMs.toLong()))) { "frame at $timeMs ms was not drawn" }
         return bitmap.getPixel(0, 0)
+    }
+
+    private suspend fun playUntilLoaded(url: String, current: MutableStateFlow<Boolean>, poster: ViewerGifPoster): StreamedViewerGif = coroutineScope {
+        val shown = MutableStateFlow<StreamedViewerGif?>(null)
+        val load = launch(Dispatchers.IO) { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, poster) { gif -> if (gif != null) shown.value = gif } }
+        val gif = shown.filterNotNull().first()
+        gif.timeline.first { it?.complete == true }
+        while (poster.start?.hasLoaded == false) delay(POLL_MS)
+        load.cancelAndJoin()
+        gif
     }
 
     private fun tinyDelayGif(paddingBytes: Int): ByteArray {
@@ -411,6 +425,7 @@ private const val LZW_END = 129
 private const val LZW_LITERALS_PER_CLEAR = 120
 private const val GIF_SUB_BLOCK_BYTES = 255
 private const val GIF_PATCHED_DELAY_MS = 100L
+private const val POLL_MS = 5L
 private const val DELAY_STEP_MS = 10L
 private const val DELAY_ROUNDING_MS = 5L
 private const val LARGE_PADDING_BYTES = 24 * 1024 * 1024

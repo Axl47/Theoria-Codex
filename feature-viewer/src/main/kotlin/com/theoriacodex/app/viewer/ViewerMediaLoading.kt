@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Movie
 import android.util.Log
 import androidx.core.net.toUri
+import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
@@ -23,10 +24,11 @@ internal suspend fun loadFirstGifMovie(
     attempt: Int,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
+    show: (StreamedViewerGif?) -> Unit,
 ): Movie? {
     locations.forEachIndexed { index, location ->
         val result = runCatchingPreservingCancellation {
-            loadGifMovie(context, location, sourceKey, current, poster)
+            loadGifMovie(context, location, sourceKey, current, poster, show)
         }
         val outcome = result.getOrNull()
         if (outcome?.movie != null) return outcome.movie
@@ -48,16 +50,17 @@ private suspend fun loadGifMovie(
     sourceKey: SourceKey,
     current: Flow<Boolean>,
     poster: ViewerGifPoster,
+    show: (StreamedViewerGif?) -> Unit,
 ): GifMovieLoadResult = withContext(Dispatchers.IO) {
     if (location.isRemoteGifLocation()) {
-        val movie = loadStreamedViewerGif(context, location, sourceKey, current, poster)
+        val movie = loadStreamedViewerGif(context, location, sourceKey, current, poster, show)
         return@withContext GifMovieLoadResult(movie = movie, failure = if (movie == null) "Movie decoder rejected the GIF" else null)
     }
     val bytesResult = loadGifBytes(context, location)
     val bytes = bytesResult.bytes
         ?: return@withContext GifMovieLoadResult(failure = bytesResult.failure ?: "media unavailable")
     val decoded = Movie.decodeByteArray(bytes, 0, bytes.size)
-    if (decoded != null) poster.start?.attempt(MediaStartPath.CACHE)
+    if (decoded != null) poster.start?.apply { attempt(MediaStartPath.CACHE); decoder = MediaDecoder.MOVIE }
     GifMovieLoadResult(
         movie = decoded,
         failure = if (decoded == null) "Movie decoder rejected ${bytes.size} bytes" else null,

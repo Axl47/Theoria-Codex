@@ -12,6 +12,8 @@ import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -90,6 +92,32 @@ class ViewerGifFrameRendererTest {
         assertEquals(30L, event.firstMotionMs)
     }
 
+    @Test
+    fun `a frame that cannot be drawn yet is retried on refresh, and positions inside one frame draw it once (ADR 0169, 0238)`() {
+        val ready = AtomicBoolean(false)
+        val draws = AtomicInteger()
+        val renderer = ViewerGifFrameRenderer(4, 4, null, frameAt = { it / FRAME_MS }) { bitmap, frame ->
+            draws.incrementAndGet()
+            if (!ready.get()) null else true.also { bitmap.eraseColor(if (frame == 0) Color.RED else Color.BLUE) }
+        }
+
+        renderer.request(0)
+        repeat(400) { if (draws.get() == 0) Thread.sleep(5) }
+        idleMain()
+        assertEquals(1, draws.get())
+        assertNull(renderer.frame)
+        ready.set(true)
+        renderer.refresh()
+        awaitFrame(renderer, Color.RED)
+        renderer.request(FRAME_MS / 2)
+        renderer.request(FRAME_MS - 1)
+        repeat(20) { idleMain(); Thread.sleep(5) }
+        assertEquals(2, draws.get())
+        renderer.request(FRAME_MS)
+        awaitFrame(renderer, Color.BLUE)
+        assertEquals(3, draws.get())
+    }
+
     private fun awaitNewFrame(renderer: ViewerGifFrameRenderer, previous: Any?) {
         repeat(400) {
             idleMain()
@@ -112,9 +140,9 @@ class ViewerGifFrameRendererTest {
 
     private fun twoFrameRenderer(start: MediaStart? = null): ViewerGifFrameRenderer {
         var drawn: Int? = null
-        return ViewerGifFrameRenderer(4, 4, start) { canvas, positionMs ->
+        return ViewerGifFrameRenderer(4, 4, start) { bitmap, positionMs ->
             val color = if (positionMs < 100) Color.RED else Color.BLUE
-            canvas.drawColor(color)
+            bitmap.eraseColor(color)
             (color != drawn).also { drawn = color }
         }
     }
@@ -153,6 +181,7 @@ class ViewerGifFrameRendererTest {
 
     private companion object {
         const val BLUE_MS = 150
+        const val FRAME_MS = 100
     }
 }
 

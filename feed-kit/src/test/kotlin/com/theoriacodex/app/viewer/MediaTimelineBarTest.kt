@@ -36,6 +36,7 @@ class MediaTimelineBarTest {
     @get:Rule val compose = createComposeRule()
     private val visible = mutableStateOf(true)
     private val playbackPosition = mutableStateOf(10_000L)
+    private val duration = mutableStateOf(100_000L)
     private val seeks = mutableListOf<Long>()
     private var cancelled = 0
     private var dragging = false
@@ -64,6 +65,20 @@ class MediaTimelineBarTest {
             assertEquals(75_000L, playbackPosition.value)
             assertEquals(0, cancelled)
             assertTrue(!dragging)
+        }
+    }
+
+    @Test fun `a length that grows during a drag keeps the drag and its target time, and the next move maps onto the new length (ADR 0238)`() {
+        showTimeline()
+        track().performTouchInput { down(Offset(width * 0.25f, centerY)) }
+        compose.onNodeWithText("Frame 25000").assertIsDisplayed()
+        compose.runOnIdle { duration.value = 200_000L }
+        compose.onNodeWithText("Frame 25000").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(dragging); assertEquals(0, cancelled) }
+        track().performTouchInput { moveTo(Offset(width * 0.75f, centerY)); up() }
+        compose.runOnIdle {
+            assertEquals(listOf(150_000L), seeks)
+            assertEquals(0, cancelled)
         }
     }
 
@@ -228,7 +243,7 @@ class MediaTimelineBarTest {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (visible.value) ViewerPlaybackFooter(Modifier.width(360.dp).testTag("footer")) {
                         MediaTimelineBar(
-                        positionMs = { playbackPosition.value }, durationMs = 100_000L,
+                        positionMs = { playbackPosition.value }, durationMs = duration.value,
                         onSeekStarted = { dragging = true },
                         onSeekMoved = { playbackPosition.value = it },
                         onSeekFinished = { seeks += it; playbackPosition.value = it; dragging = false },

@@ -34,7 +34,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Rule
@@ -108,13 +107,14 @@ class ViewerGifPosterTest {
             }
         }) { host, lease, poster ->
             val stream = ViewerGifStream(lease)
-            val load = async { streamDecoded(stream, MutableStateFlow(false), poster) { bytes -> bytes } }
+            val load = async { streamDecoded(stream, MutableStateFlow(false), poster, show = {}) { bytes -> bytes } }
             painterStuck.await()
 
             restart(host, lease, holdNewAt = Long.MAX_VALUE)
+            until { checkNotNull(poster.start).hasLoaded }
 
-            assertNotNull(load.await())
             assertNull(poster.frame)
+            load.cancel()
         }
     }
 
@@ -130,15 +130,16 @@ class ViewerGifPosterTest {
             change()
         }) { host, lease, poster ->
             val stream = ViewerGifStream(lease)
-            val load = async { streamDecoded(stream, MutableStateFlow(false), poster) { bytes -> bytes } }
+            val load = async { streamDecoded(stream, MutableStateFlow(false), poster, show = {}) { bytes -> bytes } }
             until { poster.frame === oldFrame }
 
             restart(host, lease, holdNewAt = 10L)
             clearQueued.await()
             host.release()
+            until { checkNotNull(poster.start).hasLoaded }
 
-            assertNotNull(load.await())
             assertNull(poster.frame)
+            load.cancel()
         }
     }
 
@@ -175,7 +176,7 @@ class ViewerGifPosterTest {
         withTimeout(TIMEOUT_MS) {
             val host = ScriptedMediaHost(old.bytes).apply { holdWholeAfter = old.frameEnd + HELD_PAST_FRAME }
             lateinit var poster: ViewerGifPoster
-            poster = ViewerGifPoster(null, render = render, publish = { change -> publish(change, poster) })
+            poster = ViewerGifPoster(MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace), render = render, publish = { change -> publish(change, poster) })
             MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
                 .open(SpoolRequest(URL, emptyMap()), AdmissionRole.VISIBLE_CARD) { lease -> block(host, lease, poster) }
             host.release()

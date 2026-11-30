@@ -89,6 +89,7 @@ fun MediaTimelineBar(
 ) {
     val instantSeek = LocalViewerInstantSeek.current
     val safeDuration = durationMs.coerceAtLeast(1L)
+    val latestDuration by rememberUpdatedState(safeDuration)
     val latestPosition by rememberUpdatedState(positionMs)
     val latestBuffered by rememberUpdatedState(bufferedPositionMs)
     val callbacks = rememberUpdatedState(
@@ -117,12 +118,12 @@ fun MediaTimelineBar(
                 .onSizeChanged { scrub.widthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .testTag("viewer-timeline-track")
                 .then(if (!seekable) Modifier else Modifier.timelineScrubGestures(
-                    safeDuration, instantSeek,
+                    scrub, instantSeek,
                     onBegin = { x ->
-                        scrub.begin(latestPosition().coerceIn(0L, safeDuration))
-                        scrub.moveTo(x, safeDuration, instantSeek)
+                        scrub.begin(latestPosition().coerceIn(0L, latestDuration))
+                        scrub.moveTo(x, latestDuration, instantSeek)
                     },
-                    onMove = { x -> scrub.moveTo(x, safeDuration, instantSeek) },
+                    onMove = { x -> scrub.moveTo(x, latestDuration, instantSeek) },
                     onEnd = scrub::end,
                 )),
             contentAlignment = Alignment.Center,

@@ -155,6 +155,22 @@ class StreamingGifDecoderTest {
     }
 
     @Test
+    fun `a forward seek keeps decoding from where the decoder is, including to frames not decoded yet, and matches playing through (ADR 0231, 0238)`() {
+        val bytes = randomGif(17, 30, 20, 24, 16, FrameOptions(transparency = true, disposals = listOf(0, 1, 2, 3))).encode()
+        val played = decodeAll(bytes)
+        val input = ByteArrayGifInput(bytes)
+        val decoder = streamingGifDecoder(input, GifLimits(maxSnapshotBytes = 30L * 20 * 4 * 2))
+        val size = bytes.size.toLong()
+        for (target in listOf(3, 9, 9, 15, 2, 20, 23)) {
+            decoder.seek(target)
+            val step = decoder.advance(size, inputComplete = true) as GifStep.Frame
+            assertEquals(target, step.index)
+            assertEquals(played[target], RenderedFrame(step.index, step.delayMs, IntArray(30 * 20).also(decoder::copyPixels)))
+        }
+        assertEquals(GifStep.End, decoder.advance(size, inputComplete = true))
+    }
+
+    @Test
     fun `frames outside the canvas are clipped and a missing trailer ends at the last whole frame (ADR 0231)`() {
         val random = Random(9)
         val gif = FixtureGif(
