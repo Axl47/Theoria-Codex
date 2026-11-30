@@ -23,7 +23,8 @@ class SpoolRetentionTest {
         assertEquals(listOf("old", "newer", "newest"), spoolEvictions(entries, maxBytes = 0, maxFiles = 0))
         assertEquals(emptyList<String>(), spoolEvictions(entries, maxBytes = 1_800, maxFiles = 6))
 
-        val released = entries.map { if (it.key == "arriving") it.copy(state = inFlight.release(inFlight.claims.single().id)) else it }
+        val idle = inFlight.release(inFlight.claims.single().id)
+        val released = entries.map { if (it.key == "arriving") SpoolUsage("arriving", idle, current = false, lastUsed = 3) else it }
         assertEquals(listOf("arriving", "old", "newer", "newest"), spoolEvictions(released, maxBytes = 0, maxFiles = 0))
 
         val (open, claim) = SpoolState.start(policy).attach().claimNext(1)
@@ -33,12 +34,7 @@ class SpoolRetentionTest {
         assertEquals(64L, abandoned.diskBytes)
     }
 
-    private fun complete(length: Long): SpoolState {
-        val (claimed, claim) = SpoolState.start(policy).claimNext(1)
-        val stream = checkNotNull(claim)
-        return claimed.head(stream.id, SpoolHead(length, "\"v\"", acceptsRanges = true))
-            .grant(stream.id, length.toInt()).first.commit(stream.id)
-    }
+    private fun complete(length: Long): SpoolState = SpoolState.complete(length, policy)
 
     private fun transferring(length: Long): SpoolState {
         val (claimed, claim) = SpoolState.start(policy).claimNext(1)

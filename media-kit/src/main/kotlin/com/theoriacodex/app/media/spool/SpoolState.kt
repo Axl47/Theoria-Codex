@@ -1,6 +1,10 @@
 package com.theoriacodex.app.media.spool
 
-internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean)
+internal data class SpoolHead(val length: Long?, val validator: String?, val acceptsRanges: Boolean) {
+    init {
+        require((length == null || length >= 0) && validator?.isBlank() != true)
+    }
+}
 
 internal data class SpoolPolicy(
     val maxBytes: Long = 64L * 1024 * 1024,
@@ -17,7 +21,14 @@ internal data class SpoolSpan(val start: Long, val end: Long) {
     val size: Long get() = end - start
 }
 
-internal data class SpoolClaim(val id: Long, val start: Long, val end: Long?, val committed: Long, val reserved: Long) {
+internal data class SpoolClaim(
+    val id: Long,
+    val start: Long,
+    val end: Long?,
+    val committed: Long,
+    val reserved: Long,
+    val awaitingHead: Boolean,
+) {
     val sequential: Boolean get() = end == null
     val inFlight: SpoolSpan get() = SpoolSpan(committed, reserved)
     val territory: SpoolSpan get() = SpoolSpan(committed, end ?: reserved)
@@ -74,12 +85,14 @@ internal data class SpoolState private constructor(
 
     fun head(claimId: Long, head: SpoolHead): SpoolState {
         val claim = claim(claimId) ?: return this
-        check(claim.sequential && claim.committed == 0L) { "Only a sequential answer from byte 0 carries a head" }
+        check(claim.awaitingHead) { "Each sequential answer carries one head, before any grant" }
         val known = this.head
+        val answered = claims.replacing(claim.copy(awaitingHead = false))
         if (known == null) {
-            return if (head.length != null && head.length > policy.maxBytes) end(SpoolOutcome.TooLarge) else copy(head = head).completedIfWhole()
+            if (head.length != null && head.length > policy.maxBytes) return end(SpoolOutcome.TooLarge)
+            return copy(head = head, claims = answered).completedIfWhole()
         }
-        if (head.validator != null && head.validator == known.validator && head.length == known.length) return this
+        if (head.validator != null && head.validator == known.validator && head.length == known.length) return copy(claims = answered)
         val restarted = restarted()
         if (restarted.outcome != null) return restarted
         return restarted.copy(claims = listOf(claim)).head(claimId, head)
@@ -88,10 +101,9 @@ internal data class SpoolState private constructor(
     fun grant(claimId: Long, bytes: Int): Pair<SpoolState, SpoolGrant> {
         require(bytes > 0)
         val claim = claim(claimId) ?: return this to SpoolGrant.Stop
-        check(claim.reserved == claim.committed) { "A claim commits its grant before asking again" }
+        check(claim.reserved == claim.committed && !claim.awaitingHead) { "A claim answers its head and commits each grant before asking again" }
         if (claim.end != null) return grantRange(claim, claim.end, bytes)
-        val head = checkNotNull(head) { "The sequential answer sets the head before writing" }
-        return grantSequential(claim, head.length, bytes)
+        return grantSequential(claim, checkNotNull(head).length, bytes)
     }
 
     fun commit(claimId: Long): SpoolState {
@@ -109,7 +121,7 @@ internal data class SpoolState private constructor(
         check(claim.reserved == claim.committed) { "A claim commits its grant before its stream ends" }
         val head = head
         if (!claim.sequential || head == null || head.length != null) return release(claimId)
-        if (claim.committed < extent) return restart(claimId)
+        if (claim.committed < extent) return restarted()
         return copy(head = head.copy(length = claim.committed), claims = claims - claim).completedIfWhole()
     }
 
@@ -118,7 +130,7 @@ internal data class SpoolState private constructor(
     fun refuseRanges(claimId: Long): SpoolState =
         if (claim(claimId) == null) this else copy(rangesRefused = true).release(claimId)
 
-    fun restart(claimId: Long): SpoolState = if (claim(claimId) == null) this else restarted()
+    fun fallBack(claimId: Long): SpoolState = if (claim(claimId) == null) this else copy(rangesRefused = true).restarted()
 
     fun fail(claimId: Long): SpoolState = if (claim(claimId) == null) this else end(SpoolOutcome.Failed)
 
@@ -154,7 +166,7 @@ internal data class SpoolState private constructor(
     private fun end(outcome: SpoolOutcome): SpoolState = copy(outcome = outcome, claims = emptyList())
 
     private fun withClaim(start: Long, end: Long?): Pair<SpoolState, SpoolClaim> {
-        val claim = SpoolClaim(nextClaimId, start, end, committed = start, reserved = start)
+        val claim = SpoolClaim(nextClaimId, start, end, committed = start, reserved = start, awaitingHead = end == null)
         return copy(claims = claims + claim, nextClaimId = nextClaimId + 1) to claim
     }
 
@@ -192,12 +204,12 @@ internal data class SpoolState private constructor(
 
     private fun nextRange(): SpoolSpan? {
         val length = checkNotNull(totalLength)
-        val size = if (chunksIssued >= MAX_GROWTH_STEPS) policy.maxChunk
-        else minOf(policy.maxChunk, policy.firstChunk shl chunksIssued)
+        var size = policy.firstChunk
+        repeat(minOf(chunksIssued, MAX_GROWTH_STEPS)) { size = minOf(policy.maxChunk, size * 2) }
         val sequential = claims.firstOrNull(SpoolClaim::sequential)
         val floor = sequential?.let { stream ->
             val ahead = occupied(except = stream).firstOrNull { it.end > stream.reserved }?.start ?: length
-            minOf(stream.reserved + size, maxOf(ahead, stream.reserved))
+            minOf(stream.reserved + policy.firstChunk, maxOf(ahead, stream.reserved))
         } ?: 0L
         val gap = gaps(length)
             .map { SpoolSpan(maxOf(it.start, floor), it.end) }
@@ -234,6 +246,16 @@ internal data class SpoolState private constructor(
             nextClaimId = 1,
             policy = policy,
         )
+
+        fun complete(length: Long, policy: SpoolPolicy = SpoolPolicy()): SpoolState {
+            require(length in 0..policy.maxBytes)
+            return start(policy).copy(
+                head = SpoolHead(length, validator = null, acceptsRanges = false),
+                completed = if (length > 0) listOf(SpoolSpan(0, length)) else emptyList(),
+                outcome = SpoolOutcome.Complete,
+                extent = length,
+            )
+        }
     }
 }
 

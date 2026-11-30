@@ -109,7 +109,7 @@ private class SpoolSimulation(private val seed: Int) {
         }
         when {
             versions[worker.transferId] != serverVersion -> {
-                state = state.restart(worker.claimId)
+                state = state.fallBack(worker.claimId)
                 workers -= worker
             }
             refuse -> {
