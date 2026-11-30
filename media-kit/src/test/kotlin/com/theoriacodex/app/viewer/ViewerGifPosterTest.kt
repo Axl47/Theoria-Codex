@@ -6,6 +6,7 @@ import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
+import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,7 +25,7 @@ class ViewerGifPosterTest {
     fun `a restart that brings the same frame 1 keeps the painted frame, a different one repaints, and frame 1 is timed once from the prefix (ADR 0227, 0235)`() = runBlocking {
         var now = 0L
         val log = MediaTimingLog()
-        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = SilentTrace, demandedAtMs = 0L)
         val rendered = mutableListOf<ImageBitmap>()
         val poster = ViewerGifPoster(start, render = { ImageBitmap(2, 2).also(rendered::add) }, publish = { it() })
 
@@ -44,4 +45,11 @@ class ViewerGifPosterTest {
         assertEquals(true, event.prefixFrame)
         assertNull(event.firstMotionMs)
     }
+}
+
+internal object SilentTrace : MediaTraceWriter {
+    override fun begin(name: String, cookie: Int) = Unit
+    override fun end(name: String, cookie: Int) = Unit
+    override fun endAbandoned(name: String, cookie: Int) = Unit
+    override fun endUnmeasured(name: String, cookie: Int) = Unit
 }

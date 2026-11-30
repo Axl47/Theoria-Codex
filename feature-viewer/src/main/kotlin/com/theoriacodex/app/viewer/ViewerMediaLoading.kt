@@ -49,7 +49,7 @@ private suspend fun loadGifMovie(
     poster: ViewerGifPoster,
 ): GifMovieLoadResult = withContext(Dispatchers.IO) {
     if (location.isRemoteGifLocation()) {
-        val movie = loadStreamedGifMovie(context, location, sourceKey, current, poster)
+        val movie = loadStreamedViewerGif(context, location, sourceKey, current, poster)
         return@withContext GifMovieLoadResult(movie = movie, failure = if (movie == null) "Movie decoder rejected the GIF" else null)
     }
     val bytesResult = loadGifBytes(context, location)

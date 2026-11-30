@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.runInterruptible
 
-class PreparedGifFile internal constructor(val file: File, val playsFromFile: Boolean)
+internal class PreparedGifFile(val file: File, val playsFromFile: Boolean)
 
 internal suspend fun SpoolLease.awaitPreparedGif(preparedFiles: PreparedGifFiles = sharedPreparedGifFiles): PreparedGifFile {
     val file = awaitComplete()

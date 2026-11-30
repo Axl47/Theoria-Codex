@@ -114,7 +114,9 @@ for _prefix, _what in (
     METRICS |= {
         f"{_prefix}_first_byte_ms": ("ms", f"{_what}: request to the first response leaving the server"),
         f"{_prefix}_ready_ms": ("ms", f"{_what}: request to bytes in memory through the Viewer's GIF download"),
-        f"{_prefix}_first_frame_ms": ("ms", f"{_what}: request to frame 1 drawn"),
+        f"{_prefix}_first_frame_ms": ("ms", f"{_what}: request to frame 1 drawn by the Viewer's GIF path, from the partial file once frame 1 has arrived (ADR 0235)"),
+        f"{_prefix}_complete_first_frame_ms": ("ms", f"{_what}: request to frame 1 drawn from the complete file, the Viewer's first frame before ADR 0235"),
+        f"{_prefix}_prefix_frame": ("flag", f"{_what}: 1 when frame 1 was drawn from the partial file"),
         f"{_prefix}_first_motion_ms": ("ms", f"{_what}: request to frame 2 drawn, due one frame delay after frame 1"),
         f"{_prefix}_first_loop_stall_ms": ("ms", f"{_what}: total lateness of every frame in the first loop"),
         f"{_prefix}_wasted_mb": ("MB", f"{_what}: bytes served beyond the file's size"),

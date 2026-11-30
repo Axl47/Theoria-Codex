@@ -5,7 +5,10 @@ import android.graphics.Canvas
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTimings
 import com.theoriacodex.app.diagnostics.noteMediaDemand
 import com.theoriacodex.app.source.requestHeaders
@@ -89,11 +92,12 @@ class MediaStartupBenchmarkTest {
     private fun gifStartup(scenario: String, name: String, prefix: String) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val memory = MemorySampler(scope)
+        val timings = MediaTimingLog()
         val demandAt = SystemClock.elapsedRealtime()
-        val bytes = loadRemoteViewerGifBytes(context, source, url(server, name), current = flowOf(true))
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings, demandedAtMs = demandAt)
+        val movie = checkNotNull(loadStreamedViewerGif(context, url(server, name), source, flowOf(true), ViewerGifPoster(start))) { "Movie rejected $name" }
         val readyAt = SystemClock.elapsedRealtime()
-        @Suppress("DEPRECATION")
-        val movie = checkNotNull(android.graphics.Movie.decodeByteArray(bytes, 0, bytes.size)) { "Movie rejected $name" }
+        start.loaded(readyAt)
         val bitmap = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val frameCount = (movie.duration() / GIF_FRAME_DELAY_MS).coerceAtLeast(1)
@@ -108,19 +112,24 @@ class MediaStartupBenchmarkTest {
             shownAt[frame] = SystemClock.elapsedRealtime()
             if (frame > 0) stallMs += (shownAt[frame] - dueAt).coerceAtLeast(0L)
         }
+        start.firstFrame(shownAt[0])
+        start.firstMotion(shownAt.getOrElse(1) { shownAt[0] })
+        start.finish()
+        val event = timings.snapshot().single().event
         val peak = memory.stop()
         scope.cancel()
         val served = server.snapshot().optJSONObject("/$name") ?: JSONObject()
         val fileBytes = File(media, name).length()
-        File(context.cacheDir, "viewer-gif-bytes").deleteRecursively()
         reportMediaBench(
             instrumentation,
             scenario,
             JSONObject()
                 .put("${prefix}_first_byte_ms", server.firstResponseAt()?.let { it - demandAt })
                 .put("${prefix}_ready_ms", readyAt - demandAt)
-                .put("${prefix}_first_frame_ms", shownAt[0] - demandAt)
-                .put("${prefix}_first_motion_ms", shownAt.getOrElse(1) { shownAt[0] } - demandAt)
+                .put("${prefix}_first_frame_ms", checkNotNull(event.firstFrameMs))
+                .put("${prefix}_first_motion_ms", checkNotNull(event.firstMotionMs))
+                .put("${prefix}_complete_first_frame_ms", shownAt[0] - demandAt)
+                .put("${prefix}_prefix_frame", event.prefixFrame == true)
                 .put("${prefix}_first_loop_stall_ms", stallMs)
                 .put("${prefix}_wasted_mb", megabytes((served.optLong("bytes") - fileBytes).coerceAtLeast(0L)))
                 .put("${prefix}_requests", served.optInt("requests"))

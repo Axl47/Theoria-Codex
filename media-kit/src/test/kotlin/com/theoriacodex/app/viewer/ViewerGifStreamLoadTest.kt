@@ -74,13 +74,13 @@ class ViewerGifStreamLoadTest {
         server.executor = Executors.newCachedThreadPool()
         server.start()
         val log = MediaTimingLog()
-        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = NoMediaTrace)
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
         val poster = ViewerGifPoster(start, render = { ImageBitmap(1, 1) }, publish = { it() })
         val current = MutableStateFlow(false)
         val url = "http://127.0.0.1:${server.address.port}/neighbour.gif"
 
         withTimeout(TIMEOUT_MS) {
-            val load = scope.launch { loadStreamedGifMovie(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, current, poster) }
+            val load = scope.launch { loadStreamedViewerGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, current, poster) }
             until { poster.frame != null }
             current.value = true
             until { start.promoted == true }
