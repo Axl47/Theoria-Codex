@@ -120,7 +120,7 @@ class ViewerGifSettledReportTest {
     }
 
     @Test
-    fun `a GIF is not ready before its download finishes, also after its page is disposed and mounted again (ADR 0238)`() {
+    fun `a streamed GIF is not ready before its download finishes, also after its page is disposed and mounted again (ADR 0238)`() {
         playOutUnfinished()
         assertFalse(ready())
 

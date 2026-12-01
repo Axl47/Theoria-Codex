@@ -116,7 +116,7 @@ class ViewerGifPlayedThroughTest {
         assertNeverPlayedThrough(ViewerPlaybackMode.ONCE, slideshow = true)
 
     @Test
-    fun `a paused seek to the end past a damaged frame drops the streamed player without completing, because drawing the last frame decodes every frame before it (ADR 0238)`() {
+    fun `a paused seek to the end past a damaged frame drops the streamed player without completing (ADR 0238)`() {
         body = threeFrames()
         val owner = open(ViewerPlaybackMode.ONCE)
         owner.onAction(ViewerAction.TogglePlayback)
@@ -137,7 +137,7 @@ class ViewerGifPlayedThroughTest {
     }
 
     @Test
-    fun `a streamed Play-once GIF completes only once its last frame has been drawn (ADR 0238)`() {
+    fun `a streamed Play-once GIF completes only after its main renderer publishes the last frame (ADR 0238)`() {
         body = threeFrames()
         val owner = openReadyOnFirstFrame(ViewerPlaybackMode.ONCE)
         holdRenderThread()
@@ -149,7 +149,7 @@ class ViewerGifPlayedThroughTest {
 
         release.countDown()
         stepUntil("the GIF never completed") { completions.size == 1 }
-        assertEquals("the frame on screen when the GIF completed", listOf<Int?>(BLUE), drawnAtCompletion)
+        assertEquals("the frame published when the GIF completed", listOf<Int?>(BLUE), drawnAtCompletion)
         assertEquals(BLUE, centre())
         assertTrue(owner.state.value.controls.playback.completed)
     }
