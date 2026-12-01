@@ -102,6 +102,27 @@ class MediaTimingTest {
     }
 
     @Test
+    fun `a failed attempt drops the ready time it reached and reopens its trace slice for the attempt that follows (ADR 0227)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val trace = RecordingTrace()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = trace, demandedAtMs = 0L)
+
+        now = 100L; start.loaded()
+        assertTrue(start.hasLoaded)
+        start.attemptFailed()
+        assertFalse(start.hasLoaded)
+        now = 300L; start.loaded()
+        start.finish()
+
+        assertEquals(300L, log.snapshot().single().event.loadedMs)
+        assertEquals(
+            listOf("end TheoriaGifDemandToLoaded", "begin TheoriaGifDemandToLoaded", "end TheoriaGifDemandToLoaded"),
+            trace.calls.filter { it.endsWith("TheoriaGifDemandToLoaded") }.drop(1),
+        )
+    }
+
+    @Test
     fun `a GIF shown by a renderer that cannot see motion closes its first-motion slice as unmeasured, not abandoned (ADR 0227)`() {
         val log = MediaTimingLog()
         val trace = RecordingTrace()

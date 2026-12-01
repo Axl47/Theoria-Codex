@@ -107,6 +107,13 @@ class MediaStart(
     }
 
     @Synchronized
+    fun attemptFailed() {
+        if (finished || loadedAt == null) return
+        loadedAt = null
+        slices.loaded?.let { trace.begin(it, cookie) }
+    }
+
+    @Synchronized
     fun noteProtocol(value: MediaProtocol) {
         if (protocol == null) protocol = value
     }

@@ -36,6 +36,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -241,48 +242,107 @@ class ViewerGifStreamLoadTest {
     }
 
     @Test
-    fun `a player stopped by a later block keeps waiting to learn whether frame 1 decodes, and is dropped as a rejection before frame 1 when it does not (ADR 0238)`() = runBlocking(Dispatchers.IO) {
-        val bytes = UNDECODABLE.copyOf().also { it[FRAME_END] = UNKNOWN_BLOCK }
+    fun `a candidate whose file was ready before both decoders rejected it leaves no ready time for the candidate that follows (ADR 0227, 0238)`() = runBlocking(Dispatchers.IO) {
         server.createContext("/") { exchange ->
+            val bytes = if (exchange.requestURI.path == "/undecodable.gif") UNDECODABLE else GIF
             exchange.responseHeaders.add("Content-Type", "image/gif")
             exchange.sendResponseHeaders(HTTP_OK, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }
         server.start()
+        val base = "http://127.0.0.1:${server.address.port}"
+        val context = RuntimeEnvironment.getApplication()
+        val current = MutableStateFlow(true)
+        val log = MediaTimingLog()
+        val clock = AtomicLong(0L)
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = clock::get, log = log, trace = SilentTrace)
+        val players = CopyOnWriteArrayList<StreamedViewerGif?>()
+        val load = scope.async { loadStreamedGif(context, "$base/undecodable.gif", SourceKey.PIXIV, current, start, players::add) { null } }
+
+        withTimeout(TIMEOUT_MS) { until { start.hasLoaded } }
+        assertNull(checkNotNull(players.last()).decodeFrame(0))
+        assertNull(withTimeout(TIMEOUT_MS) { load.await() })
+        assertFalse(start.hasLoaded)
+        clock.set(ACCEPTED_AT_MS)
+        withTimeout(TIMEOUT_MS) { playUntilLoaded(context, "$base/finished.gif", current, start) }
+        start.finish()
+
+        assertEquals(ACCEPTED_AT_MS, log.snapshot().single().event.loadedMs)
+    }
+
+    @Test
+    fun `a player stopped by a later block stays shown while the download continues, and is dropped as a rejection before frame 1 once frame 1 fails to decode (ADR 0238)`() = runBlocking(Dispatchers.IO) {
+        val stages = serveInStages(UNDRAWN)
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
         val players = CopyOnWriteArrayList<StreamedViewerGif?>()
         val url = "http://127.0.0.1:${server.address.port}/late.gif"
         val load = scope.async { loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add) { it } }
 
-        withTimeout(TIMEOUT_MS) { until { players.lastOrNull()?.timeline?.value?.stopped == true || load.isCompleted } }
-        players.filterNotNull().last().decodeFrame(0)
+        val stopped = withTimeout(TIMEOUT_MS) { stoppedPlayer(players, stages) }
+        assertSame(stopped, players.last())
+        assertNull(start.streamRejection)
+        assertNull(stopped.decodeFrame(0))
+        withTimeout(TIMEOUT_MS) { until { players.last() == null } }
+        assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+        assertFalse(load.isCompleted)
+        stages.rest.countDown()
+
+        assertEquals(UNDRAWN.size, checkNotNull(withTimeout(TIMEOUT_MS) { load.await() }).size)
+    }
+
+    @Test
+    fun `a stopped player that never drew stays shown until the complete file is ready, then is dropped as a rejection before frame 1 (ADR 0238)`() = runBlocking(Dispatchers.IO) {
+        val stages = serveInStages(UNDRAWN)
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
+        val players = CopyOnWriteArrayList<StreamedViewerGif?>()
+        val url = "http://127.0.0.1:${server.address.port}/undrawn.gif"
+        val load = scope.async { loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add) { it } }
+
+        val stopped = withTimeout(TIMEOUT_MS) { stoppedPlayer(players, stages) }
+        assertSame(stopped, players.last())
+        assertNull(start.streamRejection)
+        assertFalse(load.isCompleted)
+        stages.rest.countDown()
         val decoded = withTimeout(TIMEOUT_MS) { load.await() }
 
-        assertEquals(bytes.size, checkNotNull(decoded).size)
+        assertEquals(UNDRAWN.size, checkNotNull(decoded).size)
+        assertFalse(stopped.hasDecodedFrame)
         assertNull(players.last())
         assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
     }
 
-    @Test
-    fun `a stopped player that never drew is dropped as a rejection before frame 1 once the complete file is ready (ADR 0238)`() = runBlocking(Dispatchers.IO) {
-        val bytes = UNDECODABLE.copyOf().also { it[FRAME_END] = UNKNOWN_BLOCK }
+    private class Stages {
+        val more = CountDownLatch(1)
+        val rest = CountDownLatch(1)
+    }
+
+    private fun serveInStages(bytes: ByteArray): Stages {
+        val stages = Stages()
         server.createContext("/") { exchange ->
             exchange.responseHeaders.add("Content-Type", "image/gif")
             exchange.sendResponseHeaders(HTTP_OK, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
+            exchange.responseBody.use { body ->
+                body.write(bytes, 0, FRAME_END)
+                body.flush()
+                stages.more.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                body.write(bytes, FRAME_END, SENT_PAST_FRAME)
+                body.flush()
+                stages.rest.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                runCatching { body.write(bytes, FRAME_END + SENT_PAST_FRAME, bytes.size - FRAME_END - SENT_PAST_FRAME) }
+            }
         }
+        server.executor = Executors.newCachedThreadPool()
         server.start()
-        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
-        val players = CopyOnWriteArrayList<StreamedViewerGif?>()
-        val url = "http://127.0.0.1:${server.address.port}/undrawn.gif"
+        return stages
+    }
 
-        val decoded = withTimeout(TIMEOUT_MS) {
-            loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add) { it }
-        }
-
-        assertEquals(bytes.size, checkNotNull(decoded).size)
-        assertNull(players.last())
-        assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+    private suspend fun stoppedPlayer(players: List<StreamedViewerGif?>, stages: Stages): StreamedViewerGif {
+        until { players.lastOrNull()?.timeline?.value != null }
+        val shown = checkNotNull(players.last())
+        assertFalse(checkNotNull(shown.timeline.value).stopped)
+        stages.more.countDown()
+        until { shown.timeline.value?.stopped == true }
+        return shown
     }
 
     private suspend fun playUntilLoaded(context: Application, url: String, current: MutableStateFlow<Boolean>, start: MediaStart): StreamedViewerGif {
@@ -328,5 +388,6 @@ class ViewerGifStreamLoadTest {
         }.toByteArray()
         val REJECTED: ByteArray = GIF.copyOf().also { it[FRAME_END] = UNKNOWN_BLOCK }
         val UNDECODABLE: ByteArray = GIF.copyOf().also { it[FRAME_END - FIRST_LZW_BYTE_FROM_END] = LZW_CODE_PAST_CLEAR }
+        val UNDRAWN: ByteArray = UNDECODABLE.copyOf().also { it[FRAME_END] = UNKNOWN_BLOCK }
     }
 }

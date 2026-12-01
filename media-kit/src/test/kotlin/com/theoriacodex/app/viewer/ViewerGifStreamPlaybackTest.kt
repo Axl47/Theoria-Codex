@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import android.graphics.Bitmap
 import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaMotionStart
@@ -258,6 +259,8 @@ class ViewerGifStreamPlaybackTest {
             assertEquals(true, streamed.timeline.value?.stopped)
             assertArrayEquals(first, streamed.decodeFrame(0))
             assertArrayEquals(first, streamed.decodeFrame(played.lastIndex))
+            val canvas = checkNotNull(streamed.timeline.value)
+            assertEquals(0, streamed.draw(Bitmap.createBitmap(canvas.width, canvas.height, Bitmap.Config.ARGB_8888), played.lastIndex))
             assertEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
         }
     }
@@ -331,6 +334,24 @@ class ViewerGifStreamPlaybackTest {
             assertEquals(1, host.requests.size)
         }
     }
+
+    @Test
+    fun `a spool file that can no longer be read ends the load with the read failure instead of stopping the player as a decoder rejection (ADR 0238)`() =
+        playback(gif, holdAt = gif.size / 2L) { _, lease ->
+            val load = async { runCatching { streamDecoded<ByteArray>(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } } }
+            until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 1 }
+            val streamed = checkNotNull(shown.last())
+            val files = temporary.root.walk().filter { it.isFile }.toList()
+            assertTrue(files.isNotEmpty())
+            files.forEach { check(it.delete()) }
+
+            assertNull(streamed.decodeFrame(0))
+            val failure = load.await().exceptionOrNull()
+
+            assertTrue("$failure", failure is IOException)
+            assertNull(start.streamRejection)
+            assertFalse(checkNotNull(streamed.timeline.value).stopped)
+        }
 
     @Test
     fun `a download slower than the idle window keeps playing as long as it keeps making progress (ADR 0238)`() {

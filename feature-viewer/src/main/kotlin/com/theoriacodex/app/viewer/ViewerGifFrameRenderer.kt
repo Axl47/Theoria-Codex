@@ -47,11 +47,13 @@ internal class ViewerGifFrameRenderer(
 
     fun refresh() = schedule()
 
-    fun close() {
+    fun close(): ImageBitmap? {
+        val last = frame
         closed = true
         shown = null
         frame = null
         gifRenderThread.execute { spare = null }
+        return last
     }
 
     private fun schedule() {
@@ -107,14 +109,32 @@ internal class ViewerGifFrameRenderer(
             }
 
         fun of(gif: StreamedViewerGif, width: Int, height: Int, start: MediaStart? = null) =
-            ViewerGifFrameRenderer(width, height, start, { gif.frameAt(it.toLong()) }, { gif.partial }) { bitmap, frame ->
-                if (gif.draw(bitmap, frame)) true else null
-            }
+            ViewerGifFrameRenderer(width, height, start, { gif.frameAt(it.toLong()) }, { gif.partial }, drawnFrameChanges(gif::draw))
 
         private const val GIF_RENDER_BUFFERS = 2
         private val mainHandler = Handler(Looper.getMainLooper())
         private val gifRenderThread: Executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "ViewerGifRender").apply { isDaemon = true }
         }
+    }
+}
+
+internal fun drawnFrameChanges(draw: (Bitmap, Int) -> Int?): (Bitmap, Int) -> Boolean? {
+    var drawn: Int? = null
+    return { bitmap, frame -> draw(bitmap, frame)?.let { shown -> (shown != drawn).also { drawn = shown } } }
+}
+
+internal class ViewerGifHandOff(private val movieShown: () -> Boolean) {
+    var held by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    fun close(renderer: ViewerGifFrameRenderer) {
+        held = renderer.close().takeIf { movieShown() }
+    }
+
+    fun frame(movie: ViewerGifFrameRenderer): ImageBitmap? = movie.frame ?: held
+
+    fun release() {
+        held = null
     }
 }

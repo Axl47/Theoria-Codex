@@ -109,15 +109,17 @@ class StreamedViewerGif internal constructor(
 
     fun frameAt(positionMs: Long): Int = published.value?.frames?.frameAt(positionMs) ?: 0
 
-    fun draw(target: Bitmap, frame: Int): Boolean {
-        val frames = published.value ?: return false
-        val pixels = decodeFrame(frame) ?: return false
+    fun draw(target: Bitmap, requested: Int): Int? {
+        val frames = published.value ?: return null
+        val frame = stoppedAt ?: requested
+        val pixels = decode(frame) ?: return null
         target.setPixels(pixels, 0, frames.width, 0, 0, frames.width, frames.height)
-        return true
+        return frame
     }
 
-    internal fun decodeFrame(requested: Int): IntArray? {
-        val frame = stoppedAt ?: requested
+    internal fun decodeFrame(requested: Int): IntArray? = decode(stoppedAt ?: requested)
+
+    private fun decode(frame: Int): IntArray? {
         if (frame == shown) return pixels
         if (failed.value != null) return null
         val view = currentView()

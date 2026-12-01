@@ -51,6 +51,7 @@ import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import coil.request.repeatCount
 import coil.request.onAnimationEnd
 import androidx.lifecycle.repeatOnLifecycle
@@ -72,8 +73,8 @@ internal fun ViewerGifPlayer(
     val movie = state.movie
     val streamed = state.streamed
     when {
-        movie != null -> ViewerGifMovie(movie, state.start, modifier, mediaModifier, controls, events)
-        streamed != null -> key(streamed) { ViewerGifStreamed(streamed, state.start, modifier, mediaModifier, controls, events) }
+        movie != null -> ViewerGifMovie(movie, state.start, state.handOff, modifier, mediaModifier, controls, events)
+        streamed != null -> key(streamed) { ViewerGifStreamed(streamed, state.start, state.handOff, modifier, mediaModifier, controls, events) }
         else -> ViewerGifFallback(state, sourceKey, modifier, mediaModifier, controls, events)
     }
 }
@@ -86,6 +87,7 @@ private class ViewerGifState(locations: List<String>) {
     var fallbackIndex by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
     var start: MediaStart? = null
+    val handOff = ViewerGifHandOff { movie != null }
 }
 
 @Composable
@@ -160,7 +162,7 @@ private fun ViewerGifFallbackImage(
 
 @Composable
 private fun ViewerGifMovie(
-    movie: Movie, start: MediaStart?, modifier: Modifier, mediaModifier: Modifier,
+    movie: Movie, start: MediaStart?, handOff: ViewerGifHandOff, modifier: Modifier, mediaModifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
     val duration = remember(movie) { movie.duration().takeIf { it > 0 }?.toLong() ?: GIF_FALLBACK_DURATION_MS }
@@ -171,13 +173,13 @@ private fun ViewerGifMovie(
             ViewerGifCanvas(remember(movie) { ViewerGifFrameRenderer.of(movie) }, { target.coerceAtMost(duration - 1L) }, Modifier.fillMaxSize())
         },
     ) {
-        ViewerGifCanvas(remember(movie, start) { ViewerGifFrameRenderer.of(movie, start) }, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier))
+        ViewerGifCanvas(remember(movie, start) { ViewerGifFrameRenderer.of(movie, start) }, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier), held = handOff)
     }
 }
 
 @Composable
 private fun ViewerGifStreamed(
-    gif: StreamedViewerGif, start: MediaStart?, modifier: Modifier, mediaModifier: Modifier,
+    gif: StreamedViewerGif, start: MediaStart?, handOff: ViewerGifHandOff, modifier: Modifier, mediaModifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
     val timeline = gif.timeline.collectAsStateWithLifecycle().value ?: return
@@ -197,7 +199,7 @@ private fun ViewerGifStreamed(
         },
     ) {
         val backing = if (painted) Modifier.background(Color.Black) else Modifier
-        ViewerGifCanvas(renderer, { if (painted) frames.positionMs else 0L }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif)
+        ViewerGifCanvas(renderer, { if (painted) frames.positionMs else 0L }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif, close = handOff::close)
         if (!painted) CircularProgressIndicator()
     }
 }
@@ -215,13 +217,20 @@ private fun ViewerGifStallEffect(frames: AnimatedFrames, timeline: ViewerGifTime
 
 @Composable
 private fun ViewerGifCanvas(
-    renderer: ViewerGifFrameRenderer, positionMs: () -> Long, modifier: Modifier, refresh: StreamedViewerGif? = null,
+    renderer: ViewerGifFrameRenderer, positionMs: () -> Long, modifier: Modifier,
+    refresh: StreamedViewerGif? = null,
+    close: (ViewerGifFrameRenderer) -> Unit = { it.close() },
+    held: ViewerGifHandOff? = null,
 ) {
     val latestPosition by rememberUpdatedState(positionMs)
-    DisposableEffect(renderer) { onDispose(renderer::close) }
+    DisposableEffect(renderer) { onDispose { close(renderer) } }
     LaunchedEffect(renderer) { snapshotFlow { latestPosition() }.collect { renderer.request(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) } }
     LaunchedEffect(renderer, refresh) { refresh?.timeline?.collect { renderer.refresh() } }
-    ViewerGifFrameCanvas({ renderer.frame }, modifier)
+    if (held != null) LaunchedEffect(renderer, held) {
+        snapshotFlow { renderer.frame != null }.first { it }
+        held.release()
+    }
+    ViewerGifFrameCanvas({ held?.frame(renderer) ?: renderer.frame }, modifier)
 }
 
 @Composable

@@ -165,7 +165,7 @@ class MediaStartupBenchmarkTest {
                 if (stalled) start.stallStarted() else start.stallEnded()
             }
             val frame = gif.frameAt(playback.positionMs)
-            if (frame != rendered && gif.draw(bitmap, frame)) {
+            if (frame != rendered && gif.draw(bitmap, frame) != null) {
                 if (rendered < 0) start.firstFrame(fromPrefix = gif.partial) else start.firstMotion()
                 rendered = frame
             }
@@ -180,8 +180,8 @@ class MediaStartupBenchmarkTest {
         check(!timeline.stopped) { "the streaming decoder stopped during the first loop" }
         val started = SystemClock.elapsedRealtime()
         var frame = 0
-        while (frame < frames && gif.draw(bitmap, frame)) frame += 1
-        return (SystemClock.elapsedRealtime() - started).takeIf { frame > 1 }
+        while (frame < frames && gif.draw(bitmap, frame) != null) frame += 1
+        return (SystemClock.elapsedRealtime() - started).takeIf { frame == frames }
     }
 
     private fun videoStartup(scenario: String, name: String, prefix: String, moovFirst: Boolean) = runBlocking {

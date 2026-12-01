@@ -147,6 +147,62 @@ class ViewerGifFrameRendererTest {
         assertEquals(3, draws.get())
     }
 
+    @Test
+    fun `a stopped player serving its held frame for later positions records no first motion (ADR 0227, 0238)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
+        val held = 1
+        val renderer = ViewerGifFrameRenderer(4, 4, start, frameAt = { it / FRAME_MS }, drawFrame = drawnFrameChanges { bitmap, _ ->
+            bitmap.eraseColor(Color.RED)
+            held
+        })
+
+        now = 10L
+        renderer.request(0)
+        awaitFrame(renderer, Color.RED)
+        val first = renderer.frame
+        now = 20L
+        renderer.request(FRAME_MS * 2)
+        awaitNewFrame(renderer, first)
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(10L, event.firstFrameMs)
+        assertNull(event.firstMotionMs)
+    }
+
+    @Test
+    fun `a streamed renderer closed as Movie takes over hands Movie its last shown frame, untouched by renders in flight, until Movie paints, and hands nothing when no Movie follows (ADR 0238)`() {
+        var movieShown = true
+        val handOff = ViewerGifHandOff { movieShown }
+        val streamed = twoFrameRenderer()
+        streamed.request(0)
+        val red = awaitFrame(streamed, Color.RED)
+
+        streamed.request(BLUE_MS)
+        handOff.close(streamed)
+        repeat(20) { idleMain(); Thread.sleep(5) }
+
+        assertSame(red, handOff.held?.asAndroidBitmap())
+        assertEquals(Color.RED, red.getPixel(0, 0))
+        assertNull(streamed.frame)
+        val movie = ViewerGifFrameRenderer(4, 4) { bitmap, _ -> bitmap.eraseColor(Color.BLUE); true }
+        assertSame(red, handOff.frame(movie)?.asAndroidBitmap())
+        movie.request(0)
+        val painted = awaitFrame(movie, Color.BLUE)
+        assertSame(painted, handOff.frame(movie)?.asAndroidBitmap())
+        handOff.release()
+        assertNull(handOff.held)
+
+        movieShown = false
+        val replaced = twoFrameRenderer()
+        replaced.request(0)
+        awaitFrame(replaced, Color.RED)
+        handOff.close(replaced)
+        assertNull(handOff.held)
+    }
+
     private fun awaitNewFrame(renderer: ViewerGifFrameRenderer, previous: Any?) {
         repeat(400) {
             idleMain()

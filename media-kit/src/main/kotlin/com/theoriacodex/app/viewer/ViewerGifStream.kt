@@ -27,6 +27,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -63,7 +65,10 @@ internal suspend fun <T : Any> loadStreamedGif(
     try {
         decoded = streamViewerGif(context, location, source, current, start, show, decode)
     } finally {
-        if (decoded == null) show(null)
+        if (decoded == null) {
+            show(null)
+            if (currentCoroutineContext().isActive) start?.attemptFailed()
+        }
     }
     return decoded
 }

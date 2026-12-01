@@ -274,7 +274,7 @@ class AnimatedFileDecodeDeviceTest {
     @Suppress("DEPRECATION")
     private fun pixelAt(gif: StreamedViewerGif, timeMs: Int): Int {
         val bitmap = Bitmap.createBitmap(GIF_SIDE, GIF_SIDE, Bitmap.Config.ARGB_8888)
-        check(gif.draw(bitmap, gif.frameAt(timeMs.toLong()))) { "frame at $timeMs ms was not drawn" }
+        checkNotNull(gif.draw(bitmap, gif.frameAt(timeMs.toLong()))) { "frame at $timeMs ms was not drawn" }
         return bitmap.getPixel(0, 0)
     }
 
