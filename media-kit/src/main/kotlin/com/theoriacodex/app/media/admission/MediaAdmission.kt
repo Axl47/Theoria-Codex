@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media.admission
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -62,6 +63,8 @@ class MediaAdmission(
 
     internal fun <T> read(value: () -> T): T = synchronized(lock, value)
 
+    internal val idle: Boolean get() = read { waiting.isEmpty() && running.isEmpty() }
+
     internal fun reserve(transfer: AdmissionTransfer): AdmissionReservation? {
         var reservation: AdmissionReservation? = null
         update {
@@ -104,10 +107,16 @@ class MediaAdmission(
         granted.forEach { waiter -> waiter.granted.complete(Unit) }
     }
 
+    internal fun releaseAbandoned(transfer: AdmissionTransfer) = update {
+        running.removeAll { turn -> turn.transfer === transfer && turn.job?.isCancelled == true }
+    }
+
     private suspend fun acquire(transfer: AdmissionTransfer): Turn {
+        val job = currentCoroutineContext()[Job]
         lateinit var waiter: Waiter
         update {
             waiter = transfer.reservation ?: Waiter(transfer, Turn(transfer)).also { waiting += it }
+            waiter.turn.job = job
             transfer.reservation = null
         }
         var acquired = false
@@ -151,6 +160,7 @@ class MediaAdmission(
 
     internal class Turn(val transfer: AdmissionTransfer) {
         var leaseOver = false
+        var job: Job? = null
     }
 
     internal class Waiter(val transfer: AdmissionTransfer, val turn: Turn) {
@@ -181,6 +191,8 @@ class AdmissionTransfer internal constructor(private val admission: MediaAdmissi
     fun reserve(): AdmissionReservation? = admission.reserve(this)
 
     fun cancelReservation() = admission.cancelReservation(this)
+
+    fun releaseAbandoned() = admission.releaseAbandoned(this)
 
     internal fun leave(consumer: AdmissionConsumer) = admission.leave(this, consumer)
 }

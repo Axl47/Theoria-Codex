@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.network.recordingRateLimits
 import com.theoriacodex.sources.http.HostOutageTracker
+import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.Collections
@@ -200,3 +201,5 @@ internal class ScriptedMediaHost(
 }
 
 internal fun gif(size: Int, seed: Int = size): ByteArray = Random(seed).nextBytes(size).also { "GIF89a".toByteArray().copyInto(it) }
+
+internal fun MediaSpool.keptFile(key: String): File? = File(directory, key).takeIf(File::isFile)

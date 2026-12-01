@@ -7,6 +7,7 @@ import com.theoriacodex.app.media.admission.AdmissionRole.VISIBLE_CARD
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -15,6 +16,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -306,6 +308,45 @@ class MediaAdmissionTest {
         steps.jobs.getValue("granted-then-cancelled").cancel()
         runCurrent()
         assertEquals(listOf("held", "after", "last"), steps.started)
+    }
+
+    @Test
+    fun `an abandoned transfer gives back the turns its cancelled steps still hold, harmlessly when asked twice, and never a live step's turn (ADR 0234, 0236)`() = runTest {
+        val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
+        val steps = Steps(this, admission)
+        val abandoned = admission.transfer().apply { join(NEXT_SWIPE) }
+        val unblock = CompletableDeferred<Unit>()
+        val blocked = backgroundScope.launch {
+            abandoned.withTurn {
+                steps.started += "blocked"
+                withContext(NonCancellable) { unblock.await() }
+            }
+        }
+        steps.start("waiting", DISTANT_PREFETCH)
+        runCurrent()
+        blocked.cancel()
+        runCurrent()
+        assertEquals("the cancelled step still held its turn", listOf("blocked"), steps.started)
+
+        abandoned.releaseAbandoned()
+        runCurrent()
+        assertEquals(listOf("blocked", "waiting"), steps.started)
+
+        abandoned.releaseAbandoned()
+        steps.start("queued", DISTANT_PREFETCH)
+        runCurrent()
+        assertEquals(listOf("blocked", "waiting"), steps.started)
+
+        steps.start("live", abandoned)
+        steps.finish("waiting")
+        runCurrent()
+        abandoned.releaseAbandoned()
+        unblock.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("blocked", "waiting", "live"), steps.started)
+        steps.finish("live")
+        runCurrent()
+        assertEquals(listOf("blocked", "waiting", "live", "queued"), steps.started)
     }
 
     private class Steps(private val test: TestScope, private val admission: MediaAdmission) {

@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class ViewerGifTransportTest {
     @Test
-    fun `remote bytes are fetched once with source headers and reused by fallback`() = runBlocking {
+    fun `remote bytes are fetched once with source headers and reused by a second Viewer load`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val calls = AtomicInteger()
         var referer: String? = null
@@ -46,8 +46,6 @@ class ViewerGifTransportTest {
             assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = flowOf(true)))
             assertEquals(1, calls.get())
             assertEquals("https://www.pixiv.net/", referer)
-            val cached = cachedViewerGifLocation(context, SourceKey.PIXIV, url)
-            assertArrayEquals(bytes, java.io.File(cached).readBytes())
         } finally { server.stop(0) }
     }
 
