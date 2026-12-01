@@ -16,6 +16,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -307,26 +308,34 @@ internal class MediaSpool(
     suspend fun markCurrent(keys: Collection<String>) = locked(SpoolLockSite.CURRENT) { currentKeys = keys.toSet() }
 
     suspend fun completedFile(key: String): File? = withContext(Dispatchers.IO) {
-        (locked(SpoolLockSite.COMPLETED) { entries[key]?.finalFile?.value } ?: File(directory, key)).takeIf(::fresh)
+        locked(SpoolLockSite.COMPLETED) { entries[key]?.finalFile?.value ?: File(directory, key).takeIf { key !in keys.busy() } }?.takeIf(::fresh)
     }
 
     suspend fun clear() = withContext(Dispatchers.IO) {
         val known = locked(SpoolLockSite.CLEAR) { entries.keys + directory.listFiles().orEmpty().map(::keyOf) }
-        withContext(NonCancellable) { sweep(known) }
+        sweep(known)
     }
 
     private suspend fun sweep(known: Set<String>) {
+        var started = false
         known.forEach { key ->
-            keyed(key) {
-                val (keep, entry) = locked(SpoolLockSite.CLEAR) {
-                    val entry = entries[key]
-                    val keep = entry?.state?.value?.held == true
-                    if (!keep) entries.remove(key)
-                    keep to entry
+            withContext(if (started) NonCancellable else EmptyCoroutineContext) {
+                keyed(key) {
+                    started = true
+                    withContext(NonCancellable) { sweepKey(key) }
                 }
-                if (!keep) purge(key, entry)
             }
         }
+    }
+
+    private suspend fun sweepKey(key: String) {
+        val (keep, entry) = locked(SpoolLockSite.CLEAR) {
+            val entry = entries[key]
+            val keep = entry?.state?.value?.held == true
+            if (!keep) entries.remove(key)
+            keep to entry
+        }
+        if (!keep) purge(key, entry)
     }
 
     internal fun busyKeys(): Set<String> = keys.busy()
@@ -485,14 +494,18 @@ internal class MediaSpool(
     private fun evictions(): List<Eviction> {
         val busy = keys.busy()
         val files = directory.listFiles().orEmpty().filter(File::isFile).groupBy(::keyOf)
-        val failed = entries.filterValues { it.state.value.outcome.failed() && it.leases.value.isEmpty() }.keys
-        val tracked = (entries - failed).map { (key, entry) -> SpoolUsage(key, entry.state.value, key in currentKeys, entry.lastUsed) }
+        val decided = entries.filter { (key, entry) -> key !in busy || entry.leases.value.isNotEmpty() }
+        val failed = decided.filterValues { it.state.value.outcome.failed() && it.leases.value.isEmpty() }.keys
+        val tracked = (decided - failed).map { (key, entry) -> SpoolUsage(key, entry.state.value, key in currentKeys, entry.lastUsed) }
         val untracked = (files - entries.keys - busy).map { (key, group) ->
             SpoolUsage(key, group.sumOf(File::length), retained = key in currentKeys, lastUsed = group.maxOf(File::lastModified))
         }
         val chosen = failed + spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles)
         val evicted = chosen.mapNotNull { key -> keys.tryLock(key)?.let { hold -> Eviction(key, entries.remove(key), hold) } }
-        synchronized(transfers) { transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null && keys.idle(key) } }
+        val claimed = evicted.map(Eviction::key).toSet()
+        synchronized(transfers) {
+            transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null && (key in claimed || keys.idle(key)) }
+        }
         return evicted
     }
 

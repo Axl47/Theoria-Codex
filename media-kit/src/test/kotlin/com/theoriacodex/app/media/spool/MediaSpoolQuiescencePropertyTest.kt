@@ -37,12 +37,14 @@ class MediaSpoolQuiescencePropertyTest {
 
     @Test
     fun `seeded random opens, cancels, closes, completions, failures and clears always settle within budget with every file tracked and nothing held (ADR 0233, 0236)`() {
-        repeat(SEEDS) { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
+        val steered = (0 until SEEDS).count { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
+        assertTrue("only $steered of $SEEDS scripts reached the forced skip-a-held-victim schedule", steered >= MIN_STEERED)
     }
 
     private companion object {
         const val SEEDS = 200
         const val SCRIPT_MS = 20_000L
+        const val MIN_STEERED = SEEDS / 2
     }
 }
 
@@ -72,7 +74,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
 
     private enum class Mode { HOLD, SERVE, FAIL }
 
-    suspend fun run() {
+    suspend fun run(): Boolean {
         val previous = leaveFilesFromAnEarlierRun()
         val current = requests.shuffled(random).take(random.nextInt(2)).map(SpoolRequest::key).toSet()
         spool.markCurrent(current)
@@ -84,24 +86,25 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         }
         onDisk().shuffled(random).forEach { request -> cancelBeforeAttach(request) }
         quiesce()
-        withTimeoutOrNull(STEER_MS) { skipAVictimHeldByAnOpenThatLeaves(current) }
+        val steered = withTimeoutOrNull(STEER_MS) { skipAVictimHeldByAnOpenThatLeaves(current) } == true
         quiesce()
         try {
             assertSettled(previous, current)
         } finally {
             scope.cancel()
         }
+        return steered
     }
 
     private suspend fun quiesce() {
         jobs.joinAll()
-        until { scope.coroutineContext[Job]!!.children.none(Job::isActive) }
+        until { scope.coroutineContext[Job]!!.children.all(Job::isCompleted) }
     }
 
-    private suspend fun skipAVictimHeldByAnOpenThatLeaves(current: Set<String>) {
+    private suspend fun skipAVictimHeldByAnOpenThatLeaves(current: Set<String>): Boolean {
         val held = onDisk()
-        val fresh = requests.filterNot(held::contains).randomOrNull(random) ?: return
-        val victim = held.randomOrNull(random) ?: return
+        val fresh = requests.filterNot(held::contains).randomOrNull(random) ?: return false
+        val victim = held.randomOrNull(random) ?: return false
         val close = CompletableDeferred<Unit>()
         jobs += scope.launch { spool.open(fresh, AdmissionRole.ACTIVE, { file -> file.writeBytes(bodies.getValue(fresh.url)); true }) { close.await() } }
         until { spool.tracked()[fresh.key]?.leases?.value?.isNotEmpty() == true }
@@ -131,6 +134,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             until { deciding.count == 0L }
             reopen.cancel()
             until { victim.key !in spool.busyKeys() }
+            return true
         } finally {
             steer = null
             unhold.countDown()
@@ -203,6 +207,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         tracked.forEach { (key, entry) ->
             val outcome = entry.state.value.outcome
             assertTrue("$label: idle entry $key failed ($outcome) but stayed", outcome != SpoolOutcome.Failed && outcome != SpoolOutcome.TooLarge)
+            assertTrue("$label: settled entry $key still has a lease or a claim", entry.leases.value.isEmpty() && entry.state.value.claims.isEmpty())
         }
         val files = directory.listFiles().orEmpty().filter(File::isFile)
         files.forEach { file ->
@@ -244,7 +249,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         const val MIN_BYTES = 3_000
         const val MAX_BYTES = 6_000
         const val BUDGET_FILES = 2
-        const val BUDGET_BYTES = 12_000L
+        const val BUDGET_BYTES = 9_000L
         const val STALL_MS = 2_000L
         const val DRAIN_MS = 50L
         const val EARLIER_RUN_MS = 60_000L
