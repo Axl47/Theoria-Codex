@@ -153,7 +153,7 @@ class MediaSpoolAdoptionTest {
     }
 
     @Test
-    fun `a restart serves a doomed file whose stale mark did not hold once, and the discard after that load's decode failure ends it (ADR 0237)`() =
+    fun `a restart serves a doomed file whose stale mark did not hold once, and a discard of that adopted file ends it (ADR 0237)`() =
         spoolTest {
             val directory = temporary.newFolder()
             val dying = CoroutineScope(SupervisorJob() + Dispatchers.IO)

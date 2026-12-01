@@ -5,10 +5,14 @@ import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -85,10 +89,13 @@ class MediaSpoolAttemptDiscardTest {
             }
         }
         val armed = AtomicBoolean(false)
+        val answeredAtFence = AtomicInteger()
         val spool = spool(temporary.newFolder()) { site, _, _ ->
             if (site == SpoolLockSite.FENCE && armed.compareAndSet(true, false)) {
                 answer.countDown()
-                Thread.sleep(ANSWER_MS)
+                val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TOLD_MS)
+                while (host.closedBodies.get() == 0 && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
+                answeredAtFence.set(host.closedBodies.get())
             }
         }
         try {
@@ -97,11 +104,13 @@ class MediaSpoolAttemptDiscardTest {
                 changeVersion()
                 lease.role = AdmissionRole.ACTIVE
                 assertTrue(asked.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                assertEquals("no answer has been taken yet", 0, host.closedBodies.get())
                 armed.set(true)
 
                 lease.discard(read)
 
-                assertFalse("the discard held its fence while the answer arrived", armed.get())
+                assertFalse("the discard reached its fence", armed.get())
+                assertTrue("a restart answer was taken while the discard held its fence", answeredAtFence.get() > 0)
                 assertEquals(read.transferId, lease.view.transferId)
                 assertEquals(SpoolOutcome.Failed, lease.view.outcome)
             }
@@ -176,6 +185,36 @@ class MediaSpoolAttemptDiscardTest {
         }
     }
 
+    @Test
+    fun `a download discarded before it started gives back its turn while its reader still holds the lease (ADR 0237)`() = spoolTest {
+        val unstarted = ConcurrentLinkedQueue<Runnable>()
+        val held = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                unstarted += block
+            }
+        }
+        val admission = MediaAdmission()
+        val spool = MediaSpool(
+            temporary.newFolder(),
+            host.client,
+            scope = CoroutineScope(SupervisorJob() + held),
+            stallMs = STALL_MS,
+            admission = admission,
+            drainMs = DRAIN_MS,
+        )
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+            assertEquals(SpoolOrigin.STARTED, lease.origin)
+            assertEquals("the download has not started", 1, unstarted.size)
+            assertFalse("it holds a turn", admission.idle)
+
+            lease.discard(lease.view)
+            generateSequence { unstarted.poll() }.forEach(Runnable::run)
+
+            assertTrue("the turn came back", admission.idle)
+            assertEquals(0, host.requests.size)
+        }
+    }
+
     private fun changeVersion() {
         host.bytes = second
         host.etag = "\"v2\""
@@ -198,7 +237,7 @@ class MediaSpoolAttemptDiscardTest {
         const val HELD_BYTES = 64L * 1024
         const val STALL_MS = 10_000L
         const val DRAIN_MS = 100L
-        const val ANSWER_MS = 300L
+        const val POLL_MS = 5L
         const val TOLD_MS = 5_000L
         const val TIMEOUT_MS = 30_000L
     }

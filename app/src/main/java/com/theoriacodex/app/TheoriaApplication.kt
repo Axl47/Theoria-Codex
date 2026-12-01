@@ -159,10 +159,9 @@ class TheoriaApplication :
             .directory(cacheDir.resolve(IMAGE_DISK_CACHE_DIRECTORY))
             .maxSizeBytes(IMAGE_DISK_CACHE_MAX_BYTES)
             .build()
-        val spoolGifs = SpoolGifFetcher.Factory(this)
         return ImageLoader.Builder(this)
             .components {
-                add(spoolGifs)
+                add(SpoolGifFetcher.Factory(this@TheoriaApplication))
                 add(AnimatedWebPDecoder.Factory())
                 add(FileBackedGifDecoder.Factory())
                 add(ImageDecoderDecoder.Factory())

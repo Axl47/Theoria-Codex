@@ -52,6 +52,7 @@ internal class ScriptedMediaHost(
     val cancelled = AtomicInteger()
     val throttledRanges = AtomicInteger()
     val openBodies = AtomicInteger()
+    val closedBodies = AtomicInteger()
     val heldBodies = AtomicInteger()
     private val rangeArrivals = AtomicInteger()
 
@@ -156,7 +157,10 @@ internal class ScriptedMediaHost(
         }
 
         override fun close() {
-            if (closed.compareAndSet(false, true)) openBodies.decrementAndGet()
+            if (closed.compareAndSet(false, true)) {
+                openBodies.decrementAndGet()
+                closedBodies.incrementAndGet()
+            }
             super.close()
         }
 

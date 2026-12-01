@@ -20,7 +20,7 @@ class UndecodableImageEviction private constructor(private val diskCache: DiskCa
     private var fetched: UndecodableFetch? = null
 
     override fun fetchEnd(request: ImageRequest, fetcher: Fetcher, options: Options, result: FetchResult?) {
-        if (fetcher is UndecodableFetch) fetched = fetcher
+        if (result != null) fetched = fetcher as? UndecodableFetch
     }
 
     override fun onError(request: ImageRequest, result: ErrorResult) {
@@ -31,9 +31,9 @@ class UndecodableImageEviction private constructor(private val diskCache: DiskCa
         val key = request.diskCacheKey ?: request.data.let { data -> data as? String ?: (data as? Uri)?.toString() }
         try {
             key?.let(diskCache::remove)
-        } finally {
-            if (malformed) fetched?.discardUndecodable()
+        } catch (ignored: IOException) {
         }
+        if (malformed) fetched?.discardUndecodable()
     }
 
     companion object {

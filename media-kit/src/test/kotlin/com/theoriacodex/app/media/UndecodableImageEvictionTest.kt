@@ -2,9 +2,13 @@ package com.theoriacodex.app.media
 
 import android.app.Application
 import android.graphics.ImageDecoder
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import coil.EventListener
+import coil.decode.DataSource
 import coil.disk.DiskCache
+import coil.fetch.DrawableResult
 import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.request.ErrorResult
@@ -19,7 +23,6 @@ import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -80,26 +83,52 @@ class UndecodableImageEvictionTest {
     }
 
     @Test
-    fun `a decode failure discards the spool file even when removing the cached body fails (ADR 0237)`() {
+    fun `a fetcher that declined the load is not told when another fetcher supplied the bytes (ADR 0237)`() {
         val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
+        val told = mutableListOf<String>()
+        val request = uriRequest("https://media.example/malformed.gif")
+        val listener = UndecodableImageEviction.factory(cache).create(request)
+
+        listener.fetched(request, DiscardingFetch { told += "the declining fetcher" }, null)
+        listener.fetched(request, Fetcher { null }, served())
+        listener.onError(request, ErrorResult(null, request, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+
+        assertEquals(emptyList<String>(), told)
+    }
+
+    @Test
+    fun `a failed removal of the cached body stays inside the listener, so the load reports once and the spool file is still discarded (ADR 0108, 0237)`() {
+        val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
+        val removals = mutableListOf<String>()
         val failing = object : DiskCache by cache {
-            override fun remove(key: String): Boolean = throw IOException("the cache journal could not be written")
+            override fun remove(key: String): Boolean {
+                removals += key
+                throw IOException("the cache journal could not be written")
+            }
         }
         val discarded = mutableListOf<Any>()
-        val request = uriRequest("https://media.example/malformed.gif")
+        val animated = uriRequest("https://media.example/malformed.gif")
+        val still = request("https://media.example/still.png")
 
-        assertThrows(IOException::class.java) {
-            fail(failing, request, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) { DiscardingFetch { discarded += it.data } }
-        }
+        listOf(
+            animated to decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA),
+            still to IllegalStateException("the bitmap could not be decoded"),
+        ).forEach { (request, failure) -> fail(failing, request, failure) { DiscardingFetch { discarded += it.data } } }
 
-        assertEquals(listOf(request.data), discarded)
+        assertEquals(listOf("https://media.example/malformed.gif", "https://media.example/still.png"), removals)
+        assertEquals(listOf(animated.data), discarded)
     }
 
     private fun fail(cache: DiskCache, request: ImageRequest, failure: Throwable, fetcher: (ImageRequest) -> Fetcher? = { null }) {
         val listener = UndecodableImageEviction.factory(cache).create(request)
-        fetcher(request)?.let { listener.fetchEnd(request, it, Options(ApplicationProvider.getApplicationContext()), null) }
+        fetcher(request)?.let { listener.fetched(request, it, served()) }
         listener.onError(request, ErrorResult(null, request, failure))
     }
+
+    private fun EventListener.fetched(request: ImageRequest, fetcher: Fetcher, result: FetchResult?) =
+        fetchEnd(request, fetcher, Options(ApplicationProvider.getApplicationContext()), result)
+
+    private fun served(): FetchResult = DrawableResult(ColorDrawable(), isSampled = false, dataSource = DataSource.DISK)
 
     private class DiscardingFetch(private val discard: () -> Unit) : Fetcher, UndecodableFetch {
         override suspend fun fetch(): FetchResult? = null

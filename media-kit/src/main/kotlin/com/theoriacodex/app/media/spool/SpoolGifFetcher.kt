@@ -90,8 +90,10 @@ class SpoolGifFetcher private constructor(
         }
 
         internal fun discard(fetched: SpoolFetch.Fetched) {
-            fetched.entry.reject(fetched.transferId)
-            scope.launch { spool().discard(fetched.entry, fetched.transferId) }
+            val entry = fetched.entry
+            val transferId = fetched.transferId
+            entry.reject(transferId)
+            scope.launch { spool().discard(entry, transferId) }
         }
 
         internal suspend fun fetchFromSpool(request: SpoolRequest, options: Options, imageLoader: ImageLoader): SpoolFetch {

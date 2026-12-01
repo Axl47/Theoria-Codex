@@ -314,7 +314,7 @@ internal class MediaSpool(
         entry.lastUsed = clock()
         entry.updateConnections()
         if (starts) {
-            entry.transfer = scope.launch { SpoolTransfer(entry, client, reservation, stallMs, ::settle).run() }
+            entry.transfer = scope.launch(start = CoroutineStart.ATOMIC) { SpoolTransfer(entry, client, reservation, stallMs, ::settle).run() }
         }
     }
 

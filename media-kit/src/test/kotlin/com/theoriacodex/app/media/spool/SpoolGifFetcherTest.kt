@@ -438,9 +438,13 @@ class SpoolGifFetcherTest {
         val source = slow.source().source
         while (spool.audit().entries[key]?.leases?.value?.isEmpty() != true) delay(POLL_MS)
         val first = requireNotNull(spool.audit().entries[key])
+        val expired = first.final.length()
         spool.clear()
+        host.bytes = tinyDelayGif(listOf(0, 1, 2, 0, 0)).bytes
         val replacement = Load(spool, factory).served()
         assertEquals("the replacement took the path the expired source still names", first.final, replacement)
+        assertNotEquals(expired, replacement.length())
+        assertArrayEquals("the expired source reads the replacement", replacement.readBytes(), source.source().readByteArray())
 
         slow.fail()
         delay(QUIET_MS)
