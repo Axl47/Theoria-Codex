@@ -45,12 +45,15 @@ SCENARIO_CLASSES = {
     **{name: BUFFERING_CLASS for name in (
         "feedToViewer", "viewerSeekAndScrub", "viewerInstantDrag", "galleryPaging", "viewerSwipe", "feedScroll")},
     **{name: STARTUP_CLASS for name in (
-        "gifSmallFirstFrame", "gifLargeFirstFrame", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
+        "gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
+OPT_IN_SCENARIOS = ("gifOrdinary",)
+GIF_STARTUP_SCENARIOS = ("gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary")
 STARTUP = MEDIA / "startup"
 GIF_TARGET_BYTES = 50_000_000
 GIF_WIDTH, GIF_HEIGHT = 1920, 1080
+ORDINARY_GIF_WIDTH, ORDINARY_GIF_HEIGHT, ORDINARY_GIF_TARGET_BYTES = 480, 270, 5_000_000
 GIF_DELAY_CS = 10  # MediaStartupBenchmarkTest's GIF_FRAME_DELAY_MS
 LITERAL_RUN = 250  # literal codes between clear codes: stays well below the 512 entries that widen codes to 10 bits
 DEVICE_MEDIA = "cache/media-bench"
@@ -110,16 +113,19 @@ METRICS = {
 for _prefix, _what in (
     ("gif_small_first", "50 MB GIF whose first frame is a few hundred bytes"),
     ("gif_large_first", "50 MB GIF whose first frame is a 2.3 MB literal frame"),
+    ("gif_ordinary", "5 MB 480x270 GIF about 3.4 s long, whose download is faster than its playback"),
 ):
     METRICS |= {
         f"{_prefix}_first_byte_ms": ("ms", f"{_what}: request to the first response leaving the server"),
         f"{_prefix}_client_first_byte_ms": ("ms", f"{_what}: request to the first bytes the app's GIF download committed to its file"),
-        f"{_prefix}_ready_ms": ("ms", f"{_what}: request to bytes in memory through the Viewer's GIF download"),
+        f"{_prefix}_ready_ms": ("ms", f"{_what}: request to the whole file downloaded through the Viewer's GIF download"),
         f"{_prefix}_first_frame_ms": ("ms", f"{_what}: request to frame 1 drawn by the Viewer's GIF path, from the partial file once frame 1 has arrived (ADR 0235)"),
         f"{_prefix}_complete_first_frame_ms": ("ms", f"{_what}: request to frame 1 drawn from the complete file, the Viewer's first frame before ADR 0235"),
         f"{_prefix}_prefix_frame": ("flag", f"{_what}: 1 when frame 1 was drawn from the partial file"),
         f"{_prefix}_first_motion_ms": ("ms", f"{_what}: request to frame 2 drawn, due one frame delay after frame 1"),
-        f"{_prefix}_first_loop_stall_ms": ("ms", f"{_what}: total lateness of every frame in the first loop"),
+        f"{_prefix}_first_loop_stall_ms": ("ms", f"{_what}: time the first loop waited at the download frontier (ADR 0238); before it, total lateness of every frame in a loop played from the complete file"),
+        f"{_prefix}_stall_count": ("count", f"{_what}: times the first loop waited at the download frontier (ADR 0238)"),
+        f"{_prefix}_decode_mb_per_s": ("MB/s", f"{_what}: compressed MB per second decoding every frame of the downloaded file through the streaming decoder into a bitmap (higher is better)"),
         f"{_prefix}_wasted_mb": ("MB", f"{_what}: bytes served beyond the file's size"),
         f"{_prefix}_requests": ("count", f"{_what}: HTTP requests"),
         f"{_prefix}_peak_rss_mb": ("MB", f"{_what}: peak resident memory of the app process"),
@@ -190,6 +196,8 @@ def generate_startup_media() -> None:
     for name, large_first in (("gif_small_first.gif", False), ("gif_large_first.gif", True)):
         if not (STARTUP / name).exists():
             (STARTUP / name).write_bytes(solid_gif(GIF_WIDTH, GIF_HEIGHT, GIF_TARGET_BYTES, large_first)[0])
+    if not (STARTUP / "gif_ordinary.gif").exists():
+        (STARTUP / "gif_ordinary.gif").write_bytes(solid_gif(ORDINARY_GIF_WIDTH, ORDINARY_GIF_HEIGHT, ORDINARY_GIF_TARGET_BYTES, False)[0])
     for name, flags in (("faststart.mp4", ["-movflags", "+faststart"]), ("trailing_moov.mp4", [])):
         output = STARTUP / name
         if not output.exists():
@@ -373,8 +381,9 @@ def push_media(serial: str) -> None:
     (MEDIA / "manifest.txt").unlink()
 
 
-def instrument(serial: str, scenario: str, args: argparse.Namespace) -> dict:
+def instrument(serial: str, scenario: str, args: argparse.Namespace, variant_extras: dict[str, str]) -> dict:
     extras = ["-e", "mediaBenchSwipeWatchMs", str(args.swipe_watch_ms)] if args.swipe_watch_ms is not None else []
+    extras += [item for key, value in variant_extras.items() for item in ("-e", key, value)]
     command = [
         "shell", "am", "instrument", "-w", "-r",
         "-e", "class", f"{SCENARIO_CLASSES[scenario]}#{scenario}",
@@ -397,18 +406,29 @@ def instrument(serial: str, scenario: str, args: argparse.Namespace) -> dict:
         tail = "\n".join(output.splitlines()[-40:])
         raise RuntimeError(f"{scenario} reported no result:\n{tail}")
     result = json.loads(payloads[-1])
-    check_conditions(scenario, result, args)
+    check_conditions(scenario, result, args, variant_extras.get("mediaBenchRanges") != "false")
+    check_motion_start(scenario, result, variant_extras.get("gifMotionStart"))
     return result
 
 
-def check_conditions(scenario: str, result: dict, args: argparse.Namespace) -> None:
+def check_conditions(scenario: str, result: dict, args: argparse.Namespace, ranges: bool) -> None:
     requested = {"rateMbps": args.rate_mbps, "ttfbMs": args.ttfb_ms,
                  "connectMs": args.connect_ms, "connectionMbps": args.connection_mbps}
     reported = result.get("conditions")
-    if reported is None and (args.connect_ms or args.connection_mbps):
-        raise RuntimeError(f"{scenario}: the installed test APK predates --connect-ms and --connection-mbps; rebuild it")
+    if reported is not None and reported.pop("ranges", True) != ranges:
+        raise RuntimeError(f"{scenario}: the test ran with ranges={not ranges}; rebuild the test APK")
+    if reported is None and (args.connect_ms or args.connection_mbps or not ranges):
+        raise RuntimeError(f"{scenario}: the installed test APK does not report the conditions it ran under; rebuild it")
     if reported is not None and reported != requested:
         raise RuntimeError(f"{scenario}: the test ran under {reported}, not the requested {requested}")
+
+
+def check_motion_start(scenario: str, result: dict, requested: str | None) -> None:
+    if requested is None or scenario not in GIF_STARTUP_SCENARIOS:
+        return
+    played = result.get("metrics", {}).get("diagnostics", {}).get("motionStart")
+    if played != requested:
+        raise RuntimeError(f"{scenario}: the GIF played with motion start {played}, not the requested {requested}; rebuild the test APK")
 
 
 def summarize(samples: list[dict]) -> dict:
@@ -435,8 +455,15 @@ def command_run(args: argparse.Namespace) -> None:
     if not args.skip_build:
         build()
     variants = {name: Path(path) for name, path in (item.split("=", 1) for item in args.variant)}
-    if not variants and not args.skip_install:
-        install(args.serial)
+    variant_extras: dict[str, dict[str, str]] = {name: {} for name in variants or {"current": None}}
+    for item in args.variant_extra:
+        name, key, value = item.split("=", 2)
+        if name not in variant_extras:
+            raise SystemExit(f"--variant-extra names unknown variant {name}")
+        variant_extras[name][key] = value
+    if not args.skip_install:
+        # The media goes into the app's own cache through run-as, so an app must be installed before the push.
+        install(args.serial, next(iter(variants.values()), None))
     push_media(args.serial)
     samples = {name: {scenario: [] for scenario in args.scenarios} for name in variants or {"current": None}}
     for run_index in range(1, args.runs + 1):
@@ -446,7 +473,7 @@ def command_run(args: argparse.Namespace) -> None:
             if name in variants:
                 install(args.serial, variants[name])
             for scenario in args.scenarios:
-                result = instrument(args.serial, scenario, args)
+                result = instrument(args.serial, scenario, args, variant_extras[name])
                 samples[name][scenario].append(result["metrics"])
                 printable = {k: v for k, v in result["metrics"].items() if k not in ("server", "diagnostics")}
                 print(f"run {run_index} {name} {scenario}: {json.dumps(printable)}", flush=True)
@@ -465,6 +492,8 @@ def command_run(args: argparse.Namespace) -> None:
                         "connection_mbps": args.connection_mbps, "hoster_delay_ms": args.hoster_delay_ms,
                         "transport": "in-process loopback"},
             "swipe_watch_ms": args.swipe_watch_ms,
+            "variant": name,
+            "instrumentation_extras": variant_extras[name],
             "runs": args.runs,
             "interleaved_with": [other for other in samples if other != name],
             "summary": summarize(per_run),
@@ -520,13 +549,17 @@ def main() -> None:
     run_parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"), required="ANDROID_SERIAL" not in os.environ)
     run_parser.add_argument("--label", required=True)
     run_parser.add_argument("--runs", type=int, default=3)
-    run_parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=list(SCENARIOS))
+    run_parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=[s for s in SCENARIOS if s not in OPT_IN_SCENARIOS],
+                            help=f"default: every scenario except {', '.join(OPT_IN_SCENARIOS)}, which older APKs lack")
     run_parser.add_argument("--rate-mbps", type=float, default=16.0)
     run_parser.add_argument("--ttfb-ms", type=int, default=100)
     run_parser.add_argument("--connect-ms", type=int, default=0, help="cost of each new connection (TCP and TLS set-up)")
     run_parser.add_argument("--connection-mbps", type=float, default=0.0, help="cap on each connection; 0 is uncapped")
     run_parser.add_argument("--hoster-delay-ms", type=int, default=1500, help="hlsDelayedHoster's extra time to first byte")
     run_parser.add_argument("--swipe-watch-ms", type=int, help="how long viewerSwipe plays the middle video (default 20000)")
+    run_parser.add_argument("--variant-extra", action="append", default=[], metavar="NAME=KEY=VALUE",
+                            help="an instrumentation argument for one variant, e.g. head-instant=gifMotionStart=INSTANT "
+                                 "or head-single=mediaBenchRanges=false (a server without range support)")
     run_parser.add_argument("--skip-build", action="store_true")
     run_parser.add_argument("--skip-install", action="store_true")
     run_parser.add_argument("--variant", action="append", default=[], metavar="NAME=DIR",

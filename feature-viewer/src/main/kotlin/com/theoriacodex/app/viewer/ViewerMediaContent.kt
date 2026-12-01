@@ -67,12 +67,11 @@ internal fun ViewerMediaContent(
         }
         ViewerMediaKind.GIF -> {
             val locations = remember(post, media, controls.loadGeneration) { viewerGifLocations(post, media) }
-            var ready by remember(key, controls.loadGeneration) { mutableStateOf(false) }
-            if (!ready) ViewerLoadingPreview(post, media, modifier)
             ViewerGifPlayer(
                 sourceKey = post.id.source, locations = locations,
                 modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
-                controls = controls, events = events.copy(onReady = { ready = true; events.onReady() }),
+                controls = controls, events = events,
+                loadingPreview = { ViewerLoadingPreview(post, media, modifier) },
             )
         }
         else -> ViewerImageRenderer(

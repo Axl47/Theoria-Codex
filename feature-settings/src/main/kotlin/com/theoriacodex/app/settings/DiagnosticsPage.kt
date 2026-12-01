@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -31,6 +32,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.diagnostics.DiagnosticSection
+import com.theoriacodex.app.diagnostics.MediaMotionStart
+import com.theoriacodex.app.diagnostics.debugDiagnosticsEnabled
+import com.theoriacodex.app.viewer.ViewerGifMotionStart
 import kotlinx.coroutines.launch
 import com.theoriacodex.app.ui.components.SettingsHeader
 import com.theoriacodex.app.ui.components.SettingsPageColumn
@@ -90,6 +94,36 @@ fun DiagnosticsPage(entry: SettingsDiagnosticsEntry, onBack: () -> Unit) {
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             onClick = { run { entry.clear(); generation += 1 } },
         ) { Text("Delete saved logs") }
+        if (debugDiagnosticsEnabled) GifMotionStartRow()
+    }
+}
+
+@Composable
+private fun GifMotionStartRow() {
+    var policy by remember { mutableStateOf(ViewerGifMotionStart.policy) }
+    StatsCard {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("GIF motion start", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            MediaMotionStart.entries.forEach { option ->
+                FilterChip(
+                    selected = policy == option,
+                    onClick = { ViewerGifMotionStart.chooseForDebug(option); policy = option },
+                    label = {
+                        Text(
+                            when (option) {
+                                MediaMotionStart.ADAPTIVE_GATE -> "Adaptive"
+                                MediaMotionStart.PACE_ONLY -> "Pace"
+                                MediaMotionStart.INSTANT -> "Instant"
+                            },
+                        )
+                    },
+                )
+            }
+        }
     }
 }
 

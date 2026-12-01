@@ -89,6 +89,7 @@ fun MediaTimelineBar(
 ) {
     val instantSeek = LocalViewerInstantSeek.current
     val safeDuration = durationMs.coerceAtLeast(1L)
+    val latestDuration by rememberUpdatedState(safeDuration)
     val latestPosition by rememberUpdatedState(positionMs)
     val latestBuffered by rememberUpdatedState(bufferedPositionMs)
     val callbacks = rememberUpdatedState(
@@ -117,12 +118,12 @@ fun MediaTimelineBar(
                 .onSizeChanged { scrub.widthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .testTag("viewer-timeline-track")
                 .then(if (!seekable) Modifier else Modifier.timelineScrubGestures(
-                    safeDuration, instantSeek,
+                    scrub, instantSeek,
                     onBegin = { x ->
-                        scrub.begin(latestPosition().coerceIn(0L, safeDuration))
-                        scrub.moveTo(x, safeDuration, instantSeek)
+                        scrub.begin(latestPosition().coerceIn(0L, latestDuration))
+                        scrub.moveTo(x, latestDuration, instantSeek)
                     },
-                    onMove = { x -> scrub.moveTo(x, safeDuration, instantSeek) },
+                    onMove = { x -> scrub.moveTo(x, latestDuration, instantSeek) },
                     onEnd = scrub::end,
                 )),
             contentAlignment = Alignment.Center,
@@ -337,7 +338,8 @@ fun ViewerTimelineTrack(
 ) {
     val accent = LocalViewerAccent.current
     val emphasis by animateFloatAsState(if (emphasized) 1f else 0f, tween(TheoriaMotion.SHORT_MS), label = "Viewer timeline emphasis")
-    val percent by remember { derivedStateOf { (fraction().coerceIn(0f, 1f) * 100f).roundToInt() } }
+    val latestFraction by rememberUpdatedState(fraction)
+    val percent by remember { derivedStateOf { (latestFraction().coerceIn(0f, 1f) * 100f).roundToInt() } }
     Canvas(modifier.progressSemantics(percent / 100f)) {
         val x = size.width * fraction().coerceIn(0f, 1f)
         val thickness = lerp(4.dp.toPx(), 10.dp.toPx(), emphasis)
