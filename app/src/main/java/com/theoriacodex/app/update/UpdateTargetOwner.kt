@@ -70,11 +70,10 @@ internal class UpdateTargetOwner(
         return true
     }
 
-    fun clearFailure(key: UpdateKey) {
+    fun clearFailure(shown: UpdateFailure): Boolean =
         transition { current ->
-            UpdateState.Idle().takeIf { current is UpdateState.Idle && current.failure?.release?.key == key }
-        }
-    }
+            UpdateState.Idle().takeIf { current is UpdateState.Idle && current.failure === shown }
+        } != null
 
     fun install(
         key: UpdateKey,

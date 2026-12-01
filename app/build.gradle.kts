@@ -1,5 +1,6 @@
 import com.android.build.api.artifact.SingleArtifact
 import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
@@ -116,6 +117,46 @@ abstract class VerifyInstallableApplicationIdTask : DefaultTask() {
         check(packagedApplicationIds == setOf(expectedApplicationId.get())) {
             "Expected packaged application ID ${expectedApplicationId.get()}, " +
                 "but ${outputMetadata.get().asFile} declared $packagedApplicationIds"
+        }
+    }
+}
+
+fun requireLoopbackFeed(url: String): String {
+    val port = Regex("""http://(127\.0\.0\.1|localhost):([1-9]\d{0,4})""").matchEntire(url)?.groupValues?.get(2)?.toInt()
+    require(port != null && port <= 65_535) {
+        "theoria.acceptanceUpdateFeedUrl must be http://127.0.0.1:<port> or http://localhost:<port>"
+    }
+    return url
+}
+
+abstract class VerifyUpdateFeedBuildConfigTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val releaseBuildConfig: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val acceptanceBuildConfig: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val otherBuildConfigs: ConfigurableFileCollection
+
+    @TaskAction
+    fun verify() {
+        val github = Regex.escape("https://api.github.com")
+        expect(releaseBuildConfig.get().asFile, updaterEnabled = true, feed = github)
+        expect(acceptanceBuildConfig.get().asFile, updaterEnabled = true, feed = """http://(127\.0\.0\.1|localhost):\d+""")
+        otherBuildConfigs.forEach { expect(it, updaterEnabled = false, feed = github) }
+    }
+
+    private fun expect(buildConfig: File, updaterEnabled: Boolean, feed: String) {
+        val source = buildConfig.readText()
+        check("boolean UPDATER_ENABLED = $updaterEnabled;" in source) {
+            "$buildConfig must have UPDATER_ENABLED = $updaterEnabled"
+        }
+        check(Regex("String UPDATE_API_BASE_URL = \"$feed\";").containsMatchIn(source)) {
+            "$buildConfig must have an UPDATE_API_BASE_URL matching $feed"
         }
     }
 }
@@ -238,6 +279,7 @@ android {
         buildConfigField("String", "UPDATE_REPO_OWNER", "\"Axl47\"")
         buildConfigField("String", "UPDATE_REPO_NAME", "\"Theoria-Codex\"")
         buildConfigField("String", "UPDATE_ASSET_NAME", "\"theoria-codex-main.apk\"")
+        buildConfigField("String", "UPDATE_API_BASE_URL", "\"https://api.github.com\"")
         buildConfigField("boolean", "UPDATER_ENABLED", "false")
         buildConfigField("boolean", "BENCHMARK_FIXTURES_ENABLED", "false")
         buildConfigField("boolean", "DEVELOPER_COPY_ENABLED", "false")
@@ -290,7 +332,10 @@ android {
             versionNameSuffix = "-acceptance"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
-            buildConfigField("boolean", "UPDATER_ENABLED", "false")
+            // Only this build can be pointed at a host-side feed, to prove the real updater on an emulator.
+            val feed = providers.gradleProperty("theoria.acceptanceUpdateFeedUrl").orNull?.let(::requireLoopbackFeed)
+            if (feed != null) buildConfigField("String", "UPDATE_API_BASE_URL", "\"$feed\"")
+            buildConfigField("boolean", "UPDATER_ENABLED", "${feed != null}")
         }
         // Created and finalized by the Baseline Profile plugin. It retains release R8/resource
         // behavior while using the debug key for connected profile collection and measurement.
@@ -399,10 +444,11 @@ androidComponents {
             variant.packaging.jniLibs.excludes.add("lib/x86_64/**")
         }
     }
-    // Baseline Profile otherwise synthesizes debug-signed production-ID derivatives of this
-    // personal build. It is an export source only, never a measurement or connected-test lane.
+    // Baseline Profile otherwise derives measurement builds from these two. Personal ones would be
+    // debug-signed production-ID copies of an export source; acceptance ones would inherit its update feed.
     beforeVariants(selector().all()) { variant ->
-        if (variant.buildType in setOf("benchmarkPersonalRelease", "nonMinifiedPersonalRelease")) {
+        val derivedFrom = listOf("PersonalRelease", "ReleaseAcceptance")
+        if (derivedFrom.any { variant.buildType in setOf("benchmark$it", "nonMinified$it") }) {
             variant.enable = false
         }
     }
@@ -470,6 +516,19 @@ androidComponents {
         }
         tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(guard) }
     }
+}
+
+tasks.register<VerifyUpdateFeedBuildConfigTask>("verifyUpdateFeedBuildConfig") {
+    group = "verification"
+    description = "Fails unless releaseAcceptance alone can take the updater away from GitHub."
+    val others = listOf("debug", "benchmarkRelease", "nonMinifiedRelease")
+    val buildConfigs = (others + "release" + "releaseAcceptance").associateWith { variant ->
+        dependsOn("generate${variant.replaceFirstChar(Char::uppercaseChar)}BuildConfig")
+        layout.buildDirectory.file("generated/source/buildConfig/$variant/com/theoriacodex/app/BuildConfig.java")
+    }
+    releaseBuildConfig.set(buildConfigs.getValue("release"))
+    acceptanceBuildConfig.set(buildConfigs.getValue("releaseAcceptance"))
+    otherBuildConfigs.from(others.map(buildConfigs::getValue))
 }
 
 dependencies {
@@ -546,6 +605,7 @@ dependencies {
 
 baselineProfile {
     automaticGenerationDuringBuild = false
+    warnings { disabledVariants = false }
     saveInSrc = true
     // Journeys run the fixture app, whose own classes never ship in a release.
     filter {

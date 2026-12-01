@@ -29,24 +29,48 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.theoriacodex.app.appshell.AppShellUiState
 import com.theoriacodex.app.appshell.UpdateSheetContent
 import com.theoriacodex.app.appshell.UpdateSheetPrimary
+import com.theoriacodex.app.appshell.UpdaterDialog
 import com.theoriacodex.app.applock.appLockViewModel
 import com.theoriacodex.app.update.AndroidApkInstaller
 import com.theoriacodex.app.update.ApkInstaller
+import com.theoriacodex.app.update.ReleaseChangelogEntry
 
 @Composable
 internal fun ShellUpdateHost(shell: TheoriaShell, appShellState: AppShellUiState) {
     val owner = shell.appShellOwner
     val installer = rememberShellApkInstaller(shell)
     val scope = rememberCoroutineScope()
-    val content = appShellState.updateSheetContent ?: return
-    val install: () -> Unit = { owner.installUpdate(installer, scope) }
+    when (val dialog = appShellState.updaterDialog) {
+        is UpdaterDialog.Notes -> PostInstallChangelogDialog(
+            releases = appShellState.postInstallReleaseHistory,
+            installedVersionCode = rememberInstalledVersionCode(shell),
+            onDismiss = owner::dismissPostInstallChangelog,
+        )
+        is UpdaterDialog.History -> ShellWhatsNewDialog(shell, dialog.whatsNew) { key ->
+            owner.installRelease(key, installer, scope)
+        }
+        is UpdaterDialog.Sheet -> UpdateSheetDialog(shell, appShellState.updateHistory, dialog.content) {
+            owner.installUpdate(installer, scope)
+        }
+        null -> Unit
+    }
+}
+
+@Composable
+private fun UpdateSheetDialog(
+    shell: TheoriaShell,
+    history: List<ReleaseChangelogEntry>,
+    content: UpdateSheetContent,
+    install: () -> Unit,
+) {
+    val owner = shell.appShellOwner
     Dialog(
         onDismissRequest = owner::dismissUpdateSheet,
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
     ) {
         when (content) {
             is UpdateSheetContent.Prompt -> UpdatePromptCard(
-                releases = appShellState.updateHistory,
+                releases = history,
                 installedVersionCode = rememberInstalledVersionCode(shell),
                 primaryLabel = content.primary.label,
                 onPrimary = when (content.primary) {
@@ -65,8 +89,8 @@ internal fun ShellUpdateHost(shell: TheoriaShell, appShellState: AppShellUiState
                 content.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Button(onClick = install) { Text(UpdateSheetPrimary.Install.label) }
             }
-            is UpdateSheetContent.Failed -> UpdateOperationCard(owner::dismissFailedUpdate) {
-                Text(content.message, color = MaterialTheme.colorScheme.error)
+            is UpdateSheetContent.Failed -> UpdateOperationCard({ owner.dismissFailedUpdate(content.failure) }) {
+                Text(content.failure.message, color = MaterialTheme.colorScheme.error)
                 Button(onClick = owner::downloadUpdate) { Text("Retry") }
             }
         }

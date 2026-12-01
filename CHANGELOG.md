@@ -4,15 +4,18 @@
 
 ### Changed
 
-- App updates now download first and install when you tap Install. If you close the progress window the download keeps going while the app is running, and a finished download is still there after a restart.
-- The update prompt's buttons read Download or Install, Skip and Remind later.
+- The app opens on your last tab without waiting for the update check.
+- App updates now download first and install when you tap Install. If you close the update window the download keeps going while the app is running, and a finished download is still there after a restart.
+- What's New in Settings opens right away, even offline.
+- What's New can check for updates and download, cancel, retry or install one, including one you skipped or postponed.
 - After you allow installs from Theoria Codex in Android's settings, tap Install to continue.
-- An update that fails to download or fails its check stays on screen with Retry, and if the installer can't be opened Install stays available.
 - Episodes start playing as soon as one server has a stream, instead of waiting for every server. Servers that answer later join the stream list without interrupting playback. A server you picked yourself is still waited for.
 - The next episode loads in the background before the current one ends, earlier when you watch at a faster speed, and plays on without loading from scratch.
 
 ### Fixed
 
+- Update checks reuse the saved release list and wait when GitHub asks them to, instead of asking again on every launch.
+- An update that fails to download or fails its check stays on screen with Retry, and if the installer can't be opened Install stays available.
 - A downloaded update is checked again right before every install, so a damaged or mismatched file is removed instead of being handed to the installer.
 - The notes shown after updating are no longer lost when Android closes the app while installing.
 

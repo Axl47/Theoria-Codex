@@ -84,32 +84,19 @@ internal fun PostInstallChangelogDialog(
 }
 
 @Composable
-internal fun ReleaseHistoryDialog(
-    releases: List<ReleaseChangelogEntry>,
-    installedVersionCode: Int,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("Release changelog") },
-        text = { ReleaseChangelogList(releases, installedVersionCode, 420.dp, 14.dp) },
-    )
-}
-
-@Composable
-private fun ReleaseChangelogList(
+internal fun ReleaseChangelogList(
     releases: List<ReleaseChangelogEntry>,
     installedVersionCode: Int,
     maxHeight: Dp,
     itemSpacing: Dp,
+    modifier: Modifier = Modifier,
 ) {
     if (releases.isEmpty()) {
         Text("No changelog details were published for this build.", style = MaterialTheme.typography.bodySmall)
         return
     }
     Column(
-        modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
+        modifier = modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(itemSpacing),
     ) {
         releases.forEachIndexed { index, release ->

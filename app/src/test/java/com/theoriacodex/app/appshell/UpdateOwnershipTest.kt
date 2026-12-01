@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -116,7 +117,8 @@ class UpdateOwnershipTest {
             ReleaseFeedResponse.Releases(listOf(refreshed), etag = null)
         }
 
-        val owner = visit()
+        val updater = harness.updater(backgroundScope)
+        val owner = visit(updater = updater)
 
         assertEquals(notes, owner.state.value.postInstallChangelog)
         assertEquals(listOf(11), owner.state.value.postInstallReleaseHistory.map { it.versionCode })
@@ -129,7 +131,7 @@ class UpdateOwnershipTest {
         owner.dismissPostInstallChangelog()
         runCurrent()
         assertNull(owner.state.value.postInstallChangelog)
-        assertEquals(notes, owner.state.value.latestInstalledChangelog)
+        assertEquals(notes, updater.installedNotes.value.latest)
     }
 
     @Test
@@ -276,7 +278,7 @@ class UpdateOwnershipTest {
         owner.downloadUpdate()
         runCurrent()
 
-        assertEquals(UpdateSheetContent.Failed("Could not download update APK"), owner.content)
+        assertEquals("Could not download update APK", owner.failure.message)
         assertTrue(effects.isEmpty())
         harness.transport = working
         owner.downloadUpdate()
@@ -398,7 +400,7 @@ class UpdateOwnershipTest {
         owner.continueCurrentVersion()
         runCurrent()
 
-        assertEquals(UpdateSheetContent.Failed("Could not download update APK"), owner.content)
+        assertEquals("Could not download update APK", owner.failure.message)
         assertTrue(effects.isEmpty())
     }
 
@@ -432,10 +434,45 @@ class UpdateOwnershipTest {
         owner.downloadUpdate()
         runCurrent()
 
-        owner.dismissFailedUpdate()
+        owner.dismissFailedUpdate(owner.failure)
 
         assertNull(owner.state.value.updateSheet)
         assertEquals(UpdateState.Idle(), updater.target.value)
+    }
+
+    @Test
+    fun `a stale Continue from the failure card after Retry keeps the sheet and the new download (ADR 0236)`() = runTest {
+        harness.transport = ApkTransport { _, _, _ -> throw IOException("connection reset") }
+        val updater = harness.updater(backgroundScope)
+        val owner = visit(updater = updater)
+        owner.downloadUpdate()
+        runCurrent()
+        val shown = owner.failure
+        harness.transport = ApkTransport { _, _, _ -> awaitCancellation() }
+
+        owner.downloadUpdate()
+        owner.dismissFailedUpdate(shown)
+        runCurrent()
+
+        assertEquals(UpdateSheetContent.Progress("Downloading update..."), owner.content)
+        assertTrue(updater.target.value is UpdateState.Acquiring)
+    }
+
+    @Test
+    fun `a second failure survives the first card's Continue (ADR 0236)`() = runTest {
+        harness.transport = ApkTransport { _, _, _ -> throw IOException("connection reset") }
+        val updater = harness.updater(backgroundScope)
+        val owner = visit(updater = updater)
+        owner.downloadUpdate()
+        runCurrent()
+        val first = owner.failure
+        owner.downloadUpdate()
+        runCurrent()
+
+        owner.dismissFailedUpdate(first)
+
+        assertEquals("Could not download update APK", owner.failure.message)
+        assertSame(owner.failure, (updater.target.value as UpdateState.Idle).failure)
     }
 
     @Test
@@ -542,6 +579,8 @@ class UpdateOwnershipTest {
     }
 
     private val AppShellViewModel.content: UpdateSheetContent? get() = state.value.updateSheetContent
+
+    private val AppShellViewModel.failure get() = (content as UpdateSheetContent.Failed).failure
 
     private fun prompt(primary: UpdateSheetPrimary) = UpdateSheetContent.Prompt(primary)
 

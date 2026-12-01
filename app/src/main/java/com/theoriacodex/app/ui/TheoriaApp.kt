@@ -70,7 +70,6 @@ import com.theoriacodex.app.ui.routes.ActiveProfileCoordinationEffect
 import com.theoriacodex.app.ui.routes.CredentialRecoveryOverlay
 import com.theoriacodex.app.ui.routes.SaveToCodexDestinationStateBoundary
 import com.theoriacodex.app.ui.theme.TheoriaNightTheme
-import com.theoriacodex.app.update.toReleaseHistoryEntry
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
@@ -131,7 +130,7 @@ private fun TheoriaAppShellContent(
     val currentRoute = backStackEntry?.destination?.route
     ShellUsageEffect(shell, currentRoute, backStackEntry?.arguments?.getString("codexId"))
     PagerScrollFocusEffect(shell.navigation.pagerState)
-    ShellFollowAndSettingsEffects(shell, appShellState.latestInstalledChangelog)
+    ShellFollowAndSettingsEffects(shell)
     HomeTabEffects(shell, currentRoute)
     ShellPlatformEffects(shell, currentRoute)
     ActiveProfileCoordinationEffect(
@@ -268,23 +267,8 @@ private fun TheoriaNavHost(
 
 @Composable
 private fun ShellDialogs(shell: TheoriaShell, appShellState: AppShellUiState) {
-    val overlays = shell.overlays
     if (shell.pendingSave.visible && shell.pendingSave.posts.isNotEmpty()) SaveToCodexOverlay(shell)
-    appShellState.postInstallChangelog?.let { changelog ->
-        PostInstallChangelogDialog(
-            releases = appShellState.postInstallReleaseHistory.ifEmpty { listOf(changelog.toReleaseHistoryEntry()) },
-            installedVersionCode = rememberInstalledVersionCode(shell),
-            onDismiss = shell.appShellOwner::dismissPostInstallChangelog,
-        )
-    }
     ShellUpdateHost(shell, appShellState)
-    overlays.releaseHistoryEntries?.let { entries ->
-        ReleaseHistoryDialog(
-            releases = entries,
-            installedVersionCode = rememberInstalledVersionCode(shell),
-            onDismiss = { overlays.releaseHistoryEntries = null },
-        )
-    }
     LibraryTransferDialogs(
         shell.transfers,
         onOpenPost = { item -> shell.openDownloadedPost(item) },

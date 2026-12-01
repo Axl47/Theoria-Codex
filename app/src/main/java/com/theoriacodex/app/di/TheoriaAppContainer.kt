@@ -472,6 +472,7 @@ internal class DefaultTheoriaAppContainer(
             owner = BuildConfig.UPDATE_REPO_OWNER,
             repo = BuildConfig.UPDATE_REPO_NAME,
             assetName = BuildConfig.UPDATE_ASSET_NAME,
+            apiBaseUrl = BuildConfig.UPDATE_API_BASE_URL,
             httpClient = DefaultSourceHttpClient(maxRetries = 0, okHttpClient = httpClients.sources),
         ),
         downloadManager = ApkDownloadManager(

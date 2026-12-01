@@ -2,7 +2,6 @@ package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
-import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
@@ -40,8 +39,6 @@ import com.theoriacodex.app.settings.SettingsEffect
 import com.theoriacodex.app.ui.components.MutationFeedbackHost
 import com.theoriacodex.app.ui.routes.CollectRouteEffects
 import com.theoriacodex.app.ui.routes.PixivAuthorizationCallbackEffect
-import com.theoriacodex.app.update.PendingPostInstallChangelog
-import com.theoriacodex.app.update.mergeReleaseHistory
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import kotlinx.coroutines.flow.collect
 
@@ -190,10 +187,7 @@ internal fun PagerScrollFocusEffect(pagerState: PagerState) {
 }
 
 @Composable
-internal fun ShellFollowAndSettingsEffects(
-    shell: TheoriaShell,
-    latestInstalledChangelog: PendingPostInstallChangelog?,
-) {
+internal fun ShellFollowAndSettingsEffects(shell: TheoriaShell) {
     val appContext = shell.appContext
     val owners = shell.owners
     val codexCollection = codexCollectionOwner(shell.data)
@@ -206,24 +200,10 @@ internal fun ShellFollowAndSettingsEffects(
                 effect.message,
                 if (effect.long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
             ).show()
-            SettingsEffect.LoadChangelog -> loadReleaseHistory(shell, latestInstalledChangelog)
+            SettingsEffect.ShowChangelog -> shell.appShellOwner.openWhatsNew(shell.updates.updater)
             SettingsEffect.ThumbnailCacheCleared -> codexCollection.thumbnailCacheCleared()
             SettingsEffect.NavigateToSettings -> shell.showSettingsRoute()
         }
-    }
-}
-
-private suspend fun loadReleaseHistory(shell: TheoriaShell, latestInstalledChangelog: PendingPostInstallChangelog?) {
-    try {
-        val remoteHistory = runCatchingPreservingCancellation { shell.updates.updater.releaseHistory() }.getOrElse { emptyList() }
-        val merged = mergeReleaseHistory(remoteHistory = remoteHistory, localCurrent = latestInstalledChangelog)
-        if (merged.isEmpty()) {
-            shell.toast("No changelog available yet")
-        } else {
-            shell.overlays.releaseHistoryEntries = merged
-        }
-    } finally {
-        shell.owners.settings.onAction(SettingsAction.ChangelogRequestFinished)
     }
 }
 

@@ -88,7 +88,6 @@ import com.theoriacodex.app.ui.routes.PendingRouteActions
 import com.theoriacodex.app.ui.routes.RouteOwnerSlot
 import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
-import com.theoriacodex.app.update.ReleaseChangelogEntry
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.ViewerViewModel
@@ -233,7 +232,6 @@ internal class ShellOverlays {
     var showFollowedCreators by mutableStateOf(false)
     var showSavedSearchManagement by mutableStateOf(false)
     var codexActionTargetId by mutableStateOf<String?>(null)
-    var releaseHistoryEntries by mutableStateOf<List<ReleaseChangelogEntry>?>(null)
 
     fun openCollectionActions(id: String) {
         when (id) {

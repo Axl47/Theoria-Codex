@@ -9,6 +9,8 @@ import com.theoriacodex.app.update.AppUpdater
 import com.theoriacodex.app.update.PendingPostInstallChangelog
 import com.theoriacodex.app.update.ReleaseChangelogEntry
 import com.theoriacodex.app.update.RemoteUpdate
+import com.theoriacodex.app.update.UpdateCheckHeldException
+import com.theoriacodex.app.update.UpdateFailure
 import com.theoriacodex.app.update.UpdateKey
 import com.theoriacodex.app.update.UpdateState
 import com.theoriacodex.app.update.key
@@ -37,12 +39,17 @@ internal data class AppShellUiState(
     val updateHistory: List<ReleaseChangelogEntry> = emptyList(),
     val updateTarget: UpdateState = UpdateState.Unloaded,
     val releases: List<RemoteUpdate>? = null,
-    val latestInstalledChangelog: PendingPostInstallChangelog? = null,
     val postInstallChangelog: PendingPostInstallChangelog? = null,
     val postInstallReleaseHistory: List<ReleaseChangelogEntry> = emptyList(),
+    val whatsNew: WhatsNew? = null,
 ) {
     val updateSheetContent: UpdateSheetContent?
         get() = updateSheet?.let { updateSheetContent(it, updateTarget, releases) }
+
+    val updaterDialog: UpdaterDialog?
+        get() = postInstallChangelog?.let(UpdaterDialog::Notes)
+            ?: whatsNew?.let(UpdaterDialog::History)
+            ?: updateSheetContent?.let(UpdaterDialog::Sheet)
 }
 
 internal sealed interface AppShellAction {
@@ -67,6 +74,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val workScope = scopeOverride ?: viewModelScope
     private var updateEnvironment: UpdateEnvironment? = null
     private val decisionJob = SoleJob(workScope)
+    private val checkJob = SoleJob(workScope)
     private val incomingUriWorkflow = IncomingUriWorkflow(savedStateHandle)
     private var externalEntry = incomingUriWorkflow.pending.value != null
     private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
@@ -137,17 +145,50 @@ internal class AppShellViewModel @JvmOverloads constructor(
         if (failed != release.key) dismissUpdateSheet()
     }
 
-    fun dismissFailedUpdate() {
+    fun dismissFailedUpdate(shown: UpdateFailure) {
         val updater = updateEnvironment?.updater ?: return
-        val release = state.value.updateSheet?.release ?: return
-        dismissUpdateSheet()
-        updater.clearFailure(release.key)
+        if (updater.clearFailure(shown)) dismissUpdateSheet()
     }
 
     fun dismissUpdateSheet() {
         savedStateHandle.remove<String>(KEY_OPERATION)
         mutableState.update { it.copy(updateSheet = null, updateHistory = emptyList()) }
     }
+
+    fun openWhatsNew(updater: AppUpdater) {
+        dismissUpdateSheet()
+        mutableState.update { it.copy(whatsNew = WhatsNew()) }
+        workScope.launch {
+            runCatchingPreservingCancellation { updater.releaseHistory() }.onFailure { error ->
+                Diagnostics.report("update", "Release history could not be loaded", error)
+                updateWhatsNew { it.copy(loadFailed = true) }
+            }
+        }
+    }
+
+    fun closeWhatsNew() {
+        checkJob.cancel()
+        mutableState.update { it.copy(whatsNew = null) }
+    }
+
+    fun checkForUpdates() {
+        val updater = updateEnvironment?.updater ?: return
+        if (state.value.whatsNew == null || checkJob.isBusy) return
+        updateWhatsNew { WhatsNew(ManualCheck.Running) }
+        checkJob.launchIfIdle {
+            val outcome = manualCheck(updater)
+            updateWhatsNew { it.copy(check = outcome) }
+        }
+    }
+
+    fun downloadRelease(release: RemoteUpdate) {
+        if (!decisionJob.isBusy) whatsNewCommand { it.download(release) }
+    }
+
+    fun cancelUpdate(key: UpdateKey) = whatsNewCommand { it.cancel(key) }
+
+    fun installRelease(key: UpdateKey, installer: ApkInstaller, host: CoroutineScope) =
+        whatsNewCommand { it.install(key, installer, host) }
 
     fun reconcileUpdate(updater: AppUpdater, permissionGranted: Boolean? = null) {
         workScope.launch {
@@ -180,7 +221,6 @@ internal class AppShellViewModel @JvmOverloads constructor(
                     val history = unseen?.let { installedHistory(it, feed.releases, environment.installedVersion) }
                     mutableState.update { it.copy(
                         releases = feed.releases,
-                        latestInstalledChangelog = notes.latest,
                         postInstallChangelog = unseen,
                         postInstallReleaseHistory = history.orEmpty(),
                     ) }
@@ -201,7 +241,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
 
     private suspend fun offerEligibleUpdate(environment: UpdateEnvironment) {
         val remote = environment.updater.checkForEligibleUpdate().getOrThrow() ?: return
-        if (externalEntry || state.value.updateSheet != null) return
+        if (externalEntry || state.value.updateSheet != null || state.value.whatsNew != null) return
         val history = mergeReleaseHistory(
             environment.updater.feed.value.releases.orEmpty(),
             environment.updater.installedNotes.value.latest,
@@ -253,7 +293,33 @@ internal class AppShellViewModel @JvmOverloads constructor(
         if (state.value.updateSheet?.offer == true) dismissUpdateSheet()
     }
 
+    private suspend fun manualCheck(updater: AppUpdater): ManualCheck? =
+        runCatchingPreservingCancellation { updater.checkNow().getOrThrow() }.fold(
+            onSuccess = { newer -> ManualCheck.UpToDate.takeIf { newer == null } },
+            onFailure = { error ->
+                if (error is UpdateCheckHeldException) {
+                    ManualCheck.Held(error.retryNotBeforeEpochMs)
+                } else {
+                    Diagnostics.report("update", "Update check failed", error)
+                    ManualCheck.Failed
+                }
+            },
+        )
+
+    private fun whatsNewCommand(command: (AppUpdater) -> Unit) {
+        val updater = updateEnvironment?.updater ?: return
+        command(updater)
+        updateWhatsNew { WhatsNew(check = it.check.takeIf { check -> check == ManualCheck.Running }) }
+    }
+
+    private fun updateWhatsNew(change: (WhatsNew) -> WhatsNew) {
+        mutableState.update { current ->
+            current.whatsNew?.let { current.copy(whatsNew = change(it)) } ?: current
+        }
+    }
+
     private fun announceUnseenFailure(target: UpdateState) {
+        if (state.value.whatsNew != null) return
         val message = when (target) {
             is UpdateState.Idle -> target.failure?.message
             is UpdateState.Ready -> target.error

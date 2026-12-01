@@ -14,6 +14,16 @@ import org.junit.Test
 
 class GitHubReleaseFeedClientTest {
     @Test
+    fun `releases are read from the API origin the build names (ADR 0237)`() = runTest {
+        val url = "http://127.0.0.1:8765/repos/owner/repo/releases?per_page=50&page=1"
+        val http = PagedHttp(mapOf(url to { page(200, "[]") }))
+
+        client(http, "http://127.0.0.1:8765").fetchReleases(etag = null)
+
+        assertEquals(listOf(url), http.urls)
+    }
+
+    @Test
     fun `tag parser extracts version code from semver tag`() {
         val parsed = MainReleaseTagParser.parse(
             tagName = "v0.1.11",
@@ -267,7 +277,8 @@ class GitHubReleaseFeedClientTest {
         assertEquals("Fixed crash when retrying update", sections.first().bullets.first())
     }
 
-    private fun client(http: PagedHttp) = GitHubReleaseFeedClient("owner", "repo", "app.apk", http)
+    private fun client(http: PagedHttp, origin: String = "https://api.github.com") =
+        GitHubReleaseFeedClient("owner", "repo", "app.apk", origin, http)
 
     private fun sampleRelease(id: Long, tag: String) = RemoteUpdate(
         releaseId = id,

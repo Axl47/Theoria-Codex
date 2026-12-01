@@ -6,7 +6,7 @@ data class UpdateKey(val releaseId: Long, val versionCode: Int)
 
 val RemoteUpdate.key: UpdateKey get() = UpdateKey(releaseId, versionCode)
 
-data class UpdateFailure(val release: RemoteUpdate, val message: String)
+class UpdateFailure(val release: RemoteUpdate, val message: String)
 
 enum class AcquisitionPhase { Transferring, Verifying, Committing }
 
@@ -77,6 +77,21 @@ internal fun UpdateStateSnapshot.installedNotes(installedVersionCode: Int) = Ins
     unseen = promotedNotes?.takeIf { it.versionCode == installedVersionCode },
     latest = lastInstalledChangelog,
 )
+
+internal fun UpdateStateSnapshot.suppressesPrompt(releaseId: Long, nowEpochMs: Long): Boolean {
+    if (ignoredReleaseId == releaseId) return true
+    val until = remindLaterUntilEpochMs ?: return false
+    return remindLaterReleaseId == releaseId && nowEpochMs < until
+}
+
+internal fun UpdateStateSnapshot.cleanedForPrompt(releaseId: Long, nowEpochMs: Long): UpdateStateSnapshot {
+    if (suppressesPrompt(releaseId, nowEpochMs)) return this
+    val stale = (ignoredReleaseId != null && ignoredReleaseId != releaseId) ||
+        (remindLaterReleaseId != null && remindLaterReleaseId != releaseId)
+    val expired = remindLaterReleaseId == releaseId && remindLaterUntilEpochMs != null
+    if (!stale && !expired) return this
+    return copy(ignoredReleaseId = null, remindLaterReleaseId = null, remindLaterUntilEpochMs = null)
+}
 
 internal fun RemoteUpdate.installationNotes(fromVersionCode: Int) = PendingPostInstallChangelog(
     releaseId = releaseId,

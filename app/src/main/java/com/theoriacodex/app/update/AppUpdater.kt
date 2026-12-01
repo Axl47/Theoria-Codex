@@ -77,7 +77,7 @@ class AppUpdater(
 
     fun cancel(key: UpdateKey): Boolean = targets.cancel(key)
 
-    fun clearFailure(key: UpdateKey) = targets.clearFailure(key)
+    fun clearFailure(shown: UpdateFailure): Boolean = targets.clearFailure(shown)
 
     fun install(key: UpdateKey, installer: ApkInstaller, host: CoroutineScope): Boolean =
         targets.install(key, installer, host) {
@@ -166,35 +166,15 @@ class AppUpdater(
     }
 
     private suspend fun shouldPromptFor(remote: RemoteUpdate): Boolean {
-        val snapshot = stateStore.snapshot()
-        if (snapshot.ignoredReleaseId == remote.releaseId) {
-            return false
-        }
-
-        val remindLaterReleaseId = snapshot.remindLaterReleaseId
-        val remindUntil = snapshot.remindLaterUntilEpochMs
-        var matchingReminderExpired = false
-        if (remindLaterReleaseId == remote.releaseId && remindUntil != null) {
-            if (nowProvider() < remindUntil) {
-                return false
-            }
-            matchingReminderExpired = true
-        }
-
-        val hasStalePromptDecision =
-            (snapshot.ignoredReleaseId != null && snapshot.ignoredReleaseId != remote.releaseId) ||
-            (remindLaterReleaseId != null && remindLaterReleaseId != remote.releaseId)
-        if (matchingReminderExpired || hasStalePromptDecision) {
+        val now = nowProvider()
+        var seen = stateStore.snapshot()
+        if (seen.cleanedForPrompt(remote.releaseId, now) != seen) {
             stateStore.update { current ->
-                current.copy(
-                    ignoredReleaseId = if (hasStalePromptDecision) null else current.ignoredReleaseId,
-                    remindLaterReleaseId = null,
-                    remindLaterUntilEpochMs = null,
-                )
+                seen = current
+                current.cleanedForPrompt(remote.releaseId, now)
             }
         }
-
-        return true
+        return !seen.suppressesPrompt(remote.releaseId, now)
     }
 
     private fun currentInstalledVersionCode(): Int {

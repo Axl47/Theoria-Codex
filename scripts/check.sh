@@ -196,6 +196,9 @@ apk_tasks=(
   :extension-host:compileDebugAndroidTestKotlin
   :media-kit:compileDebugAndroidTestKotlin
   :feature-viewer:compileDebugAndroidTestKotlin
+  # Proves from the generated sources that only releaseAcceptance takes a test update feed.
+  :app:verifyUpdateFeedBuildConfig
+  -Ptheoria.acceptanceUpdateFeedUrl=http://127.0.0.1:9
 )
 detekt_tasks=(
   :app:detektDebug

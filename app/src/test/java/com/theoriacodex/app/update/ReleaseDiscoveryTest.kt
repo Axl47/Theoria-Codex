@@ -154,7 +154,7 @@ class ReleaseDiscoveryTest {
                 next to { awaitCancellation() },
             ),
         )
-        val client = GitHubReleaseFeedClient("owner", "repo", "app.apk", http)
+        val client = GitHubReleaseFeedClient("owner", "repo", "app.apk", "https://api.github.com", http)
 
         assertTrue(updater(feedClient = client).checkForEligibleUpdate().isFailure)
 

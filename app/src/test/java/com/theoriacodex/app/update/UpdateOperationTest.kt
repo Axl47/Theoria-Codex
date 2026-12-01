@@ -66,7 +66,7 @@ class UpdateOperationTest {
         harness.validator.rejection = "Update package does not match"
         val updater = ready()
 
-        assertEquals(failure("Update package does not match"), updater.target.value)
+        assertEquals(release to "Update package does not match", updater.target.value.failed())
         assertTrue(harness.files.updateFiles().isEmpty())
         assertNull(harness.pendingTarget())
 
@@ -87,7 +87,7 @@ class UpdateOperationTest {
 
         val updater = ready()
 
-        assertEquals(failure("Could not download update APK"), updater.target.value)
+        assertEquals(release to "Could not download update APK", updater.target.value.failed())
         assertTrue(harness.files.updateFiles().isEmpty())
         assertTrue(harness.validator.inspected.isEmpty())
     }
@@ -97,7 +97,7 @@ class UpdateOperationTest {
         harness.validator.beforeAnswer = { harness.store.failWrites = true }
         val updater = ready()
 
-        assertEquals(failure("Could not update app"), updater.target.value)
+        assertEquals(release to "Could not update app", updater.target.value.failed())
         assertTrue(harness.files.updateFiles().isEmpty())
     }
 
@@ -113,7 +113,7 @@ class UpdateOperationTest {
         runCurrent()
 
         assertEquals(1, installer.launched.size)
-        assertEquals(failure("Update signature does not match"), updater.target.value)
+        assertEquals(release to "Update signature does not match", updater.target.value.failed())
         assertFalse(harness.apk(release).exists())
         assertNull(harness.pendingTarget())
 
@@ -419,9 +419,9 @@ class UpdateOperationTest {
         val updater = ready()
 
         assertFalse(updater.cancel(release.key))
-        updater.clearFailure(newer.key)
-        assertEquals(failure("bad"), updater.target.value)
-        updater.clearFailure(release.key)
+        assertFalse(updater.clearFailure(UpdateFailure(release, "bad")))
+        assertEquals(release to "bad", updater.target.value.failed())
+        assertTrue(updater.clearFailure(checkNotNull((updater.target.value as UpdateState.Idle).failure)))
         assertEquals(UpdateState.Idle(), updater.target.value)
     }
 
@@ -654,7 +654,7 @@ class UpdateOperationTest {
 
         val updater = ready()
 
-        assertEquals(failure("Could not update app"), updater.target.value)
+        assertEquals(release to "Could not update app", updater.target.value.failed())
         assertNull(harness.pendingTarget())
         assertTrue(harness.files.updateFiles().isEmpty())
     }
@@ -696,5 +696,5 @@ class UpdateOperationTest {
     private fun AppUpdater.acquiring() =
         (target.value as UpdateState.Acquiring).let { Triple(it.release, it.progress, it.phase) }
 
-    private fun failure(message: String) = UpdateState.Idle(UpdateFailure(release, message))
+    private fun UpdateState.failed() = (this as UpdateState.Idle).failure?.let { it.release to it.message }
 }

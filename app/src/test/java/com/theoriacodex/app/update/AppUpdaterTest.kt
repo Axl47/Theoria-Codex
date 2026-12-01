@@ -1,6 +1,8 @@
 package com.theoriacodex.app.update
 
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -42,6 +44,27 @@ class AppUpdaterTest {
         harness.now += REMIND_LATER_WINDOW_MS + 1L
         assertEquals(release, updater.checkForEligibleUpdate().getOrThrow())
         assertNull(harness.store.snapshot.remindLaterReleaseId)
+    }
+
+    @Test
+    fun `a Skip stored while a check clears an old decision survives and keeps the release hidden (ADR 0237)`() = runTest {
+        harness.publish(release)
+        val updater = harness.updater(backgroundScope)
+        updater.checkForEligibleUpdate()
+        harness.store.snapshot = harness.store.snapshot.copy(ignoredReleaseId = release.releaseId - 1)
+        val resume = CompletableDeferred<Unit>()
+        harness.store.beforeWrite = {
+            harness.store.beforeWrite = {}
+            resume.await()
+        }
+        val check = async { updater.checkForEligibleUpdate().getOrThrow() }
+        runCurrent()
+
+        updater.skip(release)
+        resume.complete(Unit)
+
+        assertNull(check.await())
+        assertEquals(release.releaseId, harness.store.snapshot.ignoredReleaseId)
     }
 
     @Test

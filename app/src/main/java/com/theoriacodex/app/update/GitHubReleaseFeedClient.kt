@@ -19,10 +19,11 @@ class GitHubReleaseFeedClient(
     private val owner: String,
     private val repo: String,
     private val assetName: String,
+    private val apiBaseUrl: String,
     private val httpClient: SourceHttpClient,
 ) : UpdateFeedClient {
     override suspend fun fetchReleases(etag: String?): ReleaseFeedResponse {
-        var url = "https://api.github.com/repos/$owner/$repo/releases?per_page=$PAGE_SIZE&page=1"
+        var url = "$apiBaseUrl/repos/$owner/$repo/releases?per_page=$PAGE_SIZE&page=1"
         var firstPage = true
         while (true) {
             val validator = etag.takeIf { firstPage }
