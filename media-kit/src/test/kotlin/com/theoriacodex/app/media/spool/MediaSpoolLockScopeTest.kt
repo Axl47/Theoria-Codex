@@ -588,19 +588,19 @@ class MediaSpoolLockScopeTest {
             }
         }
         otherReady.await()
-        val entryReady = CompletableDeferred<SpoolEntry>()
+        val entryReady = CompletableDeferred<Pair<SpoolEntry, Job>>()
         val closeRequest = CompletableDeferred<Unit>()
         val openRequest = scope.async {
             spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
                 until { host.heldBodies.get() > 0 }
-                entryReady.complete(lease.entry)
+                entryReady.complete(lease.entry to checkNotNull(lease.entry.transfer))
                 closeRequest.await()
             }
         }
         val entry = try {
-            val e = entryReady.await()
+            val (e, driver) = entryReady.await()
             closeRequest.complete(Unit)
-            until { e.transfer == null && request.key in spool.audit().ops.keys }
+            until { driver.isCancelled && request.key in spool.audit().ops.keys }
             armed.set(true)
             closeOther.complete(Unit)
             withTimeout(OTHER_KEY_MS) { inRetention.await() }
@@ -666,8 +666,8 @@ class MediaSpoolLockScopeTest {
         const val HTTP_NOT_FOUND = 404
         const val STALL_MS = 10_000L
         const val SHORT_DRAIN_MS = 100L
-        const val S1_DRAIN_MS = 250L
-        const val RETENTION_HOLD_MS = 500L
+        const val S1_DRAIN_MS = 1_000L
+        const val RETENTION_HOLD_MS = 1_500L
         const val LONG_DRAIN_MS = 60_000L
         const val OTHER_KEY_MS = 3_000L
         const val QUIET_MS = 300L

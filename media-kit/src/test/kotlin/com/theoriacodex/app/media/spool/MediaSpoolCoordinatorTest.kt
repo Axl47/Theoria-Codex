@@ -260,6 +260,7 @@ class MediaSpoolCoordinatorTest {
     fun `a complete entry whose driver has not exited yet still drains and releases abandoned turns on detach (ADR 0236)`() = spoolTest {
         val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1, stepLeaseMs = LONG_DRAIN_MS)
         val host = ScriptedMediaHost(gif(MIB), bytesPerSecond = PACED_BYTES_PER_S).apply {
+            holdWholeAfter = HELD
             holdRanges = true
             ignoresCancel = true
         }
@@ -270,7 +271,7 @@ class MediaSpoolCoordinatorTest {
             val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
             var probe: Job? = null
             val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
-                until { host.heldBodies.get() > 0 }
+                until { host.heldBodies.get() > 0 && lease.view.contiguousPrefix == HELD }
                 val entry = lease.entry
                 entry.update { SpoolState.complete(MIB.toLong(), it.policy).attach() }
                 assertEquals(SpoolOutcome.Complete, entry.state.value.outcome)
