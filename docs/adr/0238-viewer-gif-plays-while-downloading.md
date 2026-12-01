@@ -33,7 +33,7 @@ Two questions have no single right answer. Playing as soon as frame 2 arrives sh
 
 ## Consequences
 
-A large GIF moves within seconds of opening instead of after its whole download, with the same frame 1 time as before. The streaming path and the `Movie` path now coexist: `Movie` plays only local files and files the streaming decoder rejects.
+A large GIF moves within seconds of opening instead of after its whole download; its first frame costs about 60 ms more than before (see Risks). The streaming path and the `Movie` path now coexist: `Movie` plays only local files and files the streaming decoder rejects.
 
 Risks:
 
@@ -42,6 +42,14 @@ Risks:
 - The decoder is software and decodes at full resolution. A GIF whose decode is slower than its playback stutters even when fully downloaded, where `Movie` decoded natively. The emulator measurement in the bench reports the decoder's compressed MB/s against ADR 0231's 10 MB/s bar.
 - Accepted difference, reversed on 2026-12-01 with the Coordinator's confirmation: a GIF the streaming decoder rejects after motion began no longer keeps its last streamed frame until `Movie` is ready. Base showed the first-frame poster until `Movie`; this change first kept the stopped player's frame instead, and four review rounds of hand-over defects all lived in that frame outliving its decoder (which frame a stopped player held when the scrub preview had decoded another, a queued render reaching a canvas after its source was abandoned, one bitmap shared between decoders, timing counted from frames nobody saw). The affected files are damaged GIFs; they now show the ordinary loading state until `Movie` paints, and the stopped-player state, the held frame and the frame hand-over are deleted.
 - Accepted with the Coordinator's confirmation (2026-12-01): the page hides the cached thumbnail once the GIF reports ready, and does not bring it back. The thumbnail therefore goes when `Movie` is installed, one render before it paints, as on base. After a late rejection of a GIF that had already reported ready (a frame that fails to raster once the trailer was indexed), the page shows a spinner over an empty surface until `Movie` paints, for tens of milliseconds, inside the accepted class of damaged files.
+- Accepted with the Coordinator's confirmation (2026-12-01): first-frame cost on a large first frame. Frame 1 is decoded by the streaming decoder instead of native `Movie` (the deleted poster), plus the frame-1 index walk and the hops from spool view to IO, render thread and main. On the 50 MB bench GIF (frame 1 is 2.35 MB; Android 16 emulator, 16 Mbit/s, 150 ms connect; 4 interleaved runs per arm, ms from the demand):
+
+  | arm | first byte | frame 1's bytes on disk | firstFrame | gap |
+  |---|---|---|---|---|
+  | base | 294 (292–298) | 2470 (2432–2650) | 2499 (2461–2677) | 28.5 (27–29) |
+  | streaming | 293.5 (291–294) | 2431 (1752–2703) | 2519.5 (1856–2790) | 88.5 (87–104) |
+
+  Pooled n=10 per arm: first frame 2611.5 → 2810 ms median (Mann-Whitney p = 0.165, most of the spread is when frame 1's bytes arrive), first motion 26684 → 19291 ms. A deterministic ~60 ms on the first frame against motion 7.4 s sooner; winning it back is #734.
 - Seeking backwards replays forward from the nearest snapshot, so a long GIF with sparse snapshots takes longer to land a backward seek than `Movie` did.
 
 ## Applies to
