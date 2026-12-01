@@ -19,7 +19,6 @@ import com.theoriacodex.app.update.toReleaseHistoryEntry
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -32,8 +31,6 @@ import kotlinx.coroutines.flow.update
 internal data class AppShellUiState(
     val startup: StartupUpdateWorkflowState = StartupUpdateWorkflowState(),
     val pendingIncomingUri: PendingIncomingUri? = null,
-    val appReady: Boolean = false,
-    val readyToEnterApp: Boolean = false,
     val startupReleaseHistory: List<ReleaseChangelogEntry> = emptyList(),
     val latestInstalledChangelog: PendingPostInstallChangelog? = null,
     val postInstallChangelog: PendingPostInstallChangelog? = null,
@@ -49,11 +46,12 @@ internal sealed interface AppShellAction {
 
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
     data class UpdateStartup(val event: StartupUpdateWorkflowEvent) : AppShellAction
-    data object MarkAppReady : AppShellAction
+    data object ExternalEntry : AppShellAction
 }
 
 internal sealed interface AppShellEffect {
     data class Startup(val effect: StartupUpdateWorkflowEffect) : AppShellEffect
+    data class UpdateFailed(val message: String) : AppShellEffect
 }
 
 internal class AppShellViewModel @JvmOverloads constructor(
@@ -63,14 +61,9 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val workScope = scopeOverride ?: viewModelScope
     private var updateEnvironment: UpdateEnvironment? = null
     private val updateJob = SoleJob(workScope)
-    private var startupStarted = false
     private val incomingUriWorkflow = IncomingUriWorkflow(savedStateHandle)
-    private val mutableState = MutableStateFlow(
-        AppShellUiState(
-            pendingIncomingUri = incomingUriWorkflow.pending.value,
-            appReady = savedStateHandle[KEY_APP_READY] ?: false,
-        )
-    )
+    private var externalEntry = incomingUriWorkflow.pending.value != null
+    private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
     private val effectChannel = Channel<AppShellEffect>(capacity = Channel.BUFFERED)
 
     override val state: StateFlow<AppShellUiState> = mutableState.asStateFlow()
@@ -85,6 +78,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
                     isCodexImport = action.isCodexImport,
                 )
                 mutableState.update { it.copy(pendingIncomingUri = pending) }
+                withdrawPromptForExternalEntry()
             }
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)
@@ -97,37 +91,33 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 mutableState.update { current ->
                     val transition = StartupUpdateWorkflowReducer.reduce(current.startup, action.event)
                     effect = transition.effect
-                    current.copy(startup = transition.state,
-                        readyToEnterApp = current.readyToEnterApp || transition.effect == StartupUpdateWorkflowEffect.ContinueToApp)
+                    current.copy(startup = transition.state)
                 }
-                effect?.takeUnless { it == StartupUpdateWorkflowEffect.ContinueToApp }
-                    ?.let { effectChannel.trySend(AppShellEffect.Startup(it)) }
+                effect?.let { effectChannel.trySend(AppShellEffect.Startup(it)) }
             }
-            AppShellAction.MarkAppReady -> {
-                savedStateHandle[KEY_APP_READY] = true
-                mutableState.update { it.copy(appReady = true) }
-            }
+            AppShellAction.ExternalEntry -> withdrawPromptForExternalEntry()
         }
     }
 
     fun beginStartup(updater: StartupUpdateOperations, feed: UpdateFeedClient, installedVersion: Int, enabled: Boolean) {
-        if (startupStarted) return
-        startupStarted = true
+        if (updateEnvironment != null || !enabled) return
         updateEnvironment = UpdateEnvironment(updater, feed, installedVersion)
+        val checkedThisVisit = savedStateHandle.get<Int>(KEY_CHECKED_VERSION) == installedVersion
+        savedStateHandle[KEY_CHECKED_VERSION] = installedVersion
         launchUpdate {
-            if (!enabled || state.value.appReady) {
-                event(StartupUpdateWorkflowEvent.ContinuedToApp("Loading app..."))
-                if (enabled) loadInstalledChangelog()
+            if (checkedThisVisit) {
+                loadInstalledChangelog()
                 return@launchUpdate
             }
             val remote = updater.checkForEligibleUpdate(::updaterState).getOrThrow()
-            if (remote == null) {
+            loadInstalledChangelog()
+            val history = remote?.let {
+                mergeReleaseHistory(feed.mainPrereleaseHistory(100).getOrElse { emptyList() }, state.value.latestInstalledChangelog)
+                    .filter { it.versionCode > installedVersion && it.versionCode <= remote.versionCode }
+            }
+            if (remote == null || history == null || externalEntry) {
                 event(StartupUpdateWorkflowEvent.NoEligibleUpdate)
-                loadInstalledChangelog()
             } else {
-                loadInstalledChangelog()
-                val history = mergeReleaseHistory(feed.mainPrereleaseHistory(100).getOrElse { emptyList() },
-                    state.value.latestInstalledChangelog).filter { it.versionCode > installedVersion && it.versionCode <= remote.versionCode }
                 mutableState.update { it.copy(startupReleaseHistory = history.ifEmpty { listOf(remote.toReleaseHistoryEntry()) }) }
                 event(StartupUpdateWorkflowEvent.EligibleUpdateFound(remote))
             }
@@ -139,6 +129,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
         val remote = state.value.startup.choice ?: return
         if (state.value.startup.actionLocked || updateJob.isBusy) return
         event(StartupUpdateWorkflowEvent.InstallStarted)
+        if (choice == StartupUpdateChoice.INSTALL) updaterState(com.theoriacodex.app.update.StartupUpdateState.Downloading(null))
         launchUpdate {
             when (choice) {
                 StartupUpdateChoice.INSTALL -> {
@@ -147,11 +138,11 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 }
                 StartupUpdateChoice.SKIP -> {
                     environment.updater.onUserChoseNo(remote)
-                    event(StartupUpdateWorkflowEvent.ContinuedToApp("Update skipped. Loading app..."))
+                    event(StartupUpdateWorkflowEvent.ContinuedToApp)
                 }
                 StartupUpdateChoice.REMIND_LATER -> {
                     environment.updater.onUserChoseRemindLater(remote)
-                    event(StartupUpdateWorkflowEvent.ContinuedToApp("Update postponed for 24 hours. Loading app..."))
+                    event(StartupUpdateWorkflowEvent.ContinuedToApp)
                 }
             }
             mutableState.update { it.copy(startupReleaseHistory = emptyList()) }
@@ -162,22 +153,34 @@ internal class AppShellViewModel @JvmOverloads constructor(
         val environment = updateEnvironment ?: return
         val current = state.value.startup
         val remote = current.pendingInstall ?: return
-        if (state.value.appReady) return
         launchUpdate {
             if (current.awaitingUnknownSources) {
                 val outcome = environment.updater.retryPendingInstall(remote, ::updaterState)
                 if (outcome is StartupUpdateOutcome.AwaitingUnknownSources) {
-                    failUpdate("Install permission was not granted. Continuing with current app.")
+                    failUpdate("Install permission was not granted")
                 } else finishInstall(outcome)
             } else if (current.awaitingInstallerReturn) {
-                event(if (installedVersion >= remote.versionCode) StartupUpdateWorkflowEvent.ContinuedToApp("Update installed. Loading app...")
+                event(if (installedVersion >= remote.versionCode) StartupUpdateWorkflowEvent.ContinuedToApp
                     else StartupUpdateWorkflowEvent.InstallerStillPending)
             }
         }
     }
 
+    fun unknownSourcesSettingsUnavailable() {
+        if (state.value.startup.awaitingUnknownSources) failUpdate("Could not open install permission settings")
+    }
+
     fun continueCurrentVersion() {
-        launchUpdate { failUpdate("Update was not completed. Continuing with current app.") }
+        updateJob.cancel()
+        event(StartupUpdateWorkflowEvent.ContinuedToApp)
+        mutableState.update { it.copy(startupReleaseHistory = emptyList()) }
+    }
+
+    fun dismissUpdatePrompt() {
+        val startup = state.value.startup
+        if (startup.choice == null || startup.actionLocked) return
+        event(StartupUpdateWorkflowEvent.ContinuedToApp)
+        mutableState.update { it.copy(startupReleaseHistory = emptyList()) }
     }
 
     fun dismissPostInstallChangelog() {
@@ -213,11 +216,16 @@ internal class AppShellViewModel @JvmOverloads constructor(
         else event(StartupUpdateWorkflowEvent.InstallFinished(outcome))
     }
 
-    private suspend fun failUpdate(message: String) {
+    private fun withdrawPromptForExternalEntry() {
+        externalEntry = true
+        dismissUpdatePrompt()
+    }
+
+    private fun failUpdate(message: String) {
         com.theoriacodex.domain.diagnostics.Diagnostics.report("update", "Update failed: $message")
+        val userStarted = state.value.startup.actionLocked
         event(StartupUpdateWorkflowEvent.Failed(message))
-        delay(1_200)
-        event(StartupUpdateWorkflowEvent.ContinuedToApp())
+        if (userStarted) effectChannel.trySend(AppShellEffect.UpdateFailed(message))
     }
 
     private fun updaterState(state: com.theoriacodex.app.update.StartupUpdateState) =
@@ -226,7 +234,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private data class UpdateEnvironment(val updater: StartupUpdateOperations, val feed: UpdateFeedClient, val installedVersion: Int)
 
     private companion object {
-        const val KEY_APP_READY = "app_shell_ready"
+        const val KEY_CHECKED_VERSION = "app_shell_update_checked_version"
     }
 }
 

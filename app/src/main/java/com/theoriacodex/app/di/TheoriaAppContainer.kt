@@ -169,6 +169,7 @@ data class DataDependencies(
     val savedSearches: SavedSearchRepository = InMemorySavedSearchRepository(),
     val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
     val librarySections: LibrarySectionStore = LibrarySectionStore(uiRestoreRepository),
+    val homeTabs: HomeTabStore = HomeTabStore(uiRestoreRepository, librarySections),
     val forYouVerdicts: ForYouVerdictRepository,
     val visualSignatures: VisualSignatureRepository,
     private val writeBehind: WriteBehind,
@@ -197,6 +198,7 @@ data class UpdateDependencies(
     val stateStore: UpdateStateStore,
     val feedClient: UpdateFeedClient,
     val startupUpdater: StartupUpdater,
+    val enabled: Boolean,
 )
 
 data class FeatureDependencies(
@@ -531,6 +533,7 @@ internal class DefaultTheoriaAppContainer(
         stateStore = updateStateStore,
         feedClient = updateFeedClient,
         startupUpdater = startupUpdater,
+        enabled = BuildConfig.UPDATER_ENABLED,
     )
 
     private val tagAffinity = shareTagAffinityInputs(
@@ -642,6 +645,7 @@ internal class DefaultTheoriaAppContainer(
         statisticsReady.await()
         uiRestoreReady.await()
         contentReady.await()
+        data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
         offlineMedia.recoverPendingJobs()

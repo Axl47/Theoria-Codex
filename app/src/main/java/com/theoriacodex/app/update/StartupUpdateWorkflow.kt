@@ -19,12 +19,11 @@ internal sealed interface StartupUpdateWorkflowEvent {
     data object InstallStarted : StartupUpdateWorkflowEvent
     data class InstallFinished(val outcome: StartupUpdateOutcome) : StartupUpdateWorkflowEvent
     data class Failed(val message: String) : StartupUpdateWorkflowEvent
-    data class ContinuedToApp(val statusMessage: String = "Ready") : StartupUpdateWorkflowEvent
+    data object ContinuedToApp : StartupUpdateWorkflowEvent
     data object InstallerStillPending : StartupUpdateWorkflowEvent
 }
 
 internal sealed interface StartupUpdateWorkflowEffect {
-    data object ContinueToApp : StartupUpdateWorkflowEffect
     data object OpenUnknownSourcesSettings : StartupUpdateWorkflowEffect
     data class InstallerOpened(val remote: RemoteUpdate, val apkFile: File) : StartupUpdateWorkflowEffect
 }
@@ -35,6 +34,8 @@ internal data class StartupUpdateWorkflowTransition(
 )
 
 internal object StartupUpdateWorkflowReducer {
+    private const val INSTALLER_OPENED = "Installer opened. Complete update to reload app."
+
     fun reduce(
         current: StartupUpdateWorkflowState,
         event: StartupUpdateWorkflowEvent,
@@ -61,30 +62,28 @@ internal object StartupUpdateWorkflowReducer {
                     choice = null,
                     actionLocked = false,
                 ),
-                StartupUpdateWorkflowEffect.ContinueToApp,
             )
             StartupUpdateWorkflowEvent.InstallStarted -> StartupUpdateWorkflowTransition(
                 current.copy(actionLocked = true)
             )
             is StartupUpdateWorkflowEvent.InstallFinished -> reduceInstallOutcome(current, event.outcome)
             is StartupUpdateWorkflowEvent.Failed -> failed(current, event.message)
-            is StartupUpdateWorkflowEvent.ContinuedToApp -> StartupUpdateWorkflowTransition(
+            StartupUpdateWorkflowEvent.ContinuedToApp -> StartupUpdateWorkflowTransition(
                 current.copy(
                     updateState = StartupUpdateState.NoUpdate,
-                    statusMessage = event.statusMessage,
+                    statusMessage = StartupUpdateState.NoUpdate.messageText(),
                     choice = null,
                     pendingInstall = null,
                     awaitingUnknownSources = false,
                     awaitingInstallerReturn = false,
                     actionLocked = false,
                 ),
-                StartupUpdateWorkflowEffect.ContinueToApp,
             )
             StartupUpdateWorkflowEvent.InstallerStillPending -> StartupUpdateWorkflowTransition(
                 current.copy(
                     awaitingInstallerReturn = true,
                     actionLocked = true,
-                    statusMessage = "Installer opened. Complete update to continue, or continue without updating.",
+                    statusMessage = INSTALLER_OPENED,
                 )
             )
         }
@@ -110,7 +109,7 @@ internal object StartupUpdateWorkflowReducer {
         return when (outcome) {
             StartupUpdateOutcome.ContinueToApp -> reduce(
                 current,
-                StartupUpdateWorkflowEvent.ContinuedToApp(),
+                StartupUpdateWorkflowEvent.ContinuedToApp,
             )
             is StartupUpdateOutcome.ContinueToAppWithError -> reduce(
                 current,
@@ -134,7 +133,7 @@ internal object StartupUpdateWorkflowReducer {
                     awaitingUnknownSources = false,
                     awaitingInstallerReturn = true,
                     actionLocked = true,
-                    statusMessage = "Installer opened. Complete update to reload app.",
+                    statusMessage = INSTALLER_OPENED,
                 ),
                 StartupUpdateWorkflowEffect.InstallerOpened(outcome.remote, outcome.apkFile),
             )

@@ -29,7 +29,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
-import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.codex.SavedSearchActions
@@ -89,7 +88,6 @@ import com.theoriacodex.app.ui.routes.PendingRouteActions
 import com.theoriacodex.app.ui.routes.RouteOwnerSlot
 import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
-import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import com.theoriacodex.app.update.ReleaseChangelogEntry
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerSession
@@ -330,6 +328,7 @@ internal class TheoriaShell(
     val updates = container.updates
     val workflows = container.workflows
     val navController get() = navigation.navController
+    suspend fun awaitNavGraph() { navController.currentBackStackEntryFlow.first() }
     val viewerReturn = ViewerReturnTransition()
 
     fun flushPendingWrites() {
@@ -343,7 +342,6 @@ internal class TheoriaShell(
     val savedSearches by savedSearches
     val pendingLikePostIds by pendingLikePostIds
     var pendingCreatorProfile by pendingCreatorProfile
-    var navReady by mutableStateOf(appShellOwner.state.value.appReady)
     val creatorOpening = CreatorOpeningWorkflow(sources.registry, sources.httpClient)
     private val fileCopies = FileCopyLookup(sources.registry, data.fileMirrors::copiesOf)
     val savedSearchActions = SavedSearchActions(owners.savedSearches::rename, owners.savedSearches::remove, ::editSavedSearch)
@@ -551,17 +549,6 @@ internal class TheoriaShell(
         )
     }
 
-    suspend fun completeAppStartup() {
-        if (navReady) return
-        sources.accounts.refreshAvailability()
-        val currentSettings = data.currentSettingsSnapshot()
-        workflows.likesCodexSync.ensureProfileCodex(currentSettings.activeRecommendationProfile())
-        owners.settings.onAction(SettingsAction.RefreshAccounts)
-        navigation.homeTabRoute = data.restoreHomeTab().route
-        appShellOwner.onAction(AppShellAction.MarkAppReady)
-        navReady = true
-    }
-
     fun openOriginalPost(url: String) {
         val link = parseExternalPostDeepLink(url) ?: parseCustomSitePostDeepLink(url, container.customSites.sites.value)
         val adapter = link?.takeIf { it.source in sources.availableSources.value }
@@ -710,9 +697,9 @@ internal fun rememberTheoriaShell(
     }
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
     val pendingLikePostIds = owners.postMutations.pendingLikePostIds.collectAsStateWithLifecycle()
-    val homeTabRoute = rememberSaveable { mutableStateOf(TopLevelDestination.Search.route) }
+    val homeTabRoute = rememberSaveable { mutableStateOf(restoredHomeTab(container.data.homeTabs.lastTab).route) }
     val pendingCreatorProfile = rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf<CreatorProfile?>(null) }
-    val pagerState = rememberPagerState(pageCount = { TopLevelDestination.entries.size })
+    val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
     val routes = remember { RouteOwners() }
     val pendingSave = remember { PendingCodexSave() }
     val overlays = remember { ShellOverlays() }

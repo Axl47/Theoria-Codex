@@ -8,7 +8,7 @@ Android recreates the host Activity on rotation and similar changes, and a singl
 
 ## Decision
 
-- `AppShellViewModel.beginStartup` is idempotent (`startupStarted`): recomposition or recreation cannot start a second update check or download.
+- `AppShellViewModel.beginStartup` is idempotent: recomposition or recreation cannot start a second update check or download, and a visit restored after process death does not check again unless the installed version changed (`KEY_CHECKED_VERSION`). Entry never waits on it ([0236](0236-app-entry-never-waits-on-the-updater.md)).
 - `IncomingUriWorkflow` owns a single pending external handoff across Activity recreation and process restoration, in the `SavedStateHandle`. `ShellIncomingUriEffects` passes an incoming link to it and then clears the Activity's underlying singleTask intent (`onIncomingUriConsumed`), so recreation cannot enqueue the same URI a second time.
 - `ViewerSessionRetentionViewModel` is Activity-scoped and process-local on purpose. A Viewer session contains resolved posts and transient stream bindings, so it must not be promoted to the application container or serialized as durable state. The destination consumes and clears the holder immediately; `ViewerViewModel` is the only owner while the Viewer route is active.
 - `handoffTo` transfers only the payload claimed when the route entry started: it compares `sessionId` with the claimed id. Navigation keeps an exiting destination composed briefly, and matching the claim stops that old entry from consuming a newer payload retained for a rapid Viewer re-entry.
