@@ -49,7 +49,7 @@ class UndecodableImageEvictionTest {
     }
 
     @Test
-    fun `an ImageDecoder failure on malformed or incomplete data drops the cached body and discards the spool file, and one reading the source keeps both (ADR 0108, 0237)`() {
+    fun `an ImageDecoder failure on malformed or incomplete data drops the cached body and discards the spool file, one reading the source keeps both, and any other failure keeps the spool file (ADR 0108, 0237)`() {
         val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
         val discarded = mutableListOf<Any>()
         val eviction = UndecodableImageEviction(cache) { request ->
@@ -59,15 +59,18 @@ class UndecodableImageEvictionTest {
         val malformed = "https://media.example/malformed.gif"
         val incomplete = "https://media.example/incomplete.gif"
         val unreadable = "https://media.example/unreadable.gif"
-        listOf(malformed, incomplete, unreadable).forEach { key -> cache.openEditor(key)!!.commitAndOpenSnapshot()!!.close() }
+        val exhausted = "https://media.example/exhausted.gif"
+        listOf(malformed, incomplete, unreadable, exhausted).forEach { key -> cache.openEditor(key)!!.commitAndOpenSnapshot()!!.close() }
 
         eviction.onError(uriRequest(malformed), ErrorResult(null, uriRequest(malformed), decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
         eviction.onError(uriRequest(incomplete), ErrorResult(null, uriRequest(incomplete), decodeFailure(ImageDecoder.DecodeException.SOURCE_INCOMPLETE)))
         eviction.onError(uriRequest(unreadable), ErrorResult(null, uriRequest(unreadable), decodeFailure(ImageDecoder.DecodeException.SOURCE_EXCEPTION)))
+        eviction.onError(uriRequest(exhausted), ErrorResult(null, uriRequest(exhausted), OutOfMemoryError()))
 
         assertNull(cache.openSnapshot(malformed))
         assertNull(cache.openSnapshot(incomplete))
         assertNotNull(cache.openSnapshot(unreadable)?.also { it.close() })
+        assertNull(cache.openSnapshot(exhausted))
         assertEquals(listOf(Uri.parse(malformed), Uri.parse(incomplete)), discarded)
     }
 

@@ -4,6 +4,8 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -74,6 +76,11 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val rejections = ConcurrentHashMap<Pair<SpoolEntry, Long>, Long>()
     private val moments = AtomicLong()
     private val reattached = java.util.Collections.synchronizedList(ArrayList<String>())
+    private val discards = ArrayList<Job>()
+    private val clearedEarly = ArrayList<String>()
+    private val writes = AtomicLong()
+    private val servers = ConcurrentHashMap<Long, SpoolEntry>()
+    private val handedOver = java.util.Collections.synchronizedList(ArrayList<String>())
 
     private enum class Mode { HOLD, SERVE, FAIL }
 
@@ -117,7 +124,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
                 copying.countDown()
                 finish.await()
             }
-            file.writeBytes(bodies.getValue(fresh.url))
+            file.writeBytes(marked(fresh.url))
             true
         }
         val opener = scope.launch { spool.open(fresh, AdmissionRole.ACTIVE, seed) { } }.also(jobs::add)
@@ -127,7 +134,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             opener.cancel()
             val close = CompletableDeferred<Unit>()
             val keeper = scope.launch {
-                spool.open(existing, AdmissionRole.ACTIVE, { file -> file.writeBytes(bodies.getValue(existing.url)); true }) { close.await() }
+                spool.open(existing, AdmissionRole.ACTIVE, { file -> file.writeBytes(marked(existing.url)); true }) { close.await() }
             }.also(jobs::add)
             until { spool.audit().entries[existing.key]?.leases?.value?.isNotEmpty() == true }
             close.complete(Unit)
@@ -152,7 +159,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         directory.mkdirs()
         return requests.shuffled(random).take(random.nextInt(BUDGET_FILES + 1)).map { request ->
             File(directory, request.key).apply {
-                writeBytes(bodies.getValue(request.url))
+                writeBytes(marked(request.url))
                 setLastModified(System.currentTimeMillis() - EARLIER_RUN_MS)
             }.name
         }.toSet()
@@ -172,9 +179,10 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             13 -> discardThroughALease(cancelWithin = null)
             14 -> discardThroughALease(cancelWithin = random.nextLong(CANCEL_WITHIN_MS))
             15 -> synchronized(leases) { leases.randomOrNull(random) }?.let { lease ->
-                jobs += scope.launch { spool.discard(lease.entry, lease.view.transferId + 1) }
+                discards += scope.launch { spool.discard(lease.entry, lease.view.transferId + 1) }.also(jobs::add)
             }
             16 -> rejectAPastIdentity()
+            17 -> clearAgainstRejections()
             else -> delay(random.nextLong(PAUSE_MS))
         }
     }
@@ -184,12 +192,38 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         val identity = lease.entry to lease.view.transferId
         lease.entry.reject(identity.second)
         rejections.putIfAbsent(identity, moments.incrementAndGet())
-        if (random.nextBoolean()) jobs += scope.launch { spool.discard(identity.first, identity.second) }
+        if (random.nextBoolean()) discards += scope.launch { spool.discard(identity.first, identity.second) }.also(jobs::add)
+    }
+
+    private fun marked(url: String): ByteArray = bodies.getValue(url).copyOf().also { body ->
+        ByteBuffer.wrap(body, body.size - Long.SIZE_BYTES, Long.SIZE_BYTES).putLong(writes.incrementAndGet())
+    }
+
+    private fun checkServedOnlyByItsWriter(lease: SpoolLease) {
+        if (lease.entry.state.value.outcome != SpoolOutcome.Complete) return
+        val mark = runCatching {
+            RandomAccessFile(lease.entry.final, "r").use { file ->
+                file.seek(file.length() - Long.SIZE_BYTES)
+                file.readLong()
+            }
+        }.getOrNull() ?: return
+        val first = servers.putIfAbsent(mark, lease.entry)
+        if (first != null && first !== lease.entry) handedOver += "${lease.entry.key} bytes #$mark"
+    }
+
+    private suspend fun clearAgainstRejections() {
+        discards.joinAll()
+        spool.clear()
+        val audit = spool.audit()
+        val deleting = audit.ops.filter { (key, kind) ->
+            kind == "PURGE" || kind == "DISCARD" && audit.opEntries[key]?.leases?.value.isNullOrEmpty()
+        }
+        if (deleting.isNotEmpty()) clearedEarly += deleting.toString()
     }
 
     private suspend fun discardThroughALease(cancelWithin: Long?) {
         val lease = synchronized(leases) { leases.randomOrNull(random) } ?: return
-        val discard = scope.launch { lease.discard() }.also(jobs::add)
+        val discard = scope.launch { lease.discard() }.also(jobs::add).also(discards::add)
         if (cancelWithin != null) {
             delay(cancelWithin)
             discard.cancel()
@@ -219,7 +253,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         val seed = { file: File ->
             seeds && run {
                 Thread.sleep(seedMs)
-                file.writeBytes(bodies.getValue(request.url))
+                file.writeBytes(marked(request.url))
                 true
             }
         }
@@ -227,6 +261,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             val startedAt = moments.incrementAndGet()
             try {
                 spool.open(request, role, seed) { lease ->
+                    checkServedOnlyByItsWriter(lease)
                     rejections[lease.entry to lease.view.transferId]?.takeIf { it < startedAt }?.let { reattached += "${request.key}@${lease.view.transferId}" }
                     leases += lease
                     close.await()
@@ -242,6 +277,8 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private suspend fun assertSettled(previous: Set<String>, current: Set<String>) {
         val label = "seed $seed"
         assertEquals("$label: an open started after a rejection attached to the rejected identity", emptyList<String>(), reattached.toList())
+        assertEquals("$label: a clear returned while a discard or purge still owned a file", emptyList<String>(), clearedEarly)
+        assertEquals("$label: complete bytes were served under a second identity", emptyList<String>(), handedOver.toList())
         assertEquals("$label: no in-flight op is left", emptySet<String>(), spool.audit().ops.keys)
         assertTrue("$label: retention runner is idle", spool.audit().retentionIdle)
         assertTrue("$label: no admission turn or waiter is left", admission.idle)
@@ -288,14 +325,14 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             .code(if (failing) HTTP_NOT_FOUND else HTTP_OK)
             .message("")
             .header("ETag", "\"q\"")
-            .body((if (failing) ByteArray(0) else bodies.getValue(url)).toResponseBody("image/gif".toMediaType()))
+            .body((if (failing) ByteArray(0) else marked(url)).toResponseBody("image/gif".toMediaType()))
             .build()
     }
 
     private companion object {
         const val KEYS = 4
         const val STEPS = 16
-        const val OPERATIONS = 19
+        const val OPERATIONS = 20
         const val MIN_BYTES = 3_000
         const val MAX_BYTES = 6_000
         const val BUDGET_FILES = 2

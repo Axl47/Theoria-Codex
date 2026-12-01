@@ -14,16 +14,12 @@ class UndecodableImageEviction(
     private val spool: (ImageRequest) -> Unit = {},
 ) : EventListener {
     override fun onError(request: ImageRequest, result: ErrorResult) {
-        if (!undecodable(result.throwable)) return
+        val failure = result.throwable
+        val malformed = failure is ImageDecoder.DecodeException &&
+            (failure.error == ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA || failure.error == ImageDecoder.DecodeException.SOURCE_INCOMPLETE)
+        if (!malformed && (failure is IOException || failure is HttpException)) return
         val key = request.diskCacheKey ?: request.data.let { data -> data as? String ?: (data as? Uri)?.toString() }
         key?.let(diskCache::remove)
-        spool(request)
-    }
-
-    private fun undecodable(failure: Throwable): Boolean = when (failure) {
-        is ImageDecoder.DecodeException ->
-            failure.error == ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA || failure.error == ImageDecoder.DecodeException.SOURCE_INCOMPLETE
-        is IOException, is HttpException -> false
-        else -> true
+        if (malformed) spool(request)
     }
 }

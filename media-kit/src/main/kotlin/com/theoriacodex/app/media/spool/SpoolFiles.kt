@@ -9,14 +9,13 @@ internal class SpoolFiles(
     private val maxAgeMs: Long,
     private val clock: () -> Long,
 ) {
-    fun prepare(key: String, generation: Long, doomedHere: List<SpoolEntry>, keptFinal: File?, seed: (File) -> Boolean): Pair<File, Long?> {
+    fun prepare(key: String, generation: Long, doomedHere: List<SpoolEntry>, seed: (File) -> Boolean): Pair<File, Long?> {
         directory.mkdirs()
         val plain = File(directory, key)
-        val candidate = keptFinal ?: plain
-        val adoptable = doomedHere.none { it.owns(candidate) } && fresh(candidate)
-        ofKey(key) { file -> adoptable && file == candidate || doomedHere.any { it.owns(file) } }.forEach(File::delete)
+        val adoptable = doomedHere.none { it.owns(plain) } && fresh(plain)
+        ofKey(key) { file -> adoptable && file == plain || doomedHere.any { it.owns(file) } }.forEach(File::delete)
         val plainFree = doomedHere.none { it.owns(plain) } && !plain.exists()
-        val final = if (adoptable) candidate else if (plainFree) plain else File(directory, "$key.$generation$FINAL_SUFFIX")
+        val final = if (adoptable || plainFree) plain else File(directory, "$key.$generation$FINAL_SUFFIX")
         var seededNow = false
         if (!final.exists()) {
             val seeded = File(directory, "$key$SEED_SUFFIX")
@@ -33,8 +32,7 @@ internal class SpoolFiles(
 
     fun markStale(file: File) = file.setLastModified(STALE_MTIME_MS)
 
-    fun deleteParts(entry: SpoolEntry) =
-        directory.listFiles().orEmpty().filter { it.name.startsWith(entry.partPrefix) && it != entry.final }.forEach(File::delete)
+    fun deleteOwned(entry: SpoolEntry) = onDisk().filter(entry::owns).forEach(File::delete)
 
     fun onDisk(excluded: (File) -> Boolean = { false }): List<File> = directory.listFiles().orEmpty().filter { it.isFile && !excluded(it) }
 
