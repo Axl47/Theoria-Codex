@@ -217,8 +217,10 @@ class MediaSpoolRejectTest {
         val armed = AtomicBoolean(false)
         val fences = AtomicInteger()
         val paused = CompletableDeferred<Unit>()
+        val cleared = CompletableDeferred<Unit>()
         val resume = CountDownLatch(1)
         val observer = SpoolLockObserver { site, _, _ ->
+            if (site == SpoolLockSite.CLEAR) cleared.complete(Unit)
             if (site == SpoolLockSite.FENCE && armed.get() && fences.incrementAndGet() == 2) {
                 paused.complete(Unit)
                 resume.await()
@@ -233,6 +235,7 @@ class MediaSpoolRejectTest {
             assertEquals("DISCARD", spool.audit().ops[request.key])
             assertTrue(entry.final.isFile)
             val clear = async { spool.clear() }
+            cleared.await()
             delay(SHORT_DRAIN_MS * 3)
             assertFalse("clear returned while a discard it found at its snapshot still owned the file", clear.isCompleted)
             resume.countDown()

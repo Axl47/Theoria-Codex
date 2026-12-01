@@ -249,7 +249,7 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
-    fun `sampling a fresh download whose stored frame fails its checksum shows nothing and keeps no file (ADR 0239)`() = runIo {
+    fun `sampling a fresh download whose stored frame fails its checksum shows nothing and caches nothing (ADR 0239)`() = runIo {
         val directory = temporaryFolder.newFolder()
         val damaged = File(temporaryFolder.newFolder("source"), "animation.zip").apply {
             writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))

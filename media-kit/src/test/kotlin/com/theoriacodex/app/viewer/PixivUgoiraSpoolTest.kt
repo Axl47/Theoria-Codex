@@ -348,7 +348,7 @@ class PixivUgoiraSpoolTest {
             })
             val loading = async { client.load("shadow-${shadow.name}", UgoiraSizeBucket.CARD) }
             val reachesDecoder = shadow.bytes === garbage
-            until { host.heldBodies.get() == 1 && if (reachesDecoder) refused.get() else (reading.get() as? StreamedUgoiraFrames)?.readsComplete == true }
+            until { loading.isCompleted || host.heldBodies.get() == 1 && if (reachesDecoder) refused.get() else (reading.get() as? StreamedUgoiraFrames)?.readsComplete == true }
             assertFalse(loading.isCompleted)
             host.release()
             assertEquals(listOf(LISTED_PX, LISTED_PX), loading.await().getOrThrow().frames.map { it.bitmap.width })
