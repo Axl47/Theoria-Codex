@@ -7,7 +7,6 @@ import java.io.File
 import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.coroutines.CoroutineContext
@@ -289,31 +288,133 @@ class MediaSpoolCoordinatorTest {
     @Test
     fun `a key reopened in a loop does not keep clear alive (ADR 0236)`() = spoolTest {
         val bytes = gif(SMALL)
-        val host = ScriptedMediaHost(bytes)
-        val spool = spool(host)
+        val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply { ignoresCancel = true }
+        val clearSnap = CompletableDeferred<Unit>()
+        val spool = MediaSpool(
+            temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), drainMs = LONG_DRAIN_MS,
+            observer = { site, _, _ -> if (site == SpoolLockSite.CLEAR) clearSnap.complete(Unit) },
+        )
         spool.open(other, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) { }
         spool.awaitQuiescent()
+        host.holdWholeAfter = HELD
+        val drainingEntry = CompletableDeferred<SpoolEntry>()
+        val draining = scope.async {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                until { host.heldBodies.get() > 0 }
+                drainingEntry.complete(lease.entry)
+            }
+        }
+        val successorReady = CompletableDeferred<Unit>()
+        val releaseSuccessor = CompletableDeferred<Unit>()
         val running = AtomicBoolean(true)
-        val opens = AtomicInteger()
-        val firstOpened = CompletableDeferred<Unit>()
-        val loop = scope.launch {
-            while (running.get()) {
-                spool.open(request, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) {
-                    if (opens.incrementAndGet() == 1) firstOpened.complete(Unit)
-                    delay(POLL_MS)
+        var loop: Job? = null
+        try {
+            val entry = drainingEntry.await()
+            until { entry.transfer == null && request.key in spool.busyKeys() }
+            val clearing = scope.async { spool.clear() }
+            clearSnap.await()
+            assertTrue("draining key was in ops when clear snapshotted", request.key in spool.busyKeys())
+            val firstReopen = scope.async {
+                spool.open(request, AdmissionRole.ACTIVE) {
+                    successorReady.complete(Unit)
+                    releaseSuccessor.await()
                 }
+            }
+            loop = scope.launch {
+                successorReady.await()
+                while (running.get()) {
+                    spool.open(request, AdmissionRole.ACTIVE) { delay(POLL_MS) }
+                }
+            }
+            until { spool.pendingWaiters(request.key) == 1 }
+            host.release()
+            draining.await()
+            withTimeout(OTHER_KEY_MS) { successorReady.await() }
+            withTimeout(OTHER_KEY_MS) { clearing.await() }
+            assertNull("idle key was cleared while busy key transitioned to a live lease", spool.keptFile(other.key))
+            assertTrue("clear returned while the successor lease was still open", !firstReopen.isCompleted && running.get())
+            releaseSuccessor.complete(Unit)
+            firstReopen.await()
+        } finally {
+            host.release()
+            releaseSuccessor.complete(Unit)
+            running.set(false)
+            loop?.join()
+        }
+        spool.awaitQuiescent()
+    }
+
+    @Test
+    fun `a seed that lands with a live waiter evicts an older idle file while the new lease stays open (ADR 0236)`() = spoolTest {
+        val bytes = gif(SMALL)
+        val host = ScriptedMediaHost(bytes)
+        val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
+        val closeA = CompletableDeferred<Unit>()
+        val aReady = CompletableDeferred<Unit>()
+        val openA = scope.async {
+            spool.open(request, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) {
+                aReady.complete(Unit)
+                closeA.await()
+            }
+        }
+        aReady.await()
+        val copyingB = CountDownLatch(1)
+        val finishB = CountDownLatch(1)
+        val bReady = CompletableDeferred<Unit>()
+        val closeB = CompletableDeferred<Unit>()
+        val openB = scope.async {
+            spool.open(other, AdmissionRole.ACTIVE, seed = { file -> copyingB.countDown(); finishB.await(); file.writeBytes(bytes); true }) { lease ->
+                assertEquals(SpoolOrigin.COMPLETE, lease.origin)
+                bReady.complete(Unit)
+                closeB.await()
             }
         }
         try {
-            firstOpened.await()
-            withTimeout(OTHER_KEY_MS) { spool.clear() }
-            assertNull("idle key was cleared while hot key kept reopening", spool.keptFile(other.key))
-            assertTrue("the reopen loop was still running after clear finished", running.get() && opens.get() >= 1)
+            copyingB.await()
+            closeA.complete(Unit)
+            openA.await()
+            until { spool.isRetentionIdle() && spool.busyKeys() == setOf(other.key) }
+            assertNotNull("A stayed on disk while B was still in PREPARE", spool.keptFile(request.key))
+            finishB.countDown()
+            withTimeout(OTHER_KEY_MS) { bReady.await() }
+            withTimeout(OTHER_KEY_MS) { spool.awaitQuiescent() }
+            assertNull("A was evicted while B remained leased", spool.keptFile(request.key))
+            assertNotNull("B remained on disk while leased", spool.keptFile(other.key))
         } finally {
-            running.set(false)
-            loop.join()
+            closeA.complete(Unit)
+            finishB.countDown()
+            closeB.complete(Unit)
         }
+        openB.await()
         spool.awaitQuiescent()
+    }
+
+    @Test
+    fun `cancelling queued opens unlinks them from the slow op before it finishes (ADR 0236)`() = spoolTest {
+        val bytes = gif(SMALL)
+        val host = ScriptedMediaHost(bytes)
+        val spool = spool(host)
+        val copying = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val first = scope.async {
+            spool.open(request, AdmissionRole.ACTIVE, seed = { file -> copying.countDown(); finish.await(); file.writeBytes(bytes); true }) { }
+        }
+        try {
+            copying.await()
+            assertEquals(1, spool.pendingWaiters(request.key))
+            repeat(CANCELLED_WAITER_BURST) {
+                val waiter = scope.launch { spool.open(request, AdmissionRole.ACTIVE) { } }
+                until { spool.pendingWaiters(request.key) >= 2 }
+                waiter.cancel()
+                withTimeout(OTHER_KEY_MS) { waiter.join() }
+            }
+            assertEquals("every cancelled waiter unlinked while PREPARE stayed gated", 1, spool.pendingWaiters(request.key))
+        } finally {
+            finish.countDown()
+        }
+        first.await()
+        spool.awaitQuiescent()
+        assertEquals(0, spool.pendingWaiters(request.key))
     }
 
     @Test
@@ -491,6 +592,7 @@ class MediaSpoolCoordinatorTest {
         const val PACED_BYTES_PER_S = 1_000_000L
         const val TIMEOUT_MS = 30_000L
         const val POLL_MS = 5L
+        const val CANCELLED_WAITER_BURST = 20
         const val NANOS_PER_MS = 1_000_000L
     }
 }

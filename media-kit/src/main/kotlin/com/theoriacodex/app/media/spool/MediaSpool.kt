@@ -353,6 +353,8 @@ internal class MediaSpool(
 
     internal fun busyKeys(): Set<String> = enterStateLock { ops.keys.toSet() }
 
+    internal fun pendingWaiters(key: String): Int = enterStateLock { ops[key]?.waiters?.size ?: 0 }
+
     internal fun isRetentionIdle(): Boolean = enterStateLock { !retentionRunning && !retentionNeeded }
 
     internal suspend fun tracked(): Map<String, SpoolEntry> = withContext(io) {
@@ -400,7 +402,10 @@ internal class MediaSpool(
                 pending.done.await()
                 currentCoroutineContext().ensureActive()
             } finally {
-                enterStateLock { pending.cancelled = true }
+                enterStateLock {
+                    pending.cancelled = true
+                    ops[request.key]?.waiters?.remove(pending)
+                }
                 observer.locked(SpoolLockSite.KEY, System.nanoTime() - asked, 0L)
             }
         }
@@ -561,6 +566,7 @@ internal class MediaSpool(
                 registerLocked(prepared, waiter.consumer, waiter.hold, waiter.reservation, waiter.attached)
                 waiter.done.complete(Unit)
             }
+            scheduleRetentionLocked()
             notifyIfQuiescentLocked()
             return
         }
