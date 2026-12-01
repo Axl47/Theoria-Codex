@@ -61,7 +61,9 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val admission = MediaAdmission()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jitter = Random(seed.inv())
+    private val retentionClaims = AtomicLong()
     private val observer = SpoolLockObserver { site, _, _ ->
+        if (site == SpoolLockSite.RETAIN) retentionClaims.incrementAndGet()
         if (site == SpoolLockSite.KEY || site == SpoolLockSite.DETACH || site == SpoolLockSite.RETAIN) {
             val pause = synchronized(jitter) { if (jitter.nextInt(JITTER_ONE_IN) == 0) jitter.nextLong(1, JITTER_MS) else 0L }
             if (pause > 0) Thread.sleep(pause)
@@ -77,6 +79,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val moments = AtomicLong()
     private val reattached = java.util.Collections.synchronizedList(ArrayList<String>())
     private val discards = ArrayList<Job>()
+    private val clears = ArrayList<Job>()
     private val clearedEarly = ArrayList<String>()
     private val writes = AtomicLong()
     private val servers = ConcurrentHashMap<Long, SpoolEntry>()
@@ -173,8 +176,8 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             in 6..7 -> handles.randomOrNull(random)?.let { (job, close) -> if (random.nextBoolean()) close.complete(Unit) else job.cancel() }
             8 -> modes[request.url] = Mode.SERVE
             9 -> modes[request.url] = Mode.FAIL
-            10 -> jobs += scope.launch { spool.clear() }
-            11 -> scope.launch { spool.clear() }.also(jobs::add).also { delay(random.nextLong(CANCEL_WITHIN_MS)) }.cancel()
+            10 -> jobs += scope.launch { spool.clear() }.also(clears::add)
+            11 -> scope.launch { spool.clear() }.also(jobs::add).also(clears::add).also { delay(random.nextLong(CANCEL_WITHIN_MS)) }.cancel()
             12 -> cancelWaiterAtPublication(request)
             13 -> discardThroughALease(cancelWithin = null)
             14 -> discardThroughALease(cancelWithin = random.nextLong(CANCEL_WITHIN_MS))
@@ -213,10 +216,14 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
 
     private suspend fun clearAgainstRejections() {
         discards.joinAll()
+        clears.joinAll()
+        until { spool.audit().activeClears == 0 }
+        val claimsBefore = retentionClaims.get()
         spool.clear()
         val audit = spool.audit()
+        val retentionClaimed = retentionClaims.get() != claimsBefore
         val deleting = audit.ops.filter { (key, kind) ->
-            kind == "PURGE" || kind == "DISCARD" && audit.opEntries[key]?.leases?.value.isNullOrEmpty()
+            kind == "PURGE" && !retentionClaimed || kind == "DISCARD" && audit.opEntries[key]?.leases?.value.isNullOrEmpty()
         }
         if (deleting.isNotEmpty()) clearedEarly += deleting.toString()
     }

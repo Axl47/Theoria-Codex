@@ -149,6 +149,7 @@ internal class MediaSpool(
             waiters = ops.mapValues { (_, op) -> op.waiters.size },
             doomed = doomed.size,
             retentionIdle = pendingSettles.get() == 0 && !retentionRunning && !retentionNeeded,
+            activeClears = activeClears.size,
         )
     }
 
@@ -686,6 +687,7 @@ internal class SpoolAudit(
     val waiters: Map<String, Int>,
     val doomed: Int,
     val retentionIdle: Boolean,
+    val activeClears: Int,
 )
 
 internal enum class SpoolLockSite { ATTACH, DETACH, DISCARD, RETAIN, CURRENT, CLEAR, KEY, SEED, DRAIN, FENCE, DROP, AUDIT }
