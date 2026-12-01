@@ -37,7 +37,7 @@ class SaveSuggestionSource(
             .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), replay = 1)
 
     fun observe(post: Post, query: Query?, limit: Int): Flow<SaveSuggestions> =
-        combine(library, relevance.observe(listOf(post), query)) { library, scores ->
+        combine(library, relevance.observe(listOf(post), query), searchSaves.observeSaves(query)) { library, scores, _ ->
             val containing = library.items.filterValues { items -> items.any { it.postId == post.id } }.keys
             val ranked = rankSaveTargets(
                 library.codices, library.profileId, containing, scores, searchSaves, query, library.lastSavedAt,

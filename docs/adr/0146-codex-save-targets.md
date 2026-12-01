@@ -12,6 +12,7 @@ A post can be saved from the picker sheet or by one-tap surfaces, and both must 
 - The picker never offers Likes as a target (`SaveToCodexSheet` filters it out before ranking): Likes is filled by liking.
 - The picker ranks by relevance like the one-tap suggestions (`rankSaveTargets`) when relevance sorting is on, and by the library sort alone otherwise.
 - `SaveSuggestionSource` observes the active profile's Codices, their item lists and covers once and shares them across every post being asked about; each post adds only its relevance lookup. The shared library stops 5 s after its last collector.
+- A live suggestion ranks again when `SearchSaveMemory` records a save from its search. The save is remembered after it is written, so the library's own update can rank before the memory knows.
 
 ## Consequences
 
@@ -23,3 +24,9 @@ Any new save surface must go through `CodexSaver` and `rankSaveTargets` to stay 
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexSaveViewModel.kt`: `CodexSaveViewModel`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SaveToCodexSheet.kt`: picker target list and ranking
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SaveSuggestionSource.kt`: `SaveSuggestionSource`
+
+## Guarded by
+
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SaveSuggestionSourceTest.kt`: `a search save remembered after the library has re-ranked still moves that Codex to the top (ADR 0146)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/codex/SearchSaveMemoryTest.kt`: `watching a search reports its saves as they are recorded, and no other search's (ADR 0146)`
+- Left to prose: the shared save path, the Likes exclusion and the shared library predate this section.
