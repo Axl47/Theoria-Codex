@@ -281,18 +281,20 @@ internal class MediaSpool(
                 if (snapshotOp.kind == KeyOpKind.PURGE) return@launch
                 var decisions = 0
                 do {
-                    val (next, discarding) = locked(SpoolLockSite.CLEAR) {
-                        val currentOp = ops[key]
-                        when {
-                            currentOp?.kind == KeyOpKind.DISCARD -> currentOp.job to true
-                            currentOp != null -> currentOp.job.takeIf { currentOp.kind == KeyOpKind.PURGE } to false
-                            entries[key]?.state?.value?.held == true -> null to false
-                            else -> startPurgeLocked(key, entries.remove(key)).job to false
-                        }
-                    }
+                    val (next, discarding) = locked(SpoolLockSite.CLEAR) { clearDecisionLocked(key) }
                     next?.join()
                 } while (discarding && ++decisions < CLEAR_DECISIONS)
             }
+        }
+    }
+
+    private fun clearDecisionLocked(key: String): Pair<Job?, Boolean> {
+        val currentOp = ops[key]
+        return when {
+            currentOp?.kind == KeyOpKind.DISCARD -> currentOp.job to true
+            currentOp != null -> currentOp.job.takeIf { currentOp.kind == KeyOpKind.PURGE } to false
+            entries[key]?.state?.value?.held == true -> null to false
+            else -> startPurgeLocked(key, entries.remove(key)).job to false
         }
     }
 
