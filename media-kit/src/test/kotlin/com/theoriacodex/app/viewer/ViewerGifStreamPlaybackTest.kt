@@ -289,9 +289,11 @@ class ViewerGifStreamPlaybackTest {
                 }
             }
         }) { _, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { it } }
             until { shown.lastOrNull()?.timeline?.value?.stopped == true }
             val old = checkNotNull(shown.last())
+            paint(old)
+            until { start.streamRejection == MediaStreamRejection.AFTER_FIRST_FRAME }
             rejected.countDown()
             until { shown.lastOrNull()?.let { it !== old && it.timeline.value?.complete == true } == true }
 
@@ -305,6 +307,57 @@ class ViewerGifStreamPlaybackTest {
             load.cancel()
         }
     }
+
+    @Test
+    fun `after a version restart, the new transfer's rejection counts only frames it showed itself, not the old transfer's shown frame (ADR 0238)`() {
+        val newest = randomGif(52, 32, 24, 30, 64, FrameOptions()).encode()
+        val newer = newest.copyOf().also { it[firstFrameEnd(newest).toInt()] = UNKNOWN_BLOCK }
+        val (padded, frameEnd) = paddedAfterFirstFrame(gif)
+        val older = padded.also { it[frameEnd.toInt()] = UNKNOWN_BLOCK }
+        val rejected = CountDownLatch(1)
+        playback(older, holdAt = Long.MAX_VALUE, setup = {
+            stalls = 1
+            stallAfter = frameEnd + STALLED_PAST_FRAME
+            onRequest = { request, _ ->
+                if (request.header("Range") != null && etag != NEWER_VERSION) {
+                    rejected.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    bytes = newer
+                    etag = NEWER_VERSION
+                }
+            }
+        }) { _, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { it } }
+            until { shown.lastOrNull()?.timeline?.value?.stopped == true }
+            val old = checkNotNull(shown.last())
+            paint(old)
+            until { start.streamRejection == MediaStreamRejection.AFTER_FIRST_FRAME }
+            rejected.countDown()
+
+            val decoded = checkNotNull(load.await())
+            val new = shown.filterNotNull().last()
+            assertTrue(new.transferId > old.transferId)
+            assertTrue(new.timeline.value?.stopped == true)
+            assertNull(shown.last())
+            assertEquals(new.source, decoded.source)
+            assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+            assertNull(display.frameFor(decoded.source))
+        }
+    }
+
+    @Test
+    fun `two candidates over equal transfers tag their players apart, so one never shows the other's displayed frame (ADR 0238)`() =
+        playback(gif, holdAt = Long.MAX_VALUE) { _, lease ->
+            val transfer = lease.view.transferId
+            val first = ViewerGifStream(lease).streamed(transfer, MediaMotionStart.ADAPTIVE_GATE)
+            val second = ViewerGifStream(lease).streamed(transfer, MediaMotionStart.ADAPTIVE_GATE)
+            assertEquals(first.transferId, second.transferId)
+
+            paint(first)
+
+            assertNotEquals(first.source, second.source)
+            assertNotNull(display.frameFor(first.source))
+            assertNull(display.frameFor(second.source))
+        }
 
     @Test
     fun `a GIF whose trailer has arrived keeps playing when the bytes after its trailer stop arriving, instead of dropping the player (ADR 0238)`() {

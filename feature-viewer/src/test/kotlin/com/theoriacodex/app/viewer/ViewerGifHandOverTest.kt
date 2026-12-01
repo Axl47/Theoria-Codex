@@ -17,6 +17,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.testing.waitUntilSettled
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -61,7 +62,7 @@ class ViewerGifHandOverTest {
         assertEquals(Color.RED, display.frameFor(source)?.asAndroidBitmap()?.getPixel(0, 0))
 
         movieGate.countDown()
-        compose.waitUntil(TIMEOUT_MS) { centre() == Color.BLUE }
+        compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.BLUE }
     }
 
     @Test
@@ -74,7 +75,7 @@ class ViewerGifHandOverTest {
 
         assertNotEquals(Color.RED, centre())
         movieGate.countDown()
-        compose.waitUntil(TIMEOUT_MS) { centre() == Color.BLUE }
+        compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.BLUE }
     }
 
     private class Swap(val streamed: ViewerGifFrameRenderer, val showMovie: () -> Unit)
@@ -100,7 +101,7 @@ class ViewerGifHandOverTest {
                 else ViewerGifCanvas(streamed, { 0L }, Modifier.fillMaxSize(), display, streamedSource)
             }
         }
-        compose.waitUntil(TIMEOUT_MS) { centre() == Color.RED }
+        compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.RED }
         return Swap(streamed) {
             movieShown = true
             compose.waitForIdle()

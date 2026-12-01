@@ -191,6 +191,39 @@ class ViewerGifFrameRendererTest {
         assertNull(display.frameFor(null))
     }
 
+    @Test
+    fun `a decoder that takes over a shown frame records no first motion with its own first frame, only with its first changed one (ADR 0227, 0238)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
+        val display = ViewerGifDisplay(start)
+        val source = ViewerGifSource(1L, 1L)
+        val streamed = ViewerGifFrameRenderer(4, 4, display, source) { bitmap, _ -> bitmap.eraseColor(Color.GREEN); true }
+        var drawn: Int? = null
+        val movie = ViewerGifFrameRenderer(4, 4, display, source) { bitmap, positionMs ->
+            val color = if (positionMs < FRAME_MS) Color.RED else Color.BLUE
+            bitmap.eraseColor(color)
+            (color != drawn).also { drawn = color }
+        }
+
+        now = 10L
+        streamed.request(0)
+        awaitFrame(streamed, Color.GREEN)
+        streamed.close()
+        now = 20L
+        movie.request(0)
+        awaitFrame(movie, Color.RED)
+        assertSame(movie.frame, display.frameFor(source))
+        now = 30L
+        movie.request(BLUE_MS)
+        awaitFrame(movie, Color.BLUE)
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(10L, event.firstFrameMs)
+        assertEquals(30L, event.firstMotionMs)
+    }
+
     private fun awaitNewFrame(renderer: ViewerGifFrameRenderer, previous: Any?) {
         repeat(400) {
             idleMain()
