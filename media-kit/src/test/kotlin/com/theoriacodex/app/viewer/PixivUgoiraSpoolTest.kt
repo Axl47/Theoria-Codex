@@ -329,13 +329,19 @@ class PixivUgoiraSpoolTest {
 
     @Test
     fun `local records the central directory does not list never fail a streamed load, even unnamed or undecodable ones, so it plays what a cold load plays (ADR 0239)`() = spoolTest {
-        listOf(
-            ZipPart("extra.png", pngFrame(), listed = false),
-            ZipPart("0001.png", byteArrayOf(1, 2, 3), listed = false),
-        ).forEach { shadow ->
+        val garbage = byteArrayOf(1, 2, 3)
+        listOf(ZipPart("extra.png", pngFrame(), listed = false), ZipPart("0001.png", garbage, listed = false)).forEach { shadow ->
             val zip = buildZip(listOf(shadow, ZipPart("0001.png", pngFrame(sizePx = LISTED_PX)), ZipPart("0002.png", pngFrame(sizePx = LISTED_PX))))
             val host = ScriptedMediaHost(zip).apply { holdWholeAfter = centralDirectoryStart(zip) }
-            val client = temporaryFolder.fixtureClient(frames = twoFrames, host = host)
+            var refused = false
+            val client = temporaryFolder.fixtureClient(frames = twoFrames, host = host, decode = { source, frames, size, publish ->
+                val strict = object : UgoiraFrameSource by source {
+                    override suspend fun frame(spec: UgoiraFrameSpec) = source.frame(spec).also { bytes ->
+                        if (bytes.contentEquals(garbage)) throw IOException("Pixiv ugoira frame could not be decoded").also { refused = true }
+                    }
+                }
+                decodeUgoiraFrames(strict, frames, size, publish)
+            })
             val loading = async { client.load("shadow-${shadow.name}", UgoiraSizeBucket.CARD) }
             until { host.heldBodies.get() == 1 }
             assertFalse(loading.isCompleted)
@@ -344,6 +350,7 @@ class PixivUgoiraSpoolTest {
 
             assertEquals(listOf(LISTED_PX, LISTED_PX), loading.await().getOrThrow().frames.map { it.bitmap.width })
             assertEquals(1, host.wholeRequests)
+            assertEquals(shadow.bytes === garbage, refused)
         }
     }
 
@@ -559,7 +566,7 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `a token revoked mid-download fails the old answer, and the refreshed reopen fetches the archive again without splicing (ADR 0239)`() = spoolTest {
+    fun `a token revoked mid-download is refreshed, and the reopened download stores the refreshed answer's bytes (ADR 0239)`() = spoolTest {
         val old = frameZip("0001.png", "0002.png")
         val replacement = buildZip(listOf(ZipPart("0001.png", pngFrame(color = REPLACED_COLOR)), ZipPart("0002.png", pngFrame(color = REPLACED_COLOR))))
         val revoked = CompletableDeferred<Unit>()
