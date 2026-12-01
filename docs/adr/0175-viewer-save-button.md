@@ -25,7 +25,8 @@ Any new save surface in the Viewer should key its gestures to the post and read 
 ## Applies to
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSaveButton.kt`: `ViewerSaveButton`, `ViewerSaveContext`, `ViewerSaveFanState`, `viewerSaveGestures`, `ViewerSaveHold`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSaveRankings.kt`: `ViewerSaveRankings`, `ViewerSaveRanking`, `ViewerPostRanking`, `SUGGESTION_SETTLE_MS`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSaveRankings.kt`: `ViewerSaveRankings`, `ViewerSaveRanking`, `SUGGESTION_SETTLE_MS`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/codex/SaveSuggestionsByPost.kt`: `SaveSuggestionsByPost`, `ObserveSaveSuggestions`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreenChrome.kt`: `ViewerDockSaveRanking`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSaveButtonModel.kt`: `viewerSaveButtonState`, `savedIn`, `next`, `tapCommand`, `viewerSaveFanTargets`, `viewerSaveFanRelease`, `VIEWER_SAVED_UNDO_MS`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreenState.kt`: `ViewerScreenState.saveFan`

@@ -47,7 +47,7 @@ class ViewerSaveButtonTest {
         val fan = ViewerSaveFanState()
         val quickSave = RecordsSaves()
         val context = ViewerSaveContext()
-        context.rankings.put(POST.id, SaveSuggestions(listOf("cats" to "Cats", "dogs" to "Dogs").map { (id, name) -> SaveSuggestion(id, name, emptyList()) }))
+        context.rankings.live.put(POST.id, SaveSuggestions(listOf("cats" to "Cats", "dogs" to "Dogs").map { (id, name) -> SaveSuggestion(id, name, emptyList()) }))
         compose.setContent {
             CompositionLocalProvider(LocalQuickSave provides quickSave) {
                 Box(Modifier.fillMaxSize()) {
@@ -78,7 +78,7 @@ class ViewerSaveButtonTest {
         val fan = ViewerSaveFanState()
         val quickSave = RecordsSaves()
         var context by mutableStateOf(ViewerSaveContext())
-        context.rankings.put(POST.id, SaveSuggestions(listOf("cats" to "Cats", "dogs" to "Dogs").map { (id, name) -> SaveSuggestion(id, name, emptyList()) }))
+        context.rankings.live.put(POST.id, SaveSuggestions(listOf("cats" to "Cats", "dogs" to "Dogs").map { (id, name) -> SaveSuggestion(id, name, emptyList()) }))
         compose.setContent {
             CompositionLocalProvider(LocalQuickSave provides quickSave) {
                 Box(Modifier.fillMaxSize()) {
