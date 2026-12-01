@@ -94,11 +94,14 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
 
         poll("the whole file arrives") { servedBytes() >= gifBytes }
         val requestsWhenComplete = requests()
+        val fixtureSeconds = (GIF_FRAMES * FRAME_DELAY_CS * MS_PER_CENTISECOND / MS_PER_SECOND).toInt()
         var reachedEnd = false
-        poll("playback reaches the last frames of the complete file and wraps to its start") {
+        poll("playback reaches the last frames of the complete ${fixtureSeconds}s file and then wraps to its start") {
             val (position, duration) = timeLabel() ?: return@poll false
-            if (position >= duration - END_SECONDS) reachedEnd = true
-            reachedEnd && position < WRAP_SECONDS
+            assertEquals("the complete file's duration: ${trace.takeLast(TRACE_LENGTH)}", fixtureSeconds, duration)
+            val wrapped = reachedEnd && position < WRAP_SECONDS
+            if (position >= fixtureSeconds - END_SECONDS) reachedEnd = true
+            wrapped
         }
         val afterWrap = mutableSetOf<Int>()
         poll("the GIF's pixels move again after the wrap") {
@@ -247,6 +250,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         const val GIF_FRAMES = 120
         const val FRAME_DELAY_CS = 10
         const val MS_PER_CENTISECOND = 10L
+        const val MS_PER_SECOND = 1_000L
         const val BYTES_PER_SECOND = 150_000L
         const val TTFB_MS = 100L
         const val DOWNLOAD_TIMEOUT_MS = 120_000L
