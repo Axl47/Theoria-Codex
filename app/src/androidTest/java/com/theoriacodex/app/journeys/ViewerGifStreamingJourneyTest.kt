@@ -95,6 +95,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         poll("the whole file arrives") { servedBytes() >= gifBytes }
         val requestsWhenComplete = requests()
         val fixtureSeconds = (GIF_FRAMES * FRAME_DELAY_CS * MS_PER_CENTISECOND / MS_PER_SECOND).toInt()
+        poll("the timeline shows the complete file's ${fixtureSeconds}s duration") { timeLabel()?.second == fixtureSeconds }
         var reachedEnd = false
         poll("playback reaches the last frames of the complete ${fixtureSeconds}s file and then wraps to its start") {
             val (position, duration) = timeLabel() ?: return@poll false
