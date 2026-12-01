@@ -9,10 +9,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +31,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -423,25 +426,29 @@ class MediaSpoolCoordinatorTest {
     }
 
     @Test
-    fun `an opener arriving while a key purges attaches without starving under continuous opens and evictions (ADR 0233, 0236)`() = spoolTest {
+    fun `an opener arriving while a key purges is handed straight to PREPARE under continuous opens and evictions (ADR 0233, 0236)`() = spoolTest {
         val bytes = gif(SMALL)
         val host = ScriptedMediaHost(bytes)
-        val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
+        val gate = GatedDispatcher(Dispatchers.IO)
+        val spool = spool(host, budget = SpoolBudget(maxFiles = 1), io = gate)
         val fenced = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry }
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val seedStarted = CompletableDeferred<Unit>()
+        val seedGo = CountDownLatch(1)
         val holder = thread { synchronized(fenced) { entered.countDown(); release.await() } }
         entered.await()
         val churning = AtomicBoolean(true)
         var churn: Job? = null
-        val reopened = try {
+        try {
             spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
             until { blockedOn(holder) }
-            val reopened = scope.async {
-                spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() }
+            val seed = { file: File -> seedStarted.complete(Unit); seedGo.await(); file.writeBytes(bytes); true }
+            val reopened = scope.async(CoroutineName(QUEUED_OPENER)) {
+                spool.open(request, AdmissionRole.ACTIVE, seed = seed) { lease -> lease.awaitComplete().readBytes() to lease.entry }
             }
             until { spool.pendingWaiters(request.key) == 1 }
-            churn = scope.launch {
+            val churner = scope.launch {
                 val targets = listOf(request, other, third)
                 var index = 0
                 while (churning.get()) {
@@ -449,15 +456,32 @@ class MediaSpoolCoordinatorTest {
                     spool.open(target, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) { }
                 }
             }
+            churn = churner
             delay(QUIET_MS)
+            gate.holdNamed(QUEUED_OPENER)
             release.countDown()
-            withTimeout(OTHER_KEY_MS) { reopened.await() }
+            withTimeout(OTHER_KEY_MS) { seedStarted.await() }
+            churning.set(false)
+            until { churner.isCompleted || spool.pendingWaiters(request.key) == 2 }
+            val queued = spool.pendingWaiters(request.key)
+            val competitor = scope.async {
+                spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() to lease.entry }
+            }
+            until { spool.pendingWaiters(request.key) == queued + 1 }
+            seedGo.countDown()
+            gate.releaseAll()
+            val (reopenedBytes, reopenedEntry) = withTimeout(OTHER_KEY_MS) { reopened.await() }
+            val (competitorBytes, competitorEntry) = withTimeout(OTHER_KEY_MS) { competitor.await() }
+            assertSame("an opener queued on the PREPARE shares the queued opener's entry", reopenedEntry, competitorEntry)
+            assertArrayEquals(bytes, reopenedBytes)
+            assertArrayEquals(bytes, competitorBytes)
         } finally {
             release.countDown()
+            seedGo.countDown()
+            gate.releaseAll()
             churning.set(false)
             churn?.join()
         }
-        assertArrayEquals(bytes, reopened)
         spool.awaitQuiescent()
     }
 
@@ -564,6 +588,7 @@ class MediaSpoolCoordinatorTest {
 
     private class GatedDispatcher(private val delegate: CoroutineDispatcher) : CoroutineDispatcher() {
         private val hold = AtomicBoolean()
+        private val holdName = AtomicReference<String?>()
         private val held = ArrayDeque<Pair<CoroutineContext, Runnable>>()
         private var arrived = CompletableDeferred<Unit>()
 
@@ -572,18 +597,22 @@ class MediaSpoolCoordinatorTest {
             hold.set(true)
         }
 
+        fun holdNamed(name: String) = holdName.set(name)
+
         suspend fun awaitHeld() = synchronized(held) { arrived }.await()
 
         fun releaseAll() {
             val pending = synchronized(held) {
                 hold.set(false)
+                holdName.set(null)
                 ArrayList(held).also { held.clear() }
             }
             pending.forEach { (context, block) -> delegate.dispatch(context, block) }
         }
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
-            if (hold.compareAndSet(true, false)) {
+            val named = holdName.get()
+            if (hold.compareAndSet(true, false) || (named != null && context[CoroutineName]?.name == named)) {
                 synchronized(held) {
                     held.addLast(context to block)
                     arrived.complete(Unit)
@@ -607,7 +636,8 @@ class MediaSpoolCoordinatorTest {
         drainMs: Long = SHORT_DRAIN_MS,
         budget: SpoolBudget = SpoolBudget(),
         stallMs: Long = STALL_MS,
-    ) = MediaSpool(temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = stallMs, admission = admission, drainMs = drainMs)
+        io: CoroutineDispatcher = Dispatchers.IO,
+    ) = MediaSpool(temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = stallMs, admission = admission, drainMs = drainMs, io = io)
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
@@ -625,6 +655,7 @@ class MediaSpoolCoordinatorTest {
         const val LONG_DRAIN_MS = 60_000L
         const val OTHER_KEY_MS = 3_000L
         const val QUIET_MS = 250L
+        const val QUEUED_OPENER = "queued opener"
         const val EARLIER_RUN_MS = 60_000L
         const val PACED_BYTES_PER_S = 1_000_000L
         const val TIMEOUT_MS = 30_000L
