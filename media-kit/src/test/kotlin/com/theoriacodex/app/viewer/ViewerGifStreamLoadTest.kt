@@ -13,7 +13,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +32,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -180,6 +183,34 @@ class ViewerGifStreamLoadTest {
         assertTrue(requireNotNull(first.firstByteMs) >= 0)
         assertEquals(MediaStartPath.CACHE, second.path)
         assertEquals(null, second.firstByteMs)
+    }
+
+    @Test
+    fun `a page left while its player, stopped by a decode failure, waits for the complete file drops that player (ADR 0238)`() = runBlocking(Dispatchers.IO) {
+        val release = CountDownLatch(1)
+        server.createContext("/") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "image/gif")
+            exchange.sendResponseHeaders(HTTP_OK, REJECTED.size.toLong())
+            exchange.responseBody.use { body ->
+                body.write(REJECTED, 0, FRAME_END + SENT_PAST_FRAME)
+                body.flush()
+                release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                runCatching { body.write(REJECTED, FRAME_END + SENT_PAST_FRAME, REJECTED.size - FRAME_END - SENT_PAST_FRAME) }
+            }
+        }
+        server.executor = Executors.newCachedThreadPool()
+        server.start()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
+        val players = CopyOnWriteArrayList<StreamedViewerGif?>()
+        val url = "http://127.0.0.1:${server.address.port}/left.gif"
+        val load = scope.launch { loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add) { it } }
+
+        withTimeout(TIMEOUT_MS) { until { start.streamRejection != null } }
+        assertNotNull(players.last())
+        load.cancelAndJoin()
+        release.countDown()
+
+        assertNull(players.last())
     }
 
     private suspend fun playUntilLoaded(context: Application, url: String, current: MutableStateFlow<Boolean>, start: MediaStart): StreamedViewerGif {

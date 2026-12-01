@@ -105,6 +105,7 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
         }
         if (movie != null) start.loaded()
         state.movie = movie
+        state.streamed = null
         state.loading = false
     }
 }
@@ -216,7 +217,7 @@ private fun ViewerGifCanvas(
 ) {
     val latestPosition by rememberUpdatedState(positionMs)
     DisposableEffect(renderer) { onDispose(renderer::close) }
-    LaunchedEffect(renderer) { snapshotFlow { latestPosition() }.collect { renderer.request(it.toInt()) } }
+    LaunchedEffect(renderer) { snapshotFlow { latestPosition() }.collect { renderer.request(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) } }
     LaunchedEffect(renderer, refresh) { refresh?.timeline?.collect { renderer.refresh() } }
     ViewerGifFrameCanvas({ renderer.frame }, modifier)
 }

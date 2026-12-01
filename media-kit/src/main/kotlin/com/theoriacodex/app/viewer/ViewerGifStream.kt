@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Movie
 import android.os.SystemClock
 import com.theoriacodex.app.diagnostics.MediaDecoder
+import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
@@ -92,10 +93,9 @@ internal suspend fun <T : Any> streamDecoded(
     try {
         playWhileDownloading(stream, pages, start, show)
     } catch (_: GifDecodeException) {
-        show(null)
         val playable = ready.await()
         withContext(Dispatchers.IO) { decode(playable.file.readBytes()) }.also { decoded ->
-            if (decoded != null) start?.decoder = MediaDecoder.MOVIE
+            if (decoded != null) start?.decoder = MediaDecoder.MOVIE else show(null)
         }
     } finally {
         follow.cancel()
@@ -114,23 +114,37 @@ private suspend fun playWhileDownloading(
     var transferId = stream.transferId
     while (true) {
         val gif = stream.streamed(transferId, policy)
-        var shown = false
-        fun showOnce() {
-            if (shown || gif.timeline.value == null) return
-            shown = true
-            show(gif)
+        transferId = try {
+            playTransfer(gif, stream, pages, show)
+        } catch (rejected: GifDecodeException) {
+            start?.streamRejection = if (gif.hasDecodedFrame) MediaStreamRejection.AFTER_FIRST_FRAME else MediaStreamRejection.BEFORE_FIRST_FRAME
+            throw rejected
         }
-        transferId = combine(stream.views, pages, gif.failure) { view, current, failure ->
-            if (view.transferId != gif.transferId) return@combine view.transferId
-            if (failure != null) throw failure
-            if (!shown) gif.offer(view, current = false)
-            showOnce()
-            gif.offer(view, current)
-            showOnce()
-            null
-        }.flowOn(Dispatchers.IO).filterNotNull().first()
         show(null)
     }
+}
+
+private suspend fun playTransfer(
+    gif: StreamedViewerGif,
+    stream: ViewerGifStream,
+    pages: StateFlow<Boolean>,
+    show: (StreamedViewerGif?) -> Unit,
+): Long {
+    var shown = false
+    fun showOnce() {
+        if (shown || gif.timeline.value == null) return
+        shown = true
+        show(gif)
+    }
+    return combine(stream.views, pages, gif.failure) { view, current, failure ->
+        if (view.transferId != gif.transferId) return@combine view.transferId
+        if (failure != null) throw failure
+        if (!shown) gif.offer(view, current = false)
+        showOnce()
+        gif.offer(view, current)
+        showOnce()
+        null
+    }.flowOn(Dispatchers.IO).filterNotNull().first()
 }
 
 private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boolean>, start: MediaStart?) {

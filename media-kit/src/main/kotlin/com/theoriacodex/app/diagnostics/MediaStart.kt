@@ -57,6 +57,9 @@ class MediaStart(
     var decoder: MediaDecoder? = null
         @Synchronized get
         @Synchronized set
+    var streamRejection: MediaStreamRejection? = null
+        @Synchronized get
+        @Synchronized set
 
     init {
         listOfNotNull(slices.loaded, slices.firstFrame, slices.firstMotion).forEach { trace.begin(it, cookie) }
@@ -220,6 +223,7 @@ class MediaStart(
                 prefixFrame = prefixFrame,
                 motionStart = motionStart,
                 decoder = decoder,
+                streamRejection = streamRejection,
             ),
             debug,
         )

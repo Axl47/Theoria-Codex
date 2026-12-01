@@ -5,14 +5,17 @@ import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.gif.FrameOptions
+import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.GifFrameIndex
 import com.theoriacodex.app.media.gif.GifInput
 import com.theoriacodex.app.media.gif.decodeAll
+import com.theoriacodex.app.media.gif.extractFirstGifFramePrefix
 import com.theoriacodex.app.media.gif.randomGif
 import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
@@ -40,6 +43,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -144,15 +148,58 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a file the streaming decoder rejects falls back to the complete-file decoder from the same download and drops the streamed player (ADR 0231, 0238)`() {
+    fun `a file the streaming decoder rejects after frame 1 keeps that player on screen until the complete-file decoder from the same download is ready (ADR 0231, 0238)`() {
         val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
-        playback(corrupt, holdAt = Long.MAX_VALUE) { host, lease ->
-            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
+        playback(corrupt, holdAt = corrupt.size / 2L) { host, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes } }
+            until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 1 }
+            val streamed = checkNotNull(shown.last())
+            assertNotNull(streamed.decodeFrame(0))
+            host.release()
 
-            assertEquals(corrupt.size, checkNotNull(decoded).size)
-            assertSame(null, shown.last())
+            assertEquals(corrupt.size, checkNotNull(load.await()).size)
+            assertEquals(listOf(streamed), shown.toList())
+            assertEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
             assertEquals(MediaDecoder.MOVIE, start.decoder)
             assertEquals(1, host.requests.size)
+        }
+    }
+
+    @Test
+    fun `a 4K canvas streams, and a canvas over the decoder's 8 MP limit shows no player, records a rejection before frame 1 and takes the complete-file decoder (ADR 0238)`() {
+        val uhd = withCanvas(gif, UHD_WIDTH, UHD_HEIGHT)
+        playback(uhd, holdAt = Long.MAX_VALUE) { _, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
+            until { shown.lastOrNull()?.timeline?.value != null }
+
+            assertEquals(UHD_WIDTH * UHD_HEIGHT, checkNotNull(shown.last()?.decodeFrame(0)).size)
+            assertEquals(MediaDecoder.STREAMING, start.decoder)
+            assertNull(start.streamRejection)
+            load.cancel()
+        }
+        shown.clear()
+        val oversize = withCanvas(gif, UHD_WIDTH, OVERSIZE_HEIGHT)
+        playback(oversize, holdAt = Long.MAX_VALUE) { _, lease ->
+            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
+
+            assertEquals(oversize.size, checkNotNull(decoded).size)
+            assertEquals(emptyList<StreamedViewerGif?>(), shown.toList())
+            assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+            assertEquals(MediaDecoder.MOVIE, start.decoder)
+        }
+    }
+
+    @Test
+    fun `a GIF whose structure the block walker rejects before frame 1 had no early frame from the old first-frame finder and gets none from streaming (ADR 0235, 0238)`() {
+        val broken = gif.copyOf().also { it[firstBlockOffset(it)] = UNKNOWN_BLOCK }
+        val finder = runCatching { extractFirstGifFramePrefix(GifInput { position, buffer, offset, length -> broken.copyInto(buffer, offset, position.toInt(), position.toInt() + length); length }, broken.size.toLong()) }
+        assertTrue("${finder.exceptionOrNull()}", finder.exceptionOrNull() is GifDecodeException)
+        playback(broken, holdAt = Long.MAX_VALUE) { _, lease ->
+            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
+
+            assertEquals(broken.size, checkNotNull(decoded).size)
+            assertTrue(shown.none { it != null })
+            assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
         }
     }
 
@@ -203,6 +250,19 @@ class ViewerGifStreamPlaybackTest {
         }
     }
 
+    private fun withCanvas(bytes: ByteArray, width: Int, height: Int) = bytes.copyOf().also {
+        it[CANVAS_OFFSET] = width.toByte()
+        it[CANVAS_OFFSET + 1] = (width shr Byte.SIZE_BITS).toByte()
+        it[CANVAS_OFFSET + 2] = height.toByte()
+        it[CANVAS_OFFSET + 3] = (height shr Byte.SIZE_BITS).toByte()
+    }
+
+    private fun firstBlockOffset(bytes: ByteArray): Int {
+        val flags = bytes[SCREEN_FLAGS_OFFSET].toInt()
+        val palette = if (flags and GLOBAL_PALETTE_FLAG != 0) RGB_BYTES * (2 shl (flags and PALETTE_SIZE_BITS)) else 0
+        return SCREEN_DESCRIPTOR_END + palette
+    }
+
     private fun paddedAfterFirstFrame(bytes: ByteArray, blocks: Int = PADDING_BLOCKS): Pair<ByteArray, Long> {
         val index = GifFrameIndex(GifInput { position, buffer, offset, length ->
             bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + length)
@@ -242,6 +302,15 @@ class ViewerGifStreamPlaybackTest {
 
     private companion object {
         const val UNKNOWN_BLOCK: Byte = 0x55
+        const val CANVAS_OFFSET = 6
+        const val SCREEN_FLAGS_OFFSET = 10
+        const val SCREEN_DESCRIPTOR_END = 13
+        const val GLOBAL_PALETTE_FLAG = 0x80
+        const val PALETTE_SIZE_BITS = 0x07
+        const val RGB_BYTES = 3
+        const val UHD_WIDTH = 3_840
+        const val UHD_HEIGHT = 2_160
+        const val OVERSIZE_HEIGHT = 2_185
         const val NEWER_VERSION = "\"v2\""
         const val STALLED_PAST_FRAME = 1_000L
         const val PADDING_BLOCKS = 4_096

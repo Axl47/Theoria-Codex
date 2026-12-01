@@ -60,6 +60,9 @@ class StreamedViewerGif internal constructor(
     var motionRule: GifMotionRule? = null
         private set
 
+    @Volatile internal var hasDecodedFrame = false
+        private set
+
     private var releasedUntilMs = Long.MAX_VALUE
 
     internal val failure: StateFlow<GifDecodeException?> = failed
@@ -115,6 +118,7 @@ class StreamedViewerGif internal constructor(
             if (pixels.size != size) pixels = IntArray(size)
             decoder.copyPixels(pixels)
             shown = frame
+            hasDecodedFrame = true
             pixels
         } catch (failure: GifDecodeException) {
             failed.value = failure

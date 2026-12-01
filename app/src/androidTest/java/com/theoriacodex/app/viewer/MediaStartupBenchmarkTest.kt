@@ -141,7 +141,7 @@ class MediaStartupBenchmarkTest {
                 .put("${prefix}_peak_rss_mb", megabytes(peak.peakRssBytes))
                 .put("${prefix}_peak_heap_delta_mb", megabytes(peak.peakBytes - peak.baselineBytes))
                 .put("diagnostics", JSONObject().put("fileMb", megabytes(fileBytes)).put("frames", played.frames)
-                    .put("motionStart", event.motionStart?.name).put("motionRule", gif.motionRule?.name).put("decoder", event.decoder?.name)
+                    .put("motionStart", event.motionStart?.name).put("motionRule", gif.motionRule?.name).put("decoder", event.decoder?.name).put("streamRejection", event.streamRejection?.name)
                     .put("connections", server.connectionCount()).put("server", served)),
         )
     }
