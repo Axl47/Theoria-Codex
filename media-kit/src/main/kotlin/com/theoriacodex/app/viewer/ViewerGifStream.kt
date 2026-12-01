@@ -222,15 +222,14 @@ private suspend fun playTransfer(
             gif.offer(view, current = true)
             showOnce()
         }
-        if (file != null) gif.settleDownload(file, current, start)
+        if (file != null) gif.settleDownload(file, start)
         null
     }.flowOn(Dispatchers.IO).filterNotNull().first()
 }
 
-private fun StreamedViewerGif.settleDownload(file: Result<ReadyGif>, current: Boolean, start: MediaStart?) {
-    val complete = timeline.value?.complete == true
-    file.exceptionOrNull()?.let { if (!complete) throw it }
-    file.getOrNull()?.atMs?.takeIf { complete || !current }?.let { start?.loaded(it) }
+private fun StreamedViewerGif.settleDownload(file: Result<ReadyGif>, start: MediaStart?) {
+    file.exceptionOrNull()?.let { if (timeline.value?.complete != true) throw it }
+    file.getOrNull()?.atMs?.let { start?.loaded(it) }
 }
 
 private class ReadyGif(val prepared: PreparedGifFile, val atMs: Long?)
