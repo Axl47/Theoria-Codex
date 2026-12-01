@@ -20,7 +20,10 @@ import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.domain.model.SourceKey
 import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,71 +42,98 @@ class ViewerGifLateRejectionTest {
 
     private data class Sample(val ready: Boolean, val loading: Boolean, val colour: Int)
 
-    @Test
-    fun `a GIF that reported ready after its first frame and then cannot decode a later frame shows the loading spinner over an empty page until a decoder paints again (ADR 0238)`() {
-        val bytes = gifDamagedAt(DAMAGED_FRAME)
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
+    private val requests = ConcurrentHashMap<String, AtomicInteger>()
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        val damaged = gifDamagedAt(DAMAGED_FRAME)
+        createContext("/") { exchange ->
             exchange.use {
-                exchange.responseHeaders.add("Content-Type", "image/gif")
-                exchange.responseHeaders.add("ETag", "\"late-rejection\"")
-                exchange.sendResponseHeaders(HTTP_OK, bytes.size.toLong())
-                exchange.responseBody.write(bytes)
+                val path = exchange.requestURI.path
+                requests.getOrPut(path) { AtomicInteger() }.incrementAndGet()
+                if (path == DAMAGED) {
+                    exchange.responseHeaders.add("Content-Type", "image/gif")
+                    exchange.responseHeaders.add("ETag", "\"late-rejection\"")
+                    exchange.sendResponseHeaders(HTTP_OK, damaged.size.toLong())
+                    exchange.responseBody.write(damaged)
+                } else {
+                    exchange.sendResponseHeaders(HTTP_NOT_FOUND, -1)
+                }
             }
         }
-        server.executor = Executors.newCachedThreadPool()
-        server.start()
+        executor = Executors.newCachedThreadPool()
+        start()
+    }
+
+    @After
+    fun stopServer() = server.stop(0)
+
+    @Test
+    fun `a GIF that reported ready after its first frame and then cannot decode a later frame shows the loading spinner over an empty page until the last-resort decoder paints, and is never streamed again (ADR 0238)`() {
+        val samples = play(DAMAGED)
+
+        assertOneStreamedCycleThenAStablePicture(samples)
+    }
+
+    @Test
+    fun `the retry after a candidate that failed to load skips a candidate every decoder rejected, so the damaged GIF is not streamed again (ADR 0238)`() {
+        val samples = play(DAMAGED, MISSING)
+
+        assertOneStreamedCycleThenAStablePicture(samples)
+        assertEquals(GIF_MOVIE_LOAD_ATTEMPTS, requests.getValue(MISSING).get())
+    }
+
+    private fun play(vararg paths: String): List<Sample> {
         var ready = false
         val events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onReady = { ready = true })
         val controls = ViewerRendererControls(
             isActive = true, isPlaying = true, showControls = false, loopPlayback = true,
             playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
         )
-        try {
-            compose.mainClock.autoAdvance = false
-            compose.setContent {
-                Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
-                    ViewerGifPlayer(
-                        SourceKey.PIXIV, listOf("http://127.0.0.1:${server.address.port}/late-rejection.gif"),
-                        Modifier.fillMaxSize(), controls = controls, events = events,
-                    )
-                }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
+                ViewerGifPlayer(
+                    SourceKey.PIXIV, paths.map { "http://127.0.0.1:${server.address.port}$it" },
+                    Modifier.fillMaxSize(), controls = controls, events = events,
+                )
             }
-            val samples = mutableListOf<Sample>()
-            val deadline = System.currentTimeMillis() + TIMEOUT_MS
-            while (System.currentTimeMillis() < deadline && Phases.of(samples)?.settled == null) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-                Thread.sleep(STEP_REAL_MS)
-                samples += Sample(ready, compose.onAllNodes(loading).fetchSemanticsNodes().isNotEmpty(), centre())
-            }
-
-            val phases = checkNotNull(Phases.of(samples)) { "never reported ready and then dropped the player: $samples" }
-            val repainted = checkNotNull(phases.repainted) { "no decoder painted after the drop: $samples" }
-            val settled = checkNotNull(phases.settled) { "the spinner stayed after a decoder painted: $samples" }
-            val atReady = samples[phases.ready]
-            assertFalse(atReady.loading)
-            assertTrue(atReady.colour in COLOURS)
-            val played = samples.subList(phases.ready, phases.dropped).map { it.colour }
-            assertTrue(COLOURS[DAMAGED_FRAME - 1] in played)
-            assertFalse(COLOURS[DAMAGED_FRAME] in played)
-            assertTrue(samples.subList(0, repainted).all { it.loading || it.colour in COLOURS })
-            assertTrue(samples.subList(phases.dropped, repainted).all { it.loading && it.colour !in COLOURS })
-            assertEquals(COLOURS[0], samples[repainted].colour)
-            assertTrue(samples[settled].colour in COLOURS)
-        } finally {
-            server.stop(0)
         }
+        val samples = mutableListOf<Sample>()
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline && Phases.of(samples)?.watched != true) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            Thread.sleep(STEP_REAL_MS)
+            samples += Sample(ready, compose.onAllNodes(loading).fetchSemanticsNodes().isNotEmpty(), centre())
+        }
+        return samples
     }
 
-    private class Phases(val ready: Int, val dropped: Int, val repainted: Int?, val settled: Int?) {
+    private fun assertOneStreamedCycleThenAStablePicture(samples: List<Sample>) {
+        val phases = checkNotNull(Phases.of(samples)) { "never reported ready and then dropped the player: $samples" }
+        val repainted = checkNotNull(phases.repainted) { "no decoder painted after the drop: $samples" }
+        assertTrue("watched too briefly after the repaint: $samples", phases.watched)
+        val atReady = samples[phases.ready]
+        assertFalse(atReady.loading)
+        assertTrue(atReady.colour in COLOURS)
+        assertTrue(samples.subList(phases.ready, phases.dropped).all { !it.loading && it.colour in COLOURS.take(DAMAGED_FRAME) })
+        assertTrue(samples.subList(0, repainted).all { it.loading || it.colour in COLOURS })
+        assertTrue("an empty page without the spinner after the drop: $samples", samples.subList(phases.dropped, repainted).all { it.loading && it.colour !in COLOURS })
+        assertEquals(COLOURS[0], samples[repainted].colour)
+        val after = samples.drop(repainted)
+        assertTrue("the page dropped again after the repaint: $samples", after.all { it.colour in COLOURS })
+        val cleared = after.indexOfFirst { !it.loading }
+        assertTrue("the spinner stayed after the repaint: $samples", cleared in 0..SPINNER_CLEAR_SAMPLES)
+        assertTrue(after.drop(cleared).none { it.loading })
+    }
+
+    private class Phases(val ready: Int, val dropped: Int, val repainted: Int?, val watched: Boolean) {
         companion object {
             fun of(samples: List<Sample>): Phases? {
                 val ready = samples.indexOfFirst { it.ready }.takeIf { it >= 0 } ?: return null
-                val dropped = (ready until samples.size).firstOrNull { samples[it].loading || samples[it].colour !in COLOURS } ?: return null
+                val second = (ready until samples.size).firstOrNull { samples[it].colour == COLOURS[DAMAGED_FRAME - 1] } ?: return null
+                val dropped = (second until samples.size).firstOrNull { samples[it].loading || samples[it].colour != COLOURS[DAMAGED_FRAME - 1] } ?: return null
                 val repainted = (dropped until samples.size).firstOrNull { samples[it].colour in COLOURS }
-                val settled = repainted?.let { (it until samples.size).firstOrNull { index -> !samples[index].loading } }
-                return Phases(ready, dropped, repainted, settled)
+                return Phases(ready, dropped, repainted, repainted != null && samples.size - repainted >= WATCH_SAMPLES)
             }
         }
     }
@@ -137,6 +167,11 @@ class ViewerGifLateRejectionTest {
         const val ALL_BITS = 0xFF.toByte()
         const val RGB_MASK = 0xFFFFFF
         const val HTTP_OK = 200
+        const val HTTP_NOT_FOUND = 404
+        const val DAMAGED = "/damaged.gif"
+        const val MISSING = "/missing.gif"
+        const val WATCH_SAMPLES = 90
+        const val SPINNER_CLEAR_SAMPLES = 2
         const val TIMEOUT_MS = 20_000L
         const val STEP_REAL_MS = 2L
         val COLOURS = listOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF0000FF.toInt(), 0xFFFFFF00.toInt())

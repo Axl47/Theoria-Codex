@@ -98,9 +98,10 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
         val display = ViewerGifRecord(start)
         state.display = display
         var loaded: GifMovieLoadResult? = null
+        val rejected = mutableSetOf<String>()
         for (attempt in 1..GIF_MOVIE_LOAD_ATTEMPTS) {
-            loaded = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent }, start, display) { state.streamed = it }
-            if (loaded != null) break
+            loaded = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent }, start, display, rejected) { state.streamed = it }
+            if (loaded != null || rejected.containsAll(locations)) break
             if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
         }
         if (loaded != null) start.loaded()
@@ -135,6 +136,7 @@ private fun ViewerGifFallbackImage(
 ) {
     val context = LocalContext.current
     var drawable by remember(location, controls.restartRequest) { mutableStateOf<android.graphics.drawable.Animatable?>(null) }
+    var settled by remember(location, controls.restartRequest) { mutableStateOf(false) }
     val shown = drawable
     ViewerPlayWhileStarted(shown, controls.isActive && controls.isPlaying, { shown?.start() }, { shown?.stop() })
     AsyncImage(
@@ -145,16 +147,19 @@ private fun ViewerGifFallbackImage(
         contentDescription = null,
         modifier = Modifier.fillMaxSize().then(modifier), contentScale = ContentScale.Fit,
         onSuccess = {
+            settled = true
             drawable = it.result.drawable as? android.graphics.drawable.Animatable
             state.display?.fallbackShown(it.result.dataSource)
             events.onReady()
         },
         onError = {
+            settled = true
             Log.w(GIF_LOG_TAG, "Coil GIF fallback failed for source=$source candidate=${state.fallbackIndex + 1}/${state.fallbackLocations.size} at ${gifLocationLabel(location)}", it.result.throwable)
             if (state.fallbackIndex < state.fallbackLocations.lastIndex) state.fallbackIndex += 1
             else { state.failed = true; state.start?.finish(MediaFailure.OTHER); events.onError("Could not play GIF") }
         },
     )
+    if (!settled) CircularProgressIndicator()
 }
 
 @Composable

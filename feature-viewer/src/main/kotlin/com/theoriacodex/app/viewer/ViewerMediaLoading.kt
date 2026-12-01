@@ -26,14 +26,17 @@ internal suspend fun loadFirstGifMovie(
     current: Flow<Boolean>,
     start: MediaStart?,
     display: ViewerGifRecord,
+    rejected: MutableSet<String>,
     show: (StreamedViewerGif?) -> Unit,
 ): GifMovieLoadResult? {
     locations.forEachIndexed { index, location ->
+        if (location in rejected) return@forEachIndexed
         val result = runCatchingPreservingCancellation {
             loadGifMovie(context, location, sourceKey, current, start, display, show)
         }
         val outcome = result.getOrNull()
         if (outcome?.movie != null) return outcome
+        if (outcome?.rejected == true) rejected += location
         val reason = outcome?.failure ?: result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"
         Log.w(
             GIF_LOG_TAG,
@@ -57,7 +60,7 @@ private suspend fun loadGifMovie(
 ): GifMovieLoadResult = withContext(Dispatchers.IO) {
     if (location.isRemoteGifLocation()) {
         val decoded = loadStreamedViewerGif(context, location, sourceKey, current, start, display, show)
-        return@withContext GifMovieLoadResult(movie = decoded, failure = if (decoded == null) "Movie decoder rejected the GIF" else null)
+        return@withContext GifMovieLoadResult(movie = decoded, failure = if (decoded == null) "Movie decoder rejected the GIF" else null, rejected = decoded == null)
     }
     val bytesResult = loadGifBytes(context, location)
     val bytes = bytesResult.bytes
@@ -67,6 +70,7 @@ private suspend fun loadGifMovie(
     GifMovieLoadResult(
         movie = decoded?.let { ViewerGifDecoded.local(it) },
         failure = if (decoded == null) "Movie decoder rejected ${bytes.size} bytes" else null,
+        rejected = decoded == null,
     )
 }
 
@@ -115,7 +119,7 @@ internal fun gifLocationLabel(location: String): String {
 }
 
 @Suppress("DEPRECATION")
-internal data class GifMovieLoadResult(val movie: ViewerGifDecoded<Movie>? = null, val failure: String? = null)
+internal data class GifMovieLoadResult(val movie: ViewerGifDecoded<Movie>? = null, val failure: String? = null, val rejected: Boolean = false)
 
 private data class GifBytesLoadResult(val bytes: ByteArray? = null, val failure: String? = null)
 
