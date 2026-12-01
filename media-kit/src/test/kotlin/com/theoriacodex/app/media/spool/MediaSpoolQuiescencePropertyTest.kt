@@ -6,7 +6,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +38,7 @@ class MediaSpoolQuiescencePropertyTest {
     @Test
     fun `seeded random opens, cancels, closes, completions, failures and clears always settle within budget with every file tracked and nothing held (ADR 0233, 0236)`() {
         val steered = (0 until SEEDS).count { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
-        assertTrue("only $steered of $SEEDS scripts reached the forced skip-a-held-victim schedule over budget", steered >= MIN_STEERED)
+        assertTrue("only $steered of $SEEDS scripts reached the forced skip-a-busy-op schedule over budget", steered >= MIN_STEERED)
     }
 
     private companion object {
@@ -58,9 +58,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val admission = MediaAdmission()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jitter = Random(seed.inv())
-    @Volatile private var steer: SpoolLockObserver? = null
-    private val observer = SpoolLockObserver { site, waitNanos, holdNanos ->
-        steer?.locked(site, waitNanos, holdNanos)
+    private val observer = SpoolLockObserver { site, _, _ ->
         if (site == SpoolLockSite.KEY || site == SpoolLockSite.DETACH || site == SpoolLockSite.RETAIN) {
             val pause = synchronized(jitter) { if (jitter.nextInt(JITTER_ONE_IN) == 0) jitter.nextLong(1, JITTER_MS) else 0L }
             if (pause > 0) Thread.sleep(pause)
@@ -86,7 +84,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         }
         onDisk().shuffled(random).forEach { request -> cancelBeforeAttach(request) }
         quiesce()
-        val steered = withTimeoutOrNull(STEER_MS) { skipAVictimHeldByAnOpenThatLeaves(current) } == true
+        val steered = withTimeoutOrNull(STEER_MS) { skipABusyPrepareOverBudget(current) } == true
         quiesce()
         try {
             assertSettled(previous, current)
@@ -98,49 +96,46 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
 
     private suspend fun quiesce() {
         jobs.joinAll()
+        spool.awaitQuiescent()
         until { scope.coroutineContext[Job]!!.children.all(Job::isCompleted) }
     }
 
-    private suspend fun skipAVictimHeldByAnOpenThatLeaves(current: Set<String>): Boolean {
+    private suspend fun skipABusyPrepareOverBudget(current: Set<String>): Boolean {
         val held = onDisk()
         val fresh = requests.filterNot(held::contains).randomOrNull(random) ?: return false
-        val victim = held.filterNot { it.key in current }.randomOrNull(random) ?: return false
-        val close = CompletableDeferred<Unit>()
-        jobs += scope.launch { spool.open(fresh, AdmissionRole.ACTIVE, { file -> file.writeBytes(bodies.getValue(fresh.url)); true }) { close.await() } }
-        until { spool.tracked()[fresh.key]?.leases?.value?.isNotEmpty() == true }
-        val holding = CountDownLatch(1)
-        val unhold = CountDownLatch(1)
-        val deciding = CountDownLatch(1)
-        val decided = CountDownLatch(1)
-        val detaches = AtomicInteger()
-        steer = SpoolLockObserver { site, _, _ ->
-            when (site) {
-                SpoolLockSite.CURRENT -> { holding.countDown(); unhold.await() }
-                SpoolLockSite.DETACH -> if (detaches.incrementAndGet() == 1) {
-                    scope.launch { spool.markCurrent(current) }
-                    Thread.sleep(ORDER_MS)
-                }
-                SpoolLockSite.RETAIN -> if (deciding.count > 0) { deciding.countDown(); decided.await() }
-                else -> Unit
+        val existing = held.filterNot { it.key in current }.randomOrNull(random) ?: return false
+        val copying = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val seedStarted = AtomicBoolean()
+        val seed = { file: File ->
+            if (seedStarted.compareAndSet(false, true)) {
+                copying.countDown()
+                finish.await()
             }
+            file.writeBytes(bodies.getValue(fresh.url))
+            true
         }
+        val opener = scope.launch { spool.open(fresh, AdmissionRole.ACTIVE, seed) { } }.also(jobs::add)
+        val waiter = scope.launch { spool.open(fresh, AdmissionRole.ACTIVE, seed) { } }.also(jobs::add)
         try {
+            until { copying.count == 0L }
+            opener.cancel()
+            val close = CompletableDeferred<Unit>()
+            val keeper = scope.launch {
+                spool.open(existing, AdmissionRole.ACTIVE, { file -> file.writeBytes(bodies.getValue(existing.url)); true }) { close.await() }
+            }.also(jobs::add)
+            until { spool.tracked()[existing.key]?.leases?.value?.isNotEmpty() == true }
             close.complete(Unit)
-            until { holding.count == 0L && fresh.key !in spool.busyKeys() }
-            delay(ORDER_MS)
-            val reopen = scope.launch { spool.open(victim, AdmissionRole.ACTIVE) { } }.also(jobs::add)
-            until { victim.key in spool.busyKeys() }
-            unhold.countDown()
-            until { deciding.count == 0L }
-            val onDisk = directory.listFiles().orEmpty().filter(File::isFile)
-            val pressed = onDisk.size > BUDGET_FILES || onDisk.sumOf(File::length) > BUDGET_BYTES
-            reopen.cancel()
-            until { victim.key !in spool.busyKeys() }
+            keeper.join()
+            until { spool.isRetentionIdle() && spool.busyKeys() == setOf(fresh.key) }
+            val onDiskCount = directory.listFiles().orEmpty().count(File::isFile) + 1
+            val onDiskBytes = directory.listFiles().orEmpty().filter(File::isFile).sumOf(File::length) + bodies.getValue(fresh.url).size
+            val pressed = onDiskCount > BUDGET_FILES || onDiskBytes > BUDGET_BYTES
+            waiter.cancel()
+            finish.countDown()
             return pressed
         } finally {
-            steer = null
-            unhold.countDown()
-            decided.countDown()
+            finish.countDown()
         }
     }
 
@@ -168,8 +163,17 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             9 -> modes[request.url] = Mode.FAIL
             10 -> jobs += scope.launch { spool.clear() }
             11 -> scope.launch { spool.clear() }.also(jobs::add).also { delay(random.nextLong(CANCEL_WITHIN_MS)) }.cancel()
+            12 -> cancelWaiterAtPublication(request)
             else -> delay(random.nextLong(PAUSE_MS))
         }
+    }
+
+    private suspend fun cancelWaiterAtPublication(request: SpoolRequest) {
+        val first = open(request)
+        val waiter = open(request)
+        handles += first
+        delay(random.nextLong(CANCEL_WITHIN_MS))
+        waiter.first.cancel()
     }
 
     private fun onDisk(): List<SpoolRequest> {
@@ -204,13 +208,17 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
 
     private suspend fun assertSettled(previous: Set<String>, current: Set<String>) {
         val label = "seed $seed"
-        assertEquals("$label: no key lock is left", emptySet<String>(), spool.busyKeys())
+        assertEquals("$label: no in-flight op is left", emptySet<String>(), spool.busyKeys())
+        assertTrue("$label: retention runner is idle", spool.isRetentionIdle())
         assertTrue("$label: no admission turn or waiter is left", admission.idle)
         val tracked = spool.tracked()
         tracked.forEach { (key, entry) ->
             val outcome = entry.state.value.outcome
             assertTrue("$label: idle entry $key failed ($outcome) but stayed", outcome != SpoolOutcome.Failed && outcome != SpoolOutcome.TooLarge)
-            assertTrue("$label: settled entry $key still has a lease or a claim", entry.leases.value.isEmpty() && entry.state.value.claims.isEmpty())
+            assertTrue(
+                "$label: settled entry $key still has a lease, reader or claim",
+                entry.leases.value.isEmpty() && entry.state.value.readers == 0 && entry.state.value.claims.isEmpty(),
+            )
         }
         val files = directory.listFiles().orEmpty().filter(File::isFile)
         files.forEach { file ->
@@ -223,8 +231,10 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             }
         }
         val survivors = files.map { it.name.substringBefore('.') }.toSet()
-        val within = files.size <= budget.maxFiles && files.sumOf(File::length) <= budget.maxBytes
-        assertTrue("$label: ${files.map { "${it.name}=${it.length()}" }} is over budget with a key that is not current", within || current.containsAll(survivors))
+        val withinDisk = files.size <= budget.maxFiles && files.sumOf(File::length) <= budget.maxBytes
+        assertTrue("$label: ${files.map { "${it.name}=${it.length()}" }} is over disk budget with a key that is not current", withinDisk || current.containsAll(survivors))
+        val withinTracked = tracked.size <= budget.maxFiles && tracked.values.sumOf { it.state.value.diskBytes } <= budget.maxBytes
+        assertTrue("$label: tracked entries ${tracked.keys} exceed budget with a key that is not current", withinTracked || current.containsAll(tracked.keys))
     }
 
     private fun serve(chain: Interceptor.Chain): Response {
@@ -248,7 +258,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private companion object {
         const val KEYS = 4
         const val STEPS = 16
-        const val OPERATIONS = 14
+        const val OPERATIONS = 15
         const val MIN_BYTES = 3_000
         const val MAX_BYTES = 6_000
         const val BUDGET_FILES = 2
@@ -261,7 +271,6 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         const val PAUSE_MS = 12L
         const val POLL_MS = 2L
         const val STEER_MS = 3_000L
-        const val ORDER_MS = 20L
         const val JITTER_ONE_IN = 2
         const val JITTER_MS = 6L
         const val HTTP_OK = 200

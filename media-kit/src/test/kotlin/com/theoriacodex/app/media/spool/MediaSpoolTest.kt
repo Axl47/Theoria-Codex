@@ -172,18 +172,21 @@ class MediaSpoolTest {
         val (current, older, newer, arriving) = listOf("a", "b", "c", "d").map { SpoolRequest("https://media.test/$it.gif", emptyMap()) }
         spool.markCurrent(listOf(current.key))
         listOf(current, older, newer).forEach { spool.open(it, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete() } }
-        until { spool.keptFile(older.key) == null && spool.busyKeys().isEmpty() }
+        spool.awaitQuiescent()
+        assertNull(spool.keptFile(older.key))
         assertNotNull(spool.keptFile(current.key))
         assertNotNull(spool.keptFile(newer.key))
 
         host.holdWholeAfter = 10
         spool.open(arriving, AdmissionRole.NEXT_SWIPE) { lease ->
             lease.views.first { it.totalLength != null }
-            until { spool.keptFile(newer.key) == null && spool.busyKeys().isEmpty() }
+            until { spool.keptFile(newer.key) == null }
+            spool.awaitQuiescent()
             assertNotNull(spool.keptFile(current.key))
             host.release()
             lease.awaitComplete()
         }
+        spool.awaitQuiescent()
         assertNull(spool.keptFile(older.key))
     }
 
@@ -416,7 +419,8 @@ class MediaSpoolTest {
         host.holdWholeAfter = 1_200
         spool.open(arriving, AdmissionRole.NEXT_SWIPE) { lease ->
             lease.views.first { it.contiguousPrefix >= 1_200 }
-            until { spool.keptFile(older.key) == null && spool.busyKeys().isEmpty() }
+            until { spool.keptFile(older.key) == null }
+            spool.awaitQuiescent()
             assertNotNull(spool.keptFile(newer.key))
             host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())

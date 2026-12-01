@@ -9,6 +9,7 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,40 @@ class SpoolLockBenchDeviceTest {
 
     @Test
     fun slowDnsCancelledDownloadFling() = fling("slow-dns", slowDnsMs = SLOW_DNS_MS)
+
+    @Test
+    fun clearSixtyFourIdleKeys() = runBlocking<Unit> {
+        assumeTrue("Pass -e $OPT_IN true to run the spool lock bench", arguments.getString(OPT_IN) == "true")
+        val context = instrumentation.targetContext
+        val root = File(context.cacheDir, "spool-lock-bench-clear").apply { deleteRecursively(); mkdirs() }
+        val payload = gifBytes(CLEAR_FIXTURE_BYTES, seed = 7)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val samples = Collections.synchronizedList(ArrayList<Long>())
+        val observer = SpoolLockObserver { site, waitNanos, holdNanos ->
+            if (site == SpoolLockSite.CLEAR) samples.add(waitNanos + holdNanos)
+        }
+        val spool = MediaSpool(File(root, "spool"), OkHttpClient(), SpoolPolicy(maxBytes = MAX_GIF_BYTES), scope = scope, admission = MediaAdmission(), observer = observer)
+        repeat(CLEAR_KEYS) { index ->
+            spool.open(SpoolRequest(url(index), emptyMap()), AdmissionRole.VISIBLE_CARD, seed = { file -> file.writeBytes(payload); true }) { }
+        }
+        val started = System.nanoTime()
+        spool.clear()
+        val elapsedNanos = System.nanoTime() - started
+        val remaining = spool.byteCount()
+        scope.cancel()
+        val label = arguments.getString(LABEL) ?: "unlabelled"
+        val report = JSONObject().apply {
+            put("scenario", "clear-64")
+            put("label", label)
+            put("keys", CLEAR_KEYS)
+            put("elapsed_ms", elapsedNanos / NANOS_PER_MS)
+            put("remaining_bytes", remaining)
+            put("clear_lock_calls", samples.size)
+        }
+        File(context.filesDir, "spool-lock-bench-clear-64-$label.json").writeText(report.toString())
+        Log.i(TAG, "scenario=clear-64 label=$label elapsed_ms=${elapsedNanos / NANOS_PER_MS} remaining=$remaining lock_calls=${samples.size}")
+        check(remaining == 0L) { "clear-64 left $remaining bytes on disk" }
+    }
 
     private fun fling(scenario: String, slowDnsMs: Long) = runBlocking<Unit> {
         assumeTrue("Pass -e $OPT_IN true to run the spool lock bench", arguments.getString(OPT_IN) == "true")
@@ -139,7 +174,8 @@ class SpoolLockBenchDeviceTest {
     private class BenchHost(private val fixtures: List<File>, private val slowDnsMs: Long) {
         val requests: MutableList<String> = Collections.synchronizedList(ArrayList())
         private val resolved = Collections.synchronizedSet(HashSet<String>())
-        val slowLookups: Int get() = resolved.size
+        private val slowLookupCount = AtomicInteger()
+        val slowLookups: Int get() = slowLookupCount.get()
 
         val client: OkHttpClient = OkHttpClient.Builder().addInterceptor(Interceptor(::serve)).build()
 
@@ -148,7 +184,10 @@ class SpoolLockBenchDeviceTest {
             val host = request.url.host
             val index = host.substringBefore('.').removePrefix("g").toInt()
             requests += request.url.toString()
-            if (slowDnsMs > 0 && index % 2 == 0 && resolved.add(host)) lookUpIgnoringCancellation(slowDnsMs)
+            if (slowDnsMs > 0 && index % 2 == 0 && resolved.add(host)) {
+                slowLookupCount.incrementAndGet()
+                lookUpIgnoringCancellation(slowDnsMs)
+            }
             val file = fixtures[index]
             val size = file.length()
             val range = request.header("Range")?.takeIf { request.header("If-Range") == ETAG }?.removePrefix("bytes=")?.split('-')?.map(String::toLong)
@@ -196,6 +235,8 @@ class SpoolLockBenchDeviceTest {
         const val OPT_IN = "spoolLockBench"
         const val LABEL = "spoolLockBenchLabel"
         const val KEYS = 48
+        const val CLEAR_KEYS = 64
+        const val CLEAR_FIXTURE_BYTES = 16 * 1024
         val SIZES = listOf(256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 12 * 1024 * 1024)
         const val SEEDED_EVERY = 3
         const val VISIBLE = 3

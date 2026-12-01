@@ -144,6 +144,8 @@ class MediaSpoolOwnershipTest {
             host.holdWholeAfter = Long.MAX_VALUE
             checkNotNull(lease.entry.transfer).also { abandoned.complete(lease.entry to System.nanoTime()) }
         }
+        val detachMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - abandoned.await().second)
+        assertTrue("the abandoned detach took $detachMs ms after the first lease left", detachMs < DRAIN_BOUND_MS)
         val attachMs = TimeUnit.NANOSECONDS.toMillis(other.await())
         assertTrue("the other key's attach came $attachMs ms after the first lease left", attachMs < DRAIN_BOUND_MS)
         assertEquals(1, host.heldBodies.get())
