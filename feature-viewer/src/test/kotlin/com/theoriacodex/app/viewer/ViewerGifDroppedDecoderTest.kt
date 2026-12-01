@@ -36,6 +36,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -55,6 +56,10 @@ class ViewerGifDroppedDecoderTest {
     private val requests = AtomicInteger()
     private val serving = ConcurrentHashMap.newKeySet<Int>()
     private val cut = CountDownLatch(1)
+    private val finish = CountDownLatch(1)
+    private val completed = ConcurrentHashMap.newKeySet<Int>()
+    @Volatile private var validator: String? = null
+    private val failRetry = CountDownLatch(1)
     private val closeAll = CountDownLatch(1)
     private val renderGate = CountDownLatch(1)
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -63,22 +68,29 @@ class ViewerGifDroppedDecoderTest {
                 val index = requests.getAndIncrement()
                 val download = downloads.getOrNull(index)
                 if (download == null) {
+                    if (validator != null) failRetry.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
                     exchange.sendResponseHeaders(500, -1)
                     return@use
                 }
                 exchange.responseHeaders.add("Content-Type", "image/gif")
+                validator?.let { exchange.responseHeaders.add("ETag", it) }
                 exchange.sendResponseHeaders(200, download.size + UNSENT_BYTES)
                 serving += index
                 try {
                     exchange.responseBody.write(download)
                     exchange.responseBody.flush()
                     var sent = 0L
-                    while (sent < UNSENT_BYTES - 1 && !(index == 0 && cut.count == 0L) &&
+                    while (sent < UNSENT_BYTES - 1 && !(index == 0 && (cut.count == 0L || finish.count == 0L)) &&
                         !closeAll.await(TRICKLE_MS, TimeUnit.MILLISECONDS)
                     ) {
                         exchange.responseBody.write(0)
                         exchange.responseBody.flush()
                         sent += 1
+                    }
+                    if (index == 0 && finish.count == 0L) {
+                        exchange.responseBody.write(ByteArray((UNSENT_BYTES - sent).toInt()))
+                        exchange.responseBody.flush()
+                        completed += index
                     }
                 } finally {
                     serving -= index
@@ -112,12 +124,13 @@ class ViewerGifDroppedDecoderTest {
     fun stop() {
         observer.dispose()
         renderGate.countDown()
+        failRetry.countDown()
         closeAll.countDown()
         server.stop(0)
     }
 
     @Test
-    fun `a player rejected before its first frame is held while its download is open and unreachable once that download ends (ADR 0238)`() {
+    fun `a player rejected before its first frame is held while its download is open and unreachable once that download completes (ADR 0238)`() {
         downloads += damagedGif(frame = 0)
         holdRenderThread()
         open()
@@ -126,9 +139,10 @@ class ViewerGifDroppedDecoderTest {
         renderGate.countDown()
         awaitRejection()
         assertHeldWhileDownloading()
-        cut.countDown()
+        finish.countDown()
 
         assertDroppedAndUnreachable()
+        assertTrue("the rejected player's own download must have completed", 0 in completed)
     }
 
     @Test
@@ -162,14 +176,18 @@ class ViewerGifDroppedDecoderTest {
 
     @Test
     fun `a player whose download failed before the whole GIF arrived is unreachable (ADR 0238)`() {
+        validator = "\"one-version\""
         downloads += unfinishedGif()
         open()
         awaitFirstPlayer()
 
         cut.countDown()
+        stepUntil("the interrupted download was never resumed") { requests.get() == 2 }
+        assertFirstPlayerStillShown()
+        failRetry.countDown()
 
         assertDroppedAndUnreachable()
-        assertTrue(requests.get() > 1)
+        assertEquals("no other version may have taken the player's place", 1, players.size)
     }
 
     @Test
@@ -191,6 +209,7 @@ class ViewerGifDroppedDecoderTest {
         awaitFirstPlayer()
 
         locations = listOf(url())
+        stepUntil("the new locations never showed a player of their own") { players.size == 2 }
 
         assertDroppedAndUnreachable()
     }
@@ -266,6 +285,11 @@ class ViewerGifDroppedDecoderTest {
         players.first().get() == null
     }
 
+    private fun assertFirstPlayerStillShown() {
+        repeat(SETTLE_STEPS) { step() }
+        assertSame("the resumed download must belong to the player on screen", players.first().get(), pageSlot.get()?.value)
+    }
+
     private fun assertStillDownloading(requestCount: Int) {
         assertEquals(requestCount, requests.get())
         assertTrue("download $requestCount must still be open", requestCount - 1 in serving)
@@ -323,7 +347,7 @@ class ViewerGifDroppedDecoderTest {
         const val EXTENSION: Byte = 0x21
         const val COMMENT: Byte = -2
         const val BLOCK_LENGTH: Byte = -1
-        const val UNSENT_BYTES = 200L
+        const val UNSENT_BYTES = 10_000L
         const val TRICKLE_MS = 100L
         const val SETTLE_STEPS = 20
         const val TIMEOUT_MS = 20_000L

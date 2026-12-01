@@ -21,6 +21,7 @@ import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
 import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -160,6 +161,41 @@ class ViewerGifTransferLifecycleTest {
                 load.cancel()
             }
         }
+
+    @Test
+    fun `a rejected player is released before the complete file is read for the fallback decoder (ADR 0238)`() = runTest {
+        val corrupt = gifA.copyOf().also { bytes -> secondFrameLzw(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
+        val file = temporary.newFile("rejected.gif").apply { writeBytes(corrupt) }
+        val views = MutableStateFlow(SpoolView(1L, corrupt.size - 1L, corrupt.size.toLong(), null))
+        val ready = CompletableDeferred<PreparedGifFile>()
+        var rejected = WeakReference<StreamedViewerGif>(null)
+        var releasedWhenDecoding: Boolean? = null
+        val stream = ViewerGifStream(
+            path = MediaStartPath.NETWORK,
+            currentView = { views.value },
+            views = views,
+            readSpool = { view, position, buffer, offset, length -> copyPrefix(corrupt, view, position, buffer, offset, length) },
+            awaitPreparedGif = { ready.await() },
+            io = StandardTestDispatcher(testScheduler),
+            clock = { 0L },
+        )
+        val load = async {
+            streamDecoded(
+                stream, MutableStateFlow(true), start = null,
+                show = { player -> if (player != null) rejected = WeakReference(player) }, display = ViewerGifRecord(null),
+            ) { bytes -> bytes.also { releasedWhenDecoding = isCollected(rejected) } }
+        }
+        runCurrent()
+        failSecondFrame(rejected)
+        runCurrent()
+        assertFalse("the load must still hold the rejected player while the download is open", isCollected(rejected))
+
+        views.value = views.value.copy(contiguousPrefix = corrupt.size.toLong(), outcome = SpoolOutcome.Complete)
+        ready.complete(PreparedGifFile(file, playsFromFile = false))
+
+        assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
+        assertEquals(true, releasedWhenDecoding)
+    }
 
     @Test
     fun `a blocking read that throws IOException while the load is cancelled ends as cancellation instead of an error (ADR 0238)`() =
@@ -584,6 +620,21 @@ class ViewerGifTransferLifecycleTest {
         return count
     }
 
+    private fun failSecondFrame(player: WeakReference<StreamedViewerGif>) {
+        val shown = checkNotNull(player.get()) { "no player was shown" }
+        assertNotNull(shown.decodeFrame(0))
+        assertNull(shown.decodeFrame(1))
+    }
+
+    private fun isCollected(player: WeakReference<StreamedViewerGif>): Boolean {
+        repeat(GC_ATTEMPTS) {
+            System.gc()
+            if (player.get() == null) return true
+            Thread.sleep(POLL_MS)
+        }
+        return false
+    }
+
     private fun endOfFrame(bytes: ByteArray, frame: Int): Long {
         val index = GifFrameIndex(GifInput { p, b, o, l -> bytes.copyInto(b, o, p.toInt(), p.toInt() + l); l })
         var end = 0L
@@ -610,5 +661,6 @@ class ViewerGifTransferLifecycleTest {
         const val STEPS_PER_SEED = 24
         const val RANDOM_IDLE_MS = 1_000L
         const val MIN_EXERCISED = 5
+        const val GC_ATTEMPTS = 40
     }
 }
