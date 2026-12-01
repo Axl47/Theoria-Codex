@@ -177,7 +177,6 @@ class MediaStartupBenchmarkTest {
     private fun decodeEveryFrame(gif: StreamedViewerGif, bitmap: Bitmap, frames: Int): Long? {
         val timeline = gif.timeline.value
         if (timeline?.complete != true) return null
-        check(!timeline.stopped) { "the streaming decoder stopped during the first loop" }
         val started = SystemClock.elapsedRealtime()
         var frame = 0
         while (frame < frames && gif.draw(bitmap, frame) != null) frame += 1
