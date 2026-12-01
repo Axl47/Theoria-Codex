@@ -8,6 +8,7 @@ import android.graphics.Movie
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -28,6 +29,7 @@ internal class ViewerGifFrameRenderer(
 ) {
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
+    val painted by derivedStateOf { frame != null }
 
     private val requested = AtomicInteger(-1)
     private val scheduled = AtomicBoolean(false)

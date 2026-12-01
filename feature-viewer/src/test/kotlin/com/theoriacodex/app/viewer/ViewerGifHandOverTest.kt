@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -83,6 +86,39 @@ class ViewerGifHandOverTest {
         compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.BLUE }
     }
 
+    @Test
+    fun `the complete-file player shows the loading state until its renderer paints its first frame, then removes it (ADR 0238)`() {
+        val movie = ViewerGifFrameRenderer(4, 4) { bitmap, _ ->
+            movieRenderStarted.countDown()
+            movieGate.await(TIMEOUT_S, TimeUnit.SECONDS)
+            bitmap.eraseColor(Color.BLUE)
+            0
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
+                ViewerGifCompletePlayer(
+                    movie, DURATION_MS, aspectRatio = 1f, Modifier.fillMaxSize(), Modifier,
+                    ViewerRendererControls.feedCard(isActive = true), ViewerRendererEvents.feedCard {}, preview = {},
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue(movieRenderStarted.await(TIMEOUT_S, TimeUnit.SECONDS))
+        compose.waitForIdle()
+        assertTrue(movie.frame == null)
+        compose.onNode(loading).assertExists()
+
+        movieGate.countDown()
+        compose.waitUntilSettled(TIMEOUT_MS) { movie.frame != null }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.onNode(loading).assertDoesNotExist()
+        assertTrue(centre() == Color.BLUE)
+    }
+
+    private val loading = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)
+
     private fun centre(): Int {
         val pixels = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()
         return pixels[pixels.width / 2, pixels.height / 2].toArgb()
@@ -93,5 +129,6 @@ class ViewerGifHandOverTest {
         const val CANVAS_DP = 40
         const val TIMEOUT_S = 10L
         const val TIMEOUT_MS = 10_000L
+        const val DURATION_MS = 1_000L
     }
 }
