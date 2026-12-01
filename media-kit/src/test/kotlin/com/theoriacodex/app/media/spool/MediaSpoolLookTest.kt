@@ -184,7 +184,7 @@ class MediaSpoolLookTest {
 
     @Test
     fun `a look that arrives while a real open prepares the key waits, answers nothing and leaves that download alone (ADR 0236)`() = spoolTest {
-        val host = oneRequestHost()
+        val host = oneRequestHost().apply { holdWholeAfter = HELD_BYTES }
         val spool = spool(host, temporary.newFolder())
         val seeding = CompletableDeferred<Unit>()
         val seeded = CountDownLatch(1)
@@ -201,6 +201,7 @@ class MediaSpoolLookTest {
         seeded.countDown()
 
         assertNull(look.await())
+        host.release()
         assertArrayEquals(served, reader.await())
         assertEquals(1, host.requests.size)
     }
