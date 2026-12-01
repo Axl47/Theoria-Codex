@@ -259,9 +259,6 @@ internal class MediaSpool(
     private val generations = AtomicLong()
     private val transfers = mutableMapOf<String, AdmissionTransfer>()
 
-    @Volatile
-    private var retentionDeferred = false
-
     suspend fun <T> open(
         request: SpoolRequest,
         role: AdmissionRole,
@@ -302,7 +299,7 @@ internal class MediaSpool(
             if (attached.get()?.origin != SpoolOrigin.STARTED) reservation?.cancel()
             withContext(NonCancellable) {
                 val lease = attached.get()
-                if (lease != null) detach(lease) else if (retentionDeferred) evict(SpoolLockSite.DETACH)
+                if (lease != null) detach(lease) else evict()
             }
         }
     }
@@ -331,6 +328,10 @@ internal class MediaSpool(
             }
         }
     }
+
+    internal fun busyKeys(): Set<String> = keys.busy()
+
+    internal suspend fun tracked(): Map<String, SpoolEntry> = locked(SpoolLockSite.AUDIT) { entries.toMap() }
 
     suspend fun byteCount(): Long = withContext(Dispatchers.IO) { directory.listFiles().orEmpty().filter(File::isFile).sumOf(File::length) }
 
@@ -387,7 +388,7 @@ internal class MediaSpool(
         entry.lastUsed = clock()
         entry.updateConnections()
         if (starts) {
-            entry.transfer = scope.launch { SpoolTransfer(entry, client, reservation, stallMs) { settle(entry) }.run() }
+            entry.transfer = scope.launch { SpoolTransfer(entry, client, reservation, stallMs, ::settle).run() }
         }
     }
 
@@ -404,7 +405,7 @@ internal class MediaSpool(
             }
             if (idle) keepOrDrop(entry)
         }
-        evict(SpoolLockSite.DETACH)
+        evict()
     }
 
     private suspend fun keepOrDrop(entry: SpoolEntry) {
@@ -415,21 +416,8 @@ internal class MediaSpool(
         }
     }
 
-    private fun settle(entry: SpoolEntry) {
-        scope.launch {
-            val failed = locked(SpoolLockSite.SETTLE) {
-                val idle = entry.state.value.outcome.failed() && entry.leases.value.isEmpty() && entries[entry.key] === entry
-                if (idle) keys.tryLock(entry.key)?.also { entries.remove(entry.key) } else null
-            }
-            failed?.let { hold ->
-                try {
-                    drop(entry)
-                } finally {
-                    hold.release()
-                }
-            }
-            evict(SpoolLockSite.SETTLE)
-        }
+    private fun settle() {
+        scope.launch { evict() }
     }
 
     private fun newEntry(request: SpoolRequest, seed: (File) -> Boolean, transfer: AdmissionTransfer): SpoolEntry {
@@ -480,8 +468,8 @@ internal class MediaSpool(
         directory.listFiles().orEmpty().filter { keyOf(it) == key }.forEach(File::delete)
     }
 
-    private suspend fun evict(site: SpoolLockSite) = coroutineScope {
-        locked(site, ::evictions).forEach { eviction ->
+    private suspend fun evict() = coroutineScope {
+        locked(SpoolLockSite.RETAIN, ::evictions).forEach { eviction ->
             launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
                 try {
                     purge(eviction.key, eviction.entry)
@@ -497,13 +485,13 @@ internal class MediaSpool(
     private fun evictions(): List<Eviction> {
         val busy = keys.busy()
         val files = directory.listFiles().orEmpty().filter(File::isFile).groupBy(::keyOf)
-        val tracked = entries.map { (key, entry) -> SpoolUsage(key, entry.state.value, key in currentKeys, entry.lastUsed) }
+        val failed = entries.filterValues { it.state.value.outcome.failed() && it.leases.value.isEmpty() }.keys
+        val tracked = (entries - failed).map { (key, entry) -> SpoolUsage(key, entry.state.value, key in currentKeys, entry.lastUsed) }
         val untracked = (files - entries.keys - busy).map { (key, group) ->
             SpoolUsage(key, group.sumOf(File::length), retained = key in currentKeys, lastUsed = group.maxOf(File::lastModified))
         }
-        val chosen = spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles)
+        val chosen = failed + spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles)
         val evicted = chosen.mapNotNull { key -> keys.tryLock(key)?.let { hold -> Eviction(key, entries.remove(key), hold) } }
-        retentionDeferred = evicted.size < chosen.size
         synchronized(transfers) { transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null && keys.idle(key) } }
         return evicted
     }
@@ -549,7 +537,7 @@ internal class MediaSpool(
     private fun keyOf(file: File): String = file.name.substringBefore('.')
 }
 
-internal enum class SpoolLockSite { ATTACH, DETACH, SETTLE, CURRENT, COMPLETED, CLEAR, KEY, SEED, DRAIN, FENCE }
+internal enum class SpoolLockSite { ATTACH, DETACH, RETAIN, CURRENT, COMPLETED, CLEAR, KEY, SEED, DRAIN, FENCE, AUDIT }
 
 internal fun interface SpoolLockObserver {
     fun locked(site: SpoolLockSite, waitNanos: Long, holdNanos: Long)

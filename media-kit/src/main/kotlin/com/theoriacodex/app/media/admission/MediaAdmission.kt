@@ -63,6 +63,8 @@ class MediaAdmission(
 
     internal fun <T> read(value: () -> T): T = synchronized(lock, value)
 
+    internal val idle: Boolean get() = read { waiting.isEmpty() && running.isEmpty() }
+
     internal fun reserve(transfer: AdmissionTransfer): AdmissionReservation? {
         var reservation: AdmissionReservation? = null
         update {

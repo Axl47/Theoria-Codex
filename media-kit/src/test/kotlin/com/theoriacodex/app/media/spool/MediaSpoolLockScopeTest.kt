@@ -455,9 +455,16 @@ class MediaSpoolLockScopeTest {
     }
 
     @Test
-    fun `an eviction that skips a key held by an open cancelled before it attaches runs again when that open leaves (ADR 0236)`() = spoolTest {
+    fun `an eviction that skips a victim held by an open runs again when that open leaves without a lease (ADR 0236)`() = skippedWhileHeld(earlierRun = false)
+
+    @Test
+    fun `an eviction that leaves out an earlier run's file held by an open counts it when that open leaves without a lease (ADR 0236)`() =
+        skippedWhileHeld(earlierRun = true)
+
+    private fun skippedWhileHeld(earlierRun: Boolean) = spoolTest {
         val bytes = gif(SMALL)
         val host = ScriptedMediaHost(bytes)
+        val directory = temporary.newFolder()
         val armed = AtomicBoolean()
         val detaches = AtomicInteger()
         val holding = CountDownLatch(1)
@@ -469,40 +476,42 @@ class MediaSpoolLockScopeTest {
             if (!armed.get()) return@SpoolLockObserver
             when (site) {
                 SpoolLockSite.CURRENT -> { holding.countDown(); unhold.await() }
-                SpoolLockSite.DETACH -> when (detaches.incrementAndGet()) {
-                    1 -> { scope.launch { spoolRef.await().markCurrent(emptyList()) }; Thread.sleep(QUIET_MS) }
-                    2 -> { deciding.countDown(); decided.await() }
-                    else -> Unit
+                SpoolLockSite.DETACH -> if (detaches.incrementAndGet() == 1) {
+                    scope.launch { spoolRef.await().markCurrent(emptyList()) }
+                    Thread.sleep(QUIET_MS)
                 }
+                SpoolLockSite.RETAIN -> if (deciding.count > 0) { deciding.countDown(); decided.await() }
                 else -> Unit
             }
         }
-        val spool = spool(host, budget = SpoolBudget(maxFiles = 1), observer = observer).also(spoolRef::complete)
         val seed = { file: File -> file.writeBytes(bytes); true }
-        spool.open(request, AdmissionRole.ACTIVE, seed = seed) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
+        if (earlierRun) File(directory, request.key).apply { writeBytes(bytes); setLastModified(System.currentTimeMillis() - EARLIER_RUN_MS) }
+        val spool = spool(host, budget = SpoolBudget(maxFiles = 1), observer = observer, directory = directory).also(spoolRef::complete)
+        if (!earlierRun) spool.open(request, AdmissionRole.ACTIVE, seed = seed) { }
         val close = CompletableDeferred<Unit>()
         val newer = scope.async { spool.open(other, AdmissionRole.ACTIVE, seed = seed) { close.await() } }
         until { spool.completedFile(other.key) != null }
+        assertTrue("both files are on disk before the eviction", File(directory, request.key).isFile)
         armed.set(true)
-        val reopen = try {
+        try {
             close.complete(Unit)
             holding.await()
+            until { other.key !in spool.busyKeys() }
             delay(QUIET_MS)
             val reopen = scope.async { spool.open(request, AdmissionRole.ACTIVE) { } }
-            delay(QUIET_MS)
+            until { request.key in spool.busyKeys() }
             unhold.countDown()
             deciding.await()
-            assertTrue("the reopen still held its key while the eviction decided", reopen.isActive)
+            assertTrue("the reopen still holds its key, so the eviction could not claim it", request.key in spool.busyKeys() && reopen.isActive)
             reopen.cancel()
-            delay(QUIET_MS)
-            reopen
+            until { request.key !in spool.busyKeys() }
+            assertTrue("the eviction left the file while the reopen held its key", File(directory, request.key).isFile)
         } finally {
             unhold.countDown()
             decided.countDown()
         }
         newer.await()
-        runCatching { reopen.await() }
-        withTimeout(OTHER_KEY_MS) { until { spool.completedFile(request.key) == null } }
+        withTimeout(OTHER_KEY_MS) { until { !File(directory, request.key).exists() } }
         assertNotNull("the newer file the budget fits stayed", spool.completedFile(other.key))
     }
 
@@ -528,8 +537,9 @@ class MediaSpoolLockScopeTest {
         observer: SpoolLockObserver = SpoolLockObserver.None,
         budget: SpoolBudget = SpoolBudget(),
         stallMs: Long = STALL_MS,
+        directory: File = temporary.newFolder(),
     ) = MediaSpool(
-        temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = stallMs, admission = admission, drainMs = drainMs, observer = observer,
+        directory, host.client, budget = budget, scope = scope, stallMs = stallMs, admission = admission, drainMs = drainMs, observer = observer,
     )
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
@@ -548,6 +558,7 @@ class MediaSpoolLockScopeTest {
         const val LONG_DRAIN_MS = 60_000L
         const val OTHER_KEY_MS = 3_000L
         const val QUIET_MS = 300L
+        const val EARLIER_RUN_MS = 60_000L
         const val ABANDON_MS = 200L
         const val PACED_BYTES_PER_S = 1_000_000L
         const val TIMEOUT_MS = 30_000L
