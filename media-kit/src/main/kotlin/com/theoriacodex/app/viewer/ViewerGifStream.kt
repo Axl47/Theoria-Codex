@@ -67,10 +67,7 @@ internal suspend fun <T : Any> loadStreamedGif(
     try {
         decoded = streamViewerGif(context, location, source, current, start, show, display, decode)
     } finally {
-        if (decoded == null) {
-            show(null)
-            if (currentCoroutineContext().isActive) start?.attemptFailed()
-        }
+        if (decoded == null && currentCoroutineContext().isActive) start?.attemptFailed()
     }
     return decoded
 }

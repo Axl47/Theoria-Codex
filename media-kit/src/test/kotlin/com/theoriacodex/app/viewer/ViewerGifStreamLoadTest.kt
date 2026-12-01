@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import androidx.compose.ui.graphics.ImageBitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
@@ -276,7 +277,8 @@ class ViewerGifStreamLoadTest {
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
         val players = CopyOnWriteArrayList<StreamedViewerGif?>()
         val url = "http://127.0.0.1:${server.address.port}/late.gif"
-        val load = scope.async { loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add) { it } }
+        val display = ViewerGifDisplay(start)
+        val load = scope.async { loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add, display) { it } }
 
         val stopped = withTimeout(TIMEOUT_MS) { stoppedPlayer(players, stages) }
         assertSame(stopped, players.last())
@@ -285,6 +287,9 @@ class ViewerGifStreamLoadTest {
         withTimeout(TIMEOUT_MS) { until { players.last() == null } }
         assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
         assertFalse(load.isCompleted)
+        display.streamedWriter(stopped.source).publish(ImageBitmap(1, 1), 0, partial = false)
+        assertNull(display.frameFor(stopped.source))
+        assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
         stages.rest.countDown()
 
         assertEquals(UNDRAWN.size, checkNotNull(withTimeout(TIMEOUT_MS) { load.await() }).value.size)
