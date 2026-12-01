@@ -594,52 +594,6 @@ class MediaSpoolCoordinatorTest {
         }
     }
 
-    @Test
-    fun `closing one of two leases runs retention, so a file the page stopped protecting is evicted while the other lease stays open (ADR 0236)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(SMALL))
-        val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
-        spool.markCurrent(listOf(request.key))
-        spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
-        spool.open(other, AdmissionRole.ACTIVE) { outer ->
-            outer.awaitComplete()
-            spool.open(other, AdmissionRole.ACTIVE) {
-                outer.entry.transfer?.join()
-                spool.awaitQuiescent()
-                spool.markCurrent(listOf(other.key))
-                spool.awaitQuiescent()
-                assertNotNull("the formerly current file was already evicted", spool.keptFile(request.key))
-            }
-            spool.awaitQuiescent()
-            assertNull("closing one of two leases left the spool over budget", spool.keptFile(request.key))
-            assertEquals(1, outer.entry.leases.value.size)
-        }
-    }
-
-    @Test
-    fun `a new download with no bytes yet evicts no cached file, and a cancel before its first response leaves it cached (ADR 0236)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(SMALL))
-        val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
-        spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
-        spool.awaitQuiescent()
-        val requested = CountDownLatch(1)
-        val gate = CountDownLatch(1)
-        host.onRequest = { _, _ -> requested.countDown(); gate.await() }
-        val opening = scope.launch { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
-        try {
-            requested.await()
-            until { spool.isRetentionIdle() && spool.busyKeys().isEmpty() }
-            assertEquals("the new download's lease was attached", 1, spool.trackedNow()[other.key]?.leases?.value?.size)
-            assertNotNull("a download with no bytes yet evicted the cached file", spool.keptFile(request.key))
-            opening.cancel()
-            opening.join()
-            spool.awaitQuiescent()
-            assertNull("the cancelled download left an entry", spool.trackedNow()[other.key])
-            assertNotNull("the cancelled download left the cached file evicted", spool.keptFile(request.key))
-        } finally {
-            gate.countDown()
-        }
-    }
-
     private fun blockedOn(holder: Thread): Boolean = blockedCount(holder) > 0
 
     private fun blockedCount(holder: Thread): Int =

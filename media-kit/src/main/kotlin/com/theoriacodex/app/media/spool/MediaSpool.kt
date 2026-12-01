@@ -614,18 +614,10 @@ internal class MediaSpool(
 
     private fun finishNonPrepareOpLocked(key: String, op: KeyOp, scheduleRetention: Boolean) {
         val live = liveWaitersLocked(op)
-        if (live.isEmpty()) {
-            ops.remove(key, op)
-            pruneTransfersLocked()
-            if (scheduleRetention) scheduleRetentionLocked()
-            notifyIfQuiescentLocked()
-            return
-        }
         ops.remove(key, op)
-        if (admitLocked(key, live)) {
-            if (scheduleRetention) scheduleRetentionLocked()
-            notifyIfQuiescentLocked()
-        }
+        if (live.isEmpty()) pruneTransfersLocked() else admitLocked(key, live)
+        if (scheduleRetention) scheduleRetentionLocked()
+        notifyIfQuiescentLocked()
     }
 
     private fun liveWaitersLocked(op: KeyOp): List<PendingAttach> {
