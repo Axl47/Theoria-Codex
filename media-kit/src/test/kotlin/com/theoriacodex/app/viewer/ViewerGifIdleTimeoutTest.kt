@@ -67,8 +67,10 @@ class ViewerGifIdleTimeoutTest {
             val views = MutableStateFlow(SpoolView(transferId = 1, contiguousPrefix = bad.size.toLong(), totalLength = bad.size.toLong() + 100, outcome = null))
             val complete = CompletableDeferred<PreparedGifFile>()
             val stream = fakeStream(bad, views, complete, StandardTestDispatcher(testScheduler))
-            val load = async { runCatching { streamDecoded(stream, MutableStateFlow(true), start = null, show = {}) { it } } }
+            val shown = mutableListOf<StreamedViewerGif?>()
+            val load = async { runCatching { streamDecoded(stream, MutableStateFlow(true), start = null, show = shown::add) { it } } }
             runCurrent()
+            assertEquals("transfer 1 must be rejected and waiting", listOf<StreamedViewerGif?>(null), shown)
 
             advanceTimeBy(IDLE_MS / 2)
             runCurrent()
@@ -78,6 +80,7 @@ class ViewerGifIdleTimeoutTest {
             advanceTimeBy(IDLE_MS - 1)
             runCurrent()
             assertTrue("transfer 1's post-rejection idle window failed transfer 2 early", load.isActive)
+            assertEquals("transfer 2 must be rejected and waiting", listOf<StreamedViewerGif?>(null, null), shown)
 
             advanceTimeBy(1)
             runCurrent()

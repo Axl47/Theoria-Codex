@@ -40,6 +40,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,19 +82,33 @@ class ViewerGifPlayedThroughTest {
 
     @Test
     fun `a Play-once GIF with a damaged later frame never completes, and its fallback is not left paused (ADR 0238)`() =
-        assertNeverPlayedThrough(ViewerPlaybackMode.ONCE) {}
+        assertNeverPlayedThrough(ViewerPlaybackMode.ONCE)
 
     @Test
     fun `a Next-in-queue GIF with a damaged later frame never advances the queue (ADR 0238)`() =
-        assertNeverPlayedThrough(ViewerPlaybackMode.NEXT) {}
+        assertNeverPlayedThrough(ViewerPlaybackMode.NEXT)
 
     @Test
     fun `a slideshow GIF with a damaged later frame never completes, so it neither restarts nor advances (ADR 0238)`() =
-        assertNeverPlayedThrough(ViewerPlaybackMode.ONCE, slideshow = true) {}
+        assertNeverPlayedThrough(ViewerPlaybackMode.ONCE, slideshow = true)
 
     @Test
-    fun `a seek to the end past a damaged frame does not complete, because drawing the last frame decodes every frame before it (ADR 0238)`() =
-        assertNeverPlayedThrough(ViewerPlaybackMode.ONCE) { seekJumps += 1 }
+    fun `a paused seek to the end past a damaged frame drops the GIF without completing, because drawing the last frame decodes every frame before it (ADR 0238)`() {
+        body = threeFrames().also { bytes -> damageSecondFrame(bytes) }
+        val owner = open(ViewerPlaybackMode.ONCE)
+        owner.onAction(ViewerAction.TogglePlayback)
+        stepUntil("the paused GIF never showed its first frame") { centre() == RED && owner.ready() }
+        repeat(PAST_THE_END) { step() }
+        assertFalse(owner.state.value.controls.playback.playing)
+        assertTrue("only the seek may reach the damaged frame", owner.ready())
+        assertEquals(RED, centre())
+
+        seekJumps += 1
+
+        stepUntil("the seek never reached past the damaged frame") { !owner.ready() }
+        assertFalse(owner.state.value.controls.playback.playing)
+        assertEquals(emptyList<ViewerAction.PlaybackCompleted>(), completions)
+    }
 
     @Test
     fun `a Play-once GIF completes only once its last frame has been drawn (ADR 0238)`() {
@@ -111,12 +126,11 @@ class ViewerGifPlayedThroughTest {
         assertEquals(BLUE, centre())
     }
 
-    private fun assertNeverPlayedThrough(mode: ViewerPlaybackMode, slideshow: Boolean = false, act: () -> Unit) {
+    private fun assertNeverPlayedThrough(mode: ViewerPlaybackMode, slideshow: Boolean = false) {
         body = threeFrames().also { bytes -> damageSecondFrame(bytes) }
         val owner = open(mode, slideshow)
         stepUntil("the GIF never showed its first frame") { centre() == RED && owner.ready() }
         holdRenderThread()
-        act()
 
         repeat(PAST_THE_END) { step() }
         assertEquals("the damaged frame must not have been decoded yet", RED, centre())

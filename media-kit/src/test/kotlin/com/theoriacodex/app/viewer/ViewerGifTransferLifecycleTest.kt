@@ -116,6 +116,52 @@ class ViewerGifTransferLifecycleTest {
         }
 
     @Test
+    fun `a read error on a transfer that is replaced while the error is being judged never leaves that player shown or writable (ADR 0238)`() =
+        runTest {
+            for (answersBeforeSwitch in 0..1) {
+                val partial = SpoolView(1L, endOfFrame(gifA, 1), gifA.size.toLong(), null)
+                val replacement = SpoolView(2L, 0L, gifB.size.toLong(), null)
+                val views = MutableStateFlow(partial)
+                var failing = false
+                var thrown = false
+                var asked = 0
+                val shown = mutableListOf<StreamedViewerGif?>()
+                val display = ViewerGifRecord(null)
+                val stream = ViewerGifStream(
+                    path = MediaStartPath.NETWORK,
+                    currentView = { if (!thrown) views.value else if (asked++ < answersBeforeSwitch) partial else replacement },
+                    views = views,
+                    readSpool = { view, position, buffer, offset, length ->
+                        if (failing) {
+                            thrown = true
+                            throw IOException("transfer 1 part replaced")
+                        }
+                        copyPrefix(gifA, view, position, buffer, offset, length)
+                    },
+                    awaitPreparedGif = { CompletableDeferred<PreparedGifFile>().await() },
+                    io = StandardTestDispatcher(testScheduler),
+                    clock = { 0L },
+                )
+                val load = async {
+                    runCatching { streamDecoded(stream, MutableStateFlow(true), start = null, show = shown::add, display = display) { it } }
+                }
+                runCurrent()
+                val writer = display.streamedWriter(checkNotNull(shown.lastOrNull()).source)
+                assertTrue(writer.publish(0, partial = true))
+
+                failing = true
+                views.value = partial.copy(contiguousPrefix = gifA.size.toLong())
+                runCurrent()
+
+                assertTrue("the read never failed", thrown)
+                assertTrue("nothing asked which transfer is live after the error", asked > 0)
+                assertNull("switch after $answersBeforeSwitch answers left transfer 1 shown", shown.last())
+                assertFalse("switch after $answersBeforeSwitch answers left transfer 1 writable", writer.publish(1, partial = true))
+                load.cancel()
+            }
+        }
+
+    @Test
     fun `a blocking read that throws IOException while the load is cancelled ends as cancellation instead of an error (ADR 0238)`() =
         runBlocking(Dispatchers.IO) {
             withTimeout(TIMEOUT_MS) {

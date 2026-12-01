@@ -21,6 +21,7 @@ import com.theoriacodex.app.media.spool.timingFirstBytes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -146,53 +147,45 @@ private suspend fun runTransfer(
     complete: Deferred<Result<ReadyGif>>, start: MediaStart?, display: ViewerGifRecord, show: (StreamedViewerGif?) -> Unit,
 ): ViewerGifSource? {
     display.streaming()
+    val gif = stream.streamed(transferId, policy)
+    val rejected = AtomicBoolean(false)
+    var failed = false
     return try {
-        playTransfer(stream, transferId, policy, pages, complete, start, display, show)?.let { rejected ->
-            watchingProgress(stream, transferId) {
-                complete.join()
-                rejected.takeIf { stream.transferId == transferId }
-            }
+        runTransferScope(gif, stream, pages, complete, start, show, rejected::get) {
+            rejected.set(true)
+            display.rejected(gif.source)
+            show(null)
         }
     } catch (failure: IOException) {
         if (stream.transferId != transferId) null else {
             currentCoroutineContext().ensureActive()
+            failed = true
             throw failure
         }
+    } finally {
+        if (!rejected.get() && !failed && stream.transferId != transferId) { display.retire(gif.source); show(null) }
     }
 }
 
-private suspend fun playTransfer(
-    stream: ViewerGifStream, transferId: Long, policy: MediaMotionStart, pages: StateFlow<Boolean>,
-    complete: Deferred<Result<ReadyGif>>, start: MediaStart?, display: ViewerGifRecord, show: (StreamedViewerGif?) -> Unit,
-): ViewerGifSource? {
-    val gif = stream.streamed(transferId, policy)
-    var ended = false
-    return try {
-        watchingProgress(stream, transferId, skip = { gif.timeline.value?.complete == true }) {
-            streamSingleTransfer(gif, stream, pages, complete, start, show)
+private suspend fun runTransferScope(
+    gif: StreamedViewerGif, stream: ViewerGifStream, pages: StateFlow<Boolean>,
+    complete: Deferred<Result<ReadyGif>>, start: MediaStart?, show: (StreamedViewerGif?) -> Unit,
+    isRejected: () -> Boolean, onRejected: () -> Unit,
+): ViewerGifSource? = coroutineScope {
+    val idle = launch {
+        failWhenIdle(stream.views.takeWhile { it.transferId == gif.transferId }, stream.idleTimeoutMs) {
+            gif.timeline.value?.complete == true && !isRejected()
         }
+    }
+    try {
+        streamSingleTransfer(gif, stream, pages, complete, start, show)
         null
     } catch (_: GifDecodeException) {
-        if (stream.transferId != transferId) null else {
-            ended = true
-            display.rejected(gif.source)
-            show(null)
-            gif.source
+        if (stream.transferId != gif.transferId) null else {
+            onRejected()
+            complete.join()
+            gif.source.takeIf { stream.transferId == gif.transferId }
         }
-    } catch (failure: IOException) {
-        ended = stream.transferId == transferId
-        throw failure
-    } finally {
-        if (!ended && stream.transferId != transferId) { display.retire(gif.source); show(null) }
-    }
-}
-
-private suspend fun <T> watchingProgress(
-    stream: ViewerGifStream, transferId: Long, skip: () -> Boolean = { false }, block: suspend () -> T,
-): T = coroutineScope {
-    val idle = launch { failWhenIdle(stream.views.takeWhile { it.transferId == transferId }, stream.idleTimeoutMs, skip) }
-    try {
-        block()
     } finally {
         idle.cancel()
     }
@@ -275,8 +268,10 @@ internal class ViewerGifStream(
 internal suspend fun failWhenIdle(views: Flow<SpoolView>, idleTimeoutMs: Long, skip: () -> Boolean = { false }) {
     views.collectLatest { view ->
         if (view.outcome != null) return@collectLatest
-        delay(idleTimeoutMs)
-        if (!skip()) throw IOException("GIF download made no progress for $idleTimeoutMs ms")
+        while (true) {
+            delay(idleTimeoutMs)
+            if (!skip()) throw IOException("GIF download made no progress for $idleTimeoutMs ms")
+        }
     }
 }
 

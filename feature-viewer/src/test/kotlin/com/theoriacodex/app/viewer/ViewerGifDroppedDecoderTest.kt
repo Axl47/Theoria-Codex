@@ -90,6 +90,7 @@ class ViewerGifDroppedDecoderTest {
     }
 
     private val players = CopyOnWriteArrayList<WeakReference<StreamedViewerGif>>()
+    private var pageSlot = WeakReference<State<*>>(null)
     private lateinit var observer: ObserverHandle
     private var mounted by mutableStateOf(true)
     private var locations by mutableStateOf(emptyList<String>())
@@ -99,7 +100,9 @@ class ViewerGifDroppedDecoderTest {
     fun watchPlayers() {
         observer = Snapshot.registerApplyObserver { changed, _ ->
             changed.forEach { state ->
-                val player = (state as? State<*>)?.value as? StreamedViewerGif ?: return@forEach
+                val slot = state as? State<*> ?: return@forEach
+                val player = slot.value as? StreamedViewerGif ?: return@forEach
+                pageSlot = WeakReference(slot)
                 if (players.none { it.get() === player }) players += WeakReference(player)
             }
         }
@@ -114,20 +117,22 @@ class ViewerGifDroppedDecoderTest {
     }
 
     @Test
-    fun `a player rejected before its first frame is unreachable while its download is still open (ADR 0238)`() {
+    fun `a player rejected before its first frame is held while its download is open and unreachable once that download ends (ADR 0238)`() {
         downloads += damagedGif(frame = 0)
         holdRenderThread()
         open()
         awaitFirstPlayer(drawsFrame = false)
 
         renderGate.countDown()
+        awaitRejection()
+        assertHeldWhileDownloading()
+        cut.countDown()
 
         assertDroppedAndUnreachable()
-        assertStillDownloading(requestCount = 1)
     }
 
     @Test
-    fun `a player rejected after it showed frames is unreachable while its download is still open (ADR 0238)`() {
+    fun `a player rejected after it showed frames is held while its download is open and unreachable once its page is left (ADR 0238)`() {
         downloads += damagedGif(frame = 1)
         playing = false
         open()
@@ -135,9 +140,11 @@ class ViewerGifDroppedDecoderTest {
         assertEquals(RED, centre())
 
         playing = true
+        awaitRejection()
+        assertHeldWhileDownloading()
+        mounted = false
 
         assertDroppedAndUnreachable()
-        assertStillDownloading(requestCount = 1)
     }
 
     @Test
@@ -238,6 +245,19 @@ class ViewerGifDroppedDecoderTest {
     private fun assertFirstPlayerAliveAndDownloading() {
         val player = checkNotNull(players.first().get()) { "the first player must be alive before it is dropped" }
         assertFalse("the first player's download must still be open", player.timeline.value?.settled == true)
+        assertTrue(0 in serving)
+    }
+
+    private fun awaitRejection() = stepUntil("the page never dropped the player") {
+        checkNotNull(pageSlot.get()) { "the page state is gone" }.value == null
+    }
+
+    private fun assertHeldWhileDownloading() {
+        repeat(SETTLE_STEPS) {
+            step()
+            System.gc()
+        }
+        assertNotNull("the waiting load holds a rejected player", players.first().get())
         assertTrue(0 in serving)
     }
 
