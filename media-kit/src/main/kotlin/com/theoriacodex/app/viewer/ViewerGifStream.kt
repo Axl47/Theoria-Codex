@@ -196,8 +196,8 @@ private suspend fun playTransfer(
         emit(ready.await())
     }
     return combine(stream.views, pages, gif.failure, readiness) { view, current, failure, file ->
-        if (view.transferId != gif.transferId) return@combine view.transferId
-        if (failure != null) return@combine gif.settleFailure(failure, stream.view)
+        val moved = view.transferId.takeIf { it != gif.transferId } ?: failure?.let { gif.settleFailure(it, stream.view) }
+        if (moved != null) return@combine moved
         if (!shown) {
             gif.offer(view, current = false)
             showOnce()
