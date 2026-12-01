@@ -390,20 +390,9 @@ internal class MediaSpool(
             try {
                 keepOrDrop(entry, driver)
             } finally {
-                enterStateLock { finishDrainLocked(entry, op) }
+                enterStateLock { finishNonPrepareOpLocked(entry.key, op, scheduleRetention = true) }
             }
         }
-
-    private fun finishDrainLocked(entry: SpoolEntry, op: KeyOp) {
-        val transferId = op.discardTransfer
-        ops.remove(entry.key, op)
-        if (transferId == null || !discardableLocked(entry, transferId)) {
-            finishNonPrepareOpLocked(entry.key, op, scheduleRetention = true)
-            return
-        }
-        startDiscardLocked(entry, liveWaitersLocked(op).toMutableList())
-        scheduleRetentionLocked()
-    }
 
     private fun rejectedLocked(key: String): SpoolEntry? = entries[key]?.takeIf(SpoolEntry::rejected)
 
@@ -415,9 +404,7 @@ internal class MediaSpool(
         val busy = ops[entry.key]
         if (busy?.kind == KeyOpKind.DISCARD && busy.entry === entry && entry.state.value.transferId == transferId) return busy
         if (!discardableLocked(entry, transferId)) return null
-        if (busy == null) return startDiscardLocked(entry, ArrayList())
-        if (busy.kind == KeyOpKind.DRAIN && busy.entry === entry) busy.discardTransfer = transferId
-        return busy
+        return busy ?: startDiscardLocked(entry, ArrayList())
     }
 
     private fun startDiscardLocked(entry: SpoolEntry, waiters: MutableList<PendingAttach>): KeyOp {
@@ -690,7 +677,6 @@ private class KeyOp(
     val entry: SpoolEntry?,
 ) {
     lateinit var job: Job
-    var discardTransfer: Long? = null
 }
 
 internal class SpoolAudit(

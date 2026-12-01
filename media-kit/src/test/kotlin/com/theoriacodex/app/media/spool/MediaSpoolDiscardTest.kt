@@ -501,55 +501,6 @@ class MediaSpoolDiscardTest {
             spool.awaitQuiescent()
         }
 
-    @Test
-    fun `a clear that finds a drain waits for the discard it hands over before it returns (ADR 0108, 0237)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(MIB)).apply {
-            holdWholeAfter = HELD_BYTES
-            holdRanges = true
-            ignoresCancel = true
-        }
-        val directory = temporary.newFolder()
-        val (requested, cleared) = CompletableDeferred<Unit>() to CompletableDeferred<Unit>()
-        val (armed, paused, resume) = Triple(AtomicBoolean(false), CompletableDeferred<Unit>(), CountDownLatch(1))
-        val observer = SpoolLockObserver { site, _, _ ->
-            if (site == SpoolLockSite.DISCARD) requested.complete(Unit)
-            if (site == SpoolLockSite.CLEAR) cleared.complete(Unit)
-            if (site == SpoolLockSite.FENCE && armed.compareAndSet(true, false)) {
-                paused.complete(Unit)
-                resume.await()
-            }
-        }
-        val spool = spool(host, directory, drainMs = LONG_DRAIN_MS, observer = observer)
-        val opened = CompletableDeferred<Pair<SpoolEntry, Long>>()
-        val first = async {
-            spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
-                until { host.heldBodies.get() > 0 }
-                opened.complete(lease.entry to lease.view.transferId)
-            }
-        }
-        val (entry, transferId) = opened.await()
-        until { spool.audit().ops[request.key] == "DRAIN" }
-        val discard = async { spool.discard(entry, transferId) }
-        requested.await()
-        armed.set(true)
-        val clear = async { spool.clear() }
-        try {
-            cleared.await()
-            host.release()
-            paused.await()
-            assertEquals("the drain handed the key to the discard", "DISCARD", spool.audit().ops[request.key])
-            delay(SHORT_DRAIN_MS * 3)
-            assertFalse("clear returned while the handed-over discard still owned the file", clear.isCompleted)
-        } finally {
-            resume.countDown()
-            host.release()
-        }
-        clear.await()
-        discard.await()
-        first.await()
-        assertEquals(emptyList<String>(), directory.list().orEmpty().toList())
-    }
-
     private enum class Drop { LATER, PENDING, AFTER_DROP, REPLACED }
 
     private suspend fun CoroutineScope.assertDroppedEntryDiscarded(mode: Drop) {
