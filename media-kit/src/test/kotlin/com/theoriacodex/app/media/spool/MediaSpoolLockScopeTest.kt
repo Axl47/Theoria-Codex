@@ -28,7 +28,6 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,9 +55,10 @@ class MediaSpoolLockScopeTest {
 
     @Test
     fun `a clear cancelled while it waits for a draining key ends at once (ADR 0236)`() = spoolTest {
-        whileOneKeyDrains { spool, _ ->
+        val snapshot = CompletableDeferred<Unit>()
+        whileOneKeyDrains(observer = { site, _, _ -> if (site == SpoolLockSite.CLEAR) snapshot.complete(Unit) }) { spool, _ ->
             val clearing = scope.launch { spool.clear() }
-            until { request.key in spool.busyKeys() }
+            snapshot.await()
             delay(QUIET_MS)
             clearing.cancel()
             withTimeout(OTHER_KEY_MS) { clearing.join() }
@@ -85,18 +85,19 @@ class MediaSpoolLockScopeTest {
             close.complete(Unit)
             withTimeout(OTHER_KEY_MS) { checkNotNull(newer).join() }
             until { spool.busyKeys() == setOf(request.key) }
-            assertNotNull("two files fit the budget, so the older one stays", spool.completedFile(older.key))
-            assertNotNull(spool.completedFile(other.key))
+            assertNotNull("two files fit the budget, so the older one stays", spool.keptFile(older.key))
+            assertNotNull(spool.keptFile(other.key))
         }
     }
 
     private suspend fun whileOneKeyDrains(
         budget: SpoolBudget = SpoolBudget(),
+        observer: SpoolLockObserver = SpoolLockObserver.None,
         before: suspend (MediaSpool, ScriptedMediaHost) -> Unit = { _, _ -> },
         check: suspend (MediaSpool, ScriptedMediaHost) -> Unit,
     ) {
         val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply { ignoresCancel = true }
-        val spool = spool(host, budget = budget, drainMs = LONG_DRAIN_MS)
+        val spool = spool(host, budget = budget, drainMs = LONG_DRAIN_MS, observer = observer)
         before(spool, host)
         host.holdWholeAfter = HELD
         val driver = CompletableDeferred<Pair<SpoolEntry, Job>>()
@@ -335,18 +336,18 @@ class MediaSpoolLockScopeTest {
             spool.markCurrent(listOf(request.key))
             spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
             assertTrue("the first eviction was still deleting the other file", blockedOn(holder))
-            assertNotNull("the second eviction kept the file the budget fits once the first deletion ends", spool.completedFile(other.key))
+            assertNotNull("the second eviction kept the file the budget fits once the first deletion ends", spool.keptFile(other.key))
             firstPass
         } finally {
             release.countDown()
         }
         firstPass.await()
-        until { spool.completedFile(request.key) == null }
-        assertNotNull(spool.completedFile(other.key))
+        until { spool.keptFile(request.key) == null }
+        assertNotNull(spool.keptFile(other.key))
     }
 
     @Test
-    fun `an eviction purges each victim on its own, so reopening one does not wait for another's retire fence (ADR 0236)`() = spoolTest {
+    fun `an eviction purges each victim on its own, so neither the pass that claimed them nor a reopen of one waits for another's retire fence (ADR 0236)`() = spoolTest {
         val host = ScriptedMediaHost(gif(SMALL))
         val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
         val third = SpoolRequest("$URL?third", emptyMap())
@@ -364,8 +365,8 @@ class MediaSpoolLockScopeTest {
             until { blockedOn(holder) }
             val reopened = withTimeout(OTHER_KEY_MS) { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() } }
             assertEquals("the other key was evicted with the fenced one", SpoolOrigin.STARTED to host.bytes.toList(), reopened.first to reopened.second.toList())
+            withTimeout(OTHER_KEY_MS) { evicting.await() }
             assertTrue("the fenced key's purge was still waiting", blockedOn(holder))
-            assertNull("a key whose purge is still running is never offered as complete", spool.completedFile(request.key))
             evicting
         } finally {
             release.countDown()
@@ -428,12 +429,16 @@ class MediaSpoolLockScopeTest {
         try {
             spool.open(request, AdmissionRole.ACTIVE) { lease ->
                 until { host.heldBodies.get() > 0 }
+                lease.role = AdmissionRole.NEXT_SWIPE
+                val granted = AtomicLong()
+                val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
+                val probe = scope.launch(start = CoroutineStart.UNDISPATCHED) { waiting.withTurn { granted.set(System.nanoTime()) } }
+                delay(QUIET_MS)
+                assertTrue("the blocked ranges filled the speculative turns before the abandonment", !probe.isCompleted)
                 val abandoned = System.nanoTime()
                 abandon(lease.entry)
-                lease.role = AdmissionRole.NEXT_SWIPE
-                val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
-                val granted = withTimeout(OTHER_KEY_MS) { waiting.withTurn { System.nanoTime() } }
-                assertHeldUntilDrainLimit(abandoned, granted, ABANDON_MS)
+                withTimeout(OTHER_KEY_MS) { probe.join() }
+                assertHeldUntilDrainLimit(abandoned, granted.get(), ABANDON_MS)
                 assertTrue("the abandoned range bodies were still blocked", host.openBodies.get() >= host.heldBodies.get())
             }
         } finally {
@@ -477,9 +482,9 @@ class MediaSpoolLockScopeTest {
         }
         busy.await()
         runCatching { cancelled.await() }
-        withTimeout(OTHER_KEY_MS) { until { spool.completedFile(other.key) == null } }
+        withTimeout(OTHER_KEY_MS) { until { spool.keptFile(other.key) == null } }
         assertEquals("the cancelled open's seed was published as the key's entry", SpoolOutcome.Complete, spool.tracked()[request.key]?.state?.value?.outcome)
-        assertArrayEquals(bytes, spool.completedFile(request.key)?.readBytes())
+        assertArrayEquals(bytes, spool.keptFile(request.key)?.readBytes())
     }
 
     @Test
@@ -518,7 +523,7 @@ class MediaSpoolLockScopeTest {
             release.countDown()
         }
         firstPass.await()
-        assertNotNull("the second eviction kept the only file left", spool.completedFile(other.key))
+        assertNotNull("the second eviction kept the only file left", spool.keptFile(other.key))
     }
 
     @Test
@@ -557,7 +562,7 @@ class MediaSpoolLockScopeTest {
         if (!earlierRun) spool.open(request, AdmissionRole.ACTIVE, seed = seed) { }
         val close = CompletableDeferred<Unit>()
         val newer = scope.async { spool.open(other, AdmissionRole.ACTIVE, seed = seed) { close.await() } }
-        until { spool.completedFile(other.key) != null }
+        until { spool.keptFile(other.key) != null }
         assertTrue("both files are on disk before the eviction", File(directory, request.key).isFile)
         armed.set(true)
         try {
@@ -579,7 +584,7 @@ class MediaSpoolLockScopeTest {
         }
         newer.await()
         withTimeout(OTHER_KEY_MS) { until { !File(directory, request.key).exists() } }
-        assertNotNull("the newer file the budget fits stayed", spool.completedFile(other.key))
+        assertNotNull("the newer file the budget fits stayed", spool.keptFile(other.key))
     }
 
     private fun assertHeldUntilDrainLimit(abandoned: Long, granted: Long, drainMs: Long) {

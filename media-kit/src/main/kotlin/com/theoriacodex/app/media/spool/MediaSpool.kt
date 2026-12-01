@@ -241,7 +241,7 @@ internal class SpoolEntry(
 }
 
 internal class MediaSpool(
-    private val directory: File,
+    internal val directory: File,
     client: OkHttpClient,
     private val policy: SpoolPolicy = SpoolPolicy(),
     private val budget: SpoolBudget = SpoolBudget(),
@@ -307,10 +307,6 @@ internal class MediaSpool(
 
     suspend fun markCurrent(keys: Collection<String>) = locked(SpoolLockSite.CURRENT) { currentKeys = keys.toSet() }
 
-    suspend fun completedFile(key: String): File? = withContext(Dispatchers.IO) {
-        locked(SpoolLockSite.COMPLETED) { entries[key]?.finalFile?.value ?: File(directory, key).takeIf { key !in keys.busy() } }?.takeIf(::fresh)
-    }
-
     suspend fun clear() = withContext(Dispatchers.IO) {
         val known = locked(SpoolLockSite.CLEAR) { entries.keys + directory.listFiles().orEmpty().map(::keyOf) }
         sweep(known)
@@ -342,7 +338,15 @@ internal class MediaSpool(
 
     internal suspend fun tracked(): Map<String, SpoolEntry> = locked(SpoolLockSite.AUDIT) { entries.toMap() }
 
-    suspend fun byteCount(): Long = withContext(Dispatchers.IO) { directory.listFiles().orEmpty().filter(File::isFile).sumOf(File::length) }
+    suspend fun byteCount(): Long = withContext(Dispatchers.IO) {
+        (1..BYTE_COUNT_LISTINGS).firstNotNullOfOrNull { listedBytes() } ?: directory.listFiles().orEmpty().sumOf(File::length)
+    }
+
+    private fun listedBytes(): Long? {
+        val files = directory.listFiles().orEmpty().filter(File::isFile)
+        val bytes = files.sumOf(File::length)
+        return bytes.takeIf { files.all(File::exists) }
+    }
 
     private suspend fun attach(
         request: SpoolRequest,
@@ -477,9 +481,9 @@ internal class MediaSpool(
         directory.listFiles().orEmpty().filter { keyOf(it) == key }.forEach(File::delete)
     }
 
-    private suspend fun evict() = coroutineScope {
+    private suspend fun evict() {
         locked(SpoolLockSite.RETAIN, ::evictions).forEach { eviction ->
-            launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
+            scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
                 try {
                     purge(eviction.key, eviction.entry)
                 } finally {
@@ -550,7 +554,7 @@ internal class MediaSpool(
     private fun keyOf(file: File): String = file.name.substringBefore('.')
 }
 
-internal enum class SpoolLockSite { ATTACH, DETACH, RETAIN, CURRENT, COMPLETED, CLEAR, KEY, SEED, DRAIN, FENCE, AUDIT }
+internal enum class SpoolLockSite { ATTACH, DETACH, RETAIN, CURRENT, CLEAR, KEY, SEED, DRAIN, FENCE, AUDIT }
 
 internal fun interface SpoolLockObserver {
     fun locked(site: SpoolLockSite, waitNanos: Long, holdNanos: Long)
@@ -567,3 +571,4 @@ private const val SEED_SUFFIX = ".seed"
 private const val HTTP_CLIENT_ERROR = 400
 private const val SPOOL_STALL_MS = 5_000L
 private const val SPOOL_DRAIN_MS = 250L
+private const val BYTE_COUNT_LISTINGS = 3

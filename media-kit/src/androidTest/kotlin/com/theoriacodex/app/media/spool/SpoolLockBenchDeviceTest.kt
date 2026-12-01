@@ -107,10 +107,12 @@ class SpoolLockBenchDeviceTest {
             put("opens", all.size)
             put("unfinished", unfinished)
             put("failures", JSONArray(synchronized(failures) { failures.toList() }))
+            put("slow_lookups", host.slowLookups)
         }
         File(context.filesDir, "spool-lock-bench-$scenario-$label.json").writeText(report.toString())
         Log.i(TAG, "scenario=$scenario label=$label opens=${all.size} unfinished=$unfinished failures=${failures.size} ${report.getJSONObject("summary")}")
         check(unfinished == 0 && failures.isEmpty()) { "The bench run is incomplete: $unfinished opens never ended, failures $failures" }
+        check(slowDnsMs == 0L || host.slowLookups > 0) { "The slow-DNS run made no slow lookup" }
     }
 
     private fun report(scenario: String, label: String, slowDnsMs: Long, host: BenchHost, samples: Map<String, List<Long>>) = JSONObject().apply {
@@ -137,6 +139,7 @@ class SpoolLockBenchDeviceTest {
     private class BenchHost(private val fixtures: List<File>, private val slowDnsMs: Long) {
         val requests: MutableList<String> = Collections.synchronizedList(ArrayList())
         private val resolved = Collections.synchronizedSet(HashSet<String>())
+        val slowLookups: Int get() = resolved.size
 
         val client: OkHttpClient = OkHttpClient.Builder().addInterceptor(Interceptor(::serve)).build()
 

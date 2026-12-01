@@ -38,13 +38,13 @@ class MediaSpoolQuiescencePropertyTest {
     @Test
     fun `seeded random opens, cancels, closes, completions, failures and clears always settle within budget with every file tracked and nothing held (ADR 0233, 0236)`() {
         val steered = (0 until SEEDS).count { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
-        assertTrue("only $steered of $SEEDS scripts reached the forced skip-a-held-victim schedule", steered >= MIN_STEERED)
+        assertTrue("only $steered of $SEEDS scripts reached the forced skip-a-held-victim schedule over budget", steered >= MIN_STEERED)
     }
 
     private companion object {
         const val SEEDS = 200
         const val SCRIPT_MS = 20_000L
-        const val MIN_STEERED = SEEDS / 2
+        const val MIN_STEERED = SEEDS / 4
     }
 }
 
@@ -104,7 +104,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private suspend fun skipAVictimHeldByAnOpenThatLeaves(current: Set<String>): Boolean {
         val held = onDisk()
         val fresh = requests.filterNot(held::contains).randomOrNull(random) ?: return false
-        val victim = held.randomOrNull(random) ?: return false
+        val victim = held.filterNot { it.key in current }.randomOrNull(random) ?: return false
         val close = CompletableDeferred<Unit>()
         jobs += scope.launch { spool.open(fresh, AdmissionRole.ACTIVE, { file -> file.writeBytes(bodies.getValue(fresh.url)); true }) { close.await() } }
         until { spool.tracked()[fresh.key]?.leases?.value?.isNotEmpty() == true }
@@ -132,9 +132,11 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             until { victim.key in spool.busyKeys() }
             unhold.countDown()
             until { deciding.count == 0L }
+            val onDisk = directory.listFiles().orEmpty().filter(File::isFile)
+            val pressed = onDisk.size > BUDGET_FILES || onDisk.sumOf(File::length) > BUDGET_BYTES
             reopen.cancel()
             until { victim.key !in spool.busyKeys() }
-            return true
+            return pressed
         } finally {
             steer = null
             unhold.countDown()

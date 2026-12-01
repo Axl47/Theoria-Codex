@@ -172,19 +172,19 @@ class MediaSpoolTest {
         val (current, older, newer, arriving) = listOf("a", "b", "c", "d").map { SpoolRequest("https://media.test/$it.gif", emptyMap()) }
         spool.markCurrent(listOf(current.key))
         listOf(current, older, newer).forEach { spool.open(it, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete() } }
-        until { spool.completedFile(older.key) == null }
-        assertNotNull(spool.completedFile(current.key))
-        assertNotNull(spool.completedFile(newer.key))
+        until { spool.keptFile(older.key) == null }
+        assertNotNull(spool.keptFile(current.key))
+        assertNotNull(spool.keptFile(newer.key))
 
         host.holdWholeAfter = 10
         spool.open(arriving, AdmissionRole.NEXT_SWIPE) { lease ->
             lease.views.first { it.totalLength != null }
-            until { spool.completedFile(newer.key) == null }
-            assertNotNull(spool.completedFile(current.key))
+            until { spool.keptFile(newer.key) == null }
+            assertNotNull(spool.keptFile(current.key))
             host.release()
             lease.awaitComplete()
         }
-        assertNull(spool.completedFile(older.key))
+        assertNull(spool.keptFile(older.key))
     }
 
     @Test
@@ -311,7 +311,7 @@ class MediaSpoolTest {
             lease.views.first { it.contiguousPrefix >= HELD }
             spool.markCurrent(listOf(idle.key))
             spool.clear()
-            assertNull(spool.completedFile(idle.key))
+            assertNull(spool.keptFile(idle.key))
             host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
         }
@@ -381,7 +381,7 @@ class MediaSpoolTest {
         val spool = MediaSpool(folder, host.client, clock = now::get, scope = scope, stallMs = STALL_MS, admission = MediaAdmission())
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete() }
         assertTrue(File(folder, request.key).delete())
-        assertNull(spool.completedFile(request.key))
+        assertNull(spool.keptFile(request.key))
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
         now.addAndGet(SpoolBudget().maxAgeMs + AGE_MARGIN_MS)
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
@@ -416,8 +416,8 @@ class MediaSpoolTest {
         host.holdWholeAfter = 1_200
         spool.open(arriving, AdmissionRole.NEXT_SWIPE) { lease ->
             lease.views.first { it.contiguousPrefix >= 1_200 }
-            until { spool.completedFile(older.key) == null }
-            assertNotNull(spool.completedFile(newer.key))
+            until { spool.keptFile(older.key) == null }
+            assertNotNull(spool.keptFile(newer.key))
             host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
         }
@@ -536,7 +536,7 @@ class MediaSpoolTest {
         val spool = spool(host)
         val failure = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
         assertTrue("$failure", failure is SpoolFailure.Transport)
-        assertNull(spool.completedFile(request.key))
+        assertNull(spool.keptFile(request.key))
         host.bytes = gif(MIB)
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
     }

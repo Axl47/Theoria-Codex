@@ -102,7 +102,7 @@ class MediaSpoolOwnershipTest {
         host.release()
         until { host.openBodies.get() == 0 }
         delay(SETTLE_MS)
-        assertArrayEquals(current, spool.completedFile(request.key)?.readBytes())
+        assertArrayEquals(current, spool.keptFile(request.key)?.readBytes())
     }
 
     @Test
@@ -121,7 +121,7 @@ class MediaSpoolOwnershipTest {
         host.release()
         until { host.openBodies.get() == 0 }
         delay(SETTLE_MS)
-        assertArrayEquals(host.bytes, spool.completedFile(request.key)?.readBytes())
+        assertArrayEquals(host.bytes, spool.keptFile(request.key)?.readBytes())
     }
 
     @Test
@@ -151,7 +151,7 @@ class MediaSpoolOwnershipTest {
         host.release()
         driver.join()
         assertTrue(entry.part(entry.state.value.transferId).parentFile?.list().orEmpty().none { it.startsWith(entry.partPrefix) })
-        assertEquals(null, spool.completedFile(request.key))
+        assertEquals(null, spool.keptFile(request.key))
     }
 
     @Test
