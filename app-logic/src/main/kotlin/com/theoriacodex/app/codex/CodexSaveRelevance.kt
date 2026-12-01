@@ -1,11 +1,13 @@
 package com.theoriacodex.app.codex
 
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.query.matchesIncludeTermGroups
 import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import com.theoriacodex.app.recommend.evidence
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ln
 
 class CodexSaveRelevance(posts: List<Post>, searchQuery: Query? = null, private val predicted: PredictedTagIndex = PredictedTagIndex.Empty) {
@@ -19,28 +21,65 @@ class CodexSaveRelevance(posts: List<Post>, searchQuery: Query? = null, private 
     }
     val hasSignals: Boolean = tags.isNotEmpty() || groupQueries.isNotEmpty()
 
-    fun score(savedPosts: List<Post>, rarity: TagRarity = TagRarity.Uniform): Double {
-        val unique = savedPosts.distinctBy(Post::id)
-        if (unique.isEmpty()) return 0.0
-        var wholeMatches = 0.0
-        var groupMatches = 0.0
+    fun score(savedPosts: List<Post>, rarity: TagRarity = TagRarity.Uniform): Double =
+        score(SavedCodex(savedPosts) { it.matchingTags(predicted) }, rarity)
+
+    fun scoreEach(library: SavedLibrary): Map<String, Double> =
+        library.codices.mapValues { (_, codex) -> score(codex, library.rarity) }
+
+    private fun score(codex: SavedCodex, rarity: TagRarity): Double {
+        if (codex.size == 0) return 0.0
         var tagMatches = 0.0
-        for (post in unique) {
-            val matchedGroups = groupQueries.count { post.matchesIncludeTermGroups(it) }
-            if (groupQueries.isNotEmpty() && matchedGroups == groupQueries.size) wholeMatches++
-            groupMatches += matchedGroups
-            tagMatches += post.matchingTags(predicted).entries.sumOf { (token, weight) ->
-                tags[token]?.let { weight * it * rarity.weight(token) } ?: 0.0
-            }
+        var tagWeight = 0.0
+        tags.forEach { (token, weight) ->
+            val weighted = weight * rarity.weight(token)
+            tagMatches += weighted * (codex.tagTotals[token] ?: 0.0)
+            tagWeight += weighted
         }
-        val tagWeight = tags.entries.sumOf { (token, weight) -> weight * rarity.weight(token) }
-        val tagDensity = if (tagWeight == 0.0) 0.0 else tagMatches / (unique.size + SMALL_CODEX_POSTS) / tagWeight
+        val tagDensity = if (tagWeight == 0.0) 0.0 else tagMatches / (codex.size + SMALL_CODEX_POSTS) / tagWeight
         if (groupQueries.isEmpty()) return tagDensity
-        return WHOLE_QUERY_WEIGHT * wholeMatches / unique.size +
-            SEARCH_GROUP_WEIGHT * groupMatches / unique.size / groupQueries.size +
+        val matches = codex.matches(groupQueries)
+        return WHOLE_QUERY_WEIGHT * matches.wholeQuery / codex.size +
+            SEARCH_GROUP_WEIGHT * matches.groups / codex.size / groupQueries.size +
             INCIDENTAL_TAG_WEIGHT * tagDensity
     }
 }
+
+class SavedLibrary(postsByCodex: Map<String, List<Post>>, val predicted: PredictedTagIndex = PredictedTagIndex.Empty) {
+    internal val codices: Map<String, SavedCodex>
+    val rarity: TagRarity
+
+    init {
+        val tags: Map<PostId, Map<String, Double>> = postsByCodex.values.flatten().distinctBy(Post::id)
+            .associate { it.id to it.matchingTags(predicted) }
+        rarity = TagRarity.ofTags(tags.values)
+        codices = postsByCodex.mapValues { (_, saved) -> SavedCodex(saved) { tags.getValue(it.id) } }
+    }
+}
+
+internal class SavedCodex(savedPosts: List<Post>, tagsOf: (Post) -> Map<String, Double>) {
+    private val posts = savedPosts.distinctBy(Post::id)
+    private val matchesByQuery = ConcurrentHashMap<List<Query>, Lazy<GroupMatches>>()
+    val size: Int = posts.size
+    val tagTotals: Map<String, Double> = HashMap<String, Double>().apply {
+        posts.forEach { post -> tagsOf(post).forEach { (token, weight) -> merge(token, weight, Double::plus) } }
+    }
+
+    fun matches(groupQueries: List<Query>): GroupMatches = matchesByQuery.getOrPut(groupQueries) {
+        lazy {
+            var wholeQuery = 0
+            var groups = 0
+            for (post in posts) {
+                val matched = groupQueries.count { post.matchesIncludeTermGroups(it) }
+                if (matched == groupQueries.size) wholeQuery++
+                groups += matched
+            }
+            GroupMatches(wholeQuery, groups)
+        }
+    }.value
+}
+
+internal class GroupMatches(val wholeQuery: Int, val groups: Int)
 
 private const val WHOLE_QUERY_WEIGHT = 0.75
 private const val SEARCH_GROUP_WEIGHT = 0.20
@@ -54,10 +93,11 @@ class TagRarity private constructor(private val posts: Int, private val postsByT
     companion object {
         val Uniform = TagRarity(0, emptyMap())
 
-        fun of(library: Collection<Post>, predicted: PredictedTagIndex = PredictedTagIndex.Empty): TagRarity {
-            val unique = library.distinctBy(Post::id)
-            return TagRarity(unique.size, unique.flatMap { it.matchingTags(predicted).keys }.groupingBy { it }.eachCount())
-        }
+        fun of(library: Collection<Post>, predicted: PredictedTagIndex = PredictedTagIndex.Empty): TagRarity =
+            ofTags(library.distinctBy(Post::id).map { it.matchingTags(predicted) })
+
+        internal fun ofTags(tagsByPost: Collection<Map<String, Double>>): TagRarity =
+            TagRarity(tagsByPost.size, tagsByPost.flatMap { it.keys }.groupingBy { it }.eachCount())
     }
 }
 

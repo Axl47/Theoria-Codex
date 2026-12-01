@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.codex.SaveTarget
 import com.theoriacodex.app.codex.SaveSuggestions
+import com.theoriacodex.app.codex.SaveSuggestionsByPost
 import com.theoriacodex.app.codex.saveMenuTargets
 import com.theoriacodex.app.recommend.LocalTagAffinityInputs
 import com.theoriacodex.app.search.previewAspectRatio
@@ -120,7 +121,7 @@ internal fun TriageDeckArea(
 }
 
 private class ReleasedOn(val save: SaveTarget?, val hide: String?) {
-    suspend fun choice(direction: SwipeDirection, post: Post, suggestions: TriageSuggestions, removes: Boolean): TriageChoice? {
+    suspend fun choice(direction: SwipeDirection, post: Post, suggestions: SaveSuggestionsByPost, removes: Boolean): TriageChoice? {
         val saveTarget = if (direction != SwipeDirection.Up) null else when (save) {
             SaveTarget.New, SaveTarget.More -> null
             is SaveTarget.Codex -> save.suggestion

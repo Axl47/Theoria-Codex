@@ -33,7 +33,6 @@ internal class StreamedUgoiraFrames(
     private val openComplete: suspend (File) -> CompleteUgoiraFrames,
 ) : UgoiraFrameSource {
     private val index = UgoiraZipIndex(specs)
-    private var transferId: Long? = null
     private var complete: CompleteUgoiraFrames? = null
     private val prefixEntries = ArrayList<UgoiraZipEntry>()
 
@@ -41,6 +40,9 @@ internal class StreamedUgoiraFrames(
         private set
 
     var readsComplete = false
+        private set
+
+    var readFrom: SpoolView? = null
         private set
 
     override suspend fun frame(spec: UgoiraFrameSpec): ByteArray {
@@ -65,18 +67,22 @@ internal class StreamedUgoiraFrames(
     private suspend fun openCompleteArchive(): CompleteUgoiraFrames {
         readsComplete = true
         val file = archive.complete()
-        val finished = archive.views.first().transferId
-        if (finished != (transferId ?: finished)) throw SpoolRestartedException()
+        reading(archive.views.first())
         return openComplete(file).also { complete = it }
     }
 
     private fun settled(view: SpoolView, spec: UgoiraFrameSpec): Boolean {
-        if (view.transferId != (transferId ?: view.transferId.also { transferId = it })) throw SpoolRestartedException()
+        reading(view)
         if (view.outcome == null) {
             index.advance(view.contiguousPrefix) { position, buffer, offset, length -> archive.read(view, position, buffer, offset, length) }
         }
         val ready = index.entry(spec.fileName)?.let { it.dataEnd <= view.contiguousPrefix } == true
         return view.outcome != null || !index.sequential || ready
+    }
+
+    private fun reading(view: SpoolView) {
+        if (readFrom?.let { it.transferId != view.transferId } == true) throw SpoolRestartedException()
+        readFrom = view
     }
 
     override fun close() {

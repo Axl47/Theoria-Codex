@@ -98,7 +98,7 @@ class SpoolLockBenchDeviceTest {
         val record = { name: String, nanos: Long -> samples.getOrPut(name) { Collections.synchronizedList(ArrayList()) }.add(nanos) }
         val observer = SpoolLockObserver { site, waitNanos, holdNanos ->
             val name = site.name.lowercase()
-            if (site == SpoolLockSite.SEED || site == SpoolLockSite.DRAIN || site == SpoolLockSite.FENCE) {
+            if (site == SpoolLockSite.SEED || site == SpoolLockSite.DRAIN || site == SpoolLockSite.FENCE || site == SpoolLockSite.DROP) {
                 record("${name}_work", holdNanos)
             } else {
                 record("${name}_wait", waitNanos)

@@ -73,6 +73,11 @@ internal fun pngFrame(color: Int = 0xFF336699.toInt(), sizePx: Int = 2): ByteArr
 internal fun frameZip(vararg names: String, layout: ZipLayout = ZipLayout.SIZED_STORED): ByteArray =
     buildZip(names.map { name -> ZipPart(name, pngFrame()) }, layout)
 
+internal fun firstFrameEnd(zip: ByteArray): Long {
+    fun u16(at: Int) = (zip[at].toLong() and 0xFF) or ((zip[at + 1].toLong() and 0xFF) shl 8)
+    return 30L + u16(26) + u16(28) + (u16(18) or (u16(20) shl 16))
+}
+
 internal enum class ZipLayout(val deflated: Boolean, val descriptor: Boolean) {
     SIZED_STORED(deflated = false, descriptor = false),
     SIZED_DEFLATED(deflated = true, descriptor = false),

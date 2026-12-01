@@ -117,22 +117,6 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `a streamed frame that fails its checksum fails the load as damage, the proof that allows discarding a running download (ADR 0239)`() = spoolTest {
-        val zip = frameZip("0001.png", "0002.png")
-        val end = firstFrameEnd(zip).toInt()
-        val damaged = zip.copyOf().also { it[end - 1] = (it[end - 1] + 1).toByte() }
-        val host = ScriptedMediaHost(damaged).apply { holdWholeAfter = end.toLong() }
-        val directory = temporaryFolder.newFolder()
-        val client = temporaryFolder.fixtureClient(directory, frames = twoFrames, host = host)
-
-        val failure = client.observeLoad("damaged", UgoiraSizeBucket.CARD).first().exceptionOrNull()
-
-        assertTrue("$failure", failure is UgoiraFrameDamaged)
-        assertTrue(directory.spoolFiles().none { !it.name.endsWith(".part") })
-        host.release()
-    }
-
-    @Test
     fun `a later frame that fails after the download completed mid-decode discards the archive on that load (ADR 0239)`() = spoolTest {
         val directory = temporaryFolder.newFolder()
         val zip = frameZip("0001.png", "0002.png")
@@ -599,11 +583,6 @@ class PixivUgoiraSpoolTest {
     private fun centralDirectoryStart(zip: ByteArray): Long {
         val end = zip.size - END_OF_CENTRAL_DIRECTORY_BYTES
         return (0 until 4).sumOf { (zip[end + 16 + it].toLong() and 0xFF) shl (8 * it) }
-    }
-
-    private fun firstFrameEnd(zip: ByteArray): Long {
-        fun u16(at: Int) = (zip[at].toLong() and 0xFF) or ((zip[at + 1].toLong() and 0xFF) shl 8)
-        return 30L + u16(26) + u16(28) + (u16(18) or (u16(20) shl 16))
     }
 
     private fun noisyPng(sizePx: Int, seed: Int): ByteArray {

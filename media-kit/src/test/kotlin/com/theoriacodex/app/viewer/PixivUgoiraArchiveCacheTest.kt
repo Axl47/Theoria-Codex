@@ -213,6 +213,32 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
+    fun `pruning old frame lists keeps the one whose archive is still cached, so a fresh client plays it without credentials (ADR 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(
+            directory, host = host,
+            metadataFetcher = { postId, _ -> fixtureMetadata(framesJson("0001.png"), "https://example.test/$postId.zip") },
+        )
+        assertTrue(client.warmArchive("kept"))
+        val lists = File(directory, "metadata")
+        assertTrue(File(lists, "kept.json").setLastModified(HOUR_MS))
+        val uncached = File(lists, "uncached.json").apply { writeText("{}") }
+        assertTrue(uncached.setLastModified(2 * HOUR_MS))
+        repeat(UGOIRA_METADATA_MAX_FILES - 1) { File(lists, "newer-$it.json").writeText("{}") }
+
+        assertTrue(client.warmArchive("newest"))
+
+        assertFalse("pruning ran over both of the oldest lists", uncached.exists())
+        val fresh = temporaryFolder.fixtureClient(
+            directory,
+            host = host,
+            credentials = CancellingCredentialsProvider(CancellationException("no credentials")),
+        )
+        assertTrue(fresh.load("kept", UgoiraSizeBucket.CARD).isSuccess)
+    }
+
+    @Test
     fun `an archive over the compressed limit is not downloaded again (ADR 0112)`() = runIo {
         val host = ScriptedMediaHost(ByteArray((UGOIRA_MAX_COMPRESSED_BYTES + 1).toInt()))
         val client = temporaryFolder.fixtureClient(host = host)
@@ -225,5 +251,6 @@ class PixivUgoiraArchiveCacheTest {
 
     private companion object {
         const val CLOCK_STEP_MS = 5L
+        const val HOUR_MS = 3_600_000L
     }
 }

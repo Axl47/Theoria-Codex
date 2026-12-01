@@ -3,10 +3,8 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -46,36 +44,6 @@ class PixivUgoiraFramesTest {
 
         assertEquals(listOf(65, 67, 69, 71, 73, 75), sampleUgoiraFrames(archive, specs, count = 6, sizePx = 64).map { it.width })
         assertEquals(listOf(16, 16), sampleUgoiraFrames(archive, specs, count = 2, sizePx = 16).map { it.height })
-    }
-
-    @Test
-    fun `a cached archive evicted between its lookup and the read gives no sample instead of a failure, so sampling downloads it within its budget (ADR 0107)`() = runTest {
-        val evicted = File(temporaryFolder.root, "evicted.zip")
-        assertFalse(evicted.exists())
-
-        assertNull(sampleCachedUgoiraArchive(evicted, listOf(UgoiraFrameSpec("0.png", 50)), count = 1, sizePx = 16))
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `a cached archive replaced or deleted after sampling opened it samples only the version it opened (ADR 0107)`() = runTest {
-        val specs = List(2) { UgoiraFrameSpec("$it.png", 50) }
-        fun writeArchive(file: File, widthPx: Int) = ZipOutputStream(FileOutputStream(file)).use { zip ->
-            specs.forEach { spec ->
-                zip.putNextEntry(ZipEntry(spec.fileName))
-                Bitmap.createBitmap(widthPx, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, zip)
-                zip.closeEntry()
-            }
-        }
-        val cached = temporaryFolder.newFile("cached.zip").also { writeArchive(it, widthPx = OPENED_WIDTH_PX) }
-        val replacement = temporaryFolder.newFile("replacement.zip").also { writeArchive(it, widthPx = REPLACED_WIDTH_PX) }
-
-        ZipFile(cached).use { opened ->
-            assertTrue(replacement.renameTo(cached))
-            assertEquals(List(2) { OPENED_WIDTH_PX }, sampleUgoiraFrames(opened, specs, count = 2, sizePx = 8).map { it.width })
-            assertTrue(cached.delete())
-            assertEquals(List(2) { OPENED_WIDTH_PX }, sampleUgoiraFrames(opened, specs, count = 2, sizePx = 8).map { it.width })
-        }
     }
 
     @Test
@@ -201,10 +169,5 @@ class PixivUgoiraFramesTest {
             listOf(UgoiraFrameSpec("000000.jpg", 80), UgoiraFrameSpec("000001 & <b>.jpg", 16)),
             readUgoiraFrameMetadata(archive),
         )
-    }
-
-    private companion object {
-        const val OPENED_WIDTH_PX = 8
-        const val REPLACED_WIDTH_PX = 12
     }
 }

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.media.spool
 
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.network.recordingRateLimits
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
@@ -11,6 +12,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlinx.coroutines.flow.first
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -21,6 +23,31 @@ import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
+import org.junit.Assume.assumeFalse
+
+internal suspend fun MediaSpool.completeAfterRestart(host: ScriptedMediaHost, request: SpoolRequest, next: ByteArray): Triple<SpoolEntry, Long, Long> {
+    host.holdWholeAfter = HELD_BEFORE_RESTART
+    return open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+        val earlier = lease.views.first { it.contiguousPrefix >= HELD_BEFORE_RESTART }.transferId
+        host.bytes = next
+        host.etag = "\"v2\""
+        lease.role = AdmissionRole.ACTIVE
+        lease.views.first { it.transferId > earlier }
+        host.release()
+        lease.awaitComplete()
+        Triple(lease.entry, earlier, lease.view.transferId)
+    }
+}
+
+private const val HELD_BEFORE_RESTART = 64L * 1024
+
+internal suspend fun <T> readOnly(directory: File, block: suspend () -> T): T = try {
+    directory.setWritable(false)
+    assumeFalse(directory.canWrite())
+    block()
+} finally {
+    directory.setWritable(true)
+}
 
 internal class ScriptedMediaHost(
     @Volatile var bytes: ByteArray,
@@ -34,6 +61,7 @@ internal class ScriptedMediaHost(
     val cancelled = AtomicInteger()
     val throttledRanges = AtomicInteger()
     val openBodies = AtomicInteger()
+    val closedBodies = AtomicInteger()
     val heldBodies = AtomicInteger()
     private val rangeArrivals = AtomicInteger()
 
@@ -138,7 +166,10 @@ internal class ScriptedMediaHost(
         }
 
         override fun close() {
-            if (closed.compareAndSet(false, true)) openBodies.decrementAndGet()
+            if (closed.compareAndSet(false, true)) {
+                openBodies.decrementAndGet()
+                closedBodies.incrementAndGet()
+            }
             super.close()
         }
 

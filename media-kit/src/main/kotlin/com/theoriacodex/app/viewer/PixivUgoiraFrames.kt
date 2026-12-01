@@ -8,10 +8,8 @@ import java.io.File
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.runInterruptible
 
 internal typealias UgoiraFrameDecoder = suspend (
     UgoiraFrameSource, List<UgoiraFrameSpec>, UgoiraSizeBucket, suspend (UgoiraPlayback) -> Unit,
@@ -103,35 +101,21 @@ internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry): ByteArray {
     }
 }
 
-internal suspend fun sampleUgoiraFrames(archive: File, specs: List<UgoiraFrameSpec>, count: Int, sizePx: Int): List<Bitmap> =
-    ZipFile(archive).use { zip -> sampleUgoiraFrames(zip, specs, count, sizePx) }
-
-internal suspend fun sampleCachedUgoiraArchive(archive: File, specs: List<UgoiraFrameSpec>, count: Int, sizePx: Int): List<Bitmap>? {
-    val zip = try {
-        runInterruptible(Dispatchers.IO) { ZipFile(archive) }
-    } catch (error: IOException) {
-        if (archive.exists()) throw error
-        return null
-    }
-    return zip.use {
-        runInterruptible(Dispatchers.IO) { checkUgoiraArchiveEntries(it, specs) }
-        sampleUgoiraFrames(it, specs, count, sizePx)
-    }
-}
-
-internal suspend fun sampleUgoiraFrames(zip: ZipFile, specs: List<UgoiraFrameSpec>, count: Int, sizePx: Int): List<Bitmap> {
+internal suspend fun sampleUgoiraFrames(archive: File, specs: List<UgoiraFrameSpec>, count: Int, sizePx: Int): List<Bitmap> {
     if (specs.isEmpty() || count <= 0) return emptyList()
     val picked = ugoiraSampleIndices(specs, count)
-    val decoded = picked.distinct().associateWith { index ->
-        val entry = zip.getEntry(specs[index].fileName) ?: return@associateWith null
-        val bytes = readUgoiraFrame(zip, entry)
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= sizePx) sample *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    return ZipFile(archive).use { zip ->
+        val decoded = picked.distinct().associateWith { index ->
+            val entry = zip.getEntry(specs[index].fileName) ?: return@associateWith null
+            val bytes = readUgoiraFrame(zip, entry)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= sizePx) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+        picked.mapNotNull { decoded[it] }
     }
-    return picked.mapNotNull { decoded[it] }
 }
 
 internal fun ugoiraSampleIndices(specs: List<UgoiraFrameSpec>, count: Int): List<Int> {
