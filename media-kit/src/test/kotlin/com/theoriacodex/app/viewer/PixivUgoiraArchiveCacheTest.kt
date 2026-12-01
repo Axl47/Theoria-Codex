@@ -140,6 +140,21 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
+    fun `a saved offline copy whose stored frame has a flipped byte still plays, as it did before ADR 0239`() = runIo {
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
+            writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+            damageEntryData(this, "0001.png")
+        }
+        writeUgoiraFrameMetadata(saved, listOf(UgoiraFrameSpec("0001.png", 50)))
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(host = host, offlineArchiveLookup = { saved })
+
+        assertEquals(1, client.load("saved", UgoiraSizeBucket.CARD).getOrThrow().frames.size)
+
+        assertEquals(0, host.requests.size)
+    }
+
+    @Test
     fun `an offline copy onto its own source whose frame fails its checksum fails and leaves that file (ADR 0239)`() = runIo {
         val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
             writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))

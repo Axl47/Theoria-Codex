@@ -26,11 +26,11 @@ internal interface CompleteUgoiraFrames : UgoiraFrameSource {
     fun holds(entry: UgoiraZipEntry): Boolean
 }
 
-internal class ZipFileUgoiraFrames(archive: File) : CompleteUgoiraFrames {
+internal class ZipFileUgoiraFrames(archive: File, private val verify: Boolean = true) : CompleteUgoiraFrames {
     private val zip = ZipFile(archive)
 
     override suspend fun frame(spec: UgoiraFrameSpec): ByteArray =
-        readUgoiraFrame(zip, zip.getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing"))
+        readUgoiraFrame(zip, zip.getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing"), verify)
 
     override fun holds(entry: UgoiraZipEntry): Boolean = zip.getEntry(entry.name)?.let { listed ->
         listed.method == entry.method && listed.crc == entry.crc && listed.compressedSize == entry.compressedSize && listed.size == entry.size
@@ -85,7 +85,7 @@ private fun decodeUgoiraFrame(bytes: ByteArray, sampleSize: Int, sizeBucket: Ugo
     return decode(Bitmap.Config.HARDWARE) ?: decode(Bitmap.Config.ARGB_8888)
 }
 
-internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry): ByteArray {
+internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry, verify: Boolean = true): ByteArray {
     val bytes = readingUgoiraZip {
         zip.getInputStream(entry).use { input ->
             val output = ByteArrayOutputStream()
@@ -102,7 +102,7 @@ internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry): ByteArray {
             output.toByteArray()
         }
     }
-    checkUgoiraFrameIntegrity(entry, bytes.size.toLong(), CRC32().apply { update(bytes) }.value)
+    if (verify) checkUgoiraFrameIntegrity(entry, bytes.size.toLong(), CRC32().apply { update(bytes) }.value)
     return bytes
 }
 
