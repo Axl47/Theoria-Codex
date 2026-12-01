@@ -120,7 +120,7 @@ class UgoiraZipStreamTest {
 
         val damaged = zip.copyOf().also { it[dataEnd(zip, first.name) - 1] = (it[dataEnd(zip, first.name) - 1] + 1).toByte() }
         val index = indexOf(listOf(first, second)).apply { advance(damaged.size.toLong(), damaged.bytes()) }
-        assertThrows(UgoiraFrameDamaged::class.java) { checkNotNull(index.entry(first.name)).readFrame(damaged.bytes()) }
+        assertThrows(UgoiraArchiveDamaged::class.java) { checkNotNull(index.entry(first.name)).readFrame(damaged.bytes()) }
     }
 
     @Test
@@ -129,7 +129,7 @@ class UgoiraZipStreamTest {
         val zip = buildZip(listOf(lying), ZipLayout.SIZED_DEFLATED)
         val index = indexOf(listOf(first)).apply { advance(zip.size.toLong(), zip.bytes()) }
 
-        assertThrows(UgoiraFrameDamaged::class.java) { checkNotNull(index.entry(first.name)).readFrame(zip.bytes()) }
+        assertThrows(UgoiraArchiveDamaged::class.java) { checkNotNull(index.entry(first.name)).readFrame(zip.bytes()) }
     }
 
     private fun indexOf(parts: List<ZipPart>) = UgoiraZipIndex(parts.map { UgoiraFrameSpec(it.name, 50) })

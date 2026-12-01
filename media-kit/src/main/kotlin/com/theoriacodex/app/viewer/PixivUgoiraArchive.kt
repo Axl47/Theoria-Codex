@@ -1,8 +1,10 @@
 package com.theoriacodex.app.viewer
 
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 data class UgoiraFrameSpec(
@@ -16,25 +18,40 @@ internal data class UgoiraArchiveStats(
     val frameCount: Int,
 )
 
+internal class UgoiraArchiveDamaged(message: String = "Pixiv ugoira archive is damaged", cause: Throwable? = null) :
+    IOException(message, cause)
+
+internal inline fun <T> readingUgoiraZip(block: () -> T): T = try {
+    block()
+} catch (malformed: ZipException) {
+    throw UgoiraArchiveDamaged(cause = malformed)
+} catch (truncated: EOFException) {
+    throw UgoiraArchiveDamaged(cause = truncated)
+} catch (malformed: IllegalArgumentException) {
+    throw UgoiraArchiveDamaged(cause = malformed)
+}
+
 internal fun validateUgoiraArchive(
     archive: File,
     specs: List<UgoiraFrameSpec>,
     checkCancelled: () -> Unit = {},
 ): UgoiraArchiveStats {
     validateArchiveEnvelope(archive, specs)
-    return ZipFile(archive).use { zip ->
-        val entries = checkEntries(zip, specs)
-        UgoiraArchiveStats(
-            compressedBytes = archive.length(),
-            expandedBytes = measureExpandedBytes(zip, entries, checkCancelled),
-            frameCount = specs.size,
-        )
+    return readingUgoiraZip {
+        ZipFile(archive).use { zip ->
+            val entries = checkEntries(zip, specs)
+            UgoiraArchiveStats(
+                compressedBytes = archive.length(),
+                expandedBytes = measureExpandedBytes(zip, entries, checkCancelled),
+                frameCount = specs.size,
+            )
+        }
     }
 }
 
 internal fun checkUgoiraArchiveStructure(archive: File, specs: List<UgoiraFrameSpec>) {
     validateArchiveEnvelope(archive, specs)
-    ZipFile(archive).use { zip -> checkEntries(zip, specs) }
+    readingUgoiraZip { ZipFile(archive).use { zip -> checkEntries(zip, specs) } }
 }
 
 private fun checkEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>): List<ZipEntry> {
@@ -46,9 +63,9 @@ private fun checkEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>): List<ZipEn
     for (entry in zip.entries()) {
         if (entry.isDirectory) continue
         if (!isSafeUgoiraEntryName(entry.name) || !seen.add(entry.name)) {
-            throw IOException("Pixiv ugoira archive contains unsafe or duplicate entries")
+            throw UgoiraArchiveDamaged("Pixiv ugoira archive contains unsafe or duplicate entries")
         }
-        if (entry.name !in expected) throw IOException("Pixiv ugoira metadata does not match archive entries")
+        if (entry.name !in expected) throw UgoiraArchiveDamaged("Pixiv ugoira metadata does not match archive entries")
         if (entry.size > UGOIRA_MAX_FRAME_EXPANDED_BYTES) throw IOException("Pixiv ugoira frame exceeds expanded-byte limit")
         declaredBytes += entry.size.coerceAtLeast(0L)
         if (declaredBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) {
@@ -56,12 +73,12 @@ private fun checkEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>): List<ZipEn
         }
         entries += entry
     }
-    if (entries.size != expected.size) throw IOException("Pixiv ugoira metadata does not match archive entries")
+    if (entries.size != expected.size) throw UgoiraArchiveDamaged("Pixiv ugoira metadata does not match archive entries")
     return entries
 }
 
 private fun validateArchiveEnvelope(archive: File, specs: List<UgoiraFrameSpec>) {
-    if (!archive.isFile || archive.length() <= 0L) throw IOException("Pixiv ugoira archive is empty")
+    if (!archive.isFile || archive.length() <= 0L) throw UgoiraArchiveDamaged("Pixiv ugoira archive is empty")
     if (archive.length() > UGOIRA_MAX_COMPRESSED_BYTES) {
         throw IOException("Pixiv ugoira archive exceeds compressed-byte limit")
     }

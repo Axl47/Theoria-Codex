@@ -6,8 +6,10 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -96,6 +98,62 @@ class PixivUgoiraArchiveTest {
         assertThrows(IOException::class.java) {
             checkUgoiraArchiveStructure(oversizedArchive, names.map { UgoiraFrameSpec(it, 50) })
         }
+    }
+
+    @Test
+    fun `only defects that prove the archive's bytes are bad are reported as damage, never a limit or a bad frame list (ADR 0239)`() {
+        val frame = listOf(UgoiraFrameSpec("frame.jpg", 50))
+        val valid = zip("listed.zip", mapOf("frame.jpg" to byteArrayOf(1)))
+        val damaged = mapOf(
+            "empty" to (temporaryFolder.newFile("empty.zip") to frame),
+            "not a zip" to (temporaryFolder.newFile("page.zip").apply { writeText("<html></html>") } to frame),
+            "unsafe entry" to (zip("entry.zip", mapOf("../frame.jpg" to byteArrayOf(1))) to frame),
+            "unlisted entry" to (zip("extra.zip", mapOf("frame.jpg" to byteArrayOf(1), "other.jpg" to byteArrayOf(2))) to frame),
+            "missing entry" to (valid to frame + UgoiraFrameSpec("other.jpg", 50)),
+        )
+        val oversized = temporaryFolder.newFile("large.zip").also { file -> RandomAccessFile(file, "rw").use { it.setLength(UGOIRA_MAX_COMPRESSED_BYTES + 1L) } }
+        val limited = mapOf(
+            "compressed limit" to (oversized to frame),
+            "expanded limit" to (zeros("wide.zip", listOf("frame.jpg" to UGOIRA_MAX_FRAME_EXPANDED_BYTES.toInt() + 1)) to frame),
+            "frame list" to (valid to frame + frame),
+        )
+
+        damaged.forEach { (name, case) ->
+            listOf(::checkUgoiraArchiveStructure, ::validateArchive).forEach { check ->
+                val failure = runCatching { check(case.first, case.second) }.exceptionOrNull()
+                assertTrue("$name: $failure", failure is UgoiraArchiveDamaged)
+            }
+        }
+        limited.forEach { (name, case) ->
+            listOf(::checkUgoiraArchiveStructure, ::validateArchive).forEach { check ->
+                val failure = runCatching { check(case.first, case.second) }.exceptionOrNull()
+                assertTrue("$name: $failure", failure is IOException && failure !is UgoiraArchiveDamaged)
+            }
+        }
+    }
+
+    @Test
+    fun `a listed entry that cannot be inflated or fails its checksum is damage when read from the complete file (ADR 0239)`() {
+        val content = ByteArray(4_096) { (it % 7).toByte() }
+        val intact = buildZip(listOf(ZipPart("frame.jpg", content)), ZipLayout.SIZED_DEFLATED)
+        val stored = buildZip(listOf(ZipPart("frame.jpg", content)), ZipLayout.SIZED_STORED)
+        val dataStart = 30 + "frame.jpg".length
+        val cases = mapOf(
+            "inflation" to intact.copyOf().also { it[dataStart] = 0x07 },
+            "checksum" to stored.copyOf().also { it[dataStart] = (it[dataStart] + 1).toByte() },
+        )
+
+        cases.forEach { (name, bytes) ->
+            val file = temporaryFolder.newFile("$name.zip").apply { writeBytes(bytes) }
+            val failure = ZipFileUgoiraFrames(file).use { frames ->
+                runCatching { runBlocking { frames.frame(UgoiraFrameSpec("frame.jpg", 50)) } }.exceptionOrNull()
+            }
+            assertTrue("$name: $failure", failure is UgoiraArchiveDamaged)
+        }
+    }
+
+    private fun validateArchive(archive: File, specs: List<UgoiraFrameSpec>) {
+        validateUgoiraArchive(archive, specs)
     }
 
     private fun zeros(name: String, entries: List<Pair<String, Int>>): File {

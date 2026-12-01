@@ -142,14 +142,7 @@ class PixivUgoiraClient constructor(
         runCatchingPreservingCancellation {
             if (offlineArchive(postId) != null) return@runCatchingPreservingCancellation
             withCompleteDeadline {
-                withArchive(postId, role, hold) { lease, frames ->
-                    val file = lease.awaitComplete()
-                    val read = lease.view
-                    if (!isStructurallyValidArchive(file, frames)) {
-                        lease.discardArchive(read)
-                        throw InvalidUgoiraArchive()
-                    }
-                }
+                withArchive(postId, role, hold) { lease, frames -> lease.discardingDamage { checkStructure(it, frames) } }
             }
         }.isSuccess
     }
@@ -169,14 +162,9 @@ class PixivUgoiraClient constructor(
     private suspend fun sampledSpoolArchive(postId: String, count: Int, sizePx: Int): List<Bitmap>? {
         val metadata = storedMetadata(postId) ?: return null
         return spool.openIfComplete(ugoiraArchiveRequest(metadata.zipUrl, accessToken = "")) { lease ->
-            val file = lease.awaitComplete()
-            val read = lease.view
-            try {
-                if (!isStructurallyValidArchive(file, metadata.frames)) throw InvalidUgoiraArchive()
+            lease.discardingDamage { file ->
+                checkStructure(file, metadata.frames)
                 sampleUgoiraFrames(file, metadata.frames, count, sizePx)
-            } catch (error: IOException) {
-                lease.discardArchive(read)
-                throw error
             }
         }
     }
@@ -296,22 +284,22 @@ class PixivUgoiraClient constructor(
     }
 
     suspend fun copyArchiveForOffline(postId: String, destination: File) = withContext(Dispatchers.IO) {
-        offlineArchive(postId)?.let { (file, frames) -> return@withContext writeOfflineCopy(file, frames, destination) {} }
+        offlineArchive(postId)?.let { (file, frames) -> return@withContext writeOfflineCopy(file, frames, destination) }
         withCompleteDeadline {
             withArchive(postId, MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) { lease, frames ->
-                val file = lease.awaitComplete()
-                val read = lease.view
-                writeOfflineCopy(file, frames, destination) { lease.discardArchive(read) }
+                lease.discardingDamage { writeOfflineCopy(it, frames, destination) }
             }
         }
     }
 
-    private suspend fun writeOfflineCopy(source: File, frames: List<UgoiraFrameSpec>, destination: File, discardSource: suspend () -> Unit) {
+    private suspend fun writeOfflineCopy(source: File, frames: List<UgoiraFrameSpec>, destination: File) {
         if (source.canonicalPath != destination.canonicalPath) source.copyTo(destination, overwrite = true)
-        if (!isValidArchive(destination, frames)) {
+        val context = currentCoroutineContext()
+        try {
+            runInterruptible(Dispatchers.IO) { validateUgoiraArchive(destination, frames) { context.ensureActive() } }
+        } catch (invalid: IOException) {
             destination.delete()
-            discardSource()
-            throw InvalidUgoiraArchive()
+            throw invalid
         }
         writeUgoiraFrameMetadata(destination, frames)
         check(readUgoiraFrameMetadata(destination) != null) { "Could not save animation timing" }
@@ -371,25 +359,32 @@ class PixivUgoiraClient constructor(
                 continue
             } catch (failure: SpoolFailure) {
                 throw failure
-            } catch (damaged: UgoiraFrameDamaged) {
-                lease.discardArchive(checkNotNull(source.readFrom))
-                throw damaged
+            } catch (damaged: UgoiraArchiveDamaged) {
+                if (source.readsComplete) {
+                    lease.discardArchive(checkNotNull(source.readFrom))
+                    throw if (lease.origin == SpoolOrigin.COMPLETE) CachedArchiveInvalid(damaged) else damaged
+                }
             } catch (error: IOException) {
-                if (source.readsComplete || !fromPrefix) throw lease.rejected(source, error)
+                if (source.readsComplete || !fromPrefix) throw error
             }
             fromPrefix = false
         }
     }
 
-    private suspend fun SpoolLease.rejected(source: StreamedUgoiraFrames, error: IOException): IOException {
-        if (!source.readsComplete) return error
-        discardArchive(checkNotNull(source.readFrom))
-        return if (error is InvalidUgoiraArchive && origin == SpoolOrigin.COMPLETE) CachedArchiveInvalid(error) else error
+    private suspend fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames {
+        checkStructure(file, frames)
+        return ZipFileUgoiraFrames(file)
     }
 
-    private suspend fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames {
-        if (!isStructurallyValidArchive(file, frames)) throw InvalidUgoiraArchive()
-        return ZipFileUgoiraFrames(file)
+    private suspend fun <T> SpoolLease.discardingDamage(block: suspend (File) -> T): T {
+        val file = awaitComplete()
+        val read = view
+        return try {
+            block(file)
+        } catch (damaged: UgoiraArchiveDamaged) {
+            discardArchive(read)
+            throw damaged
+        }
     }
 
     private suspend fun SpoolLease.discardArchive(read: SpoolView) = withContext(NonCancellable) { discard(read) }
@@ -432,6 +427,8 @@ class PixivUgoiraClient constructor(
             when {
                 failure is SpoolFailure.TooLarge -> throw UgoiraArchiveTooLarge()
 
+                failure.cause is InvalidUgoiraArchive -> throw failure
+
                 status == 401 || status == 403 -> {
                     val current = tokens
                     tokens = tokensAfterAuthFailure(current, didRefreshAfterAuthFailure, status)
@@ -455,7 +452,7 @@ class PixivUgoiraClient constructor(
         if (stored != null && isArchiveCached(stored.zipUrl)) return stored to null
         val tokens = tokenCoordinator.activeTokens()
         cachedMetadata(postId)?.let { return it to tokens }
-        return if (role.value.onScreen) fetchMetadataWithRetry(postId, tokens) else admission.admitted(role) { fetchMetadataWithRetry(postId, tokens) }
+        return admission.admitted(role) { fetchMetadataWithRetry(postId, tokens) }
     }
 
     private suspend fun isArchiveCached(zipUrl: String): Boolean =
@@ -474,16 +471,10 @@ class PixivUgoiraClient constructor(
     }
 
     private suspend fun isStructurallyValidArchive(archive: File, frames: List<UgoiraFrameSpec>): Boolean =
-        runCatchingPreservingCancellation {
-            runInterruptible(Dispatchers.IO) { checkUgoiraArchiveStructure(archive, frames) }
-        }.isSuccess
+        runCatchingPreservingCancellation { checkStructure(archive, frames) }.isSuccess
 
-    private suspend fun isValidArchive(archive: File, frames: List<UgoiraFrameSpec>): Boolean {
-        val context = currentCoroutineContext()
-        return runCatchingPreservingCancellation {
-            runInterruptible(Dispatchers.IO) { validateUgoiraArchive(archive, frames) { context.ensureActive() } }
-        }.isSuccess
-    }
+    private suspend fun checkStructure(archive: File, frames: List<UgoiraFrameSpec>) =
+        runInterruptible(Dispatchers.IO) { checkUgoiraArchiveStructure(archive, frames) }
 
     private fun cachedMetadata(postId: String): ParsedMetadata? =
         metadataCache.get(postId)?.let { runCatching { parseMetadata(it) }.getOrNull() }
@@ -762,7 +753,7 @@ internal fun ugoiraArchiveRequest(zipUrl: String, accessToken: String): SpoolReq
 private fun checkZipSignature(file: File) {
     val signature = ByteArray(ZIP_SIGNATURE.size)
     val read = file.inputStream().use { it.read(signature) }
-    if (read != signature.size || !signature.contentEquals(ZIP_SIGNATURE)) throw IOException("Pixiv ugoira archive is not a ZIP file")
+    if (read != signature.size || !signature.contentEquals(ZIP_SIGNATURE)) throw InvalidUgoiraArchive()
 }
 
 private val ZIP_SIGNATURE = byteArrayOf(0x50, 0x4B, 0x03, 0x04)

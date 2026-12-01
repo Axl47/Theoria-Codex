@@ -86,7 +86,7 @@ internal class UgoiraZipIndex(specs: List<UgoiraFrameSpec>) {
 internal fun UgoiraZipEntry.readFrame(bytes: UgoiraArchiveBytes, checkCancelled: () -> Unit = {}): ByteArray {
     val output = ByteArray(size.toInt())
     if (method == STORED) readFully(bytes, dataStart, output, output.size) else inflate(bytes, output, checkCancelled)
-    if (CRC32().apply { update(output) }.value != crc) throw UgoiraFrameDamaged()
+    if (CRC32().apply { update(output) }.value != crc) throw UgoiraArchiveDamaged()
     return output
 }
 
@@ -101,15 +101,15 @@ private fun UgoiraZipEntry.inflate(bytes: UgoiraArchiveBytes, output: ByteArray,
             if (inflater.needsInput()) input.feed(inflater)
             val room = output.size - produced
             val count = if (room > 0) inflater.inflate(output, produced, room) else inflater.inflate(overflow)
-            if (room == 0 && count > 0 || inflater.needsDictionary()) throw UgoiraFrameDamaged()
+            if (room == 0 && count > 0 || inflater.needsDictionary()) throw UgoiraArchiveDamaged()
             produced += count
         }
     } catch (malformed: DataFormatException) {
-        throw UgoiraFrameDamaged(malformed)
+        throw UgoiraArchiveDamaged(cause = malformed)
     } finally {
         inflater.end()
     }
-    if (produced != output.size) throw UgoiraFrameDamaged()
+    if (produced != output.size) throw UgoiraArchiveDamaged()
 }
 
 private class InflaterInput(private val entry: UgoiraZipEntry, private val bytes: UgoiraArchiveBytes) {
@@ -129,7 +129,7 @@ private class InflaterInput(private val entry: UgoiraZipEntry, private val bytes
                 paddedEnd = true
                 inflater.setInput(ByteArray(1))
             }
-            else -> throw UgoiraFrameDamaged()
+            else -> throw UgoiraArchiveDamaged()
         }
     }
 }
@@ -163,5 +163,3 @@ private const val STORED = 0
 private const val DEFLATED = 8
 private const val ZIP64_SIZE = 0xFFFFFFFFL
 private const val INFLATE_BUFFER_BYTES = 32 * 1024
-
-internal class UgoiraFrameDamaged(cause: Throwable? = null) : IOException("Pixiv ugoira frame is damaged", cause)

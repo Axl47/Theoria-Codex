@@ -14,6 +14,7 @@ import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -117,10 +119,12 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `a later frame that fails after the download completed mid-decode discards the archive on that load (ADR 0239)`() = spoolTest {
+    fun `a later frame that fails its checksum after the download completed mid-decode discards the archive on that load (ADR 0239)`() = spoolTest {
         val directory = temporaryFolder.newFolder()
         val zip = frameZip("0001.png", "0002.png")
-        val host = ScriptedMediaHost(zip).apply { holdWholeAfter = firstFrameEnd(zip) }
+        val secondFrameLastByte = centralDirectoryStart(zip).toInt() - 1
+        val damaged = zip.copyOf().also { it[secondFrameLastByte] = (it[secondFrameLastByte] + 1).toByte() }
+        val host = ScriptedMediaHost(damaged).apply { holdWholeAfter = firstFrameEnd(damaged) }
         val firstRead = CompletableDeferred<Boolean>()
         val gate = CompletableDeferred<Unit>()
         val client = temporaryFolder.fixtureClient(directory, frames = twoFrames, host = host, decode = { source, frames, _, _ ->
@@ -128,7 +132,7 @@ class PixivUgoiraSpoolTest {
             firstRead.complete(source.streamed)
             gate.await()
             source.frame(frames[1])
-            throw IOException("undecodable frame")
+            error("the damaged frame must not be handed over")
         })
         val result = async { client.load("late", UgoiraSizeBucket.CARD) }
         assertTrue(firstRead.await())
@@ -159,6 +163,43 @@ class PixivUgoiraSpoolTest {
         gate.complete(Unit)
         assertTrue(warming.await())
         assertEquals(1, metadataRequests.get())
+    }
+
+    @Test
+    fun `an open page's frame-list request that is demoted mid-flight holds a speculative turn until it answers (ADR 0239)`() = spoolTest {
+        val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
+        val fetching = CompletableDeferred<Unit>()
+        val answer = CountDownLatch(1)
+        val client = temporaryFolder.fixtureClient(admission = admission, metadataFetcher = { postId, token ->
+            fetching.complete(Unit)
+            answer.await()
+            perPostMetadata()(postId, token)
+        })
+        val role = MutableStateFlow(AdmissionRole.ACTIVE)
+        val loading = async { client.observeLoad("demoted", UgoiraSizeBucket.VIEWER, role).first { it.isFailure || it.getOrThrow().isComplete } }
+        fetching.await()
+        role.value = AdmissionRole.NEXT_SWIPE
+        delay(SETTLE_MS)
+
+        val other = launch { admission.admitted(MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) {} }
+        delay(SETTLE_MS)
+        assertFalse(other.isCompleted)
+
+        answer.countDown()
+        assertTrue(loading.await().isSuccess)
+        other.join()
+    }
+
+    @Test
+    fun `an answer that is not a ZIP fails on the first download (ADR 0239)`() = spoolTest {
+        val host = ScriptedMediaHost("<html></html>".toByteArray())
+        val directory = temporaryFolder.newFolder()
+        val client = temporaryFolder.fixtureClient(directory, host = host)
+
+        assertTrue(client.load("page", UgoiraSizeBucket.CARD).isFailure)
+
+        assertEquals(1, host.requests.size)
+        assertEquals(emptyList<File>(), directory.spoolFiles())
     }
 
     @Test
@@ -239,7 +280,7 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `a streamed load reports complete only once the whole archive arrived and passed its central-directory check, so the archive stays cached (ADR 0239)`() = spoolTest {
+    fun `a streamed load reports complete only once the whole archive arrived, and the archive stays cached (ADR 0239)`() = spoolTest {
         val directory = temporaryFolder.newFolder()
         val zip = frameZip("0001.png", "0002.png")
         val host = ScriptedMediaHost(zip).apply { holdWholeAfter = centralDirectoryStart(zip) }
@@ -305,6 +346,49 @@ class PixivUgoiraSpoolTest {
             assertEquals(listOf(LISTED_PX, LISTED_PX), loading.await().getOrThrow().frames.map { it.bitmap.width })
             assertEquals(1, host.wholeRequests)
         }
+    }
+
+    @Test
+    fun `a bad unlisted copy read while streaming discards nothing, and the same load then plays the listed frames (ADR 0239)`() = spoolTest {
+        val shadow = ZipPart("0001.png", pngFrame(sizePx = SHADOWED_PX), listed = false)
+        val zip = buildZip(listOf(shadow, ZipPart("0001.png", pngFrame(sizePx = LISTED_PX)), ZipPart("0002.png", pngFrame(sizePx = LISTED_PX))))
+        val shadowDataStart = LOCAL_HEADER_BYTES + shadow.name.length
+        zip[shadowDataStart] = (zip[shadowDataStart] + 1).toByte()
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(zip).apply { holdWholeAfter = centralDirectoryStart(zip) }
+        val streamedDamage = CompletableDeferred<Unit>()
+        val client = temporaryFolder.fixtureClient(directory, frames = twoFrames, host = host, decode = { source, frames, size, publish ->
+            val watched = object : UgoiraFrameSource by source {
+                override suspend fun frame(spec: UgoiraFrameSpec) = try {
+                    source.frame(spec)
+                } catch (damage: UgoiraArchiveDamaged) {
+                    streamedDamage.complete(Unit)
+                    throw damage
+                }
+            }
+            decodeUgoiraFrames(watched, frames, size, publish)
+        })
+        val loading = async { client.load("bad-shadow", UgoiraSizeBucket.CARD) }
+        streamedDamage.await()
+        delay(SETTLE_MS)
+        assertFalse(loading.isCompleted)
+        assertEquals(1, directory.spoolFiles().count { it.name.endsWith(".part") })
+
+        host.release()
+
+        assertEquals(listOf(LISTED_PX, LISTED_PX), loading.await().getOrThrow().frames.map { it.bitmap.width })
+        assertEquals(1, host.wholeRequests)
+        assertTrue(zip.contentEquals(directory.spoolFiles().single().readBytes()))
+    }
+
+    @Test
+    fun `frames play in the frame list's order, not the order the archive stores them (ADR 0239)`() = spoolTest {
+        val zip = buildZip(listOf(ZipPart("0002.png", pngFrame(sizePx = 2)), ZipPart("0001.png", pngFrame(sizePx = LISTED_PX))))
+        val client = temporaryFolder.fixtureClient(frames = twoFrames, host = ScriptedMediaHost(zip))
+
+        val playback = client.load("reversed", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertEquals(listOf(LISTED_PX, 2), playback.frames.map { it.bitmap.width })
     }
 
     @Test
@@ -491,15 +575,19 @@ class PixivUgoiraSpoolTest {
 
     @Test
     fun `a token revoked mid-download fails the old answer, and the refreshed reopen fetches the archive again without splicing (ADR 0239)`() = spoolTest {
-        val zip = frameZip("0001.png", "0002.png")
+        val old = frameZip("0001.png", "0002.png")
+        val replacement = buildZip(listOf(ZipPart("0001.png", pngFrame(color = REPLACED_COLOR)), ZipPart("0002.png", pngFrame(color = REPLACED_COLOR))))
         val revoked = CompletableDeferred<Unit>()
-        val host = ScriptedMediaHost(zip).apply {
-            truncateAt = firstFrameEnd(zip).toInt()
+        val host = ScriptedMediaHost(old).apply {
+            truncateAt = firstFrameEnd(old).toInt()
             onRequest = { request, _ ->
                 val token = request.header("Authorization")
                 status = if (token == "Bearer access" && revoked.isCompleted) HTTP_UNAUTHORIZED else null
                 if (token == "Bearer access") revoked.complete(Unit)
-                if (token == "Bearer fresh") truncateAt = null
+                if (token == "Bearer fresh") {
+                    bytes = replacement
+                    truncateAt = null
+                }
             }
         }
         val directory = temporaryFolder.newFolder()
@@ -512,12 +600,13 @@ class PixivUgoiraSpoolTest {
         assertEquals("Bearer access", tokens.first())
         assertTrue(tokens.count { it == "Bearer access" } >= 2)
         assertEquals("Bearer fresh", tokens.last())
+        assertNull(host.requests.last().header("Range"))
         val archive = File(directory, "archives").listFiles().orEmpty().single { it.isFile }
-        assertArrayEquals(zip, archive.readBytes())
+        assertArrayEquals(replacement, archive.readBytes())
     }
 
     @Test
-    fun `the Ugoira spool and the GIF spool evict and clear only their own directories (ADR 0239)`() = spoolTest {
+    fun `GIF spool eviction and either spool's clear leave the other spool's files alone (ADR 0239)`() = spoolTest {
         val ugoiraDirectory = temporaryFolder.newFolder()
         val client = temporaryFolder.fixtureClient(ugoiraDirectory, host = ScriptedMediaHost(frameZip("0001.png")), metadataFetcher = perPostMetadata())
         repeat(3) { index -> assertTrue(client.load("post-$index", UgoiraSizeBucket.CARD).isSuccess) }
@@ -540,8 +629,10 @@ class PixivUgoiraSpoolTest {
         assertEquals(0L, client.disposableCacheBytes())
 
         assertTrue(client.load("again", UgoiraSizeBucket.CARD).isSuccess)
+        val reloaded = File(ugoiraDirectory, "archives").listFiles().orEmpty().map(File::getName).toSet()
         gifSpool.clear()
-        assertTrue(client.disposableCacheBytes() > 0L)
+        assertEquals(1, reloaded.size)
+        assertEquals(reloaded, File(ugoiraDirectory, "archives").listFiles().orEmpty().map(File::getName).toSet())
     }
 
     @Test
@@ -623,6 +714,8 @@ class PixivUgoiraSpoolTest {
         const val SHADOWED_PX = 2
         const val OVERSIZED_RESPONSE_CHARS = 70_000
         const val LISTED_PX = 4
+        const val LOCAL_HEADER_BYTES = 30
+        const val REPLACED_COLOR = 0xFF993366.toInt()
         const val POLL_MS = 10L
         const val TIMEOUT_MS = 20_000L
     }

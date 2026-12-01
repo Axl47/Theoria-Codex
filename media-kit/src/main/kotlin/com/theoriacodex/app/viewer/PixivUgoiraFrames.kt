@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import kotlinx.coroutines.currentCoroutineContext
@@ -85,20 +86,24 @@ private fun decodeUgoiraFrame(bytes: ByteArray, sampleSize: Int, sizeBucket: Ugo
 }
 
 internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry): ByteArray {
-    return zip.getInputStream(entry).use { input ->
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(32 * 1024)
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val count = input.read(buffer)
-            if (count < 0) break
-            if (output.size().toLong() + count > UGOIRA_MAX_FRAME_EXPANDED_BYTES) {
-                throw IOException("Pixiv ugoira frame exceeds expanded-byte limit")
+    val bytes = readingUgoiraZip {
+        zip.getInputStream(entry).use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (output.size().toLong() + count > UGOIRA_MAX_FRAME_EXPANDED_BYTES) {
+                    throw IOException("Pixiv ugoira frame exceeds expanded-byte limit")
+                }
+                output.write(buffer, 0, count)
             }
-            output.write(buffer, 0, count)
+            output.toByteArray()
         }
-        output.toByteArray()
     }
+    if (bytes.size.toLong() != entry.size || CRC32().apply { update(bytes) }.value != entry.crc) throw UgoiraArchiveDamaged()
+    return bytes
 }
 
 internal suspend fun sampleUgoiraFrames(archive: File, specs: List<UgoiraFrameSpec>, count: Int, sizePx: Int): List<Bitmap> {

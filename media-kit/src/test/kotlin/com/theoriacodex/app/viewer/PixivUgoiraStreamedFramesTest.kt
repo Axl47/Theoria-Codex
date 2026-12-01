@@ -44,7 +44,7 @@ class PixivUgoiraStreamedFramesTest {
     }
 
     @Test
-    fun `frames are handed over in metadata order, so a later entry that arrives first waits for the earlier one (ADR 0239)`() = runTest {
+    fun `an entry that arrives before the one asked for is kept for its own turn (ADR 0239)`() = runTest {
         val archive = FakeArchive(buildZip(listOf(b, a)))
         val frames = streamed(archive)
         archive.grow(archive.end(b.name))
@@ -94,6 +94,7 @@ class PixivUgoiraStreamedFramesTest {
         archive.grow(archive.bytes.size.toLong())
 
         assertThrows(SpoolRestartedException::class.java) { runBlockingFrame(frames, specs[1]) }
+        assertEquals(setOf(1L), archive.readTransfers)
     }
 
     @Test
@@ -131,6 +132,7 @@ class PixivUgoiraStreamedFramesTest {
 
         assertTrue(frames.readsComplete)
         assertEquals(1, archive.completions)
+        assertEquals(listOf(a.name, b.name), checkedAgainstDirectory)
     }
 
     @Test
@@ -151,11 +153,13 @@ class PixivUgoiraStreamedFramesTest {
         return result.getCompleted().getOrThrow()
     }
 
+    private val checkedAgainstDirectory = mutableListOf<String>()
+
     private fun streamed(archive: FakeArchive) = StreamedUgoiraFrames(archive, specs) {
         object : CompleteUgoiraFrames {
             override suspend fun frame(spec: UgoiraFrameSpec) = centralDirectory(spec.fileName)
 
-            override fun holds(entry: UgoiraZipEntry) = true
+            override fun holds(entry: UgoiraZipEntry) = checkedAgainstDirectory.add(entry.name)
 
             override fun close() = Unit
         }
@@ -166,10 +170,12 @@ class PixivUgoiraStreamedFramesTest {
     private class FakeArchive(var bytes: ByteArray) : GrowingUgoiraArchive {
         val state = MutableStateFlow(SpoolView(1, 0, bytes.size.toLong(), null))
         var completions = 0
+        val readTransfers = mutableSetOf<Long>()
         override val views: Flow<SpoolView> get() = state
 
         override fun read(view: SpoolView, position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
             if (state.value.transferId != view.transferId) throw SpoolRestartedException()
+            readTransfers += view.transferId
             val count = minOf(length.toLong(), view.contiguousPrefix - position).toInt()
             if (count <= 0) return -1
             bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)

@@ -72,7 +72,7 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
-    fun `an archive that fails validation is discarded (ADR 0112)`() = runIo {
+    fun `a damaged archive that fails validation is discarded, while one over a reader limit stays cached (ADR 0112, 0239)`() = runIo {
         val directory = temporaryFolder.newFolder()
         val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"))
 
@@ -87,13 +87,15 @@ class PixivUgoiraArchiveCacheTest {
             repeat((UGOIRA_MAX_FRAME_EXPANDED_BYTES / block.size).toInt() + 1) { zip.write(block) }
             zip.closeEntry()
         }
-        val bomb = temporaryFolder.fixtureClient(directory, host = ScriptedMediaHost(inflating.readBytes()))
-        assertTrue(bomb.load("inflating", UgoiraSizeBucket.CARD).isFailure)
-        assertEquals(emptyList<File>(), directory.spoolFiles())
+        val host = ScriptedMediaHost(inflating.readBytes())
+        val bomb = temporaryFolder.fixtureClient(directory, host = host)
+        repeat(2) { assertTrue(bomb.load("inflating", UgoiraSizeBucket.CARD).isFailure) }
+        assertEquals(1, directory.spoolFiles().size)
+        assertEquals(1, host.wholeRequests)
     }
 
     @Test
-    fun `a complete archive whose decode fails is discarded and the next load downloads it again (ADR 0112, 0239)`() = runIo {
+    fun `a complete archive whose decode fails without damage stays cached and plays on the next load (ADR 0112, 0239)`() = runIo {
         val directory = temporaryFolder.newFolder()
         val host = ScriptedMediaHost(frameZip("0001.png"))
         val decodes = AtomicInteger()
@@ -104,15 +106,14 @@ class PixivUgoiraArchiveCacheTest {
             }
             decodeUgoiraFrames(source, frames, size, publish)
         })
-        assertTrue(client.warmArchive("damaged"))
+        assertTrue(client.warmArchive("undecodable"))
         assertEquals(1, directory.spoolFiles().size)
 
-        assertTrue(client.load("damaged", UgoiraSizeBucket.CARD).isFailure)
-        assertEquals(1, host.wholeRequests)
-        assertEquals(emptyList<File>(), directory.spoolFiles())
+        assertTrue(client.load("undecodable", UgoiraSizeBucket.CARD).isFailure)
+        assertEquals(1, directory.spoolFiles().size)
 
-        assertTrue(client.load("damaged", UgoiraSizeBucket.CARD).isSuccess)
-        assertEquals(2, host.wholeRequests)
+        assertTrue(client.load("undecodable", UgoiraSizeBucket.CARD).isSuccess)
+        assertEquals(1, host.wholeRequests)
     }
 
     @Test
@@ -139,11 +140,15 @@ class PixivUgoiraArchiveCacheTest {
     @Test
     fun `a warm of an archive that lacks a listed frame reports failure and discards it, so the open page downloads it again (ADR 0112, 0239)`() = runIo {
         val directory = temporaryFolder.newFolder()
-        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"))
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"), host = host)
 
         assertFalse(client.warmArchive("partial"))
 
         assertEquals(emptyList<File>(), directory.spoolFiles())
+        host.bytes = frameZip("0001.png", "0002.png")
+        assertEquals(2, client.load("partial", UgoiraSizeBucket.CARD).getOrThrow().frames.size)
+        assertEquals(2, host.wholeRequests)
     }
 
     @Test

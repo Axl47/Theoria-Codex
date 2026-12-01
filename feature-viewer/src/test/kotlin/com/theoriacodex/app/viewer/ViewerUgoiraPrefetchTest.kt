@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -83,7 +83,7 @@ class ViewerUgoiraPrefetchTest {
     }
 
     @Test
-    fun `on a metered network the poster warm waits for an admission turn at the neighbour's live role (ADR 0239)`() = runBlocking(Dispatchers.IO) {
+    fun `on a metered network the poster warm queues for admission and is granted when its neighbour is opened (ADR 0239)`() = runBlocking(Dispatchers.IO) {
         setMetered(true)
         val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
         val holding = CompletableDeferred<Unit>()
@@ -91,14 +91,18 @@ class ViewerUgoiraPrefetchTest {
         val holder = launch { admission.admitted(MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) { holding.complete(Unit); gate.await() } }
         holding.await()
 
+        val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
         val prefetch = async {
-            prefetchViewerMedia(context, ugoiraMedia(), VideoQuality.AUTO, ugoiraClient = client(), admission = admission)
+            prefetchViewerMedia(context, ugoiraMedia(), VideoQuality.AUTO, ugoiraClient = client(), role = role, admission = admission)
         }
         delay(SETTLE_MS)
         assertFalse(prefetch.isCompleted)
 
+        role.value = AdmissionRole.ACTIVE
+
+        val promoted = withTimeoutOrNull(TIMEOUT_MS) { prefetch.await() }
         gate.complete(Unit)
-        assertEquals(ViewerPrefetchOutcome.SKIPPED, withTimeout(TIMEOUT_MS) { prefetch.await() }.outcome)
+        assertEquals(ViewerPrefetchOutcome.SKIPPED, promoted?.outcome)
         assertEquals(0, archiveDownloads.get())
         holder.join()
     }
