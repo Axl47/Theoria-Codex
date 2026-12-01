@@ -67,14 +67,14 @@ class ViewerGifHandOverTest {
         val streamed = ViewerGifFrameRenderer(4, 4) { bitmap, frame ->
             if (frame > 0) {
                 streamedRenderStarted.countDown()
-                streamedRenderGate.await(TIMEOUT_S, TimeUnit.SECONDS)
+                streamedRenderGate.await()
             }
             bitmap.eraseColor(if (frame == 0) Color.RED else Color.GREEN)
             frame
         }
         val movie = ViewerGifFrameRenderer(4, 4) { bitmap, _ ->
             movieRenderStarted.countDown()
-            movieGate.await(TIMEOUT_S, TimeUnit.SECONDS)
+            movieGate.await()
             bitmap.eraseColor(Color.BLUE)
             0
         }
@@ -106,7 +106,7 @@ class ViewerGifHandOverTest {
     fun `the complete-file player shows the loading preview and spinner until its renderer paints its first frame, then removes both (ADR 0238)`() {
         val movie = ViewerGifFrameRenderer(4, 2) { bitmap, _ ->
             movieRenderStarted.countDown()
-            movieGate.await(TIMEOUT_S, TimeUnit.SECONDS)
+            movieGate.await()
             bitmap.eraseColor(Color.BLUE)
             0
         }

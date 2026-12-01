@@ -34,7 +34,8 @@ import java.net.InetSocketAddress
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -58,14 +59,19 @@ class ViewerGifPlayedThroughTest {
     @get:Rule val compose = createComposeRule()
 
     private var body = ByteArray(0)
+    private val requests = AtomicInteger()
+    private val fallbackReleased = CountDownLatch(1)
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             exchange.use {
+                val fallback = requests.getAndIncrement() > 0
                 exchange.responseHeaders.add("Content-Type", "image/gif")
-                exchange.sendResponseHeaders(200, body.size.toLong())
-                exchange.responseBody.write(body)
+                exchange.sendResponseHeaders(200, if (fallback) 0L else body.size.toLong())
+                if (fallback) exchange.responseBody.holdUntil { fallbackReleased.count == 0L }
+                else exchange.responseBody.write(body)
             }
         }
+        executor = Executors.newCachedThreadPool()
         start()
     }
 
@@ -78,12 +84,13 @@ class ViewerGifPlayedThroughTest {
     @After
     fun stop() {
         release.countDown()
+        fallbackReleased.countDown()
         server.stop(0)
         ownerScope.cancel()
     }
 
     @Test
-    fun `a Play-once GIF with a damaged later frame never completes, and its fallback is not left paused (ADR 0238)`() =
+    fun `a Play-once GIF with a damaged later frame never completes, and playback stays on for its fallback (ADR 0238)`() =
         assertNeverPlayedThrough(ViewerPlaybackMode.ONCE)
 
     @Test
@@ -107,7 +114,7 @@ class ViewerGifPlayedThroughTest {
 
         seekJumps += 1
 
-        stepUntil("the seek never reached past the damaged frame") { !owner.ready() }
+        awaitHeldFallback(owner)
         assertFalse(owner.state.value.controls.playback.playing)
         assertEquals(emptyList<ViewerAction.PlaybackCompleted>(), completions)
     }
@@ -140,7 +147,7 @@ class ViewerGifPlayedThroughTest {
         assertEquals(emptyList<ViewerAction.PlaybackCompleted>(), completions)
 
         release.countDown()
-        stepUntil("the damaged GIF was never dropped") { !owner.ready() }
+        awaitHeldFallback(owner)
         assertEquals(emptyList<ViewerAction.PlaybackCompleted>(), completions)
         val state = owner.state.value
         assertTrue(state.controls.playback.playing)
@@ -157,9 +164,14 @@ class ViewerGifPlayedThroughTest {
 
     private fun ViewerViewModel.ready() = checkNotNull(state.value.currentMedia).ready
 
+    private fun awaitHeldFallback(owner: ViewerViewModel) {
+        stepUntil("the damaged GIF was never dropped for its fallback") { requests.get() == 2 }
+        assertFalse("the dropped player must have taken its readiness back", owner.ready())
+    }
+
     private fun holdRenderThread() {
         val field = ViewerGifFrameRenderer::class.java.getDeclaredField("gifRenderThread").apply { isAccessible = true }
-        (field.get(null) as Executor).execute { release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+        (field.get(null) as Executor).execute { release.await() }
     }
 
     private fun open(mode: ViewerPlaybackMode, slideshow: Boolean = false): ViewerViewModel {

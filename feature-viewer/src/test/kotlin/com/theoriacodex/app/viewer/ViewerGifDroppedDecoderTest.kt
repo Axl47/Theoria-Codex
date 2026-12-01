@@ -59,10 +59,9 @@ class ViewerGifDroppedDecoderTest {
     private val serving = ConcurrentHashMap.newKeySet<Int>()
     private val cut = CountDownLatch(1)
     private val finish = CountDownLatch(1)
+    private val cutResume = CountDownLatch(1)
     private val ownDownloads = ConcurrentHashMap<String, ByteArray>()
     @Volatile private var validator: String? = null
-    private val failRetry = CountDownLatch(1)
-    private val failNextAttempt = CountDownLatch(1)
     private val closeAll = CountDownLatch(1)
     private val renderGate = CountDownLatch(1)
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -71,9 +70,12 @@ class ViewerGifDroppedDecoderTest {
                 val index = requests.getAndIncrement()
                 val download = ownDownloads[exchange.requestURI.path] ?: downloads.getOrNull(index)
                 if (download == null) {
-                    val answer = if (index == 1) failRetry else failNextAttempt
-                    if (validator != null) answer.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                    exchange.sendResponseHeaders(500, -1)
+                    if (validator != null && index > REFUSED_REQUEST) {
+                        exchange.sendResponseHeaders(200, 0)
+                        exchange.responseBody.holdBeforeFirstFrame(solidGif()) { closeAll.count == 0L }
+                    } else {
+                        exchange.sendResponseHeaders(500, -1)
+                    }
                     return@use
                 }
                 exchange.responseHeaders.add("Content-Type", "image/gif")
@@ -82,14 +84,9 @@ class ViewerGifDroppedDecoderTest {
                 serving += index
                 try {
                     exchange.responseBody.write(download)
-                    exchange.responseBody.flush()
-                    var sent = 0L
-                    while (sent < UNSENT_BYTES - 1 && !(index == 0 && (cut.count == 0L || finish.count == 0L)) &&
-                        !closeAll.await(TRICKLE_MS, TimeUnit.MILLISECONDS)
-                    ) {
-                        exchange.responseBody.write(0)
-                        exchange.responseBody.flush()
-                        sent += 1
+                    val sent = exchange.responseBody.holdUntil(filler = byteArrayOf(1, 0)) {
+                        closeAll.count == 0L || index == 0 && (cut.count == 0L || finish.count == 0L) ||
+                            index == RESUME_REQUEST && cutResume.count == 0L
                     }
                     if (index == 0 && finish.count == 0L) {
                         exchange.responseBody.write(ByteArray((UNSENT_BYTES - sent).toInt()))
@@ -127,8 +124,6 @@ class ViewerGifDroppedDecoderTest {
     fun stop() {
         observer.dispose()
         renderGate.countDown()
-        failRetry.countDown()
-        failNextAttempt.countDown()
         closeAll.countDown()
         server.stop(0)
     }
@@ -183,7 +178,7 @@ class ViewerGifDroppedDecoderTest {
     @Test
     fun `a player whose download failed before the whole GIF arrived is unreachable (ADR 0238)`() {
         validator = "\"one-version\""
-        downloads += unfinishedGif()
+        repeat(2) { downloads += unfinishedGif() }
         open()
         awaitFirstPlayer()
 
@@ -191,7 +186,7 @@ class ViewerGifDroppedDecoderTest {
         stepUntil("the interrupted download was never resumed") { requests.get() == 2 }
         assertFirstPlayerStillShown()
         assertEquals(emptyList<String>(), loadEndings(attempt = 1))
-        failRetry.countDown()
+        cutResume.countDown()
         awaitFirstLoadEnding("Http")
 
         assertDroppedAndUnreachable()
@@ -230,7 +225,7 @@ class ViewerGifDroppedDecoderTest {
         val drawing = CountDownLatch(1)
         val renderer = ViewerGifFrameRenderer(SIDE, SIDE) { _, frame ->
             drawing.countDown()
-            renderGate.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            renderGate.await()
             frame
         }
         renderer.request(0L)
@@ -315,7 +310,7 @@ class ViewerGifDroppedDecoderTest {
 
     private fun centre(): Int = compose.onNodeWithTag("gif").captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
 
-    private fun holdRenderThread() = renderThread().execute { renderGate.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+    private fun holdRenderThread() = renderThread().execute { renderGate.await() }
 
     private fun renderThread(): Executor = rendererField("gifRenderThread", null) as Executor
 
@@ -352,7 +347,7 @@ class ViewerGifDroppedDecoderTest {
         globalPalette = IntArray(3) { YELLOW and RGB_MASK },
     ).encode()
 
-    private fun unfinishedGif() = gifOf(2, trailer = false) + byteArrayOf(EXTENSION, COMMENT, BLOCK_LENGTH)
+    private fun unfinishedGif() = gifOf(2, trailer = false) + byteArrayOf(EXTENSION, COMMENT)
 
     private fun damagedGif(frame: Int) = gifOf(3).also { bytes ->
         val lzwStart = gifOf(frame, trailer = false).size + FRAME_HEADER_BYTES
@@ -371,9 +366,9 @@ class ViewerGifDroppedDecoderTest {
         const val ALL_BITS: Byte = -1
         const val EXTENSION: Byte = 0x21
         const val COMMENT: Byte = -2
-        const val BLOCK_LENGTH: Byte = -1
         const val UNSENT_BYTES = 10_000L
-        const val TRICKLE_MS = 100L
+        const val RESUME_REQUEST = 1
+        const val REFUSED_REQUEST = 2
         const val SETTLE_STEPS = 20
         const val TIMEOUT_MS = 20_000L
     }

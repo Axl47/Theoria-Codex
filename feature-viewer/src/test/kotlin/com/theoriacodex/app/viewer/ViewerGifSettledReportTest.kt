@@ -35,7 +35,6 @@ import java.net.InetSocketAddress
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -73,12 +72,7 @@ class ViewerGifSettledReportTest {
                 exchange.sendResponseHeaders(200, body.size + if (held) UNSENT_BYTES else 0L)
                 exchange.responseBody.write(body)
                 exchange.responseBody.flush()
-                var sent = 0L
-                while (held && sent < UNSENT_BYTES - 1 && !cut.await(TRICKLE_MS, TimeUnit.MILLISECONDS)) {
-                    exchange.responseBody.write(0)
-                    exchange.responseBody.flush()
-                    sent += 1
-                }
+                if (held) exchange.responseBody.holdUntil { cut.count == 0L }
             }
         }
         executor = Executors.newCachedThreadPool()
@@ -238,8 +232,7 @@ class ViewerGifSettledReportTest {
     private companion object {
         const val TAG = "gif"
         const val SIDE = 8
-        const val UNSENT_BYTES = 200L
-        const val TRICKLE_MS = 100L
+        const val UNSENT_BYTES = 10_000L
         const val REPLACEMENT_MS = 300L
         const val SETTLE_STEPS = 60
         const val TIMEOUT_MS = 20_000L
