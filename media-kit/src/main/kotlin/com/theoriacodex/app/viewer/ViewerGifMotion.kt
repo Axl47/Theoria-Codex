@@ -24,6 +24,8 @@ internal class GifMotionProgress(
 
 enum class GifMotionRule { COMPLETE, INSTANT, PACE, LEAD }
 
+class GifMotionOpening(val rule: GifMotionRule, val arrivedBytes: Long, val arrivedPlayMs: Long, val bytesPerSecond: Double?)
+
 internal fun gifMotionRule(policy: MediaMotionStart, progress: GifMotionProgress, heldAtMs: Long? = null): GifMotionRule? = when {
     progress.complete -> GifMotionRule.COMPLETE
     progress.arrivedFrames < 2 -> null

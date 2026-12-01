@@ -182,20 +182,21 @@ private fun ViewerGifStreamed(
     val timeline = gif.timeline.collectAsState().value ?: return
     val renderer = remember(gif, start) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, start) }
     val painted by remember(renderer) { derivedStateOf { renderer.frame != null } }
+    val shownControls = if (timeline.stopped) controls.copy(isPlaying = false, showControls = false, showPassiveProgress = false) else controls
     val frames = rememberAnimatedFrames(
-        gif, durationMs = timeline.durationMs, controls = controls, events = events,
+        gif, durationMs = timeline.durationMs, controls = shownControls, events = events,
         availableUntilMs = if (painted) timeline.playableUntilMs else 1L, durationFinal = timeline.complete && painted,
     )
-    ViewerGifStallEffect(frames, timeline, start, controls)
+    ViewerGifStallEffect(frames, timeline, start, shownControls)
     AnimatedFramesPlayer(
-        frames, controls, events, viewerAspectRatio(timeline.width, timeline.height), modifier,
+        frames, shownControls, events, viewerAspectRatio(timeline.width, timeline.height), modifier,
         preview = { target ->
             val renderer = remember(gif) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height) }
             ViewerGifCanvas(renderer, { target }, Modifier.fillMaxSize(), refresh = gif)
         },
     ) {
         val backing = if (painted) Modifier.background(Color.Black) else Modifier
-        ViewerGifCanvas(renderer, { frames.positionMs }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif)
+        ViewerGifCanvas(renderer, { if (painted) frames.positionMs else 0L }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif)
         if (!painted) CircularProgressIndicator()
     }
 }

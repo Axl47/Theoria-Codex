@@ -103,7 +103,7 @@ class ViewerGifStreamPlaybackTest {
                 streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, { gif ->
                     gif?.let {
                         framesWhenShown += it.timeline.value?.frames?.frameCount ?: -1
-                        partialWhenShown += it.timeline.value?.partial ?: true
+                        partialWhenShown += it.partial
                     }
                     shown.add(gif)
                 }) { it }
@@ -215,13 +215,35 @@ class ViewerGifStreamPlaybackTest {
     @Test
     fun `a rejection after frame 1 that arrives in the same chunk as frame 1 keeps the player for frame 1 and records it as after frame 1 (ADR 0238)`() {
         val corrupt = gif.copyOf().also { it[firstFrameEnd(gif).toInt()] = UNKNOWN_BLOCK }
-        playback(corrupt, holdAt = Long.MAX_VALUE) { _, lease ->
-            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
+        playback(corrupt, holdAt = corrupt.size - 1L) { host, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes } }
+            until { shown.lastOrNull()?.timeline?.value?.stopped == true }
+            assertNotNull(checkNotNull(shown.last()).decodeFrame(0))
+            until { start.streamRejection != null }
+            host.release()
 
-            assertEquals(corrupt.size, checkNotNull(decoded).size)
+            assertEquals(corrupt.size, checkNotNull(load.await()).size)
             val kept = checkNotNull(shown.last())
             assertEquals(true, kept.timeline.value?.stopped)
             assertArrayEquals(played[0].pixels, kept.decodeFrame(played.lastIndex))
+            assertEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
+        }
+    }
+
+    @Test
+    fun `a frame the decoder cannot raster after frame 1 stops the player on the last good frame, which every later draw shows (ADR 0238)`() {
+        val corrupt = gif.copyOf().also { bytes -> secondFrameLzwStart(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
+        playback(corrupt, holdAt = Long.MAX_VALUE) { _, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes } }
+            until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 2 }
+            val streamed = checkNotNull(shown.last())
+            val first = checkNotNull(streamed.decodeFrame(0)).copyOf()
+            assertNull(streamed.decodeFrame(1))
+
+            assertEquals(corrupt.size, checkNotNull(load.await()).size)
+            assertEquals(true, streamed.timeline.value?.stopped)
+            assertArrayEquals(first, streamed.decodeFrame(0))
+            assertArrayEquals(first, streamed.decodeFrame(played.lastIndex))
             assertEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
         }
     }
@@ -244,7 +266,7 @@ class ViewerGifStreamPlaybackTest {
             }
         }) { _, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
-            until { start.streamRejection != null }
+            until { shown.lastOrNull()?.timeline?.value?.stopped == true }
             val old = checkNotNull(shown.last())
             rejected.countDown()
             until { shown.lastOrNull()?.let { it !== old && it.timeline.value?.complete == true } == true }
@@ -351,6 +373,15 @@ class ViewerGifStreamPlaybackTest {
         return end
     }
 
+    private fun secondFrameLzwStart(bytes: ByteArray): Int {
+        var position = firstFrameEnd(bytes).toInt()
+        if (bytes[position] == EXTENSION && bytes[position + 1] == GRAPHIC_CONTROL) position += GRAPHIC_CONTROL_BYTES
+        val flags = bytes[position + IMAGE_FLAGS_OFFSET].toInt()
+        position += IMAGE_DESCRIPTOR_BYTES
+        if (flags and GLOBAL_PALETTE_FLAG != 0) position += RGB_BYTES * (2 shl (flags and PALETTE_SIZE_BITS))
+        return position + 2
+    }
+
     private fun paddedAfterFirstFrame(bytes: ByteArray, blocks: Int = PADDING_BLOCKS): Pair<ByteArray, Long> {
         val end = firstFrameEnd(bytes)
         val comment = ByteArrayOutputStream().apply {
@@ -386,6 +417,12 @@ class ViewerGifStreamPlaybackTest {
     private companion object {
         const val UNKNOWN_BLOCK: Byte = 0x55
         const val TRAILING_BYTES = 64 * 1024
+        const val ALL_BITS: Byte = -1
+        const val EXTENSION: Byte = 0x21
+        const val GRAPHIC_CONTROL: Byte = 0xF9.toByte()
+        const val GRAPHIC_CONTROL_BYTES = 8
+        const val IMAGE_DESCRIPTOR_BYTES = 10
+        const val IMAGE_FLAGS_OFFSET = 9
         const val CANVAS_OFFSET = 6
         const val SCREEN_FLAGS_OFFSET = 10
         const val SCREEN_DESCRIPTOR_END = 13

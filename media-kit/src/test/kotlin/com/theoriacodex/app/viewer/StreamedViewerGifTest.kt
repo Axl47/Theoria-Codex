@@ -84,7 +84,7 @@ class StreamedViewerGifTest {
         }
 
         assertEquals(1_500L, arriveThrough(5).playableUntilMs)
-        assertEquals(GifMotionRule.LEAD, gif.motionRule)
+        assertEquals(GifMotionRule.LEAD, gif.motionOpening?.rule)
         val held = arriveThrough(7)
         assertEquals(2_000L, held.durationMs)
         assertEquals(1_500L, held.playableUntilMs)
@@ -110,11 +110,14 @@ class StreamedViewerGifTest {
     }
 
     @Test
-    fun `a page that is not shown indexes only frame 1, publishes nothing before frame 1 has arrived, and is not partial once its file is complete (ADR 0238)`() {
+    fun `a page that is not shown indexes only frame 1, publishes nothing before frame 1 has arrived, and is partial only while its file is downloading (ADR 0238)`() {
         val gif = spool.gif(MediaMotionStart.INSTANT)
         spool.arrive(endOfFrame(0) - 1)
         gif.offer(spool.view, current = false)
         assertNull(gif.timeline.value)
+        spool.arrive(endOfFrame(0))
+        gif.offer(spool.view, current = false)
+        assertTrue(gif.partial)
 
         spool.arrive(bytes.size.toLong(), SpoolOutcome.Complete)
         gif.offer(spool.view, current = false)
@@ -122,7 +125,7 @@ class StreamedViewerGifTest {
         assertEquals(24, timeline.width)
         assertEquals(1, timeline.frames.frameCount)
         assertFalse(timeline.complete)
-        assertFalse(timeline.partial)
+        assertFalse(gif.partial)
         assertEquals(timeline.frames.frameEndMs(0), timeline.playableUntilMs)
         assertFrame(gif, 0)
     }

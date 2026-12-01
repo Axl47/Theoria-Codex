@@ -48,6 +48,7 @@ SCENARIO_CLASSES = {
         "gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
+OPT_IN_SCENARIOS = ("gifOrdinary",)
 STARTUP = MEDIA / "startup"
 GIF_TARGET_BYTES = 50_000_000
 GIF_WIDTH, GIF_HEIGHT = 1920, 1080
@@ -538,7 +539,8 @@ def main() -> None:
     run_parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"), required="ANDROID_SERIAL" not in os.environ)
     run_parser.add_argument("--label", required=True)
     run_parser.add_argument("--runs", type=int, default=3)
-    run_parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=list(SCENARIOS))
+    run_parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=[s for s in SCENARIOS if s not in OPT_IN_SCENARIOS],
+                            help=f"default: every scenario except {', '.join(OPT_IN_SCENARIOS)}, which older APKs lack")
     run_parser.add_argument("--rate-mbps", type=float, default=16.0)
     run_parser.add_argument("--ttfb-ms", type=int, default=100)
     run_parser.add_argument("--connect-ms", type=int, default=0, help="cost of each new connection (TCP and TLS set-up)")

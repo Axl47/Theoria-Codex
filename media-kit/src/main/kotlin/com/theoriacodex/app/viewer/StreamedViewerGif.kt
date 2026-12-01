@@ -20,7 +20,6 @@ class ViewerGifTimeline internal constructor(
     internal val frames: GifTimeline,
     val moving: Boolean,
     releasedUntilMs: Long = Long.MAX_VALUE,
-    val partial: Boolean = !frames.complete,
     val stopped: Boolean = false,
 ) {
     val width: Int get() = frames.width
@@ -33,7 +32,7 @@ class ViewerGifTimeline internal constructor(
 
     internal fun sameAs(other: ViewerGifTimeline?): Boolean = other != null && other.moving == moving &&
         other.frames.frameCount == frames.frameCount && other.complete == complete && other.width == width &&
-        other.playableUntilMs == playableUntilMs && other.partial == partial && other.stopped == stopped
+        other.playableUntilMs == playableUntilMs && other.stopped == stopped
 }
 
 class StreamedViewerGif internal constructor(
@@ -59,13 +58,18 @@ class StreamedViewerGif internal constructor(
 
     val timeline: StateFlow<ViewerGifTimeline?> = published
 
-    var motionRule: GifMotionRule? = null
+    var motionOpening: GifMotionOpening? = null
         private set
 
     @Volatile private var lastDecoded = NONE
     @Volatile private var stoppedAt: Int? = null
+    private val decodedAny = MutableStateFlow(false)
 
     internal val hasDecodedFrame: Boolean get() = lastDecoded != NONE
+
+    internal val decoded: StateFlow<Boolean> = decodedAny
+
+    val partial: Boolean get() = published.value?.complete != true && currentView().outcome != SpoolOutcome.Complete
 
     private var releasedUntilMs = Long.MAX_VALUE
 
@@ -86,13 +90,13 @@ class StreamedViewerGif internal constructor(
         }
         if (frames.frameCount == 0) return
         val progress = GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete)
-        if (motionRule == null) {
-            motionRule = gifMotionRule(motionStart, progress)
-            if (motionRule != null && motionStart != MediaMotionStart.INSTANT) releasedUntilMs = progress.arrivedPlayMs
+        if (motionOpening == null) {
+            motionOpening = gifMotionRule(motionStart, progress)?.let { rule -> GifMotionOpening(rule, progress.arrivedBytes, progress.arrivedPlayMs, progress.bytesPerSecond) }
+            if (motionOpening != null && motionStart != MediaMotionStart.INSTANT) releasedUntilMs = progress.arrivedPlayMs
         } else if (releasedUntilMs < progress.arrivedPlayMs && gifMotionRule(motionStart, progress, heldAtMs = releasedUntilMs) != null) {
             releasedUntilMs = progress.arrivedPlayMs
         }
-        val next = ViewerGifTimeline(frames, moving = motionRule != null, releasedUntilMs, partial = !frames.complete && !complete)
+        val next = ViewerGifTimeline(frames, moving = motionOpening != null, releasedUntilMs)
         if (!next.sameAs(published.value)) published.value = next
     }
 
@@ -100,7 +104,7 @@ class StreamedViewerGif internal constructor(
         val hold = lastDecoded.takeIf { it != NONE } ?: 0
         stoppedAt = hold
         val last = published.value ?: return
-        published.value = ViewerGifTimeline(last.frames, moving = true, last.frames.frameEndMs(hold), last.partial, stopped = true)
+        published.value = ViewerGifTimeline(last.frames, moving = true, last.frames.frameEndMs(hold), stopped = true)
     }
 
     fun frameAt(positionMs: Long): Int = published.value?.frames?.frameAt(positionMs) ?: 0
@@ -119,7 +123,6 @@ class StreamedViewerGif internal constructor(
         val view = currentView()
         if (view.transferId != transferId) return null
         return try {
-            shown = NONE
             decoder.seek(frame)
             while (true) {
                 val step = decoder.advance(view.contiguousPrefix, view.outcome == SpoolOutcome.Complete)
@@ -131,6 +134,7 @@ class StreamedViewerGif internal constructor(
             decoder.copyPixels(pixels)
             shown = frame
             lastDecoded = frame
+            decodedAny.value = true
             pixels
         } catch (failure: GifDecodeException) {
             failed.value = failure

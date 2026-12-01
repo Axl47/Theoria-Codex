@@ -207,8 +207,7 @@ class ViewerGifStreamLoadTest {
         val url = "http://127.0.0.1:${server.address.port}/left.gif"
         val load = scope.launch { loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add) { it } }
 
-        withTimeout(TIMEOUT_MS) { until { start.streamRejection != null } }
-        assertNotNull(players.last())
+        withTimeout(TIMEOUT_MS) { until { players.lastOrNull()?.timeline?.value?.stopped == true } }
         load.cancelAndJoin()
         release.countDown()
 
@@ -233,6 +232,29 @@ class ViewerGifStreamLoadTest {
         val decoded = withTimeout(TIMEOUT_MS) { load.await() }
 
         assertEquals(UNDECODABLE.size, checkNotNull(decoded).size)
+        assertNull(players.last())
+        assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+    }
+
+    @Test
+    fun `a player stopped by a later block keeps waiting to learn whether frame 1 decodes, and is dropped as a rejection before frame 1 when it does not (ADR 0238)`() = runBlocking(Dispatchers.IO) {
+        val bytes = UNDECODABLE.copyOf().also { it[FRAME_END] = UNKNOWN_BLOCK }
+        server.createContext("/") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "image/gif")
+            exchange.sendResponseHeaders(HTTP_OK, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
+        val players = CopyOnWriteArrayList<StreamedViewerGif?>()
+        val url = "http://127.0.0.1:${server.address.port}/late.gif"
+        val load = scope.async { loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add) { it } }
+
+        withTimeout(TIMEOUT_MS) { until { players.lastOrNull()?.timeline?.value?.stopped == true || load.isCompleted } }
+        players.filterNotNull().last().decodeFrame(0)
+        val decoded = withTimeout(TIMEOUT_MS) { load.await() }
+
+        assertEquals(bytes.size, checkNotNull(decoded).size)
         assertNull(players.last())
         assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
     }

@@ -94,19 +94,36 @@ internal suspend fun <T : Any> streamDecoded(
     val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, start) }
     val ready = async { runCatchingPreservingCancellation { stream.awaitPlayable().also { start?.loaded() } } }
     try {
-        var transferId = stream.transferId
-        while (true) {
-            val rejected = playWhileDownloading(stream, transferId, pages, ready, start, show)
-            transferId = nextTransferOrDone(stream, rejected, ready)
-            if (transferId == rejected) break
-            show(null)
-        }
+        streamUntilRejectedForGood(stream, pages, ready, start, show)
         val playable = ready.await().getOrThrow()
         withContext(Dispatchers.IO) { decode(playable.file.readBytes()) }.also { decoded ->
             if (decoded != null) start?.decoder = MediaDecoder.MOVIE else show(null)
         }
     } finally {
         follow.cancel()
+    }
+}
+
+private suspend fun streamUntilRejectedForGood(
+    stream: ViewerGifStream,
+    pages: StateFlow<Boolean>,
+    ready: Deferred<Result<PreparedGifFile>>,
+    start: MediaStart?,
+    show: (StreamedViewerGif?) -> Unit,
+) {
+    var transferId = stream.transferId
+    while (true) {
+        val rejected = playWhileDownloading(stream, transferId, pages, ready, start, show)
+        transferId = coroutineScope {
+            val classify = launch { classifyRejection(rejected, start, show) }
+            nextTransferOrDone(stream, rejected.transferId, ready).also { classify.cancel() }
+        }
+        if (transferId == rejected.transferId) transferId = stream.transferId
+        if (transferId == rejected.transferId) {
+            if (start?.streamRejection == null) start?.streamRejection = rejectionOf(rejected.hasDecodedFrame)
+            return
+        }
+        show(null)
     }
 }
 
@@ -125,6 +142,21 @@ private suspend fun nextTransferOrDone(stream: ViewerGifStream, rejected: Long, 
     }.filterNotNull().first()
 }
 
+private suspend fun classifyRejection(gif: StreamedViewerGif, start: MediaStart?, show: (StreamedViewerGif?) -> Unit) {
+    val painted = gif.timeline.value != null && combine(gif.decoded, gif.failure) { decoded, failure ->
+        when {
+            decoded -> true
+            failure != null -> false
+            else -> null
+        }
+    }.filterNotNull().first()
+    start?.streamRejection = rejectionOf(painted)
+    if (!painted) show(null)
+}
+
+private fun rejectionOf(afterFirstFrame: Boolean) =
+    if (afterFirstFrame) MediaStreamRejection.AFTER_FIRST_FRAME else MediaStreamRejection.BEFORE_FIRST_FRAME
+
 private suspend fun playWhileDownloading(
     stream: ViewerGifStream,
     from: Long,
@@ -132,7 +164,7 @@ private suspend fun playWhileDownloading(
     ready: Deferred<Result<PreparedGifFile>>,
     start: MediaStart?,
     show: (StreamedViewerGif?) -> Unit,
-): Long {
+): StreamedViewerGif {
     val policy = ViewerGifMotionStart.policy
     start?.motionStart = policy
     start?.decoder = MediaDecoder.STREAMING
@@ -143,10 +175,8 @@ private suspend fun playWhileDownloading(
         transferId = try {
             playTransfer(gif, stream, pages, ready, show)
         } catch (_: GifDecodeException) {
-            val afterFirstFrame = gif.hasDecodedFrame || (gif.failure.value == null && gif.timeline.value != null)
-            start?.streamRejection = if (afterFirstFrame) MediaStreamRejection.AFTER_FIRST_FRAME else MediaStreamRejection.BEFORE_FIRST_FRAME
-            if (afterFirstFrame) gif.stop() else show(null)
-            return gif.transferId
+            gif.stop()
+            return gif
         }
         show(null)
     }
@@ -172,7 +202,6 @@ private suspend fun playTransfer(
     return combine(stream.views, pages, gif.failure, downloadFailure) { view, current, failure, lost ->
         if (view.transferId != gif.transferId) return@combine view.transferId
         if (failure != null) throw failure
-        if (lost != null && gif.timeline.value?.complete != true) throw lost
         if (!shown) {
             gif.offer(view, current = false)
             showOnce()
@@ -181,6 +210,7 @@ private suspend fun playTransfer(
             gif.offer(view, current = true)
             showOnce()
         }
+        if (lost != null && gif.timeline.value?.complete != true) throw lost
         null
     }.flowOn(Dispatchers.IO).filterNotNull().first()
 }

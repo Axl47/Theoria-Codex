@@ -107,7 +107,7 @@ internal class ViewerGifFrameRenderer(
             }
 
         fun of(gif: StreamedViewerGif, width: Int, height: Int, start: MediaStart? = null) =
-            ViewerGifFrameRenderer(width, height, start, { gif.frameAt(it.toLong()) }, { gif.timeline.value?.partial == true }) { bitmap, frame ->
+            ViewerGifFrameRenderer(width, height, start, { gif.frameAt(it.toLong()) }, { gif.partial }) { bitmap, frame ->
                 if (gif.draw(bitmap, frame)) true else null
             }
 
