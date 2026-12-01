@@ -62,8 +62,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.codex.CodexCoverImage
 import com.theoriacodex.app.codex.LocalNewCodexOpener
 import com.theoriacodex.app.codex.LocalQuickSave
-import com.theoriacodex.app.codex.QuickSave
-import com.theoriacodex.app.codex.SAVE_MENU_CODICES
 import com.theoriacodex.app.codex.SaveSuggestion
 import com.theoriacodex.app.codex.SaveTarget
 import com.theoriacodex.app.codex.save
@@ -80,7 +78,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-data class ViewerSaveContext(val query: Query? = null, val fromForYou: Boolean = false)
+class ViewerSaveContext(val query: Query? = null, val fromForYou: Boolean = false) {
+    internal val rankings = ViewerSaveRankings()
+}
 
 @Stable
 internal class ViewerSaveFanState {
@@ -88,8 +88,6 @@ internal class ViewerSaveFanState {
     var anchor by mutableStateOf(Offset.Zero)
     var targets by mutableStateOf<List<CollectTarget<SaveTarget>>>(emptyList())
     val collect = CollectTargetsState<SaveTarget>()
-
-    var suggestions by mutableStateOf<ViewerPostSuggestions?>(null)
 
     var showingSaved by mutableStateOf(false)
 
@@ -106,7 +104,7 @@ internal fun ViewerSaveButton(
 ) {
     val quickSave = LocalQuickSave.current
     val newCodex = LocalNewCodexOpener.current
-    val suggestions = rememberSettledSaveSuggestions(quickSave, post, context.query, fan)
+    val suggestions = context.rankings.of(post.id)
     val lastSave by quickSave.lastQuickSave.collectAsStateWithLifecycle()
     val state = viewerSaveButtonState(post.id, suggestions, lastSave, rememberSavedUndoClock(lastSave))
     val scope = rememberCoroutineScope()
@@ -188,15 +186,6 @@ internal fun ViewerSaveFanOverlay(fan: ViewerSaveFanState) {
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         CollectTargets(fan.targets, pointer, CollectTargetsLayout.Rising(fan.anchor), Modifier.background(FAN_SCRIM), fan.collect)
     }
-}
-
-@Composable
-private fun rememberSettledSaveSuggestions(quickSave: QuickSave, post: Post, query: Query?, fan: ViewerSaveFanState): ViewerPostSuggestions? {
-    LaunchedEffect(quickSave, post.id, query, fan) {
-        delay(SUGGESTION_SETTLE_MS)
-        quickSave.suggestions(post, query, SAVE_MENU_CODICES + 1).collect { fan.suggestions = ViewerPostSuggestions(post.id, it) }
-    }
-    return fan.suggestions
 }
 
 @Composable
@@ -294,5 +283,4 @@ private fun ViewerSaveButtonState.description(): String = when (this) {
     ViewerSaveButtonState.Loading -> "Save to Codex"
 }
 
-private const val SUGGESTION_SETTLE_MS = 250L
 private val FAN_SCRIM = Color.Black.copy(alpha = 0.35f)

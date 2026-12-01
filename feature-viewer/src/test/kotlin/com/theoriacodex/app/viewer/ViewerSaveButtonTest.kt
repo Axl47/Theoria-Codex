@@ -4,14 +4,12 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import com.theoriacodex.app.codex.LocalQuickSave
@@ -28,8 +26,7 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,30 +38,16 @@ import org.robolectric.annotation.Config
 class ViewerSaveButtonTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun `hiding and showing the dock keeps the suggested Codex instead of reloading it`() {
-        val docked = mutableStateOf(true)
-        val fan = ViewerSaveFanState()
-        val quickSave = SuggestsCatsOnce()
-        compose.setContent {
-            CompositionLocalProvider(LocalQuickSave provides quickSave) {
-                if (docked.value) ViewerSaveButton(POST, ViewerSaveContext(), fan, onInteraction = {}, onOpenPicker = {})
-            }
-        }
-        compose.waitUntilSettled { compose.onAllNodesWithContentDescription("Save to Cats").fetchSemanticsNodes().isNotEmpty() }
-        docked.value = false
-        compose.waitForIdle()
-        docked.value = true
-        compose.onNodeWithContentDescription("Save to Cats").assertExists()
-    }
-
     @Test fun `holding Save and releasing on a fanned Codex saves there`() {
         val fan = ViewerSaveFanState()
-        val quickSave = SuggestsCatsOnce(SaveSuggestion("dogs", "Dogs", emptyList()))
+        val quickSave = RecordsSaves()
+        val context = ViewerSaveContext()
+        context.rankings.put(POST.id, SaveSuggestions(listOf("cats" to "Cats", "dogs" to "Dogs").map { (id, name) -> SaveSuggestion(id, name, emptyList()) }))
         compose.setContent {
             CompositionLocalProvider(LocalQuickSave provides quickSave) {
                 Box(Modifier.fillMaxSize()) {
                     Box(Modifier.align(Alignment.BottomCenter)) {
-                        ViewerSaveButton(POST, ViewerSaveContext(), fan, onInteraction = {}, onOpenPicker = {})
+                        ViewerSaveButton(POST, context, fan, onInteraction = {}, onOpenPicker = {})
                     }
                     ViewerSaveFanOverlay(fan)
                 }
@@ -86,8 +69,7 @@ class ViewerSaveButtonTest {
         compose.waitUntilSettled { quickSave.saved == "dogs" }
     }
 
-    private class SuggestsCatsOnce(private vararg val more: SaveSuggestion) : QuickSave {
-        private var scored = false
+    private class RecordsSaves : QuickSave {
         var saved: String? = null
         override val lastQuickSave: StateFlow<QuickSaveRecord?> = MutableStateFlow(null)
         override suspend fun quickSave(post: Post, codexId: String, query: Query?, fromForYou: Boolean): QuickSaveRecord? {
@@ -96,11 +78,7 @@ class ViewerSaveButtonTest {
         }
         override suspend fun saveToNew(post: Post, name: String, profileId: String, query: Query?, fromForYou: Boolean): QuickSaveRecord? = null
         override suspend fun undoQuickSave(record: QuickSaveRecord) = Unit
-        override fun suggestions(post: Post, query: Query?, limit: Int): Flow<SaveSuggestions> = flow {
-            if (scored) awaitCancellation()
-            scored = true
-            emit(SaveSuggestions(listOf(SaveSuggestion("cats", "Cats", emptyList())) + more))
-        }
+        override fun suggestions(post: Post, query: Query?, limit: Int): Flow<SaveSuggestions> = emptyFlow()
     }
 
     private companion object {
