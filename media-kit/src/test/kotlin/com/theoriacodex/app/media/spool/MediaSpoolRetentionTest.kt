@@ -4,6 +4,8 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -64,13 +67,13 @@ class MediaSpoolRetentionTest {
         val opening = scope.launch { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
         try {
             requested.await()
-            until { spool.isRetentionIdle() && spool.busyKeys().isEmpty() }
-            assertEquals("the new download's lease was attached", 1, spool.trackedNow()[other.key]?.leases?.value?.size)
+            until { spool.audit().retentionIdle && spool.audit().ops.keys.isEmpty() }
+            assertEquals("the new download's lease was attached", 1, spool.audit().entries[other.key]?.leases?.value?.size)
             assertNotNull("a download with no bytes yet evicted the cached file", spool.keptFile(request.key))
             opening.cancel()
             opening.join()
             spool.awaitQuiescent()
-            assertNull("the cancelled download left an entry", spool.trackedNow()[other.key])
+            assertNull("the cancelled download left an entry", spool.audit().entries[other.key])
             assertNotNull("the cancelled download left the cached file evicted", spool.keptFile(request.key))
         } finally {
             gate.countDown()
@@ -94,16 +97,16 @@ class MediaSpoolRetentionTest {
         val releaseSeed = CountDownLatch(1)
         try {
             val first = scope.async { spool.open(third, AdmissionRole.ACTIVE) { requested.await() } }
-            until { requested.count == 0L && third.key in spool.busyKeys() }
+            until { requested.count == 0L && third.key in spool.audit().ops.keys }
             val reopen = scope.async {
                 spool.open(third, AdmissionRole.ACTIVE, seed = { seeding.countDown(); releaseSeed.await(); false }) { }
             }
-            until { spool.pendingWaiters(third.key) == 1 }
+            until { (spool.audit().waiters[third.key] ?: 0) == 1 }
             assertNotNull("the file the page stopped protecting was evicted before the drain ended", spool.keptFile(request.key))
             first.await()
             seeding.await()
             withTimeout(OTHER_KEY_MS) { until { spool.keptFile(request.key) == null } }
-            assertTrue("the successor was still seeding", third.key in spool.busyKeys())
+            assertTrue("the successor was still seeding", third.key in spool.audit().ops.keys)
             reopen.cancel()
         } finally {
             releaseSeed.countDown()
@@ -111,8 +114,41 @@ class MediaSpoolRetentionTest {
         }
     }
 
-    private fun spool(host: ScriptedMediaHost, budget: SpoolBudget, drainMs: Long = SHORT_DRAIN_MS) =
-        MediaSpool(temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), drainMs = drainMs)
+    @Test
+    fun `a clear that finds a key purging returns only after that purge ends (ADR 0108, 0236)`() = spoolTest {
+        val armed = AtomicBoolean(false)
+        val paused = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val observer = SpoolLockObserver { site, _, _ ->
+            if (site == SpoolLockSite.FENCE && armed.compareAndSet(true, false)) {
+                paused.complete(Unit)
+                resume.await()
+            }
+        }
+        val spool = spool(ScriptedMediaHost(gif(SMALL)), budget = SpoolBudget(), observer = observer)
+        spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+        until { spool.audit().ops.isEmpty() }
+        armed.set(true)
+        val first = async { spool.clear() }
+        try {
+            paused.await()
+            assertEquals("the first clear's purge holds the key", "PURGE", spool.audit().ops[request.key])
+            val second = async { spool.clear() }
+            delay(QUIET_MS)
+            assertFalse("the second clear returned while the purge it found was still running", second.isCompleted)
+            resume.countDown()
+            second.await()
+            assertNull(spool.keptFile(request.key))
+            first.await()
+        } finally {
+            resume.countDown()
+        }
+    }
+
+    private fun spool(host: ScriptedMediaHost, budget: SpoolBudget, drainMs: Long = SHORT_DRAIN_MS, observer: SpoolLockObserver = SpoolLockObserver.None) =
+        MediaSpool(
+            temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), drainMs = drainMs, observer = observer,
+        )
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
@@ -128,5 +164,6 @@ class MediaSpoolRetentionTest {
         const val OTHER_KEY_MS = 3_000L
         const val TIMEOUT_MS = 30_000L
         const val POLL_MS = 5L
+        const val QUIET_MS = 300L
     }
 }

@@ -16,6 +16,7 @@ import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.media.UndecodableFetch
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.PreparedGifMetadata
 import com.theoriacodex.app.media.admission.AdmissionRole
@@ -41,18 +42,27 @@ class SpoolGifFetcher private constructor(
     private val options: Options,
     private val imageLoader: ImageLoader,
     private val factory: Factory,
-) : Fetcher {
+) : Fetcher, UndecodableFetch {
+    private var served: SpoolFetch.Fetched? = null
+
     override suspend fun fetch(): FetchResult? {
         val request = SpoolRequest(data.toString(), options.headers.associate { (name, value) -> name to value }, usage = NetworkUsage.Stack.IMAGE)
         if (!factory.knownTooLarge(request.key)) {
             when (val result = factory.fetchFromSpool(request, options, imageLoader)) {
-                is SpoolFetch.Fetched -> return result.source
+                is SpoolFetch.Fetched -> {
+                    served = result
+                    return result.source
+                }
                 is SpoolFetch.Failed -> throw result.failure
                 SpoolFetch.TooLarge -> factory.rememberTooLarge(request.key)
                 SpoolFetch.Fallback -> Unit
             }
         }
         return null
+    }
+
+    override fun discardUndecodable() {
+        served?.let(factory::discard)
     }
 
     class Factory internal constructor(
@@ -79,6 +89,13 @@ class SpoolGifFetcher private constructor(
             if (tooLarge.size > TOO_LARGE_MEMORY) tooLarge.remove(tooLarge.first())
         }
 
+        internal fun discard(fetched: SpoolFetch.Fetched) {
+            val entry = fetched.entry
+            val transferId = fetched.transferId
+            entry.reject(transferId)
+            scope.launch { spool().discard(entry, transferId) }
+        }
+
         internal suspend fun fetchFromSpool(request: SpoolRequest, options: Options, imageLoader: ImageLoader): SpoolFetch {
             val kind = checkNotNull(options.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER))
             val start = kind.timedSurface?.let(newStart)
@@ -96,7 +113,8 @@ class SpoolGifFetcher private constructor(
                         return@open
                     }
                     start?.run { byteSize = prepared.file.length(); loaded() }
-                    outcome.complete(SpoolFetch.Fetched(sourceResult(prepared, path) { released.complete(Unit) }))
+                    val source = sourceResult(prepared, path) { released.complete(Unit) }
+                    outcome.complete(SpoolFetch.Fetched(source, lease.entry, lease.view.transferId))
                     withTimeoutOrNull(holdTimeoutMs) { released.await() }
                 }
             }
@@ -120,7 +138,7 @@ class SpoolGifFetcher private constructor(
 }
 
 internal sealed interface SpoolFetch {
-    class Fetched(val source: SourceResult) : SpoolFetch
+    class Fetched(val source: SourceResult, val entry: SpoolEntry, val transferId: Long) : SpoolFetch
     class Failed(val failure: IOException) : SpoolFetch
     data object TooLarge : SpoolFetch
     data object Fallback : SpoolFetch
