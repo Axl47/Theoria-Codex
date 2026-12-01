@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.sun.net.httpserver.HttpServer
@@ -21,7 +22,9 @@ import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.domain.model.SourceKey
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,12 +46,14 @@ class ViewerGifLateRejectionTest {
     private data class Sample(val ready: Boolean, val loading: Boolean, val colour: Int)
 
     private val requests = ConcurrentHashMap<String, AtomicInteger>()
+    private val heldReleased = CountDownLatch(1)
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         val damaged = gifDamagedAt(DAMAGED_FRAME)
         createContext("/") { exchange ->
             exchange.use {
                 val path = exchange.requestURI.path
-                requests.getOrPut(path) { AtomicInteger() }.incrementAndGet()
+                val count = requests.getOrPut(path) { AtomicInteger() }.incrementAndGet()
+                if (path == HELD && count > GIF_MOVIE_LOAD_ATTEMPTS) heldReleased.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
                 if (path == DAMAGED) {
                     exchange.responseHeaders.add("Content-Type", "image/gif")
                     exchange.responseHeaders.add("ETag", "\"late-rejection\"")
@@ -64,7 +69,10 @@ class ViewerGifLateRejectionTest {
     }
 
     @After
-    fun stopServer() = server.stop(0)
+    fun stopServer() {
+        heldReleased.countDown()
+        server.stop(0)
+    }
 
     @Test
     fun `a GIF that reported ready after its first frame and then cannot decode a later frame shows the loading spinner over an empty page until the last-resort decoder paints, and is never streamed again (ADR 0238)`() {
@@ -81,9 +89,28 @@ class ViewerGifLateRejectionTest {
         assertEquals(GIF_MOVIE_LOAD_ATTEMPTS, requests.getValue(MISSING).get())
     }
 
-    private fun play(vararg paths: String): List<Sample> {
-        var ready = false
-        val events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onReady = { ready = true })
+    @Test
+    fun `each last-resort candidate shows the loading spinner until it paints or fails, and the page then ends on the could-not-play message (ADR 0238)`() {
+        host(MISSING, HELD)
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline && (requests[HELD]?.get() ?: 0) <= GIF_MOVIE_LOAD_ATTEMPTS) frame()
+        assertEquals(GIF_MOVIE_LOAD_ATTEMPTS + 1, requests[HELD]?.get())
+        assertEquals(GIF_MOVIE_LOAD_ATTEMPTS + 1, requests.getValue(MISSING).get())
+
+        repeat(HELD_FRAMES) {
+            frame()
+            assertTrue(loadingShown())
+            assertFalse(failureShown())
+        }
+        heldReleased.countDown()
+        while (System.currentTimeMillis() < deadline && !failureShown()) frame()
+
+        assertTrue(failureShown())
+        assertFalse(loadingShown())
+    }
+
+    private fun host(vararg paths: String, onReady: () -> Unit = {}) {
+        val events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onReady = onReady)
         val controls = ViewerRendererControls(
             isActive = true, isPlaying = true, showControls = false, loopPlayback = true,
             playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
@@ -97,13 +124,26 @@ class ViewerGifLateRejectionTest {
                 )
             }
         }
+    }
+
+    private fun frame() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        Thread.sleep(STEP_REAL_MS)
+    }
+
+    private fun loadingShown() = compose.onAllNodes(loading).fetchSemanticsNodes().isNotEmpty()
+
+    private fun failureShown() = compose.onAllNodesWithText(COULD_NOT_PLAY).fetchSemanticsNodes().isNotEmpty()
+
+    private fun play(vararg paths: String): List<Sample> {
+        var ready = false
+        host(*paths) { ready = true }
         val samples = mutableListOf<Sample>()
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (System.currentTimeMillis() < deadline && Phases.of(samples)?.watched != true) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            Thread.sleep(STEP_REAL_MS)
-            samples += Sample(ready, compose.onAllNodes(loading).fetchSemanticsNodes().isNotEmpty(), centre())
+            frame()
+            samples += Sample(ready, loadingShown(), centre())
         }
         return samples
     }
@@ -170,6 +210,9 @@ class ViewerGifLateRejectionTest {
         const val HTTP_NOT_FOUND = 404
         const val DAMAGED = "/damaged.gif"
         const val MISSING = "/missing.gif"
+        const val HELD = "/held.gif"
+        const val HELD_FRAMES = 20
+        const val COULD_NOT_PLAY = "Could not play GIF"
         const val WATCH_SAMPLES = 90
         const val SPINNER_CLEAR_SAMPLES = 2
         const val TIMEOUT_MS = 20_000L
