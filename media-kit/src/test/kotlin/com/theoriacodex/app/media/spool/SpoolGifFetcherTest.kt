@@ -21,6 +21,7 @@ import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.tinyDelayGif
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,10 +63,14 @@ class SpoolGifFetcherTest {
         val gif = tinyDelayGif()
         val host = ScriptedMediaHost(gif.bytes).apply { holdWholeAfter = 20 }
         val spool = spool(host)
+        val viewerLease = CompletableDeferred<SpoolLease>()
         val viewer = scope.async {
-            spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), AdmissionRole.VISIBLE_CARD) { lease -> lease.awaitPreparedGif().file.readBytes() }
+            spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), AdmissionRole.VISIBLE_CARD) { lease ->
+                viewerLease.complete(lease)
+                lease.awaitPreparedGif().file.readBytes()
+            }
         }
-        spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), AdmissionRole.VISIBLE_CARD) { it.views.first { view -> view.contiguousPrefix >= 20 } }
+        viewerLease.await().views.first { view -> view.contiguousPrefix >= 20 }
         val starts = mutableListOf<MediaStart>()
         val feed = scope.async { fetch(spool, factory(spool, starts)) }
         while (starts.singleOrNull()?.path == null) delay(POLL_MS)
