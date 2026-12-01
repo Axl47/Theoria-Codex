@@ -541,17 +541,11 @@ internal class MediaSpool(
             entry.update(SpoolState::detach)
             entry.updateConnections()
             entry.lastUsed = clock()
-            when {
-                !idle -> null
-                entries[entry.key] !== entry -> {
-                    scheduleRetentionLocked()
-                    null
-                }
-                entry.transfer == null && entry.state.value.outcome == SpoolOutcome.Complete -> {
-                    scheduleRetentionLocked()
-                    null
-                }
-                else -> startDrainLocked(entry, entry.takeDriverLocked())
+            if (!idle || entries[entry.key] !== entry || (entry.transfer == null && entry.state.value.outcome == SpoolOutcome.Complete)) {
+                scheduleRetentionLocked()
+                null
+            } else {
+                startDrainLocked(entry, entry.takeDriverLocked())
             }
         }
         drainOp?.job?.join()
@@ -585,7 +579,7 @@ internal class MediaSpool(
             entries[key] = prepared
             ops.remove(key, op)
             attachWaitersLocked(prepared, live)
-            scheduleRetentionLocked()
+            if (prepared.state.value.outcome == SpoolOutcome.Complete) scheduleRetentionLocked()
             notifyIfQuiescentLocked()
             return
         }

@@ -387,6 +387,7 @@ class MediaSpoolTest {
         }) { lease -> lease.awaitComplete().readBytes() }
         assertArrayEquals(host.bytes, cut)
         assertEquals(1, host.requests.size)
+        assertTrue("the broken copy was left on disk", temporary.root.walkTopDown().none { it.name.endsWith(".seed") })
 
         val whole = spool(host).open(request, AdmissionRole.NEXT_SWIPE, seed = { file -> file.writeBytes(host.bytes); true }) { lease ->
             lease.awaitComplete().readBytes()

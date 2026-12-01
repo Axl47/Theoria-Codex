@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class ViewerGifTransportTest {
     @Test
-    fun `remote bytes are fetched once with source headers and reused by fallback`() = runBlocking {
+    fun `remote bytes are fetched once with source headers and reused by a second Viewer load`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val calls = AtomicInteger()
         var referer: String? = null
