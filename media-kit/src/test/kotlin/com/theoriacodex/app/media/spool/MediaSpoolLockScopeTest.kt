@@ -28,6 +28,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,6 +64,30 @@ class MediaSpoolLockScopeTest {
             clearing.cancel()
             withTimeout(OTHER_KEY_MS) { clearing.join() }
         }
+    }
+
+    @Test
+    fun `a clear cancelled once it holds its first key still sweeps every other key (ADR 0236)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL))
+        val spool = spool(host)
+        val fenced = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry }
+        spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread { synchronized(fenced) { entered.countDown(); release.await() } }
+        entered.await()
+        val clearing = try {
+            val clearing = scope.launch { spool.clear() }
+            until { blockedOn(holder) }
+            clearing.cancel()
+            clearing
+        } finally {
+            release.countDown()
+        }
+        withTimeout(OTHER_KEY_MS) { clearing.join() }
+        until { spool.busyKeys().isEmpty() }
+        assertNull("the first key was purged", spool.keptFile(request.key))
+        assertNull("the clear went on to the other key after its cancellation", spool.keptFile(other.key))
     }
 
     @Test
@@ -335,6 +360,7 @@ class MediaSpoolLockScopeTest {
             until { blockedOn(holder) }
             spool.markCurrent(listOf(request.key))
             spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
+            until { spool.busyKeys() == setOf(request.key) }
             assertTrue("the first eviction was still deleting the other file", blockedOn(holder))
             assertNotNull("the second eviction kept the file the budget fits once the first deletion ends", spool.keptFile(other.key))
             firstPass
@@ -342,7 +368,8 @@ class MediaSpoolLockScopeTest {
             release.countDown()
         }
         firstPass.await()
-        until { spool.keptFile(request.key) == null }
+        until { spool.busyKeys().isEmpty() }
+        assertNull(spool.keptFile(request.key))
         assertNotNull(spool.keptFile(other.key))
     }
 
@@ -518,12 +545,13 @@ class MediaSpoolLockScopeTest {
             armed.set(true)
             spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
             assertTrue("the second eviction read the directory while the first deletion ended", !armed.get() && !File(directory, request.key).exists())
+            until { spool.busyKeys().isEmpty() }
+            assertNotNull("the second eviction kept the only file left once every purge ended", spool.keptFile(other.key))
             firstPass
         } finally {
             release.countDown()
         }
         firstPass.await()
-        assertNotNull("the second eviction kept the only file left", spool.keptFile(other.key))
     }
 
     @Test

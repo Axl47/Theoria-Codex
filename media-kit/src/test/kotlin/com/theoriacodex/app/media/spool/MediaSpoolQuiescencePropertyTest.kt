@@ -167,6 +167,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             8 -> modes[request.url] = Mode.SERVE
             9 -> modes[request.url] = Mode.FAIL
             10 -> jobs += scope.launch { spool.clear() }
+            11 -> scope.launch { spool.clear() }.also(jobs::add).also { delay(random.nextLong(CANCEL_WITHIN_MS)) }.cancel()
             else -> delay(random.nextLong(PAUSE_MS))
         }
     }
@@ -247,7 +248,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private companion object {
         const val KEYS = 4
         const val STEPS = 16
-        const val OPERATIONS = 13
+        const val OPERATIONS = 14
         const val MIN_BYTES = 3_000
         const val MAX_BYTES = 6_000
         const val BUDGET_FILES = 2

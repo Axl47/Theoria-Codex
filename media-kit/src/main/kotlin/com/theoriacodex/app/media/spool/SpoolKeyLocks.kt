@@ -26,6 +26,8 @@ internal class SpoolKeyLocks {
 
     fun busy(): Set<String> = synchronized(slots) { slots.keys.toSet() }
 
+    fun held(): Set<String> = synchronized(slots) { slots.filterValues { it.mutex.isLocked }.keys.toSet() }
+
     private fun unlock(key: String, slot: Slot) {
         slot.mutex.unlock()
         leave(key, slot)

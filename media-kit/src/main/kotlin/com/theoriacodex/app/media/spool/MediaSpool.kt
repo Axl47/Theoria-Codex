@@ -16,7 +16,6 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -313,15 +312,17 @@ internal class MediaSpool(
     }
 
     private suspend fun sweep(known: Set<String>) {
+        val first = known.firstOrNull() ?: return
         var started = false
-        known.forEach { key ->
-            withContext(if (started) NonCancellable else EmptyCoroutineContext) {
-                keyed(key) {
-                    started = true
-                    withContext(NonCancellable) { sweepKey(key) }
-                }
+        try {
+            keyed(first) {
+                started = true
+                withContext(NonCancellable) { sweepKey(first) }
             }
+        } finally {
+            if (!started) withContext(NonCancellable) { evict() }
         }
+        withContext(NonCancellable) { known.drop(1).forEach { key -> keyed(key) { sweepKey(key) } } }
     }
 
     private suspend fun sweepKey(key: String) {
@@ -496,7 +497,7 @@ internal class MediaSpool(
     private class Eviction(val key: String, val entry: SpoolEntry?, val hold: SpoolKeyHold)
 
     private fun evictions(): List<Eviction> {
-        val busy = keys.busy()
+        val busy = keys.held()
         val files = directory.listFiles().orEmpty().filter(File::isFile).groupBy(::keyOf)
         val decided = entries.filter { (key, entry) -> key !in busy || entry.leases.value.isNotEmpty() }
         val failed = decided.filterValues { it.state.value.outcome.failed() && it.leases.value.isEmpty() }.keys
