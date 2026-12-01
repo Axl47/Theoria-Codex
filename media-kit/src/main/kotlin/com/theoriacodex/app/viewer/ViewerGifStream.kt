@@ -260,14 +260,16 @@ internal class ViewerGifStream(private val lease: SpoolLease, private val idleTi
     suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T = lease.timingFirstBytes(start, block)
 
     suspend fun awaitPlayable(): PreparedGifFile = coroutineScope {
-        val idle = launch {
-            lease.views.collectLatest { view ->
-                if (view.outcome != null) return@collectLatest
-                delay(idleTimeoutMs)
-                throw IOException("GIF download made no progress for $idleTimeoutMs ms")
-            }
-        }
+        val idle = launch { failWhenIdle(lease.views, { lease.view }, idleTimeoutMs) }
         lease.awaitPreparedGif().also { idle.cancel() }
+    }
+}
+
+internal suspend fun failWhenIdle(views: Flow<SpoolView>, current: () -> SpoolView, idleTimeoutMs: Long) {
+    views.collectLatest { view ->
+        if (view.outcome != null) return@collectLatest
+        delay(idleTimeoutMs)
+        if (current() == view) throw IOException("GIF download made no progress for $idleTimeoutMs ms")
     }
 }
 
