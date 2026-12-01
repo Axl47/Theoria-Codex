@@ -64,7 +64,7 @@ class PixivUgoiraArchiveCacheTest {
 
         assertTrue(client.warmArchive("newest"))
 
-        assertEquals(2, directory.spoolFiles().size)
+        awaitUntil { directory.spoolFiles().size == 2 }
         assertTrue(client.warmArchive("recent"))
         assertEquals(3, host.requests.size)
         assertTrue(client.warmArchive("older"))

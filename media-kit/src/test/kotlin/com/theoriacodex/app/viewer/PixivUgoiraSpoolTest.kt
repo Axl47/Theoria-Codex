@@ -547,6 +547,7 @@ class PixivUgoiraSpoolTest {
             gifSpool.open(SpoolRequest("https://media.test/$name.gif", emptyMap()), AdmissionRole.VISIBLE_CARD) { it.awaitComplete() }
         }
 
+        gifSpool.awaitQuiescent()
         val gifFiles = gifDirectory.listFiles().orEmpty().map(File::getName).toSet()
         assertEquals(1, gifFiles.size)
         assertEquals(archives, File(ugoiraDirectory, "archives").listFiles().orEmpty().map(File::getName).toSet())
