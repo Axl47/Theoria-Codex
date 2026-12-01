@@ -1,5 +1,10 @@
 package com.theoriacodex.app.diagnostics
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,6 +45,30 @@ class MediaTimingTest {
     }
 
     @Test
+    fun `a stall that is open when its follower is cancelled ends at the cancel, not at the later finish (ADR 0238)`() = runBlocking {
+        var now = 1_000L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = RecordingTrace())
+        val follower = launch(start = CoroutineStart.UNDISPATCHED) {
+            start.followStalls(flow {
+                emit(false)
+                emit(true)
+                awaitCancellation()
+            })
+        }
+
+        now = 1_400L
+        follower.cancel()
+        follower.join()
+        now = 9_000L
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(1, event.stallCount)
+        assertEquals(400L, event.stallMs)
+    }
+
+    @Test
     fun `a start measures every milestone from the earliest demand and closes unreached trace slices as abandoned (ADR 0227)`() {
         var now = 1_000L
         val log = MediaTimingLog()
@@ -69,6 +98,27 @@ class MediaTimingTest {
                 "end TheoriaGifDemandToLoaded", "end TheoriaGifDemandToFirstFrame", "abandoned TheoriaGifDemandToFirstMotion",
             ),
             trace.calls,
+        )
+    }
+
+    @Test
+    fun `a failed attempt drops the ready time it reached and reopens its trace slice for the attempt that follows (ADR 0227)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val trace = RecordingTrace()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = trace, demandedAtMs = 0L)
+
+        now = 100L; start.loaded()
+        assertTrue(start.hasLoaded)
+        start.attemptFailed()
+        assertFalse(start.hasLoaded)
+        now = 300L; start.loaded()
+        start.finish()
+
+        assertEquals(300L, log.snapshot().single().event.loadedMs)
+        assertEquals(
+            listOf("end TheoriaGifDemandToLoaded", "begin TheoriaGifDemandToLoaded", "end TheoriaGifDemandToLoaded"),
+            trace.calls.filter { it.endsWith("TheoriaGifDemandToLoaded") }.drop(1),
         )
     }
 
@@ -105,6 +155,34 @@ class MediaTimingTest {
 
         assertEquals(listOf(true, true, false), watching)
         assertEquals(100L to 220L, log.snapshot().single().event.let { it.firstFrameMs to it.firstMotionMs })
+    }
+
+    @Test
+    fun `a streamed GIF records its motion policy, decoder path and frontier stalls as numbers and enums (ADR 0227, 0238)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = RecordingTrace(), demandedAtMs = 0L)
+        start.motionStart = MediaMotionStart.INSTANT
+        start.decoder = MediaDecoder.STREAMING
+        now = 300L
+        start.firstFrame()
+        now = 450L
+        start.firstMotion()
+        listOf(900L to 1_300L, 2_000L to 2_050L).forEach { (stalledAt, resumedAt) ->
+            now = stalledAt
+            start.stallStarted()
+            now = resumedAt
+            start.stallEnded()
+        }
+        start.finish()
+
+        val record = log.snapshot().single()
+        assertEquals(MediaMotionStart.INSTANT, record.event.motionStart)
+        assertEquals(MediaDecoder.STREAMING, record.event.decoder)
+        assertEquals(2 to 450L, record.event.stallCount to record.event.stallMs)
+        assertEquals(450L, record.event.firstMotionMs)
+        val line = log.report()
+        listOf("firstMotion=450ms", "stalls=2/450ms", "motionStart=INSTANT", "decoder=STREAMING").forEach { assertTrue(line, it in line) }
     }
 
     @Test

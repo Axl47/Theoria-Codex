@@ -172,19 +172,22 @@ class MediaSpoolTest {
         val (current, older, newer, arriving) = listOf("a", "b", "c", "d").map { SpoolRequest("https://media.test/$it.gif", emptyMap()) }
         spool.markCurrent(listOf(current.key))
         listOf(current, older, newer).forEach { spool.open(it, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete() } }
-        until { spool.completedFile(older.key) == null }
-        assertNotNull(spool.completedFile(current.key))
-        assertNotNull(spool.completedFile(newer.key))
+        spool.awaitQuiescent()
+        assertNull(spool.keptFile(older.key))
+        assertNotNull(spool.keptFile(current.key))
+        assertNotNull(spool.keptFile(newer.key))
 
         host.holdWholeAfter = 10
         spool.open(arriving, AdmissionRole.NEXT_SWIPE) { lease ->
             lease.views.first { it.totalLength != null }
-            until { spool.completedFile(newer.key) == null }
-            assertNotNull(spool.completedFile(current.key))
+            until { spool.keptFile(newer.key) == null }
+            spool.awaitQuiescent()
+            assertNotNull(spool.keptFile(current.key))
             host.release()
             lease.awaitComplete()
         }
-        assertNull(spool.completedFile(older.key))
+        spool.awaitQuiescent()
+        assertNull(spool.keptFile(older.key))
     }
 
     @Test
@@ -311,7 +314,7 @@ class MediaSpoolTest {
             lease.views.first { it.contiguousPrefix >= HELD }
             spool.markCurrent(listOf(idle.key))
             spool.clear()
-            assertNull(spool.completedFile(idle.key))
+            assertNull(spool.keptFile(idle.key))
             host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
         }
@@ -336,13 +339,32 @@ class MediaSpoolTest {
 
     @Test
     fun `a caller cancelled while it attaches still lets go of its lease (ADR 0233)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
-        val spool = spool(host)
-        val caller = AtomicReference<Job>()
-        caller.set(scope.launch(start = CoroutineStart.LAZY) {
-            spool.open(request, AdmissionRole.ACTIVE, seed = { caller.get().cancel(); false }) { awaitCancellation() }
-        })
-        caller.get().join()
+        val bytes = gif(MIB)
+        val host = ScriptedMediaHost(bytes)
+        val holdNext = java.util.concurrent.atomic.AtomicBoolean()
+        val held = ArrayDeque<Pair<kotlin.coroutines.CoroutineContext, kotlinx.coroutines.Runnable>>()
+        val arrived = CompletableDeferred<Unit>()
+        val gatedIo = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: kotlinx.coroutines.Runnable) {
+                if (holdNext.compareAndSet(true, false)) synchronized(held) { held.addLast(context to block); arrived.complete(Unit) }
+                else Dispatchers.IO.dispatch(context, block)
+            }
+        }
+        val spool = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), io = gatedIo)
+        val copying = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val caller = scope.launch {
+            spool.open(request, AdmissionRole.ACTIVE, seed = { file -> copying.countDown(); finish.await(); file.writeBytes(bytes); true }) { awaitCancellation() }
+        }
+        try {
+            copying.await(); holdNext.set(true); finish.countDown(); arrived.await()
+            assertEquals(1, spool.audit().entries[request.key]?.leases?.value?.size)
+            caller.cancel()
+        } finally {
+            finish.countDown()
+            synchronized(held) { ArrayList(held).also { held.clear() } }.forEach { (ctx, r) -> Dispatchers.IO.dispatch(ctx, r) }
+        }
+        caller.join(); spool.awaitQuiescent()
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertEquals(1, lease.entry.leases.value.size) }
     }
 
@@ -350,7 +372,7 @@ class MediaSpoolTest {
     fun `a download whose file cannot be kept fails instead of leaving its readers waiting (ADR 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB))
         val folder = temporary.newFolder()
-        File(folder, request.key).apply { mkdirs() }.resolve("occupied").writeText("x")
+        listOf(request.key, "${request.key}.1.final").forEach { name -> File(folder, name).apply { mkdirs() }.resolve("occupied").writeText("x") }
         val spool = MediaSpool(folder, host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission())
         val failure = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
         assertTrue("$failure", failure is SpoolFailure.Transport)
@@ -365,6 +387,7 @@ class MediaSpoolTest {
         }) { lease -> lease.awaitComplete().readBytes() }
         assertArrayEquals(host.bytes, cut)
         assertEquals(1, host.requests.size)
+        assertTrue("the broken copy was left on disk", temporary.root.walkTopDown().none { it.name.endsWith(".seed") })
 
         val whole = spool(host).open(request, AdmissionRole.NEXT_SWIPE, seed = { file -> file.writeBytes(host.bytes); true }) { lease ->
             lease.awaitComplete().readBytes()
@@ -381,7 +404,7 @@ class MediaSpoolTest {
         val spool = MediaSpool(folder, host.client, clock = now::get, scope = scope, stallMs = STALL_MS, admission = MediaAdmission())
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete() }
         assertTrue(File(folder, request.key).delete())
-        assertNull(spool.completedFile(request.key))
+        assertNull(spool.keptFile(request.key))
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
         now.addAndGet(SpoolBudget().maxAgeMs + AGE_MARGIN_MS)
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
@@ -416,8 +439,9 @@ class MediaSpoolTest {
         host.holdWholeAfter = 1_200
         spool.open(arriving, AdmissionRole.NEXT_SWIPE) { lease ->
             lease.views.first { it.contiguousPrefix >= 1_200 }
-            until { spool.completedFile(older.key) == null }
-            assertNotNull(spool.completedFile(newer.key))
+            until { spool.keptFile(older.key) == null }
+            spool.awaitQuiescent()
+            assertNotNull(spool.keptFile(newer.key))
             host.release()
             assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
         }
@@ -536,7 +560,7 @@ class MediaSpoolTest {
         val spool = spool(host)
         val failure = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
         assertTrue("$failure", failure is SpoolFailure.Transport)
-        assertNull(spool.completedFile(request.key))
+        assertNull(spool.keptFile(request.key))
         host.bytes = gif(MIB)
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
     }
@@ -581,33 +605,57 @@ class MediaSpoolTest {
     fun `an opener still waiting to attach follows its live role, and once cancelled gives up its consumer and its reservation even when a joiner finds the file complete (ADR 0233, 0234)`() =
         spoolTest {
             val admission = MediaAdmission(turns = 1)
-            val host = ScriptedMediaHost(gif(MIB))
-            val spool = spool(host, admission = admission)
+            val bytes = gif(MIB)
+            val host = ScriptedMediaHost(bytes)
+            val now = AtomicLong(System.currentTimeMillis())
+            val spool = MediaSpool(temporary.newFolder(), host.client, clock = now::get, scope = scope, stallMs = STALL_MS, admission = admission)
             val transfer = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().let { lease.entry.admission } }
+            now.addAndGet(SpoolBudget().maxAgeMs + AGE_MARGIN_MS)
             val seeding = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
-            val other = SpoolRequest("https://media.test/other.gif", emptyMap())
-            val blocker = scope.launch { spool.open(other, AdmissionRole.ACTIVE, seed = { seeding.complete(Unit); release.await(); false }) { } }
-            seeding.await()
-
-            val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
-            val following = scope.launch { spool.open(request, role) { } }
-            until { transfer.role == AdmissionRole.NEXT_SWIPE }
-            role.value = AdmissionRole.DISTANT_PREFETCH
-            assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
-            following.cancel()
-            assertNull(transfer.role)
-
-            val reserving = scope.launch { spool.open(request, AdmissionRole.NEXT_SWIPE) { } }
-            until { transfer.role == AdmissionRole.NEXT_SWIPE }
+            val reseed = { file: File ->
+                seeding.complete(Unit)
+                release.await()
+                file.writeBytes(bytes)
+                file.setLastModified(now.get())
+            }
+            val blockerRole = MutableStateFlow(AdmissionRole.ACTIVE)
+            val blocker = scope.launch { spool.open(request, blockerRole, seed = reseed) { } }
             val joined = CompletableDeferred<SpoolOrigin>()
-            val joiner = scope.launch { spool.open(request, AdmissionRole.ACTIVE) { lease -> joined.complete(lease.origin); awaitCancellation() } }
-            until { transfer.role == AdmissionRole.ACTIVE }
-            reserving.cancel()
-            release.countDown()
+            val joiner = try {
+                seeding.await()
+                blockerRole.value = AdmissionRole.DISTANT_PREFETCH
+
+                val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
+                val following = scope.launch { spool.open(request, role) { } }
+                until { transfer.role == AdmissionRole.NEXT_SWIPE }
+                role.value = AdmissionRole.VISIBLE_CARD
+                until { transfer.role == AdmissionRole.VISIBLE_CARD }
+                following.cancelAndJoin()
+                assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
+
+                val reserving = scope.launch { spool.open(request, AdmissionRole.NEXT_SWIPE) { } }
+                until { admission.read { transfer.reservation != null } }
+                val joiner = scope.launch {
+                    spool.open(request, AdmissionRole.DISTANT_PREFETCH) { lease -> joined.complete(lease.origin); awaitCancellation() }
+                }
+                until { admission.read { transfer.consumers.size } == WAITING_OPENERS }
+                val turned = CompletableDeferred<Unit>()
+                val probe = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }.withTurn { turned.complete(Unit) }
+                }
+                delay(SETTLE_MS)
+                assertTrue("the waiting opener's reservation held the only speculative turn", !turned.isCompleted)
+                reserving.cancel()
+                withTimeout(SETTLE_MS * 4) { probe.join() }
+                assertTrue(turned.isCompleted)
+                assertEquals(AdmissionRole.DISTANT_PREFETCH, transfer.role)
+                assertTrue("every opener was still waiting behind the key's seed", !blocker.isCompleted && !joined.isCompleted)
+                joiner
+            } finally {
+                release.countDown()
+            }
             assertEquals(SpoolOrigin.COMPLETE, joined.await())
-            val waiting = admission.transfer().apply { join(AdmissionRole.DISTANT_PREFETCH) }
-            withTimeout(SETTLE_MS * 4) { waiting.withTurn { } }
             joiner.cancelAndJoin()
             blocker.cancelAndJoin()
         }
@@ -635,6 +683,7 @@ class MediaSpoolTest {
         const val POLL_MS = 5L
         const val STALL_MS = 200L
         const val SETTLE_MS = 150L
+        const val WAITING_OPENERS = 3
         const val NANOS_PER_MILLI = 1_000_000L
         const val HTTP_NOT_FOUND = 404
         const val HTTP_FOUND = 302

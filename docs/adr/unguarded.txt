@@ -13,7 +13,6 @@
 0117-video-cache-bounded-locks.md
 0118-video-http-transport.md
 0120-viewer-image-decoding.md
-0121-codex-save-relevance.md
 0123-failure-presentation.md
 0124-feed-pipeline-and-grid.md
 0125-file-mirror-index.md
@@ -35,7 +34,6 @@
 0143-codex-detail-filtering-and-selection.md
 0144-codex-library-commands.md
 0145-codex-library-sorting-and-reorder.md
-0146-codex-save-targets.md
 0147-codex-share-and-transfer.md
 0148-custom-sites-settings-flow.md
 0149-library-offline-and-download-removals.md
@@ -55,7 +53,6 @@
 0164-series-tab-state.md
 0165-viewer-back-hold-and-return-transition.md
 0167-viewer-episode-playback.md
-0169-viewer-gif-frame-rendering.md
 0171-viewer-level-controls.md
 0173-viewer-reading-modes-and-navigation.md
 0177-viewer-episode-resume-positions.md

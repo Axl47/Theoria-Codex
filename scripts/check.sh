@@ -220,6 +220,9 @@ detekt_tasks=(
   :core-sources:detektMain
   :core-stubs:detektMain
 )
+# AGP reads dependency analysis results, so the main analyses for ui-kit, media-kit, feed-kit,
+# feature-viewer and app run in sequence. They summed to 101s of active analysis in one 117s
+# forced lint run (AGP 9.3.3, four workers, Dec 2026).
 lint_tasks=(:app:lint :core-data-android:lintDebug :extension-host:lintDebug :ui-kit:lintDebug :media-kit:lintDebug :vision-kit:lintDebug :feed-kit:lintDebug :feature-viewer:lintDebug :feature-search:lintDebug :feature-library:lintDebug :feature-discover:lintDebug :feature-series:lintDebug :feature-settings:lintDebug)
 # Everything lint shares with the tests and Detekt: all compilation and code generation. Once these
 # are built, a lint build and a tests-and-Detekt build have no task left in common, so the two can
@@ -411,12 +414,13 @@ extension_symbols_kept() {
 
 # ADR 0227: a release build holds no debug media reference. R8's mapping names every class and member it kept, so the
 # reference type, or anything that builds or reads one, appearing there means release code could produce one.
+# ADR 0238: the same holds for the debug-only GIF motion-start choice and its Diagnostics row.
 debug_media_reference_stripped() {
   local mapping=app/build/outputs/mapping/release/mapping.txt kept
   [[ -s "$mapping" && -r "$mapping" ]] || { echo "$mapping is missing or empty: the release build did not report what R8 kept." >&2; return 1; }
-  kept="$(grep -F 'com.theoriacodex.app.diagnostics.MediaDebugRef' "$mapping")" || [[ $? -eq 1 ]] || { echo "Could not read $mapping." >&2; return 1; }
+  kept="$(awk '/^[^ ]/ { table = /^ComposeStackTrace -> / } !table && /com\.theoriacodex\.app\.diagnostics\.MediaDebugRef|chooseForDebug|debugChoice|GifMotionStartRow/' "$mapping")" || { echo "Could not read $mapping." >&2; return 1; }
   [[ -z "$kept" ]] && return
-  printf 'The release build kept the debug media reference (ADR 0227):\n%s\n' "$kept" >&2
+  printf 'The release build kept a debug-only media reference or control (ADR 0227, 0238):\n%s\n' "$kept" >&2
   return 1
 }
 

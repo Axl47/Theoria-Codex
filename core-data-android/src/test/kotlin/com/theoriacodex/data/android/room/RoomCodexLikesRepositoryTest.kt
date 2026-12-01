@@ -571,6 +571,28 @@ class RoomCodexLikesRepositoryTest {
     }
 
     @Test
+    fun `the library holds each post its codices save once, by source then id, as removals land (ADR 0013)`() = runTest {
+        val repository = repository()
+        val first = repository.createCodex("First")
+        val second = repository.createCodex("Second")
+        val outside = repository.createCodex("Outside")
+        val shared = post("b")
+        val sameId = post("b", SourceKey.GELBOORU)
+        val early = post("a")
+        repository.addItems(first.codexId, listOf(shared, sameId))
+        repository.addItems(second.codexId, listOf(shared, early))
+        repository.addItem(outside.codexId, post("c"))
+        database.codexLikesDao().insertPost(PostEntity("GELBOORU", "a", LocalPostPayloadCodec.encode(post("a", SourceKey.GELBOORU))))
+        suspend fun library() = repository.observeLibraryPosts(setOf(first.codexId, second.codexId)).first().map(Post::id)
+
+        assertEquals(listOf(sameId.id, early.id, shared.id), library())
+        repository.removeItems(first.codexId, setOf(shared.id, sameId.id))
+        assertEquals(listOf(early.id, shared.id), library())
+        repository.removeItems(second.codexId, setOf(shared.id))
+        assertEquals(listOf(early.id), library())
+    }
+
+    @Test
     fun `every sort of a Codex reuses one decoded copy of its posts (ADR 0013)`() = runTest {
         val repository = repository()
         val codex = repository.createCodex("Kept")

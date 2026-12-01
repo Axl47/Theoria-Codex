@@ -12,6 +12,12 @@ enum class MediaProtocol { HTTP, HTTP_1_1, HTTP_2, HTTP_3, LOCAL }
 
 enum class MediaStartPath { NETWORK, WARM_CONNECTION, CACHE, PREFETCH, QUEUED, JOINED }
 
+enum class MediaMotionStart { ADAPTIVE_GATE, PACE_ONLY, INSTANT }
+
+enum class MediaDecoder { STREAMING, MOVIE, COIL }
+
+enum class MediaStreamRejection { BEFORE_FIRST_FRAME, AFTER_FIRST_FRAME }
+
 enum class MediaFailure { CONNECTION, TIMEOUT, HTTP_STATUS, IO, PARSE, DECODE, DRM, OTHER }
 
 data class MediaTimingEvent(
@@ -34,6 +40,9 @@ data class MediaTimingEvent(
     val metered: Boolean? = null,
     val promoted: Boolean? = null,
     val prefixFrame: Boolean? = null,
+    val motionStart: MediaMotionStart? = null,
+    val decoder: MediaDecoder? = null,
+    val streamRejection: MediaStreamRejection? = null,
 )
 
 data class MediaDebugRef(val source: String, val post: String? = null)
@@ -103,6 +112,9 @@ private fun reportLine(record: MediaTimingRecord): String {
         event.metered?.let { "metered=$it" },
         event.promoted?.let { "promoted=$it" },
         event.prefixFrame?.let { "prefixFrame=$it" },
+        event.motionStart?.let { "motionStart=$it" },
+        event.decoder?.let { "decoder=$it" },
+        event.streamRejection?.let { "streamRejection=$it" },
         if (debugDiagnosticsEnabled) record.debug?.let { ref -> "debugSource=${ref.source}" + ref.post?.let { " debugPost=$it" }.orEmpty() } else null,
     )
     return "${Instant.ofEpochMilli(record.atEpochMs)} ${event.kind} ${event.surface} ${fields.joinToString(" ")}"

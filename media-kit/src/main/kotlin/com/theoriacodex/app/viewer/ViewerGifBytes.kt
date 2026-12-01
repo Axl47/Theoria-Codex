@@ -56,9 +56,6 @@ private suspend fun <T> followingRole(
 suspend fun markCurrentViewerGifs(context: Context, source: SourceKey, locations: List<String>) =
     viewerSpool(context).markCurrent(locations.map { location -> gifRequest(source, location).key })
 
-suspend fun cachedViewerGifLocation(context: Context, source: SourceKey, location: String): String =
-    viewerSpool(context).completedFile(gifRequest(source, location).key)?.path ?: location
-
 internal suspend fun clearViewerGifCache(context: Context) = viewerSpool(context).clear()
 
 internal suspend fun viewerGifCacheBytes(context: Context): Long = viewerSpool(context).byteCount()

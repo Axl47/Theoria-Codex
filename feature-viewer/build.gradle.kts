@@ -88,4 +88,5 @@ dependencies {
     testImplementation(testFixtures(project(":core-data")))
     testImplementation(testFixtures(project(":ui-kit")))
     testImplementation(testFixtures(project(":feed-kit")))
+    testImplementation(testFixtures(project(":media-kit")))
 }
