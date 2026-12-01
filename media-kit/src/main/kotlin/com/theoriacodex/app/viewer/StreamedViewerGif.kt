@@ -55,17 +55,16 @@ class StreamedViewerGif internal constructor(
     private val published = MutableStateFlow<ViewerGifTimeline?>(null)
     private val failed = MutableStateFlow<Exception?>(null)
     private var pixels = IntArray(0)
-    private var shown = NONE
+    @Volatile private var shown = NONE
 
     val timeline: StateFlow<ViewerGifTimeline?> = published
 
     var motionOpening: GifMotionOpening? = null
         private set
 
-    @Volatile private var lastDecoded = NONE
     @Volatile private var stoppedAt: Int? = null
 
-    internal val canShowFrame: Boolean get() = lastDecoded != NONE
+    internal val canShowFrame: Boolean get() = stoppedAt.let { it == null || it == shown }
 
     val partial: Boolean get() = published.value?.complete != true && currentView().outcome != SpoolOutcome.Complete
 
@@ -98,8 +97,7 @@ class StreamedViewerGif internal constructor(
         if (!next.sameAs(published.value)) published.value = next
     }
 
-    internal fun stop() {
-        val hold = lastDecoded.takeIf { it != NONE } ?: 0
+    internal fun stop(hold: Int) {
         stoppedAt = hold
         val last = published.value ?: return
         published.value = ViewerGifTimeline(last.frames, moving = true, last.frames.frameEndMs(hold), stopped = true)
@@ -133,7 +131,6 @@ class StreamedViewerGif internal constructor(
             if (pixels.size != size) pixels = IntArray(size)
             decoder.copyPixels(pixels)
             shown = frame
-            lastDecoded = frame
             pixels
         } catch (failure: GifDecodeException) {
             failed.value = failure

@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -80,6 +82,16 @@ class MediaTimelineBarTest {
             assertEquals(listOf(150_000L), seeks)
             assertEquals(0, cancelled)
         }
+    }
+
+    @Test fun `a length that grows while the playhead holds still moves the announced progress with the drawn track (ADR 0238)`() {
+        duration.value = 20_000L
+        showTimeline()
+        assertEquals(0.5f, announcedProgress(), PROGRESS_TOLERANCE)
+        compose.runOnIdle { duration.value = 100_000L }
+        compose.waitForIdle()
+        assertEquals(10_000L, playbackPosition.value)
+        assertEquals(0.1f, announcedProgress(), PROGRESS_TOLERANCE)
     }
 
     @Test fun `a release lands where the finger last moved, not where it lifts`() {
@@ -258,6 +270,13 @@ class MediaTimelineBarTest {
     }
 
     private fun track() = compose.onNodeWithTag("viewer-timeline-track")
+
+    private fun announcedProgress(): Float = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true)
+        .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+
+    private companion object {
+        const val PROGRESS_TOLERANCE = 0.001f
+    }
 
     private fun assertCancelledWithoutSeek() = compose.runOnIdle {
         assertTrue(seeks.isEmpty())

@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -273,6 +274,27 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
+    fun `a stopped player holds the frame the main canvas last showed, not a later frame the scrub preview decoded (ADR 0238)`() {
+        val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
+        playback(corrupt, holdAt = corrupt.size / 2L) { host, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
+            until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) > PREVIEWED }
+            val streamed = checkNotNull(shown.last())
+            assertNotNull(streamed.decodeFrame(0))
+            paint(streamed)
+            assertArrayEquals(played[PREVIEWED].pixels, streamed.decodeFrame(PREVIEWED))
+            host.release()
+
+            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
+            assertEquals(true, streamed.timeline.value?.stopped)
+            assertArrayEquals(played[0].pixels, streamed.decodeFrame(played.lastIndex))
+            val canvas = checkNotNull(streamed.timeline.value)
+            assertEquals(0, streamed.draw(Bitmap.createBitmap(canvas.width, canvas.height, Bitmap.Config.ARGB_8888), PREVIEWED))
+            assertEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
+        }
+    }
+
+    @Test
     fun `a version restart while a rejected player waits for the complete file drops that player and streams the new version (ADR 0238)`() {
         val newer = randomGif(52, 32, 24, 30, 64, FrameOptions()).encode()
         val (padded, frameEnd) = paddedAfterFirstFrame(gif)
@@ -414,7 +436,7 @@ class ViewerGifStreamPlaybackTest {
         }
 
     @Test
-    fun `a frame the stopped player decoded but never put on screen does not count as shown, and counts once it is published (ADR 0227, 0238)`() {
+    fun `a frame the stopped player decoded but never put on screen does not count as shown, and a publish after the player was dropped changes nothing (ADR 0227, 0238)`() {
         val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
         playback(corrupt, holdAt = corrupt.size / 2L) { host, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
@@ -428,7 +450,8 @@ class ViewerGifStreamPlaybackTest {
             assertNull(shown.last())
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
             paint(streamed)
-            assertEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
+            assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+            assertNull(display.frameFor(streamed.source))
         }
     }
 
@@ -448,6 +471,28 @@ class ViewerGifStreamPlaybackTest {
 
             assertTrue("$failure", failure is IOException)
             assertNotEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
+        }
+    }
+
+    @Test
+    fun `a read failure on a stopped player already counted as shown ends the load while the download is still held (ADR 0238)`() {
+        val corrupt = gif.copyOf().also { it[firstFrameEnd(gif).toInt()] = UNKNOWN_BLOCK }
+        playback(corrupt, holdAt = corrupt.size - 1L) { _, lease ->
+            val load = async { runCatching { streamDecoded<ByteArray>(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { it } } }
+            until { shown.lastOrNull()?.timeline?.value?.stopped == true }
+            val stopped = checkNotNull(shown.last())
+            paint(stopped)
+            until { start.streamRejection == MediaStreamRejection.AFTER_FIRST_FRAME }
+            val files = temporary.root.walk().filter { it.isFile }.toList()
+            assertTrue(files.isNotEmpty())
+            files.forEach { check(it.delete()) }
+
+            assertNull(stopped.decodeFrame(0))
+            assertTrue("${stopped.failure.value}", stopped.failure.value is IOException)
+            val failure = withTimeoutOrNull(READ_FAILURE_EXIT_MS) { load.await() }?.exceptionOrNull()
+
+            assertTrue("$failure", failure is IOException)
+            assertNotEquals(SpoolOutcome.Complete, lease.view.outcome)
         }
     }
 
@@ -544,13 +589,15 @@ class ViewerGifStreamPlaybackTest {
         }
     }
 
-    private fun paint(gif: StreamedViewerGif) = display.published(gif.source, ImageBitmap(1, 1), moved = false, partial = false)
+    private fun paint(gif: StreamedViewerGif) = display.streamedWriter(gif.source).publish(ImageBitmap(1, 1), 0, partial = false)
 
     private suspend fun until(condition: () -> Boolean) {
         while (!condition()) delay(POLL_MS)
     }
 
     private companion object {
+        const val READ_FAILURE_EXIT_MS = 3_000L
+        const val PREVIEWED = 8
         const val UNKNOWN_BLOCK: Byte = 0x55
         const val TRAILING_BYTES = 64 * 1024
         const val ALL_BITS: Byte = -1

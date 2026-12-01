@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +39,7 @@ class ViewerGifHandOverTest {
     @get:Rule val compose = createComposeRule()
     private val streamedRenderStarted = CountDownLatch(1)
     private val streamedRenderGate = CountDownLatch(1)
+    private val movieRenderStarted = CountDownLatch(1)
     private val movieGate = CountDownLatch(1)
 
     @After
@@ -57,7 +59,8 @@ class ViewerGifHandOverTest {
         swap.showMovie()
         assertEquals(Color.RED, centre())
         streamedRenderGate.countDown()
-        repeat(SETTLE_PASSES) { compose.waitForIdle(); Thread.sleep(SETTLE_MS) }
+        assertTrue(movieRenderStarted.await(TIMEOUT_S, TimeUnit.SECONDS))
+        compose.waitForIdle()
         assertEquals(Color.RED, centre())
         assertEquals(Color.RED, display.frameFor(source)?.asAndroidBitmap()?.getPixel(0, 0))
 
@@ -66,10 +69,19 @@ class ViewerGifHandOverTest {
     }
 
     @Test
-    fun `a decoder from another candidate or transfer shows nothing of the superseded frame before its own first paint (ADR 0238)`() {
+    fun `a decoder from another candidate shows nothing of the displayed frame before its own first paint (ADR 0238)`() =
+        showsNothingStale(other = ViewerGifSource(2L, 1L))
+
+    @Test
+    fun `a decoder from another transfer of the same candidate shows nothing of the displayed frame before its own first paint (ADR 0238)`() =
+        showsNothingStale(other = ViewerGifSource(1L, 2L))
+
+    private fun showsNothingStale(other: ViewerGifSource) {
         val display = ViewerGifDisplay(null)
-        listOf(ViewerGifSource(1L, 2L), ViewerGifSource(2L, 1L)).forEach { other -> assertEquals(null, display.frameFor(other)) }
-        val swap = handOver(display, streamedSource = ViewerGifSource(1L, 1L), movieSource = ViewerGifSource(2L, 1L))
+        val shown = ViewerGifSource(1L, 1L)
+        val swap = handOver(display, streamedSource = shown, movieSource = other)
+        assertEquals(Color.RED, display.frameFor(shown)?.asAndroidBitmap()?.getPixel(0, 0))
+        assertNull(display.frameFor(other))
 
         swap.showMovie()
 
@@ -81,18 +93,19 @@ class ViewerGifHandOverTest {
     private class Swap(val streamed: ViewerGifFrameRenderer, val showMovie: () -> Unit)
 
     private fun handOver(display: ViewerGifDisplay, streamedSource: ViewerGifSource, movieSource: ViewerGifSource): Swap {
-        val streamed = ViewerGifFrameRenderer(4, 4, display, streamedSource) { bitmap, frame ->
+        val streamed = ViewerGifFrameRenderer(4, 4, display.streamedWriter(streamedSource)) { bitmap, frame ->
             if (frame > 0) {
                 streamedRenderStarted.countDown()
                 streamedRenderGate.await(TIMEOUT_S, TimeUnit.SECONDS)
             }
             bitmap.eraseColor(if (frame == 0) Color.RED else Color.GREEN)
-            true
+            frame
         }
-        val movie = ViewerGifFrameRenderer(4, 4, display, movieSource) { bitmap, _ ->
+        val movie = ViewerGifFrameRenderer(4, 4, display.movieWriter(movieSource)) { bitmap, _ ->
+            movieRenderStarted.countDown()
             movieGate.await(TIMEOUT_S, TimeUnit.SECONDS)
             bitmap.eraseColor(Color.BLUE)
-            true
+            0
         }
         var movieShown by mutableStateOf(false)
         compose.setContent {
@@ -118,7 +131,5 @@ class ViewerGifHandOverTest {
         const val CANVAS_DP = 40
         const val TIMEOUT_S = 10L
         const val TIMEOUT_MS = 10_000L
-        const val SETTLE_PASSES = 20
-        const val SETTLE_MS = 5L
     }
 }

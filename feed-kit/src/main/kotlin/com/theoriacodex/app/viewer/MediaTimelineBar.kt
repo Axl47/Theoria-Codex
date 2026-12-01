@@ -338,7 +338,8 @@ fun ViewerTimelineTrack(
 ) {
     val accent = LocalViewerAccent.current
     val emphasis by animateFloatAsState(if (emphasized) 1f else 0f, tween(TheoriaMotion.SHORT_MS), label = "Viewer timeline emphasis")
-    val percent by remember { derivedStateOf { (fraction().coerceIn(0f, 1f) * 100f).roundToInt() } }
+    val latestFraction by rememberUpdatedState(fraction)
+    val percent by remember { derivedStateOf { (latestFraction().coerceIn(0f, 1f) * 100f).roundToInt() } }
     Canvas(modifier.progressSemantics(percent / 100f)) {
         val x = size.width * fraction().coerceIn(0f, 1f)
         val thickness = lerp(4.dp.toPx(), 10.dp.toPx(), emphasis)

@@ -20,11 +20,10 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
-    private val display: ViewerGifDisplay? = null,
-    private val source: ViewerGifSource? = null,
+    private val writer: ViewerGifWriter<ImageBitmap>? = null,
     private val frameAt: (positionMs: Int) -> Int = { it },
     private val partial: () -> Boolean = { false },
-    private val drawFrame: (Bitmap, frame: Int) -> Boolean?,
+    private val drawFrame: (Bitmap, frame: Int) -> Int?,
 ) {
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
@@ -37,7 +36,6 @@ internal class ViewerGifFrameRenderer(
     private var spare: Bitmap? = null
     private var renderedFrame = -1
     private var buffersCreated = 0
-    private var published = false
 
     fun request(positionMs: Int) {
         requested.set(positionMs.coerceAtLeast(0))
@@ -66,13 +64,13 @@ internal class ViewerGifFrameRenderer(
         if (frame == renderedFrame) return
         val target = spare ?: newBuffer() ?: return
         spare = null
-        val changed = traceMediaSection(MediaTraceSections.VIEWER_GIF_RENDER) { drawFrame(target, frame) }
-        if (changed == null) {
+        val drawn = traceMediaSection(MediaTraceSections.VIEWER_GIF_RENDER) { drawFrame(target, frame) }
+        if (drawn == null) {
             spare = target
             return
         }
         renderedFrame = frame
-        mainHandler.post { publish(target, changed) }
+        mainHandler.post { publish(target, drawn) }
     }
 
     private fun newBuffer(): Bitmap? {
@@ -81,26 +79,22 @@ internal class ViewerGifFrameRenderer(
         return Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     }
 
-    private fun publish(bitmap: Bitmap, changed: Boolean) {
+    private fun publish(bitmap: Bitmap, drawn: Int) {
         if (closed) return
         val previous = shown
         shown = bitmap
         val image = bitmap.asImageBitmap()
         frame = image
-        display?.published(source, image, moved = changed && published, partial = partial())
-        published = true
+        writer?.publish(image, drawn, partial())
         gifRenderThread.execute { if (previous != null) spare = previous; schedule() }
     }
 
     companion object {
-        fun of(movie: Movie, display: ViewerGifDisplay? = null, source: ViewerGifSource? = null) =
-            ViewerGifFrameRenderer(movie.width(), movie.height(), display, source) { bitmap, positionMs ->
-                bitmap.eraseColor(0)
-                movie.setTime(positionMs).also { movie.draw(Canvas(bitmap), 0f, 0f) }
-            }
+        fun of(movie: Movie, writer: ViewerGifWriter<ImageBitmap>? = null) =
+            ViewerGifFrameRenderer(movie.width(), movie.height(), writer, drawFrame = movieFrames(movie))
 
-        fun of(gif: StreamedViewerGif, width: Int, height: Int, display: ViewerGifDisplay? = null) =
-            ViewerGifFrameRenderer(width, height, display, gif.source, { gif.frameAt(it.toLong()) }, { gif.partial }, drawnFrameChanges(gif::draw))
+        fun of(gif: StreamedViewerGif, width: Int, height: Int, writer: ViewerGifWriter<ImageBitmap>? = null) =
+            ViewerGifFrameRenderer(width, height, writer, { gif.frameAt(it.toLong()) }, { gif.partial }, gif::draw)
 
         private const val GIF_RENDER_BUFFERS = 2
         private val mainHandler = Handler(Looper.getMainLooper())
@@ -110,7 +104,12 @@ internal class ViewerGifFrameRenderer(
     }
 }
 
-internal fun drawnFrameChanges(draw: (Bitmap, Int) -> Int?): (Bitmap, Int) -> Boolean? {
-    var drawn: Int? = null
-    return { bitmap, frame -> draw(bitmap, frame)?.let { shown -> (shown != drawn).also { drawn = shown } } }
+private fun movieFrames(movie: Movie): (Bitmap, Int) -> Int {
+    var shown = 0
+    return { bitmap, positionMs ->
+        bitmap.eraseColor(0)
+        if (movie.setTime(positionMs)) shown += 1
+        movie.draw(Canvas(bitmap), 0f, 0f)
+        shown
+    }
 }

@@ -9,7 +9,6 @@ import com.theoriacodex.app.media.gif.GifLimits
 import com.theoriacodex.app.media.gif.decodeAll
 import com.theoriacodex.app.media.gif.randomGif
 import com.theoriacodex.app.media.spool.SpoolOutcome
-import com.theoriacodex.app.media.spool.SpoolView
 import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -202,6 +201,26 @@ class StreamedViewerGifTest {
         assertTrue(runCatching { cut.settleDownload(failure, short.view, current = true, start = null) }.exceptionOrNull() is IOException)
     }
 
+    @Test
+    fun `a download result that arrives while the player still holds the previous transfer's view hands over to the live transfer instead of failing the old one (ADR 0238)`() {
+        val failure = Result.failure<ReadyGif>(IOException("the bytes after the trailer failed"))
+        val old = spool.gif(MediaMotionStart.INSTANT)
+        spool.arrive(endOfFrame(1))
+        old.offer(spool.view, current = true)
+        spool.restart()
+        spool.arrive(bytes.size.toLong())
+        val live = spool.view.transferId
+        assertTrue(live > old.transferId)
+        val replacement = spool.gif(MediaMotionStart.INSTANT)
+
+        val next = old.settleDownload(failure, spool.view, current = true, start = null)
+        assertEquals(null, replacement.settleDownload(failure, spool.view, current = true, start = null))
+
+        assertEquals(live, next)
+        assertEquals(false, old.timeline.value?.complete)
+        assertEquals(true, replacement.timeline.value?.complete)
+    }
+
     private fun assertFrame(gif: StreamedViewerGif, frame: Int) {
         assertArrayEquals("frame $frame", played[frame].pixels, checkNotNull(gif.decodeFrame(frame)) { "frame $frame was not decoded" })
     }
@@ -216,33 +235,6 @@ class StreamedViewerGifTest {
             gif.offer(probe.view, current = true)
         }
         return available
-    }
-
-    private class FakeSpool(private val bytes: ByteArray) {
-        var view = SpoolView(1L, 0L, bytes.size.toLong(), null)
-            private set
-        var now = 0L
-        var unreadable = false
-
-        fun arrive(prefix: Long, outcome: SpoolOutcome? = null) {
-            view = view.copy(contiguousPrefix = prefix, outcome = outcome)
-        }
-
-        fun restart() {
-            view = SpoolView(view.transferId + 1, 0L, bytes.size.toLong(), null)
-        }
-
-        fun gif(policy: MediaMotionStart, limits: GifLimits = GifLimits()) =
-            StreamedViewerGif(ViewerGifSource(0L, view.transferId), { view }, ::read, policy, { now }, limits)
-
-        private fun read(at: SpoolView, position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
-            check(at.transferId == view.transferId) { "Read from transfer ${at.transferId} after ${view.transferId}" }
-            if (unreadable) throw IOException("The spool file is gone")
-            val count = minOf(length.toLong(), at.contiguousPrefix - position).toInt()
-            if (count <= 0) return 0
-            bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
-            return count
-        }
     }
 
     private companion object {

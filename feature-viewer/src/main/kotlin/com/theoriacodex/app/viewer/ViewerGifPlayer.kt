@@ -37,14 +37,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import coil.compose.AsyncImage
-import coil.decode.DataSource
 import com.theoriacodex.app.diagnostics.MediaContainer
 import com.theoriacodex.app.diagnostics.MediaDebugRef
-import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaFailure
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
-import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.media.MediaRequestFactory
@@ -152,7 +149,7 @@ private fun ViewerGifFallbackImage(
         modifier = Modifier.fillMaxSize().then(modifier), contentScale = ContentScale.Fit,
         onSuccess = {
             drawable = it.result.drawable as? android.graphics.drawable.Animatable
-            state.start?.fallbackShown(it.result.dataSource)
+            state.display?.fallbackShown(it.result.dataSource)
             events.onReady()
         },
         onError = {
@@ -174,7 +171,7 @@ private fun ViewerGifMovie(
         frames, controls, events, viewerAspectRatio(movie.width(), movie.height()), modifier,
         preview = { target -> ViewerGifMoviePreview(movie, target.coerceAtMost(duration - 1L)) },
     ) {
-        ViewerGifCanvas(remember(movie, display) { ViewerGifFrameRenderer.of(movie, display, source) }, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier), display, source)
+        ViewerGifCanvas(remember(movie, display) { ViewerGifFrameRenderer.of(movie, source?.let { display?.movieWriter(it) }) }, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier), display, source)
     }
 }
 
@@ -184,7 +181,7 @@ private fun ViewerGifStreamed(
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
     val timeline = gif.timeline.collectAsStateWithLifecycle().value ?: return
-    val renderer = remember(gif, display) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, display) }
+    val renderer = remember(gif, display) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, display?.streamedWriter(gif.source)) }
     val painted by remember(renderer) { derivedStateOf { renderer.frame != null } }
     val shownControls = if (timeline.stopped) controls.copy(isPlaying = false, showControls = false, showPassiveProgress = false) else controls
     val frames = rememberAnimatedFrames(
@@ -247,9 +244,3 @@ private fun ViewerGifFrameCanvas(frame: () -> ImageBitmap?, modifier: Modifier) 
     }
 }
 
-internal fun MediaStart.fallbackShown(source: DataSource) {
-    decoder = MediaDecoder.COIL
-    loadedThrough(if (source == DataSource.NETWORK) MediaStartPath.NETWORK else MediaStartPath.CACHE)
-    firstFrame()
-    firstMotionUnmeasured()
-}
