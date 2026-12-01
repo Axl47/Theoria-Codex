@@ -102,7 +102,7 @@ class ViewerGifStreamPlaybackTest {
     fun `a neighbour whose file completes reports ready while it is still a neighbour, though it indexed only frame 1 (ADR 0238)`() =
         playback(gif, holdAt = Long.MAX_VALUE) { _, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(false), start, shown::add) { it } }
-            until { start.hasLoaded }
+            until { start.hasLoaded && shown.isNotEmpty() }
 
             assertEquals(1, checkNotNull(shown.last()?.timeline?.value).frames.frameCount)
             assertTrue(load.isActive)
