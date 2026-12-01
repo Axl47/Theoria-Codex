@@ -64,6 +64,20 @@ class PixivUgoiraDiscardTest {
         assertTrue(zip.contentEquals(directory.spoolFiles().single().readBytes()))
     }
 
+    @Test
+    fun `a cached archive that fails its structure check is downloaded again within the same load (ADR 0239)`() = spoolTest {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        assertTrue(temporaryFolder.fixtureClient(directory, host = host).warmArchive("damaged-cache"))
+        val cached = directory.spoolFiles().single()
+        cached.writeBytes(cached.readBytes().also { bytes -> bytes.fill(0, bytes.size - END_OF_CENTRAL_DIRECTORY_BYTES) })
+
+        val fresh = temporaryFolder.fixtureClient(directory, host = host)
+
+        assertTrue(fresh.load("damaged-cache", UgoiraSizeBucket.CARD).isSuccess)
+        assertEquals(2, host.wholeRequests)
+    }
+
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
     private companion object {

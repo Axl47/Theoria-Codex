@@ -25,6 +25,8 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.rules.TemporaryFolder
 
+internal const val END_OF_CENTRAL_DIRECTORY_BYTES = 22
+
 internal fun TemporaryFolder.fixtureClient(
     directory: File = newFolder(),
     timeoutMs: Long = 30_000L,

@@ -360,15 +360,18 @@ class PixivUgoiraClient constructor(
             } catch (failure: SpoolFailure) {
                 throw failure
             } catch (damaged: UgoiraArchiveDamaged) {
-                if (source.readsComplete) {
-                    lease.discardArchive(checkNotNull(source.readFrom))
-                    throw if (lease.origin == SpoolOrigin.COMPLETE) CachedArchiveInvalid(damaged) else damaged
-                }
+                lease.discardProven(source, damaged)
             } catch (error: IOException) {
                 if (source.readsComplete || !fromPrefix) throw error
             }
             fromPrefix = false
         }
+    }
+
+    private suspend fun SpoolLease.discardProven(source: StreamedUgoiraFrames, damaged: UgoiraArchiveDamaged) {
+        if (!source.readsComplete) return
+        discardArchive(checkNotNull(source.readFrom))
+        throw if (origin == SpoolOrigin.COMPLETE) CachedArchiveInvalid(damaged) else damaged
     }
 
     private suspend fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames {

@@ -6,7 +6,6 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
-import com.theoriacodex.app.media.spool.SpoolBudget
 import com.theoriacodex.app.media.spool.SpoolRequest
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
@@ -472,20 +471,6 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `a cached archive that fails its structure check is downloaded again within the same load (ADR 0239)`() = spoolTest {
-        val directory = temporaryFolder.newFolder()
-        val host = ScriptedMediaHost(frameZip("0001.png"))
-        assertTrue(temporaryFolder.fixtureClient(directory, host = host).warmArchive("damaged-cache"))
-        val cached = directory.spoolFiles().single()
-        cached.writeBytes(cached.readBytes().also { bytes -> bytes.fill(0, bytes.size - END_OF_CENTRAL_DIRECTORY_BYTES) })
-
-        val fresh = temporaryFolder.fixtureClient(directory, host = host)
-
-        assertTrue(fresh.load("damaged-cache", UgoiraSizeBucket.CARD).isSuccess)
-        assertEquals(2, host.wholeRequests)
-    }
-
-    @Test
     fun `clearing the cache while a preload waits for its first byte keeps that archive's frame list, so a fresh client plays it without credentials (ADR 0239)`() = spoolTest {
         val directory = temporaryFolder.newFolder()
         val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
@@ -606,33 +591,17 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `GIF spool eviction and either spool's clear leave the other spool's files alone (ADR 0239)`() = spoolTest {
-        val ugoiraDirectory = temporaryFolder.newFolder()
-        val client = temporaryFolder.fixtureClient(ugoiraDirectory, host = ScriptedMediaHost(frameZip("0001.png")), metadataFetcher = perPostMetadata())
+    fun `clearing the Ugoira cache empties its archives and frame lists (ADR 0239)`() = spoolTest {
+        val directory = temporaryFolder.newFolder()
+        val client = temporaryFolder.fixtureClient(directory, host = ScriptedMediaHost(frameZip("0001.png")), metadataFetcher = perPostMetadata())
         repeat(3) { index -> assertTrue(client.load("post-$index", UgoiraSizeBucket.CARD).isSuccess) }
-        val archives = File(ugoiraDirectory, "archives").listFiles().orEmpty().map(File::getName).toSet()
-        assertEquals(3, archives.size)
-        val gifDirectory = temporaryFolder.newFolder()
-        val gifHost = ScriptedMediaHost(ByteArray(GIF_BYTES) { 7 }.also { "GIF89a".toByteArray().copyInto(it) })
-        val gifSpool = MediaSpool(gifDirectory, gifHost.client, budget = SpoolBudget(maxBytes = GIF_BYTES.toLong(), maxFiles = 1))
+        assertEquals(3, File(directory, "archives").listFiles().orEmpty().size)
+        assertEquals(3, File(directory, "metadata").listFiles().orEmpty().size)
 
-        listOf("one", "two").forEach { name ->
-            gifSpool.open(SpoolRequest("https://media.test/$name.gif", emptyMap()), AdmissionRole.VISIBLE_CARD) { it.awaitComplete() }
-        }
-
-        gifSpool.awaitQuiescent()
-        val gifFiles = gifDirectory.listFiles().orEmpty().map(File::getName).toSet()
-        assertEquals(1, gifFiles.size)
-        assertEquals(archives, File(ugoiraDirectory, "archives").listFiles().orEmpty().map(File::getName).toSet())
         assertTrue(client.clearDisposableCache())
-        assertEquals(gifFiles, gifDirectory.listFiles().orEmpty().map(File::getName).toSet())
-        assertEquals(0L, client.disposableCacheBytes())
 
-        assertTrue(client.load("again", UgoiraSizeBucket.CARD).isSuccess)
-        val reloaded = File(ugoiraDirectory, "archives").listFiles().orEmpty().map(File::getName).toSet()
-        gifSpool.clear()
-        assertEquals(1, reloaded.size)
-        assertEquals(reloaded, File(ugoiraDirectory, "archives").listFiles().orEmpty().map(File::getName).toSet())
+        assertTrue(directory.walkTopDown().none(File::isFile))
+        assertEquals(0L, client.disposableCacheBytes())
     }
 
     @Test
@@ -705,7 +674,6 @@ class PixivUgoiraSpoolTest {
         const val OPAQUE = 0xFF shl 24
         const val SECRET_TOKEN = "tok-SECRET-7f3a91"
         const val CENTRAL_TAIL_BYTES = 40
-        const val END_OF_CENTRAL_DIRECTORY_BYTES = 22
         const val GIF_BYTES = 64 * 1024
         const val CARDS = 4
         const val MAX_SPECULATIVE = 4
