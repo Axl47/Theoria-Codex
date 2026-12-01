@@ -77,41 +77,6 @@ class MediaSpoolRejectTest {
     }
 
     @Test
-    fun `an open after a rejection of the published entry a timed-out drain dropped never adopts its file (ADR 0237)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(MIB)).apply {
-            holdWholeAfter = HELD_BYTES
-            holdRanges = true
-            ignoresCancel = true
-        }
-        val spool = spool(host)
-        val published = CompletableDeferred<Pair<SpoolEntry, Long>>()
-        val first = async {
-            spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
-                while (host.heldBodies.get() == 0) delay(POLL_MS)
-                val entry = lease.entry
-                entry.final.writeBytes(broken)
-                val state = entry.update { SpoolState.complete(broken.size.toLong(), it.policy).attach() }
-                entry.publish(state.transferId)
-                published.complete(entry to state.transferId)
-            }
-        }
-        val (entry, transferId) = published.await()
-        try {
-            first.await()
-        } finally {
-            host.release()
-        }
-        assertNull("the timed-out drain dropped the entry", spool.audit().entries[request.key])
-        host.bytes = repaired
-
-        entry.reject(transferId)
-        val (origin, bytes) = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() }
-
-        assertEquals(SpoolOrigin.STARTED, origin)
-        assertArrayEquals(repaired, bytes)
-    }
-
-    @Test
     fun `a drain that drops its entry while a worker is publishing it still deletes the published file, so the next open downloads again (ADR 0236, 0237)`() =
         spoolTest {
             val host = ScriptedMediaHost(gif(MIB)).apply {

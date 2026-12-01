@@ -9,10 +9,20 @@ internal class SpoolFiles(
     private val maxAgeMs: Long,
     private val clock: () -> Long,
 ) {
-    fun prepare(key: String, generation: Long, doomedHere: List<SpoolEntry>, seed: (File) -> Boolean): Pair<File, Long?> {
+    private val inherited by lazy { onDisk().filter(::fresh).mapTo(HashSet(), File::getName) }
+
+    fun claimInherited(key: String): Boolean = inherited.remove(key)
+
+    fun prepare(
+        key: String,
+        generation: Long,
+        wasInherited: Boolean,
+        doomedHere: List<SpoolEntry>,
+        seed: (File) -> Boolean,
+    ): Pair<File, Long?> {
         directory.mkdirs()
         val plain = File(directory, key)
-        val adoptable = doomedHere.none { it.owns(plain) } && fresh(plain)
+        val adoptable = wasInherited && fresh(plain)
         ofKey(key) { file -> adoptable && file == plain || doomedHere.any { it.owns(file) } }.forEach(File::delete)
         val plainFree = doomedHere.none { it.owns(plain) } && !plain.exists()
         val final = if (adoptable || plainFree) plain else File(directory, "$key.$generation$FINAL_SUFFIX")

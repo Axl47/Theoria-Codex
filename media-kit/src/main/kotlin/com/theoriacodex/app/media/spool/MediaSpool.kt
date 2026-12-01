@@ -350,13 +350,14 @@ internal class MediaSpool(
         replacedDriver: Job?,
         waiters: MutableList<PendingAttach>,
     ): KeyOp {
+        val wasInherited = files.claimInherited(request.key)
         val doomedHere = doomedOf(request.key)
         return launchOpLocked(request.key, KeyOpKind.PREPARE, waiters, null) { op ->
             var prepared: SpoolEntry? = null
             var failure: Throwable? = null
             try {
                 if (replaced != null) retire(replaced, replacedDriver)
-                prepared = newEntry(request, seed, transfer, doomedHere)
+                prepared = newEntry(request, seed, transfer, wasInherited, doomedHere)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (thrown: Throwable) {
@@ -450,6 +451,7 @@ internal class MediaSpool(
     }
 
     private fun startPurgeLocked(key: String, entry: SpoolEntry?): KeyOp {
+        files.claimInherited(key)
         val doomedHere = doomedOf(key)
         return launchOpLocked(key, KeyOpKind.PURGE, ArrayList(), entry) { op ->
             try {
@@ -490,7 +492,7 @@ internal class MediaSpool(
     private suspend fun keepOrDrop(entry: SpoolEntry, driver: Job?) {
         if (stop(entry, driver) && resumable(entry.state.value)) {
             entry.deleteStaleParts()
-        } else if (locked(SpoolLockSite.DETACH) { entries.remove(entry.key, entry) }) {
+        } else if (locked(SpoolLockSite.DETACH) { entry.state.value.outcome != SpoolOutcome.Complete && entries.remove(entry.key, entry) }) {
             timed(SpoolLockSite.FENCE) { entry.retire() }
             timed(SpoolLockSite.DROP) { files.deleteOwned(entry) }
         }
@@ -573,10 +575,11 @@ internal class MediaSpool(
         request: SpoolRequest,
         seed: (File) -> Boolean,
         transfer: AdmissionTransfer,
+        wasInherited: Boolean,
         doomedHere: List<SpoolEntry>,
     ): SpoolEntry {
         val generation = generations.incrementAndGet()
-        val (final, length) = files.prepare(request.key, generation, doomedHere) { seeded ->
+        val (final, length) = files.prepare(request.key, generation, wasInherited, doomedHere) { seeded ->
             timed(SpoolLockSite.SEED) { runCatching { seed(seeded) }.getOrDefault(false) }
         }
         val complete = length?.let { SpoolState.complete(it, policy) }
@@ -587,7 +590,7 @@ internal class MediaSpool(
     }
 
     private fun stale(entry: SpoolEntry): Boolean =
-        entry.state.value.outcome == SpoolOutcome.Complete && entry.leases.value.isEmpty() && !files.fresh(entry.final)
+        entry.leases.value.isEmpty() && entry.finalFile.value?.let { !files.fresh(it) } == true
 
     private fun resumable(state: SpoolState): Boolean =
         state.outcome == SpoolOutcome.Complete || state.outcome == null && state.head?.validator != null

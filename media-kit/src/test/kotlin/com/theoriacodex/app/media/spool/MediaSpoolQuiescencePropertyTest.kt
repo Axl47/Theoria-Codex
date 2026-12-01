@@ -4,19 +4,22 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -28,7 +31,11 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,9 +46,12 @@ class MediaSpoolQuiescencePropertyTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun `seeded random opens, closes, failures, clears, discards and rejections settle within budget, track every file, hold nothing and never reattach a rejection (ADR 0233, 0236, 0237)`() {
-        val steered = (0 until SEEDS).count { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
-        assertTrue("only $steered of $SEEDS scripts reached the forced skip-a-busy-op schedule over budget", steered >= MIN_STEERED)
+    fun `seeded random operations settle within budget, track every file, hold nothing, never reattach a rejection and never serve one write under two identities (ADR 0233, 0236, 0237)`() {
+        val runs = (0 until SEEDS).map { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
+        Steered.entries.forEach { schedule ->
+            val reached = runs.count { schedule in it }
+            assertTrue("only $reached of $SEEDS scripts reached the forced $schedule schedule", reached >= MIN_STEERED)
+        }
     }
 
     private companion object {
@@ -50,6 +60,8 @@ class MediaSpoolQuiescencePropertyTest {
         const val MIN_STEERED = SEEDS / 4
     }
 }
+
+private enum class Steered { SKIPPED_BUSY_OP_OVER_BUDGET, REOPEN_AFTER_DRAIN_GAVE_UP, REOPEN_AFTER_FAILED_DELETE, REOPEN_ACROSS_BACKWARD_CLOCK }
 
 private class QuiescenceScript(private val seed: Int, private val directory: File) {
     private val random = Random(seed)
@@ -62,7 +74,10 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jitter = Random(seed.inv())
     private val retentionClaims = AtomicLong()
+    private val clockAheadMs = AtomicLong()
+    private val turnClockBack = AtomicBoolean()
     private val observer = SpoolLockObserver { site, _, _ ->
+        if (site == SpoolLockSite.FENCE && turnClockBack.compareAndSet(true, false)) clockAheadMs.set(0)
         if (site == SpoolLockSite.RETAIN) retentionClaims.incrementAndGet()
         if (site == SpoolLockSite.KEY || site == SpoolLockSite.DETACH || site == SpoolLockSite.RETAIN) {
             val pause = synchronized(jitter) { if (jitter.nextInt(JITTER_ONE_IN) == 0) jitter.nextLong(1, JITTER_MS) else 0L }
@@ -70,7 +85,8 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         }
     }
     private val spool = MediaSpool(
-        directory, client, budget = budget, scope = scope, stallMs = STALL_MS, admission = admission, drainMs = DRAIN_MS, observer = observer,
+        directory, client, budget = budget, clock = { System.currentTimeMillis() + clockAheadMs.get() }, scope = scope, stallMs = STALL_MS,
+        admission = admission, drainMs = DRAIN_MS, observer = observer,
     )
     private val handles = ArrayList<Pair<Job, CompletableDeferred<Unit>>>()
     private val leases = java.util.Collections.synchronizedList(ArrayList<SpoolLease>())
@@ -82,12 +98,13 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val clears = ArrayList<Job>()
     private val clearedEarly = ArrayList<String>()
     private val writes = AtomicLong()
-    private val servers = ConcurrentHashMap<Long, SpoolEntry>()
+    private val endings = ConcurrentHashMap<String, CountDownLatch>()
+    private val servers = ConcurrentHashMap<Long, Pair<SpoolEntry, Long>>()
     private val handedOver = java.util.Collections.synchronizedList(ArrayList<String>())
 
     private enum class Mode { HOLD, SERVE, FAIL }
 
-    suspend fun run(): Boolean {
+    suspend fun run(): Set<Steered> {
         val previous = leaveFilesFromAnEarlierRun()
         val current = requests.shuffled(random).take(random.nextInt(2)).map(SpoolRequest::key).toSet()
         spool.markCurrent(current)
@@ -101,12 +118,110 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         quiesce()
         val steered = withTimeoutOrNull(STEER_MS) { skipABusyPrepareOverBudget(current) } == true
         quiesce()
-        try {
+        return try {
             assertSettled(previous, current)
+            val reached = setOfNotNull(
+                Steered.SKIPPED_BUSY_OP_OVER_BUDGET.takeIf { steered },
+                Steered.REOPEN_AFTER_DRAIN_GAVE_UP.takeIf { reopenAfterADrainGaveUp() },
+                Steered.REOPEN_AFTER_FAILED_DELETE.takeIf { reopenAfterAFailedDelete() },
+                Steered.REOPEN_ACROSS_BACKWARD_CLOCK.takeIf { reopenAcrossABackwardClock() },
+            )
+            assertEquals("seed $seed: a steered reopen served one write under a second identity", emptyList<String>(), handedOver.toList())
+            reached
         } finally {
+            directory.setWritable(true)
             scope.cancel()
         }
-        return steered
+    }
+
+    private suspend fun reopenAfterADrainGaveUp(): Boolean {
+        val request = requests.random(random)
+        spool.markCurrent(setOf(request.key))
+        spool.clear()
+        quiesce()
+        modes[request.url] = Mode.SERVE
+        val ending = CountDownLatch(1).also { endings[request.url] = it }
+        val publish = CountDownLatch(1)
+        var publication: Thread? = null
+        try {
+            val (served, driver) = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                until { lease.view.contiguousPrefix == bodies.getValue(request.url).size.toLong() }
+                val held = CountDownLatch(1)
+                publication = thread {
+                    lease.entry.withMonitorForTest {
+                        held.countDown()
+                        publish.await(PUBLICATION_HELD_MS, TimeUnit.MILLISECONDS)
+                    }
+                }
+                held.await()
+                ending.countDown()
+                until { lease.view.outcome == SpoolOutcome.Complete }
+                (lease.entry to lease.view.transferId) to lease.entry.transfer
+            }
+            val gaveUp = driver?.isCompleted == false
+            val attached = CompletableDeferred<Unit>()
+            val reopening = scope.async {
+                spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                    attached.complete(Unit)
+                    lease.awaitComplete()
+                    checkServedOnlyByItsWriter(lease)
+                    lease.entry to lease.view.transferId
+                }
+            }
+            attached.await()
+            publish.countDown()
+            val reopened = reopening.await()
+            quiesce()
+            return gaveUp && reopened == served
+        } finally {
+            ending.countDown()
+            publish.countDown()
+            publication?.join()
+        }
+    }
+
+    private suspend fun reopenAfterAFailedDelete(): Boolean {
+        val request = requests.random(random)
+        val (entry, transferId) = downloadAndClose(request) ?: return false
+        val served = entry.final
+        directory.setWritable(false)
+        when (random.nextInt(REMOVALS)) {
+            0 -> spool.clear()
+            1 -> spool.discard(entry, transferId)
+            else -> spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                lease.discard()
+                served.setLastModified(System.currentTimeMillis())
+            }
+        }
+        quiesce()
+        directory.setWritable(true)
+        val survived = served.isFile && spool.audit().entries[request.key] == null
+        open(request).also { (job, close) -> close.complete(Unit); job.join() }
+        quiesce()
+        return survived
+    }
+
+    private suspend fun reopenAcrossABackwardClock(): Boolean {
+        val request = requests.random(random)
+        downloadAndClose(request) ?: return false
+        clockAheadMs.set(PAST_MAX_AGE_MS)
+        turnClockBack.set(true)
+        open(request).also { (job, close) -> close.complete(Unit); job.join() }
+        quiesce()
+        clockAheadMs.set(0)
+        return !turnClockBack.getAndSet(false)
+    }
+
+    private suspend fun downloadAndClose(request: SpoolRequest): Pair<SpoolEntry, Long>? {
+        spool.markCurrent(setOf(request.key))
+        modes[request.url] = Mode.SERVE
+        val served = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            lease.awaitComplete()
+            checkServedOnlyByItsWriter(lease)
+            lease.entry to lease.view.transferId
+        }
+        quiesce()
+        return served.takeIf { (entry, _) -> spool.audit().entries[request.key] === entry }
     }
 
     private suspend fun quiesce() {
@@ -204,14 +319,14 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
 
     private fun checkServedOnlyByItsWriter(lease: SpoolLease) {
         if (lease.entry.state.value.outcome != SpoolOutcome.Complete) return
-        val mark = runCatching {
-            RandomAccessFile(lease.entry.final, "r").use { file ->
-                file.seek(file.length() - Long.SIZE_BYTES)
-                file.readLong()
-            }
-        }.getOrNull() ?: return
-        val first = servers.putIfAbsent(mark, lease.entry)
-        if (first != null && first !== lease.entry) handedOver += "${lease.entry.key} bytes #$mark"
+        val view = lease.view
+        val tail = view.totalLength?.minus(Long.SIZE_BYTES) ?: return
+        val buffer = ByteArray(Long.SIZE_BYTES)
+        if (runCatching { lease.read(view, tail, buffer) }.getOrNull() != Long.SIZE_BYTES) return
+        val mark = ByteBuffer.wrap(buffer).long
+        val identity = lease.entry to view.transferId
+        val first = servers.putIfAbsent(mark, identity)
+        if (first != null && first != identity) handedOver += "${lease.entry.key} bytes #$mark"
     }
 
     private suspend fun clearAgainstRejections() {
@@ -271,7 +386,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
                     checkServedOnlyByItsWriter(lease)
                     rejections[lease.entry to lease.view.transferId]?.takeIf { it < startedAt }?.let { reattached += "${request.key}@${lease.view.transferId}" }
                     leases += lease
-                    close.await()
+                    checkingUntilClosed(lease, close)
                 }
             } catch (_: IOException) {
                 close.await()
@@ -279,6 +394,23 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         }
         jobs += job
         return job to close
+    }
+
+    private suspend fun checkingUntilClosed(lease: SpoolLease, close: CompletableDeferred<Unit>) = coroutineScope {
+        val completion = launch {
+            try {
+                lease.awaitComplete()
+                checkServedOnlyByItsWriter(lease)
+            } catch (_: IOException) {
+                return@launch
+            }
+        }
+        try {
+            close.await()
+        } finally {
+            completion.cancel()
+            checkServedOnlyByItsWriter(lease)
+        }
     }
 
     private suspend fun assertSettled(previous: Set<String>, current: Set<String>) {
@@ -326,15 +458,22 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             Thread.sleep(POLL_MS)
         }
         val failing = modes[url] == Mode.FAIL
+        val type = "image/gif".toMediaType()
+        val bytes = if (failing) ByteArray(0) else marked(url)
+        val ending = endings.remove(url)
         return Response.Builder()
             .request(request)
             .protocol(Protocol.HTTP_1_1)
             .code(if (failing) HTTP_NOT_FOUND else HTTP_OK)
             .message("")
             .header("ETag", "\"q\"")
-            .body((if (failing) ByteArray(0) else marked(url)).toResponseBody("image/gif".toMediaType()))
+            .body(if (ending == null) bytes.toResponseBody(type) else heldAtItsEnd(bytes, ending).asResponseBody(type, -1))
             .build()
     }
+
+    private fun heldAtItsEnd(bytes: ByteArray, ending: CountDownLatch) = object : ForwardingSource(Buffer().write(bytes)) {
+        override fun read(sink: Buffer, byteCount: Long): Long = super.read(sink, byteCount).also { read -> if (read < 0) ending.await() }
+    }.buffer()
 
     private companion object {
         const val KEYS = 4
@@ -354,6 +493,9 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         const val STEER_MS = 3_000L
         const val JITTER_ONE_IN = 2
         const val JITTER_MS = 6L
+        const val REMOVALS = 3
+        const val PUBLICATION_HELD_MS = 500L
+        const val PAST_MAX_AGE_MS = 25 * 60 * 60_000L
         const val HTTP_OK = 200
         const val HTTP_NOT_FOUND = 404
         val ROLES = listOf(AdmissionRole.ACTIVE, AdmissionRole.VISIBLE_CARD, AdmissionRole.DISTANT_PREFETCH)

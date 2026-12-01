@@ -47,6 +47,8 @@ import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -327,8 +329,13 @@ class SpoolGifFetcherTest {
         }
     }
 
-    private suspend fun servedFile(spool: MediaSpool, factory: SpoolGifFetcher.Factory, image: ImageRequest): java.io.File {
-        val result = fetch(spool, factory, image = image)
+    private suspend fun servedFile(
+        spool: MediaSpool,
+        factory: SpoolGifFetcher.Factory,
+        image: ImageRequest,
+        cache: DiskCache? = null,
+    ): java.io.File {
+        val result = fetch(spool, factory, image = image, cache = cache)
         return try {
             requireNotNull(result.source.fileOrNull()).toFile()
         } finally {
@@ -374,6 +381,111 @@ class SpoolGifFetcherTest {
         viewer.await()
     }
 
+    @Test
+    fun `a decode error that arrives after the fetcher stopped holding the file still discards the file that load decoded (ADR 0237)`() = fetchTest {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val spool = spool(host)
+        val factory = SpoolGifFetcher.Factory({ spool }, holdTimeoutMs = SHORT_HOLD_MS, newStart = { null })
+        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
+        val key = SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key
+        val slow = imageRequest(ProgressiveGif.FEED_CARD)
+        val source = fetch(spool, factory, image = slow).source
+        val file = requireNotNull(source.fileOrNull()).toFile()
+        while (spool.audit().entries[key]?.leases?.value?.isEmpty() != true) delay(POLL_MS)
+        assertTrue("the hold ended while the file it served was still the key's file", file.isFile)
+
+        eviction.onError(slow, ErrorResult(null, slow, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+        val discarded = withTimeoutOrNull(DISCARD_MS) { while (file.exists()) delay(POLL_MS) }
+        source.close()
+
+        assertNotNull("the late error discarded the file that load decoded", discarded)
+        assertEquals(DataSource.NETWORK, fetch(spool, factory).also { it.source.close() }.dataSource)
+        assertEquals(2, host.requests.size)
+    }
+
+    @Test
+    fun `a decode error from a load the fetcher stopped holding never discards the download that replaced its file (ADR 0237)`() = fetchTest {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val spool = spool(host)
+        val factory = SpoolGifFetcher.Factory({ spool }, holdTimeoutMs = SHORT_HOLD_MS, newStart = { null })
+        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
+        val key = SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key
+        val slow = imageRequest(ProgressiveGif.FEED_CARD)
+        val source = fetch(spool, factory, image = slow).source
+        while (spool.audit().entries[key]?.leases?.value?.isEmpty() != true) delay(POLL_MS)
+        val first = requireNotNull(spool.audit().entries[key])
+        spool.clear()
+        val replacement = servedFile(spool, factory, imageRequest(ProgressiveGif.FEED_CARD))
+        assertEquals("the replacement took the path the expired source still names", first.final, replacement)
+
+        eviction.onError(slow, ErrorResult(null, slow, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+        delay(QUIET_MS)
+        source.close()
+
+        assertTrue("the replacement is still on disk", replacement.isFile)
+        assertEquals(DataSource.DISK, fetch(spool, factory).also { it.source.close() }.dataSource)
+        assertEquals(2, host.requests.size)
+    }
+
+    @Test
+    fun `an error from a load whose record 256 later loads pushed out discards nothing, and the next load's error does (ADR 0237)`() = fetchTest {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val spool = spool(host)
+        val factory = factory(spool)
+        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
+        val malformed = { image: ImageRequest -> ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) }
+        val first = imageRequest(ProgressiveGif.FEED_CARD)
+        val file = servedFile(spool, factory, first)
+        repeat(RECORDED_LOADS) { servedFile(spool, factory, imageRequest(ProgressiveGif.FEED_CARD)) }
+
+        eviction.onError(first, malformed(first))
+        delay(QUIET_MS)
+        val next = imageRequest(ProgressiveGif.FEED_CARD)
+
+        assertEquals("the pushed-out load's error discarded nothing", file, servedFile(spool, factory, next))
+        assertEquals(1, host.requests.size)
+        eviction.onError(next, malformed(next))
+        assertEquals(DataSource.NETWORK, fetch(spool, factory).also { it.source.close() }.dataSource)
+        assertEquals(2, host.requests.size)
+    }
+
+    @Test
+    fun `a download seeded from Coil's cache before the error removed that copy serves it once, and its own decode failure ends it (ADR 0237)`() =
+        fetchTest {
+            val host = ScriptedMediaHost(tinyDelayGif().bytes)
+            val spool = spool(host)
+            val factory = factory(spool)
+            val cache = diskCache()
+            requireNotNull(cache.openEditor(URL)).run {
+                cache.fileSystem.write(data) { write(tinyDelayGif().bytes) }
+                cache.fileSystem.write(metadata) {}
+                commit()
+            }
+            val eviction = UndecodableImageEviction(cache, factory::discardUndecodable)
+            val malformed = { image: ImageRequest -> ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) }
+            val key = SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key
+            val first = imageRequest(ProgressiveGif.FEED_CARD)
+            servedFile(spool, factory, first, cache)
+            while (spool.audit().entries[key]?.leases?.value?.isEmpty() != true) delay(POLL_MS)
+            val evicted = spool.audit().entries[key]
+            spool.clear()
+            val second = imageRequest(ProgressiveGif.FEED_CARD)
+            val reseeded = servedFile(spool, factory, second, cache)
+            val replacement = requireNotNull(spool.audit().entries[key])
+            assertNotSame(evicted, replacement)
+            assertEquals("both loads were seeded from Coil's copy", 0, host.requests.size)
+
+            eviction.onError(first, malformed(first))
+            delay(QUIET_MS)
+
+            assertNull("the error removed Coil's copy", cache.openSnapshot(URL))
+            assertSame("the late error named the evicted entry", replacement, spool.audit().entries[key])
+            eviction.onError(second, malformed(second))
+            while (reseeded.exists()) delay(POLL_MS)
+            servedFile(spool, factory, imageRequest(ProgressiveGif.FEED_CARD), cache)
+            assertEquals("the next load downloaded the file", 1, host.requests.size)
+        }
+
     private fun diskCache() = DiskCache.Builder().directory(temporary.newFolder().toOkioPath()).maxSizeBytes(DISK_CACHE_BYTES).build()
 
     private fun imageRequest(kind: ProgressiveGif) = ImageRequest.Builder(context)
@@ -387,8 +499,9 @@ class SpoolGifFetcherTest {
         factory: SpoolGifFetcher.Factory = factory(spool),
         kind: ProgressiveGif = ProgressiveGif.FEED_CARD,
         image: ImageRequest = imageRequest(kind),
+        cache: DiskCache? = null,
     ): SourceResult {
-        val loader = ImageLoader.Builder(context).components {
+        val loader = ImageLoader.Builder(context).apply { if (cache != null) diskCache(cache) }.components {
             add(factory)
             add(Fetcher.Factory<Uri> { _, _, _ ->
                 Fetcher {
@@ -431,6 +544,8 @@ class SpoolGifFetcherTest {
         const val QUIET_MS = 200L
         const val LOADS = 3
         const val DISCARD_MS = 3_000L
+        const val SHORT_HOLD_MS = 50L
+        const val RECORDED_LOADS = 256
         const val DISK_CACHE_BYTES = 1_000_000L
     }
 }
