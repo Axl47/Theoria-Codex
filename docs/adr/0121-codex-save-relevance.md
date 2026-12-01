@@ -10,7 +10,7 @@ The hold menu, info sheet and one-tap saves ask about the same posts and search 
 
 - Requests are keyed by posts and search; the saved library and its tag rarity are observed once and shared, rescoring the retained snapshot only when the library changes. A request stays warm 5 s after its last collector leaves (carrying scores from the hold menu to the picker); the library stops 5 s after the last request.
 - `SavedLibrary` reads every saved post's tags once per snapshot, into tag rarity and one tag total per Codex, so ranking a post costs its own tags times the Codices rather than the whole library. How many saved posts match each search group is counted once per search and snapshot and shared by every request.
-- A request's own posts take freshly read picture tags before the library index holds them. Saved posts are scored from the library's index alone, including a saved copy of the post being asked about.
+- A request's own posts take freshly read picture tags before the library index holds them. Saved posts are scored from the library's index alone, including a saved copy of the post being asked about; that moves only the score of a Codex already holding it, which is never a suggested target. Summing per Codex also changes rounding order, so Codices equal on paper can tie exactly and fall to the usual tie-break.
 - `scores` is null until the first scoring so collectors never see a placeholder.
 
 ## Consequences
