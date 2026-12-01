@@ -38,6 +38,21 @@ class SourceTagNormalizationTest {
     }
 
     @Test
+    fun `the whitespace regex is skipped only when no unicode space would change the tag (ADR 0010)`() {
+        val unicodeSpaces = Regex("(?U)\\s+")
+        for (code in Char.MIN_VALUE.code..Char.MAX_VALUE.code) {
+            val character = code.toChar()
+            for (tag in listOf("a${character}b", "a ${character}b", "a$character b")) {
+                for (replacement in listOf(" ", "_")) {
+                    if (tag.isAlreadyCollapsed(replacement)) {
+                        assertEquals("U+%04X".format(code), tag, tag.replace(unicodeSpaces, replacement))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `every built-in source keeps its tag dialect (ADR 0010)`() {
         assertEquals(
             mapOf(

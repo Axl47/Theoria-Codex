@@ -44,7 +44,7 @@ fun normalizeGelbooruToken(value: String): String {
 private fun String.collapsingWhitespace(replacement: String): String =
     if (isAlreadyCollapsed(replacement)) this else replace(SOURCE_TAG_WHITESPACE_REGEX, replacement)
 
-private fun String.isAlreadyCollapsed(replacement: String): Boolean {
+internal fun String.isAlreadyCollapsed(replacement: String): Boolean {
     var afterSpace = false
     for (character in this) {
         val space = character.mayBeWhitespace()
