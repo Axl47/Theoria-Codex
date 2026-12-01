@@ -4,6 +4,7 @@ import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.vision.PredictedTag
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -13,6 +14,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,6 +74,22 @@ class CodexSaveRelevanceLoaderTest {
         assertEquals(listOf(mapOf("target" to 0.0), mapOf("target" to match)), dog)
         assertEquals(1, lookups)
         assertEquals(1, library.subscriptionCount.value)
+    }
+
+    @Test fun `a post's freshly read picture tags rank it before the library index holds them (ADR 0121)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex("target", "Target")
+        val incoming = testPost(sourcePostId = "untagged", canonicalTags = emptyList())
+        val loader = CodexSaveRelevanceLoader(
+            repository, backgroundScope, StandardTestDispatcher(testScheduler),
+            incoming = { listOf(PredictedTag("cat", 0.9f, PredictedTag.Kind.GENERAL)).takeIf { _ -> it == incoming.id } },
+        ) { MutableStateFlow(mapOf("target" to saved("cat"))) }
+        val scores = mutableListOf<Map<String, Double>>()
+
+        backgroundScope.launch { loader.observe(listOf(incoming), null).collect { scores += it } }
+        runCurrent()
+
+        assertTrue(scores.single().getValue("target") > 0.0)
     }
 
     private fun post(id: String, tag: String): Post = testPost(sourcePostId = id, canonicalTags = listOf(tag))

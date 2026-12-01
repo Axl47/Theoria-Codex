@@ -71,6 +71,12 @@ private fun ViewerDockSave(
 }
 
 @Composable
+private fun ViewerDockSaveRanking(frame: ViewerFrame, saveContext: ViewerSaveContext) {
+    if (frame.uiState.series != null) return
+    ViewerSaveRanking(saveContext, frame.selection.post, frame.navigation.neighbours.map { it.post }, active = !frame.inPictureInPicture)
+}
+
+@Composable
 internal fun BoxScope.ViewerChromeOverlays(
     frame: ViewerFrame,
     postPagerState: PagerState,
@@ -96,6 +102,7 @@ internal fun BoxScope.ViewerChromeOverlays(
     LaunchedEffect(selection.post.id) { screen.trailForks.follow(selection.post.id) }
     val swipingToAnotherPost = swipe.loadTarget?.let { it.postIndex != navigation.currentIndex } == true
     LaunchedEffect(swipingToAnotherPost) { if (swipingToAnotherPost) screen.trailForks.leave() }
+    ViewerDockSaveRanking(frame, saveContext)
     val fadesWhileScrubbing = rememberViewerScrubFade(screen)
     val rotationOffer = rememberViewerRotation(selection, activity?.viewerRotation, frame.inPictureInPicture, config.orientationLock, host.onOrientationLockChanged)
     val episodeStream = selection.media?.viewerStream(frame.uiState.controls.episode.streamLabelFor(frame.uiState.currentMedia?.key))

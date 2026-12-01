@@ -6,6 +6,7 @@
 
 - Episodes start playing as soon as one server has a stream, instead of waiting for every server. Servers that answer later join the stream list without interrupting playback. A server you picked yourself is still waited for.
 - The next episode loads in the background before the current one ends, earlier when you watch at a faster speed, and plays on without loading from scratch.
+- The Viewer's Save button already names the right Codex when you swipe to the next or previous post, including after you swiped with the controls hidden, instead of showing the last post's Codex while it catches up. Suggestions also work out faster with a large library.
 
 ## [2.1.0] - 2026-11-28
 
