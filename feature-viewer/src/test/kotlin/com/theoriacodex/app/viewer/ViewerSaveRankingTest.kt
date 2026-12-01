@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,10 @@ import com.theoriacodex.app.codex.SaveSuggestion
 import com.theoriacodex.app.codex.SaveSuggestions
 import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
+import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
+import com.theoriacodex.app.viewer.state.createViewerUiState
+import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import kotlinx.coroutines.flow.Flow
@@ -65,6 +70,21 @@ class ViewerSaveRankingTest {
         assertEquals(listOf("codex-c"), quickSave.saved)
     }
 
+    @Test fun `the Viewer ranks the post on screen and its neighbours while its controls are hidden (ADR 0175)`() {
+        val shown = createViewerUiState(ViewerSessionIdentity("feed"), pages, initialPageIndex = 1)
+        val hidden = reduceViewerState(shown, ViewerAction.SetChromeVisible(false)).state
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalQuickSave provides quickSave) {
+                MaterialTheme { ViewerScreen(hidden, ViewerScreenHost(onAction = {})) }
+            }
+        }
+        settle()
+
+        compose.onNodeWithTag(DOCK).assertDoesNotExist()
+        assertEquals(setOf("a", "b", "c"), quickSave.collecting())
+    }
+
     @Test fun `neighbours wait until the current post is ranked (ADR 0175)`() {
         quickSave.held += "a"
         show()
@@ -90,6 +110,19 @@ class ViewerSaveRankingTest {
         settle()
 
         assertEquals(listOf("e", "f", "d"), quickSave.asked)
+    }
+
+    @Test fun `a post that stopped being ranked waits for the settle pause again (ADR 0175)`() {
+        show()
+        settle()
+        quickSave.asked.clear()
+
+        change { index = 4 }
+        change { index = 2 }
+        assertEquals(emptyList<String>(), quickSave.asked)
+
+        settle()
+        assertEquals(listOf("c", "d", "b"), quickSave.asked)
     }
 
     @Test fun `a neighbour that appears while the post stays current is ranked, and one left behind is dropped (ADR 0175)`() {

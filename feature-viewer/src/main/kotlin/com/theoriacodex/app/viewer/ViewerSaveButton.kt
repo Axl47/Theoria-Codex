@@ -134,7 +134,7 @@ internal fun ViewerSaveButton(
             .clip(RoundedCornerShape(50))
             .background(ViewerVeil.Capsule)
             .onGloballyPositioned { hold.coordinates = it }
-            .viewerSaveGestures(hold, post.id)
+            .viewerSaveGestures(hold, post.id, context)
             .clearAndSetSemantics {
                 role = Role.Button
                 contentDescription = state.description()
@@ -231,7 +231,7 @@ private class ViewerSaveHold(private val fan: ViewerSaveFanState, private val ha
     }
 }
 
-private fun Modifier.viewerSaveGestures(hold: ViewerSaveHold, postId: PostId): Modifier = pointerInput(hold, postId) {
+private fun Modifier.viewerSaveGestures(hold: ViewerSaveHold, postId: PostId, context: ViewerSaveContext): Modifier = pointerInput(hold, postId, context) {
     awaitEachGesture {
         val down = awaitFirstDown()
         val tapped = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() != null }

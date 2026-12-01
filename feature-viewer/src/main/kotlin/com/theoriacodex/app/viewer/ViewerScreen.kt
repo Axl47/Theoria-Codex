@@ -151,9 +151,6 @@ private fun ViewerLoadedScreen(
     val selection = rememberViewerSelection(uiState, navigation.pages[navigation.currentIndex], config.pixivUgoiraClient != null, screen.imageSession)
     WarmViewerPageThumbnails(selection.post.id, selection.overviewItems, selection.mediaIndex)
     ViewerTrailReplay(trail, selection.post, screen.trailForks)
-    if (uiState.series == null) {
-        ViewerSaveRanking(saveContext, selection.post, navigation.neighbours.map { it.post }, active = !inPictureInPicture)
-    }
     val levelControls = rememberViewerLevelControls(!inPictureInPicture, restoreVolume = selection.media?.let(::isVideoMediaRef) == true && !uiState.overview.visible)
     val holdScrub = remember { ViewerHoldScrub() }
     val touchExplorationEnabled = rememberTouchExplorationEnabled()

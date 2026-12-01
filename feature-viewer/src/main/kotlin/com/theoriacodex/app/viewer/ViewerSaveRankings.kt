@@ -56,9 +56,10 @@ internal fun ViewerSaveRanking(context: ViewerSaveContext, current: Post, neighb
     val wantedIds = wanted.map(Post::id)
     var admitted by remember(rankings) { mutableStateOf(emptySet<PostId>()) }
     LaunchedEffect(rankings, wantedIds, active) {
+        admitted = admitted.filterTo(mutableSetOf()) { it in wantedIds }
         if (!active) return@LaunchedEffect
         delay(SUGGESTION_SETTLE_MS)
-        admitted = admitted.filterTo(mutableSetOf()) { it in wantedIds } + wantedIds.first()
+        admitted = admitted + wantedIds.first()
         rankings.awaitRanked(wantedIds.first())
         admitted = wantedIds.toSet()
     }
