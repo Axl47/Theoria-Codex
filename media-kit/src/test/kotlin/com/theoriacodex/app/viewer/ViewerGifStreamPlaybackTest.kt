@@ -81,6 +81,9 @@ class ViewerGifStreamPlaybackTest {
             assertTrue(partial.frames.frameCount < played.size)
             assertEquals(MediaMotionStart.ADAPTIVE_GATE, start.motionStart)
             assertEquals(MediaDecoder.STREAMING, start.decoder)
+            assertArrayEquals(played[0].pixels, streamed.decodeFrame(0))
+            assertArrayEquals(played[1].pixels, streamed.decodeFrame(1))
+            assertTrue(lease.view.outcome == null && lease.view.contiguousPrefix < gif.size)
 
             host.release()
             until { start.hasLoaded && streamed.timeline.value?.complete == true }
@@ -89,6 +92,17 @@ class ViewerGifStreamPlaybackTest {
 
             assertEquals(requests, host.requests.size)
             assertEquals(listOf(streamed), shown.toList())
+            assertTrue(load.isActive)
+            load.cancel()
+        }
+
+    @Test
+    fun `a neighbour whose file completes reports ready while it is still a neighbour, though it indexed only frame 1 (ADR 0238)`() =
+        playback(gif, holdAt = Long.MAX_VALUE) { _, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(false), start, shown::add) { it } }
+            until { start.hasLoaded }
+
+            assertEquals(1, checkNotNull(shown.last()?.timeline?.value).frames.frameCount)
             assertTrue(load.isActive)
             load.cancel()
         }

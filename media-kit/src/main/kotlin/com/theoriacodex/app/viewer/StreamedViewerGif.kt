@@ -52,7 +52,7 @@ class StreamedViewerGif internal constructor(
     private val decoder = streamingGifDecoder(input, limits)
     private val rate = TransferRate(clock)
     private val published = MutableStateFlow<ViewerGifTimeline?>(null)
-    private val failed = MutableStateFlow<GifDecodeException?>(null)
+    private val failed = MutableStateFlow<Exception?>(null)
     private var pixels = IntArray(0)
     private var shown = NONE
 
@@ -73,7 +73,7 @@ class StreamedViewerGif internal constructor(
 
     private var releasedUntilMs = Long.MAX_VALUE
 
-    internal val failure: StateFlow<GifDecodeException?> = failed
+    internal val failure: StateFlow<Exception?> = failed
 
     internal fun offer(view: SpoolView, current: Boolean) {
         if (view.transferId != transferId) return
@@ -139,7 +139,10 @@ class StreamedViewerGif internal constructor(
         } catch (failure: GifDecodeException) {
             failed.value = failure
             null
-        } catch (_: IOException) {
+        } catch (_: SpoolRestartedException) {
+            null
+        } catch (failure: IOException) {
+            failed.value = failure
             null
         }
     }

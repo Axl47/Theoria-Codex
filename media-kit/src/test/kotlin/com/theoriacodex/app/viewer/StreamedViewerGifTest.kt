@@ -10,6 +10,7 @@ import com.theoriacodex.app.media.gif.decodeAll
 import com.theoriacodex.app.media.gif.randomGif
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
+import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,8 +159,25 @@ class StreamedViewerGifTest {
 
         assertNull(gif.decodeFrame(2))
 
-        assertEquals(GifDecodeException.Reason.CORRUPT, checkNotNull(gif.failure.value).reason)
+        assertEquals(GifDecodeException.Reason.CORRUPT, (gif.failure.value as GifDecodeException).reason)
         assertNull(gif.decodeFrame(0))
+    }
+
+    @Test
+    fun `a file that can no longer be read stops the decoder and reports the failure (ADR 0238)`() {
+        val gif = spool.gif(MediaMotionStart.INSTANT)
+        spool.arrive(endOfFrame(1))
+        gif.offer(spool.view, current = true)
+        assertFrame(gif, 0)
+        spool.arrive(bytes.size.toLong(), SpoolOutcome.Complete)
+        gif.offer(spool.view, current = true)
+
+        spool.unreadable = true
+
+        assertNull(gif.decodeFrame(played.lastIndex))
+        assertTrue(gif.failure.value is IOException)
+        assertArrayEquals(played[0].pixels, gif.decodeFrame(0))
+        assertNull(gif.decodeFrame(1))
     }
 
     private fun assertFrame(gif: StreamedViewerGif, frame: Int) {
@@ -182,6 +200,7 @@ class StreamedViewerGifTest {
         var view = SpoolView(1L, 0L, bytes.size.toLong(), null)
             private set
         var now = 0L
+        var unreadable = false
 
         fun arrive(prefix: Long, outcome: SpoolOutcome? = null) {
             view = view.copy(contiguousPrefix = prefix, outcome = outcome)
@@ -196,6 +215,7 @@ class StreamedViewerGifTest {
 
         private fun read(at: SpoolView, position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
             check(at.transferId == view.transferId) { "Read from transfer ${at.transferId} after ${view.transferId}" }
+            if (unreadable) throw IOException("The spool file is gone")
             val count = minOf(length.toLong(), at.contiguousPrefix - position).toInt()
             if (count <= 0) return 0
             bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)

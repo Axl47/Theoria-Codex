@@ -116,6 +116,8 @@ class MediaStart(
         if (count > 0) bytesLoaded = (bytesLoaded ?: 0L) + count
     }
 
+    fun now(): Long = clock()
+
     @Synchronized
     fun loaded(atMs: Long = clock()) {
         if (finished || loadedAt != null) return

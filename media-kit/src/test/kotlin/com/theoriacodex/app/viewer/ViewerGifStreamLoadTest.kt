@@ -19,6 +19,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -139,7 +140,8 @@ class ViewerGifStreamLoadTest {
     @Test
     fun `a candidate that shows its player and times its first bytes but yields no GIF drops its player as it fails and leaves no timing on the finished copy that follows (ADR 0227, 0235)`() = runBlocking(Dispatchers.IO) {
         val log = MediaTimingLog()
-        fun start() = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = log, trace = SilentTrace)
+        val clock = AtomicLong(0L)
+        fun start() = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = clock::get, log = log, trace = SilentTrace)
         val retried = start()
         val rejectedShown = AtomicBoolean(false)
         val rejectedTimed = AtomicBoolean(false)
@@ -175,6 +177,7 @@ class ViewerGifStreamLoadTest {
             }) { bytes -> bytes.takeIf { it.contentEquals(GIF) } }
             assertEquals(null, rejected)
             assertEquals(null, rejectedPlayers.last())
+            clock.set(ACCEPTED_AT_MS)
             playUntilLoaded(context, "$base/finished.gif", current, retried)
         }
         retried.finish()
@@ -185,6 +188,7 @@ class ViewerGifStreamLoadTest {
         assertTrue(requireNotNull(first.firstByteMs) >= 0)
         assertEquals(MediaStartPath.CACHE, second.path)
         assertEquals(null, second.firstByteMs)
+        assertEquals(ACCEPTED_AT_MS, second.loadedMs)
     }
 
     @Test
@@ -294,6 +298,7 @@ class ViewerGifStreamLoadTest {
     }
 
     private companion object {
+        const val ACCEPTED_AT_MS = 1_000L
         const val HTTP_OK = 200
         const val SENT_PAST_FRAME = 4_096
         const val TRICKLE_MS = 20L
