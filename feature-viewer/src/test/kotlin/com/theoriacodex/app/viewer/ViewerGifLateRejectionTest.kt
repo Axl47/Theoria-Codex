@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -86,6 +89,22 @@ class ViewerGifLateRejectionTest {
     }
 
     @Test
+    fun `a GIF page mounted again after a finished file was ready reports loading before it reports ready again (ADR 0238)`() {
+        host(DAMAGED, onReady = { readyEvents += true }, onLoading = { readyEvents += false })
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (true !in readyEvents && System.currentTimeMillis() < deadline) frame()
+        assertEquals(listOf(false, true), readyEvents.toList())
+        mounted = false
+        repeat(SPINNER_CLEAR_SAMPLES) { frame() }
+        readyEvents.clear()
+
+        mounted = true
+        while (readyEvents.isEmpty() && System.currentTimeMillis() < deadline) frame()
+
+        assertEquals(false, readyEvents.firstOrNull())
+    }
+
+    @Test
     fun `the retry after a candidate that failed to load skips a candidate every decoder rejected, so the damaged GIF is not streamed again (ADR 0238)`() {
         val samples = play(DAMAGED, MISSING)
 
@@ -124,7 +143,7 @@ class ViewerGifLateRejectionTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
-                ViewerGifPlayer(
+                if (mounted) ViewerGifPlayer(
                     SourceKey.PIXIV, paths.map { "http://127.0.0.1:${server.address.port}$it" },
                     Modifier.fillMaxSize(), controls = controls, events = events,
                     loadingPreview = { Box(Modifier.fillMaxSize().background(Color(PREVIEW))) },
@@ -143,6 +162,7 @@ class ViewerGifLateRejectionTest {
 
     private var ready = false
     private val readyEvents = mutableListOf<Boolean>()
+    private var mounted by mutableStateOf(true)
 
     private fun sample(): Sample {
         val pixels = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()
@@ -179,7 +199,7 @@ class ViewerGifLateRejectionTest {
         assertTrue("a sample before the first paint without the preview and spinner: $samples", samples.subList(0, phases.ready).all { it.waiting && it.colour == PREVIEW || it.colour in COLOURS })
         assertTrue(samples.subList(phases.ready, phases.dropped).all { !it.loading && it.corner != PREVIEW && it.colour in COLOURS.take(DAMAGED_FRAME) })
         assertTrue("a sample after the drop without the preview and spinner: $samples", samples.subList(phases.dropped, repainted).all { it.waiting && it.colour == PREVIEW })
-        assertTrue("expected onReady -> onLoading -> onReady transitions, got $readyEvents", readyEvents.take(3) == listOf(true, false, true))
+        assertTrue("expected loading, ready, loading, ready, got $readyEvents", readyEvents.take(4) == listOf(false, true, false, true))
         assertTrue("readiness stayed true while waiting after the drop: $samples", samples.subList(phases.dropped, repainted).all { !it.ready })
         assertEquals(COLOURS[0], samples[repainted].colour)
         val after = samples.drop(repainted)

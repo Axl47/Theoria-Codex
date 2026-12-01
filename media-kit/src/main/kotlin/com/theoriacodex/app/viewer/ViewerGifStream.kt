@@ -21,6 +21,7 @@ import com.theoriacodex.app.media.spool.timingFirstBytes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -147,11 +148,11 @@ private suspend fun runTransfer(
 ): ViewerGifSource? {
     display.streaming()
     val gif = stream.streamed(transferId, policy)
-    var rejected = false
+    val rejected = AtomicBoolean(false)
     var failed = false
     return try {
-        runTransferScope(gif, stream, pages, complete, start, show, { rejected }) {
-            rejected = true
+        runTransferScope(gif, stream, pages, complete, start, show, rejected::get) {
+            rejected.set(true)
             display.rejected(gif.source)
             show(null)
         }
@@ -162,7 +163,7 @@ private suspend fun runTransfer(
             throw failure
         }
     } finally {
-        if (!rejected && !failed && stream.transferId != transferId) { display.retire(gif.source); show(null) }
+        if (!rejected.get() && !failed && stream.transferId != transferId) { display.retire(gif.source); show(null) }
     }
 }
 
@@ -229,7 +230,7 @@ private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boo
     }
 }
 
-internal open class ViewerGifStream(
+internal class ViewerGifStream(
     val path: MediaStartPath,
     private val currentView: () -> SpoolView,
     val views: Flow<SpoolView>,

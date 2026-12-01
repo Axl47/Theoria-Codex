@@ -25,6 +25,15 @@ class ViewerGifDecoded<T : Any> internal constructor(val value: T, val source: V
     }
 }
 
+sealed interface ViewerGifOwner {
+    data class Decoder(val source: ViewerGifSource, val kind: MediaDecoder) : ViewerGifOwner
+    data class Fallback(val location: String, val restartRequest: Long) : ViewerGifOwner
+}
+
+val StreamedViewerGif.owner: ViewerGifOwner get() = ViewerGifOwner.Decoder(source, MediaDecoder.STREAMING)
+
+val ViewerGifDecoded<*>.owner: ViewerGifOwner get() = ViewerGifOwner.Decoder(source, MediaDecoder.MOVIE)
+
 fun interface ViewerGifWriter {
     fun publish(index: Int, partial: Boolean): Boolean
 }

@@ -81,13 +81,13 @@ private fun ViewerGifContent(
     when {
         movie != null -> ViewerGifMovie(
             movie, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
-            events.copy(onReady = { if (state.movie === movie) state.readyBy = movie }),
-        ) { if (state.movie === movie) state.paintedBy = movie }
+            events.copy(onReady = { if (state.movie === movie) state.readyBy = movie.owner }),
+        ) { if (state.movie === movie) state.paintedBy = movie.owner }
         streamed != null -> key(streamed) {
             ViewerGifStreamed(
                 streamed, state.start, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
-                events.copy(onReady = { if (state.streamed === streamed) state.readyBy = streamed }),
-            ) { if (state.streamed === streamed) state.paintedBy = streamed }
+                events.copy(onReady = { if (state.streamed === streamed) state.readyBy = streamed.owner }),
+            ) { if (state.streamed === streamed) state.paintedBy = streamed.owner }
         }
         else -> ViewerGifFallback(state, sourceKey, Modifier.fillMaxSize(), mediaModifier, controls, events)
     }
@@ -111,7 +111,7 @@ private fun ViewerGifReadinessEffect(state: ViewerGifState, restartRequest: Long
         }.distinctUntilChanged().collect { (ready, active) ->
             when {
                 ready && (emitted != true || active) -> { emitted = true; latestEvents.onReady() }
-                !ready && emitted == true && !state.failed -> { emitted = false; latestEvents.onLoading() }
+                !ready && emitted != false && !state.failed -> { emitted = false; latestEvents.onLoading() }
             }
         }
     }
@@ -124,13 +124,13 @@ private class ViewerGifState(locations: List<String>) {
     val fallbackLocations = locations
     var fallbackIndex by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
-    var paintedBy by mutableStateOf<Any?>(null)
-    var readyBy by mutableStateOf<Any?>(null)
+    var paintedBy by mutableStateOf<ViewerGifOwner?>(null)
+    var readyBy by mutableStateOf<ViewerGifOwner?>(null)
     var start: MediaStart? = null
     var display: ViewerGifRecord? = null
 
-    fun activeOwner(restartRequest: Long): Any? = movie ?: streamed
-        ?: fallbackLocations.getOrNull(fallbackIndex)?.takeIf { !loading && !failed }?.let { it to restartRequest }
+    fun activeOwner(restartRequest: Long): ViewerGifOwner? = movie?.owner ?: streamed?.owner
+        ?: fallbackLocations.getOrNull(fallbackIndex)?.takeIf { !loading && !failed }?.let { ViewerGifOwner.Fallback(it, restartRequest) }
 }
 
 @Composable
@@ -183,7 +183,7 @@ private fun ViewerGifFallbackImage(
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
     val context = LocalContext.current
-    val owner = location to controls.restartRequest
+    val owner = ViewerGifOwner.Fallback(location, controls.restartRequest)
     var drawable by remember(location, controls.restartRequest) { mutableStateOf<android.graphics.drawable.Animatable?>(null) }
     var settled by remember(location, controls.restartRequest) { mutableStateOf(false) }
     val shown = drawable
@@ -251,7 +251,8 @@ private fun ViewerGifStreamed(
     SideEffect { if (painted) onPainted() }
     val frames = rememberAnimatedFrames(
         gif, durationMs = timeline.durationMs, controls = controls, events = events,
-        availableUntilMs = if (painted) timeline.playableUntilMs else 1L, durationFinal = timeline.complete && painted,
+        availableUntilMs = if (painted) timeline.playableUntilMs else 1L,
+        durationFinal = timeline.settled && painted, lengthKnown = timeline.complete && painted,
     )
     ViewerGifStallEffect(frames, timeline, start, controls)
     AnimatedFramesPlayer(

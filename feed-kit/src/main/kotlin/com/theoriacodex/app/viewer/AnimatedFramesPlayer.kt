@@ -32,6 +32,7 @@ fun rememberAnimatedFrames(
     events: ViewerRendererEvents,
     availableUntilMs: Long = Long.MAX_VALUE,
     durationFinal: Boolean = true,
+    lengthKnown: Boolean = durationFinal,
 ): AnimatedFrames {
     val frames = remember(*keys) { AnimatedFrames(durationMs) }
     SideEffect {
@@ -42,7 +43,7 @@ fun rememberAnimatedFrames(
     LaunchedEffect(frames, controls.isActive, durationFinal) { if (durationFinal) events.onReady() }
     AnimatePlayback(
         frames.playback, controls.isActive && controls.isPlaying, controls.playbackRate,
-        controls.loopPlayback, events.onPlaybackCompleted, availableUntilMs, durationFinal,
+        controls.loopPlayback, events.onPlaybackCompleted, availableUntilMs, durationFinal || controls.loopPlayback && lengthKnown,
     )
     LaunchedEffect(frames, controls.restartRequest) { if (controls.restartRequest > 0L) frames.playback.seekTo(0L) }
     ViewerSeekJumps(controls.seekJumpSerial, controls.seekJumpDeltaMs, { controls.isActive && !frames.scrubbing }) {

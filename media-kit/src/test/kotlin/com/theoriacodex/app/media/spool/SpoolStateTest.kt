@@ -331,22 +331,38 @@ class SpoolStateTest {
     }
 
     @Test
-    fun `a completed spool transfer drops every claim and can never restart (ADR 0238)`() {
+    fun `a spool transfer with any outcome drops every claim and can never restart (ADR 0238)`() {
         val (started, claim) = SpoolState.start(policy).claimed(1)
-        val headed = started.head(claim.id, SpoolHead(length = 200, validator = "\"v1\"", acceptsRanges = true))
-        val (rangedState, rangeClaim) = headed.claimed(4)
-        val completed = rangedState.written(claim, 100).written(rangeClaim, 100)
+        val headed = started.head(claim.id, ranged.copy(length = 200))
+        val (running, rangeClaim) = headed.claimed(4)
+        val written = running.written(claim, 100)
+        assertNull(written.outcome)
+        assertEquals(listOf(claim.id, rangeClaim.id), written.claims.map(SpoolClaim::id))
+        val (opened, unbounded) = SpoolState.start(policy).claimed(1)
+        val full = opened.head(unbounded.id, ranged.copy(length = null)).written(unbounded, policy.maxBytes.toInt())
+        assertNull(full.outcome)
 
-        assertEquals(SpoolOutcome.Complete, completed.outcome)
-        assertTrue(completed.claims.isEmpty())
-        val transfer = completed.transferId
-        assertNull(completed.claimNext(4).second)
-        assertEquals(transfer, completed.claimNext(4).first.transferId)
-        assertEquals(transfer, completed.fallBack(rangeClaim.id).transferId)
-        assertEquals(transfer, completed.head(claim.id, SpoolHead(length = 200, validator = "\"v2\"", acceptsRanges = false)).transferId)
-        assertEquals(transfer, completed.endOfStream(claim.id).transferId)
-        assertEquals(transfer, completed.attemptFailed(claim.id, SpoolFailure.Http(HTTP_GONE)).transferId)
-        assertEquals(SpoolOutcome.Complete, completed.fallBack(rangeClaim.id).outcome)
+        val ended = mapOf(
+            SpoolOutcome.Complete to written.written(rangeClaim, 100),
+            SpoolOutcome.TooLarge to full.grant(unbounded.id, 1).first,
+            SpoolOutcome.Failed to written.fail(claim.id, SpoolFailure.Http(HTTP_GONE)),
+        )
+
+        ended.forEach { (outcome, state) ->
+            assertEquals(outcome, state.outcome)
+            assertTrue(state.claims.isEmpty())
+            val later = listOf(claim.id, rangeClaim.id).flatMap { id ->
+                listOf(
+                    state.claimNext(4).first,
+                    state.fallBack(id),
+                    state.head(id, SpoolHead(length = 200, validator = "\"v2\"", acceptsRanges = false)),
+                    state.endOfStream(id),
+                    state.attemptFailed(id, SpoolFailure.Http(HTTP_GONE)),
+                )
+            }
+            assertNull(state.claimNext(4).second)
+            later.forEach { assertEquals(outcome to state.transferId, it.outcome to it.transferId) }
+        }
     }
 
     private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }

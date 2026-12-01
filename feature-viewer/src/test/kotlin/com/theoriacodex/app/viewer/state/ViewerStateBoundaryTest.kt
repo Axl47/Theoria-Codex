@@ -294,7 +294,7 @@ class ViewerStateBoundaryTest {
     }
 
     @Test
-    fun `media readiness drops back to false on reload without clearing an existing media error (ADR 0238)`() {
+    fun `media readiness drops back to false when the active GIF player drops, without clearing an existing media error (ADR 0238)`() {
         val gallery = post("g", listOf(ref("image/gif", "1.gif"), ref("image/gif", "2.gif")))
         val state = createViewerUiState(session, listOf(gallery))
         val key = requireNotNull(state.currentMedia).key

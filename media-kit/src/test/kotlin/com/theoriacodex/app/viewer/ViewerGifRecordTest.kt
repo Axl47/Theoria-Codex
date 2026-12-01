@@ -2,13 +2,17 @@ package com.theoriacodex.app.viewer
 
 import coil.decode.DataSource
 import com.theoriacodex.app.diagnostics.MediaKind
+import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
+import java.lang.ref.WeakReference
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ViewerGifRecordTest {
@@ -23,6 +27,24 @@ class ViewerGifRecordTest {
             }
         }
     }
+
+    @Test
+    fun `an owner token tells the streamed player and its Movie apart and keeps neither reachable (ADR 0238)`() {
+        val player = FakeSpool(ByteArray(0)).gif(MediaMotionStart.INSTANT)
+        assertNotEquals(player.owner, ViewerGifDecoded(Any(), player.source).owner)
+        val owned = listOf(
+            weaklyOwned { FakeSpool(ByteArray(0)).gif(MediaMotionStart.INSTANT).let { it to it.owner } },
+            weaklyOwned { ViewerGifDecoded.local(Any()).let { it to it.owner } },
+        )
+
+        owned.forEach { (player, owner) ->
+            repeat(GC_ATTEMPTS) { if (player.get() != null) { System.gc(); Thread.sleep(10L) } }
+            assertNull("$owner kept its player alive", player.get())
+        }
+    }
+
+    private fun weaklyOwned(create: () -> Pair<Any, ViewerGifOwner>): Pair<WeakReference<Any>, ViewerGifOwner> =
+        create().let { (player, owner) -> WeakReference(player) to owner }
 
     private class Candidate(val source: ViewerGifSource) {
         var streamed = true
@@ -180,5 +202,6 @@ class ViewerGifRecordTest {
         const val MAX_ATTEMPTS = 4L
         const val FALLBACK_ODDS = 8
         const val STEPS_SHOWN = 12
+        const val GC_ATTEMPTS = 100
     }
 }

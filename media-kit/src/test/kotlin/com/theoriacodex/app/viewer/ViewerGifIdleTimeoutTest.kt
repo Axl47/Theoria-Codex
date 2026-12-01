@@ -31,9 +31,10 @@ class ViewerGifIdleTimeoutTest {
     fun `an idle timeout armed under one transfer does not fail or poison the load once the spool has moved on, and the next transfer still times out on its own window (ADR 0238)`() =
         runTest {
             val gif = randomGif(71, 16, 16, 6, 32, FrameOptions()).encode()
-            val views = MutableStateFlow(SpoolView(transferId = 1, contiguousPrefix = 10, totalLength = gif.size.toLong(), outcome = null))
+            var live = SpoolView(transferId = 1, contiguousPrefix = 10, totalLength = gif.size.toLong(), outcome = null)
+            val views = MutableStateFlow(live)
             val complete = CompletableDeferred<PreparedGifFile>()
-            val stream = fakeStream(gif, views, complete, StandardTestDispatcher(testScheduler))
+            val stream = fakeStream(gif, views, complete, StandardTestDispatcher(testScheduler)) { live }
             val load = async { runCatching { streamDecoded(stream, MutableStateFlow(true), start = null, show = {}) { it } } }
             runCurrent()
 
@@ -41,16 +42,19 @@ class ViewerGifIdleTimeoutTest {
             runCurrent()
             assertTrue(load.isActive)
 
-            views.value = SpoolView(transferId = 2, contiguousPrefix = 0, totalLength = gif.size.toLong(), outcome = null)
-            advanceTimeBy(1)
+            live = SpoolView(transferId = 2, contiguousPrefix = 0, totalLength = gif.size.toLong(), outcome = null)
+            advanceTimeBy(IDLE_MS)
             runCurrent()
-            assertTrue("transfer 1's timer failed or poisoned transfer 2", load.isActive)
+            assertEquals(1L, views.value.transferId)
+            assertTrue("transfer 1's timer failed or poisoned the load after the spool had moved to transfer 2", load.isActive)
 
-            advanceTimeBy(IDLE_MS - 2)
+            views.value = live
+            runCurrent()
+            advanceTimeBy(IDLE_MS - 1)
             runCurrent()
             assertTrue(load.isActive)
 
-            advanceTimeBy(2)
+            advanceTimeBy(1)
             runCurrent()
             assertTrue(load.isCompleted)
             assertTrue(load.await().exceptionOrNull() is IOException)
@@ -115,9 +119,10 @@ class ViewerGifIdleTimeoutTest {
         views: MutableStateFlow<SpoolView>,
         complete: CompletableDeferred<PreparedGifFile>,
         dispatcher: kotlinx.coroutines.CoroutineDispatcher,
+        currentView: () -> SpoolView = { views.value },
     ): ViewerGifStream = ViewerGifStream(
         path = MediaStartPath.NETWORK,
-        currentView = { views.value },
+        currentView = currentView,
         views = views,
         readSpool = { view, position, buffer, offset, length ->
             val count = minOf(length.toLong(), view.contiguousPrefix - position, bytes.size - position).toInt()

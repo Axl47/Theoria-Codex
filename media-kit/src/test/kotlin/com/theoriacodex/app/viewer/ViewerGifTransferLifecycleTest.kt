@@ -265,12 +265,13 @@ class ViewerGifTransferLifecycleTest {
     fun `a terminal download failure is settled against the live transfer's newest committed bytes so a completed trailer keeps playing (ADR 0238)`() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
-            val views = MutableStateFlow(SpoolView(1L, endOfFrame(gifA, 1), gifA.size.toLong() + 64, null))
+            var live = SpoolView(1L, endOfFrame(gifA, 1), gifA.size.toLong() + 64, null)
+            val views = MutableStateFlow(live)
             val complete = CompletableDeferred<PreparedGifFile>()
             val shown = mutableListOf<StreamedViewerGif?>()
             val stream = ViewerGifStream(
                 path = MediaStartPath.NETWORK,
-                currentView = { views.value },
+                currentView = { live },
                 views = views,
                 readSpool = { view, position, buffer, offset, length ->
                     val bytes = if (view.transferId == 1L) gifA else gifB
@@ -284,14 +285,21 @@ class ViewerGifTransferLifecycleTest {
             runCurrent()
             assertEquals(1L, checkNotNull(shown.last()).transferId)
 
-            views.value = SpoolView(2L, gifB.size.toLong(), gifB.size.toLong() + 64, SpoolOutcome.Failed)
+            live = SpoolView(2L, endOfFrame(gifB, 1), gifB.size.toLong() + 64, null)
+            views.value = live
+            runCurrent()
+            assertEquals(2L, checkNotNull(shown.last()).transferId)
+            assertEquals(false, checkNotNull(shown.last()).timeline.value?.complete)
+
+            live = SpoolView(2L, gifB.size.toLong(), gifB.size.toLong() + 64, SpoolOutcome.Failed)
             complete.completeExceptionally(IOException("trailing bytes failed"))
             runCurrent()
 
+            assertEquals("the trailer must be known only to the live view", null, views.value.outcome)
             assertTrue(load.isActive)
-            val live = checkNotNull(shown.last())
-            assertEquals(2L, live.transferId)
-            assertEquals(true, live.timeline.value?.complete)
+            val settled = checkNotNull(shown.last())
+            assertEquals(2L, settled.transferId)
+            assertEquals(true, settled.timeline.value?.complete)
             load.cancelAndJoin()
         }
 
@@ -350,24 +358,41 @@ class ViewerGifTransferLifecycleTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val bad = gifA.copyOf().also { bytes -> secondFrameLzw(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
             val readyFile = temporary.newFile("rand.gif").apply { writeBytes(gifB) }
+            val exercised = HashMap<Exercised, Int>()
+            fun count(case: Exercised) = exercised.merge(case, 1, Int::plus)
             for (seed in 0 until SEEDS) {
                 val rng = Random(seed)
-                val log = MediaTimingLog()
-                val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { testScheduler.currentTime }, log = log, trace = SilentTrace)
+                val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { testScheduler.currentTime }, log = MediaTimingLog(), trace = SilentTrace)
                 val display = ViewerGifRecord(start)
                 val pages = MutableStateFlow(rng.nextBoolean())
                 var currentBytes = if (rng.nextBoolean()) gifA else bad
-                var transferId = 1L
-                var failReadOnTransfer: Long? = null
-                val views = MutableStateFlow(SpoolView(transferId, 0L, currentBytes.size.toLong() + 32, null))
+                var live = SpoolView(1L, 0L, currentBytes.size.toLong() + 32, null)
+                var unreadableTransfer: Long? = null
+                var movesDuringRead: Long? = null
+                var failedReads = 0
+                val views = MutableStateFlow(live)
                 val complete = CompletableDeferred<PreparedGifFile>()
                 val shown = mutableListOf<StreamedViewerGif?>()
+                val writers = LinkedHashMap<StreamedViewerGif, ViewerGifWriter>()
+                fun replacement(bytes: ByteArray): SpoolView {
+                    currentBytes = bytes
+                    return SpoolView(live.transferId + 1, 0L, bytes.size.toLong() + 32, null)
+                }
                 val stream = ViewerGifStream(
                     path = MediaStartPath.NETWORK,
-                    currentView = { views.value },
+                    currentView = { live },
                     views = views,
                     readSpool = { view, position, buffer, offset, length ->
-                        if (failReadOnTransfer == view.transferId) throw IOException("injected seed=$seed")
+                        if (movesDuringRead == view.transferId) {
+                            movesDuringRead = null
+                            failedReads += 1
+                            live = replacement(gifB)
+                            throw IOException("replaced under the reader, seed=$seed")
+                        }
+                        if (unreadableTransfer == view.transferId) {
+                            failedReads += 1
+                            throw IOException("injected seed=$seed")
+                        }
                         copyPrefix(currentBytes, view, position, buffer, offset, length)
                     },
                     awaitPreparedGif = { complete.await() },
@@ -376,91 +401,135 @@ class ViewerGifTransferLifecycleTest {
                     clock = { testScheduler.currentTime },
                 )
                 val load = async { runCatching { streamDecoded(stream, pages, start, shown::add, display) { it } } }
-                runCurrent()
-                var expectedEnded = false
+                fun settle(where: String) {
+                    runCurrent()
+                    shown.filterNotNull().forEach { gif -> writers.getOrPut(gif) { display.streamedWriter(gif.source) } }
+                    writers.filterKeys { it.transferId < views.value.transferId }.forEach { (gif, writer) ->
+                        assertFalse("seed=$seed $where retired transfer ${gif.transferId} still counts", writer.publish(0, false))
+                        count(Exercised.RETIRED_WRITER)
+                    }
+                }
+                fun deliver(view: SpoolView) {
+                    live = view
+                    views.value = view
+                }
+                fun delivered() = views.value == live
+                fun grown() = live.copy(contiguousPrefix = minOf(currentBytes.size.toLong(), live.contiguousPrefix + rng.nextInt(32, 320)))
+                fun idleCanEndIt() = live.outcome == null && delivered() &&
+                    (start.streamRejection != null || shown.lastOrNull()?.timeline?.value?.complete != true)
+                settle("open")
                 var idleElapsedMs = 0L
+                var mayHaveEnded = false
+                var rejectedBefore = false
                 for (step in 0 until STEPS_PER_SEED) {
                     if (!load.isActive) break
-                    when (rng.nextInt(10)) {
-                        0, 1, 2 -> {
-                            val nextPrefix = minOf(currentBytes.size.toLong(), views.value.contiguousPrefix + rng.nextInt(32, 320))
-                            if (nextPrefix != views.value.contiguousPrefix) {
-                                views.value = views.value.copy(contiguousPrefix = nextPrefix)
+                    val terminal = live.outcome != null
+                    when (rng.nextInt(12)) {
+                        0, 1, 2 -> if (!terminal) {
+                            val next = grown()
+                            if (next != views.value) {
+                                deliver(next)
                                 idleElapsedMs = 0L
                             }
                         }
-                        3 -> {
-                            transferId += 1
-                            currentBytes = if (rng.nextInt(3) == 0) bad else gifB
-                            failReadOnTransfer = null
-                            views.value = SpoolView(transferId, 0L, currentBytes.size.toLong() + 32, null)
+                        3 -> if (!terminal) {
+                            deliver(replacement(if (rng.nextBoolean()) bad else gifB))
                             idleElapsedMs = 0L
+                            count(Exercised.RESTART)
                         }
-                        4 -> {
-                            pages.value = !pages.value
+                        4 -> pages.value = !pages.value
+                        5 -> shown.lastOrNull()?.let { gif ->
+                            display.streamedWriter(gif.source).publish(0, gif.partial)
+                            if (currentBytes === bad) gif.decodeFrame(1)
                         }
-                        5 -> {
-                            shown.lastOrNull()?.let { gif ->
-                                val published = display.streamedWriter(gif.source).publish(0, gif.partial)
-                                if (gif.transferId < transferId) {
-                                    assertFalse("seed=$seed step=$step retired writer accepted", published)
+                        6 -> if (!terminal) {
+                            val next = grown()
+                            if (next != views.value) {
+                                val before = failedReads
+                                movesDuringRead = live.transferId
+                                deliver(next)
+                                runCurrent()
+                                movesDuringRead = null
+                                if (failedReads > before) {
+                                    assertTrue("seed=$seed step=$step a replaced transfer's read error ended the load", load.isActive)
+                                    count(Exercised.STALE_READ)
+                                    views.value = live
                                 }
-                                if (currentBytes === bad && gif.transferId == transferId) {
-                                    gif.decodeFrame(1)
-                                }
-                            }
-                        }
-                        6 -> {
-                            val doomed = transferId
-                            failReadOnTransfer = doomed
-                            transferId += 1
-                            currentBytes = gifB
-                            views.value = SpoolView(transferId, 0L, currentBytes.size.toLong() + 32, null)
-                            idleElapsedMs = 0L
-                        }
-                        7 -> {
-                            advanceTimeBy(RANDOM_IDLE_MS / 2)
-                            idleElapsedMs += RANDOM_IDLE_MS / 2
-                        }
-                        8 -> {
-                            advanceTimeBy(RANDOM_IDLE_MS)
-                            idleElapsedMs += RANDOM_IDLE_MS
-                        }
-                        9 -> {
-                            if (step >= STEPS_PER_SEED / 2) {
-                                views.value = views.value.copy(contiguousPrefix = currentBytes.size.toLong(), outcome = SpoolOutcome.Complete)
                                 idleElapsedMs = 0L
-                                complete.complete(PreparedGifFile(readyFile, playsFromFile = false))
+                            }
+                        }
+                        7, 8 -> {
+                            val whole = rng.nextBoolean()
+                            val mustEnd = whole && idleCanEndIt()
+                            val span = if (whole) RANDOM_IDLE_MS else RANDOM_IDLE_MS / 2
+                            advanceTimeBy(span)
+                            runCurrent()
+                            idleElapsedMs += span
+                            if (mustEnd) {
+                                assertTrue("seed=$seed step=$step a stalled transfer outlived its idle window", load.isCompleted)
+                                assertTrue("seed=$seed step=$step", load.await().exceptionOrNull() is IOException)
+                                count(Exercised.IDLE_END)
+                            }
+                            if (idleElapsedMs >= RANDOM_IDLE_MS) mayHaveEnded = true
+                        }
+                        10, 11 -> if (currentBytes === bad && !terminal) {
+                            val whole = live.copy(contiguousPrefix = currentBytes.size.toLong())
+                            if (whole != views.value) {
+                                deliver(whole)
+                                idleElapsedMs = 0L
+                            }
+                            settle("step=$step damaged")
+                            shown.lastOrNull()?.decodeFrame(1)
+                        }
+                        9 -> if (step >= STEPS_PER_SEED / 2 && !terminal) {
+                            deliver(live.copy(contiguousPrefix = currentBytes.size.toLong(), outcome = SpoolOutcome.Complete))
+                            complete.complete(PreparedGifFile(readyFile, playsFromFile = false))
+                            idleElapsedMs = 0L
+                        } else if (!terminal) {
+                            val next = grown()
+                            if (next != views.value) {
+                                val before = failedReads
+                                unreadableTransfer = live.transferId
+                                deliver(next)
+                                runCurrent()
+                                unreadableTransfer = null
+                                if (failedReads > before) {
+                                    assertTrue("seed=$seed step=$step the live transfer's read error left the load running", load.isCompleted)
+                                    assertTrue("seed=$seed step=$step", load.await().exceptionOrNull() is IOException)
+                                    count(Exercised.LIVE_READ_END)
+                                    mayHaveEnded = true
+                                }
+                                idleElapsedMs = 0L
                             }
                         }
                     }
-                    runCurrent()
-                    if (idleElapsedMs >= RANDOM_IDLE_MS && shown.lastOrNull()?.timeline?.value?.complete != true) {
-                        expectedEnded = true
-                    }
-                    if (!expectedEnded && !complete.isCompleted && failReadOnTransfer != transferId) {
+                    settle("step=$step")
+                    if (start.streamRejection != null && !rejectedBefore) count(Exercised.REJECTION)
+                    rejectedBefore = start.streamRejection != null
+                    if (!mayHaveEnded && !complete.isCompleted) {
                         assertTrue("seed=$seed step=$step unexpected load end: ${if (load.isCompleted) load.await() else null}", load.isActive)
                     }
                 }
-                val lastShownBeforeEnd = shown.lastOrNull()
                 if (load.isActive) {
                     load.cancelAndJoin()
                     assertNull("seed=$seed cancel must drop shown player", shown.lastOrNull())
-                    if (lastShownBeforeEnd != null) {
-                        assertFalse("seed=$seed writer still live after cancel", display.streamedWriter(lastShownBeforeEnd.source).publish(0, false))
-                    }
+                    writers.forEach { (_, writer) -> assertFalse("seed=$seed writer still live after cancel", writer.publish(0, false)) }
+                    count(Exercised.CANCEL)
                 } else {
-                    val result = load.await()
-                    val decoded = result.getOrNull()
+                    val decoded = load.await().getOrNull()
                     if (decoded != null) {
-                        assertEquals("seed=$seed Movie must carry final transfer", transferId, decoded.source.transferId)
+                        assertEquals("seed=$seed Movie must carry final transfer", live.transferId, decoded.source.transferId)
                         assertEquals("seed=$seed Movie decoder", MediaDecoder.MOVIE, start.decoder)
+                        count(Exercised.MOVIE)
                     } else {
                         assertNull("seed=$seed failed load must drop player", shown.lastOrNull())
                     }
                 }
             }
+            Exercised.entries.forEach { assertTrue("$it was exercised ${exercised[it]} times: $exercised", (exercised[it] ?: 0) >= MIN_EXERCISED) }
         }
+
+    private enum class Exercised { RESTART, RETIRED_WRITER, STALE_READ, LIVE_READ_END, REJECTION, IDLE_END, MOVIE, CANCEL }
 
     private fun copyPrefix(bytes: ByteArray, view: SpoolView, position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
         val count = minOf(length.toLong(), view.contiguousPrefix - position, bytes.size - position).toInt()
@@ -494,5 +563,6 @@ class ViewerGifTransferLifecycleTest {
         const val SEEDS = 250
         const val STEPS_PER_SEED = 24
         const val RANDOM_IDLE_MS = 1_000L
+        const val MIN_EXERCISED = 5
     }
 }

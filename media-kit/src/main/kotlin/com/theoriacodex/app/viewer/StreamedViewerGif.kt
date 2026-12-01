@@ -20,17 +20,19 @@ class ViewerGifTimeline internal constructor(
     internal val frames: GifTimeline,
     val moving: Boolean,
     releasedUntilMs: Long = Long.MAX_VALUE,
+    transferEnded: Boolean = false,
 ) {
     val width: Int get() = frames.width
     val height: Int get() = frames.height
     val complete: Boolean get() = frames.complete
+    val settled: Boolean = frames.complete && transferEnded
     val durationMs: Long = frames.durationMs.coerceAtLeast(1L)
     val playableUntilMs: Long = if (moving) minOf(durationMs, releasedUntilMs.coerceAtLeast(1L)) else frames.frameEndMs(0)
 
     fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && !complete && playing && positionMs >= playableUntilMs - 1
 
     internal fun sameAs(other: ViewerGifTimeline?): Boolean = other != null && other.moving == moving &&
-        other.frames.frameCount == frames.frameCount && other.complete == complete && other.width == width &&
+        other.frames.frameCount == frames.frameCount && other.complete == complete && other.settled == settled && other.width == width &&
         other.playableUntilMs == playableUntilMs
 }
 
@@ -92,7 +94,7 @@ class StreamedViewerGif internal constructor(
         } else if (releasedUntilMs < progress.arrivedPlayMs && gifMotionRule(motionStart, progress, heldAtMs = releasedUntilMs) != null) {
             releasedUntilMs = progress.arrivedPlayMs
         }
-        val next = ViewerGifTimeline(frames, moving = motionOpening != null, releasedUntilMs)
+        val next = ViewerGifTimeline(frames, moving = motionOpening != null, releasedUntilMs, transferEnded = view.outcome != null)
         if (!next.sameAs(published.value)) published.value = next
     }
 
