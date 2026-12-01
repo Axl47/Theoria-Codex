@@ -18,7 +18,7 @@ import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.TheoriaAppContent
 import com.theoriacodex.app.ui.TopLevelDestination
-import com.theoriacodex.app.update.RemoteUpdate
+import com.theoriacodex.app.update.ReleaseFeedResponse
 import com.theoriacodex.app.update.UpdateFeedClient
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -91,7 +91,7 @@ class EntryWithoutUpdaterTest {
     private class SilentFeed : UpdateFeedClient {
         val calls = AtomicInteger()
         val cancelled = AtomicBoolean()
-        override suspend fun latestMainPrerelease(): Result<RemoteUpdate?> {
+        override suspend fun fetchReleases(etag: String?): ReleaseFeedResponse {
             calls.incrementAndGet()
             try {
                 awaitCancellation()
@@ -99,6 +99,5 @@ class EntryWithoutUpdaterTest {
                 cancelled.set(true)
             }
         }
-        override suspend fun mainPrereleaseHistory(limit: Int): Result<List<RemoteUpdate>> = Result.success(emptyList())
     }
 }

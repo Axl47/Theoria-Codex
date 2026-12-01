@@ -13,7 +13,6 @@ import com.theoriacodex.app.update.ReleaseChangelogEntry
 import com.theoriacodex.app.update.RemoteUpdate
 import com.theoriacodex.app.update.StartupUpdateOperations
 import com.theoriacodex.app.update.StartupUpdateOutcome
-import com.theoriacodex.app.update.UpdateFeedClient
 import com.theoriacodex.app.update.mergeReleaseHistory
 import com.theoriacodex.app.update.toReleaseHistoryEntry
 import com.theoriacodex.domain.coroutines.SoleJob
@@ -99,20 +98,18 @@ internal class AppShellViewModel @JvmOverloads constructor(
         }
     }
 
-    fun beginStartup(updater: StartupUpdateOperations, feed: UpdateFeedClient, installedVersion: Int, enabled: Boolean) {
+    fun beginStartup(updater: StartupUpdateOperations, installedVersion: Int, enabled: Boolean) {
         if (updateEnvironment != null || !enabled) return
-        updateEnvironment = UpdateEnvironment(updater, feed, installedVersion)
+        updateEnvironment = UpdateEnvironment(updater, installedVersion)
         val checkedThisVisit = savedStateHandle.get<Int>(KEY_CHECKED_VERSION) == installedVersion
         savedStateHandle[KEY_CHECKED_VERSION] = installedVersion
         launchUpdate {
-            if (checkedThisVisit) {
-                loadInstalledChangelog()
-                return@launchUpdate
-            }
-            val remote = updater.checkForEligibleUpdate(::updaterState).getOrThrow()
             loadInstalledChangelog()
+            if (checkedThisVisit) return@launchUpdate
+            val remote = updater.checkForEligibleUpdate(::updaterState).getOrThrow()
+            loadInstalledHistory()
             val history = remote?.let {
-                mergeReleaseHistory(feed.mainPrereleaseHistory(100).getOrElse { emptyList() }, state.value.latestInstalledChangelog)
+                mergeReleaseHistory(updater.releaseHistory(), state.value.latestInstalledChangelog)
                     .filter { it.versionCode > installedVersion && it.versionCode <= remote.versionCode }
             }
             if (remote == null || history == null || externalEntry) {
@@ -196,13 +193,18 @@ internal class AppShellViewModel @JvmOverloads constructor(
         val environment = checkNotNull(updateEnvironment)
         val snapshot = environment.updater.pendingSnapshot()
         val pending = snapshot.pendingPostInstallChangelog?.takeIf { it.versionCode <= environment.installedVersion }
-        val history = if (pending != null) {
-            mergeReleaseHistory(environment.feed.mainPrereleaseHistory(100).getOrElse { emptyList() }, pending)
-                .filter { it.versionCode > (pending.fromVersionCode ?: pending.versionCode - 1) && it.versionCode <= environment.installedVersion }
-                .ifEmpty { listOf(pending.toReleaseHistoryEntry()) }
-        } else emptyList()
         mutableState.update { it.copy(latestInstalledChangelog = pending ?: snapshot.lastInstalledChangelog,
-            postInstallChangelog = pending, postInstallReleaseHistory = history) }
+            postInstallChangelog = pending, postInstallReleaseHistory = listOfNotNull(pending?.toReleaseHistoryEntry())) }
+        loadInstalledHistory()
+    }
+
+    private suspend fun loadInstalledHistory() {
+        val environment = checkNotNull(updateEnvironment)
+        val pending = state.value.postInstallChangelog ?: return
+        val history = mergeReleaseHistory(environment.updater.releaseHistory(), pending)
+            .filter { it.versionCode > (pending.fromVersionCode ?: pending.versionCode - 1) && it.versionCode <= environment.installedVersion }
+            .ifEmpty { listOf(pending.toReleaseHistoryEntry()) }
+        mutableState.update { if (it.postInstallChangelog == pending) it.copy(postInstallReleaseHistory = history) else it }
     }
 
     private fun launchUpdate(work: suspend () -> Unit) {
@@ -231,7 +233,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private fun updaterState(state: com.theoriacodex.app.update.StartupUpdateState) =
         event(StartupUpdateWorkflowEvent.UpdaterStateChanged(state))
     private fun event(event: StartupUpdateWorkflowEvent) = onAction(AppShellAction.UpdateStartup(event))
-    private data class UpdateEnvironment(val updater: StartupUpdateOperations, val feed: UpdateFeedClient, val installedVersion: Int)
+    private data class UpdateEnvironment(val updater: StartupUpdateOperations, val installedVersion: Int)
 
     private companion object {
         const val KEY_CHECKED_VERSION = "app_shell_update_checked_version"

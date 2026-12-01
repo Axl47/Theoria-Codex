@@ -1,11 +1,11 @@
 package com.theoriacodex.app.appshell
 
 import androidx.lifecycle.SavedStateHandle
+import com.theoriacodex.app.update.PendingPostInstallChangelog
 import com.theoriacodex.app.update.RemoteUpdate
 import com.theoriacodex.app.update.StartupUpdateOperations
 import com.theoriacodex.app.update.StartupUpdateOutcome
 import com.theoriacodex.app.update.StartupUpdateState
-import com.theoriacodex.app.update.UpdateFeedClient
 import com.theoriacodex.app.update.UpdateStateSnapshot
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -26,7 +26,7 @@ class StartupUpdateOwnershipTest {
     @Test fun `repeated UI attachment retains one check and one installation until installer return`() = runTest {
         val gateway = Gateway()
         val owner = AppShellViewModel(SavedStateHandle(), this)
-        repeat(2) { owner.beginStartup(gateway, gateway, 10, true) }
+        repeat(2) { owner.beginStartup(gateway, 10, true) }
         runCurrent()
         assertEquals(1, gateway.checks)
         gateway.checked.complete(Unit)
@@ -35,7 +35,7 @@ class StartupUpdateOwnershipTest {
         owner.chooseUpdate(StartupUpdateChoice.INSTALL)
         owner.chooseUpdate(StartupUpdateChoice.INSTALL)
         runCurrent()
-        repeat(2) { owner.beginStartup(gateway, gateway, 10, true) }
+        repeat(2) { owner.beginStartup(gateway, 10, true) }
         assertEquals(1, gateway.installs)
         assertTrue(owner.state.value.startup.actionLocked)
         gateway.installed.complete(Unit)
@@ -48,10 +48,28 @@ class StartupUpdateOwnershipTest {
         assertEquals(1, gateway.installs)
     }
 
+    @Test fun `installed release notes show before the update check answers and take its refreshed history`() = runTest {
+        val pending = PendingPostInstallChangelog(releaseId = 1, fromVersionCode = 9, versionCode = 10, tagName = "v0.1.0")
+        val gateway = Gateway().apply { snapshot = UpdateStateSnapshot(pendingPostInstallChangelog = pending) }
+        val owner = AppShellViewModel(SavedStateHandle(), this)
+
+        owner.beginStartup(gateway, 10, true)
+        runCurrent()
+
+        assertEquals(1, gateway.checks)
+        assertEquals(pending, owner.state.value.postInstallChangelog)
+        assertEquals(listOf(10), owner.state.value.postInstallReleaseHistory.map { it.versionCode })
+        val refreshed = RemoteUpdate(releaseId = 1, versionCode = 10, changelogMarkdown = "## Fixed\n- refreshed")
+        gateway.history = listOf(refreshed)
+        gateway.checked.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(refreshed.changelogMarkdown), owner.state.value.postInstallReleaseHistory.map { it.changelogMarkdown })
+    }
+
     @Test fun `an installer return inside the running app finishes or keeps waiting by installed version (ADR 0236)`() = runTest {
         val owner = AppShellViewModel(SavedStateHandle(), this)
         val gateway = Gateway().apply { checked.complete(Unit); installed.complete(Unit) }
-        owner.beginStartup(gateway, gateway, 10, true)
+        owner.beginStartup(gateway, 10, true)
         runCurrent()
         owner.chooseUpdate(StartupUpdateChoice.INSTALL)
         runCurrent()
@@ -68,7 +86,7 @@ class StartupUpdateOwnershipTest {
         for (choice in listOf(StartupUpdateChoice.SKIP, StartupUpdateChoice.REMIND_LATER)) {
             val gateway = Gateway().apply { checked.complete(Unit) }
             val owner = AppShellViewModel(SavedStateHandle(), this)
-            owner.beginStartup(gateway, gateway, 10, true)
+            owner.beginStartup(gateway, 10, true)
             runCurrent()
             owner.chooseUpdate(choice)
             assertEquals(gateway.remote, owner.state.value.startup.choice)
@@ -83,11 +101,11 @@ class StartupUpdateOwnershipTest {
         val gateway = Gateway().apply { checked.complete(Unit); failure = true }
         val owner = AppShellViewModel(SavedStateHandle(), this)
         val effects = collectEffects(owner)
-        owner.beginStartup(gateway, gateway, 10, true)
+        owner.beginStartup(gateway, 10, true)
         runCurrent()
         assertTrue(owner.state.value.startup.updateState is StartupUpdateState.Failed)
         assertClosed(owner)
-        owner.beginStartup(gateway, gateway, 10, true)
+        owner.beginStartup(gateway, 10, true)
         runCurrent()
         assertEquals(1, gateway.checks)
         assertTrue(effects.isEmpty())
@@ -97,7 +115,7 @@ class StartupUpdateOwnershipTest {
         val gateway = Gateway().apply { checked.complete(Unit); installed.complete(Unit); installError = "Could not download update APK" }
         val owner = AppShellViewModel(SavedStateHandle(), this)
         val effects = collectEffects(owner)
-        owner.beginStartup(gateway, gateway, 10, true)
+        owner.beginStartup(gateway, 10, true)
         runCurrent()
         owner.chooseUpdate(StartupUpdateChoice.INSTALL)
         runCurrent()
@@ -109,7 +127,7 @@ class StartupUpdateOwnershipTest {
         val gateway = Gateway().apply { checked.complete(Unit); installed.complete(Unit); needsPermission = true }
         val owner = AppShellViewModel(SavedStateHandle(), this)
         val effects = collectEffects(owner)
-        owner.beginStartup(gateway, gateway, 10, true)
+        owner.beginStartup(gateway, 10, true)
         runCurrent()
         owner.chooseUpdate(StartupUpdateChoice.INSTALL)
         runCurrent()
@@ -122,7 +140,7 @@ class StartupUpdateOwnershipTest {
     @Test fun `continuing with the current version during a download stops it and closes the update (ADR 0236)`() = runTest {
         val gateway = Gateway().apply { checked.complete(Unit) }
         val owner = AppShellViewModel(SavedStateHandle(), this)
-        owner.beginStartup(gateway, gateway, 10, true)
+        owner.beginStartup(gateway, 10, true)
         runCurrent()
         owner.chooseUpdate(StartupUpdateChoice.INSTALL)
         runCurrent()
@@ -136,7 +154,7 @@ class StartupUpdateOwnershipTest {
     @Test fun `a visit that arrives with a link or notification never gets the automatic prompt (ADR 0236)`() = runTest {
         val linked = Gateway()
         val linkedOwner = AppShellViewModel(SavedStateHandle(), this)
-        linkedOwner.beginStartup(linked, linked, 10, true)
+        linkedOwner.beginStartup(linked, 10, true)
         runCurrent()
         linkedOwner.onAction(AppShellAction.AcceptIncomingUri("https://example.test/post", false, false))
         linked.checked.complete(Unit)
@@ -146,7 +164,7 @@ class StartupUpdateOwnershipTest {
 
         val prompted = Gateway().apply { checked.complete(Unit) }
         val promptedOwner = AppShellViewModel(SavedStateHandle(), this)
-        promptedOwner.beginStartup(prompted, prompted, 10, true)
+        promptedOwner.beginStartup(prompted, 10, true)
         runCurrent()
         assertEquals(prompted.remote, promptedOwner.state.value.startup.choice)
         promptedOwner.onAction(AppShellAction.ExternalEntry)
@@ -157,7 +175,7 @@ class StartupUpdateOwnershipTest {
     @Test fun `an external entry never interrupts an install the user started (ADR 0236)`() = runTest {
         val gateway = Gateway().apply { checked.complete(Unit) }
         val owner = AppShellViewModel(SavedStateHandle(), this)
-        owner.beginStartup(gateway, gateway, 10, true)
+        owner.beginStartup(gateway, 10, true)
         runCurrent()
         owner.chooseUpdate(StartupUpdateChoice.INSTALL)
         runCurrent()
@@ -172,16 +190,16 @@ class StartupUpdateOwnershipTest {
     @Test fun `a visit restored after process death checks again only after an install`() = runTest {
         val handle = SavedStateHandle()
         val first = Gateway().apply { checked.complete(Unit) }
-        AppShellViewModel(handle, this).beginStartup(first, first, 10, true)
+        AppShellViewModel(handle, this).beginStartup(first, 10, true)
         runCurrent()
         val restored = Gateway().apply { checked.complete(Unit) }
         val owner = AppShellViewModel(handle, this)
-        owner.beginStartup(restored, restored, 10, true)
+        owner.beginStartup(restored, 10, true)
         runCurrent()
         assertEquals(0, restored.checks)
         assertClosed(owner)
         val updated = Gateway().apply { checked.complete(Unit) }
-        AppShellViewModel(handle, this).beginStartup(updated, updated, 11, true)
+        AppShellViewModel(handle, this).beginStartup(updated, 11, true)
         runCurrent()
         assertEquals(1, updated.checks)
     }
@@ -200,7 +218,7 @@ class StartupUpdateOwnershipTest {
         return effects
     }
 
-    private class Gateway : StartupUpdateOperations, UpdateFeedClient {
+    private class Gateway : StartupUpdateOperations {
         val checked = CompletableDeferred<Unit>()
         val installed = CompletableDeferred<Unit>()
         val choices = mutableListOf<StartupUpdateChoice>()
@@ -235,9 +253,10 @@ class StartupUpdateOwnershipTest {
         override suspend fun onUserChoseYes(remote: RemoteUpdate) { choices += StartupUpdateChoice.INSTALL }
         override suspend fun onUserChoseNo(remote: RemoteUpdate) { choices += StartupUpdateChoice.SKIP }
         override suspend fun onUserChoseRemindLater(remote: RemoteUpdate, nowEpochMs: Long?) { choices += StartupUpdateChoice.REMIND_LATER }
-        override suspend fun pendingSnapshot() = UpdateStateSnapshot()
+        var snapshot = UpdateStateSnapshot()
+        override suspend fun pendingSnapshot() = snapshot
         override suspend fun dismissPostInstallChangelog() = Unit
-        override suspend fun latestMainPrerelease(): Result<RemoteUpdate?> = Result.success(remote)
-        override suspend fun mainPrereleaseHistory(limit: Int) = Result.success(listOf(remote))
+        var history: List<RemoteUpdate>? = null
+        override suspend fun releaseHistory() = history ?: listOf(remote)
     }
 }

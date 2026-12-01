@@ -1,22 +1,17 @@
 package com.theoriacodex.app.update
 
-import com.theoriacodex.data.storage.DurableJson
-import com.theoriacodex.data.storage.decodeEachOrSkip
-import java.io.IOException
-import java.time.Instant
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.data.repository.checkDocumentDepth
 import com.theoriacodex.data.repository.decodeDocumentUtf8
+import com.theoriacodex.data.storage.DurableJson
+import com.theoriacodex.data.storage.decodeEachOrSkip
+import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpClient
-import com.theoriacodex.sources.http.DefaultSourceHttpClient
+import com.theoriacodex.sources.http.header
+import java.io.IOException
+import java.net.URI
+import java.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 
@@ -24,54 +19,66 @@ class GitHubReleaseFeedClient(
     private val owner: String,
     private val repo: String,
     private val assetName: String,
-    private val httpClient: SourceHttpClient = DefaultSourceHttpClient(),
-    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val httpClient: SourceHttpClient,
 ) : UpdateFeedClient {
-    private val mutex = Mutex()
-    private var cachedHistory: List<RemoteUpdate>? = null
-    private var cachedAt = 0L
-
-    override suspend fun latestMainPrerelease(): Result<RemoteUpdate?> = history().map { it.firstOrNull() }
-
-    override suspend fun mainPrereleaseHistory(limit: Int): Result<List<RemoteUpdate>> =
-        history().map { it.take(limit.coerceAtLeast(1)) }
-
-    private suspend fun history(): Result<List<RemoteUpdate>> = withContext(Dispatchers.IO) {
-        runCatchingPreservingCancellation {
-            mutex.withLock {
-                cachedHistory?.takeIf { nowMs() - cachedAt in 0 until 300_000L } ?: fetchHistory().also {
-                    cachedHistory = it
-                    cachedAt = nowMs()
-                }
+    override suspend fun fetchReleases(etag: String?): ReleaseFeedResponse {
+        var url = "https://api.github.com/repos/$owner/$repo/releases?per_page=$PAGE_SIZE&page=1"
+        var firstPage = true
+        while (true) {
+            val validator = etag.takeIf { firstPage }
+            val response = httpClient.getBytes(url = url, headers = requestHeaders(validator), maxBodyBytes = MAX_BODY_BYTES)
+            when (response.statusCode) {
+                HTTP_NOT_MODIFIED -> if (firstPage) return ReleaseFeedResponse.NotModified
+                HTTP_FORBIDDEN, HTTP_TOO_MANY_REQUESTS -> return response.throttled()
             }
+            if (response.statusCode !in HTTP_OK_RANGE) throw IOException("GitHub update check failed (${response.statusCode})")
+            val body = decodeDocumentUtf8(response.body)
+            checkDocumentDepth(body)
+            val releases = parseMainPrereleaseHistory(body, assetName)
+            val next = nextPageUrl(response.headers.header("Link"))
+            if (releases.isNotEmpty() || next == null) {
+                return ReleaseFeedResponse.Releases(releases, etag = response.headers.header("ETag").takeIf { firstPage })
+            }
+            if (!sameOrigin(next, url)) throw IOException("GitHub linked the next release page to another origin")
+            url = next
+            firstPage = false
         }
     }
 
-    private suspend fun fetchHistory(): List<RemoteUpdate> {
-        val response = withTimeoutOrNull(15_000L) {
-            httpClient.getBytes(
-                url = "https://api.github.com/repos/$owner/$repo/releases",
-                query = mapOf("per_page" to "50"),
-                headers = mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "TheoriaCodexUpdater"),
-                maxBodyBytes = 4 * 1024 * 1024,
-            )
-        } ?: throw IOException("GitHub update check timed out")
-        if (response.statusCode !in 200..299) throw IOException("GitHub update check failed (${response.statusCode})")
-        val body = decodeDocumentUtf8(response.body)
-        checkDocumentDepth(body)
-        return parseMainPrereleaseHistory(body, assetName)
+    private fun requestHeaders(validator: String?): Map<String, String> = buildMap {
+        put("Accept", "application/vnd.github+json")
+        put("User-Agent", "TheoriaCodexUpdater")
+        validator?.let { put("If-None-Match", it) }
     }
 
+    private fun SourceByteResponse.throttled() = ReleaseFeedResponse.Throttled(
+        retryAfterSeconds = headers.header("Retry-After")?.trim()?.toLongOrNull(),
+        resetEpochSeconds = headers.header("X-RateLimit-Reset")?.trim()?.toLongOrNull()
+            ?.takeIf { headers.header("X-RateLimit-Remaining")?.trim() == "0" },
+    )
+
     companion object {
+        private const val PAGE_SIZE = 50
+        private const val MAX_BODY_BYTES = 4 * 1024 * 1024
+        private const val HTTP_NOT_MODIFIED = 304
+        private const val HTTP_FORBIDDEN = 403
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+        private val HTTP_OK_RANGE = 200..299
+        private val nextLink = Regex("""<([^>]+)>\s*;\s*rel="next"""")
+
+        internal fun nextPageUrl(link: String?): String? = link?.let { nextLink.find(it)?.groupValues?.get(1) }
+
+        internal fun sameOrigin(url: String, requestUrl: String): Boolean =
+            runCatching { URI(url).origin() == URI(requestUrl).origin() }.getOrDefault(false)
+
+        private fun URI.origin() = Triple(scheme?.lowercase(), host?.lowercase(), port)
+
         internal fun parseMainPrereleaseHistory(
             jsonBody: String,
             assetName: String,
         ): List<RemoteUpdate> {
-            val entries = try {
-                DurableJson.parseToJsonElement(jsonBody) as? JsonArray
-            } catch (_: SerializationException) {
-                null
-            } ?: return emptyList()
+            val entries = DurableJson.parseToJsonElement(jsonBody) as? JsonArray
+                ?: throw IOException("GitHub release list is not a JSON array")
 
             return entries.decodeEachOrSkip<GitHubRelease>().mapNotNull { release ->
                 if (release.draft || !release.prerelease) return@mapNotNull null
@@ -89,9 +96,6 @@ class GitHubReleaseFeedClient(
                 if (downloadUrl.isBlank()) return@mapNotNull null
 
                 val releaseId = release.id ?: return@mapNotNull null
-                val releaseName = release.name?.trim()?.takeIf { it.isNotBlank() }
-                val changelogMarkdown = release.body.orEmpty()
-                val changelogSections = ReleaseChangelogParser.parse(changelogMarkdown)
                 RemoteUpdate(
                     releaseId = releaseId,
                     tagName = tagName,
@@ -99,15 +103,11 @@ class GitHubReleaseFeedClient(
                     commitShaShort = parsedTag.commitShaShort,
                     assetDownloadUrl = downloadUrl,
                     assetSizeBytes = asset.size,
-                    releaseName = releaseName,
+                    releaseName = release.name?.trim()?.takeIf { it.isNotBlank() },
                     publishedAtEpochMs = publishedEpoch.takeIf { it > 0L },
-                    changelogMarkdown = changelogMarkdown,
-                    changelogSections = changelogSections,
+                    changelogMarkdown = release.body.orEmpty(),
                 )
-            }.sortedWith(
-                compareByDescending<RemoteUpdate> { it.publishedAtEpochMs ?: 0L }
-                    .thenByDescending { it.versionCode }
-            )
+            }.sortedWith(newestReleaseFirst)
         }
     }
 }

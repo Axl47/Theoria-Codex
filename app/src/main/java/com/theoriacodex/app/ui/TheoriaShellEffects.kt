@@ -2,6 +2,7 @@ package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
@@ -94,8 +95,7 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
     }
     LaunchedEffect(appShellOwner, shell.container) {
         appShellOwner.beginStartup(
-            shell.updates.startupUpdater, shell.updates.feedClient,
-            installedAppVersionCode(appContext), shell.updates.enabled,
+            shell.updates.updater, installedAppVersionCode(appContext), shell.updates.enabled,
         )
     }
 }
@@ -223,7 +223,7 @@ internal fun ShellFollowAndSettingsEffects(
 
 private suspend fun loadReleaseHistory(shell: TheoriaShell, latestInstalledChangelog: PendingPostInstallChangelog?) {
     try {
-        val remoteHistory = shell.updates.feedClient.mainPrereleaseHistory(limit = 50).getOrElse { emptyList() }
+        val remoteHistory = runCatchingPreservingCancellation { shell.updates.updater.releaseHistory() }.getOrElse { emptyList() }
         val merged = mergeReleaseHistory(remoteHistory = remoteHistory, localCurrent = latestInstalledChangelog)
         if (merged.isEmpty()) {
             shell.toast("No changelog available yet")

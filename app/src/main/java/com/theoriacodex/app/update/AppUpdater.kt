@@ -3,8 +3,11 @@ package com.theoriacodex.app.update
 import android.content.Context
 import android.content.pm.PackageManager
 import java.io.File
-import java.io.IOException
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal const val REMIND_LATER_WINDOW_MS: Long = 24L * 60L * 60L * 1000L
 
@@ -22,36 +25,38 @@ sealed interface StartupUpdateOutcome {
     ) : StartupUpdateOutcome
 }
 
-class StartupUpdater(
+class AppUpdater(
     private val context: Context,
-    private val feedClient: UpdateFeedClient,
+    feedClient: UpdateFeedClient,
     private val downloadManager: ApkDownloadManager,
     private val validator: ApkUpdateValidator,
     private val installer: ApkInstaller,
     private val stateStore: UpdateStateStore,
-    private val updateCheckTimeoutMs: Long,
+    private val scope: CoroutineScope,
     private val installedVersionCodeProvider: (() -> Int)? = null,
     private val nowProvider: () -> Long = System::currentTimeMillis,
 ) : StartupUpdateOperations {
+    private val discovery = ReleaseDiscovery(feedClient, stateStore, scope, nowProvider)
+    private val initialization = Mutex()
+    private var initialized = false
+
+    val feed: StateFlow<ReleaseFeedState> get() = discovery.state
+
     override suspend fun checkForEligibleUpdate(
         onState: (StartupUpdateState) -> Unit,
     ): Result<RemoteUpdate?> {
         onState(StartupUpdateState.Checking)
-        val installedVersionCode = currentInstalledVersionCode()
-        reconcilePendingInstallation(installedVersionCode)
-        val remoteResult = withTimeoutOrNull(updateCheckTimeoutMs) {
-            feedClient.latestMainPrerelease()
-        } ?: return Result.failure(IOException("Update check timed out"))
-
-        val remote = remoteResult.getOrElse { error ->
-            return Result.failure(error)
-        }
+        ensureInitialized()
+        val refresh = discovery.refreshIfDue()
+        val releases = discovery.releases
+        if (releases == null) refresh?.exceptionOrNull()?.let { return Result.failure(it) }
+        val remote = releases?.newestRelease()
         if (remote == null) {
             onState(StartupUpdateState.NoUpdate)
             return Result.success(null)
         }
 
-        if (remote.versionCode <= installedVersionCode) {
+        if (remote.versionCode <= currentInstalledVersionCode()) {
             onState(StartupUpdateState.NoUpdate)
             stateStore.update { current ->
                 current.copy(
@@ -70,6 +75,30 @@ class StartupUpdater(
 
         onState(StartupUpdateState.AwaitingUserChoice(remote))
         return Result.success(remote)
+    }
+
+    suspend fun checkNow(): Result<RemoteUpdate?> {
+        ensureInitialized()
+        return discovery.refreshNow().map {
+            discovery.releases.orEmpty().newestRelease()?.takeIf { it.versionCode > currentInstalledVersionCode() }
+        }
+    }
+
+    override suspend fun releaseHistory(): List<RemoteUpdate> {
+        ensureInitialized()
+        discovery.releases?.let { cached ->
+            scope.launch { discovery.refreshIfDue() }
+            return cached
+        }
+        discovery.refreshIfDue()
+        return discovery.releases.orEmpty()
+    }
+
+    private suspend fun ensureInitialized() = initialization.withLock {
+        if (initialized) return@withLock
+        reconcilePendingInstallation(currentInstalledVersionCode())
+        discovery.publish(stateStore.snapshot())
+        initialized = true
     }
 
     private suspend fun shouldPromptFor(remote: RemoteUpdate): Boolean {
@@ -180,7 +209,10 @@ class StartupUpdater(
         return launchInstaller(remote = remote, apkFile = file)
     }
 
-    override suspend fun pendingSnapshot(): UpdateStateSnapshot = stateStore.snapshot()
+    override suspend fun pendingSnapshot(): UpdateStateSnapshot {
+        ensureInitialized()
+        return stateStore.snapshot()
+    }
 
     override suspend fun dismissPostInstallChangelog() { stateStore.setPendingPostInstallChangelog(null) }
 

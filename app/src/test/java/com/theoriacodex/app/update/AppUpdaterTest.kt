@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -13,13 +14,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class StartupUpdaterTest {
+class AppUpdaterTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
     @Test
     fun `eligible update emits awaiting user choice`() = runTest {
-        val feed = FakeFeedClient()
+        val feed = ScriptedFeed()
         val store = FakeUpdateStateStore()
         var nowMs = 1_000L
         val updater = buildUpdater(
@@ -29,7 +30,7 @@ class StartupUpdaterTest {
             installedVersionCode = 10,
         )
         val remote = sampleRemote(releaseId = 100, versionCode = 11)
-        feed.result = Result.success(remote)
+        feed.serve(remote)
 
         val states = mutableListOf<StartupUpdateState>()
         val result = updater.checkForEligibleUpdate { state -> states += state }
@@ -41,17 +42,18 @@ class StartupUpdaterTest {
 
     @Test
     fun `no skips same release until newer`() = runTest {
-        val feed = FakeFeedClient()
+        var nowMs = 1_000L
+        val feed = ScriptedFeed()
         val store = FakeUpdateStateStore()
         val updater = buildUpdater(
             feedClient = feed,
             stateStore = store,
-            nowProvider = { 1_000L },
+            nowProvider = { nowMs },
             installedVersionCode = 10,
         )
 
         val remoteV1 = sampleRemote(releaseId = 101, versionCode = 11)
-        feed.result = Result.success(remoteV1)
+        feed.serve(remoteV1)
         updater.onUserChoseNo(remoteV1)
         assertEquals(1, store.transactionCount)
 
@@ -59,14 +61,15 @@ class StartupUpdaterTest {
         assertNull(sameRelease.getOrNull())
 
         val remoteV2 = sampleRemote(releaseId = 102, versionCode = 12)
-        feed.result = Result.success(remoteV2)
+        feed.serve(remoteV2)
+        nowMs += DiscoveryPolicy.SUCCESS_COOLDOWN_MS + 1L
         val newerRelease = updater.checkForEligibleUpdate { }
         assertEquals(102L, newerRelease.getOrNull()?.releaseId)
     }
 
     @Test
     fun `remind later suppresses prompt within window and re-prompts after expiry`() = runTest {
-        val feed = FakeFeedClient()
+        val feed = ScriptedFeed()
         val store = FakeUpdateStateStore()
         var nowMs = 5_000L
         val updater = buildUpdater(
@@ -76,7 +79,7 @@ class StartupUpdaterTest {
             installedVersionCode = 10,
         )
         val remote = sampleRemote(releaseId = 103, versionCode = 11)
-        feed.result = Result.success(remote)
+        feed.serve(remote)
 
         updater.onUserChoseRemindLater(remote, nowEpochMs = nowMs)
 
@@ -90,7 +93,7 @@ class StartupUpdaterTest {
 
     @Test
     fun `yes clears matching deferrals`() = runTest {
-        val feed = FakeFeedClient()
+        val feed = ScriptedFeed()
         val store = FakeUpdateStateStore().apply {
             snapshot = snapshot.copy(
                 ignoredReleaseId = 201L,
@@ -115,7 +118,7 @@ class StartupUpdaterTest {
 
     @Test
     fun `newer release clears stale prompt decisions before prompting`() = runTest {
-        val feed = FakeFeedClient()
+        val feed = ScriptedFeed()
         val store = FakeUpdateStateStore().apply {
             snapshot = snapshot.copy(
                 ignoredReleaseId = 301L,
@@ -130,7 +133,7 @@ class StartupUpdaterTest {
             installedVersionCode = 10,
         )
         val newer = sampleRemote(releaseId = 302L, versionCode = 12)
-        feed.result = Result.success(newer)
+        feed.serve(newer)
 
         val result = updater.checkForEligibleUpdate { }
 
@@ -142,7 +145,7 @@ class StartupUpdaterTest {
 
     @Test
     fun `installed release records last seen and clears pending install`() = runTest {
-        val feed = FakeFeedClient()
+        val feed = ScriptedFeed()
         val store = FakeUpdateStateStore().apply {
             setPendingInstall(releaseId = 401L, versionCode = 12)
         }
@@ -153,7 +156,7 @@ class StartupUpdaterTest {
             installedVersionCode = 12,
         )
         val installed = sampleRemote(releaseId = 401L, versionCode = 12)
-        feed.result = Result.success(installed)
+        feed.serve(installed)
         val states = mutableListOf<StartupUpdateState>()
 
         val result = updater.checkForEligibleUpdate(states::add)
@@ -172,7 +175,7 @@ class StartupUpdaterTest {
             setPendingInstall(releaseId = 501L, versionCode = 13)
         }
         val updater = buildUpdater(
-            feedClient = FakeFeedClient(),
+            feedClient = ScriptedFeed(),
             stateStore = store,
             nowProvider = { 1_000L },
             installedVersionCode = 12,
@@ -193,7 +196,7 @@ class StartupUpdaterTest {
             setPendingInstall(releaseId = 601L, versionCode = 14)
         }
         val updater = buildUpdater(
-            feedClient = FakeFeedClient(),
+            feedClient = ScriptedFeed(),
             stateStore = store,
             nowProvider = { 1_000L },
             installedVersionCode = 12,
@@ -227,7 +230,7 @@ class StartupUpdaterTest {
             setPendingInstall(releaseId = 701L, versionCode = 15)
         }
         val installedVersionCode = 14
-        val feed = FakeFeedClient()
+        val feed = ScriptedFeed()
         val updater = buildUpdater(
             feedClient = feed,
             stateStore = store,
@@ -250,7 +253,7 @@ class StartupUpdaterTest {
         assertNull(launchedSnapshot.lastInstalledChangelog)
         assertNull(launchedSnapshot.lastSeenReleaseId)
 
-        feed.result = Result.success(null)
+        feed.serve()
         updater.checkForEligibleUpdate { }
 
         val cancelledSnapshot = store.snapshot()
@@ -276,8 +279,8 @@ class StartupUpdaterTest {
                 pendingPostInstallChangelog = pending,
             )
         }
-        val feed = FakeFeedClient().apply {
-            result = Result.failure(IOException("offline"))
+        val feed = ScriptedFeed().apply {
+            answer = { throw IOException("offline") }
         }
         val updater = buildUpdater(
             feedClient = feed,
@@ -321,7 +324,7 @@ class StartupUpdaterTest {
             )
         }
         val updater = buildUpdater(
-            feedClient = FakeFeedClient(),
+            feedClient = ScriptedFeed(),
             stateStore = store,
             nowProvider = { 1_000L },
             installedVersionCode = 16,
@@ -353,7 +356,7 @@ class StartupUpdaterTest {
             )
         }
         val updater = buildUpdater(
-            feedClient = FakeFeedClient(),
+            feedClient = ScriptedFeed(),
             stateStore = store,
             nowProvider = { 1_000L },
             installedVersionCode = 14,
@@ -376,7 +379,31 @@ class StartupUpdaterTest {
         assertNull(failed.pendingInstallVersionCode)
     }
 
-    private fun buildUpdater(
+    @Test
+    fun `the highest version is chosen before Skip applies and an older release never takes its place (ADR 0237)`() = runTest {
+        val feed = ScriptedFeed()
+        val store = FakeUpdateStateStore()
+        val skipped = sampleRemote(releaseId = 801L, versionCode = 13, publishedAtEpochMs = 1L)
+        val olderButNewerPublished = sampleRemote(releaseId = 802L, versionCode = 12, publishedAtEpochMs = 9L)
+        feed.serve(olderButNewerPublished, skipped)
+        val updater = buildUpdater(feed, store, nowProvider = { 1_000L }, installedVersionCode = 10)
+
+        assertEquals(skipped, updater.checkForEligibleUpdate { }.getOrNull())
+        updater.onUserChoseNo(skipped)
+
+        assertNull(updater.checkForEligibleUpdate { }.getOrNull())
+        assertEquals(skipped, updater.checkNow().getOrNull())
+        assertEquals(
+            sampleRemote(releaseId = 804L, versionCode = 13, publishedAtEpochMs = 2L),
+            listOf(
+                sampleRemote(releaseId = 803L, versionCode = 13, publishedAtEpochMs = 2L),
+                sampleRemote(releaseId = 804L, versionCode = 13, publishedAtEpochMs = 2L),
+                skipped,
+            ).newestRelease(),
+        )
+    }
+
+    private fun TestScope.buildUpdater(
         feedClient: UpdateFeedClient,
         stateStore: FakeUpdateStateStore,
         nowProvider: () -> Long,
@@ -386,56 +413,15 @@ class StartupUpdaterTest {
             override fun launchInstaller(apkFile: File): Result<Unit> = Result.success(Unit)
         },
         installedVersionCodeProvider: (() -> Int)? = null,
-    ): StartupUpdater {
-        return StartupUpdater(
-            context = context,
-            feedClient = feedClient,
-            downloadManager = ApkDownloadManager(context, outputFileName = "theoria-codex-main.apk"),
-            validator = ApkUpdateValidator(context),
-            installer = installer,
-            stateStore = stateStore,
-            updateCheckTimeoutMs = 3_000L,
-            installedVersionCodeProvider = installedVersionCodeProvider ?: { installedVersionCode },
-            nowProvider = nowProvider,
-        )
-    }
-
-    private fun sampleRemote(releaseId: Long, versionCode: Int): RemoteUpdate {
-        return RemoteUpdate(
-            releaseId = releaseId,
-            tagName = "main-vc${versionCode}-abc1234",
-            versionCode = versionCode,
-            commitShaShort = "abc1234",
-            assetDownloadUrl = "https://example.com/theoria-codex-main.apk",
-            assetSizeBytes = 123L,
-        )
-    }
-
-    private class FakeFeedClient : UpdateFeedClient {
-        var result: Result<RemoteUpdate?> = Result.success(null)
-        var historyResult: Result<List<RemoteUpdate>> = Result.success(emptyList())
-
-        override suspend fun latestMainPrerelease(): Result<RemoteUpdate?> {
-            return result
-        }
-
-        override suspend fun mainPrereleaseHistory(limit: Int): Result<List<RemoteUpdate>> {
-            return historyResult
-        }
-    }
-
-    private class FakeUpdateStateStore : UpdateStateStore {
-        var snapshot = UpdateStateSnapshot()
-        var transactionCount = 0
-
-        override suspend fun snapshot(): UpdateStateSnapshot = snapshot
-
-        override suspend fun update(transform: (UpdateStateSnapshot) -> UpdateStateSnapshot) {
-            transactionCount += 1
-            snapshot = transform(snapshot)
-        }
-
-    }
+    ): AppUpdater = testUpdater(
+        scope = backgroundScope,
+        feedClient = feedClient,
+        stateStore = stateStore,
+        nowProvider = nowProvider,
+        installedVersionCode = installedVersionCodeProvider ?: { installedVersionCode },
+        context = context,
+        installer = installer,
+    )
 
     private class TempFilesContext(
         private val root: File,

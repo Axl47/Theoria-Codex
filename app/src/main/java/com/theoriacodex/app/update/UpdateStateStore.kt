@@ -41,6 +41,12 @@ data class UpdateStateSnapshot(
     val pendingPostInstallChangelog: PendingPostInstallChangelog? = null,
     @SerialName("lastInstalledChangelog")
     val lastInstalledChangelog: PendingPostInstallChangelog? = null,
+    @SerialName("releaseFeedCache")
+    val releaseFeedCache: ReleaseFeedCache? = null,
+    @SerialName("nextAutomaticCheckAtEpochMs")
+    val nextAutomaticCheckAtEpochMs: Long? = null,
+    @SerialName("retryNotBeforeEpochMs")
+    val retryNotBeforeEpochMs: Long? = null,
 )
 
 interface UpdateStateStore {

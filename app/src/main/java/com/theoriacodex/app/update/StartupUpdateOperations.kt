@@ -9,4 +9,5 @@ interface StartupUpdateOperations {
     suspend fun onUserChoseRemindLater(remote: RemoteUpdate, nowEpochMs: Long? = null)
     suspend fun pendingSnapshot(): UpdateStateSnapshot
     suspend fun dismissPostInstallChangelog()
+    suspend fun releaseHistory(): List<RemoteUpdate>
 }

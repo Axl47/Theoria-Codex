@@ -41,9 +41,9 @@ import com.theoriacodex.app.statistics.AppUsageTracker
 import com.theoriacodex.app.update.ApkDownloadManager
 import com.theoriacodex.app.update.ApkInstaller
 import com.theoriacodex.app.update.ApkUpdateValidator
+import com.theoriacodex.app.update.AppUpdater
 import com.theoriacodex.app.update.FileBackedUpdateStateStore
-import com.theoriacodex.app.update.RemoteUpdate
-import com.theoriacodex.app.update.StartupUpdater
+import com.theoriacodex.app.update.ReleaseFeedResponse
 import com.theoriacodex.app.update.UpdateFeedClient
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.di.ListingPictures
@@ -161,10 +161,10 @@ class JourneyAppContainer(
         registry, accounts.availableSources,
     )
     override val updates = UpdateDependencies(
-        updateState, feed, StartupUpdater(appContext, feed, ApkDownloadManager(appContext, "fixture.apk"),
+        AppUpdater(appContext, feed, ApkDownloadManager(appContext, "fixture.apk"),
             ApkUpdateValidator(appContext), object : ApkInstaller {
                 override fun launchInstaller(apkFile: File): Result<Unit> = error("Fixture cannot install APKs")
-            }, updateState, updateCheckTimeoutMs = Long.MAX_VALUE),
+            }, updateState, scope = ownerScope),
         updaterEnabled,
     )
     private val tagAffinity = shareTagAffinityInputs(ownerScope, settings, content, content, data.savedSearches, statistics)
@@ -240,6 +240,5 @@ class JourneyAppContainer(
 }
 
 private object NoUpdateFeed : UpdateFeedClient {
-    override suspend fun latestMainPrerelease(): Result<RemoteUpdate?> = Result.success(null)
-    override suspend fun mainPrereleaseHistory(limit: Int): Result<List<RemoteUpdate>> = Result.success(emptyList())
+    override suspend fun fetchReleases(etag: String?): ReleaseFeedResponse = ReleaseFeedResponse.Releases(emptyList(), etag = null)
 }

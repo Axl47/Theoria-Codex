@@ -1,9 +1,6 @@
 package com.theoriacodex.app.update
 
 import android.content.ContextWrapper
-import com.theoriacodex.sources.http.SourceByteRange
-import com.theoriacodex.sources.http.SourceByteResponse
-import com.theoriacodex.sources.http.SourceHttpClient
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -12,7 +9,6 @@ import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -90,32 +86,6 @@ class UpdateTransportTest {
         withTimeout(1_000) {
             while (manager.outputFile().parentFile!!.list()!!.any { it.endsWith(".part") }) kotlinx.coroutines.delay(10)
         }
-    }
-
-    @Test fun `latest and history share one bounded cancellable release request with expiry`() = runBlocking {
-        val release = CompletableDeferred<Unit>()
-        val calls = AtomicInteger()
-        var now = 0L
-        val http = object : SourceHttpClient {
-            override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>) = error("bounded bytes expected")
-            override suspend fun postForm(url: String, form: Map<String, String>, headers: Map<String, String>) = error("unexpected POST")
-            override suspend fun getBytes(url: String, query: Map<String, String>, headers: Map<String, String>, range: SourceByteRange?, maxBodyBytes: Int): SourceByteResponse {
-                calls.incrementAndGet()
-                assertEquals(4 * 1024 * 1024, maxBodyBytes)
-                release.await()
-                return SourceByteResponse(200, "[]".toByteArray())
-            }
-        }
-        val client = GitHubReleaseFeedClient("owner", "repo", "app.apk", http) { now }
-        val latest = async { client.latestMainPrerelease() }
-        val history = async { client.mainPrereleaseHistory(50) }
-        release.complete(Unit)
-        assertTrue(latest.await().isSuccess)
-        assertTrue(history.await().isSuccess)
-        assertEquals(1, calls.get())
-        now = 300_001L
-        assertTrue(client.latestMainPrerelease().isSuccess)
-        assertEquals(2, calls.get())
     }
 
     private fun fileContext(directory: File) = object : ContextWrapper(null) {
