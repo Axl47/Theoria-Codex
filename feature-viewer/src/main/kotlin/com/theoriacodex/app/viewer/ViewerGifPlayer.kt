@@ -18,7 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +55,7 @@ import coil.request.repeatCount
 import coil.request.onAnimationEnd
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 
 @Composable
@@ -179,7 +180,7 @@ private fun ViewerGifStreamed(
     gif: StreamedViewerGif, start: MediaStart?, modifier: Modifier, mediaModifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
-    val timeline = gif.timeline.collectAsState().value ?: return
+    val timeline = gif.timeline.collectAsStateWithLifecycle().value ?: return
     val renderer = remember(gif, start) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, start) }
     val painted by remember(renderer) { derivedStateOf { renderer.frame != null } }
     val shownControls = if (timeline.stopped) controls.copy(isPlaying = false, showControls = false, showPassiveProgress = false) else controls
