@@ -92,7 +92,7 @@ class MediaSpoolAdoptionTest {
         val spool = spool(directory)
         val (reader, held, release) = holdComplete(spool)
         val doomed = reader.awaitComplete()
-        reader.discard()
+        reader.discard(reader.view)
         assertEquals("the discard marked the doomed file stale", 0L, doomed.lastModified())
         patchDelays(reader)
         assertTrue("the delay patch made the doomed file fresh again", doomed.lastModified() > 0)
@@ -159,7 +159,7 @@ class MediaSpoolAdoptionTest {
             val dying = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val (reader, _, _) = holdComplete(spool(directory, owner = dying), dying)
             val doomed = reader.awaitComplete()
-            reader.discard()
+            reader.discard(reader.view)
             patchDelays(reader)
             assertTrue("the mark did not hold", doomed.lastModified() > 0)
             host.bytes = repaired

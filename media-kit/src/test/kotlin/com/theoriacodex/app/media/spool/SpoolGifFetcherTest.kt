@@ -2,11 +2,14 @@ package com.theoriacodex.app.media.spool
 
 import android.app.Application
 import android.graphics.ImageDecoder
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Looper
+import coil.EventListener
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import coil.decode.DataSource
+import coil.decode.DecodeResult
 import coil.decode.Decoder
 import coil.decode.ImageSource
 import coil.disk.DiskCache
@@ -15,11 +18,13 @@ import coil.fetch.SourceResult
 import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.Options
+import coil.request.SuccessResult
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
+import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.PreparedGifMetadata
 import com.theoriacodex.app.media.UndecodableImageEviction
 import com.theoriacodex.app.media.decodeFailure
@@ -45,7 +50,9 @@ import okhttp3.Headers.Companion.headersOf
 import okio.Buffer
 import okio.Path.Companion.toOkioPath
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -223,21 +230,17 @@ class SpoolGifFetcherTest {
         val host = ScriptedMediaHost(tinyDelayGif().bytes)
         val spool = spool(host)
         val factory = factory(spool)
-        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
-        val image = imageRequest(ProgressiveGif.FEED_CARD)
         repeat(LOADS) { load ->
-            val result = fetch(spool, factory, image = image)
-            val file = requireNotNull(result.source.fileOrNull()).toFile()
-            result.source.close()
-            eviction.onError(image, ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+            val failing = Load(spool, factory)
+            val file = failing.served()
+            failing.fail()
             while (file.exists()) delay(POLL_MS)
             delay(QUIET_MS)
             assertEquals(load + 1, host.requests.size)
         }
-        val kept = fetch(spool, factory, image = image)
-        val file = requireNotNull(kept.source.fileOrNull()).toFile()
-        kept.source.close()
-        eviction.onError(image, ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_EXCEPTION)))
+        val kept = Load(spool, factory)
+        val file = kept.served()
+        kept.fail(ImageDecoder.DecodeException.SOURCE_EXCEPTION)
         delay(QUIET_MS)
 
         assertTrue(file.isFile)
@@ -250,19 +253,16 @@ class SpoolGifFetcherTest {
         val host = ScriptedMediaHost(tinyDelayGif().bytes)
         val spool = spool(host)
         val factory = factory(spool)
-        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
-        val malformed = { image: ImageRequest -> ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) }
-        val first = imageRequest(ProgressiveGif.FEED_CARD)
-        val late = imageRequest(ProgressiveGif.FEED_CARD)
-        val broken = servedFile(spool, factory, first)
-        assertEquals(broken, servedFile(spool, factory, late))
-        eviction.onError(first, malformed(first))
+        val first = Load(spool, factory)
+        val late = Load(spool, factory)
+        val broken = first.served()
+        assertEquals(broken, late.served())
+        first.fail()
         while (broken.exists()) delay(POLL_MS)
-        val repaired = imageRequest(ProgressiveGif.FEED_CARD)
-        val file = servedFile(spool, factory, repaired)
+        val file = Load(spool, factory).served()
         assertEquals(2, host.requests.size)
 
-        eviction.onError(late, malformed(late))
+        late.fail()
         delay(QUIET_MS)
 
         assertTrue("the repaired download is still on disk", file.isFile)
@@ -285,21 +285,19 @@ class SpoolGifFetcherTest {
                 }
                 spool
             }, newStart = { null })
-            val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
-            val malformed = { image: ImageRequest -> ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) }
-            val first = imageRequest(ProgressiveGif.FEED_CARD)
-            val stale = imageRequest(ProgressiveGif.FEED_CARD)
-            val replaced = servedFile(spool, factory, first)
-            assertEquals(replaced, servedFile(spool, factory, stale))
-            eviction.onError(first, malformed(first))
+            val first = Load(spool, factory)
+            val stale = Load(spool, factory)
+            val replaced = first.served()
+            assertEquals(replaced, stale.served())
+            first.fail()
             while (replaced.exists()) delay(POLL_MS)
-            val rejected = imageRequest(ProgressiveGif.FEED_CARD)
-            servedFile(spool, factory, rejected)
+            val rejected = Load(spool, factory)
+            rejected.served()
             try {
                 armed.set(true)
-                eviction.onError(rejected, malformed(rejected))
+                rejected.fail()
                 entered.await()
-                eviction.onError(stale, malformed(stale))
+                stale.fail()
                 val next = withTimeoutOrNull(DISCARD_MS) { fetch(spool, factory).also { it.source.close() } }
                 assertNotNull("the next load finished while the rejected file's discard was still held", next)
                 assertEquals("the next load downloaded the file again", 3, host.requests.size)
@@ -309,38 +307,66 @@ class SpoolGifFetcherTest {
         }
 
     @Test
-    fun `a decode error a real image loader reports names the execution its fetcher served, so the spool file is discarded and the next load downloads it again (ADR 0237)`() {
+    fun `a real image loader reports a decode error to the listener of the load that served the file, so an overlapping load of another URL keeps its own file (ADR 0237)`() {
         val host = ScriptedMediaHost(tinyDelayGif().bytes)
         val spool = spool(host)
         val factory = factory(spool)
+        val decoding = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
         val loader = ImageLoader.Builder(context)
             .components {
                 add(factory)
-                add(Decoder.Factory { _, _, _ -> Decoder { throw decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA) } })
+                add(Decoder.Factory { _, options, _ ->
+                    Decoder {
+                        if (options.parameters.value<Boolean>(HELD_PARAMETER) != true) return@Decoder DecodeResult(ColorDrawable(), isSampled = false)
+                        decoding.complete(Unit)
+                        release.await()
+                        throw decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)
+                    }
+                })
             }
-            .eventListener(UndecodableImageEviction(diskCache(), factory::discardUndecodable))
+            .eventListenerFactory(UndecodableImageEviction.factory(diskCache(), NetworkUsage::countingImageResults))
             .build()
-        val key = SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key
+        val headers = mapOf(REFERER_HEADER to REFERER)
+        val failing = imageRequest(ProgressiveGif.FEED_CARD).newBuilder().setParameter(HELD_PARAMETER, true).build()
+        val other = imageRequest(ProgressiveGif.FEED_CARD).newBuilder().data("$URL?other").build()
 
-        repeat(LOADS) { load ->
-            assertTrue(onMain { loader.execute(imageRequest(ProgressiveGif.FEED_CARD)) } is ErrorResult)
-            assertEquals(load + 1, host.requests.size)
-            assertNotNull("the decode error discarded the spool file", onMain { withTimeoutOrNull(DISCARD_MS) { while (spool.keptFile(key) != null) delay(POLL_MS) } })
-        }
+        val failed = loader.enqueue(failing).job
+        onMain { decoding.await() }
+        assertTrue(onMain { loader.execute(other) } is SuccessResult)
+        assertNotNull(spool.keptFile(SpoolRequest(URL, headers).key))
+        release.complete(Unit)
+
+        assertTrue(onMain { failed.await() } is ErrorResult)
+        assertNotNull(
+            "the decode error discarded the file its own load decoded",
+            onMain { withTimeoutOrNull(DISCARD_MS) { while (spool.keptFile(SpoolRequest(URL, headers).key) != null) delay(POLL_MS) } },
+        )
+        assertNotNull("the other load's file was kept", spool.keptFile(SpoolRequest("$URL?other", headers).key))
+        assertEquals(2, host.requests.size)
     }
 
-    private suspend fun servedFile(
-        spool: MediaSpool,
-        factory: SpoolGifFetcher.Factory,
-        image: ImageRequest,
-        cache: DiskCache? = null,
-    ): java.io.File {
-        val result = fetch(spool, factory, image = image, cache = cache)
-        return try {
-            requireNotNull(result.source.fileOrNull()).toFile()
-        } finally {
-            result.source.close()
+    private inner class Load(
+        private val spool: MediaSpool,
+        private val factory: SpoolGifFetcher.Factory,
+        private val cache: DiskCache? = null,
+        kind: ProgressiveGif = ProgressiveGif.FEED_CARD,
+    ) {
+        private val image = imageRequest(kind)
+        private val listener = UndecodableImageEviction.factory(cache ?: diskCache()).create(image)
+
+        suspend fun source(): SourceResult = fetch(spool, factory, image = image, cache = cache, listener = listener)
+
+        suspend fun served(): java.io.File = source().let { result ->
+            try {
+                requireNotNull(result.source.fileOrNull()).toFile()
+            } finally {
+                result.source.close()
+            }
         }
+
+        fun fail(error: Int = ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA) =
+            listener.onError(image, ErrorResult(null, image, decodeFailure(error)))
     }
 
     private fun <T> onMain(block: suspend () -> T): T {
@@ -386,15 +412,14 @@ class SpoolGifFetcherTest {
         val host = ScriptedMediaHost(tinyDelayGif().bytes)
         val spool = spool(host)
         val factory = SpoolGifFetcher.Factory({ spool }, holdTimeoutMs = SHORT_HOLD_MS, newStart = { null })
-        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
         val key = SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key
-        val slow = imageRequest(ProgressiveGif.FEED_CARD)
-        val source = fetch(spool, factory, image = slow).source
+        val slow = Load(spool, factory)
+        val source = slow.source().source
         val file = requireNotNull(source.fileOrNull()).toFile()
         while (spool.audit().entries[key]?.leases?.value?.isEmpty() != true) delay(POLL_MS)
         assertTrue("the hold ended while the file it served was still the key's file", file.isFile)
 
-        eviction.onError(slow, ErrorResult(null, slow, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+        slow.fail()
         val discarded = withTimeoutOrNull(DISCARD_MS) { while (file.exists()) delay(POLL_MS) }
         source.close()
 
@@ -408,44 +433,21 @@ class SpoolGifFetcherTest {
         val host = ScriptedMediaHost(tinyDelayGif().bytes)
         val spool = spool(host)
         val factory = SpoolGifFetcher.Factory({ spool }, holdTimeoutMs = SHORT_HOLD_MS, newStart = { null })
-        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
         val key = SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key
-        val slow = imageRequest(ProgressiveGif.FEED_CARD)
-        val source = fetch(spool, factory, image = slow).source
+        val slow = Load(spool, factory)
+        val source = slow.source().source
         while (spool.audit().entries[key]?.leases?.value?.isEmpty() != true) delay(POLL_MS)
         val first = requireNotNull(spool.audit().entries[key])
         spool.clear()
-        val replacement = servedFile(spool, factory, imageRequest(ProgressiveGif.FEED_CARD))
+        val replacement = Load(spool, factory).served()
         assertEquals("the replacement took the path the expired source still names", first.final, replacement)
 
-        eviction.onError(slow, ErrorResult(null, slow, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+        slow.fail()
         delay(QUIET_MS)
         source.close()
 
         assertTrue("the replacement is still on disk", replacement.isFile)
         assertEquals(DataSource.DISK, fetch(spool, factory).also { it.source.close() }.dataSource)
-        assertEquals(2, host.requests.size)
-    }
-
-    @Test
-    fun `an error from a load whose record 256 later loads pushed out discards nothing, and the next load's error does (ADR 0237)`() = fetchTest {
-        val host = ScriptedMediaHost(tinyDelayGif().bytes)
-        val spool = spool(host)
-        val factory = factory(spool)
-        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
-        val malformed = { image: ImageRequest -> ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) }
-        val first = imageRequest(ProgressiveGif.FEED_CARD)
-        val file = servedFile(spool, factory, first)
-        repeat(RECORDED_LOADS) { servedFile(spool, factory, imageRequest(ProgressiveGif.FEED_CARD)) }
-
-        eviction.onError(first, malformed(first))
-        delay(QUIET_MS)
-        val next = imageRequest(ProgressiveGif.FEED_CARD)
-
-        assertEquals("the pushed-out load's error discarded nothing", file, servedFile(spool, factory, next))
-        assertEquals(1, host.requests.size)
-        eviction.onError(next, malformed(next))
-        assertEquals(DataSource.NETWORK, fetch(spool, factory).also { it.source.close() }.dataSource)
         assertEquals(2, host.requests.size)
     }
 
@@ -461,30 +463,64 @@ class SpoolGifFetcherTest {
                 cache.fileSystem.write(metadata) {}
                 commit()
             }
-            val eviction = UndecodableImageEviction(cache, factory::discardUndecodable)
-            val malformed = { image: ImageRequest -> ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) }
             val key = SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key
-            val first = imageRequest(ProgressiveGif.FEED_CARD)
-            servedFile(spool, factory, first, cache)
+            val first = Load(spool, factory, cache = cache)
+            first.served()
             while (spool.audit().entries[key]?.leases?.value?.isEmpty() != true) delay(POLL_MS)
             val evicted = spool.audit().entries[key]
             spool.clear()
-            val second = imageRequest(ProgressiveGif.FEED_CARD)
-            val reseeded = servedFile(spool, factory, second, cache)
+            val second = Load(spool, factory, cache = cache)
+            val reseeded = second.served()
             val replacement = requireNotNull(spool.audit().entries[key])
             assertNotSame(evicted, replacement)
             assertEquals("both loads were seeded from Coil's copy", 0, host.requests.size)
 
-            eviction.onError(first, malformed(first))
+            first.fail()
             delay(QUIET_MS)
 
             assertNull("the error removed Coil's copy", cache.openSnapshot(URL))
             assertSame("the late error named the evicted entry", replacement, spool.audit().entries[key])
-            eviction.onError(second, malformed(second))
+            second.fail()
             while (reseeded.exists()) delay(POLL_MS)
-            servedFile(spool, factory, imageRequest(ProgressiveGif.FEED_CARD), cache)
+            Load(spool, factory, cache = cache).served()
             assertEquals("the next load downloaded the file", 1, host.requests.size)
         }
+
+    @Test
+    fun `loads that attach to an adopted file before its first decode error all get it, and no load that starts after that error does (ADR 0237)`() = fetchTest {
+        val broken = paddedGif(delays = listOf(5, 5, 5, 5)).bytes
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val directory = temporary.newFolder()
+        val left = java.io.File(directory, SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key).apply {
+            writeBytes(broken)
+            assertTrue(setLastModified(System.currentTimeMillis() - EARLIER_RUN_MS))
+        }
+        val spool = spool(host, directory)
+        val factory = factory(spool)
+        val first = Load(spool, factory)
+        val second = Load(spool, factory, kind = ProgressiveGif.VIEWER_FALLBACK)
+        val sources = listOf(first, second).map { it.source().source }
+
+        sources.forEach { source ->
+            assertEquals(left, requireNotNull(source.fileOrNull()).toFile())
+            assertArrayEquals(broken, requireNotNull(source.fileOrNull()).toFile().readBytes())
+        }
+        assertEquals("both loads got the file the earlier run left", 0, host.requests.size)
+
+        first.fail()
+        val third = fetch(spool, factory)
+        val repaired = requireNotNull(third.source.fileOrNull()).toFile()
+        third.source.close()
+        assertEquals(DataSource.NETWORK, third.dataSource)
+        assertNotEquals(left, repaired)
+
+        second.fail()
+        delay(QUIET_MS)
+        sources.forEach { it.close() }
+
+        assertEquals("the second report named the discarded copy", repaired, Load(spool, factory).served())
+        assertEquals(1, host.requests.size)
+    }
 
     private fun diskCache() = DiskCache.Builder().directory(temporary.newFolder().toOkioPath()).maxSizeBytes(DISK_CACHE_BYTES).build()
 
@@ -500,6 +536,7 @@ class SpoolGifFetcherTest {
         kind: ProgressiveGif = ProgressiveGif.FEED_CARD,
         image: ImageRequest = imageRequest(kind),
         cache: DiskCache? = null,
+        listener: EventListener = EventListener.NONE,
     ): SourceResult {
         val loader = ImageLoader.Builder(context).apply { if (cache != null) diskCache(cache) }.components {
             add(factory)
@@ -519,7 +556,9 @@ class SpoolGifFetcherTest {
         var index = 0
         while (true) {
             val (fetcher, at) = requireNotNull(loader.components.newFetcher(uri, options, loader, index))
-            fetcher.fetch()?.let { return it as SourceResult }
+            val result = fetcher.fetch()
+            listener.fetchEnd(image, fetcher, options, result)
+            if (result != null) return result as SourceResult
             index = at + 1
         }
     }
@@ -527,7 +566,8 @@ class SpoolGifFetcherTest {
     private fun factory(spool: MediaSpool, starts: MutableList<MediaStart> = mutableListOf()) =
         SpoolGifFetcher.Factory({ spool }, newStart = { surface -> MediaStart(MediaKind.GIF, surface, log = log).also { synchronized(starts) { starts += it } } })
 
-    private fun spool(host: ScriptedMediaHost) = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
+    private fun spool(host: ScriptedMediaHost, directory: java.io.File = temporary.newFolder()) =
+        MediaSpool(directory, host.client, scope = scope, stallMs = STALL_MS)
 
     private fun fetchTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
@@ -545,7 +585,8 @@ class SpoolGifFetcherTest {
         const val LOADS = 3
         const val DISCARD_MS = 3_000L
         const val SHORT_HOLD_MS = 50L
-        const val RECORDED_LOADS = 256
+        const val EARLIER_RUN_MS = 60_000L
+        const val HELD_PARAMETER = "theoria.test.heldDecode"
         const val DISK_CACHE_BYTES = 1_000_000L
     }
 }

@@ -6,7 +6,6 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.admission.MediaAdmission
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -218,11 +217,8 @@ internal class MediaSpool(
     }
 
     private fun admitLocked(key: String, waiters: List<PendingAttach>): Boolean {
-        rejectedLocked(key)?.let { rejected ->
-            startDiscardLocked(rejected, waiters.toMutableList())
-            return false
-        }
         val current = entries[key]
+        if (current?.rejection?.let { startDiscardLocked(current, it, waiters.toMutableList()) } != null) return false
         if (current != null && !current.state.value.outcome.failed() && !stale(current)) {
             attachWaitersLocked(current, waiters)
             return true
@@ -244,24 +240,24 @@ internal class MediaSpool(
 
     private fun startClear(callerJob: Job?): Job? = locked(SpoolLockSite.CLEAR) {
         if (callerJob?.isActive == false) return@locked null
-        val byKey = files.onDisk().groupBy(files::keyOf)
+        val byKey = files.onDisk(::doomedOwnsLocked).groupBy(files::keyOf)
         val known = entries.keys + byKey.keys + ops.keys
-        val purges = ArrayList<Job>()
+        val deletions = ArrayList<Job>(burials)
         val busy = ArrayList<Pair<String, KeyOp>>()
         known.forEach { key ->
             val existingOp = ops[key]
             if (existingOp != null) {
                 busy += key to existingOp
             } else if (entries[key]?.state?.value?.held != true) {
-                purges += startPurgeLocked(key, entries.remove(key)).job
+                deletions += startPurgeLocked(key, entries.remove(key)).job
             }
         }
-        if (purges.isEmpty() && busy.isEmpty()) return@locked null
+        if (deletions.isEmpty() && busy.isEmpty()) return@locked null
         lateinit var clearJob: Job
         clearJob = scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
             try {
                 awaitClearBusy(busy)
-                purges.joinAll()
+                deletions.joinAll()
             } finally {
                 enterStateLock {
                     activeClears -= clearJob
@@ -398,29 +394,22 @@ internal class MediaSpool(
             }
         }
 
-    private fun rejectedLocked(key: String): SpoolEntry? = entries[key]?.takeIf(SpoolEntry::rejected)
-
-    private fun discardableLocked(entry: SpoolEntry, transferId: Long): Boolean =
-        entry.state.value.transferId == transferId && entries[entry.key] === entry
-
     private fun requestDiscardLocked(entry: SpoolEntry, transferId: Long, callerJob: Job?): KeyOp? {
         if (callerJob?.isActive == false) return null
         val busy = ops[entry.key]
         if (busy?.kind == KeyOpKind.DISCARD && busy.entry === entry && entry.state.value.transferId == transferId) return busy
-        if (!discardableLocked(entry, transferId)) return null
-        return busy ?: startDiscardLocked(entry, ArrayList())
+        if (entries[entry.key] !== entry) return null
+        return busy ?: startDiscardLocked(entry, transferId, ArrayList())
     }
 
-    private fun startDiscardLocked(entry: SpoolEntry, waiters: MutableList<PendingAttach>): KeyOp {
+    private fun startDiscardLocked(entry: SpoolEntry, transferId: Long, waiters: MutableList<PendingAttach>): KeyOp? {
+        if (!entry.endAttempt(transferId)) return null
         val driver = entry.takeDriverLocked()
         return launchOpLocked(entry.key, KeyOpKind.DISCARD, waiters, entry) { op ->
             try {
                 timed(SpoolLockSite.FENCE) { entry.retire() }
                 files.markStale(entry.final)
-                entry.update { state ->
-                    val unpublished = entry.finalFile.value == null && (state.outcome == null || state.outcome == SpoolOutcome.Complete)
-                    if (unpublished) state.lost(SpoolFailure.Transport(IOException("The media file was discarded"))) else state
-                }
+                entry.loseUnpublished()
                 stop(entry, driver)
                 val leased = enterStateLock {
                     entries.remove(entry.key, entry)
@@ -442,6 +431,7 @@ internal class MediaSpool(
                 enterStateLock {
                     doomed -= entry
                     burials -= burial
+                    scheduleRetentionLocked()
                     notifyIfQuiescentLocked()
                 }
             }

@@ -170,7 +170,7 @@ class TheoriaApplication :
             }
             .diskCache(diskCache)
             .respectCacheHeaders(false)
-            .eventListener(NetworkUsage.countingImageResults(UndecodableImageEviction(diskCache, spoolGifs::discardUndecodable)))
+            .eventListenerFactory(UndecodableImageEviction.factory(diskCache, NetworkUsage::countingImageResults))
             .okHttpClient { httpClients.images }
             .build()
     }

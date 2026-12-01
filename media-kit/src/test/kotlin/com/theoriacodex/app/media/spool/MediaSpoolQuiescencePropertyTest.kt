@@ -48,10 +48,17 @@ class MediaSpoolQuiescencePropertyTest {
     @Test
     fun `seeded random operations settle within budget, track every file, hold nothing, never reattach a rejection and never serve one write under two identities (ADR 0233, 0236, 0237)`() {
         val runs = (0 until SEEDS).map { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
-        Steered.entries.forEach { schedule ->
+        val deletesCanFail = directoriesCanRefuseDeletes()
+        Steered.entries.filter { it != Steered.REOPEN_AFTER_FAILED_DELETE || deletesCanFail }.forEach { schedule ->
             val reached = runs.count { schedule in it }
             assertTrue("only $reached of $SEEDS scripts reached the forced $schedule schedule", reached >= MIN_STEERED)
         }
+    }
+
+    private fun directoriesCanRefuseDeletes(): Boolean {
+        val probe = temporary.newFolder()
+        probe.setWritable(false)
+        return !probe.canWrite().also { probe.setWritable(true) }
     }
 
     private companion object {
@@ -189,7 +196,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             0 -> spool.clear()
             1 -> spool.discard(entry, transferId)
             else -> spool.open(request, AdmissionRole.ACTIVE) { lease ->
-                lease.discard()
+                lease.discard(lease.view)
                 served.setLastModified(System.currentTimeMillis())
             }
         }
@@ -345,7 +352,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
 
     private suspend fun discardThroughALease(cancelWithin: Long?) {
         val lease = synchronized(leases) { leases.randomOrNull(random) } ?: return
-        val discard = scope.launch { lease.discard() }.also(jobs::add).also(discards::add)
+        val discard = scope.launch { lease.discard(lease.view) }.also(jobs::add).also(discards::add)
         if (cancelWithin != null) {
             delay(cancelWithin)
             discard.cancel()

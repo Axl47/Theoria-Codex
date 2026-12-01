@@ -6,6 +6,7 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
@@ -19,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -71,7 +73,7 @@ class MediaSpoolDiscardTest {
             val file = reader.awaitComplete()
             host.bytes = repaired
 
-            reader.discard()
+            reader.discard(reader.view)
 
             assertArrayEquals("a path consumer can still reopen its file", broken, file.readBytes())
             assertArrayEquals("the open reader still reads its bytes", broken, ByteArray(broken.size).also { reader.read(reader.view, 0, it) })
@@ -92,20 +94,23 @@ class MediaSpoolDiscardTest {
 
     @Test
     fun `a discard that names a replaced entry or an earlier transfer changes nothing (ADR 0237)`() = spoolTest {
-        val host = ScriptedMediaHost(broken)
+        val host = ScriptedMediaHost(gif(MIB))
         val spool = spool(host, temporary.newFolder())
-        val (entry, transferId) = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry to lease.view.transferId }
+        val (entry, earlier, current) = spool.completeAfterRestart(host, request, broken)
 
-        spool.discard(entry, transferId + 1)
-        assertArrayEquals("another transfer of the entry is not this file", broken, requireNotNull(spool.audit().entries[request.key]?.finalFile?.value).readBytes())
-        spool.discard(entry, transferId)
+        listOf(earlier, current + 1).forEach { other ->
+            spool.discard(entry, other)
+            assertArrayEquals("another transfer of the entry is not this file", broken, requireNotNull(spool.audit().entries[request.key]?.finalFile?.value).readBytes())
+        }
+        spool.discard(entry, current)
+        assertNull(spool.audit().entries[request.key])
         host.bytes = repaired
-        val current = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry }
-        spool.discard(entry, transferId)
+        val replacement = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry }
+        spool.discard(entry, current)
 
-        assertSame(current, spool.audit().entries[request.key])
+        assertSame(replacement, spool.audit().entries[request.key])
         assertArrayEquals(repaired, requireNotNull(spool.audit().entries[request.key]?.finalFile?.value).readBytes())
-        assertEquals(2, host.wholeRequests)
+        assertEquals(3, host.wholeRequests)
     }
 
     @Test
@@ -130,7 +135,7 @@ class MediaSpoolDiscardTest {
             val doomedPart = lease.entry.part(lease.view.transferId)
             assertTrue(doomedPart.isFile)
 
-            lease.discard()
+            lease.discard(lease.view)
 
             assertEquals(SpoolOutcome.Failed, lease.entry.state.value.outcome)
             val requestsBefore = host.requests.size
@@ -158,7 +163,7 @@ class MediaSpoolDiscardTest {
         val first = spool(host, directory, owner = dying, clock = { NEAR_EPOCH_MS })
         val (reader, _, _) = holdComplete(first, dying)
         host.bytes = repaired
-        reader.discard()
+        reader.discard(reader.view)
         val beside = first.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
         assertTrue("the replacement sits beside the doomed file", beside.isFile && File(directory, request.key).isFile && beside.name != request.key)
         host.bytes = gif(SMALL, seed = 3)
@@ -179,11 +184,18 @@ class MediaSpoolDiscardTest {
         val spool = spool(host, directory)
         val (reader, held, release) = holdComplete(spool)
         val file = reader.awaitComplete()
-        reader.discard()
+        reader.discard(reader.view)
+        host.bytes = repaired
+        spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+        spool.awaitQuiescent()
+        val replacement = requireNotNull(spool.audit().entries[request.key]?.finalFile?.value)
+        assertNotEquals("the replacement stands beside the doomed file", file, replacement)
+        assertEquals((broken.size + repaired.size).toLong(), spool.byteCount())
 
         spool.clear()
 
         assertTrue(file.isFile)
+        assertFalse("the clear deleted the replacement", replacement.exists())
         assertEquals(broken.size.toLong(), spool.byteCount())
         release.complete(Unit)
         held.await()
@@ -196,7 +208,7 @@ class MediaSpoolDiscardTest {
         val host = ScriptedMediaHost(broken)
         val spool = spool(host, temporary.newFolder(), budget = SpoolBudget(maxFiles = 1))
         val (reader, held, release) = holdComplete(spool)
-        reader.discard()
+        reader.discard(reader.view)
         spool.markCurrent(listOf(request.key))
         val neighbour = SpoolRequest("$URL?neighbour", emptyMap())
 
@@ -228,6 +240,57 @@ class MediaSpoolDiscardTest {
     }
 
     @Test
+    fun `a burial runs a retention pass when it ends (ADR 0237)`() = spoolTest {
+        val burial = HeldBurial()
+        val spool = spool(ScriptedMediaHost(broken), temporary.newFolder(), budget = SpoolBudget(maxFiles = 1), observer = burial.observer)
+        val neighbours = listOf(SpoolRequest("$URL?first", emptyMap()), SpoolRequest("$URL?second", emptyMap()))
+        spool.markCurrent((neighbours + request).map(SpoolRequest::key))
+        val (reader, held, release) = holdComplete(spool)
+        reader.discard(reader.view)
+        neighbours.forEach { neighbour -> spool.open(neighbour, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
+        spool.awaitQuiescent()
+        try {
+            burial.arm()
+            release.complete(Unit)
+            burial.entered.await()
+            until { spool.audit().retentionIdle }
+            spool.markCurrent(emptyList())
+            assertEquals(2, neighbours.count { spool.keptFile(it.key) != null })
+        } finally {
+            burial.finish()
+        }
+        held.await()
+        spool.awaitQuiescent()
+
+        assertEquals("the pass at the burial's end brought the spool back within budget", 1, neighbours.count { spool.keptFile(it.key) != null })
+    }
+
+    @Test
+    fun `a clear waits for a burial that is still deleting a file no reader holds (ADR 0108, 0237)`() = spoolTest {
+        val burial = HeldBurial()
+        val spool = spool(ScriptedMediaHost(broken), temporary.newFolder(), observer = burial.observer)
+        val (reader, held, release) = holdComplete(spool)
+        val doomed = reader.awaitComplete()
+        reader.discard(reader.view)
+        try {
+            burial.arm()
+            release.complete(Unit)
+            burial.entered.await()
+            val clear = scope.async { spool.clear() }
+            assertNull("the clear returned while the file was still there", withTimeoutOrNull(QUIET_MS) { clear.await() })
+            assertTrue(doomed.isFile)
+            burial.finish()
+            clear.await()
+        } finally {
+            burial.finish()
+        }
+        held.await()
+
+        assertFalse(doomed.exists())
+        assertEquals(0L, spool.byteCount())
+    }
+
+    @Test
     fun `after process death a doomed file marked stale in a directory where nothing can be created is never served (ADR 0237)`() = spoolTest {
         val host = ScriptedMediaHost(broken)
         val directory = temporary.newFolder()
@@ -236,7 +299,7 @@ class MediaSpoolDiscardTest {
         try {
             directory.setWritable(false)
             assumeFalse(directory.canWrite())
-            reader.discard()
+            reader.discard(reader.view)
         } finally {
             directory.setWritable(true)
         }
@@ -255,7 +318,7 @@ class MediaSpoolDiscardTest {
         val directory = temporary.newFolder()
         val dying = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val (reader, _, _) = holdComplete(spool(host, directory, owner = dying, clock = { NEAR_EPOCH_MS }), dying)
-        reader.discard()
+        reader.discard(reader.view)
         host.bytes = repaired
         val restarted = spool(host, directory, clock = { NEAR_EPOCH_MS })
         val served = try {
@@ -292,7 +355,7 @@ class MediaSpoolDiscardTest {
         }
         val spool = spool(host, temporary.newFolder(), observer = observer)
         val (reader, held, release) = holdComplete(spool)
-        reader.discard()
+        reader.discard(reader.view)
         host.bytes = repaired
         val replacement = try {
             armed.set(true)
@@ -332,7 +395,7 @@ class MediaSpoolDiscardTest {
             val spool = spool(host, directory)
             val (reader, held, release) = holdComplete(spool)
             val doomedPath = reader.awaitComplete()
-            reader.discard()
+            reader.discard(reader.view)
             assertTrue(doomedPath.delete())
             host.bytes = repaired
 
@@ -356,7 +419,7 @@ class MediaSpoolDiscardTest {
         val (reader, held, release) = holdComplete(spool)
         val file = reader.awaitComplete()
         assertEquals("the later entry took the same path", first.final, file)
-        reader.discard()
+        reader.discard(reader.view)
         assertNull(spool.audit().entries[request.key])
 
         spool.discard(first, firstTransfer)
@@ -391,7 +454,7 @@ class MediaSpoolDiscardTest {
             val fence = CountDownLatch(1)
             val holder = thread { synchronized(lease.entry) { entered.countDown(); fence.await() } }
             entered.await()
-            val discard = scope.async { lease.discard() }
+            val discard = scope.async { lease.discard(lease.view) }
             try {
                 until { spool.audit().ops[request.key] == "DISCARD" && blockedCount(holder) > 0 }
                 close.complete(Unit)
@@ -417,8 +480,16 @@ class MediaSpoolDiscardTest {
             }
             val directory = temporary.newFolder()
             val requested = CompletableDeferred<Unit>()
-            val observer = SpoolLockObserver { site, _, _ -> if (site == SpoolLockSite.DISCARD) requested.complete(Unit) }
-            val spool = spool(host, directory, drainMs = LONG_DRAIN_MS, observer = observer)
+            val retiredByDiscard = CompletableDeferred<Pair<SpoolEntry?, Int>>()
+            lateinit var spool: MediaSpool
+            val observer = SpoolLockObserver { site, _, _ ->
+                if (site == SpoolLockSite.DISCARD) requested.complete(Unit)
+                val audit = if (site == SpoolLockSite.FENCE) spool.audit() else null
+                if (audit?.ops?.get(request.key) == "DISCARD") {
+                    retiredByDiscard.complete(audit.opEntries[request.key] to directory.list().orEmpty().size)
+                }
+            }
+            spool = spool(host, directory, drainMs = LONG_DRAIN_MS, observer = observer)
             val opened = CompletableDeferred<Pair<SpoolEntry, Long>>()
             val first = scope.async {
                 spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
@@ -435,6 +506,10 @@ class MediaSpoolDiscardTest {
             host.release()
             discard.await()
             first.await()
+            assertTrue("the drain left the entry to the discard", retiredByDiscard.isCompleted)
+            val (retired, filesThen) = retiredByDiscard.await()
+            assertSame(entry, retired)
+            assertTrue("the partial was still there when the discard retired the entry", filesThen > 0)
             assertNull(spool.audit().entries[request.key])
             assertEquals("the kept partial was deleted", emptyList<String>(), directory.list().orEmpty().toList())
             val requestsBefore = host.requests.size
@@ -454,6 +529,22 @@ class MediaSpoolDiscardTest {
             }
         }
         return Triple(leased.await(), held, release)
+    }
+
+    private class HeldBurial {
+        val entered = CompletableDeferred<Unit>()
+        private val armed = AtomicBoolean(false)
+        private val released = CountDownLatch(1)
+        val observer = SpoolLockObserver { site, _, _ ->
+            if (site == SpoolLockSite.FENCE && armed.compareAndSet(true, false)) {
+                entered.complete(Unit)
+                released.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            }
+        }
+
+        fun arm() = armed.set(true)
+
+        fun finish() = released.countDown()
     }
 
     private fun spool(
@@ -499,5 +590,6 @@ class MediaSpoolDiscardTest {
         const val SHORT_DRAIN_MS = 100L
         const val LONG_DRAIN_MS = 60_000L
         const val NEAR_EPOCH_MS = 1_000L
+        const val QUIET_MS = 200L
     }
 }

@@ -100,11 +100,18 @@ class MediaSpoolDrainKeepTest {
         val paused = CompletableDeferred<Unit>()
         val resume = CountDownLatch(1)
         val requested = CompletableDeferred<Unit>()
-        val spool = spool(temporary.newFolder(), host, MediaAdmission()) { site, _, _ ->
+        val retiredByDiscard = CompletableDeferred<Pair<SpoolEntry?, Boolean>>()
+        lateinit var spool: MediaSpool
+        spool = spool(temporary.newFolder(), host, MediaAdmission()) { site, _, _ ->
             if (site == SpoolLockSite.DISCARD) requested.complete(Unit)
             if (site == SpoolLockSite.DRAIN) {
                 paused.complete(Unit)
                 resume.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            }
+            val audit = if (site == SpoolLockSite.FENCE) spool.audit() else null
+            if (audit?.ops?.get(request.key) == "DISCARD") {
+                val held = audit.opEntries[request.key]
+                retiredByDiscard.complete(held to (held?.final?.isFile == true))
             }
         }
         try {
@@ -118,6 +125,7 @@ class MediaSpoolDrainKeepTest {
             }
             val (entry, transferId) = completed.await()
             paused.await()
+            entry.reject(transferId)
             val discard = scope.async { spool.discard(entry, transferId) }
             requested.await()
             assertNull("the discard waits for the drain that holds its entry", withTimeoutOrNull(QUIET_MS) { discard.await() })
@@ -125,6 +133,8 @@ class MediaSpoolDrainKeepTest {
             discard.await()
             reader.await()
 
+            assertTrue("the drain left the entry to the discard", retiredByDiscard.isCompleted)
+            assertEquals("the discard took the entry with its file still there", entry to true, retiredByDiscard.await())
             assertNull(spool.audit().entries[request.key])
             assertFalse("the discard deleted the kept file", entry.final.exists())
             host.bytes = repaired

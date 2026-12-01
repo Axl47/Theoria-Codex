@@ -78,7 +78,7 @@ internal class SpoolLease internal constructor(
 
     internal fun close() = consumer.close()
 
-    suspend fun discard() = discarder(entry, view.transferId)
+    suspend fun discard(view: SpoolView) = discarder(entry, view.transferId)
 
     suspend fun awaitComplete(): File {
         val (state, file) = combine(entry.state, entry.finalFile, ::Pair)
@@ -131,7 +131,7 @@ internal class SpoolEntry(
 
     private val rejectedTransfer = AtomicLong()
 
-    val rejected: Boolean get() = rejectedTransfer.get() == state.value.transferId
+    val rejection: Long? get() = rejectedTransfer.get().takeIf { it > 0 }
 
     fun reject(transferId: Long) {
         rejectedTransfer.accumulateAndGet(transferId, ::maxOf)
@@ -187,6 +187,18 @@ internal class SpoolEntry(
     }
 
     inline fun update(change: (SpoolState) -> SpoolState): SpoolState = step { change(it) to Unit }.first
+
+    fun endAttempt(transferId: Long, cause: () -> SpoolFailure = ::discardedAttempt): Boolean = step { current ->
+        when {
+            current.transferId != transferId -> current to false
+            current.outcome == null -> current.lost(cause()) to true
+            else -> current to true
+        }
+    }.second
+
+    fun loseUnpublished() {
+        update { if (finalFile.value == null && it.outcome == SpoolOutcome.Complete) it.lost(discardedAttempt()) else it }
+    }
 
     fun publish(transferId: Long) {
         finishedTransfer = transferId
@@ -253,6 +265,8 @@ internal class SpoolEntry(
 
     private fun published(transferId: Long): File? = finalFile.value?.takeIf { finishedTransfer == transferId }
 }
+
+private fun discardedAttempt() = SpoolFailure.Transport(IOException("The media file was discarded"))
 
 private const val PART_SUFFIX = ".part"
 private const val HTTP_CLIENT_ERROR = 400

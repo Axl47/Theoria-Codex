@@ -63,7 +63,7 @@ class UndecodableSpoolGifDeviceTest {
             }
             .diskCache(diskCache)
             .memoryCache(null)
-            .eventListener(UndecodableImageEviction(diskCache, factory::discardUndecodable))
+            .eventListenerFactory(UndecodableImageEviction.factory(diskCache))
             .build()
         val key = SpoolRequest(URL, emptyMap()).key
         try {

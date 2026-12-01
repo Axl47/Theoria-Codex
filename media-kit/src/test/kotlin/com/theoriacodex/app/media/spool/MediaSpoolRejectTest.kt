@@ -67,10 +67,14 @@ class MediaSpoolRejectTest {
         entry.reject(transferId + 1)
         assertEquals(SpoolOrigin.COMPLETE, spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin })
 
-        val fresh = spool(host, temporary.newFolder())
-        val (other, otherTransfer) = fresh.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry to lease.view.transferId }
-        other.reject(otherTransfer)
-        other.reject(otherTransfer - 1)
+        val restarting = ScriptedMediaHost(gif(MIB))
+        val fresh = spool(restarting, temporary.newFolder())
+        val (other, earlier, current) = fresh.completeAfterRestart(restarting, request, broken)
+        other.reject(earlier)
+        assertEquals(SpoolOrigin.COMPLETE, fresh.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin })
+        restarting.bytes = repaired
+        other.reject(current)
+        other.reject(earlier)
         val (origin, bytes) = fresh.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() }
         assertEquals(SpoolOrigin.STARTED, origin)
         assertArrayEquals(repaired, bytes)

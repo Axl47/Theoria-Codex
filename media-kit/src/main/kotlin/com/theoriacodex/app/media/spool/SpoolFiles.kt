@@ -9,7 +9,7 @@ internal class SpoolFiles(
     private val maxAgeMs: Long,
     private val clock: () -> Long,
 ) {
-    private val inherited by lazy { onDisk().filter(::fresh).mapTo(HashSet(), File::getName) }
+    private val inherited by lazy { onDisk().filter { '.' !in it.name && fresh(it) }.mapTo(HashSet(), File::getName) }
 
     fun claimInherited(key: String): Boolean = inherited.remove(key)
 
