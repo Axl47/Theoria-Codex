@@ -121,6 +121,7 @@ private suspend fun streamUntilRejectedForGood(
         if (transferId == rejected.transferId) transferId = stream.transferId
         if (transferId == rejected.transferId) {
             if (start?.streamRejection == null) start?.streamRejection = rejectionOf(rejected.hasDecodedFrame)
+            if (!rejected.hasDecodedFrame) show(null)
             return
         }
         show(null)
