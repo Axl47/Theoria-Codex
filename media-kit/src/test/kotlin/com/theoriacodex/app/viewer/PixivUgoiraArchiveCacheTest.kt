@@ -117,24 +117,41 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
-    fun `an offline copy of an archive with a damaged frame fails and leaves no copy (ADR 0230)`() = runIo {
-        val directory = temporaryFolder.newFolder()
-        val damaged = File(temporaryFolder.newFolder(), "damaged.zip").apply {
-            writeBytes(frameZip("0001.png", "0002.png", layout = ZipLayout.SIZED_DEFLATED))
-            damageEntryData(this, "0002.png")
+    fun `an offline copy of an archive with a frame that cannot inflate or fails its checksum fails, leaves no copy and discards the archive (ADR 0230, 0239)`() = runIo {
+        listOf(ZipLayout.SIZED_DEFLATED, ZipLayout.SIZED_STORED).forEach { layout ->
+            val directory = temporaryFolder.newFolder()
+            val damaged = File(temporaryFolder.newFolder(), "damaged.zip").apply {
+                writeBytes(frameZip("0001.png", "0002.png", layout = layout))
+                damageEntryData(this, "0002.png")
+            }
+            val client = temporaryFolder.fixtureClient(
+                directory,
+                frames = framesJson("0001.png", "0002.png"),
+                host = ScriptedMediaHost(damaged.readBytes()),
+            )
+            val offline = File(temporaryFolder.newFolder(), "animation.zip")
+
+            assertTrue("$layout", runCatching { client.copyArchiveForOffline("damaged", offline) }.isFailure)
+
+            assertFalse("$layout", offline.exists())
+            assertFalse("$layout", ugoiraMetadataFile(offline).exists())
+            assertEquals("$layout", emptyList<File>(), directory.spoolFiles())
         }
-        val client = temporaryFolder.fixtureClient(
-            directory,
-            frames = framesJson("0001.png", "0002.png"),
-            host = ScriptedMediaHost(damaged.readBytes()),
-        )
-        val offline = File(temporaryFolder.newFolder("offline"), "animation.zip")
+    }
 
-        assertTrue(runCatching { client.copyArchiveForOffline("damaged", offline) }.isFailure)
+    @Test
+    fun `an offline copy onto its own source whose frame fails its checksum fails and leaves that file (ADR 0239)`() = runIo {
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
+            writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+            damageEntryData(this, "0001.png")
+        }
+        writeUgoiraFrameMetadata(saved, listOf(UgoiraFrameSpec("0001.png", 50)))
+        val before = saved.readBytes()
+        val client = temporaryFolder.fixtureClient(host = ScriptedMediaHost(before), offlineArchiveLookup = { saved })
 
-        assertFalse(offline.exists())
-        assertFalse(ugoiraMetadataFile(offline).exists())
-        assertEquals(emptyList<File>(), directory.spoolFiles())
+        assertTrue(runCatching { client.copyArchiveForOffline("saved", saved) }.isFailure)
+
+        assertEquals(before.toList(), saved.readBytes().toList())
     }
 
     @Test

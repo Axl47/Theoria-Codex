@@ -403,7 +403,7 @@ class PixivUgoiraSpoolTest {
         val host = ScriptedMediaHost(zip).apply { holdWholeAfter = centralDirectoryStart(zip) }
         val decoded = CompletableDeferred<Unit>()
         val client = temporaryFolder.fixtureClient(timeoutMs = SHORT_DEADLINE_MS, host = host, decode = { source, frames, size, publish ->
-            decodeUgoiraFrames(source, frames, size) { playback -> decoded.complete(Unit); publish(playback) }
+            decodeUgoiraFrames(source, frames, size, publish = { playback -> decoded.complete(Unit); publish(playback) })
         })
         val results = mutableListOf<Result<UgoiraPlayback>>()
         val collecting = launch { client.observeLoad("single", UgoiraSizeBucket.CARD).collect { results += it } }
@@ -521,7 +521,7 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `a transfer that restarts with another version replays from that version's frame 1, never mixing frames of both (ADR 0239)`() = spoolTest {
+    fun `a transfer that restarts with another version ends playing only that version's frames (ADR 0239)`() = spoolTest {
         val old = buildZip(listOf(ZipPart("0001.png", noisyPng(OLD_PX, seed = 1)), ZipPart("0002.png", noisyPng(OLD_PX, seed = 2))))
         val new = buildZip(listOf(ZipPart("0001.png", noisyPng(NEW_PX, seed = 3)), ZipPart("0002.png", noisyPng(NEW_PX, seed = 4))))
         val host = ScriptedMediaHost(old).apply { holdWholeAfter = firstFrameEnd(old) }

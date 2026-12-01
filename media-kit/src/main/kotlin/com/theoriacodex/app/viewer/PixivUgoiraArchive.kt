@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
@@ -116,6 +117,7 @@ private fun measureFrameBytes(zip: ZipFile, entry: ZipEntry, checkCancelled: () 
         throw IOException("Pixiv ugoira frame exceeds expanded-byte limit")
     }
     var frameBytes = 0L
+    val checksum = CRC32()
     zip.getInputStream(entry).use { input ->
         val buffer = ByteArray(UGOIRA_ARCHIVE_BUFFER_BYTES)
         while (true) {
@@ -123,12 +125,18 @@ private fun measureFrameBytes(zip: ZipFile, entry: ZipEntry, checkCancelled: () 
             val read = input.read(buffer)
             if (read < 0) break
             frameBytes += read
+            checksum.update(buffer, 0, read)
             if (frameBytes > UGOIRA_MAX_FRAME_EXPANDED_BYTES) {
                 throw IOException("Pixiv ugoira frame exceeds expanded-byte limit")
             }
         }
     }
+    checkUgoiraFrameIntegrity(entry, frameBytes, checksum.value)
     return frameBytes
+}
+
+internal fun checkUgoiraFrameIntegrity(entry: ZipEntry, size: Long, crc: Long) {
+    if (size != entry.size || crc != entry.crc) throw UgoiraArchiveDamaged()
 }
 
 internal fun isSafeUgoiraEntryName(name: String): Boolean {

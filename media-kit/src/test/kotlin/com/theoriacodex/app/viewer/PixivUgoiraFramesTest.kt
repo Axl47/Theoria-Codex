@@ -103,7 +103,7 @@ class PixivUgoiraFramesTest {
         validateUgoiraArchive(archive, specs)
         val batches = mutableListOf<UgoiraPlayback>()
         val complete = ZipFileUgoiraFrames(archive).use { source ->
-            decodeUgoiraFrames(source, specs, UgoiraSizeBucket.CARD) { batches += it }
+            decodeUgoiraFrames(source, specs, UgoiraSizeBucket.CARD, publish = { batches += it })
         }
         assertEquals(listOf(1, 8), batches.map { it.frames.size })
         assertEquals(12, batches.first().frameDelaysMs.size)

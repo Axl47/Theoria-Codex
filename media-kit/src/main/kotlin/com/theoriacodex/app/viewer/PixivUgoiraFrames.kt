@@ -44,10 +44,10 @@ internal suspend fun decodeUgoiraFrames(
     specs: List<UgoiraFrameSpec>,
     sizeBucket: UgoiraSizeBucket,
     publish: suspend (UgoiraPlayback) -> Unit,
+    budget: Long = ugoiraPlaybackBudget(sizeBucket),
 ): UgoiraPlayback {
     val frames = ArrayList<UgoiraFrame>(specs.size)
     val delays = specs.map(UgoiraFrameSpec::delayMs)
-    val budget = ugoiraPlaybackBudget(sizeBucket)
     var decodedBytes = 0L
     var expandedBytes = 0L
     specs.forEach { spec ->
@@ -102,7 +102,7 @@ internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry): ByteArray {
             output.toByteArray()
         }
     }
-    if (bytes.size.toLong() != entry.size || CRC32().apply { update(bytes) }.value != entry.crc) throw UgoiraArchiveDamaged()
+    checkUgoiraFrameIntegrity(entry, bytes.size.toLong(), CRC32().apply { update(bytes) }.value)
     return bytes
 }
 

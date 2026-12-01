@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -33,13 +32,12 @@ class PixivUgoiraDiscardTest {
             val host = ScriptedMediaHost(zip)
             val directory = temporaryFolder.newFolder()
             val client = temporaryFolder.fixtureClient(directory, frames = twoFrames, host = host, decode = { source, frames, size, publish ->
-                val playback = decodeUgoiraFrames(source, frames, size, publish)
-                if (size == UgoiraSizeBucket.EXPORT) throw IOException("Pixiv ugoira decoded frames exceed memory limit")
-                playback
+                val budget = if (size == UgoiraSizeBucket.EXPORT) 1L else ugoiraPlaybackBudget(size)
+                decodeUgoiraFrames(source, frames, size, publish, budget)
             })
             if (cachedFirst) assertTrue(client.load("export", UgoiraSizeBucket.CARD).isSuccess)
 
-            assertTrue(client.load("export", UgoiraSizeBucket.EXPORT).isFailure)
+            assertEquals("Pixiv ugoira decoded frames exceed memory limit", client.load("export", UgoiraSizeBucket.EXPORT).exceptionOrNull()?.message)
 
             host.status = HTTP_UNAVAILABLE
             client.releaseMemoryCaches()

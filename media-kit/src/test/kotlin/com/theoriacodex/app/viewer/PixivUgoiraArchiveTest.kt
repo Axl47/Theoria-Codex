@@ -133,7 +133,7 @@ class PixivUgoiraArchiveTest {
     }
 
     @Test
-    fun `a listed entry that cannot be inflated or fails its checksum is damage when read from the complete file (ADR 0239)`() {
+    fun `a listed entry that cannot be inflated, ends early or fails its checksum is damage when read from the complete file (ADR 0239)`() {
         val content = ByteArray(4_096) { (it % 7).toByte() }
         val intact = buildZip(listOf(ZipPart("frame.jpg", content)), ZipLayout.SIZED_DEFLATED)
         val stored = buildZip(listOf(ZipPart("frame.jpg", content)), ZipLayout.SIZED_STORED)
@@ -141,6 +141,10 @@ class PixivUgoiraArchiveTest {
         val cases = mapOf(
             "inflation" to intact.copyOf().also { it[dataStart] = 0x07 },
             "checksum" to stored.copyOf().also { it[dataStart] = (it[dataStart] + 1).toByte() },
+            "early end" to intact.copyOf().also { bytes ->
+                val directory = (0..bytes.size - 4).last { offset -> bytes[offset] == 0x50.toByte() && bytes[offset + 1] == 0x4B.toByte() && bytes[offset + 2] == 0x01.toByte() && bytes[offset + 3] == 0x02.toByte() }
+                bytes[directory + CENTRAL_COMPRESSED_SIZE_OFFSET] = (bytes[directory + CENTRAL_COMPRESSED_SIZE_OFFSET] - EARLY_END_BYTES).toByte()
+            },
         )
 
         cases.forEach { (name, bytes) ->
@@ -186,3 +190,6 @@ class PixivUgoiraArchiveTest {
         return file
     }
 }
+
+private const val CENTRAL_COMPRESSED_SIZE_OFFSET = 20
+private const val EARLY_END_BYTES = 8

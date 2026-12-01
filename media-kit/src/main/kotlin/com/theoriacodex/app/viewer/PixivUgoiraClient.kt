@@ -292,12 +292,13 @@ class PixivUgoiraClient constructor(
     }
 
     private suspend fun writeOfflineCopy(source: File, frames: List<UgoiraFrameSpec>, destination: File) {
-        if (source.canonicalPath != destination.canonicalPath) source.copyTo(destination, overwrite = true)
+        val copied = source.canonicalPath != destination.canonicalPath
+        if (copied) source.copyTo(destination, overwrite = true)
         val context = currentCoroutineContext()
         try {
             runInterruptible(Dispatchers.IO) { validateUgoiraArchive(destination, frames) { context.ensureActive() } }
         } catch (invalid: IOException) {
-            destination.delete()
+            if (copied) destination.delete()
             throw invalid
         }
         writeUgoiraFrameMetadata(destination, frames)

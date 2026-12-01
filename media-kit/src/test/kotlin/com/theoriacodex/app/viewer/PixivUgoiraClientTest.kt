@@ -314,7 +314,7 @@ class PixivUgoiraClientTest {
             frames = framesJson("0001.png", "0002.png"),
             host = ScriptedMediaHost(damaged.readBytes()),
             decode = { source, specs, bucket, publish ->
-                decodeUgoiraFrames(source, specs, bucket) { partial -> publish(partial); firstSeen.await() }
+                decodeUgoiraFrames(source, specs, bucket, publish = { partial -> publish(partial); firstSeen.await() })
             },
         )
 
