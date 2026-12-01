@@ -31,6 +31,9 @@ import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.Options
 import com.sun.net.httpserver.HttpServer
+import com.theoriacodex.app.diagnostics.MediaStreamRejection
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTimings
 import com.theoriacodex.app.media.FileBackedGifDecoder
 import com.theoriacodex.app.media.UndecodableImageEviction
 import com.theoriacodex.app.media.gif.FixtureFrame
@@ -64,12 +67,13 @@ class ViewerGifRejectedByAllDecodersTest {
 
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val requests = AtomicInteger()
+    private val earlierTimings = MediaTimings.log.snapshot().toSet()
     private val lastResortReads = CopyOnWriteArrayList<Pair<File, ByteArray>>()
     private val lastResortFailures = CopyOnWriteArrayList<Throwable>()
     private var mounted by mutableStateOf(true)
     private val repaired = FixtureGif(
         SIDE, SIDE,
-        listOf(FixtureFrame(0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE), delayCentiseconds = 10)),
+        List(2) { index -> FixtureFrame(0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { index.toByte() }, delayCentiseconds = 10) },
         globalPalette = intArrayOf(0x00FF00, 0xFF0000),
     ).encode()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -136,7 +140,9 @@ class ViewerGifRejectedByAllDecodersTest {
             }
         }
         stepUntil("the page never gave up on the rejected GIF") { failureShown() }
-        assertTrue("Movie did not reject the finished file", ShadowLog.getLogs().any { "Movie decoder rejected the GIF" in it.msg })
+        val load = MediaTimings.log.snapshot().filterNot { it in earlierTimings }.map { it.event }.single { it.surface == MediaSurface.VIEWER }
+        assertEquals("the streaming decoder did not reject the file", MediaStreamRejection.BEFORE_FIRST_FRAME, load.streamRejection)
+        assertEquals("Movie did not reject the finished file exactly once", 1, ShadowLog.getLogs().count { "Movie decoder rejected the GIF" in it.msg })
         val (read, bytes) = lastResortReads.single()
         assertEquals("the last-resort decoder did not read a spool file", spool, read.parentFile)
         assertTrue("the last-resort decoder read other bytes", bytes.contentEquals(TRUNCATED_GIF))
@@ -149,7 +155,11 @@ class ViewerGifRejectedByAllDecodersTest {
         mounted = false
         stepUntil("the failed page was never disposed") { !failureShown() }
         mounted = true
-        stepUntil("the next load never played the repaired GIF") { centre() == Color.Green.toArgb() }
+        val shown = mutableSetOf<Int>()
+        stepUntil("the next load never played the repaired GIF") {
+            shown += centre()
+            shown.containsAll(listOf(Color.Green.toArgb(), Color.Red.toArgb()))
+        }
         repeat(QUIET_FRAMES) { frame() }
 
         assertEquals("the next load downloaded the GIF exactly once", 2, requests.get())
