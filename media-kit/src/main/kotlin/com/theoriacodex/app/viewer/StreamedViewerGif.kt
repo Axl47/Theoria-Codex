@@ -61,7 +61,10 @@ class StreamedViewerGif internal constructor(
     var motionOpening: GifMotionOpening? = null
         private set
 
-    val partial: Boolean get() = published.value?.complete != true && currentView().let { it.transferId != transferId || it.outcome != SpoolOutcome.Complete }
+    @Volatile
+    private var fileComplete = false
+
+    val partial: Boolean get() = published.value?.complete != true && !fileComplete
 
     private var releasedUntilMs = Long.MAX_VALUE
 
@@ -69,6 +72,7 @@ class StreamedViewerGif internal constructor(
 
     internal fun offer(view: SpoolView, current: Boolean) {
         if (view.transferId != transferId) return
+        if (view.outcome == SpoolOutcome.Complete) fileComplete = true
         rate.observe(view.contiguousPrefix)
         val complete = view.outcome == SpoolOutcome.Complete
         val frames = try {

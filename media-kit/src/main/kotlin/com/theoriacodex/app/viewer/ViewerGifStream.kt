@@ -10,9 +10,9 @@ import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.spool.PreparedGifFile
 import com.theoriacodex.app.media.spool.SpoolLease
-import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
 import com.theoriacodex.app.media.spool.awaitPreparedGif
@@ -21,24 +21,31 @@ import com.theoriacodex.app.media.spool.timingFirstBytes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -97,12 +104,12 @@ internal suspend fun <T : Any> streamDecoded(
     decode: (ByteArray) -> T?,
 ): ViewerGifDecoded<T>? = coroutineScope {
     val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, start) }
-    val ready = async { runCatchingPreservingCancellation { ReadyGif(stream.awaitPlayable(), start?.now()) } }
+    val complete = async { runCatchingPreservingCancellation { ReadyGif(stream.awaitPrepared(), start?.now()) } }
     var decoded: ViewerGifDecoded<T>? = null
     try {
-        val rejected = streamUntilRejected(stream, pages, ready, start, display, show)
-        val playable = ready.await().getOrThrow()
-        decoded = withContext(Dispatchers.IO) { decode(playable.prepared.file.readBytes()) }?.let { ViewerGifDecoded(it, rejected) }
+        val rejected = streamTransfers(stream, pages, complete, start, display, show)
+        val playable = complete.await().getOrThrow()
+        decoded = withContext(stream.io) { decode(playable.prepared.file.readBytes()) }?.let { ViewerGifDecoded(it, rejected) }
         if (decoded != null) {
             start?.decoder = MediaDecoder.MOVIE
             playable.atMs?.let { start?.loaded(it) }
@@ -117,43 +124,11 @@ internal suspend fun <T : Any> streamDecoded(
     }
 }
 
-private suspend fun streamUntilRejected(
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun streamTransfers(
     stream: ViewerGifStream,
     pages: StateFlow<Boolean>,
-    ready: Deferred<Result<ReadyGif>>,
-    start: MediaStart?,
-    display: ViewerGifRecord,
-    show: (StreamedViewerGif?) -> Unit,
-): ViewerGifSource {
-    var transferId = stream.transferId
-    while (true) {
-        val rejected = playWhileDownloading(stream, transferId, pages, ready, start, display, show)
-        transferId = nextTransferOrDone(stream, rejected.transferId, ready)
-        if (transferId == rejected.transferId) transferId = stream.transferId
-        if (transferId == rejected.transferId) return rejected
-    }
-}
-
-private suspend fun nextTransferOrDone(stream: ViewerGifStream, rejected: Long, ready: Deferred<*>): Long {
-    val done = flow {
-        emit(false)
-        ready.join()
-        emit(true)
-    }
-    return combine(stream.views, done) { view, finished ->
-        when {
-            view.transferId != rejected -> view.transferId
-            finished -> rejected
-            else -> null
-        }
-    }.filterNotNull().first()
-}
-
-private suspend fun playWhileDownloading(
-    stream: ViewerGifStream,
-    from: Long,
-    pages: StateFlow<Boolean>,
-    ready: Deferred<Result<ReadyGif>>,
+    complete: Deferred<Result<ReadyGif>>,
     start: MediaStart?,
     display: ViewerGifRecord,
     show: (StreamedViewerGif?) -> Unit,
@@ -161,68 +136,84 @@ private suspend fun playWhileDownloading(
     val policy = ViewerGifMotionStart.policy
     start?.motionStart = policy
     start?.decoder = MediaDecoder.STREAMING
+    return stream.views.map { it.transferId }.distinctUntilChanged().transformLatest { transferId ->
+        runTransfer(stream, transferId, policy, pages, complete, start, display, show)?.let { emit(it) }
+    }.first()
+}
+
+private suspend fun runTransfer(
+    stream: ViewerGifStream, transferId: Long, policy: MediaMotionStart, pages: StateFlow<Boolean>,
+    complete: Deferred<Result<ReadyGif>>, start: MediaStart?, display: ViewerGifRecord, show: (StreamedViewerGif?) -> Unit,
+): ViewerGifSource? {
     display.streaming()
-    var transferId = from
-    while (true) {
-        val gif = stream.streamed(transferId, policy)
-        transferId = try {
-            playTransfer(gif, stream, pages, ready, start, show)
-        } catch (_: GifDecodeException) {
+    val gif = stream.streamed(transferId, policy)
+    var rejected = false
+    var failed = false
+    return try {
+        runTransferScope(gif, stream, pages, complete, start, show, { rejected }) {
+            rejected = true
             display.rejected(gif.source)
             show(null)
-            return gif.source
         }
-        display.retire(gif.source)
-        show(null)
+    } catch (failure: IOException) {
+        if (stream.transferId != transferId) null else {
+            currentCoroutineContext().ensureActive()
+            failed = true
+            throw failure
+        }
+    } finally {
+        if (!rejected && !failed && stream.transferId != transferId) { display.retire(gif.source); show(null) }
     }
 }
 
-private suspend fun playTransfer(
-    gif: StreamedViewerGif,
-    stream: ViewerGifStream,
-    pages: StateFlow<Boolean>,
-    ready: Deferred<Result<ReadyGif>>,
-    start: MediaStart?,
-    show: (StreamedViewerGif?) -> Unit,
-): Long {
-    var shown = false
-    fun showOnce() {
-        if (shown || gif.timeline.value == null) return
-        shown = true
-        show(gif)
-    }
-    val readiness = flow {
-        emit(null)
-        emit(ready.await())
-    }
-    return combine(stream.views, pages, gif.failure, readiness) { view, current, failure, file ->
-        val moved = view.transferId.takeIf { it != gif.transferId } ?: failure?.let { gif.settleFailure(it, stream.view) }
-        if (moved != null) return@combine moved
-        if (!shown) {
-            gif.offer(view, current = false)
-            showOnce()
+private suspend fun runTransferScope(
+    gif: StreamedViewerGif, stream: ViewerGifStream, pages: StateFlow<Boolean>,
+    complete: Deferred<Result<ReadyGif>>, start: MediaStart?, show: (StreamedViewerGif?) -> Unit,
+    isRejected: () -> Boolean, onRejected: () -> Unit,
+): ViewerGifSource? = coroutineScope {
+    val idle = launch {
+        failWhenIdle(stream.views.takeWhile { it.transferId == gif.transferId }, stream.idleTimeoutMs) {
+            gif.timeline.value?.complete == true && !isRejected()
         }
-        if (current) {
-            gif.offer(view, current = true)
-            showOnce()
-        }
-        if (file != null) gif.settleDownload(file, stream.view, current, start)?.let { return@combine it }
+    }
+    try {
+        streamSingleTransfer(gif, stream, pages, complete, start, show)
         null
-    }.flowOn(Dispatchers.IO).filterNotNull().first()
+    } catch (_: GifDecodeException) {
+        if (stream.transferId != gif.transferId) null else {
+            onRejected()
+            complete.join()
+            gif.source.takeIf { stream.transferId == gif.transferId }
+        }
+    } finally {
+        idle.cancel()
+    }
 }
 
-internal fun StreamedViewerGif.settleDownload(file: Result<ReadyGif>, latest: SpoolView, current: Boolean, start: MediaStart?): Long? {
-    if (latest.transferId != transferId) return latest.transferId
+private suspend fun streamSingleTransfer(
+    gif: StreamedViewerGif, stream: ViewerGifStream, pages: StateFlow<Boolean>,
+    complete: Deferred<Result<ReadyGif>>, start: MediaStart?, show: (StreamedViewerGif?) -> Unit,
+) {
+    var shown = false
+    fun showOnce() { if (!shown && gif.timeline.value != null) { shown = true; show(gif) } }
+    val transferViews = stream.views.takeWhile { it.transferId == gif.transferId }
+    val completion = flow { emit(null); emit(complete.await()) }
+    combine(transferViews, pages, gif.failure, completion) { view, current, failure, file ->
+        if (failure != null) throw failure
+        if (!shown) { gif.offer(view, current = false); showOnce() }
+        if (current) { gif.offer(view, current = true); showOnce() }
+        if (file != null) settleComplete(gif, file, stream.view, current, start)
+    }.flowOn(stream.io).collect()
+}
+
+private fun settleComplete(gif: StreamedViewerGif, file: Result<ReadyGif>, latest: SpoolView, current: Boolean, start: MediaStart?) {
+    if (latest.transferId != gif.transferId) return
     file.exceptionOrNull()?.let { failure ->
-        if (timeline.value?.complete != true) offer(latest, current)
-        if (timeline.value?.complete != true) throw failure
+        if (gif.timeline.value?.complete != true) gif.offer(latest, current)
+        if (gif.timeline.value?.complete != true) throw failure
     }
     file.getOrNull()?.atMs?.let { start?.loaded(it) }
-    return null
 }
-
-internal fun StreamedViewerGif.settleFailure(failure: Exception, latest: SpoolView): Long =
-    if (latest.transferId != transferId) latest.transferId else throw failure
 
 internal class ReadyGif(val prepared: PreparedGifFile, val atMs: Long?)
 
@@ -238,50 +229,53 @@ private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boo
     }
 }
 
-internal class ViewerGifStream(private val lease: SpoolLease, private val idleTimeoutMs: Long = VIEWER_GIF_STREAM_IDLE_MS) {
-    val path: MediaStartPath = lease.startPath()
+internal open class ViewerGifStream(
+    val path: MediaStartPath,
+    private val currentView: () -> SpoolView,
+    val views: Flow<SpoolView>,
+    private val readSpool: (SpoolView, Long, ByteArray, Int, Int) -> Int,
+    private val awaitPreparedGif: suspend () -> PreparedGifFile,
+    val idleTimeoutMs: Long = VIEWER_GIF_STREAM_IDLE_MS,
+    val io: CoroutineDispatcher = Dispatchers.IO,
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+) {
+    constructor(lease: SpoolLease, idleTimeoutMs: Long = VIEWER_GIF_STREAM_IDLE_MS) : this(
+        lease.startPath(), { lease.view }, lease.views, lease::read, { lease.awaitPreparedGif() }, idleTimeoutMs,
+    ) {
+        this.lease = lease
+    }
 
+    private var lease: SpoolLease? = null
+    private var localRole: AdmissionRole = AdmissionRole.ACTIVE
     var role: AdmissionRole
-        get() = lease.role
-        set(value) {
-            lease.role = value
-        }
+        get() = lease?.role ?: localRole
+        set(value) { lease?.let { it.role = value } ?: run { localRole = value } }
 
-    val complete: Boolean get() = lease.view.outcome == SpoolOutcome.Complete
-
-    val transferId: Long get() = lease.view.transferId
-
-    val view: SpoolView get() = lease.view
-
+    val complete: Boolean get() = view.outcome == SpoolOutcome.Complete
+    val transferId: Long get() = view.transferId
+    val view: SpoolView get() = currentView()
     val attempt: Long = ViewerGifSource.nextAttempt()
 
-    val views: Flow<SpoolView> get() = lease.views
-
     fun streamed(transferId: Long, policy: MediaMotionStart): StreamedViewerGif =
-        StreamedViewerGif(ViewerGifSource(attempt, transferId), { lease.view }, lease::read, policy, SystemClock::elapsedRealtime)
+        StreamedViewerGif(ViewerGifSource(attempt, transferId), currentView, readSpool, policy, clock)
 
-    suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T = lease.timingFirstBytes(start, block)
-
-    suspend fun awaitPlayable(): PreparedGifFile = coroutineScope {
-        val idle = launch { failWhenIdle(lease.views, { lease.view }, idleTimeoutMs) }
-        lease.awaitPreparedGif().also { idle.cancel() }
-    }
+    suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T =
+        lease.let { active -> if (active != null) active.timingFirstBytes(start, block) else block() }
+    suspend fun awaitPrepared(): PreparedGifFile = awaitPreparedGif()
 }
 
-internal suspend fun failWhenIdle(views: Flow<SpoolView>, current: () -> SpoolView, idleTimeoutMs: Long) {
+internal suspend fun failWhenIdle(views: Flow<SpoolView>, idleTimeoutMs: Long, skip: () -> Boolean = { false }) {
     views.collectLatest { view ->
         if (view.outcome != null) return@collectLatest
-        delay(idleTimeoutMs)
-        if (current() == view) throw IOException("GIF download made no progress for $idleTimeoutMs ms")
+        while (true) {
+            delay(idleTimeoutMs)
+            if (!skip()) throw IOException("GIF download made no progress for $idleTimeoutMs ms")
+        }
     }
 }
 
 internal suspend fun <T> openViewerGifStream(
-    context: Context,
-    source: SourceKey,
-    location: String,
-    role: AdmissionRole,
-    block: suspend (ViewerGifStream) -> T,
+    context: Context, source: SourceKey, location: String, role: AdmissionRole, block: suspend (ViewerGifStream) -> T,
 ): T = openViewerGif(context, source, location, role) { lease -> block(ViewerGifStream(lease)) }
 
 private const val VIEWER_GIF_STREAM_IDLE_MS = 120_000L

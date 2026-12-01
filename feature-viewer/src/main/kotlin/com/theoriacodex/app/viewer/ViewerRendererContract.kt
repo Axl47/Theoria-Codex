@@ -27,6 +27,7 @@ internal fun viewerRendererEvents(
         onAction(ViewerAction.MediaFailed(it, ViewerMediaError.Recoverable(key, message), generation))
     } },
     onReady = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation)) } },
+    onLoading = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation, ready = false)) } },
     onDurationKnown = onDurationKnown,
     onTogglePlayback = { onAction(ViewerAction.TogglePlayback) },
     onRestartPlayback = { onAction(ViewerAction.RestartPlayback) },

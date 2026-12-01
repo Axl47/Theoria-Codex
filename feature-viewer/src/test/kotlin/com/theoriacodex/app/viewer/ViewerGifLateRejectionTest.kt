@@ -115,8 +115,8 @@ class ViewerGifLateRejectionTest {
         assertEquals(PREVIEW, end.corner)
     }
 
-    private fun host(vararg paths: String, onReady: () -> Unit = {}) {
-        val events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onReady = onReady)
+    private fun host(vararg paths: String, onReady: () -> Unit = {}, onLoading: () -> Unit = {}) {
+        val events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onReady = onReady, onLoading = onLoading)
         val controls = ViewerRendererControls(
             isActive = true, isPlaying = true, showControls = false, loopPlayback = true,
             playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
@@ -142,6 +142,7 @@ class ViewerGifLateRejectionTest {
     private fun loadingShown() = compose.onAllNodes(loading).fetchSemanticsNodes().isNotEmpty()
 
     private var ready = false
+    private val readyEvents = mutableListOf<Boolean>()
 
     private fun sample(): Sample {
         val pixels = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()
@@ -151,7 +152,13 @@ class ViewerGifLateRejectionTest {
     private fun failureShown() = compose.onAllNodesWithText(COULD_NOT_PLAY).fetchSemanticsNodes().isNotEmpty()
 
     private fun play(vararg paths: String): List<Sample> {
-        host(*paths) { ready = true }
+        ready = false
+        readyEvents.clear()
+        host(
+            *paths,
+            onReady = { ready = true; readyEvents += true },
+            onLoading = { ready = false; readyEvents += false },
+        )
         val samples = mutableListOf<Sample>()
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (System.currentTimeMillis() < deadline && Phases.of(samples)?.watched != true) {
@@ -172,12 +179,14 @@ class ViewerGifLateRejectionTest {
         assertTrue("a sample before the first paint without the preview and spinner: $samples", samples.subList(0, phases.ready).all { it.waiting && it.colour == PREVIEW || it.colour in COLOURS })
         assertTrue(samples.subList(phases.ready, phases.dropped).all { !it.loading && it.corner != PREVIEW && it.colour in COLOURS.take(DAMAGED_FRAME) })
         assertTrue("a sample after the drop without the preview and spinner: $samples", samples.subList(phases.dropped, repainted).all { it.waiting && it.colour == PREVIEW })
+        assertTrue("expected onReady -> onLoading -> onReady transitions, got $readyEvents", readyEvents.take(3) == listOf(true, false, true))
+        assertTrue("readiness stayed true while waiting after the drop: $samples", samples.subList(phases.dropped, repainted).all { !it.ready })
         assertEquals(COLOURS[0], samples[repainted].colour)
         val after = samples.drop(repainted)
         assertTrue("the page dropped again after the repaint: $samples", after.all { it.colour in COLOURS })
-        val cleared = after.indexOfFirst { !it.loading && it.corner != PREVIEW }
-        assertTrue("the preview or spinner stayed after the repaint: $samples", cleared in 0..SPINNER_CLEAR_SAMPLES)
-        assertTrue(after.drop(cleared).none { it.loading || it.corner == PREVIEW })
+        val cleared = after.indexOfFirst { !it.loading && it.corner != PREVIEW && it.ready }
+        assertTrue("the preview, spinner or readiness did not settle after the repaint: $samples", cleared in 0..SPINNER_CLEAR_SAMPLES)
+        assertTrue(after.drop(cleared).none { it.loading || it.corner == PREVIEW || !it.ready })
     }
 
     private class Phases(val ready: Int, val dropped: Int, val repainted: Int?, val watched: Boolean) {

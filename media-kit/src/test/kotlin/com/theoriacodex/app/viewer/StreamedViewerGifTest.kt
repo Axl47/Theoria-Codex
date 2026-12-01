@@ -195,64 +195,6 @@ class StreamedViewerGifTest {
         assertNull(gif.decodeFrame(1))
     }
 
-    @Test
-    fun `a download that fails after the trailer arrived is settled against the newest committed bytes, not the view the player last indexed (ADR 0238)`() {
-        val failure = Result.failure<ReadyGif>(IOException("the bytes after the trailer failed"))
-        val gif = spool.gif(MediaMotionStart.INSTANT)
-        spool.arrive(endOfFrame(1))
-        gif.offer(spool.view, current = true)
-        assertEquals(false, gif.timeline.value?.complete)
-        spool.arrive(bytes.size.toLong())
-
-        gif.settleDownload(failure, spool.view, current = true, start = null)
-
-        assertEquals(true, gif.timeline.value?.complete)
-        val short = FakeSpool(bytes)
-        val cut = short.gif(MediaMotionStart.INSTANT)
-        short.arrive(endOfFrame(1))
-        cut.offer(short.view, current = true)
-        short.arrive(endOfFrame(2))
-        assertTrue(runCatching { cut.settleDownload(failure, short.view, current = true, start = null) }.exceptionOrNull() is IOException)
-    }
-
-    @Test
-    fun `a download result that arrives while the player still holds the previous transfer's view hands over to the live transfer instead of failing the old one (ADR 0238)`() {
-        val failure = Result.failure<ReadyGif>(IOException("the bytes after the trailer failed"))
-        val old = spool.gif(MediaMotionStart.INSTANT)
-        spool.arrive(endOfFrame(1))
-        old.offer(spool.view, current = true)
-        spool.restart()
-        spool.arrive(bytes.size.toLong())
-        val live = spool.view.transferId
-        assertTrue(live > old.transferId)
-        val replacement = spool.gif(MediaMotionStart.INSTANT)
-
-        val next = old.settleDownload(failure, spool.view, current = true, start = null)
-        assertEquals(null, replacement.settleDownload(failure, spool.view, current = true, start = null))
-
-        assertEquals(live, next)
-        assertEquals(false, old.timeline.value?.complete)
-        assertEquals(true, replacement.timeline.value?.complete)
-    }
-
-    @Test
-    fun `a read failure of the previous transfer that arrives after the spool moved on hands over to the live transfer, and the same failure without a restart ends the load (ADR 0238)`() {
-        val old = spool.gif(MediaMotionStart.INSTANT)
-        spool.arrive(endOfFrame(1))
-        old.offer(spool.view, current = true)
-        spool.unreadable = true
-        assertNull(old.decodeFrame(0))
-        val failure = checkNotNull(old.failure.value)
-        assertTrue(failure is IOException)
-        assertTrue(runCatching { old.settleFailure(failure, spool.view) }.exceptionOrNull() === failure)
-
-        spool.unreadable = false
-        spool.restart()
-
-        assertEquals(spool.view.transferId, old.settleFailure(failure, spool.view))
-        assertTrue(spool.view.transferId > old.transferId)
-    }
-
     private fun assertFrame(gif: StreamedViewerGif, frame: Int) {
         assertArrayEquals("frame $frame", played[frame].pixels, checkNotNull(gif.decodeFrame(frame)) { "frame $frame was not decoded" })
     }

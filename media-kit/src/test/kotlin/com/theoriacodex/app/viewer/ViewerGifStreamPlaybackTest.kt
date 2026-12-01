@@ -5,11 +5,13 @@ import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.gif.FrameOptions
 import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.GifFrameIndex
@@ -18,17 +20,20 @@ import com.theoriacodex.app.media.gif.decodeAll
 import com.theoriacodex.app.media.gif.extractFirstGifFramePrefix
 import com.theoriacodex.app.media.gif.randomGif
 import com.theoriacodex.app.media.spool.MediaSpool
+import com.theoriacodex.app.media.spool.PreparedGifFile
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.spool.SpoolLease
 import com.theoriacodex.app.media.spool.SpoolOrigin
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolRequest
+import com.theoriacodex.app.media.spool.SpoolView
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -211,28 +216,46 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a damaged block that arrives in the same spool update as the rest of frame 1 drops the player before it paints, while the download continues, and records a rejection before frame 1 (ADR 0238)`() {
-        val frameEnd = firstFrameEnd(gif)
-        val corrupt = gif.copyOf().also { it[frameEnd.toInt()] = UNKNOWN_BLOCK } + ByteArray(TRAILING_BYTES)
-        val host = ScriptedMediaHost(corrupt, bytesPerSecond = PACE_BYTES * MILLIS_PER_SECOND / HELD_CHUNK_MS).apply { holdWholeAfter = frameEnd - 1 }
-        playback(host) { _, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
-            until { lease.view.contiguousPrefix == frameEnd - 1 }
-            assertTrue(shown.isEmpty())
-            host.release()
-            until { shown.isNotEmpty() }
+    fun `a damaged block that arrives in the same spool update as the rest of frame 1 drops the player before it paints, while the download continues, and records a rejection before frame 1 (ADR 0238)`() =
+        runBlocking(Dispatchers.IO) {
+            withTimeout(TIMEOUT_MS) {
+                val frameEnd = firstFrameEnd(gif)
+                val corrupt = gif.copyOf().also { it[frameEnd.toInt()] = UNKNOWN_BLOCK } + ByteArray(TRAILING_BYTES)
+                val completeFile = temporary.newFile("s59.gif").apply { writeBytes(corrupt) }
+                val views = MutableStateFlow(SpoolView(1L, frameEnd - 1, corrupt.size.toLong(), null))
+                val ready = CompletableDeferred<PreparedGifFile>()
+                val stream = ViewerGifStream(
+                    path = MediaStartPath.NETWORK,
+                    currentView = { views.value },
+                    views = views,
+                    readSpool = { view, position, buffer, offset, length ->
+                        val count = minOf(length.toLong(), view.contiguousPrefix - position).toInt()
+                        if (count <= 0) 0 else corrupt.copyInto(buffer, offset, position.toInt(), position.toInt() + count).let { count }
+                    },
+                    awaitPreparedGif = { ready.await() },
+                )
+                val load = async { streamDecoded(stream, MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
+                delay(POLL_MS * 4)
+                assertEquals(frameEnd - 1, views.value.contiguousPrefix)
+                assertTrue(shown.isEmpty())
 
-            until { shown.last() == null }
-            val dropped = checkNotNull(shown.first())
-            assertEquals(2, shown.size)
-            assertEquals(1, checkNotNull(dropped.timeline.value).frames.frameCount)
-            assertNull(display.shownFrame(dropped.source))
-            assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
-            assertNull(lease.view.outcome)
-            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
-            assertEquals(MediaDecoder.MOVIE, start.decoder)
+                val singleJump = frameEnd + 16L
+                views.value = views.value.copy(contiguousPrefix = singleJump)
+                until { shown.size == 2 && shown.last() == null }
+                val dropped = checkNotNull(shown.first())
+                assertEquals(singleJump, views.value.contiguousPrefix)
+                assertEquals(1, checkNotNull(dropped.timeline.value).frames.frameCount)
+                assertNull(display.shownFrame(dropped.source))
+                assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+                assertNull(views.value.outcome)
+                assertTrue(load.isActive)
+
+                views.value = views.value.copy(contiguousPrefix = corrupt.size.toLong(), outcome = SpoolOutcome.Complete)
+                ready.complete(PreparedGifFile(completeFile, playsFromFile = false))
+                assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
+                assertEquals(MediaDecoder.MOVIE, start.decoder)
+            }
         }
-    }
 
     @Test
     fun `a frame the decoder cannot raster after frame 1 drops the player, records a rejection after frame 1 and takes the complete-file decoder (ADR 0238)`() {
@@ -486,9 +509,13 @@ class ViewerGifStreamPlaybackTest {
 
     private fun playback(host: ScriptedMediaHost, block: suspend CoroutineScope.(ScriptedMediaHost, SpoolLease) -> Unit) = runBlocking(Dispatchers.IO) {
         withTimeout(TIMEOUT_MS) {
-            spool = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
-            spool.open(SpoolRequest(URL, emptyMap()), AdmissionRole.ACTIVE) { lease -> block(host, lease) }
-            host.release()
+            spool = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission())
+            try {
+                spool.open(SpoolRequest(URL, emptyMap()), AdmissionRole.ACTIVE) { lease -> block(host, lease) }
+            } finally {
+                host.release()
+                spool.awaitQuiescent()
+            }
         }
     }
 

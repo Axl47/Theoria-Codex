@@ -36,6 +36,7 @@ data class ViewerRendererEvents(
     val onPlaybackCompleted: () -> Unit,
     val onError: (String) -> Unit,
     val onReady: () -> Unit,
+    val onLoading: () -> Unit = {},
     val onDurationKnown: (Long) -> Unit,
     val onTogglePlayback: () -> Unit,
     val onRestartPlayback: () -> Unit,

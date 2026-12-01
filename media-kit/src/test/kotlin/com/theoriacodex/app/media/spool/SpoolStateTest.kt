@@ -330,6 +330,25 @@ class SpoolStateTest {
         assertNull(unavailable.claimed(4).first.claimNext(4).second)
     }
 
+    @Test
+    fun `a completed spool transfer drops every claim and can never restart (ADR 0238)`() {
+        val (started, claim) = SpoolState.start(policy).claimed(1)
+        val headed = started.head(claim.id, SpoolHead(length = 200, validator = "\"v1\"", acceptsRanges = true))
+        val (rangedState, rangeClaim) = headed.claimed(4)
+        val completed = rangedState.written(claim, 100).written(rangeClaim, 100)
+
+        assertEquals(SpoolOutcome.Complete, completed.outcome)
+        assertTrue(completed.claims.isEmpty())
+        val transfer = completed.transferId
+        assertNull(completed.claimNext(4).second)
+        assertEquals(transfer, completed.claimNext(4).first.transferId)
+        assertEquals(transfer, completed.fallBack(rangeClaim.id).transferId)
+        assertEquals(transfer, completed.head(claim.id, SpoolHead(length = 200, validator = "\"v2\"", acceptsRanges = false)).transferId)
+        assertEquals(transfer, completed.endOfStream(claim.id).transferId)
+        assertEquals(transfer, completed.attemptFailed(claim.id, SpoolFailure.Http(HTTP_GONE)).transferId)
+        assertEquals(SpoolOutcome.Complete, completed.fallBack(rangeClaim.id).outcome)
+    }
+
     private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }
 
     private fun SpoolState.claimed(connections: Int): Pair<SpoolState, SpoolClaim> =

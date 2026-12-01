@@ -103,11 +103,16 @@ class ViewerGifHandOverTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
-                ViewerGifCompletePlayer(
-                    movie, DURATION_MS, aspectRatio = 1f, Modifier.fillMaxSize(), Modifier,
-                    ViewerRendererControls.feedCard(isActive = true), ViewerRendererEvents.feedCard {}, preview = {},
+                ViewerGifLoadingSlot(
+                    painted = movie.painted,
+                    modifier = Modifier.fillMaxSize(),
                     loadingPreview = { Box(Modifier.fillMaxSize().background(ComposeColor(PREVIEW))) },
-                )
+                ) {
+                    ViewerGifCompletePlayer(
+                        movie, DURATION_MS, aspectRatio = 1f, Modifier.fillMaxSize(), Modifier,
+                        ViewerRendererControls.feedCard(isActive = true), ViewerRendererEvents.feedCard {}, preview = {},
+                    )
+                }
             }
         }
         compose.mainClock.advanceTimeByFrame()
