@@ -27,6 +27,8 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.tinyDelayGif
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -264,6 +266,38 @@ class SpoolGifFetcherTest {
         assertTrue("the repaired download is still on disk", file.isFile)
         assertEquals(DataSource.DISK, fetch(spool, factory).also { it.source.close() }.dataSource)
         assertEquals(2, host.requests.size)
+    }
+
+    @Test
+    fun `a load right after a decode error waits for that discard, so it never gets the rejected file (ADR 0237)`() = fetchTest {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val spool = spool(host)
+        val armed = AtomicBoolean(false)
+        val entered = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val factory = SpoolGifFetcher.Factory({
+            if (armed.compareAndSet(true, false)) {
+                entered.complete(Unit)
+                resume.await()
+            }
+            spool
+        }, newStart = { null })
+        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
+        val first = imageRequest(ProgressiveGif.FEED_CARD)
+        servedFile(spool, factory, first)
+        try {
+            armed.set(true)
+            eviction.onError(first, ErrorResult(null, first, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+            entered.await()
+            val next = async { fetch(spool, factory).also { it.source.close() } }
+            withTimeoutOrNull(QUIET_MS) { next.await() }
+            resume.countDown()
+            next.await()
+        } finally {
+            resume.countDown()
+        }
+
+        assertEquals("the next load downloaded the file again", 2, host.requests.size)
     }
 
     @Test

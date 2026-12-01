@@ -52,7 +52,10 @@ class UndecodableImageEvictionTest {
     fun `an ImageDecoder failure on malformed or incomplete data drops the cached body and discards the spool file, and one reading the source keeps both (ADR 0108, 0237)`() {
         val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
         val discarded = mutableListOf<Any>()
-        val eviction = UndecodableImageEviction(cache) { request -> discarded += request.data }
+        val eviction = UndecodableImageEviction(cache) { request ->
+            assertNull("Coil's entry is gone before the spool hook runs", cache.openSnapshot(request.data.toString()))
+            discarded += request.data
+        }
         val malformed = "https://media.example/malformed.gif"
         val incomplete = "https://media.example/incomplete.gif"
         val unreadable = "https://media.example/unreadable.gif"

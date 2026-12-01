@@ -261,12 +261,14 @@ class MediaSpoolDiscardTest {
         val served = try {
             directory.setWritable(false)
             assumeFalse(directory.canWrite())
-            runCatching { restarted.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() } }.getOrNull()
+            runCatching { restarted.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() } }.getOrNull().also {
+                restarted.awaitQuiescent()
+            }
         } finally {
             directory.setWritable(true)
         }
         assertFalse("the stale file was served", served.contentEquals(broken))
-        restarted.awaitQuiescent()
+        assertTrue("the stale file could not be deleted", File(directory, request.key).isFile)
 
         val (origin, bytes) = restarted.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() }
 
@@ -324,12 +326,103 @@ class MediaSpoolDiscardTest {
 
     @Test
     fun `a discard of a published entry its timed-out drain dropped still deletes the file (ADR 0237)`() = spoolTest {
-        assertDroppedEntryDiscarded(pending = false)
+        assertDroppedEntryDiscarded(Drop.LATER)
+    }
+
+    @Test
+    fun `a discard that arrives after a timed-out drain dropped the published entry but before the drain ended still deletes the file (ADR 0237)`() =
+        spoolTest {
+            assertDroppedEntryDiscarded(Drop.AFTER_DROP)
+        }
+
+    @Test
+    fun `a late discard of a dropped entry never touches the entry that took its file (ADR 0237)`() = spoolTest {
+        assertDroppedEntryDiscarded(Drop.REPLACED)
+    }
+
+    @Test
+    fun `a published replacement beside a doomed file that a timed-out drain dropped is reused by the next open (ADR 0237)`() = spoolTest {
+        val host = ScriptedMediaHost(broken)
+        val directory = temporary.newFolder()
+        val spool = spool(host, directory)
+        val (reader, held, release) = holdComplete(spool)
+        reader.discard()
+        host.apply {
+            bytes = gif(MIB)
+            holdWholeAfter = HELD_BYTES
+            holdRanges = true
+            ignoresCancel = true
+        }
+        val replacement = try {
+            spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
+                until { host.heldBodies.get() > 0 }
+                val entry = lease.entry
+                entry.final.writeBytes(repaired)
+                entry.publish(entry.update { SpoolState.complete(repaired.size.toLong(), it.policy).attach() }.transferId)
+                entry.final
+            }
+        } finally {
+            host.release()
+        }
+        assertNotEquals("the replacement sits beside the doomed file", request.key, replacement.name)
+        assertNull("the timed-out drain dropped the replacement", spool.audit().entries[request.key])
+        val requestsBefore = host.requests.size
+
+        val (origin, bytes) = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() }
+
+        assertEquals(SpoolOrigin.COMPLETE, origin)
+        assertArrayEquals(repaired, bytes)
+        assertEquals(requestsBefore, host.requests.size)
+        release.complete(Unit)
+        held.await()
+    }
+
+    @Test
+    fun `a doomed entry's path stays its own after something else deletes the file, so its burial never deletes the replacement (ADR 0237)`() =
+        spoolTest {
+            val host = ScriptedMediaHost(broken)
+            val directory = temporary.newFolder()
+            val spool = spool(host, directory)
+            val (reader, held, release) = holdComplete(spool)
+            val doomedPath = reader.awaitComplete()
+            reader.discard()
+            assertTrue(doomedPath.delete())
+            host.bytes = repaired
+
+            val replacement = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+            release.complete(Unit)
+            held.await()
+            spool.awaitQuiescent()
+
+            assertNotEquals("the replacement never took the doomed path", doomedPath, replacement)
+            assertArrayEquals(repaired, replacement.readBytes())
+        }
+
+    @Test
+    fun `a late discard of an entry whose file was deleted never touches a later doomed entry at the same path (ADR 0237)`() = spoolTest {
+        val host = ScriptedMediaHost(broken)
+        val directory = temporary.newFolder()
+        val spool = spool(host, directory)
+        val (first, firstTransfer) = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry to lease.view.transferId }
+        spool.discard(first, firstTransfer)
+        host.bytes = repaired
+        val (reader, held, release) = holdComplete(spool)
+        val file = reader.awaitComplete()
+        assertEquals("the later entry took the same path", first.final, file)
+        reader.discard()
+        assertNull(spool.audit().entries[request.key])
+
+        spool.discard(first, firstTransfer)
+
+        assertArrayEquals("the doomed reader's file is untouched", repaired, file.readBytes())
+        release.complete(Unit)
+        held.await()
+        until { !file.exists() }
     }
 
     @Test
     fun `a discard waiting on a drain that times out and drops the published entry still deletes the file (ADR 0237)`() = spoolTest {
-        assertDroppedEntryDiscarded(pending = true)
+        assertDroppedEntryDiscarded(Drop.PENDING)
     }
 
     @Test
@@ -408,14 +501,27 @@ class MediaSpoolDiscardTest {
             spool.awaitQuiescent()
         }
 
-    private suspend fun CoroutineScope.assertDroppedEntryDiscarded(pending: Boolean) {
+    private enum class Drop { LATER, PENDING, AFTER_DROP, REPLACED }
+
+    private suspend fun CoroutineScope.assertDroppedEntryDiscarded(mode: Drop) {
         val host = ScriptedMediaHost(gif(MIB)).apply {
             holdWholeAfter = HELD_BYTES
             holdRanges = true
             ignoresCancel = true
         }
         val directory = temporary.newFolder()
-        val spool = spool(host, directory, drainMs = if (pending) PENDING_DRAIN_MS else SHORT_DRAIN_MS)
+        val armed = AtomicBoolean(false)
+        val paused = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val requested = CompletableDeferred<Unit>()
+        val observer = SpoolLockObserver { site, _, _ ->
+            if (site == SpoolLockSite.DISCARD) requested.complete(Unit)
+            if (site == SpoolLockSite.FENCE && armed.compareAndSet(true, false)) {
+                paused.complete(Unit)
+                resume.await()
+            }
+        }
+        val spool = spool(host, directory, drainMs = if (mode == Drop.PENDING) PENDING_DRAIN_MS else SHORT_DRAIN_MS, observer = observer)
         val published = CompletableDeferred<Pair<SpoolEntry, Long>>()
         val first = async {
             spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
@@ -424,24 +530,52 @@ class MediaSpoolDiscardTest {
                 entry.final.writeBytes(broken)
                 val state = entry.update { SpoolState.complete(broken.size.toLong(), it.policy).attach() }
                 entry.publish(state.transferId)
+                armed.set(mode == Drop.AFTER_DROP)
                 published.complete(entry to state.transferId)
             }
         }
         val (entry, transferId) = published.await()
         try {
-            if (pending) {
-                until { spool.audit().ops[request.key] == "DRAIN" }
-                spool.discard(entry, transferId)
-                first.await()
-            } else {
-                first.await()
-                assertNull("the timed-out drain dropped the entry", spool.audit().entries[request.key])
-                assertTrue(entry.final.isFile)
-                spool.discard(entry, transferId)
+            when (mode) {
+                Drop.PENDING -> {
+                    until { spool.audit().ops[request.key] == "DRAIN" }
+                    val discard = async { spool.discard(entry, transferId) }
+                    requested.await()
+                    assertSame("the discard reached the drain before it dropped the entry", entry, spool.audit().entries[request.key])
+                    discard.await()
+                    first.await()
+                }
+                Drop.AFTER_DROP -> {
+                    paused.await()
+                    assertNull("the drain dropped the entry", spool.audit().entries[request.key])
+                    assertEquals("the drain still holds the key", "DRAIN", spool.audit().ops[request.key])
+                    val discard = async { spool.discard(entry, transferId) }
+                    requested.await()
+                    resume.countDown()
+                    discard.await()
+                    first.await()
+                }
+                Drop.LATER, Drop.REPLACED -> {
+                    first.await()
+                    assertNull("the timed-out drain dropped the entry", spool.audit().entries[request.key])
+                    assertTrue(entry.final.isFile)
+                }
             }
         } finally {
+            resume.countDown()
             host.release()
         }
+        if (mode == Drop.REPLACED) {
+            val (origin, bytes) = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                spool.discard(entry, transferId)
+                lease.origin to lease.awaitComplete().readBytes()
+            }
+            assertEquals("the next open took the dropped entry's file", SpoolOrigin.COMPLETE, origin)
+            assertArrayEquals(broken, bytes)
+            assertNotNull("the late discard left the new entry alone", spool.audit().entries[request.key])
+            return
+        }
+        if (mode == Drop.LATER) spool.discard(entry, transferId)
         assertFalse("the discard deleted the dropped entry's file", entry.final.exists())
         host.bytes = repaired
         val (origin, bytes) = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() }
