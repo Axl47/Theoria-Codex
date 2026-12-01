@@ -75,6 +75,7 @@ internal class ReleaseDiscovery(
     private val stateStore: UpdateStateStore,
     private val scope: CoroutineScope,
     private val nowProvider: () -> Long,
+    private val beforePublish: (List<RemoteUpdate>?) -> Unit = {},
 ) {
     private val admission = Mutex()
     private var inFlight: Deferred<Result<Unit>>? = null
@@ -124,6 +125,9 @@ internal class ReleaseDiscovery(
             stateStore.update { current -> DiscoveryPolicy.afterDiscovery(current, response, now).also { committed = it } }
         }
         val saved = committed.takeIf { write.isSuccess }
+        if (saved != null) {
+            runCatchingPreservingCancellation { beforePublish(saved.releaseFeedCache?.entries) }
+        }
         val failure = response.exceptionOrNull() ?: write.exceptionOrNull()
             ?: saved?.retryNotBeforeEpochMs
                 ?.takeIf { response.getOrNull() is ReleaseFeedResponse.Throttled }

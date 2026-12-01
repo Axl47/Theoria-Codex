@@ -11,9 +11,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ReleaseDiscoveryTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     private var now = 1_000_000L
     private val feed = ScriptedFeed()
     private val store = FakeUpdateStateStore()
@@ -21,42 +25,42 @@ class ReleaseDiscoveryTest {
     private val newer = sampleRemote(releaseId = 13L, versionCode = 13)
 
     private fun TestScope.updater(installed: Int = 10, feedClient: UpdateFeedClient = feed) =
-        testUpdater(backgroundScope, feedClient, store, { now }, { installed })
+        testUpdater(backgroundScope, feedClient, store, { now }, { installed }, temporary.root)
 
     @Test
     fun `a cached list answers automatic checks until the cooldown ends, then asks with its ETag (ADR 0237)`() = runTest {
         feed.serve(release, etag = "\"v1\"")
         val updater = updater()
 
-        assertEquals(release, updater.checkForEligibleUpdate { }.getOrNull())
+        assertEquals(release, updater.checkForEligibleUpdate().getOrNull())
         assertEquals(ReleaseFeedCache(listOf(release), "\"v1\""), store.snapshot.releaseFeedCache)
         assertEquals(now + DiscoveryPolicy.SUCCESS_COOLDOWN_MS, store.snapshot.nextAutomaticCheckAtEpochMs)
 
         now += DiscoveryPolicy.SUCCESS_COOLDOWN_MS - 1L
-        assertEquals(release, updater.checkForEligibleUpdate { }.getOrNull())
+        assertEquals(release, updater.checkForEligibleUpdate().getOrNull())
         assertEquals(listOf<String?>(null), feed.etags)
 
         now += 2L
         feed.answer = { ReleaseFeedResponse.NotModified }
-        assertEquals(release, updater.checkForEligibleUpdate { }.getOrNull())
+        assertEquals(release, updater.checkForEligibleUpdate().getOrNull())
         assertEquals(listOf(null, "\"v1\""), feed.etags)
     }
 
     @Test
     fun `a 304 after a restart keeps the cached list and judges it by the current version and decisions (ADR 0237)`() = runTest {
         feed.serve(release, etag = "\"v1\"")
-        updater(installed = 10).checkForEligibleUpdate { }
+        updater(installed = 10).checkForEligibleUpdate()
         now += DiscoveryPolicy.SUCCESS_COOLDOWN_MS + 1L
         feed.answer = { ReleaseFeedResponse.NotModified }
 
-        assertNull(updater(installed = 12).checkForEligibleUpdate { }.getOrNull())
+        assertNull(updater(installed = 12).checkForEligibleUpdate().getOrNull())
         assertEquals(ReleaseFeedCache(listOf(release), "\"v1\""), store.snapshot.releaseFeedCache)
         assertEquals(now + DiscoveryPolicy.SUCCESS_COOLDOWN_MS, store.snapshot.nextAutomaticCheckAtEpochMs)
         assertEquals(release.releaseId, store.snapshot.lastSeenReleaseId)
 
         now += DiscoveryPolicy.SUCCESS_COOLDOWN_MS + 1L
         store.snapshot = store.snapshot.copy(ignoredReleaseId = release.releaseId)
-        assertNull(updater(installed = 10).checkForEligibleUpdate { }.getOrNull())
+        assertNull(updater(installed = 10).checkForEligibleUpdate().getOrNull())
         assertEquals(listOf(null, "\"v1\"", "\"v1\""), feed.etags)
     }
 
@@ -64,12 +68,12 @@ class ReleaseDiscoveryTest {
     fun `a 304 without a cached list gets one unconditional retry inside the same check (ADR 0237)`() = runTest {
         feed.queued += { ReleaseFeedResponse.NotModified }
         feed.serve(release, etag = "\"v2\"")
-        assertEquals(release, updater().checkForEligibleUpdate { }.getOrNull())
+        assertEquals(release, updater().checkForEligibleUpdate().getOrNull())
         assertEquals(listOf<String?>(null, null), feed.etags)
 
         store.snapshot = UpdateStateSnapshot()
         feed.answer = { ReleaseFeedResponse.NotModified }
-        assertTrue(updater().checkForEligibleUpdate { }.isFailure)
+        assertTrue(updater().checkForEligibleUpdate().isFailure)
         assertEquals(4, feed.calls)
         assertNull(store.snapshot.releaseFeedCache)
         assertEquals(now + DiscoveryPolicy.FAILURE_COOLDOWN_MS, store.snapshot.nextAutomaticCheckAtEpochMs)
@@ -83,7 +87,7 @@ class ReleaseDiscoveryTest {
         )
         feed.serve(newer)
 
-        updater().checkForEligibleUpdate { }
+        updater().checkForEligibleUpdate()
 
         assertEquals(listOf<String?>("\"old\""), feed.etags)
         assertEquals(ReleaseFeedCache(listOf(newer), etag = null), store.snapshot.releaseFeedCache)
@@ -96,12 +100,12 @@ class ReleaseDiscoveryTest {
         feed.answer = { ReleaseFeedResponse.Throttled(retryAfterSeconds = 60L, resetEpochSeconds = null) }
         val updater = updater()
 
-        val held = updater.checkForEligibleUpdate { }.exceptionOrNull()
+        val held = updater.checkForEligibleUpdate().exceptionOrNull()
         assertEquals(now + DiscoveryPolicy.MIN_THROTTLE_HOLD_MS, (held as UpdateCheckHeldException).retryNotBeforeEpochMs)
         assertEquals(now + DiscoveryPolicy.MIN_THROTTLE_HOLD_MS, store.snapshot.retryNotBeforeEpochMs)
 
         now += DiscoveryPolicy.MIN_THROTTLE_HOLD_MS - 1L
-        updater.checkForEligibleUpdate { }
+        updater.checkForEligibleUpdate()
         assertTrue(updater.checkNow().exceptionOrNull() is UpdateCheckHeldException)
         assertEquals(1, feed.calls)
 
@@ -118,11 +122,11 @@ class ReleaseDiscoveryTest {
     fun `a failed check keeps the cached list, retries after fifteen minutes and only a manual check reports it (ADR 0237)`() = runTest {
         feed.serve(release)
         val updater = updater()
-        updater.checkForEligibleUpdate { }
+        updater.checkForEligibleUpdate()
         now += DiscoveryPolicy.SUCCESS_COOLDOWN_MS + 1L
         feed.answer = { throw IOException("offline") }
 
-        assertEquals(release, updater.checkForEligibleUpdate { }.getOrNull())
+        assertEquals(release, updater.checkForEligibleUpdate().getOrNull())
         assertEquals(listOf(release), store.snapshot.releaseFeedCache?.entries)
         assertEquals(now + DiscoveryPolicy.FAILURE_COOLDOWN_MS, store.snapshot.nextAutomaticCheckAtEpochMs)
         assertEquals(ReleaseFeedState(listOf(release), ReleaseFeedPhase.Unavailable), updater.feed.value)
@@ -135,7 +139,7 @@ class ReleaseDiscoveryTest {
         feed.serve()
         val updater = updater()
 
-        assertNull(updater.checkForEligibleUpdate { }.getOrNull())
+        assertNull(updater.checkForEligibleUpdate().getOrNull())
         assertEquals(ReleaseFeedCache(emptyList(), etag = null), store.snapshot.releaseFeedCache)
         assertEquals(emptyList<RemoteUpdate>(), updater.releaseHistory())
         assertEquals(1, feed.calls)
@@ -152,7 +156,7 @@ class ReleaseDiscoveryTest {
         )
         val client = GitHubReleaseFeedClient("owner", "repo", "app.apk", http)
 
-        assertTrue(updater(feedClient = client).checkForEligibleUpdate { }.isFailure)
+        assertTrue(updater(feedClient = client).checkForEligibleUpdate().isFailure)
 
         assertEquals(DiscoveryPolicy.BUDGET_MS, testScheduler.currentTime)
         assertEquals(listOf(FIRST_PAGE, next), http.urls)
@@ -169,7 +173,7 @@ class ReleaseDiscoveryTest {
         }
         val updater = updater()
 
-        val automatic = async { updater.checkForEligibleUpdate { } }
+        val automatic = async { updater.checkForEligibleUpdate() }
         val manual = async { updater.checkNow() }
         val history = async { updater.releaseHistory() }
         runCurrent()
@@ -185,7 +189,7 @@ class ReleaseDiscoveryTest {
     fun `a manual check skips the success cooldown, repeats within a minute reuse it, later ones ask again (ADR 0237)`() = runTest {
         feed.serve(release)
         val updater = updater()
-        updater.checkForEligibleUpdate { }
+        updater.checkForEligibleUpdate()
 
         assertEquals(release, updater.checkNow().getOrNull())
         assertEquals(2, feed.calls)
@@ -205,7 +209,7 @@ class ReleaseDiscoveryTest {
             ReleaseFeedResponse.Releases(listOf(release), etag = null)
         }
         val updater = updater()
-        val automatic = async { updater.checkForEligibleUpdate { } }
+        val automatic = async { updater.checkForEligibleUpdate() }
         runCurrent()
         val manual = async { updater.checkNow() }
         runCurrent()
@@ -225,7 +229,7 @@ class ReleaseDiscoveryTest {
         )
         feed.serve(release)
 
-        assertEquals(release, updater().checkForEligibleUpdate { }.getOrNull())
+        assertEquals(release, updater().checkForEligibleUpdate().getOrNull())
         assertEquals(1, feed.calls)
         val full = UpdateStateSnapshot(
             nextAutomaticCheckAtEpochMs = now + DiscoveryPolicy.SUCCESS_COOLDOWN_MS,
@@ -256,7 +260,7 @@ class ReleaseDiscoveryTest {
         }
         assertEquals(ReleaseFeedState(), updater.feed.value)
 
-        updater.checkForEligibleUpdate { }
+        updater.checkForEligibleUpdate()
 
         assertEquals(ReleaseFeedState(listOf(release), ReleaseFeedPhase.Checking), seenAtRequest)
         assertEquals(pending, store.snapshot.lastInstalledChangelog)

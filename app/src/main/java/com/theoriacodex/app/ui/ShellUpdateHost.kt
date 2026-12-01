@@ -1,61 +1,118 @@
 package com.theoriacodex.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.theoriacodex.app.appshell.AppShellUiState
-import com.theoriacodex.app.appshell.StartupUpdateChoice
-import com.theoriacodex.app.update.StartupUpdateState
-import com.theoriacodex.app.update.StartupUpdateWorkflowState
-import com.theoriacodex.app.update.toReleaseHistoryEntry
+import com.theoriacodex.app.appshell.UpdateSheetContent
+import com.theoriacodex.app.appshell.UpdateSheetPrimary
+import com.theoriacodex.app.applock.appLockViewModel
+import com.theoriacodex.app.update.AndroidApkInstaller
+import com.theoriacodex.app.update.ApkInstaller
 
 @Composable
 internal fun ShellUpdateHost(shell: TheoriaShell, appShellState: AppShellUiState) {
     val owner = shell.appShellOwner
-    val startup = appShellState.startup
-    val prompt = startup.choice?.takeIf { startup.updateState is StartupUpdateState.AwaitingUserChoice }
-    if (prompt == null && !startup.actionLocked) return
+    val installer = rememberShellApkInstaller(shell)
+    val scope = rememberCoroutineScope()
+    val content = appShellState.updateSheetContent ?: return
+    val install: () -> Unit = { owner.installUpdate(installer, scope) }
     Dialog(
-        onDismissRequest = { if (prompt != null) owner.dismissUpdatePrompt() },
+        onDismissRequest = owner::dismissUpdateSheet,
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
     ) {
-        if (prompt != null) {
-            StartupUpdatePromptCard(
-                releases = appShellState.startupReleaseHistory.ifEmpty { listOf(prompt.toReleaseHistoryEntry()) },
+        when (content) {
+            is UpdateSheetContent.Prompt -> UpdatePromptCard(
+                releases = appShellState.updateHistory,
                 installedVersionCode = rememberInstalledVersionCode(shell),
-                actionEnabled = !startup.actionLocked,
-                onYes = { owner.chooseUpdate(StartupUpdateChoice.INSTALL) },
-                onNo = { owner.chooseUpdate(StartupUpdateChoice.SKIP) },
-                onRemindLater = { owner.chooseUpdate(StartupUpdateChoice.REMIND_LATER) },
+                primaryLabel = content.primary.label,
+                onPrimary = when (content.primary) {
+                    UpdateSheetPrimary.Download -> owner::downloadUpdate
+                    UpdateSheetPrimary.Install -> install
+                },
+                onSkip = owner::skipUpdate,
+                onRemindLater = owner::remindUpdateLater,
             )
-        } else {
-            UpdateProgressCard(startup, owner::continueCurrentVersion)
+            is UpdateSheetContent.Progress -> UpdateOperationCard(owner::continueCurrentVersion) {
+                CircularProgressIndicator()
+                Text(content.status)
+            }
+            is UpdateSheetContent.Ready -> UpdateOperationCard(owner::continueCurrentVersion) {
+                Text("Update available (${content.tagName})")
+                content.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Button(onClick = install) { Text(UpdateSheetPrimary.Install.label) }
+            }
+            is UpdateSheetContent.Failed -> UpdateOperationCard(owner::dismissFailedUpdate) {
+                Text(content.message, color = MaterialTheme.colorScheme.error)
+                Button(onClick = owner::downloadUpdate) { Text("Retry") }
+            }
         }
     }
 }
 
 @Composable
-private fun UpdateProgressCard(startup: StartupUpdateWorkflowState, onContinue: () -> Unit) {
+private fun rememberShellApkInstaller(shell: TheoriaShell): ApkInstaller {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lock = appLockViewModel()
+    val owner = shell.appShellOwner
+    val updater = shell.updates.updater
+    val installerResult = rememberLauncherForActivityResult(StartActivityForResult()) {
+        owner.reconcileUpdate(updater)
+    }
+    val settingsResult = rememberLauncherForActivityResult(StartActivityForResult()) {
+        owner.reconcileUpdate(updater, shell.appContext.packageManager.canRequestPackageInstalls())
+    }
+    LaunchedEffect(updater) {
+        if (shell.updates.enabled) owner.reconcileUpdate(updater)
+    }
+    return remember(activity, lifecycle, lock, installerResult, settingsResult) {
+        AndroidApkInstaller(
+            context = shell.appContext,
+            isPresentable = {
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    activity?.isInPictureInPictureMode != true &&
+                    !lock.locked
+            },
+            launchInstaller = installerResult::launch,
+            launchSettings = settingsResult::launch,
+        )
+    }
+}
+
+@Composable
+private fun UpdateOperationCard(onContinue: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp).padding(horizontal = 16.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (!startup.awaitingInstallerReturn && !startup.awaitingUnknownSources) CircularProgressIndicator()
-            Text(startup.statusMessage)
+            content()
             TextButton(onClick = onContinue) { Text("Continue current version") }
         }
     }

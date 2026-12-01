@@ -39,7 +39,6 @@ import com.theoriacodex.app.sourceauth.InMemoryPixivPkceSessionStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.app.statistics.AppUsageTracker
 import com.theoriacodex.app.update.ApkDownloadManager
-import com.theoriacodex.app.update.ApkInstaller
 import com.theoriacodex.app.update.ApkUpdateValidator
 import com.theoriacodex.app.update.AppUpdater
 import com.theoriacodex.app.update.FileBackedUpdateStateStore
@@ -162,9 +161,7 @@ class JourneyAppContainer(
     )
     override val updates = UpdateDependencies(
         AppUpdater(appContext, feed, ApkDownloadManager(appContext, "fixture.apk"),
-            ApkUpdateValidator(appContext), object : ApkInstaller {
-                override fun launchInstaller(apkFile: File): Result<Unit> = error("Fixture cannot install APKs")
-            }, updateState, scope = ownerScope),
+            ApkUpdateValidator(appContext), updateState, scope = ownerScope),
         updaterEnabled,
     )
     private val tagAffinity = shareTagAffinityInputs(ownerScope, settings, content, content, data.savedSearches, statistics)

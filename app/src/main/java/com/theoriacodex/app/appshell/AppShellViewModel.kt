@@ -4,37 +4,46 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.ui.state.RouteStateOwner
-import com.theoriacodex.app.update.StartupUpdateWorkflowEffect
-import com.theoriacodex.app.update.StartupUpdateWorkflowEvent
-import com.theoriacodex.app.update.StartupUpdateWorkflowReducer
-import com.theoriacodex.app.update.StartupUpdateWorkflowState
+import com.theoriacodex.app.update.ApkInstaller
+import com.theoriacodex.app.update.AppUpdater
 import com.theoriacodex.app.update.PendingPostInstallChangelog
 import com.theoriacodex.app.update.ReleaseChangelogEntry
 import com.theoriacodex.app.update.RemoteUpdate
-import com.theoriacodex.app.update.StartupUpdateOperations
-import com.theoriacodex.app.update.StartupUpdateOutcome
+import com.theoriacodex.app.update.UpdateKey
+import com.theoriacodex.app.update.UpdateState
+import com.theoriacodex.app.update.key
 import com.theoriacodex.app.update.mergeReleaseHistory
+import com.theoriacodex.app.update.release
 import com.theoriacodex.app.update.toReleaseHistoryEntry
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 internal data class AppShellUiState(
-    val startup: StartupUpdateWorkflowState = StartupUpdateWorkflowState(),
     val pendingIncomingUri: PendingIncomingUri? = null,
-    val startupReleaseHistory: List<ReleaseChangelogEntry> = emptyList(),
+    val updateSheet: UpdateSheet? = null,
+    val updateHistory: List<ReleaseChangelogEntry> = emptyList(),
+    val updateTarget: UpdateState = UpdateState.Unloaded,
+    val releases: List<RemoteUpdate>? = null,
     val latestInstalledChangelog: PendingPostInstallChangelog? = null,
     val postInstallChangelog: PendingPostInstallChangelog? = null,
     val postInstallReleaseHistory: List<ReleaseChangelogEntry> = emptyList(),
-)
+) {
+    val updateSheetContent: UpdateSheetContent?
+        get() = updateSheet?.let { updateSheetContent(it, updateTarget, releases) }
+}
 
 internal sealed interface AppShellAction {
     data class AcceptIncomingUri(
@@ -44,12 +53,10 @@ internal sealed interface AppShellAction {
     ) : AppShellAction
 
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
-    data class UpdateStartup(val event: StartupUpdateWorkflowEvent) : AppShellAction
     data object ExternalEntry : AppShellAction
 }
 
 internal sealed interface AppShellEffect {
-    data class Startup(val effect: StartupUpdateWorkflowEffect) : AppShellEffect
     data class UpdateFailed(val message: String) : AppShellEffect
 }
 
@@ -59,7 +66,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
 ) : ViewModel(), RouteStateOwner<AppShellUiState, AppShellAction, AppShellEffect> {
     private val workScope = scopeOverride ?: viewModelScope
     private var updateEnvironment: UpdateEnvironment? = null
-    private val updateJob = SoleJob(workScope)
+    private val decisionJob = SoleJob(workScope)
     private val incomingUriWorkflow = IncomingUriWorkflow(savedStateHandle)
     private var externalEntry = incomingUriWorkflow.pending.value != null
     private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
@@ -77,7 +84,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
                     isCodexImport = action.isCodexImport,
                 )
                 mutableState.update { it.copy(pendingIncomingUri = pending) }
-                withdrawPromptForExternalEntry()
+                withdrawOfferForExternalEntry()
             }
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)
@@ -85,159 +92,197 @@ internal class AppShellViewModel @JvmOverloads constructor(
                     pendingIncomingUri = incomingUriWorkflow.pending.value,
                 ) }
             }
-            is AppShellAction.UpdateStartup -> {
-                var effect: StartupUpdateWorkflowEffect? = null
-                mutableState.update { current ->
-                    val transition = StartupUpdateWorkflowReducer.reduce(current.startup, action.event)
-                    effect = transition.effect
-                    current.copy(startup = transition.state)
-                }
-                effect?.let { effectChannel.trySend(AppShellEffect.Startup(it)) }
-            }
-            AppShellAction.ExternalEntry -> withdrawPromptForExternalEntry()
+            AppShellAction.ExternalEntry -> withdrawOfferForExternalEntry()
         }
     }
 
-    fun beginStartup(updater: StartupUpdateOperations, installedVersion: Int, enabled: Boolean) {
+    fun beginStartup(updater: AppUpdater, installedVersion: Int, enabled: Boolean) {
         if (updateEnvironment != null || !enabled) return
-        updateEnvironment = UpdateEnvironment(updater, installedVersion)
+        val environment = UpdateEnvironment(updater, installedVersion)
+        updateEnvironment = environment
         val checkedThisVisit = savedStateHandle.get<Int>(KEY_CHECKED_VERSION) == installedVersion
         savedStateHandle[KEY_CHECKED_VERSION] = installedVersion
-        launchUpdate {
-            loadInstalledChangelog()
-            if (checkedThisVisit) return@launchUpdate
-            val remote = updater.checkForEligibleUpdate(::updaterState).getOrThrow()
-            loadInstalledHistory()
-            val history = remote?.let {
-                mergeReleaseHistory(updater.releaseHistory(), state.value.latestInstalledChangelog)
-                    .filter { it.versionCode > installedVersion && it.versionCode <= remote.versionCode }
-            }
-            if (remote == null || history == null || externalEntry) {
-                event(StartupUpdateWorkflowEvent.NoEligibleUpdate)
-            } else {
-                mutableState.update { it.copy(startupReleaseHistory = history.ifEmpty { listOf(remote.toReleaseHistoryEntry()) }) }
-                event(StartupUpdateWorkflowEvent.EligibleUpdateFound(remote))
+        observeTarget(updater)
+        observeInstalledNotes(environment)
+        workScope.launch {
+            quietly {
+                updater.reconcile()
+                restoreOperationSheet(updater.target.value)
+                if (!checkedThisVisit) offerEligibleUpdate(environment)
             }
         }
     }
 
-    fun chooseUpdate(choice: StartupUpdateChoice) {
-        val environment = updateEnvironment ?: return
-        val remote = state.value.startup.choice ?: return
-        if (state.value.startup.actionLocked || updateJob.isBusy) return
-        event(StartupUpdateWorkflowEvent.InstallStarted)
-        if (choice == StartupUpdateChoice.INSTALL) updaterState(com.theoriacodex.app.update.StartupUpdateState.Downloading(null))
-        launchUpdate {
-            when (choice) {
-                StartupUpdateChoice.INSTALL -> {
-                    environment.updater.onUserChoseYes(remote)
-                    finishInstall(environment.updater.installUpdate(remote, ::updaterState))
-                }
-                StartupUpdateChoice.SKIP -> {
-                    environment.updater.onUserChoseNo(remote)
-                    event(StartupUpdateWorkflowEvent.ContinuedToApp)
-                }
-                StartupUpdateChoice.REMIND_LATER -> {
-                    environment.updater.onUserChoseRemindLater(remote)
-                    event(StartupUpdateWorkflowEvent.ContinuedToApp)
-                }
-            }
-            mutableState.update { it.copy(startupReleaseHistory = emptyList()) }
-        }
+    fun downloadUpdate() {
+        val updater = updateEnvironment?.updater ?: return
+        val release = actionableRelease() ?: return
+        if (updater.download(release)) markActed(updater, release.key)
     }
 
-    fun onInstallerReturn(installedVersion: Int) {
-        val environment = updateEnvironment ?: return
-        val current = state.value.startup
-        val remote = current.pendingInstall ?: return
-        launchUpdate {
-            if (current.awaitingUnknownSources) {
-                val outcome = environment.updater.retryPendingInstall(remote, ::updaterState)
-                if (outcome is StartupUpdateOutcome.AwaitingUnknownSources) {
-                    failUpdate("Install permission was not granted")
-                } else finishInstall(outcome)
-            } else if (current.awaitingInstallerReturn) {
-                event(if (installedVersion >= remote.versionCode) StartupUpdateWorkflowEvent.ContinuedToApp
-                    else StartupUpdateWorkflowEvent.InstallerStillPending)
-            }
-        }
+    fun installUpdate(installer: ApkInstaller, host: CoroutineScope) {
+        val updater = updateEnvironment?.updater ?: return
+        val release = actionableRelease() ?: return
+        if (updater.install(release.key, installer, host)) markActed(updater, release.key)
     }
 
-    fun unknownSourcesSettingsUnavailable() {
-        if (state.value.startup.awaitingUnknownSources) failUpdate("Could not open install permission settings")
-    }
+    fun skipUpdate() = decideOnOffer { updater, release -> updater.skip(release) }
+
+    fun remindUpdateLater() = decideOnOffer { updater, release -> updater.remindLater(release) }
 
     fun continueCurrentVersion() {
-        updateJob.cancel()
-        event(StartupUpdateWorkflowEvent.ContinuedToApp)
-        mutableState.update { it.copy(startupReleaseHistory = emptyList()) }
+        val updater = updateEnvironment?.updater ?: return
+        val release = state.value.updateSheet?.release ?: return
+        updater.cancel(release.key)
+        val failed = (updater.target.value as? UpdateState.Idle)?.failure?.release?.key
+        if (failed != release.key) dismissUpdateSheet()
     }
 
-    fun dismissUpdatePrompt() {
-        val startup = state.value.startup
-        if (startup.choice == null || startup.actionLocked) return
-        event(StartupUpdateWorkflowEvent.ContinuedToApp)
-        mutableState.update { it.copy(startupReleaseHistory = emptyList()) }
+    fun dismissFailedUpdate() {
+        val updater = updateEnvironment?.updater ?: return
+        val release = state.value.updateSheet?.release ?: return
+        dismissUpdateSheet()
+        updater.clearFailure(release.key)
+    }
+
+    fun dismissUpdateSheet() {
+        savedStateHandle.remove<String>(KEY_OPERATION)
+        mutableState.update { it.copy(updateSheet = null, updateHistory = emptyList()) }
+    }
+
+    fun reconcileUpdate(updater: AppUpdater, permissionGranted: Boolean? = null) {
+        workScope.launch {
+            quietly {
+                if (permissionGranted == null) updater.reconcile() else updater.permissionResult(permissionGranted)
+            }
+        }
     }
 
     fun dismissPostInstallChangelog() {
         val updater = updateEnvironment?.updater ?: return
+        val notes = state.value.postInstallChangelog ?: return
+        workScope.launch { quietly { updater.dismissInstalledNotes(notes) } }
+    }
+
+    private fun observeTarget(updater: AppUpdater) {
         workScope.launch {
-            runCatchingPreservingCancellation { updater.dismissPostInstallChangelog() }.onSuccess {
-                mutableState.update { it.copy(postInstallChangelog = null, postInstallReleaseHistory = emptyList()) }
+            updater.target
+                .onEach { target -> mutableState.update { it.copy(updateTarget = target) } }
+                .drop(1)
+                .collect(::announceUnseenFailure)
+        }
+    }
+
+    private fun observeInstalledNotes(environment: UpdateEnvironment) {
+        workScope.launch {
+            combine(environment.updater.installedNotes, environment.updater.feed) { notes, feed -> notes to feed }
+                .collect { (notes, feed) ->
+                    val unseen = notes.unseen
+                    val history = unseen?.let { installedHistory(it, feed.releases, environment.installedVersion) }
+                    mutableState.update { it.copy(
+                        releases = feed.releases,
+                        latestInstalledChangelog = notes.latest,
+                        postInstallChangelog = unseen,
+                        postInstallReleaseHistory = history.orEmpty(),
+                    ) }
+                }
+        }
+    }
+
+    private fun installedHistory(
+        installed: PendingPostInstallChangelog,
+        releases: List<RemoteUpdate>?,
+        installedVersion: Int,
+    ): List<ReleaseChangelogEntry> {
+        val after = installed.fromVersionCode ?: (installed.versionCode - 1)
+        return mergeReleaseHistory(releases.orEmpty(), installed)
+            .filter { it.versionCode > after && it.versionCode <= installedVersion }
+            .ifEmpty { listOf(installed.toReleaseHistoryEntry()) }
+    }
+
+    private suspend fun offerEligibleUpdate(environment: UpdateEnvironment) {
+        val remote = environment.updater.checkForEligibleUpdate().getOrThrow() ?: return
+        if (externalEntry || state.value.updateSheet != null) return
+        val history = mergeReleaseHistory(
+            environment.updater.feed.value.releases.orEmpty(),
+            environment.updater.installedNotes.value.latest,
+        ).filter { it.versionCode > environment.installedVersion && it.versionCode <= remote.versionCode }
+        mutableState.update { it.copy(
+            updateSheet = UpdateSheet(remote, offer = true),
+            updateHistory = history.ifEmpty { listOf(remote.toReleaseHistoryEntry()) },
+            releases = environment.updater.feed.value.releases,
+        ) }
+    }
+
+    private fun restoreOperationSheet(target: UpdateState) {
+        val saved = savedStateHandle.get<String>(KEY_OPERATION) ?: return
+        if (state.value.updateSheet != null) return
+        val release = target.release?.takeIf { it.key.saved() == saved }
+        if (release == null) {
+            savedStateHandle.remove<String>(KEY_OPERATION)
+        } else {
+            mutableState.update { it.copy(updateSheet = UpdateSheet(release, offer = false), updateTarget = target) }
+        }
+    }
+
+    private fun actionableRelease(): RemoteUpdate? =
+        state.value.updateSheet?.release?.takeUnless { decisionJob.isBusy }
+
+    private fun markActed(updater: AppUpdater, key: UpdateKey) {
+        savedStateHandle[KEY_OPERATION] = key.saved()
+        mutableState.update { current ->
+            val sheet = current.updateSheet?.takeIf { it.release.key == key } ?: return@update current
+            current.copy(updateSheet = sheet.copy(offer = false), updateTarget = updater.target.value)
+        }
+    }
+
+    private fun decideOnOffer(decision: suspend (AppUpdater, RemoteUpdate) -> Unit) {
+        val updater = updateEnvironment?.updater ?: return
+        val release = state.value.updateSheet?.takeIf { it.offer }?.release ?: return
+        val target = updater.target.value
+        if (target is UpdateState.Acquiring || target is UpdateState.Preparing) return
+        decisionJob.launchIfIdle {
+            reportingFailure {
+                decision(updater, release)
+                if (state.value.updateSheet?.release?.key == release.key) dismissUpdateSheet()
             }
         }
     }
 
-    private suspend fun loadInstalledChangelog() {
-        val environment = checkNotNull(updateEnvironment)
-        val snapshot = environment.updater.pendingSnapshot()
-        val pending = snapshot.pendingPostInstallChangelog?.takeIf { it.versionCode <= environment.installedVersion }
-        mutableState.update { it.copy(latestInstalledChangelog = pending ?: snapshot.lastInstalledChangelog,
-            postInstallChangelog = pending, postInstallReleaseHistory = listOfNotNull(pending?.toReleaseHistoryEntry())) }
-        loadInstalledHistory()
+    private fun withdrawOfferForExternalEntry() {
+        externalEntry = true
+        if (state.value.updateSheet?.offer == true) dismissUpdateSheet()
     }
 
-    private suspend fun loadInstalledHistory() {
-        val environment = checkNotNull(updateEnvironment)
-        val pending = state.value.postInstallChangelog ?: return
-        val history = mergeReleaseHistory(environment.updater.releaseHistory(), pending)
-            .filter { it.versionCode > (pending.fromVersionCode ?: pending.versionCode - 1) && it.versionCode <= environment.installedVersion }
-            .ifEmpty { listOf(pending.toReleaseHistoryEntry()) }
-        mutableState.update { if (it.postInstallChangelog == pending) it.copy(postInstallReleaseHistory = history) else it }
-    }
-
-    private fun launchUpdate(work: suspend () -> Unit) {
-        updateJob.launchIfIdle {
-            runCatchingPreservingCancellation { work() }.onFailure { failUpdate(it.message ?: "Could not update app") }
+    private fun announceUnseenFailure(target: UpdateState) {
+        val message = when (target) {
+            is UpdateState.Idle -> target.failure?.message
+            is UpdateState.Ready -> target.error
+            else -> null
+        } ?: return
+        if (state.value.updateSheet?.release?.key != target.release?.key) {
+            effectChannel.trySend(AppShellEffect.UpdateFailed(message))
         }
     }
 
-    private suspend fun finishInstall(outcome: StartupUpdateOutcome) {
-        if (outcome is StartupUpdateOutcome.ContinueToAppWithError) failUpdate(outcome.message)
-        else event(StartupUpdateWorkflowEvent.InstallFinished(outcome))
+    private suspend fun quietly(work: suspend () -> Unit) {
+        runCatchingPreservingCancellation { work() }
+            .onFailure { Diagnostics.report("update", "Update check failed", it) }
     }
 
-    private fun withdrawPromptForExternalEntry() {
-        externalEntry = true
-        dismissUpdatePrompt()
+    private suspend fun reportingFailure(work: suspend () -> Unit) {
+        runCatchingPreservingCancellation { work() }.onFailure { error ->
+            Diagnostics.report("update", UPDATE_FAILED, error)
+            effectChannel.trySend(AppShellEffect.UpdateFailed(UPDATE_FAILED))
+        }
     }
 
-    private fun failUpdate(message: String) {
-        com.theoriacodex.domain.diagnostics.Diagnostics.report("update", "Update failed: $message")
-        val userStarted = state.value.startup.actionLocked
-        event(StartupUpdateWorkflowEvent.Failed(message))
-        if (userStarted) effectChannel.trySend(AppShellEffect.UpdateFailed(message))
-    }
+    private fun UpdateKey.saved(): String = "$releaseId:$versionCode"
 
-    private fun updaterState(state: com.theoriacodex.app.update.StartupUpdateState) =
-        event(StartupUpdateWorkflowEvent.UpdaterStateChanged(state))
-    private fun event(event: StartupUpdateWorkflowEvent) = onAction(AppShellAction.UpdateStartup(event))
-    private data class UpdateEnvironment(val updater: StartupUpdateOperations, val installedVersion: Int)
+    private data class UpdateEnvironment(val updater: AppUpdater, val installedVersion: Int)
 
     private companion object {
         const val KEY_CHECKED_VERSION = "app_shell_update_checked_version"
+        const val KEY_OPERATION = "app_shell_update_operation"
+        const val UPDATE_FAILED = "Could not update app"
     }
 }
-
-internal enum class StartupUpdateChoice { INSTALL, SKIP, REMIND_LATER }

@@ -46,7 +46,6 @@ import com.theoriacodex.app.sourceauth.ObservableSourceAccountStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.extensionhost.ExtensionHost
 import com.theoriacodex.app.sourceauth.SourceAccountStore
-import com.theoriacodex.app.update.AndroidApkInstaller
 import com.theoriacodex.app.update.ApkDownloadManager
 import com.theoriacodex.app.update.ApkUpdateValidator
 import com.theoriacodex.app.update.FileBackedUpdateStateStore
@@ -477,10 +476,9 @@ internal class DefaultTheoriaAppContainer(
         ),
         downloadManager = ApkDownloadManager(
             context = appContext,
-            outputFileName = BuildConfig.UPDATE_ASSET_NAME,
+            legacyFileName = BuildConfig.UPDATE_ASSET_NAME,
         ),
         validator = ApkUpdateValidator(appContext),
-        installer = AndroidApkInstaller(appContext),
         stateStore = updateStateStore,
         scope = durableStoreScope,
     )

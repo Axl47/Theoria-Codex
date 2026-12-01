@@ -80,7 +80,6 @@
 0201-retained-destination-state.md
 0202-route-screen-wiring-rules.md
 0203-triage-decks-seeded-from-the-grid.md
-0204-update-feed-and-download-rules.md
 0205-viewer-route-session-and-effects.md
 0206-vision-acceptance-phases.md
 0207-series-notifications.md

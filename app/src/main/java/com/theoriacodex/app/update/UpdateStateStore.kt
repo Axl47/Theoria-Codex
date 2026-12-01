@@ -52,22 +52,4 @@ data class UpdateStateSnapshot(
 interface UpdateStateStore {
     suspend fun snapshot(): UpdateStateSnapshot
     suspend fun update(transform: (UpdateStateSnapshot) -> UpdateStateSnapshot)
-
-    suspend fun setPendingInstall(releaseId: Long?, versionCode: Int?) = update { current ->
-        current.copy(
-            pendingInstallReleaseId = releaseId,
-            pendingInstallVersionCode = versionCode,
-        )
-    }
-
-    suspend fun clearPendingInstall() = update { current ->
-        current.copy(
-            pendingInstallReleaseId = null,
-            pendingInstallVersionCode = null,
-        )
-    }
-
-    suspend fun setPendingPostInstallChangelog(changelog: PendingPostInstallChangelog?) = update { current ->
-        current.copy(pendingPostInstallChangelog = changelog)
-    }
 }

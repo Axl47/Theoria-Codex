@@ -24,11 +24,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.theoriacodex.app.statistics.observeAppBackground
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellEffect
@@ -43,7 +41,6 @@ import com.theoriacodex.app.ui.components.MutationFeedbackHost
 import com.theoriacodex.app.ui.routes.CollectRouteEffects
 import com.theoriacodex.app.ui.routes.PixivAuthorizationCallbackEffect
 import com.theoriacodex.app.update.PendingPostInstallChangelog
-import com.theoriacodex.app.update.StartupUpdateWorkflowEffect
 import com.theoriacodex.app.update.mergeReleaseHistory
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import kotlinx.coroutines.flow.collect
@@ -84,11 +81,6 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
     LaunchedEffect(appShellOwner) {
         appShellOwner.effects.collect { effect ->
             when (effect) {
-                is AppShellEffect.Startup -> when (effect.effect) {
-                    StartupUpdateWorkflowEffect.OpenUnknownSourcesSettings ->
-                        if (!openUnknownSourcesSettings(appContext)) appShellOwner.unknownSourcesSettingsUnavailable()
-                    is StartupUpdateWorkflowEffect.InstallerOpened -> Unit
-                }
                 is AppShellEffect.UpdateFailed -> shell.toast(effect.message)
             }
         }
@@ -277,14 +269,4 @@ internal fun ShellPlatformEffects(shell: TheoriaShell, currentRoute: String?) {
         orientationLock = orientationLock,
         orientation = LocalConfiguration.current.orientation,
     )
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val appShellOwner = shell.appShellOwner
-    val appContext = shell.appContext
-    DisposableEffect(lifecycleOwner, appShellOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) appShellOwner.onInstallerReturn(installedAppVersionCode(appContext))
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 }

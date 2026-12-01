@@ -78,7 +78,7 @@ class EntryWithoutUpdaterTest {
             compose.onNodeWithContentDescription("Library").assertIsSelected()
             assertTrue(linkHandedOff)
             compose.waitUntilSettled(5_000) { shellOwner?.state?.value?.pendingIncomingUri == null }
-            assertNull(shellOwner?.state?.value?.startup?.choice)
+            assertNull(shellOwner?.state?.value?.updateSheet)
             assertEquals(TopLevelDestination.Library.route, runBlocking { graph.data.uiRestoreRepository.getLastTab() })
             assertFalse("the update check finished", feed.cancelled.get())
         } finally {

@@ -42,12 +42,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-internal fun StartupUpdatePromptCard(
+internal fun UpdatePromptCard(
     releases: List<ReleaseChangelogEntry>,
     installedVersionCode: Int,
-    actionEnabled: Boolean,
-    onYes: () -> Unit,
-    onNo: () -> Unit,
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    onSkip: () -> Unit,
     onRemindLater: () -> Unit,
 ) {
     val latestRelease = releases.firstOrNull()
@@ -64,7 +64,7 @@ internal fun StartupUpdatePromptCard(
                 )
             }
             ReleaseChangelogList(releases, installedVersionCode, 240.dp, 10.dp)
-            StartupUpdatePromptActions(actionEnabled, onYes, onNo, onRemindLater)
+            UpdatePromptActions(primaryLabel, onPrimary, onSkip, onRemindLater)
         }
     }
 }

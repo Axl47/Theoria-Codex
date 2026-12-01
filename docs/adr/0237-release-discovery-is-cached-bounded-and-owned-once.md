@@ -8,7 +8,7 @@ Every cold launch, every Settings → What's New open and the startup history ea
 
 ## Decision
 
-- `AppUpdater` (formerly `StartupUpdater`) is the single owner of discovery for the process. The container builds one and exposes it as `UpdateDependencies.updater`, running discovery on the container's `applicationScope`. Its first use reconciles a pending install and publishes the stored list as `AppUpdater.feed` before any request is made (`ensureInitialized`). The Phase 1 prompt workflow still talks to it through `StartupUpdateOperations`.
+- `AppUpdater` (formerly `StartupUpdater`) is the single owner of discovery for the process. The container builds one and exposes it as `UpdateDependencies.updater`, running discovery on the container's `applicationScope`. Its first use reconciles a pending install and publishes the stored list as `AppUpdater.feed` before any request is made (`ensureStoredState`).
 - `ReleaseDiscovery` coalesces requests: automatic checks (`checkForEligibleUpdate`), the manual entry point (`checkNow`) and the history (`releaseHistory`) all join the one request already running. The request runs in the application scope, so a caller that leaves does not cancel it for the others. The whole discovery, including the one retry and any extra pages, has a single time budget (`DiscoveryPolicy.BUDGET_MS`), which replaces the old per-check timeout.
 - `GitHubReleaseFeedClient.fetchReleases` asks for the first page of 50 with `If-None-Match` when a cached list holds an ETag. When that page holds no app release and its `Link` header names a same-origin `next` page, it follows pages until one holds an app release or the list ends. A `next` page on another origin is an error. A multi-page answer stores no ETag, because the first page's validator says nothing about later pages. A search cut short by the budget is an error, never an empty answer.
 - A top-level envelope that is not a JSON array is an error. A valid empty array is a real answer: it is cached and differs from having no cache. The highest `versionCode` wins (ties go to the later publication time, then the higher release ID; `newestReleaseFirst`). Skip and Remind Later apply only to that winner and never fall back to an older release. `checkNow` reports the winner without applying them.
@@ -20,11 +20,11 @@ Every cold launch, every Settings → What's New open and the startup history ea
 
 ## Consequences
 
-Most launches make no request: within the success cooldown the cached list answers, and an unchanged list costs a `304`. A rate-limited app stays quiet until the server's deadline, even when the user taps a manual check. A release published after an install shows up within the success cooldown, or right away on a manual check. Phase 3 still owns the APK path and installer handoff. Changing the cooldowns only means editing `DiscoveryPolicy`. Storing the response differently means a new golden and a migration under ADR 0034.
+Most launches make no request: within the success cooldown the cached list answers, and an unchanged list costs a `304`. A rate-limited app stays quiet until the server's deadline, even when the user taps a manual check. A release published after an install shows up within the success cooldown, or right away on a manual check. The APK file and installer handoff are [0204](0204-update-feed-and-download-rules.md)'s. Changing the cooldowns only means editing `DiscoveryPolicy`. Storing the response differently means a new golden and a migration under ADR 0034.
 
 ## Applies to
 
-- `app/src/main/java/com/theoriacodex/app/update/AppUpdater.kt`: `AppUpdater`, `checkForEligibleUpdate`, `checkNow`, `releaseHistory`, `ensureInitialized`, `feed`
+- `app/src/main/java/com/theoriacodex/app/update/AppUpdater.kt`: `AppUpdater`, `checkForEligibleUpdate`, `checkNow`, `releaseHistory`, `ensureStoredState`, `feed`
 - `app/src/main/java/com/theoriacodex/app/update/ReleaseDiscovery.kt`: `ReleaseDiscovery`, `DiscoveryPolicy`, `afterDiscovery`, `throttleHold`, `ReleaseFeedState`, `UpdateCheckHeldException`
 - `app/src/main/java/com/theoriacodex/app/update/GitHubReleaseFeedClient.kt`: `fetchReleases`, `nextPageUrl`, `sameOrigin`, `parseMainPrereleaseHistory`
 - `app/src/main/java/com/theoriacodex/app/update/UpdateFeedClient.kt`: `UpdateFeedClient`, `ReleaseFeedResponse`
