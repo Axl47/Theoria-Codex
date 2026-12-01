@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -249,9 +250,10 @@ private fun ViewerGifStreamed(
     val renderer = remember(gif, display) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, display?.streamedWriter(gif.source)) }
     val painted = renderer.painted
     SideEffect { if (painted) onPainted() }
+    val playableUntilMs = viewerGifPlayableUntilMs(renderer, timeline, controls.loopPlayback)
     val frames = rememberAnimatedFrames(
         gif, durationMs = timeline.durationMs, controls = controls, events = events,
-        availableUntilMs = if (painted) timeline.playableUntilMs else 1L,
+        availableUntilMs = if (painted) playableUntilMs else 1L,
         durationFinal = timeline.settled && painted, lengthKnown = timeline.complete && painted,
     )
     ViewerGifStallEffect(frames, timeline, start, controls)
@@ -262,6 +264,13 @@ private fun ViewerGifStreamed(
         val backing = if (painted) Modifier.background(Color.Black) else Modifier
         ViewerGifMainCanvas(renderer, { if (painted) frames.positionMs else 0L }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif)
     }
+}
+
+@Composable
+private fun viewerGifPlayableUntilMs(renderer: ViewerGifFrameRenderer, timeline: ViewerGifTimeline, loop: Boolean): Long {
+    val lastFrame = timeline.lastFrame
+    val endDrawn by remember(renderer, lastFrame) { derivedStateOf { renderer.drawnFrame == lastFrame } }
+    return if (loop || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
 }
 
 @Composable

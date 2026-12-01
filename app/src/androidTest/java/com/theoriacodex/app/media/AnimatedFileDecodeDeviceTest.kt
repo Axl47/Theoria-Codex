@@ -50,11 +50,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -281,9 +281,13 @@ class AnimatedFileDecodeDeviceTest {
     private suspend fun playUntilLoaded(url: String, current: MutableStateFlow<Boolean>, start: MediaStart): StreamedViewerGif = coroutineScope {
         val shown = MutableStateFlow<StreamedViewerGif?>(null)
         val load = launch(Dispatchers.IO) { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, start) { gif -> if (gif != null) shown.value = gif } }
-        val gif = shown.filterNotNull().first()
-        gif.timeline.first { it?.complete == true }
-        while (!start.hasLoaded) delay(POLL_MS)
+        val gif = withTimeout(LOAD_TIMEOUT_MS) {
+            while (shown.value?.timeline?.value?.complete != true || !start.hasLoaded) {
+                check(load.isActive) { "the load ended before the whole GIF was streamed" }
+                delay(POLL_MS)
+            }
+            checkNotNull(shown.value)
+        }
         load.cancelAndJoin()
         gif
     }
@@ -393,6 +397,7 @@ private const val LZW_LITERALS_PER_CLEAR = 120
 private const val GIF_SUB_BLOCK_BYTES = 255
 private const val GIF_PATCHED_DELAY_MS = 100L
 private const val POLL_MS = 5L
+private const val LOAD_TIMEOUT_MS = 20_000L
 private const val DELAY_STEP_MS = 10L
 private const val DELAY_ROUNDING_MS = 5L
 private const val LARGE_PADDING_BYTES = 24 * 1024 * 1024

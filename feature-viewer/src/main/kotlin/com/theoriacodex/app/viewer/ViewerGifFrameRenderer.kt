@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -23,13 +24,18 @@ internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
     private val writer: ViewerGifWriter? = null,
-    private val frameAt: (positionMs: Long) -> Int = { it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() },
-    private val partial: () -> Boolean = { false },
-    private val drawFrame: (Bitmap, frame: Int) -> Int?,
+    frameAt: (positionMs: Long) -> Int = { it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() },
+    partial: () -> Boolean = { false },
+    drawFrame: (Bitmap, frame: Int) -> Int?,
 ) {
+    private class Decoder(val frameAt: (Long) -> Int, val partial: () -> Boolean, val draw: (Bitmap, Int) -> Int?)
+
+    private var decoder: Decoder? = Decoder(frameAt, partial, drawFrame)
     var frame by mutableStateOf<ImageBitmap?>(null)
         private set
     val painted by derivedStateOf { frame != null }
+    var drawnFrame by mutableIntStateOf(-1)
+        private set
 
     private val requested = AtomicLong(-1L)
     private val scheduled = AtomicBoolean(false)
@@ -51,7 +57,10 @@ internal class ViewerGifFrameRenderer(
         closed = true
         shown = null
         frame = null
-        gifRenderThread.execute { spare = null }
+        gifRenderThread.execute {
+            spare = null
+            decoder = null
+        }
     }
 
     private fun schedule() {
@@ -60,14 +69,14 @@ internal class ViewerGifFrameRenderer(
 
     private fun renderLatest() {
         scheduled.set(false)
-        if (closed) return
+        val source = decoder.takeUnless { closed } ?: return
         val position = requested.get()
         if (position < 0L) return
-        val frame = frameAt(position)
+        val frame = source.frameAt(position)
         if (frame == renderedFrame) return
         val target = spare ?: newBuffer() ?: return
         spare = null
-        val drawn = traceMediaSection(MediaTraceSections.VIEWER_GIF_RENDER) { drawFrame(target, frame) }
+        val drawn = traceMediaSection(MediaTraceSections.VIEWER_GIF_RENDER) { source.draw(target, frame) }
         if (drawn == null) {
             spare = target
             return
@@ -88,7 +97,8 @@ internal class ViewerGifFrameRenderer(
         shown = bitmap
         val image = bitmap.asImageBitmap()
         frame = image
-        writer?.publish(drawn, partial())
+        drawnFrame = drawn
+        writer?.publish(drawn, decoder?.partial?.invoke() == true)
         gifRenderThread.execute { if (previous != null) spare = previous; schedule() }
     }
 

@@ -26,6 +26,7 @@ class ViewerGifTimeline internal constructor(
     val height: Int get() = frames.height
     val complete: Boolean get() = frames.complete
     val settled: Boolean = frames.complete && transferEnded
+    val lastFrame: Int get() = frames.frameCount - 1
     val durationMs: Long = frames.durationMs.coerceAtLeast(1L)
     val playableUntilMs: Long = if (moving) minOf(durationMs, releasedUntilMs.coerceAtLeast(1L)) else frames.frameEndMs(0)
 
@@ -60,6 +61,7 @@ class StreamedViewerGif internal constructor(
 
     val timeline: StateFlow<ViewerGifTimeline?> = published
 
+    @Volatile
     var motionOpening: GifMotionOpening? = null
         private set
 

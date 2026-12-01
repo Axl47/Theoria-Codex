@@ -99,9 +99,9 @@ class ViewerGifLateRejectionTest {
         readyEvents.clear()
 
         mounted = true
-        while (readyEvents.isEmpty() && System.currentTimeMillis() < deadline) frame()
+        while (true !in readyEvents && System.currentTimeMillis() < deadline) frame()
 
-        assertEquals(false, readyEvents.firstOrNull())
+        assertEquals(listOf(false, true), readyEvents.toList())
     }
 
     @Test
