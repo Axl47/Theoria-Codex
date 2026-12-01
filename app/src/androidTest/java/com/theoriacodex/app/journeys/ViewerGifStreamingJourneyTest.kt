@@ -79,10 +79,15 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         }
         if (shownTimeline() != null) tapMedia()
         tapMedia()
+        val (playhead, shownDuration) = checkNotNull(timeLabel())
+        val target = (shownDuration * (SCRUB_FRACTION + 1f / SCRUB_NUDGE)).toInt()
+        assertTrue("the drag target ${target}s sits behind the playhead ${playhead}s: ${trace.takeLast(TRACE_LENGTH)}", target + 1 < playhead)
         val track = Rect().also { checkNotNull(shownTimeline()).getBoundsInScreen(it) }
         val x = track.left + (track.width() * SCRUB_FRACTION).toInt()
         device.swipe(x, track.centerY(), x + track.width() / SCRUB_NUDGE, track.centerY(), SWIPE_STEPS)
-        poll("a drag on the timeline lands before the file has finished") { (positionSeconds() ?: LATE_SECONDS) < SCRUBBED_SECONDS }
+        clockAt = SystemClock.uptimeMillis()
+        runFrames(FRAME_MS * 2)
+        poll("a drag on the timeline lands before the file has finished") { (positionSeconds() ?: playhead) <= target + 1 }
         assertTrue("the drag landed while the file was still arriving: ${trace.takeLast(TRACE_LENGTH)}", servedBytes() < gifBytes)
         assertFalse("no spinner after the drag", spinnerShown())
 
@@ -143,11 +148,15 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         }
     }
 
-    private fun positionSeconds(): Int? {
+    private fun positionSeconds(): Int? = timeLabel()?.first
+
+    private fun timeLabel(): Pair<Int, Int>? {
         if (timeline() == null) return null
-        return allNodes().firstNotNullOfOrNull { node -> TIME_LABEL.matchEntire(node.text?.toString().orEmpty()) }
-            ?.destructured?.let { (minutes, seconds) -> minutes.toInt() * SECONDS_PER_MINUTE + seconds.toInt() }
-            .also { trace += "${SystemClock.uptimeMillis() - startedAt}ms ${servedBytes() / BYTES_PER_KB}k ${it}s" }
+        val label = allNodes().firstNotNullOfOrNull { node -> TIME_LABEL.matchEntire(node.text?.toString().orEmpty()) }
+        trace += "${SystemClock.uptimeMillis() - startedAt}ms ${servedBytes() / BYTES_PER_KB}k ${label?.value}"
+        return label?.destructured?.let { (minutes, seconds, totalMinutes, totalSeconds) ->
+            minutes.toInt() * SECONDS_PER_MINUTE + seconds.toInt() to totalMinutes.toInt() * SECONDS_PER_MINUTE + totalSeconds.toInt()
+        }
     }
 
     private fun mediaColour(): Int {
@@ -232,9 +241,8 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         const val DOWNLOAD_TIMEOUT_MS = 120_000L
         const val MOVING_SAMPLES = 3
         const val LATE_SECONDS = 3
-        const val SCRUBBED_SECONDS = 2
         const val SECONDS_PER_MINUTE = 60
-        val TIME_LABEL = Regex("""(\d+):(\d{2}) / \d+:\d{2}""")
+        val TIME_LABEL = Regex("""(\d+):(\d{2}) / (\d+):(\d{2})""")
         const val SAMPLE_X_FRACTION = 0.3f
         const val BYTES_PER_KB = 1_000L
         const val TRACE_LENGTH = 80
