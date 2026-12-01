@@ -33,6 +33,9 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
     }
     private val gifBytes = root.resolve(GIF_NAME).length()
     private val device by lazy { UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()) }
+    private val trace = mutableListOf<String>()
+    private val startedAt = SystemClock.uptimeMillis()
+    private var clockAt = startedAt
     private val server = BenchMediaServer(root, bytesPerSecond = BYTES_PER_SECOND, ttfbMs = TTFB_MS, holdUntilReleased = true)
 
     @After
@@ -79,8 +82,8 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         val track = Rect().also { checkNotNull(shownTimeline()).getBoundsInScreen(it) }
         val x = track.left + (track.width() * SCRUB_FRACTION).toInt()
         device.swipe(x, track.centerY(), x + track.width() / SCRUB_NUDGE, track.centerY(), SWIPE_STEPS)
-        poll("a drag on the timeline lands before the file has finished") { (positionSeconds() ?: LATE_SECONDS) < LATE_SECONDS / 2 }
-        assertTrue("the drag landed while the file was still arriving", servedBytes() < gifBytes)
+        poll("a drag on the timeline lands before the file has finished") { (positionSeconds() ?: LATE_SECONDS) < SCRUBBED_SECONDS }
+        assertTrue("the drag landed while the file was still arriving: ${trace.takeLast(TRACE_LENGTH)}", servedBytes() < gifBytes)
         assertFalse("no spinner after the drag", spinnerShown())
 
         poll("the whole file arrives") { servedBytes() >= gifBytes }
@@ -96,7 +99,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         val deadline = SystemClock.uptimeMillis() + DOWNLOAD_TIMEOUT_MS
         while (!condition()) {
             if (SystemClock.uptimeMillis() > deadline) {
-                fail("Timed out waiting until $what; served ${servedBytes()} of $gifBytes bytes; progress nodes: ${progressSummary()}; labels: ${allNodes().mapNotNull { it.text ?: it.contentDescription }}")
+                fail("Timed out waiting until $what; served ${servedBytes()} of $gifBytes bytes; progress nodes: ${progressSummary()}; labels: ${allNodes().mapNotNull { it.text ?: it.contentDescription }}; positions: ${trace.takeLast(TRACE_LENGTH)}")
             }
             runFrames(POLL_MS)
         }
@@ -130,15 +133,21 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         runFrames(CHROME_SETTLE_MS)
     }
 
-    private fun runFrames(durationMs: Long) = repeat((durationMs / FRAME_MS).toInt()) {
-        SystemClock.sleep(FRAME_MS)
-        compose.mainClock.advanceTimeBy(FRAME_MS)
+    private fun runFrames(durationMs: Long) {
+        val until = SystemClock.uptimeMillis() + durationMs
+        while (SystemClock.uptimeMillis() < until) {
+            SystemClock.sleep(FRAME_MS)
+            val now = SystemClock.uptimeMillis()
+            compose.mainClock.advanceTimeBy(now - clockAt)
+            clockAt = now
+        }
     }
 
     private fun positionSeconds(): Int? {
         if (timeline() == null) return null
         return allNodes().firstNotNullOfOrNull { node -> TIME_LABEL.matchEntire(node.text?.toString().orEmpty()) }
             ?.destructured?.let { (minutes, seconds) -> minutes.toInt() * SECONDS_PER_MINUTE + seconds.toInt() }
+            .also { trace += "${SystemClock.uptimeMillis() - startedAt}ms ${servedBytes() / BYTES_PER_KB}k ${it}s" }
     }
 
     private fun mediaColour(): Int {
@@ -218,14 +227,17 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         const val GIF_FRAMES = 120
         const val FRAME_DELAY_CS = 10
         const val MS_PER_CENTISECOND = 10L
-        const val BYTES_PER_SECOND = 400_000L
+        const val BYTES_PER_SECOND = 150_000L
         const val TTFB_MS = 100L
-        const val DOWNLOAD_TIMEOUT_MS = 60_000L
+        const val DOWNLOAD_TIMEOUT_MS = 120_000L
         const val MOVING_SAMPLES = 3
-        const val LATE_SECONDS = 4
+        const val LATE_SECONDS = 3
+        const val SCRUBBED_SECONDS = 2
         const val SECONDS_PER_MINUTE = 60
         val TIME_LABEL = Regex("""(\d+):(\d{2}) / \d+:\d{2}""")
         const val SAMPLE_X_FRACTION = 0.3f
+        const val BYTES_PER_KB = 1_000L
+        const val TRACE_LENGTH = 80
         const val SCRUB_FRACTION = 0.1f
         const val SCRUB_NUDGE = 20
         const val SWIPE_STEPS = 10
