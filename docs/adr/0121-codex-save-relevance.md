@@ -8,7 +8,9 @@ The hold menu, info sheet and one-tap saves ask about the same posts and search 
 
 ## Decision
 
-- Requests are keyed by posts and search; the saved library and its tag rarity are observed once and shared, rescoring the retained snapshot only when the library changes. A request stays warm 5 s after its last collector leaves (carrying scores from the hold menu to the picker); the library stops 5 s after the last request. `SavedLibrary` counts rarity once per snapshot.
+- Requests are keyed by posts and search; the saved library and its tag rarity are observed once and shared, rescoring the retained snapshot only when the library changes. A request stays warm 5 s after its last collector leaves (carrying scores from the hold menu to the picker); the library stops 5 s after the last request.
+- `SavedLibrary` reads every saved post's tags once per snapshot, into tag rarity and one tag total per Codex, so ranking a post costs its own tags times the Codices rather than the whole library. How many saved posts match each search group is counted once per search and snapshot and shared by every request.
+- A request's own posts take freshly read picture tags before the library index holds them. Saved posts are scored from the library's index alone, including a saved copy of the post being asked about.
 - `scores` is null until the first scoring so collectors never see a placeholder.
 
 ## Consequences
@@ -18,4 +20,10 @@ Surfaces open on existing scores.
 ## Applies to
 
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoader.kt`: `CodexSaveRelevanceLoader`, `Lookup`
-- `feed-kit/src/main/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceScoring.kt`: `SavedLibrary`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/codex/CodexSaveRelevance.kt`: `SavedLibrary`, `SavedCodex`, `GroupMatches`
+
+## Guarded by
+
+- `app-logic/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceTest.kt`: `one library snapshot answers each search as a fresh snapshot would (ADR 0121)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `a post's freshly read picture tags rank it before the library index holds them (ADR 0121)`
+- Left to prose: request sharing and the retention windows predate this section and are covered by untagged tests in `CodexSaveRelevanceLoaderTest.kt`; computing once per snapshot is a cost choice no test observes.

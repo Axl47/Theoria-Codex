@@ -95,7 +95,8 @@ class CodexSaveRelevanceLoader(
         val lookupScope = CoroutineScope(scope.coroutineContext + Job(scope.coroutineContext[Job]))
         val own = request.posts.mapNotNull { post -> incoming(post.id)?.let { post.id to it } }.toMap()
         val scored = library.map { saved ->
-            val predicted = saved.predicted.copy(byPost = saved.predicted.byPost + own)
+            val incomingTags = request.posts.mapNotNull { post -> (own[post.id] ?: saved.predicted[post.id])?.let { post.id to it } }
+            val predicted = saved.predicted.copy(byPost = incomingTags.toMap())
             CodexSaveRelevance(request.posts, request.query, predicted).takeIf { it.hasSignals }?.scoreEach(saved).orEmpty()
         }.flowOn(scoringDispatcher)
         return Lookup(lookupScope, scored.stateIn(lookupScope, SharingStarted.Eagerly, null))
