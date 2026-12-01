@@ -34,7 +34,6 @@
 0143-codex-detail-filtering-and-selection.md
 0144-codex-library-commands.md
 0145-codex-library-sorting-and-reorder.md
-0146-codex-save-targets.md
 0147-codex-share-and-transfer.md
 0148-custom-sites-settings-flow.md
 0149-library-offline-and-download-removals.md
