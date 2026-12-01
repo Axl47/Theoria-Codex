@@ -23,6 +23,7 @@ import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.domain.model.SourceKey
 import java.lang.ref.WeakReference
 import java.net.InetSocketAddress
+import java.net.URI
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -45,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -57,7 +59,7 @@ class ViewerGifDroppedDecoderTest {
     private val serving = ConcurrentHashMap.newKeySet<Int>()
     private val cut = CountDownLatch(1)
     private val finish = CountDownLatch(1)
-    private val completed = ConcurrentHashMap.newKeySet<Int>()
+    private val ownDownloads = ConcurrentHashMap<String, ByteArray>()
     @Volatile private var validator: String? = null
     private val failRetry = CountDownLatch(1)
     private val closeAll = CountDownLatch(1)
@@ -66,7 +68,7 @@ class ViewerGifDroppedDecoderTest {
         createContext("/") { exchange ->
             exchange.use {
                 val index = requests.getAndIncrement()
-                val download = downloads.getOrNull(index)
+                val download = ownDownloads[exchange.requestURI.path] ?: downloads.getOrNull(index)
                 if (download == null) {
                     if (validator != null) failRetry.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
                     exchange.sendResponseHeaders(500, -1)
@@ -90,7 +92,6 @@ class ViewerGifDroppedDecoderTest {
                     if (index == 0 && finish.count == 0L) {
                         exchange.responseBody.write(ByteArray((UNSENT_BYTES - sent).toInt()))
                         exchange.responseBody.flush()
-                        completed += index
                     }
                 } finally {
                     serving -= index
@@ -139,10 +140,11 @@ class ViewerGifDroppedDecoderTest {
         renderGate.countDown()
         awaitRejection()
         assertHeldWhileDownloading()
+        assertEquals(emptyList<String>(), firstLoadEndings())
         finish.countDown()
+        awaitFirstLoadEnding("Movie decoder rejected the GIF")
 
         assertDroppedAndUnreachable()
-        assertTrue("the rejected player's own download must have completed", 0 in completed)
     }
 
     @Test
@@ -169,6 +171,7 @@ class ViewerGifDroppedDecoderTest {
         awaitFirstPlayer()
 
         cut.countDown()
+        stepUntil("the other version never showed a player of its own") { players.size == 2 }
 
         assertDroppedAndUnreachable()
         assertStillDownloading(requestCount = 2)
@@ -184,7 +187,9 @@ class ViewerGifDroppedDecoderTest {
         cut.countDown()
         stepUntil("the interrupted download was never resumed") { requests.get() == 2 }
         assertFirstPlayerStillShown()
+        assertEquals(emptyList<String>(), firstLoadEndings())
         failRetry.countDown()
+        awaitFirstLoadEnding("Http")
 
         assertDroppedAndUnreachable()
         assertEquals("no other version may have taken the player's place", 1, players.size)
@@ -204,12 +209,14 @@ class ViewerGifDroppedDecoderTest {
     @Test
     fun `a player whose page state was rebuilt for new locations is unreachable while it was still downloading (ADR 0238)`() {
         downloads += solidGif()
-        downloads += solidGif()
         open()
         awaitFirstPlayer()
+        val next = url()
+        ownDownloads[URI(next).path] = yellowGif()
+        assertTrue("the first download must still be open at the switch", 0 in serving)
 
-        locations = listOf(url())
-        stepUntil("the new locations never showed a player of their own") { players.size == 2 }
+        locations = listOf(next)
+        stepUntil("the new locations never painted their own GIF") { centre() == YELLOW }
 
         assertDroppedAndUnreachable()
     }
@@ -287,8 +294,15 @@ class ViewerGifDroppedDecoderTest {
 
     private fun assertFirstPlayerStillShown() {
         repeat(SETTLE_STEPS) { step() }
-        assertSame("the resumed download must belong to the player on screen", players.first().get(), pageSlot.get()?.value)
+        val player = checkNotNull(players.first().get()) { "the resumed download's player is gone" }
+        assertSame("the resumed download must belong to the player on screen", player, pageSlot.get()?.value)
     }
+
+    private fun firstLoadEndings() = ShadowLog.getLogs().map { it.msg }
+        .filter { it.startsWith("GIF movie load failed") && "attempt=1 " in it }
+
+    private fun awaitFirstLoadEnding(reason: String) =
+        stepUntil("the first load never ended with: $reason") { firstLoadEndings().any { it.endsWith(": $reason") } }
 
     private fun assertStillDownloading(requestCount: Int) {
         assertEquals(requestCount, requests.get())
@@ -329,6 +343,11 @@ class ViewerGifDroppedDecoderTest {
 
     private fun solidGif() = gifOf(3)
 
+    private fun yellowGif() = FixtureGif(
+        SIDE, SIDE, listOf(FixtureFrame(0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE), delayCentiseconds = DELAY_CS)),
+        globalPalette = IntArray(3) { YELLOW and RGB_MASK },
+    ).encode()
+
     private fun unfinishedGif() = gifOf(2, trailer = false) + byteArrayOf(EXTENSION, COMMENT, BLOCK_LENGTH)
 
     private fun damagedGif(frame: Int) = gifOf(3).also { bytes ->
@@ -341,6 +360,8 @@ class ViewerGifDroppedDecoderTest {
         const val SIDE = 8
         const val RED = 0xFFFF0000.toInt()
         val FRAME_COLOURS = setOf(RED, 0xFF00FF00.toInt(), 0xFF0000FF.toInt())
+        const val YELLOW = 0xFFFFFF00.toInt()
+        const val RGB_MASK = 0xFFFFFF
         const val DELAY_CS = 10
         const val FRAME_HEADER_BYTES = 20
         const val ALL_BITS: Byte = -1

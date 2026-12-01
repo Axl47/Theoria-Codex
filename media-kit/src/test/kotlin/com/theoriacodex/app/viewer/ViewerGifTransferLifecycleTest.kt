@@ -163,13 +163,19 @@ class ViewerGifTransferLifecycleTest {
         }
 
     @Test
-    fun `a rejected player is released before the complete file is read for the fallback decoder (ADR 0238)`() = runTest {
+    fun `the load releases a rejected player before it reads the complete file for the fallback decoder (ADR 0238)`() = runTest {
         val corrupt = gifA.copyOf().also { bytes -> secondFrameLzw(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
         val file = temporary.newFile("rejected.gif").apply { writeBytes(corrupt) }
         val views = MutableStateFlow(SpoolView(1L, corrupt.size - 1L, corrupt.size.toLong(), null))
         val ready = CompletableDeferred<PreparedGifFile>()
         var rejected = WeakReference<StreamedViewerGif>(null)
-        var releasedWhenDecoding: Boolean? = null
+        var releasedWhenReading: Boolean? = null
+        val observed = object : File(file.path) {
+            override fun length(): Long {
+                if (releasedWhenReading == null) releasedWhenReading = isCollected(rejected)
+                return super.length()
+            }
+        }
         val stream = ViewerGifStream(
             path = MediaStartPath.NETWORK,
             currentView = { views.value },
@@ -183,7 +189,7 @@ class ViewerGifTransferLifecycleTest {
             streamDecoded(
                 stream, MutableStateFlow(true), start = null,
                 show = { player -> if (player != null) rejected = WeakReference(player) }, display = ViewerGifRecord(null),
-            ) { bytes -> bytes.also { releasedWhenDecoding = isCollected(rejected) } }
+            ) { bytes -> bytes }
         }
         runCurrent()
         failSecondFrame(rejected)
@@ -191,10 +197,10 @@ class ViewerGifTransferLifecycleTest {
         assertFalse("the load must still hold the rejected player while the download is open", isCollected(rejected))
 
         views.value = views.value.copy(contiguousPrefix = corrupt.size.toLong(), outcome = SpoolOutcome.Complete)
-        ready.complete(PreparedGifFile(file, playsFromFile = false))
+        ready.complete(PreparedGifFile(observed, playsFromFile = false))
 
         assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
-        assertEquals(true, releasedWhenDecoding)
+        assertEquals(true, releasedWhenReading)
     }
 
     @Test
