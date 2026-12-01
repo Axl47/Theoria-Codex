@@ -14,6 +14,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -333,24 +334,25 @@ class PixivUgoiraSpoolTest {
         listOf(ZipPart("extra.png", pngFrame(), listed = false), ZipPart("0001.png", garbage, listed = false)).forEach { shadow ->
             val zip = buildZip(listOf(shadow, ZipPart("0001.png", pngFrame(sizePx = LISTED_PX)), ZipPart("0002.png", pngFrame(sizePx = LISTED_PX))))
             val host = ScriptedMediaHost(zip).apply { holdWholeAfter = centralDirectoryStart(zip) }
-            var refused = false
+            val refused = AtomicBoolean(false)
             val client = temporaryFolder.fixtureClient(frames = twoFrames, host = host, decode = { source, frames, size, publish ->
                 val strict = object : UgoiraFrameSource by source {
                     override suspend fun frame(spec: UgoiraFrameSpec) = source.frame(spec).also { bytes ->
-                        if (bytes.contentEquals(garbage)) throw IOException("Pixiv ugoira frame could not be decoded").also { refused = true }
+                        if (bytes.contentEquals(garbage)) throw IOException("Pixiv ugoira frame could not be decoded").also { refused.set(true) }
                     }
                 }
                 decodeUgoiraFrames(strict, frames, size, publish)
             })
             val loading = async { client.load("shadow-${shadow.name}", UgoiraSizeBucket.CARD) }
-            until { host.heldBodies.get() == 1 }
+            val reachesDecoder = shadow.bytes === garbage
+            until { host.heldBodies.get() == 1 && (!reachesDecoder || refused.get()) }
             assertFalse(loading.isCompleted)
 
             host.release()
 
             assertEquals(listOf(LISTED_PX, LISTED_PX), loading.await().getOrThrow().frames.map { it.bitmap.width })
             assertEquals(1, host.wholeRequests)
-            assertEquals(shadow.bytes === garbage, refused)
+            assertEquals(reachesDecoder, refused.get())
         }
     }
 
