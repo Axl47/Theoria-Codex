@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import android.graphics.ImageDecoder
+import android.graphics.Movie
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -42,11 +43,13 @@ import com.theoriacodex.app.media.spool.SpoolGifFetcher
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.net.InetSocketAddress
+import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -56,10 +59,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLog
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = Application::class, shadows = [RefusingMovie::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ViewerGifRejectedByAllDecodersTest {
     @get:Rule val compose = createComposeRule()
@@ -125,7 +129,9 @@ class ViewerGifRejectedByAllDecodersTest {
     }
 
     @Test
-    fun `a GIF that the streaming, Movie and Coil decoders all reject is discarded from the spool, so the next load of its page downloads it once and plays it (ADR 0237, 0238)`() {
+    fun `when the streaming decoder, a stand-in Movie and Coil all refuse a GIF, its spool file is discarded and the next load of its page downloads it once and plays it (ADR 0237, 0238)`() {
+        assertNotNull("Coil's platform decoder reads no GIF here", ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(repaired))))
+        RefusingMovie.offered.clear()
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Box(Modifier.size(100.dp).testTag(TAG)) {
@@ -142,7 +148,8 @@ class ViewerGifRejectedByAllDecodersTest {
         stepUntil("the page never gave up on the rejected GIF") { failureShown() }
         val load = MediaTimings.log.snapshot().filterNot { it in earlierTimings }.map { it.event }.single { it.surface == MediaSurface.VIEWER }
         assertEquals("the streaming decoder did not reject the file", MediaStreamRejection.BEFORE_FIRST_FRAME, load.streamRejection)
-        assertEquals("Movie did not reject the finished file exactly once", 1, ShadowLog.getLogs().count { "Movie decoder rejected the GIF" in it.msg })
+        assertEquals("Movie was not asked exactly once", 1, RefusingMovie.offered.size)
+        assertTrue("Movie was not given the finished file", RefusingMovie.offered.single().contentEquals(TRUNCATED_GIF))
         val (read, bytes) = lastResortReads.single()
         assertEquals("the last-resort decoder did not read a spool file", spool, read.parentFile)
         assertTrue("the last-resort decoder read other bytes", bytes.contentEquals(TRUNCATED_GIF))
@@ -204,5 +211,19 @@ class ViewerGifRejectedByAllDecodersTest {
             0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
             0x02, 0x10, 0x44, 0x01,
         )
+    }
+}
+
+@Implements(Movie::class)
+class RefusingMovie {
+    companion object {
+        val offered = CopyOnWriteArrayList<ByteArray>()
+
+        @JvmStatic
+        @Implementation
+        fun decodeByteArray(data: ByteArray, offset: Int, length: Int): Movie? {
+            offered += data.copyOfRange(offset, offset + length)
+            return null
+        }
     }
 }
