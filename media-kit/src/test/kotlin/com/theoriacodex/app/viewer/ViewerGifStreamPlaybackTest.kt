@@ -211,17 +211,25 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a rejection after frame 1 that arrives in the same chunk as frame 1 drops the player before it paints, while the download continues, and records a rejection before frame 1 (ADR 0238)`() {
-        val corrupt = gif.copyOf().also { it[firstFrameEnd(gif).toInt()] = UNKNOWN_BLOCK }
-        playback(corrupt, holdAt = corrupt.size - 1L) { host, lease ->
+    fun `a damaged block that arrives in the same spool update as the rest of frame 1 drops the player before it paints, while the download continues, and records a rejection before frame 1 (ADR 0238)`() {
+        val frameEnd = firstFrameEnd(gif)
+        val corrupt = gif.copyOf().also { it[frameEnd.toInt()] = UNKNOWN_BLOCK } + ByteArray(TRAILING_BYTES)
+        val host = ScriptedMediaHost(corrupt, bytesPerSecond = PACE_BYTES * MILLIS_PER_SECOND / HELD_CHUNK_MS).apply { holdWholeAfter = frameEnd - 1 }
+        playback(host) { _, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
-            until { start.streamRejection != null }
-            assertNull(shown.last())
-            assertNull(lease.view.outcome)
+            until { lease.view.contiguousPrefix == frameEnd - 1 }
+            assertTrue(shown.isEmpty())
             host.release()
+            until { shown.isNotEmpty() }
 
-            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
+            until { shown.last() == null }
+            val dropped = checkNotNull(shown.first())
+            assertEquals(2, shown.size)
+            assertEquals(1, checkNotNull(dropped.timeline.value).frames.frameCount)
+            assertNull(display.shownFrame(dropped.source))
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+            assertNull(lease.view.outcome)
+            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
             assertEquals(MediaDecoder.MOVIE, start.decoder)
         }
     }
@@ -515,6 +523,7 @@ class ViewerGifStreamPlaybackTest {
         const val SLOW_PADDING_BLOCKS = 960
         const val PACE_BYTES = 16L * 1024
         const val PACE_CHUNK_MS = 60L
+        const val HELD_CHUNK_MS = 500L
         const val MILLIS_PER_SECOND = 1_000L
         const val NANOS_PER_MILLI = 1_000_000L
         const val IDLE_MS = 300L

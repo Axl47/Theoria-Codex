@@ -61,7 +61,7 @@ class StreamedViewerGif internal constructor(
     var motionOpening: GifMotionOpening? = null
         private set
 
-    val partial: Boolean get() = published.value?.complete != true && currentView().outcome != SpoolOutcome.Complete
+    val partial: Boolean get() = published.value?.complete != true && currentView().let { it.transferId != transferId || it.outcome != SpoolOutcome.Complete }
 
     private var releasedUntilMs = Long.MAX_VALUE
 

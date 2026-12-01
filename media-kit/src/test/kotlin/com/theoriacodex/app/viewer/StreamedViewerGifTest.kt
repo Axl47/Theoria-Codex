@@ -133,6 +133,20 @@ class StreamedViewerGifTest {
     }
 
     @Test
+    fun `a player whose download was replaced by a completed version is still partial, so a first frame it shows before the switch is seen keeps the prefix flag (ADR 0227, 0238)`() {
+        val gif = spool.gif(MediaMotionStart.INSTANT)
+        spool.arrive(endOfFrame(0))
+        gif.offer(spool.view, current = false)
+        assertTrue(gif.partial)
+
+        spool.restart()
+        spool.arrive(bytes.size.toLong(), SpoolOutcome.Complete)
+
+        assertTrue(spool.view.transferId != gif.transferId && spool.view.outcome == SpoolOutcome.Complete)
+        assertTrue(gif.partial)
+    }
+
+    @Test
     fun `bytes of a newer transfer are never mixed into an older transfer's decoder (ADR 0238)`() {
         val gif = spool.gif(MediaMotionStart.INSTANT)
         spool.arrive(endOfFrame(4))
