@@ -17,13 +17,13 @@ import java.util.WeakHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
     private val writer: ViewerGifWriter? = null,
-    private val frameAt: (positionMs: Int) -> Int = { it },
+    private val frameAt: (positionMs: Long) -> Int = { it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() },
     private val partial: () -> Boolean = { false },
     private val drawFrame: (Bitmap, frame: Int) -> Int?,
 ) {
@@ -31,7 +31,7 @@ internal class ViewerGifFrameRenderer(
         private set
     val painted by derivedStateOf { frame != null }
 
-    private val requested = AtomicInteger(-1)
+    private val requested = AtomicLong(-1L)
     private val scheduled = AtomicBoolean(false)
     private val renderTask = Runnable(::renderLatest)
     @Volatile private var closed = false
@@ -40,8 +40,8 @@ internal class ViewerGifFrameRenderer(
     private var renderedFrame = -1
     private var buffersCreated = 0
 
-    fun request(positionMs: Int) {
-        requested.set(positionMs.coerceAtLeast(0))
+    fun request(positionMs: Long) {
+        requested.set(positionMs.coerceAtLeast(0L))
         schedule()
     }
 
@@ -62,7 +62,7 @@ internal class ViewerGifFrameRenderer(
         scheduled.set(false)
         if (closed) return
         val position = requested.get()
-        if (position < 0) return
+        if (position < 0L) return
         val frame = frameAt(position)
         if (frame == renderedFrame) return
         val target = spare ?: newBuffer() ?: return
@@ -97,7 +97,7 @@ internal class ViewerGifFrameRenderer(
             ViewerGifFrameRenderer(movie.width(), movie.height(), writer, drawFrame = movieFrames(movie))
 
         fun of(gif: StreamedViewerGif, width: Int, height: Int, writer: ViewerGifWriter? = null) =
-            ViewerGifFrameRenderer(width, height, writer, { gif.frameAt(it.toLong()) }, { gif.partial }, gif::draw)
+            ViewerGifFrameRenderer(width, height, writer, gif::frameAt, { gif.partial }, gif::draw)
 
         private const val GIF_RENDER_BUFFERS = 2
         private val mainHandler = Handler(Looper.getMainLooper())

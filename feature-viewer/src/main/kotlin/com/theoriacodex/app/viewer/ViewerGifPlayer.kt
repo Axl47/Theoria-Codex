@@ -235,7 +235,7 @@ internal fun ViewerGifCanvas(
 ) {
     val latestPosition by rememberUpdatedState(positionMs)
     DisposableEffect(renderer) { onDispose(renderer::close) }
-    LaunchedEffect(renderer) { snapshotFlow { latestPosition() }.collect { renderer.request(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) } }
+    LaunchedEffect(renderer) { snapshotFlow { latestPosition() }.collect { renderer.request(it) } }
     LaunchedEffect(renderer, refresh) { refresh?.timeline?.collect { renderer.refresh() } }
     ViewerGifFrameCanvas({ renderer.frame }, modifier)
 }

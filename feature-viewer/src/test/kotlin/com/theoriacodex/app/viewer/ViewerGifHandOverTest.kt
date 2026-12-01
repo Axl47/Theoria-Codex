@@ -23,6 +23,7 @@ import com.theoriacodex.app.testing.waitUntilSettled
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,6 +81,7 @@ class ViewerGifHandOverTest {
         streamedRenderGate.countDown()
         assertTrue(movieRenderStarted.await(TIMEOUT_S, TimeUnit.SECONDS))
         compose.waitForIdle()
+        assertNull(streamed.frame)
         assertTrue(centre() !in listOf(Color.RED, Color.GREEN))
 
         movieGate.countDown()
@@ -115,6 +117,23 @@ class ViewerGifHandOverTest {
         compose.waitForIdle()
         compose.onNode(loading).assertDoesNotExist()
         assertTrue(centre() == Color.BLUE)
+    }
+
+    @Test
+    fun `the canvas hands a position past the Int range to its renderer whole, so the last frames of a very long GIF draw (ADR 0238)`() {
+        val late = Int.MAX_VALUE + DURATION_MS
+        val renderer = ViewerGifFrameRenderer(4, 4, frameAt = { if (it >= late) 1 else 0 }) { bitmap, frame ->
+            bitmap.eraseColor(if (frame == 0) Color.RED else Color.BLUE)
+            frame
+        }
+        var positionMs by mutableStateOf(0L)
+        compose.setContent {
+            Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) { ViewerGifCanvas(renderer, { positionMs }, Modifier.fillMaxSize()) }
+        }
+        compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.RED }
+
+        positionMs = late
+        compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.BLUE }
     }
 
     private val loading = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)

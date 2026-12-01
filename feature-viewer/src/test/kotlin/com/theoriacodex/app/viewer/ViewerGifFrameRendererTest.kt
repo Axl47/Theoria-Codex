@@ -13,6 +13,8 @@ import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -20,6 +22,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -59,12 +62,24 @@ class ViewerGifFrameRendererTest {
 
     @Test
     fun `close drops the frame and ignores renders still in flight`() {
-        val renderer = twoFrameRenderer()
+        val drawing = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        val drawn = CountDownLatch(1)
+        val renderer = ViewerGifFrameRenderer(4, 4) { bitmap, positionMs ->
+            if (positionMs >= FRAME_MS) {
+                drawing.countDown()
+                gate.await(TIMEOUT_S, TimeUnit.SECONDS)
+            }
+            twoFrames(bitmap, positionMs).also { if (it == 1) drawn.countDown() }
+        }
         renderer.request(0)
         awaitFrame(renderer, Color.RED)
 
         renderer.request(BLUE_MS)
+        assertTrue(drawing.await(TIMEOUT_S, TimeUnit.SECONDS))
         renderer.close()
+        gate.countDown()
+        assertTrue(drawn.await(TIMEOUT_S, TimeUnit.SECONDS))
         repeat(20) { idleMain(); Thread.sleep(5) }
 
         assertNull(renderer.frame)
@@ -123,7 +138,7 @@ class ViewerGifFrameRendererTest {
     fun `a frame that cannot be drawn yet is retried on refresh, and positions inside one frame draw it once (ADR 0169, 0238)`() {
         val ready = AtomicBoolean(false)
         val draws = AtomicInteger()
-        val renderer = ViewerGifFrameRenderer(4, 4, null, frameAt = { it / FRAME_MS }) { bitmap, frame ->
+        val renderer = ViewerGifFrameRenderer(4, 4, null, frameAt = { (it / FRAME_MS).toInt() }) { bitmap, frame ->
             draws.incrementAndGet()
             if (!ready.get()) null else frame.also { bitmap.eraseColor(if (frame == 0) Color.RED else Color.BLUE) }
         }
@@ -151,7 +166,7 @@ class ViewerGifFrameRendererTest {
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
         val held = 1
-        val renderer = ViewerGifFrameRenderer(4, 4, writer(start), frameAt = { it / FRAME_MS }) { bitmap, _ ->
+        val renderer = ViewerGifFrameRenderer(4, 4, writer(start), frameAt = { (it / FRAME_MS).toInt() }) { bitmap, _ ->
             bitmap.eraseColor(Color.RED)
             held
         }
@@ -318,8 +333,9 @@ class ViewerGifFrameRendererTest {
     }
 
     private companion object {
-        const val BLUE_MS = 150
-        const val FRAME_MS = 100
+        const val BLUE_MS = 150L
+        const val FRAME_MS = 100L
+        const val TIMEOUT_S = 10L
     }
 }
 
