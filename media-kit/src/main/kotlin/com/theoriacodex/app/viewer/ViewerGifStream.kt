@@ -197,7 +197,7 @@ private suspend fun playTransfer(
     }
     return combine(stream.views, pages, gif.failure, readiness) { view, current, failure, file ->
         if (view.transferId != gif.transferId) return@combine view.transferId
-        if (failure != null) throw failure
+        if (failure != null) return@combine gif.settleFailure(failure, stream.view)
         if (!shown) {
             gif.offer(view, current = false)
             showOnce()
@@ -220,6 +220,9 @@ internal fun StreamedViewerGif.settleDownload(file: Result<ReadyGif>, latest: Sp
     file.getOrNull()?.atMs?.let { start?.loaded(it) }
     return null
 }
+
+internal fun StreamedViewerGif.settleFailure(failure: Exception, latest: SpoolView): Long =
+    if (latest.transferId != transferId) latest.transferId else throw failure
 
 internal class ReadyGif(val prepared: PreparedGifFile, val atMs: Long?)
 

@@ -235,6 +235,24 @@ class StreamedViewerGifTest {
         assertEquals(true, replacement.timeline.value?.complete)
     }
 
+    @Test
+    fun `a read failure of the previous transfer that arrives after the spool moved on hands over to the live transfer, and the same failure without a restart ends the load (ADR 0238)`() {
+        val old = spool.gif(MediaMotionStart.INSTANT)
+        spool.arrive(endOfFrame(1))
+        old.offer(spool.view, current = true)
+        spool.unreadable = true
+        assertNull(old.decodeFrame(0))
+        val failure = checkNotNull(old.failure.value)
+        assertTrue(failure is IOException)
+        assertTrue(runCatching { old.settleFailure(failure, spool.view) }.exceptionOrNull() === failure)
+
+        spool.unreadable = false
+        spool.restart()
+
+        assertEquals(spool.view.transferId, old.settleFailure(failure, spool.view))
+        assertTrue(spool.view.transferId > old.transferId)
+    }
+
     private fun assertFrame(gif: StreamedViewerGif, frame: Int) {
         assertArrayEquals("frame $frame", played[frame].pixels, checkNotNull(gif.decodeFrame(frame)) { "frame $frame was not decoded" })
     }
