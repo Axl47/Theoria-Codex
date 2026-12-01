@@ -42,8 +42,7 @@ internal class StreamedUgoiraFrames(
     var readsComplete = false
         private set
 
-    var readFrom: SpoolView? = null
-        private set
+    private var readFrom: SpoolView? = null
 
     override suspend fun frame(spec: UgoiraFrameSpec): ByteArray {
         complete?.let { return it.frame(spec) }

@@ -13,7 +13,6 @@ import com.theoriacodex.app.media.spool.SpoolOrigin
 import com.theoriacodex.app.media.spool.SpoolPolicy
 import com.theoriacodex.app.media.spool.SpoolRequest
 import com.theoriacodex.app.media.spool.SpoolRestartedException
-import com.theoriacodex.app.media.spool.SpoolView
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.decodeEachOrSkip
 import com.theoriacodex.domain.coroutines.SharedFlights
@@ -370,7 +369,7 @@ class PixivUgoiraClient constructor(
 
     private suspend fun SpoolLease.discardProven(source: StreamedUgoiraFrames, damaged: UgoiraArchiveDamaged) {
         if (!source.readsComplete) return
-        discardArchive(checkNotNull(source.readFrom))
+        discardArchive()
         throw if (origin == SpoolOrigin.COMPLETE) CachedArchiveInvalid(damaged) else damaged
     }
 
@@ -381,16 +380,15 @@ class PixivUgoiraClient constructor(
 
     private suspend fun <T> SpoolLease.discardingDamage(block: suspend (File) -> T): T {
         val file = awaitComplete()
-        val read = view
         return try {
             block(file)
         } catch (damaged: UgoiraArchiveDamaged) {
-            discardArchive(read)
+            discardArchive()
             throw damaged
         }
     }
 
-    private suspend fun SpoolLease.discardArchive(read: SpoolView) = withContext(NonCancellable) { discard(read) }
+    private suspend fun SpoolLease.discardArchive() = withContext(NonCancellable) { discard(view) }
 
     private suspend fun <T> withArchive(
         postId: String,
