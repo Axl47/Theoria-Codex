@@ -49,6 +49,7 @@ SCENARIO_CLASSES = {
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
 OPT_IN_SCENARIOS = ("gifOrdinary",)
+GIF_STARTUP_SCENARIOS = ("gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary")
 STARTUP = MEDIA / "startup"
 GIF_TARGET_BYTES = 50_000_000
 GIF_WIDTH, GIF_HEIGHT = 1920, 1080
@@ -406,6 +407,7 @@ def instrument(serial: str, scenario: str, args: argparse.Namespace, variant_ext
         raise RuntimeError(f"{scenario} reported no result:\n{tail}")
     result = json.loads(payloads[-1])
     check_conditions(scenario, result, args, variant_extras.get("mediaBenchRanges") != "false")
+    check_motion_start(scenario, result, variant_extras.get("gifMotionStart"))
     return result
 
 
@@ -419,6 +421,14 @@ def check_conditions(scenario: str, result: dict, args: argparse.Namespace, rang
         raise RuntimeError(f"{scenario}: the installed test APK does not report the conditions it ran under; rebuild it")
     if reported is not None and reported != requested:
         raise RuntimeError(f"{scenario}: the test ran under {reported}, not the requested {requested}")
+
+
+def check_motion_start(scenario: str, result: dict, requested: str | None) -> None:
+    if requested is None or scenario not in GIF_STARTUP_SCENARIOS:
+        return
+    played = result.get("metrics", {}).get("diagnostics", {}).get("motionStart")
+    if played != requested:
+        raise RuntimeError(f"{scenario}: the GIF played with motion start {played}, not the requested {requested}; rebuild the test APK")
 
 
 def summarize(samples: list[dict]) -> dict:

@@ -140,6 +140,15 @@ class ScenarioTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             bench.check_conditions("feedToViewer", {"metrics": {}}, defaults, ranges=False)
 
+    def test_a_gif_result_is_refused_unless_it_played_the_requested_motion_start_adr_0227(self) -> None:
+        played = {"metrics": {"diagnostics": {"motionStart": "INSTANT"}}}
+        bench.check_motion_start("gifOrdinary", played, "INSTANT")
+        bench.check_motion_start("gifOrdinary", {"metrics": {}}, None)
+        bench.check_motion_start("feedScroll", {"metrics": {}}, "INSTANT")
+        for result in ({"metrics": {}}, {"metrics": {"diagnostics": {}}}, played):
+            with self.assertRaises(RuntimeError):
+                bench.check_motion_start("gifLargeFirstFrame", result, "PACE_ONLY")
+
 
 if __name__ == "__main__":
     unittest.main()
