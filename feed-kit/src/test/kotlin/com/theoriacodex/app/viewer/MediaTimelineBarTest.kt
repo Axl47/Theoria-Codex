@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -36,6 +38,7 @@ class MediaTimelineBarTest {
     @get:Rule val compose = createComposeRule()
     private val visible = mutableStateOf(true)
     private val playbackPosition = mutableStateOf(10_000L)
+    private val duration = mutableStateOf(100_000L)
     private val seeks = mutableListOf<Long>()
     private var cancelled = 0
     private var dragging = false
@@ -65,6 +68,30 @@ class MediaTimelineBarTest {
             assertEquals(0, cancelled)
             assertTrue(!dragging)
         }
+    }
+
+    @Test fun `a length that grows during a drag keeps the drag and its target time, and the next move maps onto the new length (ADR 0238)`() {
+        showTimeline()
+        track().performTouchInput { down(Offset(width * 0.25f, centerY)) }
+        compose.onNodeWithText("Frame 25000").assertIsDisplayed()
+        compose.runOnIdle { duration.value = 200_000L }
+        compose.onNodeWithText("Frame 25000").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(dragging); assertEquals(0, cancelled) }
+        track().performTouchInput { moveTo(Offset(width * 0.75f, centerY)); up() }
+        compose.runOnIdle {
+            assertEquals(listOf(150_000L), seeks)
+            assertEquals(0, cancelled)
+        }
+    }
+
+    @Test fun `a length that grows while the playhead holds still moves the announced progress with the drawn track (ADR 0238)`() {
+        duration.value = 20_000L
+        showTimeline()
+        assertEquals(0.5f, announcedProgress(), PROGRESS_TOLERANCE)
+        compose.runOnIdle { duration.value = 100_000L }
+        compose.waitForIdle()
+        assertEquals(10_000L, playbackPosition.value)
+        assertEquals(0.1f, announcedProgress(), PROGRESS_TOLERANCE)
     }
 
     @Test fun `a release lands where the finger last moved, not where it lifts`() {
@@ -228,7 +255,7 @@ class MediaTimelineBarTest {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (visible.value) ViewerPlaybackFooter(Modifier.width(360.dp).testTag("footer")) {
                         MediaTimelineBar(
-                        positionMs = { playbackPosition.value }, durationMs = 100_000L,
+                        positionMs = { playbackPosition.value }, durationMs = duration.value,
                         onSeekStarted = { dragging = true },
                         onSeekMoved = { playbackPosition.value = it },
                         onSeekFinished = { seeks += it; playbackPosition.value = it; dragging = false },
@@ -243,6 +270,13 @@ class MediaTimelineBarTest {
     }
 
     private fun track() = compose.onNodeWithTag("viewer-timeline-track")
+
+    private fun announcedProgress(): Float = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true)
+        .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+
+    private companion object {
+        const val PROGRESS_TOLERANCE = 0.001f
+    }
 
     private fun assertCancelledWithoutSeek() = compose.runOnIdle {
         assertTrue(seeks.isEmpty())

@@ -32,6 +32,32 @@ class AnimationPlaybackTest {
     }
 
     @Test
+    fun `a duration that is still growing holds at its end, keeps the position as it grows, and loops only once it is final (ADR 0238)`() {
+        val clock = LoopingAnimationClock(300L)
+        clock.advanceTo(0L, 1f, availableUntilMs = 300L, durationFinal = false)
+        clock.advanceTo(1_000_000_000L, 1f, availableUntilMs = 300L, durationFinal = false)
+        assertEquals(299L, clock.positionMs)
+        clock.durationMs = 600L
+        assertEquals(299L, clock.positionMs)
+        clock.advanceTo(1_200_000_000L, 1f, availableUntilMs = 600L, durationFinal = false)
+        assertEquals(499L, clock.positionMs)
+        clock.advanceTo(1_350_000_000L, 1f, availableUntilMs = 600L, durationFinal = true)
+        assertEquals(49L, clock.positionMs)
+        clock.seekTo(5_000L)
+        assertEquals(599L, clock.positionMs)
+    }
+
+    @Test
+    fun `a final duration keeps the buffered hold and loop that Ugoira relies on (ADR 0238)`() {
+        val clock = LoopingAnimationClock(400L)
+        clock.advanceTo(0L, 1f, availableUntilMs = 200L)
+        clock.advanceTo(1_000_000_000L, 1f, availableUntilMs = 200L)
+        assertEquals(199L, clock.positionMs)
+        clock.advanceTo(1_300_000_000L, 1f, availableUntilMs = 400L)
+        assertEquals(99L, clock.positionMs)
+    }
+
+    @Test
     fun `seek beyond buffered frames waits at the requested position`() {
         val clock = LoopingAnimationClock(1_000L)
         clock.seekTo(700L)

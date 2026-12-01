@@ -411,12 +411,13 @@ extension_symbols_kept() {
 
 # ADR 0227: a release build holds no debug media reference. R8's mapping names every class and member it kept, so the
 # reference type, or anything that builds or reads one, appearing there means release code could produce one.
+# ADR 0238: the same holds for the debug-only GIF motion-start choice and its Diagnostics row.
 debug_media_reference_stripped() {
   local mapping=app/build/outputs/mapping/release/mapping.txt kept
   [[ -s "$mapping" && -r "$mapping" ]] || { echo "$mapping is missing or empty: the release build did not report what R8 kept." >&2; return 1; }
-  kept="$(grep -F 'com.theoriacodex.app.diagnostics.MediaDebugRef' "$mapping")" || [[ $? -eq 1 ]] || { echo "Could not read $mapping." >&2; return 1; }
+  kept="$(awk '/^[^ ]/ { table = /^ComposeStackTrace -> / } !table && /com\.theoriacodex\.app\.diagnostics\.MediaDebugRef|chooseForDebug|debugChoice|GifMotionStartRow/' "$mapping")" || { echo "Could not read $mapping." >&2; return 1; }
   [[ -z "$kept" ]] && return
-  printf 'The release build kept the debug media reference (ADR 0227):\n%s\n' "$kept" >&2
+  printf 'The release build kept a debug-only media reference or control (ADR 0227, 0238):\n%s\n' "$kept" >&2
   return 1
 }
 

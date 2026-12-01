@@ -1,7 +1,5 @@
 package com.theoriacodex.app.media.gif
 
-import com.theoriacodex.app.media.gif.GifDecodeException.Reason
-
 internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) : StreamingGifDecoder {
     private class Snapshot(val frame: Int, val position: Long, val pixels: IntArray)
 
@@ -65,15 +63,16 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
     }
 
     override fun seek(frameIndex: Int) {
-        require(frameIndex == 0 || frameIndex < frameCount) { "Frame $frameIndex is not decoded yet" }
-        if (firstBoundary == NOT_STARTED) return
+        require(frameIndex >= 0)
         val snapshot = snapshots.lastOrNull { it.frame <= frameIndex }
-        if (snapshot == null) {
-            canvas.fill(TRANSPARENT)
-            restartAt(0, firstBoundary)
-        } else {
-            snapshot.pixels.copyInto(canvas)
-            restartAt(snapshot.frame, snapshot.position)
+        if (frameIndex < this.frameIndex || (snapshot?.frame ?: 0) > this.frameIndex) {
+            if (snapshot == null) {
+                canvas.fill(TRANSPARENT)
+                restartAt(0, firstBoundary)
+            } else {
+                snapshot.pixels.copyInto(canvas)
+                restartAt(snapshot.frame, snapshot.position)
+            }
         }
         emitFrom = frameIndex
     }
@@ -87,13 +86,9 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
     }
 
     private fun startCanvas() {
+        val pixels = walker.requireCanvas(limits)
         width = walker.canvasWidth
         height = walker.canvasHeight
-        if (width == 0 || height == 0) throw GifDecodeException(Reason.CORRUPT, "Empty ${width}x$height canvas")
-        val pixels = width.toLong() * height
-        if (pixels > limits.maxCanvasPixels) {
-            throw GifDecodeException(Reason.LIMIT_EXCEEDED, "Canvas ${width}x$height exceeds ${limits.maxCanvasPixels} pixels")
-        }
         canvas = IntArray(pixels.toInt())
         snapshotCapacity = (limits.maxSnapshotBytes / (pixels * Int.SIZE_BYTES)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         firstBoundary = walker.position
@@ -114,14 +109,10 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
 
     private fun beginFrame() {
         val isNew = frameIndex == frameCount
-        checkFrameLimits(isNew)
+        walker.requireFrame(frameIndex, isNew, limits)
         applyPendingDisposal()
         if (isNew) takeSnapshot()
-        val palette = when {
-            walker.hasLocalPalette -> walker.localPalette
-            walker.hasGlobalPalette -> walker.globalPalette
-            else -> throw GifDecodeException(Reason.CORRUPT, "Frame $frameIndex has no colour table")
-        }
+        val palette = if (walker.hasLocalPalette) walker.localPalette else walker.globalPalette
         frameRegion.left = walker.imageLeft.coerceAtMost(width)
         frameRegion.top = walker.imageTop.coerceAtMost(height)
         frameRegion.right = (walker.imageLeft + walker.imageWidth).coerceAtMost(width)
@@ -131,15 +122,6 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
             copyRegion(canvas, backup, frameRegion)
         }
         rasterizer.begin(canvas, width, height, walker, palette, transparentIndex)
-    }
-
-    private fun checkFrameLimits(isNew: Boolean) {
-        if (isNew && frameCount >= limits.maxFrames) {
-            throw GifDecodeException(Reason.LIMIT_EXCEEDED, "More than ${limits.maxFrames} frames")
-        }
-        if (walker.imageWidth.toLong() * walker.imageHeight > limits.maxCanvasPixels) {
-            throw GifDecodeException(Reason.LIMIT_EXCEEDED, "Frame ${walker.imageWidth}x${walker.imageHeight} exceeds ${limits.maxCanvasPixels} pixels")
-        }
     }
 
     private fun endFrame(): GifStep? {
@@ -158,8 +140,7 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
 
     private fun recordDelay(index: Int) {
         if (index == delays.size) delays = delays.copyOf((delays.size * 2).coerceAtMost(limits.maxFrames))
-        val delayMs = delayCentiseconds * MS_PER_CENTISECOND
-        delays[index] = if (delayMs <= MIN_HONOURED_DELAY_MS) CLAMPED_DELAY_MS else delayMs
+        delays[index] = gifFrameDelayMs(delayCentiseconds)
         frameCount += 1
     }
 
@@ -195,12 +176,12 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
     }
 
     private fun endOfInput(available: Long): GifStep {
-        if (frameCount > 0 && walker.atBlockBoundary(available)) return finish()
-        throw GifDecodeException(Reason.TRUNCATED, "GIF ends at byte $available inside a block")
+        walker.requireEndAt(available, frameCount)
+        return finish()
     }
 
     private fun finish(): GifStep {
-        if (frameCount == 0) throw GifDecodeException(Reason.NO_FRAMES, "GIF has no frames")
+        requireGifFrames(frameCount)
         allFramesKnown = true
         return GifStep.End
     }
@@ -212,8 +193,5 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
         const val DISPOSE_BACKGROUND = 2
         const val DISPOSE_PREVIOUS = 3
         const val TRANSPARENT = 0
-        const val MS_PER_CENTISECOND = 10
-        const val MIN_HONOURED_DELAY_MS = 10
-        const val CLAMPED_DELAY_MS = 100
     }
 }

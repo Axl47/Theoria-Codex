@@ -179,6 +179,13 @@ abstract class AppJourneyFixture {
         source: SourceKey = SourceKey.PIXIV,
         tags: List<String> = listOf("multi"),
     ) {
+        openRecentSearch(recentSearch, source, tags)
+        val card = compose.onNodeWithTag(searchCardTestTag(posts.getValue(source)[index].id))
+        waitFor("search result card $index for \"$recentSearch\" is displayed") { card.isDisplayed() }
+        activate(card)
+    }
+
+    protected fun openRecentSearch(recentSearch: String, source: SourceKey = SourceKey.PIXIV, tags: List<String> = listOf("multi")) {
         io {
             container.data.recentsRepository.recordSearch(
                 Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null, null),
@@ -189,9 +196,6 @@ abstract class AppJourneyFixture {
         library(LibrarySection.History)
         openRecentsSection("Searches")
         activate(compose.onNodeWithTag("Recent search:$recentSearch"))
-        val card = compose.onNodeWithTag(searchCardTestTag(posts.getValue(source)[index].id))
-        waitFor("search result card $index for \"$recentSearch\" is displayed") { card.isDisplayed() }
-        activate(card)
     }
 
     protected fun activate(node: SemanticsNodeInteraction) {

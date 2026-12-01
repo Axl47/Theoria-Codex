@@ -294,6 +294,25 @@ class ViewerStateBoundaryTest {
     }
 
     @Test
+    fun `media readiness drops back to false when the active GIF player drops, without clearing an existing media error (ADR 0238)`() {
+        val gallery = post("g", listOf(ref("image/gif", "1.gif"), ref("image/gif", "2.gif")))
+        val state = createViewerUiState(session, listOf(gallery))
+        val key = requireNotNull(state.currentMedia).key
+        val ready = state.act(ViewerAction.MediaReady(session, key, 0L, ready = true))
+        assertTrue(ready.currentMedia!!.ready)
+        assertEquals(ready, ready.act(ViewerAction.MediaReady(session, key, 0L, ready = true)))
+
+        val loading = ready.act(ViewerAction.MediaReady(session, key, 0L, ready = false))
+        assertFalse(loading.currentMedia!!.ready)
+        assertEquals(loading, loading.act(ViewerAction.MediaReady(session, key, 0L, ready = false)))
+
+        val errored = loading.copy(mediaError = ViewerMediaError.Recoverable(key, "boom"))
+        val stillErrored = errored.act(ViewerAction.MediaReady(session, key, 0L, ready = false))
+        assertEquals(errored.mediaError, stillErrored.mediaError)
+        assertNull(stillErrored.act(ViewerAction.MediaReady(session, key, 0L, ready = true)).mediaError)
+    }
+
+    @Test
     fun `retry needs a recoverable error for media still on a page and bumps only that media`() {
         val gallery = post("g", listOf(ref("image/jpeg", "1.jpg"), ref("image/jpeg", "2.jpg")))
         val state = createViewerUiState(session, listOf(gallery))

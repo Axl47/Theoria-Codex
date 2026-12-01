@@ -3,14 +3,21 @@ package com.theoriacodex.app.viewer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 
 @Stable
-class AnimatedFrames internal constructor(val durationMs: Long) {
+class AnimatedFrames internal constructor(durationMs: Long) {
     internal val playback = AnimationPlaybackState(durationMs)
+
+    var durationMs by mutableLongStateOf(durationMs)
+        internal set
 
     internal var scrubbing = false
 
@@ -24,13 +31,19 @@ fun rememberAnimatedFrames(
     controls: ViewerRendererControls,
     events: ViewerRendererEvents,
     availableUntilMs: Long = Long.MAX_VALUE,
+    durationFinal: Boolean = true,
+    lengthKnown: Boolean = durationFinal,
 ): AnimatedFrames {
-    val frames = remember(*keys, durationMs) { AnimatedFrames(durationMs) }
-    LaunchedEffect(frames) { events.onDurationKnown(durationMs) }
-    LaunchedEffect(frames, controls.isActive) { events.onReady() }
+    val frames = remember(*keys) { AnimatedFrames(durationMs) }
+    SideEffect {
+        frames.playback.durationMs = durationMs
+        frames.durationMs = durationMs
+    }
+    LaunchedEffect(frames, durationFinal) { if (durationFinal) events.onDurationKnown(durationMs) }
+    LaunchedEffect(frames, controls.isActive, durationFinal) { if (durationFinal) events.onReady() }
     AnimatePlayback(
         frames.playback, controls.isActive && controls.isPlaying, controls.playbackRate,
-        controls.loopPlayback, events.onPlaybackCompleted, availableUntilMs,
+        controls.loopPlayback, events.onPlaybackCompleted, availableUntilMs, durationFinal || controls.loopPlayback && lengthKnown,
     )
     LaunchedEffect(frames, controls.restartRequest) { if (controls.restartRequest > 0L) frames.playback.seekTo(0L) }
     ViewerSeekJumps(controls.seekJumpSerial, controls.seekJumpDeltaMs, { controls.isActive && !frames.scrubbing }) {

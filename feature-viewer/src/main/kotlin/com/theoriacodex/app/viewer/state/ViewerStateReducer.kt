@@ -360,12 +360,12 @@ private fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady): Vie
         val page = pages.getOrNull(pageIndex) ?: return@ifCurrentSession this
         val mediaIndex = page.media.indexOfFirst { media -> media.key == action.key && media.loadGeneration == action.loadGeneration }
         if (mediaIndex < 0) return@ifCurrentSession this
-        val readied = if (page.media[mediaIndex].ready) this else copy(
+        val readied = if (page.media[mediaIndex].ready == action.ready) this else copy(
             pages = pages.toMutableList().also { updated ->
-                updated[pageIndex] = page.copy(media = page.media.toMutableList().also { it[mediaIndex] = it[mediaIndex].copy(ready = true) })
+                updated[pageIndex] = page.copy(media = page.media.toMutableList().also { it[mediaIndex] = it[mediaIndex].copy(ready = action.ready) })
             },
         )
-        if (currentMedia?.key == action.key) readied.copy(mediaError = null) else readied
+        if (action.ready && currentMedia?.key == action.key) readied.copy(mediaError = null) else readied
     }
 
 private fun ViewerUiState.reduceIncludeTag(session: ViewerSessionIdentity, action: ViewerAction.IncludeTag): ViewerReduction =

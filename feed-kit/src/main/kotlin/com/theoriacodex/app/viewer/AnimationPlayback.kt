@@ -11,10 +11,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.isActive
 
-internal class LoopingAnimationClock(private val durationMs: Long) {
+internal class LoopingAnimationClock(durationMs: Long) {
     private var position = 0.0
     private var completed = false
     private var previousFrameNanos: Long? = null
+
+    var durationMs: Long = durationMs
+        set(value) {
+            require(value > 0L)
+            field = value
+        }
 
     init {
         require(durationMs > 0L)
@@ -33,7 +39,13 @@ internal class LoopingAnimationClock(private val durationMs: Long) {
         previousFrameNanos = null
     }
 
-    fun advanceTo(frameNanos: Long, rate: Float, loop: Boolean = true, availableUntilMs: Long = Long.MAX_VALUE): Boolean {
+    fun advanceTo(
+        frameNanos: Long,
+        rate: Float,
+        loop: Boolean = true,
+        availableUntilMs: Long = Long.MAX_VALUE,
+        durationFinal: Boolean = true,
+    ): Boolean {
         require(rate.isFinite() && rate > 0f)
         if (completed && !loop) return false
         val previous = previousFrameNanos
@@ -42,7 +54,7 @@ internal class LoopingAnimationClock(private val durationMs: Long) {
             val elapsedMs = (frameNanos - previous).coerceAtLeast(0L) / NANOS_PER_MILLISECOND
             val next = position + elapsedMs * rate
             val availableEnd = availableUntilMs.coerceIn(1L, durationMs)
-            if (availableEnd < durationMs) {
+            if (availableEnd < durationMs || !durationFinal) {
                 position = maxOf(position, minOf(next, (availableEnd - 1).toDouble()))
                 return false
             }
@@ -60,6 +72,12 @@ class AnimationPlaybackState(durationMs: Long) {
     var positionMs by mutableLongStateOf(0L)
         private set
 
+    var durationMs: Long
+        get() = clock.durationMs
+        set(value) {
+            clock.durationMs = value
+        }
+
     fun seekTo(positionMs: Long) {
         clock.seekTo(positionMs)
         this.positionMs = clock.positionMs
@@ -67,8 +85,14 @@ class AnimationPlaybackState(durationMs: Long) {
 
     fun resetFrameTime() = clock.resetFrameTime()
 
-    fun advanceTo(frameNanos: Long, rate: Float, loop: Boolean = true, availableUntilMs: Long = Long.MAX_VALUE): Boolean {
-        val completed = clock.advanceTo(frameNanos, rate, loop, availableUntilMs)
+    fun advanceTo(
+        frameNanos: Long,
+        rate: Float,
+        loop: Boolean = true,
+        availableUntilMs: Long = Long.MAX_VALUE,
+        durationFinal: Boolean = true,
+    ): Boolean {
+        val completed = clock.advanceTo(frameNanos, rate, loop, availableUntilMs, durationFinal)
         positionMs = clock.positionMs
         return completed
     }
@@ -82,15 +106,18 @@ internal fun AnimatePlayback(
     loop: Boolean = true,
     onCompleted: () -> Unit = {},
     availableUntilMs: Long = Long.MAX_VALUE,
+    durationFinal: Boolean = true,
 ) {
     val latestCompletion by androidx.compose.runtime.rememberUpdatedState(onCompleted)
     val latestAvailableUntilMs by androidx.compose.runtime.rememberUpdatedState(availableUntilMs)
+    val latestDurationFinal by androidx.compose.runtime.rememberUpdatedState(durationFinal)
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(state, lifecycleOwner, enabled, rate, loop) {
         if (!enabled) return@LaunchedEffect
         animatePlaybackWhileStarted(
             state, lifecycleOwner.lifecycle, rate, loop,
             availableUntilMs = { latestAvailableUntilMs },
+            durationFinal = { latestDurationFinal },
             onCompleted = { latestCompletion() },
         )
     }
@@ -102,12 +129,13 @@ internal suspend fun animatePlaybackWhileStarted(
     rate: Float,
     loop: Boolean = true,
     availableUntilMs: () -> Long = { Long.MAX_VALUE },
+    durationFinal: () -> Boolean = { true },
     onCompleted: () -> Unit = {},
 ) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
         state.resetFrameTime()
         while (isActive) {
-            if (withFrameNanos { frameNanos -> state.advanceTo(frameNanos, rate, loop, availableUntilMs()) }) onCompleted()
+            if (withFrameNanos { frameNanos -> state.advanceTo(frameNanos, rate, loop, availableUntilMs(), durationFinal()) }) onCompleted()
         }
     }
 }

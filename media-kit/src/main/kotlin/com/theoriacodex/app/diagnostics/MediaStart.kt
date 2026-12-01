@@ -4,6 +4,8 @@ import android.os.SystemClock
 import com.theoriacodex.app.viewer.AndroidMediaTraceWriter
 import com.theoriacodex.app.viewer.mediaStartSlices
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 interface MediaTraceWriter {
     fun begin(name: String, cookie: Int)
@@ -49,6 +51,15 @@ class MediaStart(
         @Synchronized get
         @Synchronized set
     private var prefixFrame: Boolean? = null
+    var motionStart: MediaMotionStart? = null
+        @Synchronized get
+        @Synchronized set
+    var decoder: MediaDecoder? = null
+        @Synchronized get
+        @Synchronized set
+    var streamRejection: MediaStreamRejection? = null
+        @Synchronized get
+        @Synchronized set
 
     init {
         listOfNotNull(slices.loaded, slices.firstFrame, slices.firstMotion).forEach { trace.begin(it, cookie) }
@@ -57,6 +68,8 @@ class MediaStart(
     val hasFirstFrame: Boolean @Synchronized get() = firstFrameAt != null
 
     val hasFirstByte: Boolean @Synchronized get() = firstByteAt != null
+
+    val hasLoaded: Boolean @Synchronized get() = loadedAt != null
 
     val mediaKind: MediaKind @Synchronized get() = kind
 
@@ -94,6 +107,13 @@ class MediaStart(
     }
 
     @Synchronized
+    fun attemptFailed() {
+        if (finished || loadedAt == null) return
+        loadedAt = null
+        slices.loaded?.let { trace.begin(it, cookie) }
+    }
+
+    @Synchronized
     fun noteProtocol(value: MediaProtocol) {
         if (protocol == null) protocol = value
     }
@@ -102,6 +122,8 @@ class MediaStart(
     fun addBytes(count: Long) {
         if (count > 0) bytesLoaded = (bytesLoaded ?: 0L) + count
     }
+
+    fun now(): Long = clock()
 
     @Synchronized
     fun loaded(atMs: Long = clock()) {
@@ -166,6 +188,14 @@ class MediaStart(
         stallStartedAt = null
     }
 
+    suspend fun followStalls(stalled: Flow<Boolean>) {
+        try {
+            stalled.distinctUntilChanged().collect { if (it) stallStarted() else stallEnded() }
+        } finally {
+            stallEnded()
+        }
+    }
+
     @Synchronized
     fun discard() {
         if (finished) return
@@ -200,6 +230,9 @@ class MediaStart(
                 failure = failure,
                 promoted = promoted,
                 prefixFrame = prefixFrame,
+                motionStart = motionStart,
+                decoder = decoder,
+                streamRejection = streamRejection,
             ),
             debug,
         )

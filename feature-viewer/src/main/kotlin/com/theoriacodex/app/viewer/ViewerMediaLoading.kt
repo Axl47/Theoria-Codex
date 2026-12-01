@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Movie
 import android.util.Log
 import androidx.core.net.toUri
+import com.theoriacodex.app.diagnostics.MediaDecoder
+import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
@@ -22,14 +24,19 @@ internal suspend fun loadFirstGifMovie(
     locations: List<String>,
     attempt: Int,
     current: Flow<Boolean>,
-    poster: ViewerGifPoster,
-): Movie? {
+    start: MediaStart?,
+    display: ViewerGifRecord,
+    rejected: MutableSet<String>,
+    show: (StreamedViewerGif?) -> Unit,
+): GifMovieLoadResult? {
     locations.forEachIndexed { index, location ->
+        if (location in rejected) return@forEachIndexed
         val result = runCatchingPreservingCancellation {
-            loadGifMovie(context, location, sourceKey, current, poster)
+            loadGifMovie(context, location, sourceKey, current, start, display, show)
         }
         val outcome = result.getOrNull()
-        if (outcome?.movie != null) return outcome.movie
+        if (outcome?.movie != null) return outcome
+        if (outcome?.rejected == true) rejected += location
         val reason = outcome?.failure ?: result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"
         Log.w(
             GIF_LOG_TAG,
@@ -47,20 +54,23 @@ private suspend fun loadGifMovie(
     location: String,
     sourceKey: SourceKey,
     current: Flow<Boolean>,
-    poster: ViewerGifPoster,
+    start: MediaStart?,
+    display: ViewerGifRecord,
+    show: (StreamedViewerGif?) -> Unit,
 ): GifMovieLoadResult = withContext(Dispatchers.IO) {
     if (location.isRemoteGifLocation()) {
-        val movie = loadStreamedViewerGif(context, location, sourceKey, current, poster)
-        return@withContext GifMovieLoadResult(movie = movie, failure = if (movie == null) "Movie decoder rejected the GIF" else null)
+        val decoded = loadStreamedViewerGif(context, location, sourceKey, current, start, display, show)
+        return@withContext GifMovieLoadResult(movie = decoded, failure = if (decoded == null) "Movie decoder rejected the GIF" else null, rejected = decoded == null)
     }
     val bytesResult = loadGifBytes(context, location)
     val bytes = bytesResult.bytes
         ?: return@withContext GifMovieLoadResult(failure = bytesResult.failure ?: "media unavailable")
     val decoded = Movie.decodeByteArray(bytes, 0, bytes.size)
-    if (decoded != null) poster.start?.attempt(MediaStartPath.CACHE)
+    if (decoded != null) start?.apply { attempt(MediaStartPath.CACHE); decoder = MediaDecoder.MOVIE }
     GifMovieLoadResult(
-        movie = decoded,
+        movie = decoded?.let { ViewerGifDecoded.local(it) },
         failure = if (decoded == null) "Movie decoder rejected ${bytes.size} bytes" else null,
+        rejected = decoded == null,
     )
 }
 
@@ -109,7 +119,7 @@ internal fun gifLocationLabel(location: String): String {
 }
 
 @Suppress("DEPRECATION")
-private data class GifMovieLoadResult(val movie: Movie? = null, val failure: String? = null)
+internal data class GifMovieLoadResult(val movie: ViewerGifDecoded<Movie>? = null, val failure: String? = null, val rejected: Boolean = false)
 
 private data class GifBytesLoadResult(val bytes: ByteArray? = null, val failure: String? = null)
 
