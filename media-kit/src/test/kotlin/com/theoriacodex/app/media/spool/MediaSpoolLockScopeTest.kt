@@ -61,8 +61,10 @@ class MediaSpoolLockScopeTest {
             val clearing = scope.launch { spool.clear() }
             snapshot.await()
             delay(QUIET_MS)
+            assertTrue("clear was still waiting while the key drained", clearing.isActive)
             clearing.cancel()
             withTimeout(OTHER_KEY_MS) { clearing.join() }
+            assertTrue("clear returned before the draining key was released", request.key in spool.busyKeys())
         }
     }
 
@@ -556,6 +558,67 @@ class MediaSpoolLockScopeTest {
         spool.awaitQuiescent()
     }
 
+    @Test
+    fun `a slow retention listing does not delay driver completion past the drain limit, so a partial still resumes with If-Range (ADR 0236)`() = spoolTest {
+        val bytes = gif(MIB)
+        val host = ScriptedMediaHost(bytes).apply {
+            holdWholeAfter = HELD
+            ignoresCancel = true
+        }
+        val inRetention = CompletableDeferred<Unit>()
+        val armed = AtomicBoolean()
+        val directory = object : File(temporary.newFolder().path) {
+            override fun listFiles(): Array<File>? {
+                if (armed.get() && Thread.currentThread().stackTrace.any { it.methodName == "evictionsLocked" } && armed.compareAndSet(true, false)) {
+                    inRetention.complete(Unit)
+                    Thread.sleep(RETENTION_HOLD_MS)
+                }
+                return super.listFiles()
+            }
+        }
+        val spool = MediaSpool(directory, host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), drainMs = S1_DRAIN_MS)
+        val closeOther = CompletableDeferred<Unit>()
+        val otherReady = CompletableDeferred<Unit>()
+        val openOther = scope.async {
+            spool.open(other, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(gif(SMALL)); true }) {
+                otherReady.complete(Unit)
+                closeOther.await()
+            }
+        }
+        otherReady.await()
+        val entryReady = CompletableDeferred<SpoolEntry>()
+        val closeRequest = CompletableDeferred<Unit>()
+        val openRequest = scope.async {
+            spool.open(request, AdmissionRole.NEXT_SWIPE) { lease ->
+                until { host.heldBodies.get() > 0 }
+                entryReady.complete(lease.entry)
+                closeRequest.await()
+            }
+        }
+        val entry = try {
+            val e = entryReady.await()
+            closeRequest.complete(Unit)
+            until { e.transfer == null && request.key in spool.busyKeys() }
+            armed.set(true)
+            closeOther.complete(Unit)
+            withTimeout(OTHER_KEY_MS) { inRetention.await() }
+            host.release()
+            openRequest.await()
+            openOther.await()
+            e
+        } finally {
+            closeRequest.complete(Unit)
+            closeOther.complete(Unit)
+            host.release()
+        }
+        spool.awaitQuiescent()
+        assertSame("retention did not prevent the driver from draining in time", entry, spool.tracked()[request.key])
+        host.holdWholeAfter = Long.MAX_VALUE
+        val reopened = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes(); lease.entry }
+        assertSame("reopening resumed the same partial entry", entry, reopened)
+        assertTrue("resume used If-Range", host.requests.any { it.header("Range") != null && it.header("If-Range") != null })
+    }
+
     private fun assertHeldUntilDrainLimit(abandoned: Long, granted: Long, drainMs: Long) {
         val heldMs = (granted - abandoned) / NANOS_PER_MS
         assertTrue("the abandoned turns were given back after ${heldMs} ms, before the ${drainMs} ms drain limit", heldMs >= drainMs / 2)
@@ -601,6 +664,8 @@ class MediaSpoolLockScopeTest {
         const val HTTP_NOT_FOUND = 404
         const val STALL_MS = 10_000L
         const val SHORT_DRAIN_MS = 100L
+        const val S1_DRAIN_MS = 250L
+        const val RETENTION_HOLD_MS = 500L
         const val LONG_DRAIN_MS = 60_000L
         const val OTHER_KEY_MS = 3_000L
         const val QUIET_MS = 300L

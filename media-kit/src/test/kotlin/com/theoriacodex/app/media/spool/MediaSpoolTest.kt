@@ -339,13 +339,32 @@ class MediaSpoolTest {
 
     @Test
     fun `a caller cancelled while it attaches still lets go of its lease (ADR 0233)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
-        val spool = spool(host)
-        val caller = AtomicReference<Job>()
-        caller.set(scope.launch(start = CoroutineStart.LAZY) {
-            spool.open(request, AdmissionRole.ACTIVE, seed = { caller.get().cancel(); false }) { awaitCancellation() }
-        })
-        caller.get().join()
+        val bytes = gif(MIB)
+        val host = ScriptedMediaHost(bytes)
+        val holdNext = java.util.concurrent.atomic.AtomicBoolean()
+        val held = ArrayDeque<Pair<kotlin.coroutines.CoroutineContext, kotlinx.coroutines.Runnable>>()
+        val arrived = CompletableDeferred<Unit>()
+        val gatedIo = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: kotlinx.coroutines.Runnable) {
+                if (holdNext.compareAndSet(true, false)) synchronized(held) { held.addLast(context to block); arrived.complete(Unit) }
+                else Dispatchers.IO.dispatch(context, block)
+            }
+        }
+        val spool = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), io = gatedIo)
+        val copying = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val caller = scope.launch {
+            spool.open(request, AdmissionRole.ACTIVE, seed = { file -> copying.countDown(); finish.await(); file.writeBytes(bytes); true }) { awaitCancellation() }
+        }
+        try {
+            copying.await(); holdNext.set(true); finish.countDown(); arrived.await()
+            assertEquals(1, spool.trackedNow()[request.key]?.leases?.value?.size)
+            caller.cancel()
+        } finally {
+            finish.countDown()
+            synchronized(held) { ArrayList(held).also { held.clear() } }.forEach { (ctx, r) -> Dispatchers.IO.dispatch(ctx, r) }
+        }
+        caller.join(); spool.awaitQuiescent()
         spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertEquals(1, lease.entry.leases.value.size) }
     }
 

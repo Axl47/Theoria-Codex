@@ -64,6 +64,9 @@ class SpoolLockBenchDeviceTest {
         repeat(CLEAR_KEYS) { index ->
             spool.open(SpoolRequest(url(index), emptyMap()), AdmissionRole.VISIBLE_CARD, seed = { file -> file.writeBytes(payload); true }) { }
         }
+        val expectedBytes = CLEAR_KEYS.toLong() * CLEAR_FIXTURE_BYTES
+        val beforeBytes = spool.byteCount()
+        check(beforeBytes == expectedBytes) { "clear-64 expected $expectedBytes bytes before clear, found $beforeBytes" }
         val started = System.nanoTime()
         spool.clear()
         val elapsedNanos = System.nanoTime() - started

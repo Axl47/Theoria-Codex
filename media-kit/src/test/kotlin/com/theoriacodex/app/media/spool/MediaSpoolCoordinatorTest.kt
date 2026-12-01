@@ -7,6 +7,7 @@ import java.io.File
 import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.coroutines.CoroutineContext
@@ -170,6 +171,7 @@ class MediaSpoolCoordinatorTest {
             gate.holdNext()
             finishSeed.countDown()
             gate.awaitHeld()
+            assertEquals("PREPARE attached a lease before waiter resumed", 1, spool.trackedNow()[request.key]?.leases?.value?.size)
             prepareWaiter.cancel()
             gate.releaseAll()
             withTimeout(OTHER_KEY_MS) { prepareWaiter.join() }
@@ -197,10 +199,12 @@ class MediaSpoolCoordinatorTest {
             val entry = drainingEntry.await()
             until { entry.transfer == null && request.key in drainSpool.busyKeys() }
             val drainWaiter = scope.launch { drainSpool.open(request, AdmissionRole.ACTIVE) { } }
-            delay(QUIET_MS)
+            until { drainSpool.pendingWaiters(request.key) == 1 }
             drainGate.holdNext()
             drainHost.release()
             drainGate.awaitHeld()
+            val heldAfterDrain = drainSpool.trackedNow()[request.key]
+            assertTrue("DRAIN kept the same entry and attached the waiter's lease before resume", heldAfterDrain === entry && heldAfterDrain.leases.value.size == 1)
             drainWaiter.cancel()
             drainGate.releaseAll()
             withTimeout(OTHER_KEY_MS) { drainWaiter.join() }
@@ -230,12 +234,13 @@ class MediaSpoolCoordinatorTest {
             val purgeWaiter = scope.launch {
                 purgeSpool.open(request, AdmissionRole.ACTIVE, seed = { file -> handoffSeedStarted.countDown(); handoffSeedFinish.await(); file.writeBytes(bytes); true }) { }
             }
-            delay(QUIET_MS)
+            until { purgeSpool.pendingWaiters(request.key) == 1 }
             releaseFence.countDown()
             handoffSeedStarted.await()
             purgeGate.holdNext()
             handoffSeedFinish.countDown()
             purgeGate.awaitHeld()
+            assertEquals("PURGE->PREPARE handoff attached the waiter's lease before resume", 1, purgeSpool.trackedNow()[request.key]?.leases?.value?.size)
             purgeWaiter.cancel()
             purgeGate.releaseAll()
             withTimeout(OTHER_KEY_MS) { purgeWaiter.join() }
@@ -432,16 +437,17 @@ class MediaSpoolCoordinatorTest {
         val reopened = try {
             spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
             until { blockedOn(holder) }
-            churn = scope.launch {
-                val extra = listOf(other, third)
-                var index = 0
-                while (churning.get()) {
-                    val target = extra[index++ % extra.size]
-                    spool.open(target, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) { }
-                }
-            }
             val reopened = scope.async {
                 spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() }
+            }
+            until { spool.pendingWaiters(request.key) == 1 }
+            churn = scope.launch {
+                val targets = listOf(request, other, third)
+                var index = 0
+                while (churning.get()) {
+                    val target = targets[index++ % targets.size]
+                    spool.open(target, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) { }
+                }
             }
             delay(QUIET_MS)
             release.countDown()
@@ -525,6 +531,36 @@ class MediaSpoolCoordinatorTest {
         assertTrue("old entry has no lingering lease", oldEntry.leases.value.isEmpty() && oldEntry.state.value.readers == 0)
         assertTrue("admission idle after replacement", admission.idle)
         assertArrayEquals(bytes, spool.keptFile(request.key)?.readBytes())
+    }
+
+    @Test
+    fun `a clear or open cancelled while waiting on a contended stateLock changes nothing once the lock is released (ADR 0236)`() = spoolTest {
+        val bytes = gif(SMALL)
+        val host = ScriptedMediaHost(bytes)
+        val spool = spool(host)
+        spool.open(request, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) { }
+        spool.awaitQuiescent()
+        val holding = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val seeds = AtomicInteger()
+        val holder = thread { spool.withStateLockForTest { holding.countDown(); release.await() } }
+        holding.await()
+        val (clearing, opening) = try {
+            val clearing = scope.launch { spool.clear() }
+            val opening = scope.launch { spool.open(other, AdmissionRole.ACTIVE, seed = { file -> seeds.incrementAndGet(); file.writeBytes(bytes); true }) { } }
+            until { blockedOn(holder) }
+            delay(QUIET_MS)
+            clearing.cancel()
+            opening.cancel()
+            clearing to opening
+        } finally {
+            release.countDown()
+        }
+        withTimeout(OTHER_KEY_MS) { clearing.join(); opening.join() }
+        spool.awaitQuiescent()
+        assertNotNull("cancelled clear deleted nothing after waiting on stateLock", spool.keptFile(request.key))
+        assertEquals("cancelled open ran no seed after waiting on stateLock", 0, seeds.get())
+        assertNull("cancelled open left no entry for other", spool.tracked()[other.key])
     }
 
     private class GatedDispatcher(private val delegate: CoroutineDispatcher) : CoroutineDispatcher() {

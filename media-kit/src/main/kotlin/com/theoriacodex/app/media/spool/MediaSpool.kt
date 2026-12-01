@@ -14,6 +14,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -282,6 +283,7 @@ internal class MediaSpool(
     private var appliedCurrentSeq = 0L
     private val generations = AtomicLong()
     private val transfers = mutableMapOf<String, AdmissionTransfer>()
+    private val pendingSettles = AtomicInteger()
     private var retentionNeeded = false
     private var retentionRunning = false
     private val activeClears = mutableSetOf<Job>()
@@ -347,15 +349,19 @@ internal class MediaSpool(
 
     suspend fun clear() {
         currentCoroutineContext().ensureActive()
-        val job = withContext(io) { startClear() }
-        job.join()
+        val callerJob = currentCoroutineContext()[Job]
+        val job = withContext(io) { startClear(callerJob) }
+        currentCoroutineContext().ensureActive()
+        job?.join()
     }
 
     internal fun busyKeys(): Set<String> = enterStateLock { ops.keys.toSet() }
 
     internal fun pendingWaiters(key: String): Int = enterStateLock { ops[key]?.waiters?.size ?: 0 }
 
-    internal fun isRetentionIdle(): Boolean = enterStateLock { !retentionRunning && !retentionNeeded }
+    internal fun isRetentionIdle(): Boolean = enterStateLock { pendingSettles.get() == 0 && !retentionRunning && !retentionNeeded }
+
+    internal fun trackedNow(): Map<String, SpoolEntry> = enterStateLock { entries.toMap() }
 
     internal suspend fun tracked(): Map<String, SpoolEntry> = withContext(io) {
         locked(SpoolLockSite.AUDIT) { entries.toMap() }
@@ -403,11 +409,13 @@ internal class MediaSpool(
                 currentCoroutineContext().ensureActive()
             } finally {
                 enterStateLock {
-                    pending.cancelled = true
+                    pending.left = true
                     ops[request.key]?.waiters?.remove(pending)
                 }
                 observer.locked(SpoolLockSite.KEY, System.nanoTime() - asked, 0L)
             }
+        } else {
+            currentCoroutineContext().ensureActive()
         }
     }
 
@@ -421,23 +429,38 @@ internal class MediaSpool(
         attached: AtomicReference<SpoolLease?>,
         callerJob: Job?,
     ): PendingAttach? {
+        if (callerJob?.isActive == false) return null
+        val waiter = PendingAttach(request, transfer, consumer, seed, hold, reservation, attached, callerJob)
         val activeOp = ops[request.key]
         if (activeOp != null) {
-            return PendingAttach(request, transfer, consumer, seed, hold, reservation, attached, callerJob).also { activeOp.waiters += it }
+            activeOp.waiters += waiter
+            return waiter
         }
-        val current = entries[request.key]
+        return if (admitLocked(request.key, listOf(waiter))) null else waiter
+    }
+
+    private fun admitLocked(key: String, waiters: List<PendingAttach>): Boolean {
+        val current = entries[key]
         if (current != null && !current.state.value.outcome.failed() && !stale(current)) {
-            registerLocked(current, consumer, hold, reservation, attached)
-            return null
+            attachWaitersLocked(current, waiters)
+            return true
         }
-        val replaced = current?.also { entries.remove(request.key, it) }
+        val replaced = current?.also { entries.remove(key, it) }
         val replacedDriver = replaced?.takeDriverLocked()
-        return PendingAttach(request, transfer, consumer, seed, hold, reservation, attached, callerJob).also { waiter ->
-            startPrepareLocked(request, transfer, seed, replaced, replacedDriver, mutableListOf(waiter))
+        val first = waiters.first()
+        startPrepareLocked(first.request, first.transfer, first.seed, replaced, replacedDriver, waiters.toMutableList())
+        return false
+    }
+
+    private fun attachWaitersLocked(entry: SpoolEntry, waiters: List<PendingAttach>) {
+        waiters.forEach { waiter ->
+            registerLocked(entry, waiter.consumer, waiter.hold, waiter.reservation, waiter.attached)
+            waiter.done.complete(Unit)
         }
     }
 
-    private fun startClear(): Job = locked(SpoolLockSite.CLEAR) {
+    private fun startClear(callerJob: Job?): Job? = locked(SpoolLockSite.CLEAR) {
+        if (callerJob?.isActive == false) return@locked null
         val files = filesOnDisk().groupBy(::keyOf)
         val known = entries.keys + files.keys + ops.keys
         val purges = ArrayList<Job>()
@@ -450,7 +473,7 @@ internal class MediaSpool(
                 purges += startPurgeLocked(key, entries.remove(key)).job
             }
         }
-        if (purges.isEmpty() && busy.isEmpty()) return@locked CompletableDeferred(Unit)
+        if (purges.isEmpty() && busy.isEmpty()) return@locked null
         lateinit var clearJob: Job
         clearJob = scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
             try {
@@ -551,7 +574,6 @@ internal class MediaSpool(
             throw cancelled
         } catch (thrown: Throwable) {
             failure = thrown
-            throw thrown
         } finally {
             enterStateLock { finishPrepareLocked(request.key, op, prepared, failure) }
         }
@@ -562,10 +584,7 @@ internal class MediaSpool(
         if (prepared != null && live.isNotEmpty()) {
             entries[key] = prepared
             ops.remove(key, op)
-            live.forEach { waiter ->
-                registerLocked(prepared, waiter.consumer, waiter.hold, waiter.reservation, waiter.attached)
-                waiter.done.complete(Unit)
-            }
+            attachWaitersLocked(prepared, live)
             scheduleRetentionLocked()
             notifyIfQuiescentLocked()
             return
@@ -608,25 +627,15 @@ internal class MediaSpool(
             notifyIfQuiescentLocked()
             return
         }
-        val current = entries[key]
-        if (current != null && !current.state.value.outcome.failed() && !stale(current)) {
-            ops.remove(key, op)
-            live.forEach { waiter ->
-                registerLocked(current, waiter.consumer, waiter.hold, waiter.reservation, waiter.attached)
-                waiter.done.complete(Unit)
-            }
+        ops.remove(key, op)
+        if (admitLocked(key, live)) {
             if (scheduleRetention) scheduleRetentionLocked()
             notifyIfQuiescentLocked()
-            return
         }
-        val replaced = current?.also { entries.remove(key, it) }
-        val replacedDriver = replaced?.takeDriverLocked()
-        val first = live.first()
-        startPrepareLocked(first.request, first.transfer, first.seed, replaced, replacedDriver, live.toMutableList())
     }
 
     private fun liveWaitersLocked(op: KeyOp): List<PendingAttach> {
-        val (live, dead) = op.waiters.partition { !it.cancelled && it.callerJob?.isActive != false }
+        val (live, dead) = op.waiters.partition { !it.left && it.callerJob?.isActive != false }
         dead.forEach { it.done.cancel() }
         return live
     }
@@ -647,7 +656,22 @@ internal class MediaSpool(
     }
 
     private fun settle() {
-        enterStateLock { scheduleRetentionLocked() }
+        pendingSettles.incrementAndGet()
+        scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
+            var decremented = false
+            try {
+                enterStateLock {
+                    pendingSettles.decrementAndGet()
+                    decremented = true
+                    scheduleRetentionLocked()
+                }
+            } finally {
+                if (!decremented) {
+                    pendingSettles.decrementAndGet()
+                    enterStateLock { notifyIfQuiescentLocked() }
+                }
+            }
+        }
     }
 
     private fun scheduleRetentionLocked() {
@@ -759,7 +783,8 @@ internal class MediaSpool(
 
     private fun SpoolEntry.takeDriverLocked(): Job? = transfer.also { transfer = null }
 
-    private fun isQuiescentLocked(): Boolean = ops.isEmpty() && !retentionRunning && !retentionNeeded && activeClears.isEmpty()
+    private fun isQuiescentLocked(): Boolean =
+        pendingSettles.get() == 0 && ops.isEmpty() && !retentionRunning && !retentionNeeded && activeClears.isEmpty()
 
     private fun notifyIfQuiescentLocked() {
         if (isQuiescentLocked()) {
@@ -813,7 +838,7 @@ internal class MediaSpool(
         val attached: AtomicReference<SpoolLease?>,
         val callerJob: Job?,
         val done: CompletableDeferred<Unit> = CompletableDeferred(),
-        var cancelled: Boolean = false,
+        var left: Boolean = false,
     )
 
     private class KeyOp(
