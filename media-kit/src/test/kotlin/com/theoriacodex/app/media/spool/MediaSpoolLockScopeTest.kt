@@ -375,6 +375,7 @@ class MediaSpoolLockScopeTest {
         val firstPass = try {
             val firstPass = scope.async { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
             until { blockedOn(holder) }
+            withTimeout(OTHER_KEY_MS) { firstPass.await() }
             spool.markCurrent(listOf(request.key))
             spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
             until { spool.isRetentionIdle() && spool.busyKeys() == setOf(request.key) }
@@ -544,6 +545,7 @@ class MediaSpoolLockScopeTest {
         val firstPass = try {
             val firstPass = scope.async { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
             until { blockedOn(holder) }
+            withTimeout(OTHER_KEY_MS) { firstPass.await() }
             spool.markCurrent(listOf(request.key))
             armed.set(true)
             spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }

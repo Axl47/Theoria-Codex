@@ -548,8 +548,7 @@ class MediaSpoolCoordinatorTest {
         val (clearing, opening) = try {
             val clearing = scope.launch { spool.clear() }
             val opening = scope.launch { spool.open(other, AdmissionRole.ACTIVE, seed = { file -> seeds.incrementAndGet(); file.writeBytes(bytes); true }) { } }
-            until { blockedOn(holder) }
-            delay(QUIET_MS)
+            until { blockedCount(holder) == 2 }
             clearing.cancel()
             opening.cancel()
             clearing to opening
@@ -595,8 +594,10 @@ class MediaSpoolCoordinatorTest {
         }
     }
 
-    private fun blockedOn(holder: Thread): Boolean =
-        ManagementFactory.getThreadMXBean().dumpAllThreads(true, false).any { info ->
+    private fun blockedOn(holder: Thread): Boolean = blockedCount(holder) > 0
+
+    private fun blockedCount(holder: Thread): Int =
+        ManagementFactory.getThreadMXBean().dumpAllThreads(true, false).count { info ->
             info.threadState == Thread.State.BLOCKED && info.lockOwnerId == holder.id
         }
 
