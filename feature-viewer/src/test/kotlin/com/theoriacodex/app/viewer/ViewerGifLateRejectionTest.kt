@@ -1,0 +1,144 @@
+package com.theoriacodex.app.viewer
+
+import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.sun.net.httpserver.HttpServer
+import com.theoriacodex.app.media.gif.FixtureFrame
+import com.theoriacodex.app.media.gif.FixtureGif
+import com.theoriacodex.domain.model.SourceKey
+import java.net.InetSocketAddress
+import java.util.concurrent.Executors
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ViewerGifLateRejectionTest {
+    @get:Rule val compose = createComposeRule()
+
+    private data class Sample(val ready: Boolean, val loading: Boolean, val colour: Int)
+
+    @Test
+    fun `a GIF that reported ready after its first frame and then cannot decode a later frame shows the loading spinner over an empty page until a decoder paints again (ADR 0238)`() {
+        val bytes = gifDamagedAt(DAMAGED_FRAME)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            exchange.use {
+                exchange.responseHeaders.add("Content-Type", "image/gif")
+                exchange.responseHeaders.add("ETag", "\"late-rejection\"")
+                exchange.sendResponseHeaders(HTTP_OK, bytes.size.toLong())
+                exchange.responseBody.write(bytes)
+            }
+        }
+        server.executor = Executors.newCachedThreadPool()
+        server.start()
+        var ready = false
+        val events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onReady = { ready = true })
+        val controls = ViewerRendererControls(
+            isActive = true, isPlaying = true, showControls = false, loopPlayback = true,
+            playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
+        )
+        try {
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
+                    ViewerGifPlayer(
+                        SourceKey.PIXIV, listOf("http://127.0.0.1:${server.address.port}/late-rejection.gif"),
+                        Modifier.fillMaxSize(), controls = controls, events = events,
+                    )
+                }
+            }
+            val samples = mutableListOf<Sample>()
+            val deadline = System.currentTimeMillis() + TIMEOUT_MS
+            while (System.currentTimeMillis() < deadline && Phases.of(samples)?.settled == null) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                Thread.sleep(STEP_REAL_MS)
+                samples += Sample(ready, compose.onAllNodes(loading).fetchSemanticsNodes().isNotEmpty(), centre())
+            }
+
+            val phases = checkNotNull(Phases.of(samples)) { "never reported ready and then dropped the player: $samples" }
+            val repainted = checkNotNull(phases.repainted) { "no decoder painted after the drop: $samples" }
+            val settled = checkNotNull(phases.settled) { "the spinner stayed after a decoder painted: $samples" }
+            val atReady = samples[phases.ready]
+            assertFalse(atReady.loading)
+            assertTrue(atReady.colour in COLOURS)
+            val played = samples.subList(phases.ready, phases.dropped).map { it.colour }
+            assertTrue(COLOURS[DAMAGED_FRAME - 1] in played)
+            assertFalse(COLOURS[DAMAGED_FRAME] in played)
+            assertTrue(samples.subList(0, repainted).all { it.loading || it.colour in COLOURS })
+            assertTrue(samples.subList(phases.dropped, repainted).all { it.loading && it.colour !in COLOURS })
+            assertEquals(COLOURS[0], samples[repainted].colour)
+            assertTrue(samples[settled].colour in COLOURS)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private class Phases(val ready: Int, val dropped: Int, val repainted: Int?, val settled: Int?) {
+        companion object {
+            fun of(samples: List<Sample>): Phases? {
+                val ready = samples.indexOfFirst { it.ready }.takeIf { it >= 0 } ?: return null
+                val dropped = (ready until samples.size).firstOrNull { samples[it].loading || samples[it].colour !in COLOURS } ?: return null
+                val repainted = (dropped until samples.size).firstOrNull { samples[it].colour in COLOURS }
+                val settled = repainted?.let { (it until samples.size).firstOrNull { index -> !samples[index].loading } }
+                return Phases(ready, dropped, repainted, settled)
+            }
+        }
+    }
+
+    private val loading = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)
+
+    private fun centre(): Int {
+        val pixels = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()
+        return pixels[pixels.width / 2, pixels.height / 2].toArgb()
+    }
+
+    private fun gifDamagedAt(frame: Int): ByteArray {
+        val frames = List(FRAMES) { index ->
+            FixtureFrame(0, 0, WIDTH, HEIGHT, ByteArray(WIDTH * HEIGHT) { index.toByte() }, delayCentiseconds = FRAME_DELAY_CS)
+        }
+        val palette = COLOURS.map { it and RGB_MASK }.toIntArray()
+        fun gif(frames: List<FixtureFrame>, trailer: Boolean) = FixtureGif(WIDTH, HEIGHT, frames, palette, loopCount = 0, trailer = trailer).encode()
+        val lzwStart = gif(frames.take(frame), trailer = false).size + FRAME_HEADER_BYTES
+        return gif(frames, trailer = true).also { it[lzwStart] = ALL_BITS; it[lzwStart + 1] = ALL_BITS }
+    }
+
+    private companion object {
+        const val TAG = "gif"
+        const val CANVAS_DP = 40
+        const val WIDTH = 32
+        const val HEIGHT = 24
+        const val FRAMES = 4
+        const val DAMAGED_FRAME = 2
+        const val FRAME_DELAY_CS = 10
+        const val FRAME_HEADER_BYTES = 20
+        const val ALL_BITS = 0xFF.toByte()
+        const val RGB_MASK = 0xFFFFFF
+        const val HTTP_OK = 200
+        const val TIMEOUT_MS = 20_000L
+        const val STEP_REAL_MS = 2L
+        val COLOURS = listOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF0000FF.toInt(), 0xFFFFFF00.toInt())
+    }
+}
