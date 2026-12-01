@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaMotionStart
@@ -44,6 +45,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -66,6 +68,7 @@ class ViewerGifStreamPlaybackTest {
     private val played = decodeAll(gif)
     private val shown = CopyOnWriteArrayList<StreamedViewerGif?>()
     private val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
+    private val display = ViewerGifDisplay(start)
     private lateinit var spool: MediaSpool
 
     @After
@@ -171,13 +174,14 @@ class ViewerGifStreamPlaybackTest {
     fun `a file the streaming decoder rejects after frame 1 keeps that player on screen until the complete-file decoder from the same download is ready (ADR 0231, 0238)`() {
         val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
         playback(corrupt, holdAt = corrupt.size / 2L) { host, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes } }
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
             until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 1 }
             val streamed = checkNotNull(shown.last())
             val held = checkNotNull(streamed.decodeFrame(0)).copyOf()
+            paint(streamed)
             host.release()
 
-            assertEquals(corrupt.size, checkNotNull(load.await()).size)
+            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
             assertEquals(listOf(streamed), shown.toList())
             val stopped = checkNotNull(streamed.timeline.value)
             assertTrue(stopped.stopped)
@@ -206,7 +210,7 @@ class ViewerGifStreamPlaybackTest {
         playback(oversize, holdAt = Long.MAX_VALUE) { _, lease ->
             val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
 
-            assertEquals(oversize.size, checkNotNull(decoded).size)
+            assertEquals(oversize.size, checkNotNull(decoded).value.size)
             assertTrue(shown.none { it != null })
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
             assertEquals(MediaDecoder.MOVIE, start.decoder)
@@ -221,7 +225,7 @@ class ViewerGifStreamPlaybackTest {
         playback(broken, holdAt = Long.MAX_VALUE) { _, lease ->
             val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
 
-            assertEquals(broken.size, checkNotNull(decoded).size)
+            assertEquals(broken.size, checkNotNull(decoded).value.size)
             assertTrue(shown.none { it != null })
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
         }
@@ -231,13 +235,15 @@ class ViewerGifStreamPlaybackTest {
     fun `a rejection after frame 1 that arrives in the same chunk as frame 1 keeps the player for frame 1 and records it as after frame 1 (ADR 0238)`() {
         val corrupt = gif.copyOf().also { it[firstFrameEnd(gif).toInt()] = UNKNOWN_BLOCK }
         playback(corrupt, holdAt = corrupt.size - 1L) { host, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes } }
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
             until { shown.lastOrNull()?.timeline?.value?.stopped == true }
             assertNotNull(checkNotNull(shown.last()).decodeFrame(0))
+            assertNull(start.streamRejection)
+            paint(checkNotNull(shown.last()))
             until { start.streamRejection != null }
             host.release()
 
-            assertEquals(corrupt.size, checkNotNull(load.await()).size)
+            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
             val kept = checkNotNull(shown.last())
             assertEquals(true, kept.timeline.value?.stopped)
             assertArrayEquals(played[0].pixels, kept.decodeFrame(played.lastIndex))
@@ -249,13 +255,14 @@ class ViewerGifStreamPlaybackTest {
     fun `a frame the decoder cannot raster after frame 1 stops the player on the last good frame, which every later draw shows (ADR 0238)`() {
         val corrupt = gif.copyOf().also { bytes -> secondFrameLzwStart(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
         playback(corrupt, holdAt = Long.MAX_VALUE) { _, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes } }
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
             until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 2 }
             val streamed = checkNotNull(shown.last())
             val first = checkNotNull(streamed.decodeFrame(0)).copyOf()
+            paint(streamed)
             assertNull(streamed.decodeFrame(1))
 
-            assertEquals(corrupt.size, checkNotNull(load.await()).size)
+            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
             assertEquals(true, streamed.timeline.value?.stopped)
             assertArrayEquals(first, streamed.decodeFrame(0))
             assertArrayEquals(first, streamed.decodeFrame(played.lastIndex))
@@ -354,6 +361,44 @@ class ViewerGifStreamPlaybackTest {
         }
 
     @Test
+    fun `a frame the stopped player decoded but never put on screen does not count as shown, and counts once it is published (ADR 0227, 0238)`() {
+        val corrupt = gif.copyOf().also { it[it.size - 2] = UNKNOWN_BLOCK }
+        playback(corrupt, holdAt = corrupt.size / 2L) { host, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
+            until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 1 }
+            val streamed = checkNotNull(shown.last())
+            assertNotNull(streamed.decodeFrame(0))
+            host.release()
+
+            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
+            assertTrue(streamed.timeline.value?.stopped == true)
+            assertNull(shown.last())
+            assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+            paint(streamed)
+            assertEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
+        }
+    }
+
+    @Test
+    fun `a stopped player whose first frame read fails ends the load with the read failure instead of waiting for the complete file (ADR 0238)`() {
+        val corrupt = gif.copyOf().also { it[firstFrameEnd(gif).toInt()] = UNKNOWN_BLOCK }
+        playback(corrupt, holdAt = corrupt.size - 1L) { _, lease ->
+            val load = async { runCatching { streamDecoded<ByteArray>(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { it } } }
+            until { shown.lastOrNull()?.timeline?.value?.stopped == true }
+            val stopped = checkNotNull(shown.last())
+            val files = temporary.root.walk().filter { it.isFile }.toList()
+            assertTrue(files.isNotEmpty())
+            files.forEach { check(it.delete()) }
+
+            assertNull(stopped.decodeFrame(0))
+            val failure = load.await().exceptionOrNull()
+
+            assertTrue("$failure", failure is IOException)
+            assertNotEquals(MediaStreamRejection.AFTER_FIRST_FRAME, start.streamRejection)
+        }
+    }
+
+    @Test
     fun `a download slower than the idle window keeps playing as long as it keeps making progress (ADR 0238)`() {
         val (slow, _) = paddedAfterFirstFrame(gif, SLOW_PADDING_BLOCKS)
         val host = ScriptedMediaHost(slow, bytesPerSecond = PACE_BYTES * MILLIS_PER_SECOND / PACE_CHUNK_MS)
@@ -445,6 +490,8 @@ class ViewerGifStreamPlaybackTest {
             host.release()
         }
     }
+
+    private fun paint(gif: StreamedViewerGif) = display.published(gif.source, ImageBitmap(1, 1), moved = false, partial = false)
 
     private suspend fun until(condition: () -> Boolean) {
         while (!condition()) delay(POLL_MS)

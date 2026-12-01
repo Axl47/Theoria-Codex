@@ -236,7 +236,7 @@ class ViewerGifStreamLoadTest {
         assertNull(checkNotNull(players.last()).decodeFrame(0))
         val decoded = withTimeout(TIMEOUT_MS) { load.await() }
 
-        assertEquals(UNDECODABLE.size, checkNotNull(decoded).size)
+        assertEquals(UNDECODABLE.size, checkNotNull(decoded).value.size)
         assertNull(players.last())
         assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
     }
@@ -287,7 +287,7 @@ class ViewerGifStreamLoadTest {
         assertFalse(load.isCompleted)
         stages.rest.countDown()
 
-        assertEquals(UNDRAWN.size, checkNotNull(withTimeout(TIMEOUT_MS) { load.await() }).size)
+        assertEquals(UNDRAWN.size, checkNotNull(withTimeout(TIMEOUT_MS) { load.await() }).value.size)
     }
 
     @Test
@@ -305,8 +305,8 @@ class ViewerGifStreamLoadTest {
         stages.rest.countDown()
         val decoded = withTimeout(TIMEOUT_MS) { load.await() }
 
-        assertEquals(UNDRAWN.size, checkNotNull(decoded).size)
-        assertFalse(stopped.hasDecodedFrame)
+        assertEquals(UNDRAWN.size, checkNotNull(decoded).value.size)
+        assertFalse(stopped.canShowFrame)
         assertNull(players.last())
         assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
     }

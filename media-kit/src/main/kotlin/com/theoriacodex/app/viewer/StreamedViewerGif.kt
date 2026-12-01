@@ -36,7 +36,7 @@ class ViewerGifTimeline internal constructor(
 }
 
 class StreamedViewerGif internal constructor(
-    internal val transferId: Long,
+    val source: ViewerGifSource,
     private val currentView: () -> SpoolView,
     private val readSpool: (SpoolView, Long, ByteArray, Int, Int) -> Int,
     val motionStart: MediaMotionStart,
@@ -48,6 +48,7 @@ class StreamedViewerGif internal constructor(
         if (view.transferId != transferId) throw SpoolRestartedException()
         readSpool(view, position, buffer, offset, length)
     }
+    internal val transferId: Long get() = source.transferId
     private val index = GifFrameIndex(input, limits)
     private val decoder = streamingGifDecoder(input, limits)
     private val rate = TransferRate(clock)
@@ -63,11 +64,8 @@ class StreamedViewerGif internal constructor(
 
     @Volatile private var lastDecoded = NONE
     @Volatile private var stoppedAt: Int? = null
-    private val decodedAny = MutableStateFlow(false)
 
-    internal val hasDecodedFrame: Boolean get() = lastDecoded != NONE
-
-    internal val decoded: StateFlow<Boolean> = decodedAny
+    internal val canShowFrame: Boolean get() = lastDecoded != NONE
 
     val partial: Boolean get() = published.value?.complete != true && currentView().outcome != SpoolOutcome.Complete
 
@@ -136,7 +134,6 @@ class StreamedViewerGif internal constructor(
             decoder.copyPixels(pixels)
             shown = frame
             lastDecoded = frame
-            decodedAny.value = true
             pixels
         } catch (failure: GifDecodeException) {
             failed.value = failure

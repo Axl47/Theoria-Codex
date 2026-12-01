@@ -90,7 +90,9 @@ class StreamedViewerGifTest {
         assertEquals(2_000L, held.durationMs)
         assertEquals(1_500L, held.playableUntilMs)
         assertTrue(held.stalled(1_499L, playing = true))
-        assertEquals(3_000L, arriveThrough(11).playableUntilMs)
+        val beforeEnd = arriveThrough(10)
+        assertEquals(1_500L, beforeEnd.playableUntilMs)
+        assertTrue(beforeEnd.playableUntilMs < beforeEnd.durationMs)
         assertEquals(3_000L, arriveThrough(11, SpoolOutcome.Complete).playableUntilMs)
     }
 
@@ -180,6 +182,26 @@ class StreamedViewerGifTest {
         assertNull(gif.decodeFrame(1))
     }
 
+    @Test
+    fun `a download that fails after the trailer arrived is settled against the newest committed bytes, not the view the player last indexed (ADR 0238)`() {
+        val failure = Result.failure<ReadyGif>(IOException("the bytes after the trailer failed"))
+        val gif = spool.gif(MediaMotionStart.INSTANT)
+        spool.arrive(endOfFrame(1))
+        gif.offer(spool.view, current = true)
+        assertEquals(false, gif.timeline.value?.complete)
+        spool.arrive(bytes.size.toLong())
+
+        gif.settleDownload(failure, spool.view, current = true, start = null)
+
+        assertEquals(true, gif.timeline.value?.complete)
+        val short = FakeSpool(bytes)
+        val cut = short.gif(MediaMotionStart.INSTANT)
+        short.arrive(endOfFrame(1))
+        cut.offer(short.view, current = true)
+        short.arrive(endOfFrame(2))
+        assertTrue(runCatching { cut.settleDownload(failure, short.view, current = true, start = null) }.exceptionOrNull() is IOException)
+    }
+
     private fun assertFrame(gif: StreamedViewerGif, frame: Int) {
         assertArrayEquals("frame $frame", played[frame].pixels, checkNotNull(gif.decodeFrame(frame)) { "frame $frame was not decoded" })
     }
@@ -211,7 +233,7 @@ class StreamedViewerGifTest {
         }
 
         fun gif(policy: MediaMotionStart, limits: GifLimits = GifLimits()) =
-            StreamedViewerGif(view.transferId, { view }, ::read, policy, { now }, limits)
+            StreamedViewerGif(ViewerGifSource(0L, view.transferId), { view }, ::read, policy, { now }, limits)
 
         private fun read(at: SpoolView, position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
             check(at.transferId == view.transferId) { "Read from transfer ${at.transferId} after ${view.transferId}" }

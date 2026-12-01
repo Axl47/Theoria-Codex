@@ -99,7 +99,7 @@ class ViewerGifFrameRendererTest {
         val log = MediaTimingLog()
         listOf(true, false).forEach { partial ->
             val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
-            val renderer = ViewerGifFrameRenderer(4, 4, start, partial = { partial }) { bitmap, positionMs ->
+            val renderer = ViewerGifFrameRenderer(4, 4, ViewerGifDisplay(start), partial = { partial }) { bitmap, positionMs ->
                 bitmap.eraseColor(if (positionMs < 100) Color.RED else Color.BLUE)
                 true
             }
@@ -153,7 +153,7 @@ class ViewerGifFrameRendererTest {
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
         val held = 1
-        val renderer = ViewerGifFrameRenderer(4, 4, start, frameAt = { it / FRAME_MS }, drawFrame = drawnFrameChanges { bitmap, _ ->
+        val renderer = ViewerGifFrameRenderer(4, 4, ViewerGifDisplay(start), frameAt = { it / FRAME_MS }, drawFrame = drawnFrameChanges { bitmap, _ ->
             bitmap.eraseColor(Color.RED)
             held
         })
@@ -173,34 +173,22 @@ class ViewerGifFrameRendererTest {
     }
 
     @Test
-    fun `a streamed renderer closed as Movie takes over hands Movie its last shown frame, untouched by renders in flight, until Movie paints, and hands nothing when no Movie follows (ADR 0238)`() {
-        var movieShown = true
-        val handOff = ViewerGifHandOff { movieShown }
-        val streamed = twoFrameRenderer()
-        streamed.request(0)
-        val red = awaitFrame(streamed, Color.RED)
+    fun `only a main renderer writes the display record, tagged with its candidate and transfer, and a preview renderer writes nothing (ADR 0238)`() {
+        val display = ViewerGifDisplay(null)
+        val shown = ViewerGifSource(1L, 1L)
+        val main = ViewerGifFrameRenderer(4, 4, display, shown) { bitmap, _ -> bitmap.eraseColor(Color.RED); true }
+        val preview = ViewerGifFrameRenderer(4, 4) { bitmap, _ -> bitmap.eraseColor(Color.BLUE); true }
 
-        streamed.request(BLUE_MS)
-        handOff.close(streamed)
-        repeat(20) { idleMain(); Thread.sleep(5) }
+        assertNull(display.frameFor(shown))
+        main.request(0)
+        val red = awaitFrame(main, Color.RED)
+        preview.request(0)
+        awaitFrame(preview, Color.BLUE)
 
-        assertSame(red, handOff.held?.asAndroidBitmap())
-        assertEquals(Color.RED, red.getPixel(0, 0))
-        assertNull(streamed.frame)
-        val movie = ViewerGifFrameRenderer(4, 4) { bitmap, _ -> bitmap.eraseColor(Color.BLUE); true }
-        assertSame(red, handOff.frame(movie)?.asAndroidBitmap())
-        movie.request(0)
-        val painted = awaitFrame(movie, Color.BLUE)
-        assertSame(painted, handOff.frame(movie)?.asAndroidBitmap())
-        handOff.release()
-        assertNull(handOff.held)
-
-        movieShown = false
-        val replaced = twoFrameRenderer()
-        replaced.request(0)
-        awaitFrame(replaced, Color.RED)
-        handOff.close(replaced)
-        assertNull(handOff.held)
+        assertSame(red, display.frameFor(shown)?.asAndroidBitmap())
+        assertNull(display.frameFor(ViewerGifSource(1L, 2L)))
+        assertNull(display.frameFor(ViewerGifSource(2L, 1L)))
+        assertNull(display.frameFor(null))
     }
 
     private fun awaitNewFrame(renderer: ViewerGifFrameRenderer, previous: Any?) {
@@ -225,7 +213,7 @@ class ViewerGifFrameRendererTest {
 
     private fun twoFrameRenderer(start: MediaStart? = null): ViewerGifFrameRenderer {
         var drawn: Int? = null
-        return ViewerGifFrameRenderer(4, 4, start) { bitmap, positionMs ->
+        return ViewerGifFrameRenderer(4, 4, start?.let(::ViewerGifDisplay)) { bitmap, positionMs ->
             val color = if (positionMs < 100) Color.RED else Color.BLUE
             bitmap.eraseColor(color)
             (color != drawn).also { drawn = color }
