@@ -16,22 +16,24 @@ import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-class ViewerGifTimeline internal constructor(internal val frames: GifTimeline, val moving: Boolean, releasedUntilMs: Long = Long.MAX_VALUE) {
+class ViewerGifTimeline internal constructor(
+    internal val frames: GifTimeline,
+    val moving: Boolean,
+    releasedUntilMs: Long = Long.MAX_VALUE,
+    val partial: Boolean = !frames.complete,
+    val stopped: Boolean = false,
+) {
     val width: Int get() = frames.width
     val height: Int get() = frames.height
     val complete: Boolean get() = frames.complete
     val durationMs: Long = frames.durationMs.coerceAtLeast(1L)
-    val playableUntilMs: Long = when {
-        moving -> minOf(durationMs, releasedUntilMs.coerceAtLeast(1L))
-        frames.frameCount > 0 -> frames.frameEndMs(0)
-        else -> 1L
-    }
+    val playableUntilMs: Long = if (moving) minOf(durationMs, releasedUntilMs.coerceAtLeast(1L)) else frames.frameEndMs(0)
 
-    fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && !complete && playing && positionMs >= playableUntilMs - 1
+    fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && !stopped && !complete && playing && positionMs >= playableUntilMs - 1
 
     internal fun sameAs(other: ViewerGifTimeline?): Boolean = other != null && other.moving == moving &&
         other.frames.frameCount == frames.frameCount && other.complete == complete && other.width == width &&
-        other.playableUntilMs == playableUntilMs
+        other.playableUntilMs == playableUntilMs && other.partial == partial && other.stopped == stopped
 }
 
 class StreamedViewerGif internal constructor(
@@ -60,8 +62,10 @@ class StreamedViewerGif internal constructor(
     var motionRule: GifMotionRule? = null
         private set
 
-    @Volatile internal var hasDecodedFrame = false
-        private set
+    @Volatile private var lastDecoded = NONE
+    @Volatile private var stoppedAt: Int? = null
+
+    internal val hasDecodedFrame: Boolean get() = lastDecoded != NONE
 
     private var releasedUntilMs = Long.MAX_VALUE
 
@@ -80,7 +84,7 @@ class StreamedViewerGif internal constructor(
         } catch (_: SpoolRestartedException) {
             return
         }
-        if (!index.hasHeader) return
+        if (frames.frameCount == 0) return
         val progress = GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete)
         if (motionRule == null) {
             motionRule = gifMotionRule(motionStart, progress)
@@ -88,8 +92,15 @@ class StreamedViewerGif internal constructor(
         } else if (releasedUntilMs < progress.arrivedPlayMs && gifMotionRule(motionStart, progress, heldAtMs = releasedUntilMs) != null) {
             releasedUntilMs = progress.arrivedPlayMs
         }
-        val next = ViewerGifTimeline(frames, moving = motionRule != null, releasedUntilMs)
+        val next = ViewerGifTimeline(frames, moving = motionRule != null, releasedUntilMs, partial = !frames.complete && !complete)
         if (!next.sameAs(published.value)) published.value = next
+    }
+
+    internal fun stop() {
+        val hold = lastDecoded.takeIf { it != NONE } ?: 0
+        stoppedAt = hold
+        val last = published.value ?: return
+        published.value = ViewerGifTimeline(last.frames, moving = true, last.frames.frameEndMs(hold), last.partial, stopped = true)
     }
 
     fun frameAt(positionMs: Long): Int = published.value?.frames?.frameAt(positionMs) ?: 0
@@ -101,9 +112,10 @@ class StreamedViewerGif internal constructor(
         return true
     }
 
-    internal fun decodeFrame(frame: Int): IntArray? {
-        if (failed.value != null) return null
+    internal fun decodeFrame(requested: Int): IntArray? {
+        val frame = stoppedAt ?: requested
         if (frame == shown) return pixels
+        if (failed.value != null) return null
         val view = currentView()
         if (view.transferId != transferId) return null
         return try {
@@ -118,7 +130,7 @@ class StreamedViewerGif internal constructor(
             if (pixels.size != size) pixels = IntArray(size)
             decoder.copyPixels(pixels)
             shown = frame
-            hasDecodedFrame = true
+            lastDecoded = frame
             pixels
         } catch (failure: GifDecodeException) {
             failed.value = failure

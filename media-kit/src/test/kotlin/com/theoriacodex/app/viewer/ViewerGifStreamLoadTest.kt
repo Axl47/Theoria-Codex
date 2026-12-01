@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.media.admission.AdmissionRole
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -213,6 +215,28 @@ class ViewerGifStreamLoadTest {
         assertNull(players.last())
     }
 
+    @Test
+    fun `a first frame the streaming decoder cannot decode drops its player, records a rejection before frame 1 and falls back to the complete file (ADR 0238)`() = runBlocking(Dispatchers.IO) {
+        server.createContext("/") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "image/gif")
+            exchange.sendResponseHeaders(HTTP_OK, UNDECODABLE.size.toLong())
+            exchange.responseBody.use { it.write(UNDECODABLE) }
+        }
+        server.start()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
+        val players = CopyOnWriteArrayList<StreamedViewerGif?>()
+        val url = "http://127.0.0.1:${server.address.port}/undecodable.gif"
+        val load = scope.async { loadStreamedGif(RuntimeEnvironment.getApplication(), url, SourceKey.PIXIV, MutableStateFlow(true), start, players::add) { it } }
+
+        withTimeout(TIMEOUT_MS) { until { players.lastOrNull() != null } }
+        assertNull(checkNotNull(players.last()).decodeFrame(0))
+        val decoded = withTimeout(TIMEOUT_MS) { load.await() }
+
+        assertEquals(UNDECODABLE.size, checkNotNull(decoded).size)
+        assertNull(players.last())
+        assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
+    }
+
     private suspend fun playUntilLoaded(context: Application, url: String, current: MutableStateFlow<Boolean>, start: MediaStart): StreamedViewerGif {
         var shown: StreamedViewerGif? = null
         val load = scope.launch { loadStreamedViewerGif(context, url, SourceKey.PIXIV, current, start) { gif -> if (gif != null) shown = gif } }
@@ -233,6 +257,8 @@ class ViewerGifStreamLoadTest {
         const val TIMEOUT_MS = 15_000L
         const val PADDING = 256 * 1024
         const val UNKNOWN_BLOCK: Byte = 0x55
+        const val FIRST_LZW_BYTE_FROM_END = 4
+        const val LZW_CODE_PAST_CLEAR: Byte = 0x07
         val FRAME = byteArrayOf(
             0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 3, 0, 2, 0, 0x80.toByte(), 0, 0,
             -1, 0, 0, 0, 0, -1,
@@ -252,5 +278,6 @@ class ViewerGifStreamLoadTest {
             write(0x3B)
         }.toByteArray()
         val REJECTED: ByteArray = GIF.copyOf().also { it[FRAME_END] = UNKNOWN_BLOCK }
+        val UNDECODABLE: ByteArray = GIF.copyOf().also { it[FRAME_END - FIRST_LZW_BYTE_FROM_END] = LZW_CODE_PAST_CLEAR }
     }
 }

@@ -54,6 +54,7 @@ internal class TransferRate(private val clock: () -> Long) {
         private set
 
     fun observe(bytes: Long) {
+        if (bytes <= 0L) return
         val now = clock()
         if (startedAt < 0L) {
             startedAt = now

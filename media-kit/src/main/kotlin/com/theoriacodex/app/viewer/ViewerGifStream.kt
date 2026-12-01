@@ -19,9 +19,11 @@ import com.theoriacodex.app.media.spool.SpoolView
 import com.theoriacodex.app.media.spool.awaitPreparedGif
 import com.theoriacodex.app.media.spool.startPath
 import com.theoriacodex.app.media.spool.timingFirstBytes
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -89,11 +92,16 @@ internal suspend fun <T : Any> streamDecoded(
     decode: (ByteArray) -> T?,
 ): T? = coroutineScope {
     val follow = launch(start = CoroutineStart.UNDISPATCHED) { followCurrentPage(stream, pages, start) }
-    val ready = async { stream.awaitPlayable().also { start?.loaded() } }
+    val ready = async { runCatchingPreservingCancellation { stream.awaitPlayable().also { start?.loaded() } } }
     try {
-        playWhileDownloading(stream, pages, start, show)
-    } catch (_: GifDecodeException) {
-        val playable = ready.await()
+        var transferId = stream.transferId
+        while (true) {
+            val rejected = playWhileDownloading(stream, transferId, pages, ready, start, show)
+            transferId = nextTransferOrDone(stream, rejected, ready)
+            if (transferId == rejected) break
+            show(null)
+        }
+        val playable = ready.await().getOrThrow()
         withContext(Dispatchers.IO) { decode(playable.file.readBytes()) }.also { decoded ->
             if (decoded != null) start?.decoder = MediaDecoder.MOVIE else show(null)
         }
@@ -102,23 +110,43 @@ internal suspend fun <T : Any> streamDecoded(
     }
 }
 
+private suspend fun nextTransferOrDone(stream: ViewerGifStream, rejected: Long, ready: Deferred<*>): Long {
+    val done = flow {
+        emit(false)
+        ready.join()
+        emit(true)
+    }
+    return combine(stream.views, done) { view, finished ->
+        when {
+            view.transferId != rejected -> view.transferId
+            finished -> rejected
+            else -> null
+        }
+    }.filterNotNull().first()
+}
+
 private suspend fun playWhileDownloading(
     stream: ViewerGifStream,
+    from: Long,
     pages: StateFlow<Boolean>,
+    ready: Deferred<Result<PreparedGifFile>>,
     start: MediaStart?,
     show: (StreamedViewerGif?) -> Unit,
-): Nothing {
+): Long {
     val policy = ViewerGifMotionStart.policy
     start?.motionStart = policy
     start?.decoder = MediaDecoder.STREAMING
-    var transferId = stream.transferId
+    start?.streamRejection = null
+    var transferId = from
     while (true) {
         val gif = stream.streamed(transferId, policy)
         transferId = try {
-            playTransfer(gif, stream, pages, show)
-        } catch (rejected: GifDecodeException) {
-            start?.streamRejection = if (gif.hasDecodedFrame) MediaStreamRejection.AFTER_FIRST_FRAME else MediaStreamRejection.BEFORE_FIRST_FRAME
-            throw rejected
+            playTransfer(gif, stream, pages, ready, show)
+        } catch (_: GifDecodeException) {
+            val afterFirstFrame = gif.hasDecodedFrame || (gif.failure.value == null && gif.timeline.value != null)
+            start?.streamRejection = if (afterFirstFrame) MediaStreamRejection.AFTER_FIRST_FRAME else MediaStreamRejection.BEFORE_FIRST_FRAME
+            if (afterFirstFrame) gif.stop() else show(null)
+            return gif.transferId
         }
         show(null)
     }
@@ -128,6 +156,7 @@ private suspend fun playTransfer(
     gif: StreamedViewerGif,
     stream: ViewerGifStream,
     pages: StateFlow<Boolean>,
+    ready: Deferred<Result<PreparedGifFile>>,
     show: (StreamedViewerGif?) -> Unit,
 ): Long {
     var shown = false
@@ -136,13 +165,22 @@ private suspend fun playTransfer(
         shown = true
         show(gif)
     }
-    return combine(stream.views, pages, gif.failure) { view, current, failure ->
+    val downloadFailure = flow {
+        emit(null)
+        emit(ready.await().exceptionOrNull())
+    }
+    return combine(stream.views, pages, gif.failure, downloadFailure) { view, current, failure, lost ->
         if (view.transferId != gif.transferId) return@combine view.transferId
         if (failure != null) throw failure
-        if (!shown) gif.offer(view, current = false)
-        showOnce()
-        gif.offer(view, current)
-        showOnce()
+        if (lost != null && gif.timeline.value?.complete != true) throw lost
+        if (!shown) {
+            gif.offer(view, current = false)
+            showOnce()
+        }
+        if (current) {
+            gif.offer(view, current = true)
+            showOnce()
+        }
         null
     }.flowOn(Dispatchers.IO).filterNotNull().first()
 }

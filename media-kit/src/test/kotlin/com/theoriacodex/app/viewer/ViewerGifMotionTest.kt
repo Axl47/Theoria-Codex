@@ -85,9 +85,12 @@ class ViewerGifMotionTest {
     }
 
     @Test
-    fun `the transfer rate is measured from the first observation after a half-second window, in virtual time (ADR 0238)`() {
+    fun `the transfer rate is measured from the first committed bytes after a half-second window, in virtual time, so connection set-up and admission waits do not count (ADR 0238)`() {
         var now = 1_000L
         val rate = TransferRate { now }
+        rate.observe(0L)
+        now += GIF_MOTION_RATE_WINDOW_MS * 4
+        rate.observe(0L)
         rate.observe(2_000L)
         now += GIF_MOTION_RATE_WINDOW_MS - 1
         rate.observe(5_000_000L)

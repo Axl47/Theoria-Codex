@@ -115,6 +115,7 @@ class MediaStartupBenchmarkTest {
         val played = withContext(renderThread) { withTimeout(GIF_TIMEOUT_MS) { playFirstLoop(gif, start) } }
         val decodeMs = withContext(renderThread) { decodeEveryFrame(gif, played.bitmap) }
         renderThread.close()
+        withTimeout(GIF_TIMEOUT_MS) { while (!start.hasLoaded) delay(FRAME_TICK_MS) }
         start.finish()
         val event = timings.snapshot().single().event
         val peak = memory.stop()
@@ -162,7 +163,7 @@ class MediaStartupBenchmarkTest {
             }
             val frame = gif.frameAt(playback.positionMs)
             if (frame != rendered && gif.draw(bitmap, frame)) {
-                if (rendered < 0) start.firstFrame(fromPrefix = !now.complete) else start.firstMotion()
+                if (rendered < 0) start.firstFrame(fromPrefix = now.partial) else start.firstMotion()
                 rendered = frame
             }
             if (ended) return PlayedLoop(bitmap, frame + 1)

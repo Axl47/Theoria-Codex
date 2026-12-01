@@ -180,9 +180,11 @@ private fun ViewerGifStreamed(
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
     val timeline = gif.timeline.collectAsState().value ?: return
+    val renderer = remember(gif, start) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, start) }
+    val painted by remember(renderer) { derivedStateOf { renderer.frame != null } }
     val frames = rememberAnimatedFrames(
         gif, durationMs = timeline.durationMs, controls = controls, events = events,
-        availableUntilMs = timeline.playableUntilMs, durationFinal = timeline.complete,
+        availableUntilMs = if (painted) timeline.playableUntilMs else 1L, durationFinal = timeline.complete && painted,
     )
     ViewerGifStallEffect(frames, timeline, start, controls)
     AnimatedFramesPlayer(
@@ -192,8 +194,6 @@ private fun ViewerGifStreamed(
             ViewerGifCanvas(renderer, { target }, Modifier.fillMaxSize(), refresh = gif)
         },
     ) {
-        val renderer = remember(gif, start) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, start) }
-        val painted by remember(renderer) { derivedStateOf { renderer.frame != null } }
         val backing = if (painted) Modifier.background(Color.Black) else Modifier
         ViewerGifCanvas(renderer, { frames.positionMs }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif)
         if (!painted) CircularProgressIndicator()
