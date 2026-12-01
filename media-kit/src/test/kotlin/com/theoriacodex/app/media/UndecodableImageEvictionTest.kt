@@ -1,16 +1,26 @@
 package com.theoriacodex.app.media
 
 import android.app.Application
+import android.graphics.ImageDecoder
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import coil.EventListener
+import coil.decode.DataSource
 import coil.disk.DiskCache
+import coil.fetch.DrawableResult
+import coil.fetch.FetchResult
+import coil.fetch.Fetcher
 import coil.request.ErrorResult
 import coil.request.ImageRequest
+import coil.request.Options
 import coil.network.HttpException
 import java.io.IOException
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okio.Path.Companion.toOkioPath
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -28,7 +38,6 @@ class UndecodableImageEvictionTest {
     @Test
     fun `a cached body that fails to decode is dropped while network and HTTP failures keep the cache (ADR 0108)`() {
         val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
-        val eviction = UndecodableImageEviction(cache)
         val undecodable = "https://media.example/page.jpg"
         val unreachable = "https://media.example/other.jpg"
         val refused = "https://media.example/refused.jpg"
@@ -36,14 +45,104 @@ class UndecodableImageEvictionTest {
         val forbidden = Response.Builder().request(Request.Builder().url(refused).build()).protocol(Protocol.HTTP_1_1)
             .code(403).message("Forbidden").build()
 
-        eviction.onError(request(unreachable), ErrorResult(null, request(unreachable), IOException("offline")))
-        eviction.onError(request(refused), ErrorResult(null, request(refused), HttpException(forbidden)))
-        eviction.onError(request(undecodable), ErrorResult(null, request(undecodable), IllegalStateException("not an image")))
+        fail(cache, request(unreachable), IOException("offline"))
+        fail(cache, request(refused), HttpException(forbidden))
+        fail(cache, request(undecodable), IllegalStateException("not an image"))
 
         assertNull(cache.openSnapshot(undecodable))
         assertNotNull(cache.openSnapshot(unreachable)?.also { it.close() })
         assertNotNull(cache.openSnapshot(refused)?.also { it.close() })
     }
 
+    @Test
+    fun `an ImageDecoder failure on malformed or incomplete data drops the cached body and discards the spool file, one reading the source keeps both, and any other failure keeps the spool file (ADR 0108, 0237)`() {
+        val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
+        val discarded = mutableListOf<Any>()
+        val spooled = { request: ImageRequest ->
+            DiscardingFetch {
+                assertNull("Coil's entry is gone before the spool file is discarded", cache.openSnapshot(request.data.toString()))
+                discarded += request.data
+            }
+        }
+        val malformed = "https://media.example/malformed.gif"
+        val incomplete = "https://media.example/incomplete.gif"
+        val unreadable = "https://media.example/unreadable.gif"
+        val exhausted = "https://media.example/exhausted.gif"
+        listOf(malformed, incomplete, unreadable, exhausted).forEach { key -> cache.openEditor(key)!!.commitAndOpenSnapshot()!!.close() }
+
+        fail(cache, uriRequest(malformed), decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA), spooled)
+        fail(cache, uriRequest(incomplete), decodeFailure(ImageDecoder.DecodeException.SOURCE_INCOMPLETE), spooled)
+        fail(cache, uriRequest(unreadable), decodeFailure(ImageDecoder.DecodeException.SOURCE_EXCEPTION), spooled)
+        fail(cache, uriRequest(exhausted), OutOfMemoryError(), spooled)
+
+        assertNull(cache.openSnapshot(malformed))
+        assertNull(cache.openSnapshot(incomplete))
+        assertNotNull(cache.openSnapshot(unreadable)?.also { it.close() })
+        assertNull(cache.openSnapshot(exhausted))
+        assertEquals(listOf(Uri.parse(malformed), Uri.parse(incomplete)), discarded)
+    }
+
+    @Test
+    fun `a fetcher that declined the load is not told when another fetcher supplied the bytes (ADR 0237)`() {
+        val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
+        val told = mutableListOf<String>()
+        val request = uriRequest("https://media.example/malformed.gif")
+        val listener = UndecodableImageEviction.factory(cache).create(request)
+
+        listener.fetched(request, DiscardingFetch { told += "the declining fetcher" }, null)
+        listener.fetched(request, Fetcher { null }, served())
+        listener.onError(request, ErrorResult(null, request, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+
+        assertEquals(emptyList<String>(), told)
+    }
+
+    @Test
+    fun `a failed removal of the cached body stays inside the listener, so the load reports once and the spool file is still discarded (ADR 0108, 0237)`() {
+        val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
+        val removals = mutableListOf<String>()
+        val failing = object : DiskCache by cache {
+            override fun remove(key: String): Boolean {
+                removals += key
+                throw IOException("the cache journal could not be written")
+            }
+        }
+        val discarded = mutableListOf<Any>()
+        val animated = uriRequest("https://media.example/malformed.gif")
+        val still = request("https://media.example/still.png")
+
+        listOf(
+            animated to decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA),
+            still to IllegalStateException("the bitmap could not be decoded"),
+        ).forEach { (request, failure) -> fail(failing, request, failure) { DiscardingFetch { discarded += it.data } } }
+
+        assertEquals(listOf("https://media.example/malformed.gif", "https://media.example/still.png"), removals)
+        assertEquals(listOf(animated.data), discarded)
+    }
+
+    private fun fail(cache: DiskCache, request: ImageRequest, failure: Throwable, fetcher: (ImageRequest) -> Fetcher? = { null }) {
+        val listener = UndecodableImageEviction.factory(cache).create(request)
+        fetcher(request)?.let { listener.fetched(request, it, served()) }
+        listener.onError(request, ErrorResult(null, request, failure))
+    }
+
+    private fun EventListener.fetched(request: ImageRequest, fetcher: Fetcher, result: FetchResult?) =
+        fetchEnd(request, fetcher, Options(ApplicationProvider.getApplicationContext()), result)
+
+    private fun served(): FetchResult = DrawableResult(ColorDrawable(), isSampled = false, dataSource = DataSource.DISK)
+
+    private class DiscardingFetch(private val discard: () -> Unit) : Fetcher, UndecodableFetch {
+        override suspend fun fetch(): FetchResult? = null
+
+        override fun discardUndecodable() = discard()
+    }
+
+    private fun uriRequest(url: String) = ImageRequest.Builder(ApplicationProvider.getApplicationContext()).data(Uri.parse(url)).build()
+
     private fun request(url: String) = ImageRequest.Builder(ApplicationProvider.getApplicationContext()).data(url).build()
 }
+
+internal fun decodeFailure(error: Int): Throwable =
+    ImageDecoder.DecodeException::class.java
+        .getDeclaredConstructor(Int::class.javaPrimitiveType, Throwable::class.java, ImageDecoder.Source::class.java)
+        .apply { isAccessible = true }
+        .newInstance(error, null, null)
