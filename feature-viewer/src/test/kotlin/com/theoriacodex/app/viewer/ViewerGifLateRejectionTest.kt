@@ -90,6 +90,7 @@ class ViewerGifLateRejectionTest {
 
     @Test
     fun `a GIF page mounted again after a finished file was ready reports loading before it reports ready again (ADR 0238)`() {
+        clockRuns = false
         host(DAMAGED, onReady = { readyEvents += true }, onLoading = { readyEvents += false })
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (true !in readyEvents && System.currentTimeMillis() < deadline) frame()
@@ -136,12 +137,12 @@ class ViewerGifLateRejectionTest {
 
     private fun host(vararg paths: String, onReady: () -> Unit = {}, onLoading: () -> Unit = {}) {
         val events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onReady = onReady, onLoading = onLoading)
-        val controls = ViewerRendererControls(
-            isActive = true, isPlaying = true, showControls = false, loopPlayback = true,
-            playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
-        )
         compose.mainClock.autoAdvance = false
         compose.setContent {
+            val controls = ViewerRendererControls(
+                isActive = true, isPlaying = clockRuns, showControls = false, loopPlayback = true,
+                playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
+            )
             Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
                 if (mounted) ViewerGifPlayer(
                     SourceKey.PIXIV, paths.map { "http://127.0.0.1:${server.address.port}$it" },
@@ -163,6 +164,7 @@ class ViewerGifLateRejectionTest {
     private var ready = false
     private val readyEvents = mutableListOf<Boolean>()
     private var mounted by mutableStateOf(true)
+    private var clockRuns by mutableStateOf(true)
 
     private fun sample(): Sample {
         val pixels = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()
@@ -174,6 +176,7 @@ class ViewerGifLateRejectionTest {
     private fun play(vararg paths: String): List<Sample> {
         ready = false
         readyEvents.clear()
+        clockRuns = false
         host(
             *paths,
             onReady = { ready = true; readyEvents += true },
@@ -184,6 +187,7 @@ class ViewerGifLateRejectionTest {
         while (System.currentTimeMillis() < deadline && Phases.of(samples)?.watched != true) {
             frame()
             samples += sample()
+            if (ready) clockRuns = true
         }
         return samples
     }

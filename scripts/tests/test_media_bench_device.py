@@ -135,7 +135,10 @@ class ScenarioTest(unittest.TestCase):
             bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 150, "connectionMbps": 8, "ranges": True}}, args, ranges=False)
         with self.assertRaises(RuntimeError):
             bench.check_conditions("mp4Faststart", {"metrics": {}}, args, ranges=True)
-        bench.check_conditions("feedToViewer", {"metrics": {}}, argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, connect_ms=0, connection_mbps=0.0), ranges=True)
+        defaults = argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, connect_ms=0, connection_mbps=0.0)
+        bench.check_conditions("feedToViewer", {"metrics": {}}, defaults, ranges=True)
+        with self.assertRaises(RuntimeError):
+            bench.check_conditions("feedToViewer", {"metrics": {}}, defaults, ranges=False)
 
 
 if __name__ == "__main__":

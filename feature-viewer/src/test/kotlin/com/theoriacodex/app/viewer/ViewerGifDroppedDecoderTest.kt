@@ -62,6 +62,7 @@ class ViewerGifDroppedDecoderTest {
     private val ownDownloads = ConcurrentHashMap<String, ByteArray>()
     @Volatile private var validator: String? = null
     private val failRetry = CountDownLatch(1)
+    private val failNextAttempt = CountDownLatch(1)
     private val closeAll = CountDownLatch(1)
     private val renderGate = CountDownLatch(1)
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -70,7 +71,8 @@ class ViewerGifDroppedDecoderTest {
                 val index = requests.getAndIncrement()
                 val download = ownDownloads[exchange.requestURI.path] ?: downloads.getOrNull(index)
                 if (download == null) {
-                    if (validator != null) failRetry.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    val answer = if (index == 1) failRetry else failNextAttempt
+                    if (validator != null) answer.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
                     exchange.sendResponseHeaders(500, -1)
                     return@use
                 }
@@ -126,6 +128,7 @@ class ViewerGifDroppedDecoderTest {
         observer.dispose()
         renderGate.countDown()
         failRetry.countDown()
+        failNextAttempt.countDown()
         closeAll.countDown()
         server.stop(0)
     }
@@ -140,7 +143,7 @@ class ViewerGifDroppedDecoderTest {
         renderGate.countDown()
         awaitRejection()
         assertHeldWhileDownloading()
-        assertEquals(emptyList<String>(), firstLoadEndings())
+        assertEquals(emptyList<String>(), loadEndings(attempt = 1))
         finish.countDown()
         awaitFirstLoadEnding("Movie decoder rejected the GIF")
 
@@ -187,11 +190,12 @@ class ViewerGifDroppedDecoderTest {
         cut.countDown()
         stepUntil("the interrupted download was never resumed") { requests.get() == 2 }
         assertFirstPlayerStillShown()
-        assertEquals(emptyList<String>(), firstLoadEndings())
+        assertEquals(emptyList<String>(), loadEndings(attempt = 1))
         failRetry.countDown()
         awaitFirstLoadEnding("Http")
 
         assertDroppedAndUnreachable()
+        assertEquals("the next attempt must not have ended", emptyList<String>(), loadEndings(attempt = 2))
         assertEquals("no other version may have taken the player's place", 1, players.size)
     }
 
@@ -298,11 +302,11 @@ class ViewerGifDroppedDecoderTest {
         assertSame("the resumed download must belong to the player on screen", player, pageSlot.get()?.value)
     }
 
-    private fun firstLoadEndings() = ShadowLog.getLogs().map { it.msg }
-        .filter { it.startsWith("GIF movie load failed") && "attempt=1 " in it }
+    private fun loadEndings(attempt: Int) = ShadowLog.getLogs().map { it.msg }
+        .filter { it.startsWith("GIF movie load failed") && "attempt=$attempt " in it }
 
     private fun awaitFirstLoadEnding(reason: String) =
-        stepUntil("the first load never ended with: $reason") { firstLoadEndings().any { it.endsWith(": $reason") } }
+        stepUntil("the first load never ended with: $reason") { loadEndings(attempt = 1).any { it.endsWith(": $reason") } }
 
     private fun assertStillDownloading(requestCount: Int) {
         assertEquals(requestCount, requests.get())

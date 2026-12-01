@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -72,6 +73,7 @@ class ViewerGifPlayedThroughTest {
     private val release = CountDownLatch(1)
     private val completions = mutableListOf<ViewerAction.PlaybackCompleted>()
     private var seekJumps by mutableIntStateOf(0)
+    private var clockRuns by mutableStateOf(true)
 
     @After
     fun stop() {
@@ -113,9 +115,9 @@ class ViewerGifPlayedThroughTest {
     @Test
     fun `a Play-once GIF completes only once its last frame has been drawn (ADR 0238)`() {
         body = threeFrames()
-        val owner = open(ViewerPlaybackMode.ONCE)
-        stepUntil("the GIF never showed its first frame") { centre() == RED && owner.ready() }
+        val owner = openReadyOnFirstFrame(ViewerPlaybackMode.ONCE)
         holdRenderThread()
+        clockRuns = true
 
         repeat(PAST_THE_END) { step() }
         assertEquals(RED, centre())
@@ -128,11 +130,12 @@ class ViewerGifPlayedThroughTest {
 
     private fun assertNeverPlayedThrough(mode: ViewerPlaybackMode, slideshow: Boolean = false) {
         body = threeFrames().also { bytes -> damageSecondFrame(bytes) }
-        val owner = open(mode, slideshow)
-        stepUntil("the GIF never showed its first frame") { centre() == RED && owner.ready() }
+        val owner = openReadyOnFirstFrame(mode, slideshow)
         holdRenderThread()
+        clockRuns = true
 
         repeat(PAST_THE_END) { step() }
+        assertTrue("the streamed player must still be shown", owner.ready())
         assertEquals("the damaged frame must not have been decoded yet", RED, centre())
         assertEquals(emptyList<ViewerAction.PlaybackCompleted>(), completions)
 
@@ -143,6 +146,13 @@ class ViewerGifPlayedThroughTest {
         assertTrue(state.controls.playback.playing)
         assertEquals(slideshow, state.controls.slideshow)
         assertEquals(0, state.currentPage?.selectedMediaIndex)
+    }
+
+    private fun openReadyOnFirstFrame(mode: ViewerPlaybackMode, slideshow: Boolean = false): ViewerViewModel {
+        clockRuns = false
+        val owner = open(mode, slideshow)
+        stepUntil("the GIF never showed its first frame") { centre() == RED && owner.ready() }
+        return owner
     }
 
     private fun ViewerViewModel.ready() = checkNotNull(state.value.currentMedia).ready
@@ -173,7 +183,7 @@ class ViewerGifPlayedThroughTest {
                 onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
             )
             val controls = ViewerRendererControls(
-                isActive = true, isPlaying = ui.controls.playback.playing, showControls = false, loopPlayback = ui.loopsPlayback,
+                isActive = true, isPlaying = clockRuns && ui.controls.playback.playing, showControls = false, loopPlayback = ui.loopsPlayback,
                 playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
                 seekJumpSerial = seekJumps, seekJumpDeltaMs = SEEK_PAST_THE_END_MS,
             )

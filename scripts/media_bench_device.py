@@ -415,8 +415,8 @@ def check_conditions(scenario: str, result: dict, args: argparse.Namespace, rang
     reported = result.get("conditions")
     if reported is not None and reported.pop("ranges", True) != ranges:
         raise RuntimeError(f"{scenario}: the test ran with ranges={not ranges}; rebuild the test APK")
-    if reported is None and (args.connect_ms or args.connection_mbps):
-        raise RuntimeError(f"{scenario}: the installed test APK predates --connect-ms and --connection-mbps; rebuild it")
+    if reported is None and (args.connect_ms or args.connection_mbps or not ranges):
+        raise RuntimeError(f"{scenario}: the installed test APK does not report the conditions it ran under; rebuild it")
     if reported is not None and reported != requested:
         raise RuntimeError(f"{scenario}: the test ran under {reported}, not the requested {requested}")
 
