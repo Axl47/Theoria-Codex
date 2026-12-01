@@ -104,47 +104,50 @@ class MediaStartupBenchmarkTest {
         val policy = arguments.getString("gifMotionStart")?.let(MediaMotionStart::valueOf) ?: MediaMotionStart.ADAPTIVE_GATE
         ViewerGifMotionStart.chooseForDebug(policy)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val memory = MemorySampler(scope)
-        val timings = MediaTimingLog()
-        val demandAt = SystemClock.elapsedRealtime()
-        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings, demandedAtMs = demandAt)
-        val shown = MutableStateFlow<StreamedViewerGif?>(null)
-        val load = scope.async { loadStreamedViewerGif(context, url(server, name), source, flowOf(true), start) { shown.value = it } }
-        val gif = withTimeout(GIF_TIMEOUT_MS) { shown.filterNotNull().first() }
         val renderThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-        val played = withContext(renderThread) { withTimeout(GIF_TIMEOUT_MS) { playFirstLoop(gif, start) } }
-        val decodeMs = withContext(renderThread) { decodeEveryFrame(gif, played.bitmap) }
-        renderThread.close()
-        withTimeout(GIF_TIMEOUT_MS) { while (!start.hasLoaded) delay(FRAME_TICK_MS) }
-        start.finish()
-        val event = timings.snapshot().single().event
-        val peak = memory.stop()
-        load.cancelAndJoin()
-        scope.cancel()
-        val served = server.snapshot().optJSONObject("/$name") ?: JSONObject()
-        val fileBytes = File(media, name).length()
-        File(context.cacheDir, "media-spool").deleteRecursively()
-        reportMediaBench(
-            instrumentation,
-            scenario,
-            JSONObject()
-                .put("${prefix}_first_byte_ms", server.firstResponseAt()?.let { it - demandAt })
-                .put("${prefix}_client_first_byte_ms", checkNotNull(event.firstByteMs) { "no client first byte for $name" })
-                .put("${prefix}_ready_ms", checkNotNull(event.loadedMs) { "$name never finished downloading" })
-                .put("${prefix}_first_frame_ms", checkNotNull(event.firstFrameMs))
-                .put("${prefix}_first_motion_ms", checkNotNull(event.firstMotionMs))
-                .put("${prefix}_prefix_frame", event.prefixFrame == true)
-                .put("${prefix}_first_loop_stall_ms", event.stallMs)
-                .put("${prefix}_stall_count", event.stallCount)
-                .put("${prefix}_decode_mb_per_s", decodeMs?.let { (fileBytes / BYTES_PER_MB) / (it / MS_PER_SECOND) })
-                .put("${prefix}_wasted_mb", megabytes((served.optLong("bytes") - fileBytes).coerceAtLeast(0L)))
-                .put("${prefix}_requests", served.optInt("requests"))
-                .put("${prefix}_peak_rss_mb", megabytes(peak.peakRssBytes))
-                .put("${prefix}_peak_heap_delta_mb", megabytes(peak.peakBytes - peak.baselineBytes))
-                .put("diagnostics", JSONObject().put("fileMb", megabytes(fileBytes)).put("frames", played.frames)
-                    .put("motionStart", event.motionStart?.name).put("motionRule", gif.motionOpening?.rule?.name).put("motionOpenBytes", gif.motionOpening?.arrivedBytes).put("motionOpenPlayMs", gif.motionOpening?.arrivedPlayMs).put("motionOpenRate", gif.motionOpening?.bytesPerSecond).put("decoder", event.decoder?.name).put("streamRejection", event.streamRejection?.name)
-                    .put("connections", server.connectionCount()).put("server", served)),
-        )
+        try {
+            val memory = MemorySampler(scope)
+            val timings = MediaTimingLog()
+            val demandAt = SystemClock.elapsedRealtime()
+            val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = timings, demandedAtMs = demandAt)
+            val shown = MutableStateFlow<StreamedViewerGif?>(null)
+            val load = scope.async { loadStreamedViewerGif(context, url(server, name), source, flowOf(true), start) { shown.value = it } }
+            val gif = withTimeout(GIF_TIMEOUT_MS) { shown.filterNotNull().first() }
+            val played = withContext(renderThread) { withTimeout(GIF_TIMEOUT_MS) { playFirstLoop(gif, start) } }
+            val decodeMs = withContext(renderThread) { decodeEveryFrame(gif, played.bitmap, played.frames) }
+            withTimeout(GIF_TIMEOUT_MS) { while (!start.hasLoaded) delay(FRAME_TICK_MS) }
+            start.finish()
+            val event = timings.snapshot().single().event
+            val peak = memory.stop()
+            load.cancelAndJoin()
+            val served = server.snapshot().optJSONObject("/$name") ?: JSONObject()
+            val fileBytes = File(media, name).length()
+            File(context.cacheDir, "media-spool").deleteRecursively()
+            reportMediaBench(
+                instrumentation,
+                scenario,
+                JSONObject()
+                    .put("${prefix}_first_byte_ms", server.firstResponseAt()?.let { it - demandAt })
+                    .put("${prefix}_client_first_byte_ms", checkNotNull(event.firstByteMs) { "no client first byte for $name" })
+                    .put("${prefix}_ready_ms", checkNotNull(event.loadedMs) { "$name never finished downloading" })
+                    .put("${prefix}_first_frame_ms", checkNotNull(event.firstFrameMs))
+                    .put("${prefix}_first_motion_ms", checkNotNull(event.firstMotionMs))
+                    .put("${prefix}_prefix_frame", event.prefixFrame == true)
+                    .put("${prefix}_first_loop_stall_ms", event.stallMs)
+                    .put("${prefix}_stall_count", event.stallCount)
+                    .put("${prefix}_decode_mb_per_s", decodeMs?.let { (fileBytes / BYTES_PER_MB) / (it / MS_PER_SECOND) })
+                    .put("${prefix}_wasted_mb", megabytes((served.optLong("bytes") - fileBytes).coerceAtLeast(0L)))
+                    .put("${prefix}_requests", served.optInt("requests"))
+                    .put("${prefix}_peak_rss_mb", megabytes(peak.peakRssBytes))
+                    .put("${prefix}_peak_heap_delta_mb", megabytes(peak.peakBytes - peak.baselineBytes))
+                    .put("diagnostics", JSONObject().put("fileMb", megabytes(fileBytes)).put("frames", played.frames)
+                        .put("motionStart", event.motionStart?.name).put("motionRule", gif.motionOpening?.rule?.name).put("motionOpenBytes", gif.motionOpening?.arrivedBytes).put("motionOpenPlayMs", gif.motionOpening?.arrivedPlayMs).put("motionOpenRate", gif.motionOpening?.bytesPerSecond).put("decoder", event.decoder?.name).put("streamRejection", event.streamRejection?.name)
+                        .put("connections", server.connectionCount()).put("server", served)),
+            )
+        } finally {
+            renderThread.close()
+            scope.cancel()
+        }
     }
 
     private suspend fun playFirstLoop(gif: StreamedViewerGif, start: MediaStart): PlayedLoop {
@@ -171,11 +174,13 @@ class MediaStartupBenchmarkTest {
         }
     }
 
-    private fun decodeEveryFrame(gif: StreamedViewerGif, bitmap: Bitmap): Long? {
-        if (gif.timeline.value?.complete != true) return null
+    private fun decodeEveryFrame(gif: StreamedViewerGif, bitmap: Bitmap, frames: Int): Long? {
+        val timeline = gif.timeline.value
+        if (timeline?.complete != true) return null
+        check(!timeline.stopped) { "the streaming decoder stopped during the first loop" }
         val started = SystemClock.elapsedRealtime()
         var frame = 0
-        while (gif.draw(bitmap, frame)) frame += 1
+        while (frame < frames && gif.draw(bitmap, frame)) frame += 1
         return (SystemClock.elapsedRealtime() - started).takeIf { frame > 1 }
     }
 
