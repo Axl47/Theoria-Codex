@@ -582,7 +582,7 @@ class RoomCodexLikesRepositoryTest {
         repository.addItems(first.codexId, listOf(shared, sameId))
         repository.addItems(second.codexId, listOf(shared, early))
         repository.addItem(outside.codexId, post("c"))
-        database.codexLikesDao().insertPost(PostEntity("PIXIV", "unsaved", LocalPostPayloadCodec.encode(post("unsaved"))))
+        database.codexLikesDao().insertPost(PostEntity("GELBOORU", "a", LocalPostPayloadCodec.encode(post("a", SourceKey.GELBOORU))))
         suspend fun library() = repository.observeLibraryPosts(setOf(first.codexId, second.codexId)).first().map(Post::id)
 
         assertEquals(listOf(sameId.id, early.id, shared.id), library())
