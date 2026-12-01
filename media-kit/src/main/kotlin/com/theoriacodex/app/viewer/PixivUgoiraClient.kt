@@ -168,7 +168,7 @@ class PixivUgoiraClient constructor(
 
     private suspend fun sampledSpoolArchive(postId: String, count: Int, sizePx: Int): List<Bitmap>? {
         val metadata = storedMetadata(postId) ?: return null
-        val file = spool.completedFile(archiveKey(metadata.zipUrl)) ?: return null
+        val file = completedArchive(metadata.zipUrl) ?: return null
         return try {
             sampleCachedUgoiraArchive(file, metadata.frames, count, sizePx)
         } catch (error: IOException) {
@@ -448,7 +448,7 @@ class PixivUgoiraClient constructor(
 
     private suspend fun archiveMetadata(postId: String, role: StateFlow<AdmissionRole>): Pair<ParsedMetadata, PixivAuthTokens?> {
         val stored = storedMetadata(postId)
-        if (stored != null && spool.completedFile(archiveKey(stored.zipUrl)) != null) return stored to null
+        if (stored != null && completedArchive(stored.zipUrl) != null) return stored to null
         val tokens = tokenCoordinator.activeTokens()
         cachedMetadata(postId)?.let { return it to tokens }
         return if (role.value.onScreen) fetchMetadataWithRetry(postId, tokens) else admission.admitted(role) { fetchMetadataWithRetry(postId, tokens) }
@@ -505,6 +505,8 @@ class PixivUgoiraClient constructor(
             temporary.delete()
         }
     }
+
+    private fun completedArchive(zipUrl: String): File? = File(spoolDirectory, archiveKey(zipUrl)).takeIf(File::isFile)
 
     private fun cachedArchiveKeys(): Set<String> = spoolDirectory.list().orEmpty().map { it.substringBefore('.') }.toSet()
 

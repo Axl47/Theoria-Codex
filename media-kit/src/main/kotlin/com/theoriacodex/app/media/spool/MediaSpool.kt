@@ -14,7 +14,12 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +28,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,12 +40,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+
+private val entryMonitorDepth = ThreadLocal.withInitial { 0 }
 
 internal class SpoolRequest(
     val url: String,
@@ -130,6 +138,7 @@ internal class SpoolEntry(
     val admission: AdmissionTransfer,
     generation: Long,
     private val maxConnections: Int,
+    private val stateLock: Any = Any(),
     private val accepts: (File) -> Unit = ::validateOfflineMediaFile,
 ) {
     val state = MutableStateFlow(initial)
@@ -137,6 +146,7 @@ internal class SpoolEntry(
     val onScreen = MutableStateFlow(false)
     val finalFile = MutableStateFlow<File?>(null)
     val leases = MutableStateFlow(emptyList<SpoolLease>())
+    @Volatile
     var transfer: Job? = null
     var lastUsed = 0L
 
@@ -195,20 +205,20 @@ internal class SpoolEntry(
         finalFile.value = final
     }
 
-    fun <T> ifGranted(transferId: Long, claimId: Long, block: () -> T): T? = synchronized(this) {
+    fun <T> ifGranted(transferId: Long, claimId: Long, block: () -> T): T? = withMonitor {
         val granted = state.value.claims.any { it.id == claimId && it.reserved > it.committed }
         if (retired || state.value.transferId != transferId || !granted) null else block()
     }
 
-    fun retire() = synchronized(this) { retired = true }
+    fun retire() = withMonitor { retired = true }
 
-    fun deleteStaleParts() = synchronized(this) {
+    fun deleteStaleParts() = withMonitor {
         val current = part(state.value.transferId)
         directory.listFiles().orEmpty().filter { it.name.startsWith(partPrefix) && it != current }.forEach(File::delete)
     }
 
     fun finish(state: SpoolState) {
-        synchronized(this) {
+        withMonitor {
             if (retired || finalFile.value != null) return
             val part = part(state.transferId)
             try {
@@ -224,7 +234,7 @@ internal class SpoolEntry(
     }
 
     fun openForRead(transferId: Long): RandomAccessFile {
-        val file = synchronized(this) {
+        val file = withMonitor {
             try {
                 RandomAccessFile(published(transferId) ?: part(transferId), "r")
             } catch (missing: FileNotFoundException) {
@@ -238,11 +248,26 @@ internal class SpoolEntry(
         return file
     }
 
+    internal fun <T> withMonitorForTest(block: () -> T): T = withMonitor(block)
+
+    private inline fun <T> withMonitor(block: () -> T): T {
+        check(!Thread.holdsLock(stateLock)) { "SpoolEntry monitor acquired while holding MediaSpool.stateLock" }
+        synchronized(this) {
+            val depth = entryMonitorDepth.get()
+            entryMonitorDepth.set(depth + 1)
+            try {
+                return block()
+            } finally {
+                entryMonitorDepth.set(depth)
+            }
+        }
+    }
+
     private fun published(transferId: Long): File? = finalFile.value?.takeIf { finishedTransfer == transferId }
 }
 
 internal class MediaSpool(
-    private val directory: File,
+    internal val directory: File,
     client: OkHttpClient,
     private val policy: SpoolPolicy = SpoolPolicy(),
     private val budget: SpoolBudget = SpoolBudget(),
@@ -251,14 +276,24 @@ internal class MediaSpool(
     private val stallMs: Long = SPOOL_STALL_MS,
     private val admission: MediaAdmission = MediaAdmission.shared,
     private val drainMs: Long = SPOOL_DRAIN_MS,
+    private val observer: SpoolLockObserver = SpoolLockObserver.None,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val accepts: (File) -> Unit = ::validateOfflineMediaFile,
 ) {
     private val client = client.newBuilder().readTimeout(stallMs, TimeUnit.MILLISECONDS).build()
-    private val mutex = Mutex()
+    private val stateLock = Any()
     private val entries = mutableMapOf<String, SpoolEntry>()
+    private val ops = mutableMapOf<String, KeyOp>()
     private var currentKeys = emptySet<String>()
-    private var generations = 0L
+    private val currentSeq = AtomicLong()
+    private var appliedCurrentSeq = 0L
+    private val generations = AtomicLong()
     private val transfers = mutableMapOf<String, AdmissionTransfer>()
+    private val pendingSettles = AtomicInteger()
+    private var retentionNeeded = false
+    private var retentionRunning = false
+    private val activeClears = mutableSetOf<Job>()
+    private var idleSignal: CompletableDeferred<Unit>? = null
 
     suspend fun <T> open(
         request: SpoolRequest,
@@ -298,29 +333,65 @@ internal class MediaSpool(
             follow.cancel()
             consumer.close()
             if (attached.get()?.origin != SpoolOrigin.STARTED) reservation?.cancel()
-            attached.get()?.let { lease -> withContext(NonCancellable) { detach(lease) } }
+            withContext(io + NonCancellable) {
+                val lease = attached.get()
+                if (lease != null) detach(lease) else enterStateLock { pruneTransfersLocked() }
+            }
         }
     }
 
-    suspend fun markCurrent(keys: Collection<String>) = mutex.withLock { currentKeys = keys.toSet() }
-
-    suspend fun completedFile(key: String): File? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            (entries[key]?.finalFile?.value ?: File(directory, key)).takeIf(::fresh)
+    suspend fun markCurrent(keys: Collection<String>) {
+        val seq = currentSeq.incrementAndGet()
+        val target = keys.toSet()
+        withContext(io) {
+            locked(SpoolLockSite.CURRENT) {
+                if (seq >= appliedCurrentSeq) {
+                    appliedCurrentSeq = seq
+                    currentKeys = target
+                }
+            }
         }
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val held = entries.filterValues { it.state.value.held }.keys
-            entries.filterKeys { it !in held }.values.forEach(SpoolEntry::retire)
-            entries.keys.retainAll(held)
-            directory.listFiles().orEmpty().filterNot { keyOf(it) in held }.forEach(File::delete)
+    suspend fun clear() {
+        currentCoroutineContext().ensureActive()
+        val callerJob = currentCoroutineContext()[Job]
+        val job = withContext(io) { startClear(callerJob) }
+        currentCoroutineContext().ensureActive()
+        job?.join()
+    }
+
+    internal fun busyKeys(): Set<String> = enterStateLock { ops.keys.toSet() }
+
+    internal fun pendingWaiters(key: String): Int = enterStateLock { ops[key]?.waiters?.size ?: 0 }
+
+    internal fun isRetentionIdle(): Boolean = enterStateLock { pendingSettles.get() == 0 && !retentionRunning && !retentionNeeded }
+
+    internal fun trackedNow(): Map<String, SpoolEntry> = enterStateLock { entries.toMap() }
+
+    internal suspend fun tracked(): Map<String, SpoolEntry> = withContext(io) {
+        locked(SpoolLockSite.AUDIT) { entries.toMap() }
+    }
+
+    internal suspend fun awaitQuiescent() {
+        while (true) {
+            val wait = enterStateLock {
+                if (isQuiescentLocked()) null else idleSignal ?: CompletableDeferred<Unit>().also { idleSignal = it }
+            } ?: return
+            wait.await()
         }
     }
+
+    internal fun <T> withStateLockForTest(block: () -> T): T = locked(SpoolLockSite.AUDIT, block)
 
     suspend fun byteCount(): Long = withContext(Dispatchers.IO) {
-        mutex.withLock { directory.listFiles().orEmpty().filter(File::isFile).sumOf(File::length) }
+        (1..BYTE_COUNT_LISTINGS).firstNotNullOfOrNull { listedBytes() } ?: directory.listFiles().orEmpty().sumOf(File::length)
+    }
+
+    private fun listedBytes(): Long? {
+        val files = directory.listFiles().orEmpty().filter(File::isFile)
+        val bytes = files.sumOf(File::length)
+        return bytes.takeIf { files.all(File::exists) }
     }
 
     private suspend fun attach(
@@ -331,72 +402,338 @@ internal class MediaSpool(
         hold: suspend () -> Unit,
         reservation: AdmissionReservation?,
         attached: AtomicReference<SpoolLease?>,
-    ) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val existing = entries[request.key]?.takeUnless { it.state.value.outcome.failed() || stale(it) }
-            if (existing == null) entries[request.key]?.let { replaced -> retire(replaced) }
-            val entry = existing ?: newEntry(request, seed, transfer).also { entries[request.key] = it }
-            val starts = entry.state.value.outcome == null && entry.transfer?.isActive != true
-            val origin = when {
-                entry.state.value.outcome == SpoolOutcome.Complete -> SpoolOrigin.COMPLETE
-                starts -> SpoolOrigin.STARTED
-                else -> SpoolOrigin.JOINED
+    ) = withContext(io) {
+        currentCoroutineContext().ensureActive()
+        val callerJob = currentCoroutineContext()[Job]
+        val asked = System.nanoTime()
+        val pending = locked(SpoolLockSite.ATTACH) {
+            enqueueOrAttachLocked(request, transfer, consumer, seed, hold, reservation, attached, callerJob)
+        }
+        if (pending != null) {
+            try {
+                pending.done.await()
+                currentCoroutineContext().ensureActive()
+            } finally {
+                enterStateLock {
+                    pending.left = true
+                    ops[request.key]?.waiters?.remove(pending)
+                }
+                observer.locked(SpoolLockSite.KEY, System.nanoTime() - asked, 0L)
             }
-            val lease = SpoolLease(entry, consumer, hold, origin)
-            entry.update(SpoolState::attach)
-            entry.leases.update { it + lease }
-            attached.set(lease)
-            entry.lastUsed = clock()
-            entry.updateConnections()
-            if (starts) {
-                entry.transfer = scope.launch { SpoolTransfer(entry, client, reservation, stallMs) { settle(entry) }.run() }
+        } else {
+            currentCoroutineContext().ensureActive()
+        }
+    }
+
+    private fun enqueueOrAttachLocked(
+        request: SpoolRequest,
+        transfer: AdmissionTransfer,
+        consumer: AdmissionConsumer,
+        seed: (File) -> Boolean,
+        hold: suspend () -> Unit,
+        reservation: AdmissionReservation?,
+        attached: AtomicReference<SpoolLease?>,
+        callerJob: Job?,
+    ): PendingAttach? {
+        if (callerJob?.isActive == false) return null
+        val waiter = PendingAttach(request, transfer, consumer, seed, hold, reservation, attached, callerJob)
+        val activeOp = ops[request.key]
+        if (activeOp != null) {
+            activeOp.waiters += waiter
+            return waiter
+        }
+        return if (admitLocked(request.key, listOf(waiter))) null else waiter
+    }
+
+    private fun admitLocked(key: String, waiters: List<PendingAttach>): Boolean {
+        val current = entries[key]
+        if (current != null && !current.state.value.outcome.failed() && !stale(current)) {
+            attachWaitersLocked(current, waiters)
+            return true
+        }
+        val replaced = current?.also { entries.remove(key, it) }
+        val replacedDriver = replaced?.takeDriverLocked()
+        val first = waiters.first()
+        startPrepareLocked(first.request, first.transfer, first.seed, replaced, replacedDriver, waiters.toMutableList())
+        return false
+    }
+
+    private fun attachWaitersLocked(entry: SpoolEntry, waiters: List<PendingAttach>) {
+        waiters.forEach { waiter ->
+            registerLocked(entry, waiter.consumer, waiter.hold, waiter.reservation, waiter.attached)
+            waiter.done.complete(Unit)
+        }
+    }
+
+    private fun startClear(callerJob: Job?): Job? = locked(SpoolLockSite.CLEAR) {
+        if (callerJob?.isActive == false) return@locked null
+        val files = filesOnDisk().groupBy(::keyOf)
+        val known = entries.keys + files.keys + ops.keys
+        val purges = ArrayList<Job>()
+        val busy = ArrayList<Pair<String, KeyOp>>()
+        known.forEach { key ->
+            val existingOp = ops[key]
+            if (existingOp != null) {
+                busy += key to existingOp
+            } else if (entries[key]?.state?.value?.held != true) {
+                purges += startPurgeLocked(key, entries.remove(key)).job
+            }
+        }
+        if (purges.isEmpty() && busy.isEmpty()) return@locked null
+        lateinit var clearJob: Job
+        clearJob = scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
+            try {
+                awaitClearBusy(busy)
+                purges.joinAll()
+            } finally {
+                enterStateLock {
+                    activeClears -= clearJob
+                    pruneTransfersLocked()
+                    notifyIfQuiescentLocked()
+                }
+            }
+        }
+        activeClears += clearJob
+        clearJob
+    }
+
+    private suspend fun awaitClearBusy(busy: List<Pair<String, KeyOp>>) = coroutineScope {
+        busy.forEach { (key, snapshotOp) ->
+            launch {
+                snapshotOp.job.join()
+                if (snapshotOp.kind == KeyOpKind.PURGE) return@launch
+                val purgeJob = locked(SpoolLockSite.CLEAR) {
+                    val currentOp = ops[key]
+                    when {
+                        currentOp != null -> currentOp.job.takeIf { currentOp.kind == KeyOpKind.PURGE }
+                        entries[key]?.state?.value?.held == true -> null
+                        else -> startPurgeLocked(key, entries.remove(key)).job
+                    }
+                }
+                purgeJob?.join()
             }
         }
     }
 
-    private suspend fun detach(lease: SpoolLease) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val entry = lease.entry
+    private fun registerLocked(
+        entry: SpoolEntry,
+        consumer: AdmissionConsumer,
+        hold: suspend () -> Unit,
+        reservation: AdmissionReservation?,
+        attached: AtomicReference<SpoolLease?>,
+    ) {
+        val starts = entry.state.value.outcome == null && entry.transfer?.isActive != true
+        val origin = when {
+            entry.state.value.outcome == SpoolOutcome.Complete -> SpoolOrigin.COMPLETE
+            starts -> SpoolOrigin.STARTED
+            else -> SpoolOrigin.JOINED
+        }
+        val lease = SpoolLease(entry, consumer, hold, origin)
+        entry.update(SpoolState::attach)
+        entry.leases.update { it + lease }
+        attached.set(lease)
+        entry.lastUsed = clock()
+        entry.updateConnections()
+        if (starts) {
+            entry.transfer = scope.launch { SpoolTransfer(entry, client, reservation, stallMs, ::settle).run() }
+        }
+    }
+
+    private suspend fun detach(lease: SpoolLease) {
+        val entry = lease.entry
+        val drainOp = locked(SpoolLockSite.DETACH) {
             val idle = entry.leases.updateAndGet { it - lease }.isEmpty()
             lease.close()
             entry.update(SpoolState::detach)
             entry.updateConnections()
             entry.lastUsed = clock()
-            if (idle) keepOrDrop(entry)
-            evict()
+            if (!idle || entries[entry.key] !== entry || (entry.transfer == null && entry.state.value.outcome == SpoolOutcome.Complete)) {
+                scheduleRetentionLocked()
+                null
+            } else {
+                startDrainLocked(entry, entry.takeDriverLocked())
+            }
+        }
+        drainOp?.job?.join()
+    }
+
+    private fun startPrepareLocked(
+        request: SpoolRequest,
+        transfer: AdmissionTransfer,
+        seed: (File) -> Boolean,
+        replaced: SpoolEntry?,
+        replacedDriver: Job?,
+        waiters: MutableList<PendingAttach>,
+    ): KeyOp = launchOpLocked(request.key, KeyOpKind.PREPARE, waiters) { op ->
+        var prepared: SpoolEntry? = null
+        var failure: Throwable? = null
+        try {
+            if (replaced != null) retire(replaced, replacedDriver)
+            prepared = newEntry(request, seed, transfer)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (thrown: Throwable) {
+            failure = thrown
+        } finally {
+            enterStateLock { finishPrepareLocked(request.key, op, prepared, failure) }
         }
     }
 
-    private suspend fun keepOrDrop(entry: SpoolEntry) {
-        if (stop(entry) && resumable(entry.state.value)) {
+    private fun finishPrepareLocked(key: String, op: KeyOp, prepared: SpoolEntry?, failure: Throwable?) {
+        val live = liveWaitersLocked(op)
+        if (prepared != null && live.isNotEmpty()) {
+            entries[key] = prepared
+            ops.remove(key, op)
+            attachWaitersLocked(prepared, live)
+            if (prepared.state.value.outcome == SpoolOutcome.Complete) scheduleRetentionLocked()
+            notifyIfQuiescentLocked()
+            return
+        }
+        if (prepared != null && prepared.state.value.outcome == SpoolOutcome.Complete) {
+            prepared.lastUsed = clock()
+            entries[key] = prepared
+        }
+        ops.remove(key, op)
+        if (failure != null) live.forEach { it.done.completeExceptionally(failure) } else live.forEach { it.done.cancel() }
+        pruneTransfersLocked()
+        scheduleRetentionLocked()
+        notifyIfQuiescentLocked()
+    }
+
+    private fun startDrainLocked(entry: SpoolEntry, driver: Job?): KeyOp =
+        launchOpLocked(entry.key, KeyOpKind.DRAIN, ArrayList()) { op ->
+            try {
+                keepOrDrop(entry, driver)
+            } finally {
+                enterStateLock { finishNonPrepareOpLocked(entry.key, op, scheduleRetention = true) }
+            }
+        }
+
+    private fun startPurgeLocked(key: String, entry: SpoolEntry?): KeyOp =
+        launchOpLocked(key, KeyOpKind.PURGE, ArrayList()) { op ->
+            try {
+                purge(key, entry)
+            } finally {
+                enterStateLock { finishNonPrepareOpLocked(key, op, scheduleRetention = false) }
+            }
+        }
+
+    private fun finishNonPrepareOpLocked(key: String, op: KeyOp, scheduleRetention: Boolean) {
+        val live = liveWaitersLocked(op)
+        ops.remove(key, op)
+        if (live.isEmpty()) pruneTransfersLocked() else admitLocked(key, live)
+        if (scheduleRetention) scheduleRetentionLocked()
+        notifyIfQuiescentLocked()
+    }
+
+    private fun liveWaitersLocked(op: KeyOp): List<PendingAttach> {
+        val (live, dead) = op.waiters.partition { !it.left && it.callerJob?.isActive != false }
+        dead.forEach { it.done.cancel() }
+        return live
+    }
+
+    private fun launchOpLocked(key: String, kind: KeyOpKind, waiters: MutableList<PendingAttach>, run: suspend (KeyOp) -> Unit): KeyOp {
+        val op = KeyOp(kind, waiters)
+        ops[key] = op
+        op.job = scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) { run(op) }
+        return op
+    }
+
+    private suspend fun keepOrDrop(entry: SpoolEntry, driver: Job?) {
+        if (stop(entry, driver) && resumable(entry.state.value)) {
             entry.deleteStaleParts()
-        } else if (entries[entry.key] === entry) {
+        } else if (locked(SpoolLockSite.DETACH) { entries.remove(entry.key, entry) }) {
             drop(entry)
         }
     }
 
-    private fun settle(entry: SpoolEntry) {
-        scope.launch {
-            mutex.withLock {
-                if (entry.state.value.outcome.failed() && entry.leases.value.isEmpty()) drop(entry)
-                evict()
+    private fun settle() {
+        pendingSettles.incrementAndGet()
+        scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) {
+            var decremented = false
+            try {
+                enterStateLock {
+                    pendingSettles.decrementAndGet()
+                    decremented = true
+                    scheduleRetentionLocked()
+                }
+            } finally {
+                if (!decremented) {
+                    pendingSettles.decrementAndGet()
+                    enterStateLock { notifyIfQuiescentLocked() }
+                }
             }
+        }
+    }
+
+    private fun scheduleRetentionLocked() {
+        retentionNeeded = true
+        if (retentionRunning) return
+        retentionRunning = true
+        scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) { runRetention() }
+    }
+
+    private fun runRetention() {
+        var done = false
+        try {
+            while (!done) {
+                locked(SpoolLockSite.RETAIN) {
+                    retentionNeeded = false
+                    evictionsLocked()
+                }
+                done = enterStateLock {
+                    if (retentionNeeded) {
+                        false
+                    } else {
+                        retentionRunning = false
+                        notifyIfQuiescentLocked()
+                        true
+                    }
+                }
+            }
+        } finally {
+            if (!done) {
+                enterStateLock {
+                    retentionRunning = false
+                    notifyIfQuiescentLocked()
+                }
+            }
+        }
+    }
+
+    private fun evictionsLocked() {
+        val files = filesOnDisk().groupBy(::keyOf)
+        val decided = entries.filterKeys { it !in ops }
+        val failed = decided.filterValues { it.state.value.outcome.failed() && it.leases.value.isEmpty() }.keys
+        val tracked = (decided - failed).map { (key, entry) -> SpoolUsage(key, entry.state.value, key in currentKeys, entry.lastUsed) }
+        val untracked = (files - entries.keys - ops.keys).map { (key, group) ->
+            SpoolUsage(key, group.sumOf(File::length), retained = key in currentKeys, lastUsed = group.maxOf(File::lastModified))
+        }
+        val chosen = failed + spoolEvictions(tracked + untracked, budget.maxBytes, budget.maxFiles)
+        chosen.forEach { key -> startPurgeLocked(key, entries.remove(key)) }
+        pruneTransfersLocked()
+    }
+
+    private fun pruneTransfersLocked() {
+        synchronized(transfers) {
+            transfers.entries.removeAll { (key, transfer) -> key !in entries && key !in ops && transfer.role == null }
         }
     }
 
     private fun newEntry(request: SpoolRequest, seed: (File) -> Boolean, transfer: AdmissionTransfer): SpoolEntry {
         directory.mkdirs()
         val final = File(directory, request.key)
-        directory.listFiles().orEmpty().filter { keyOf(it) == request.key && it != final }.forEach(File::delete)
+        keyFiles(request.key) { it == final }.forEach(File::delete)
         if (final.exists() && !fresh(final)) final.delete()
         if (!final.exists()) {
             val seeded = File(directory, "${request.key}$SEED_SUFFIX")
-            if (runCatching { seed(seeded) }.getOrDefault(false) && fresh(seeded) && media(seeded)) seeded.renameTo(final)
+            val copied = timed(SpoolLockSite.SEED) { runCatching { seed(seeded) }.getOrDefault(false) }
+            if (copied && fresh(seeded) && media(seeded)) seeded.renameTo(final)
             seeded.delete()
         }
         val complete = final.takeIf(File::isFile)?.let { SpoolState.complete(it.length(), policy) }
         val initial = complete ?: SpoolState.start(policy)
-        return SpoolEntry(request.key, request, directory, initial, transfer, ++generations, budget.maxConnections, accepts).also { entry ->
+        return SpoolEntry(request.key, request, directory, initial, transfer, generations.incrementAndGet(), budget.maxConnections, stateLock, accepts).also { entry ->
             if (complete != null) entry.publish(initial.transferId)
         }
     }
@@ -407,36 +744,71 @@ internal class MediaSpool(
     private fun resumable(state: SpoolState): Boolean =
         state.outcome == SpoolOutcome.Complete || state.outcome == null && state.head?.validator != null
 
-    private suspend fun stop(entry: SpoolEntry): Boolean {
-        val driver = entry.transfer ?: return true
-        entry.transfer = null
+    private suspend fun stop(entry: SpoolEntry, driver: Job?): Boolean {
+        if (driver == null) return true
         driver.cancel()
-        return withTimeoutOrNull(drainMs) { driver.join() } != null
+        val drained = timed(SpoolLockSite.DRAIN) { withTimeoutOrNull(drainMs) { driver.join() } != null }
+        if (!drained) entry.admission.releaseAbandoned()
+        return drained
     }
 
-    private suspend fun retire(entry: SpoolEntry) {
-        entry.retire()
-        stop(entry)
+    private suspend fun retire(entry: SpoolEntry, driver: Job?) {
+        timed(SpoolLockSite.FENCE) { entry.retire() }
+        stop(entry, driver)
     }
 
     private fun drop(entry: SpoolEntry) {
-        entries.remove(entry.key, entry)
-        entry.retire()
+        timed(SpoolLockSite.FENCE) { entry.retire() }
         directory.listFiles().orEmpty().filter { it.name.startsWith(entry.partPrefix) }.forEach(File::delete)
     }
 
-    private fun evict() {
-        val files = directory.listFiles().orEmpty().filter(File::isFile).groupBy(::keyOf)
-        val tracked = entries.map { (key, entry) -> SpoolUsage(key, entry.state.value, key in currentKeys, entry.lastUsed) }
-        val untracked = (files - entries.keys).map { (key, group) ->
-            SpoolUsage(key, group.sumOf(File::length), retained = key in currentKeys, lastUsed = group.maxOf(File::lastModified))
+    private fun purge(key: String, entry: SpoolEntry?) {
+        entry?.let { timed(SpoolLockSite.FENCE) { it.retire() } }
+        keyFiles(key).forEach(File::delete)
+    }
+
+    private fun filesOnDisk(excluded: (File) -> Boolean = { false }): List<File> =
+        directory.listFiles().orEmpty().filter { it.isFile && !excluded(it) }
+
+    private fun keyFiles(key: String, excluded: (File) -> Boolean = { false }): List<File> =
+        directory.listFiles().orEmpty().filter { keyOf(it) == key && !excluded(it) }
+
+    private fun SpoolEntry.takeDriverLocked(): Job? = transfer.also { transfer = null }
+
+    private fun isQuiescentLocked(): Boolean =
+        pendingSettles.get() == 0 && ops.isEmpty() && !retentionRunning && !retentionNeeded && activeClears.isEmpty()
+
+    private fun notifyIfQuiescentLocked() {
+        if (isQuiescentLocked()) {
+            idleSignal?.complete(Unit)
+            idleSignal = null
         }
-        val usages = tracked + untracked
-        spoolEvictions(usages, budget.maxBytes, budget.maxFiles).forEach { key ->
-            entries.remove(key)?.retire()
-            files[key].orEmpty().forEach(File::delete)
+    }
+
+    private inline fun <T> locked(site: SpoolLockSite, block: () -> T): T {
+        val asked = System.nanoTime()
+        return enterStateLock {
+            val held = System.nanoTime()
+            try {
+                block()
+            } finally {
+                observer.locked(site, held - asked, System.nanoTime() - held)
+            }
         }
-        synchronized(transfers) { transfers.entries.removeAll { (key, transfer) -> key !in entries && transfer.role == null } }
+    }
+
+    private inline fun <T> enterStateLock(block: () -> T): T {
+        check(entryMonitorDepth.get() == 0) { "MediaSpool.stateLock acquired while holding a SpoolEntry monitor" }
+        return synchronized(stateLock, block)
+    }
+
+    private inline fun <T> timed(site: SpoolLockSite, block: () -> T): T {
+        val started = System.nanoTime()
+        try {
+            return block()
+        } finally {
+            observer.locked(site, 0, System.nanoTime() - started)
+        }
     }
 
     private fun fresh(file: File): Boolean =
@@ -445,6 +817,38 @@ internal class MediaSpool(
     private fun media(file: File): Boolean = runCatching { accepts(file) }.isSuccess
 
     private fun keyOf(file: File): String = file.name.substringBefore('.')
+
+    private enum class KeyOpKind { PREPARE, DRAIN, PURGE }
+
+    private class PendingAttach(
+        val request: SpoolRequest,
+        val transfer: AdmissionTransfer,
+        val consumer: AdmissionConsumer,
+        val seed: (File) -> Boolean,
+        val hold: suspend () -> Unit,
+        val reservation: AdmissionReservation?,
+        val attached: AtomicReference<SpoolLease?>,
+        val callerJob: Job?,
+        val done: CompletableDeferred<Unit> = CompletableDeferred(),
+        var left: Boolean = false,
+    )
+
+    private class KeyOp(
+        val kind: KeyOpKind,
+        val waiters: MutableList<PendingAttach>,
+    ) {
+        lateinit var job: Job
+    }
+}
+
+internal enum class SpoolLockSite { ATTACH, DETACH, RETAIN, CURRENT, CLEAR, KEY, SEED, DRAIN, FENCE, AUDIT }
+
+internal fun interface SpoolLockObserver {
+    fun locked(site: SpoolLockSite, waitNanos: Long, holdNanos: Long)
+
+    companion object {
+        val None = SpoolLockObserver { _, _, _ -> }
+    }
 }
 
 private fun SpoolOutcome?.failed(): Boolean = this == SpoolOutcome.Failed || this == SpoolOutcome.TooLarge
@@ -454,3 +858,4 @@ private const val SEED_SUFFIX = ".seed"
 private const val HTTP_CLIENT_ERROR = 400
 private const val SPOOL_STALL_MS = 5_000L
 private const val SPOOL_DRAIN_MS = 250L
+private const val BYTE_COUNT_LISTINGS = 3

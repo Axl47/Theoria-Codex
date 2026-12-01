@@ -15,7 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -39,6 +39,7 @@ internal class SpoolTransfer(
     private val settle: () -> Unit,
 ) {
     private val workers = HashMap<Long, Job>()
+    private val watchdogs = ArrayList<Job>()
     private var resuming: Long? = null
     private lateinit var driver: CoroutineScope
 
@@ -56,12 +57,16 @@ internal class SpoolTransfer(
                             entry.deleteStaleParts()
                             transferId = state.transferId
                         }
-                        cancelUnclaimed(state)
+                        val dropped = cancelUnclaimed(state)
+                        if (dropped.isNotEmpty()) watchdogs += driver.launch { abandon(dropped) }
                         workers.values.removeAll(Job::isCompleted)
+                        watchdogs.removeAll(Job::isCompleted)
                         resumeAt(state.pausedUntil)
                         launchClaims(entry.connections.value)
                     }
-                coroutineContext.cancelChildren()
+                val remaining = coroutineContext.job.children.filterNot(watchdogs::contains).toList()
+                remaining.forEach(Job::cancel)
+                abandon(remaining)
             }
         } finally {
             reservation?.cancel()
@@ -70,12 +75,17 @@ internal class SpoolTransfer(
     }
 
     private suspend fun drain(state: SpoolState) {
-        val obsolete = cancelUnclaimed(state)
-        withTimeoutOrNull(drainMs) { obsolete.joinAll() }
+        cancelUnclaimed(state)
+        abandon(unclaimed(state))
     }
 
-    private fun cancelUnclaimed(state: SpoolState): Collection<Job> =
-        workers.filterKeys { id -> state.claims.none { it.id == id } }.values.onEach(Job::cancel)
+    private suspend fun abandon(jobs: Collection<Job>) {
+        if (withTimeoutOrNull(drainMs) { jobs.joinAll() } == null) entry.admission.releaseAbandoned()
+    }
+
+    private fun cancelUnclaimed(state: SpoolState): List<Job> = unclaimed(state).filter(Job::isActive).onEach(Job::cancel)
+
+    private fun unclaimed(state: SpoolState): Collection<Job> = workers.filterKeys { id -> state.claims.none { it.id == id } }.values
 
     private fun resumeAt(pausedUntil: Long?) {
         if (pausedUntil == null || pausedUntil == resuming) return

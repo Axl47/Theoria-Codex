@@ -102,7 +102,7 @@ class MediaSpoolOwnershipTest {
         host.release()
         until { host.openBodies.get() == 0 }
         delay(SETTLE_MS)
-        assertArrayEquals(current, spool.completedFile(request.key)?.readBytes())
+        assertArrayEquals(current, spool.keptFile(request.key)?.readBytes())
     }
 
     @Test
@@ -112,15 +112,16 @@ class MediaSpoolOwnershipTest {
             ignoresCancel = true
         }
         val spool = spool(host)
-        spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> until { lease.view.contiguousPrefix > 0 } }
+        spool.open(request, AdmissionRole.NEXT_SWIPE) { until { host.heldBodies.get() > 0 } }
         host.holdWholeAfter = Long.MAX_VALUE
         withTimeout(REOPEN_MS) {
             spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> assertArrayEquals(host.bytes, lease.awaitComplete().readBytes()) }
         }
+        assertEquals("the first driver's body was still blocked", 1, host.heldBodies.get())
         host.release()
         until { host.openBodies.get() == 0 }
         delay(SETTLE_MS)
-        assertArrayEquals(host.bytes, spool.completedFile(request.key)?.readBytes())
+        assertArrayEquals(host.bytes, spool.keptFile(request.key)?.readBytes())
     }
 
     @Test
@@ -139,10 +140,12 @@ class MediaSpoolOwnershipTest {
             }
         }
         val driver = spool.open(request, AdmissionRole.ACTIVE) { lease ->
-            until { lease.view.contiguousPrefix > 0 }
+            until { host.heldBodies.get() > 0 }
             host.holdWholeAfter = Long.MAX_VALUE
             checkNotNull(lease.entry.transfer).also { abandoned.complete(lease.entry to System.nanoTime()) }
         }
+        val detachMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - abandoned.await().second)
+        assertTrue("the abandoned detach took $detachMs ms after the first lease left", detachMs < DRAIN_BOUND_MS)
         val attachMs = TimeUnit.NANOSECONDS.toMillis(other.await())
         assertTrue("the other key's attach came $attachMs ms after the first lease left", attachMs < DRAIN_BOUND_MS)
         assertEquals(1, host.heldBodies.get())
@@ -150,7 +153,7 @@ class MediaSpoolOwnershipTest {
         host.release()
         driver.join()
         assertTrue(entry.part(entry.state.value.transferId).parentFile?.list().orEmpty().none { it.startsWith(entry.partPrefix) })
-        assertEquals(null, spool.completedFile(request.key))
+        assertEquals(null, spool.keptFile(request.key))
     }
 
     @Test
@@ -200,7 +203,7 @@ class MediaSpoolOwnershipTest {
         val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
         spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease ->
             val entry = lease.entry
-            until { lease.view.contiguousPrefix > 0 }
+            until { host.heldBodies.get() > 0 }
             host.holdWholeAfter = Long.MAX_VALUE
             val restart = scope.launch(Dispatchers.Unconfined) {
                 val ranged = entry.state.first { state -> state.claims.any { !it.sequential } }
@@ -222,7 +225,7 @@ class MediaSpoolOwnershipTest {
         }
         spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease ->
             val entry = lease.entry
-            until { lease.view.contiguousPrefix > 0 }
+            until { host.heldBodies.get() > 0 }
             host.holdWholeAfter = Long.MAX_VALUE
             val restarts = scope.launch(Dispatchers.Unconfined) {
                 val ranged = entry.state.first { state -> state.claims.any { !it.sequential } }
