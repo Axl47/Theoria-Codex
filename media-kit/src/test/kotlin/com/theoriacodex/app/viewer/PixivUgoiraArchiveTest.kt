@@ -149,7 +149,7 @@ class PixivUgoiraArchiveTest {
 
         cases.forEach { (name, bytes) ->
             val file = temporaryFolder.newFile("$name.zip").apply { writeBytes(bytes) }
-            val failure = ZipFileUgoiraFrames(file).use { frames ->
+            val failure = ZipFileUgoiraFrames(file, verify = true).use { frames ->
                 runCatching { runBlocking { frames.frame(UgoiraFrameSpec("frame.jpg", 50)) } }.exceptionOrNull()
             }
             assertTrue("$name: $failure", failure is UgoiraArchiveDamaged)

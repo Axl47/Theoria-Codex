@@ -26,7 +26,7 @@ internal interface CompleteUgoiraFrames : UgoiraFrameSource {
     fun holds(entry: UgoiraZipEntry): Boolean
 }
 
-internal class ZipFileUgoiraFrames(archive: File, private val verify: Boolean = true) : CompleteUgoiraFrames {
+internal class ZipFileUgoiraFrames(archive: File, private val verify: Boolean) : CompleteUgoiraFrames {
     private val zip = ZipFile(archive)
 
     override suspend fun frame(spec: UgoiraFrameSpec): ByteArray =
@@ -85,7 +85,7 @@ private fun decodeUgoiraFrame(bytes: ByteArray, sampleSize: Int, sizeBucket: Ugo
     return decode(Bitmap.Config.HARDWARE) ?: decode(Bitmap.Config.ARGB_8888)
 }
 
-internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry, verify: Boolean = true): ByteArray {
+internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry, verify: Boolean): ByteArray {
     val bytes = readingUgoiraZip {
         zip.getInputStream(entry).use { input ->
             val output = ByteArrayOutputStream()
@@ -106,13 +106,13 @@ internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry, verify: Bool
     return bytes
 }
 
-internal suspend fun sampleUgoiraFrames(archive: File, specs: List<UgoiraFrameSpec>, count: Int, sizePx: Int): List<Bitmap> {
+internal suspend fun sampleUgoiraFrames(archive: File, specs: List<UgoiraFrameSpec>, count: Int, sizePx: Int, verify: Boolean): List<Bitmap> {
     if (specs.isEmpty() || count <= 0) return emptyList()
     val picked = ugoiraSampleIndices(specs, count)
     return ZipFile(archive).use { zip ->
         val decoded = picked.distinct().associateWith { index ->
             val entry = zip.getEntry(specs[index].fileName) ?: return@associateWith null
-            val bytes = readUgoiraFrame(zip, entry)
+            val bytes = readUgoiraFrame(zip, entry, verify)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sample = 1

@@ -15,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -335,7 +336,9 @@ class PixivUgoiraSpoolTest {
             val zip = buildZip(listOf(shadow, ZipPart("0001.png", pngFrame(sizePx = LISTED_PX)), ZipPart("0002.png", pngFrame(sizePx = LISTED_PX))))
             val host = ScriptedMediaHost(zip).apply { holdWholeAfter = centralDirectoryStart(zip) }
             val refused = AtomicBoolean(false)
+            val reading = AtomicReference<UgoiraFrameSource>()
             val client = temporaryFolder.fixtureClient(frames = twoFrames, host = host, decode = { source, frames, size, publish ->
+                reading.set(source)
                 val strict = object : UgoiraFrameSource by source {
                     override suspend fun frame(spec: UgoiraFrameSpec) = source.frame(spec).also { bytes ->
                         if (bytes.contentEquals(garbage)) throw IOException("Pixiv ugoira frame could not be decoded").also { refused.set(true) }
@@ -345,11 +348,9 @@ class PixivUgoiraSpoolTest {
             })
             val loading = async { client.load("shadow-${shadow.name}", UgoiraSizeBucket.CARD) }
             val reachesDecoder = shadow.bytes === garbage
-            until { host.heldBodies.get() == 1 && (!reachesDecoder || refused.get()) }
+            until { host.heldBodies.get() == 1 && if (reachesDecoder) refused.get() else (reading.get() as? StreamedUgoiraFrames)?.readsComplete == true }
             assertFalse(loading.isCompleted)
-
             host.release()
-
             assertEquals(listOf(LISTED_PX, LISTED_PX), loading.await().getOrThrow().frames.map { it.bitmap.width })
             assertEquals(1, host.wholeRequests)
             assertEquals(reachesDecoder, refused.get())

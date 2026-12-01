@@ -149,7 +149,7 @@ class PixivUgoiraClient constructor(
     suspend fun sampleFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): FrameSample =
         withContext(Dispatchers.IO) {
             try {
-                val frames = offlineArchive(postId)?.let { (file, specs) -> sampleUgoiraFrames(file, specs, count, sizePx) }
+                val frames = offlineArchive(postId)?.let { (file, specs) -> sampleUgoiraFrames(file, specs, count, sizePx, verify = false) }
                     ?: sampledSpoolArchive(postId, count, sizePx)
                     ?: downloadedFrames(postId, count, sizePx, budget)
                 frameSample(frames, failure = null)
@@ -163,7 +163,7 @@ class PixivUgoiraClient constructor(
         return spool.openIfComplete(ugoiraArchiveRequest(metadata.zipUrl, accessToken = "")) { lease ->
             lease.discardingDamage { file ->
                 checkStructure(file, metadata.frames)
-                sampleUgoiraFrames(file, metadata.frames, count, sizePx)
+                sampleUgoiraFrames(file, metadata.frames, count, sizePx, verify = true)
             }
         }
     }
@@ -178,7 +178,7 @@ class PixivUgoiraClient constructor(
             if (temporary.length() > budget.maxBytes) throw UgoiraArchiveTooLarge()
             if (!isStructurallyValidArchive(temporary, metadata.frames)) throw InvalidUgoiraArchive()
             return try {
-                sampleUgoiraFrames(temporary, metadata.frames, count, sizePx)
+                sampleUgoiraFrames(temporary, metadata.frames, count, sizePx, verify = true)
             } catch (_: IOException) {
                 throw InvalidUgoiraArchive()
             }
@@ -376,7 +376,7 @@ class PixivUgoiraClient constructor(
 
     private suspend fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames {
         checkStructure(file, frames)
-        return ZipFileUgoiraFrames(file)
+        return ZipFileUgoiraFrames(file, verify = true)
     }
 
     private suspend fun <T> SpoolLease.discardingDamage(block: suspend (File) -> T): T {

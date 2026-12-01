@@ -155,6 +155,23 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
+    fun `a saved offline copy whose stored frame has a flipped byte still samples, as it did before ADR 0239`() = runIo {
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
+            writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+            damageEntryData(this, "0001.png")
+        }
+        writeUgoiraFrameMetadata(saved, listOf(UgoiraFrameSpec("0001.png", 50)))
+        val before = saved.readBytes()
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(host = host, offlineArchiveLookup = { saved })
+
+        assertTrue(client.sampleFrames("saved", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)) is FrameSample.Frames)
+
+        assertEquals(0, host.requests.size)
+        assertEquals(before.toList(), saved.readBytes().toList())
+    }
+
+    @Test
     fun `an offline copy onto its own source whose frame fails its checksum fails and leaves that file (ADR 0239)`() = runIo {
         val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
             writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
@@ -215,6 +232,33 @@ class PixivUgoiraArchiveCacheTest {
 
         assertFalse(sample is FrameSample.Frames)
         assertEquals(1, host.wholeRequests)
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `sampling a cached archive whose stored frame fails its checksum discards it (ADR 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png"), host = host)
+        assertTrue(client.warmArchive("cached"))
+        damageEntryData(directory.spoolFiles().single(), "0001.png")
+
+        assertFalse(client.sampleFrames("cached", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)) is FrameSample.Frames)
+
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `sampling a fresh download whose stored frame fails its checksum shows nothing and keeps no file (ADR 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val damaged = File(temporaryFolder.newFolder("source"), "animation.zip").apply {
+            writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+            damageEntryData(this, "0001.png")
+        }
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png"), host = ScriptedMediaHost(damaged.readBytes()))
+
+        assertFalse(client.sampleFrames("fresh", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)) is FrameSample.Frames)
+
         assertEquals(emptyList<File>(), directory.spoolFiles())
     }
 

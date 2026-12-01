@@ -212,6 +212,39 @@ class MediaSpoolRejectTest {
     }
 
     @Test
+    fun `a clear waits for a discard that already owned its file when the clear took its snapshot (ADR 0237)`() = spoolTest {
+        val host = ScriptedMediaHost(broken)
+        val armed = AtomicBoolean(false)
+        val fences = AtomicInteger()
+        val paused = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val observer = SpoolLockObserver { site, _, _ ->
+            if (site == SpoolLockSite.FENCE && armed.get() && fences.incrementAndGet() == 2) {
+                paused.complete(Unit)
+                resume.await()
+            }
+        }
+        val spool = spool(host, observer = observer)
+        val (entry, transferId) = spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry to lease.view.transferId }
+        armed.set(true)
+        val discard = async { spool.discard(entry, transferId) }
+        try {
+            paused.await()
+            assertEquals("DISCARD", spool.audit().ops[request.key])
+            assertTrue(entry.final.isFile)
+            val clear = async { spool.clear() }
+            delay(SHORT_DRAIN_MS * 3)
+            assertFalse("clear returned while a discard it found at its snapshot still owned the file", clear.isCompleted)
+            resume.countDown()
+            clear.await()
+            assertFalse(entry.final.exists())
+            discard.await()
+        } finally {
+            resume.countDown()
+        }
+    }
+
+    @Test
     fun `an open that arrives on a rejected entry a reader still holds after a clear starts its discard after that clear, and the burial waits for the reader (ADR 0237)`() = spoolTest {
         val host = ScriptedMediaHost(broken)
         val spool = spool(host)
