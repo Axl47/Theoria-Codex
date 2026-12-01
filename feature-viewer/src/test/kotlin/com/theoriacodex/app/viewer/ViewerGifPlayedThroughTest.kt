@@ -104,19 +104,19 @@ class ViewerGifPlayedThroughTest {
     }
 
     @Test
-    fun `a Play-once GIF with a damaged later frame never completes, and playback stays on for its fallback (ADR 0238)`() =
+    fun `a streamed Play-once GIF with a damaged later frame never completes, and playback stays on for its fallback (ADR 0238)`() =
         assertNeverPlayedThrough(ViewerPlaybackMode.ONCE)
 
     @Test
-    fun `a Next-in-queue GIF with a damaged later frame never advances the queue (ADR 0238)`() =
+    fun `a streamed Next-in-queue GIF with a damaged later frame never advances the queue (ADR 0238)`() =
         assertNeverPlayedThrough(ViewerPlaybackMode.NEXT)
 
     @Test
-    fun `a slideshow GIF with a damaged later frame never completes, so it neither restarts nor advances (ADR 0238)`() =
+    fun `a streamed slideshow GIF with a damaged later frame never completes, so it neither restarts nor advances (ADR 0238)`() =
         assertNeverPlayedThrough(ViewerPlaybackMode.ONCE, slideshow = true)
 
     @Test
-    fun `a paused seek to the end past a damaged frame drops the GIF without completing, because drawing the last frame decodes every frame before it (ADR 0238)`() {
+    fun `a paused seek to the end past a damaged frame drops the streamed player without completing, because drawing the last frame decodes every frame before it (ADR 0238)`() {
         body = threeFrames()
         val owner = open(ViewerPlaybackMode.ONCE)
         owner.onAction(ViewerAction.TogglePlayback)
@@ -137,7 +137,7 @@ class ViewerGifPlayedThroughTest {
     }
 
     @Test
-    fun `a Play-once GIF completes only once its last frame has been drawn (ADR 0238)`() {
+    fun `a streamed Play-once GIF completes only once its last frame has been drawn (ADR 0238)`() {
         body = threeFrames()
         val owner = openReadyOnFirstFrame(ViewerPlaybackMode.ONCE)
         holdRenderThread()
