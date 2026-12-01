@@ -329,7 +329,7 @@ internal class MediaSpool(
             val discarding = inMap && ops[entry.key]?.kind == KeyOpKind.DISCARD
             if (!idle || !inMap || discarding || (entry.transfer == null && entry.state.value.outcome == SpoolOutcome.Complete)) {
                 scheduleRetentionLocked()
-                if (idle && doomed.remove(entry)) startBurialLocked(entry) else null
+                if (idle && entry in doomed) startBurialLocked(entry) else null
             } else {
                 startDrainLocked(entry, entry.takeDriverLocked()).job
             }
@@ -394,17 +394,23 @@ internal class MediaSpool(
 
     private fun finishDrainLocked(entry: SpoolEntry, op: KeyOp) {
         val transferId = op.discardTransfer
-        if (transferId == null || entries[entry.key] !== entry || entry.state.value.transferId != transferId) {
+        ops.remove(entry.key, op)
+        if (transferId == null || !discardableLocked(entry, transferId)) {
             finishNonPrepareOpLocked(entry.key, op, scheduleRetention = true)
             return
         }
-        ops.remove(entry.key, op)
         op.next = startDiscardLocked(entry, liveWaitersLocked(op).toMutableList()).job
         scheduleRetentionLocked()
     }
 
+    private fun discardableLocked(entry: SpoolEntry, transferId: Long): Boolean {
+        if (entry.state.value.transferId != transferId || entry in doomed) return false
+        val current = entries[entry.key]
+        return current === entry || current == null && ops[entry.key] == null && entry.finalFile.value != null
+    }
+
     private fun requestDiscardLocked(entry: SpoolEntry, transferId: Long, callerJob: Job?): KeyOp? {
-        if (callerJob?.isActive == false || entries[entry.key] !== entry || entry.state.value.transferId != transferId) return null
+        if (callerJob?.isActive == false || !discardableLocked(entry, transferId)) return null
         val busy = ops[entry.key] ?: return startDiscardLocked(entry, ArrayList())
         if (busy.kind == KeyOpKind.DRAIN) busy.discardTransfer = transferId
         return busy
@@ -415,7 +421,7 @@ internal class MediaSpool(
         return launchOpLocked(entry.key, KeyOpKind.DISCARD, waiters) { op ->
             try {
                 timed(SpoolLockSite.FENCE) { entry.retire() }
-                if (entry.final.name == entry.key && entry.final.exists()) runCatching { discardMarker(directory, entry.key).createNewFile() }
+                entry.final.setLastModified(STALE_MTIME_MS)
                 entry.update { state ->
                     val unpublished = entry.finalFile.value == null && (state.outcome == null || state.outcome == SpoolOutcome.Complete)
                     if (unpublished) state.lost(SpoolFailure.Transport(IOException("The media file was discarded"))) else state
@@ -439,6 +445,7 @@ internal class MediaSpool(
                 bury(entry)
             } finally {
                 enterStateLock {
+                    doomed -= entry
                     burials -= burial
                     notifyIfQuiescentLocked()
                 }
@@ -565,18 +572,17 @@ internal class MediaSpool(
         directory.mkdirs()
         val generation = generations.incrementAndGet()
         val plain = File(directory, request.key)
-        val final = if (doomedHere.any { it.owns(plain) }) File(directory, "${request.key}.$generation$FINAL_SUFFIX") else plain
-        val marker = discardMarker(directory, request.key)
-        val discarded = marker.exists() && doomedHere.none { it.owns(marker) }
-        if (final.exists() && (!fresh(final) || discarded)) final.delete()
-        deleteMarkerLast(keyFiles(request.key) { file -> file == final || doomedHere.any { it.owns(file) } })
+        val adoptable = doomedHere.none { it.owns(plain) } && fresh(plain)
+        keyFiles(request.key) { file -> adoptable && file == plain || doomedHere.any { it.owns(file) } }.forEach(File::delete)
+        val final = if (adoptable || !plain.exists()) plain else File(directory, "${request.key}.$generation$FINAL_SUFFIX")
+        var seededNow = false
         if (!final.exists()) {
             val seeded = File(directory, "${request.key}$SEED_SUFFIX")
             val copied = timed(SpoolLockSite.SEED) { runCatching { seed(seeded) }.getOrDefault(false) }
-            if (copied && fresh(seeded) && media(seeded)) seeded.renameTo(final)
+            seededNow = copied && fresh(seeded) && media(seeded) && seeded.renameTo(final)
             seeded.delete()
         }
-        val complete = final.takeIf(File::isFile)?.let { SpoolState.complete(it.length(), policy) }
+        val complete = final.takeIf { it.isFile && (adoptable || seededNow) }?.let { SpoolState.complete(it.length(), policy) }
         val initial = complete ?: SpoolState.start(policy)
         return SpoolEntry(request.key, request, directory, initial, transfer, generation, budget.maxConnections, stateLock, final).also { entry ->
             if (complete != null) entry.publish(initial.transferId)
@@ -609,10 +615,13 @@ internal class MediaSpool(
 
     private fun purge(key: String, entry: SpoolEntry?, doomedHere: List<SpoolEntry>) {
         entry?.let { timed(SpoolLockSite.FENCE) { it.retire() } }
-        deleteMarkerLast(keyFiles(key) { file -> doomedHere.any { it.owns(file) } })
+        keyFiles(key) { file -> doomedHere.any { it.owns(file) } }.forEach(File::delete)
     }
 
-    private fun bury(entry: SpoolEntry) = deleteMarkerLast(filesOnDisk().filter(entry::owns))
+    private fun bury(entry: SpoolEntry) {
+        timed(SpoolLockSite.FENCE) { entry.retire() }
+        filesOnDisk().filter(entry::owns).forEach(File::delete)
+    }
 
     private fun doomedOf(key: String): List<SpoolEntry> = doomed.filter { it.key == key }
 
@@ -662,8 +671,10 @@ internal class MediaSpool(
         }
     }
 
-    private fun fresh(file: File): Boolean =
-        file.isFile && file.length() in 1..policy.maxBytes && clock() - file.lastModified() <= budget.maxAgeMs
+    private fun fresh(file: File): Boolean {
+        val modified = file.lastModified()
+        return file.isFile && file.length() in 1..policy.maxBytes && modified > STALE_MTIME_MS && clock() - modified <= budget.maxAgeMs
+    }
 
     private fun media(file: File): Boolean = runCatching { validateOfflineMediaFile(file) }.isSuccess
 
@@ -718,6 +729,7 @@ private fun SpoolOutcome?.failed(): Boolean = this == SpoolOutcome.Failed || thi
 
 private const val SEED_SUFFIX = ".seed"
 private const val FINAL_SUFFIX = ".final"
+private const val STALE_MTIME_MS = 0L
 private const val SPOOL_STALL_MS = 5_000L
 private const val SPOOL_DRAIN_MS = 250L
 private const val BYTE_COUNT_LISTINGS = 3

@@ -613,15 +613,16 @@ class MediaSpoolCoordinatorTest {
         }
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
-            val named = holdName.get()
-            if (hold.compareAndSet(true, false) || (named != null && context[CoroutineName]?.name == named)) {
-                synchronized(held) {
-                    held.addLast(context to block)
-                    arrived.complete(Unit)
+            val queued = synchronized(held) {
+                val named = holdName.get()
+                (hold.compareAndSet(true, false) || named != null && context[CoroutineName]?.name == named).also { take ->
+                    if (take) {
+                        held.addLast(context to block)
+                        arrived.complete(Unit)
+                    }
                 }
-            } else {
-                delegate.dispatch(context, block)
             }
+            if (!queued) delegate.dispatch(context, block)
         }
     }
 

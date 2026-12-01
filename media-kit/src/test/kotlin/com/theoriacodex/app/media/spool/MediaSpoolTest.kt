@@ -372,7 +372,7 @@ class MediaSpoolTest {
     fun `a download whose file cannot be kept fails instead of leaving its readers waiting (ADR 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB))
         val folder = temporary.newFolder()
-        File(folder, request.key).apply { mkdirs() }.resolve("occupied").writeText("x")
+        listOf(request.key, "${request.key}.1.final").forEach { name -> File(folder, name).apply { mkdirs() }.resolve("occupied").writeText("x") }
         val spool = MediaSpool(folder, host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission())
         val failure = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
         assertTrue("$failure", failure is SpoolFailure.Transport)

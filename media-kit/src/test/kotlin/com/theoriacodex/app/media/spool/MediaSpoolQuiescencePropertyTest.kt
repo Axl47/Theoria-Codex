@@ -230,8 +230,8 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         assertTrue("$label: retention runner is idle", spool.audit().retentionIdle)
         assertTrue("$label: no admission turn or waiter is left", admission.idle)
         assertEquals("$label: no doomed entry is left", 0, spool.audit().doomed)
-        val markers = directory.listFiles().orEmpty().filter { it.name.endsWith(".discarded") }
-        assertEquals("$label: no discard marker is left", emptyList<File>(), markers)
+        val marked = directory.listFiles().orEmpty().filter { it.lastModified() <= 0 }
+        assertEquals("$label: no file marked stale by a discard is left", emptyList<File>(), marked)
         val tracked = spool.audit().entries
         tracked.forEach { (key, entry) ->
             val outcome = entry.state.value.outcome

@@ -136,7 +136,7 @@ internal class SpoolEntry(
     fun part(transferId: Long): File = File(directory, "$partPrefix$transferId$PART_SUFFIX")
 
     fun owns(file: File): Boolean =
-        file.name.startsWith(partPrefix) || finalFile.value != null && (file == final || final.name == key && file == discardMarker(directory, key))
+        file.name.startsWith(partPrefix) || finalFile.value != null && file == final
 
     fun updateConnections() = synchronized(connections) {
         val roles = leases.value.map(SpoolLease::role)
@@ -245,14 +245,5 @@ internal class SpoolEntry(
     private fun published(transferId: Long): File? = finalFile.value?.takeIf { finishedTransfer == transferId }
 }
 
-internal fun discardMarker(directory: File, key: String) = File(directory, "$key$DISCARDED_SUFFIX")
-
-internal fun deleteMarkerLast(files: List<File>) {
-    val (markers, others) = files.partition { it.name.endsWith(DISCARDED_SUFFIX) }
-    others.forEach(File::delete)
-    markers.filterNot { File(it.parentFile, it.name.removeSuffix(DISCARDED_SUFFIX)).exists() }.forEach(File::delete)
-}
-
 private const val PART_SUFFIX = ".part"
-private const val DISCARDED_SUFFIX = ".discarded"
 private const val HTTP_CLIENT_ERROR = 400
