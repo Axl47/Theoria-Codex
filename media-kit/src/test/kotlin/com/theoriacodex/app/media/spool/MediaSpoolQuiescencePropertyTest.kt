@@ -36,7 +36,7 @@ class MediaSpoolQuiescencePropertyTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun `seeded random opens, cancels, closes, completions, failures and clears always settle within budget with every file tracked and nothing held (ADR 0233, 0236)`() {
+    fun `seeded random opens, cancels, closes, completions, failures, clears and discards always settle within budget with every file tracked and nothing held (ADR 0233, 0236, 0237)`() {
         val steered = (0 until SEEDS).count { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
         assertTrue("only $steered of $SEEDS scripts reached the forced skip-a-busy-op schedule over budget", steered >= MIN_STEERED)
     }
@@ -68,6 +68,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         directory, client, budget = budget, scope = scope, stallMs = STALL_MS, admission = admission, drainMs = DRAIN_MS, observer = observer,
     )
     private val handles = ArrayList<Pair<Job, CompletableDeferred<Unit>>>()
+    private val leases = java.util.Collections.synchronizedList(ArrayList<SpoolLease>())
     private val jobs = ArrayList<Job>()
 
     private enum class Mode { HOLD, SERVE, FAIL }
@@ -124,10 +125,10 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             val keeper = scope.launch {
                 spool.open(existing, AdmissionRole.ACTIVE, { file -> file.writeBytes(bodies.getValue(existing.url)); true }) { close.await() }
             }.also(jobs::add)
-            until { spool.tracked()[existing.key]?.leases?.value?.isNotEmpty() == true }
+            until { spool.audit().entries[existing.key]?.leases?.value?.isNotEmpty() == true }
             close.complete(Unit)
             keeper.join()
-            until { spool.isRetentionIdle() && spool.busyKeys() == setOf(fresh.key) }
+            until { spool.audit().retentionIdle && spool.audit().ops.keys == setOf(fresh.key) }
             val onDiskCount = directory.listFiles().orEmpty().count(File::isFile) + 1
             val onDiskBytes = directory.listFiles().orEmpty().filter(File::isFile).sumOf(File::length) + bodies.getValue(fresh.url).size
             val pressed = onDiskCount > BUDGET_FILES || onDiskBytes > BUDGET_BYTES
@@ -164,7 +165,21 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             10 -> jobs += scope.launch { spool.clear() }
             11 -> scope.launch { spool.clear() }.also(jobs::add).also { delay(random.nextLong(CANCEL_WITHIN_MS)) }.cancel()
             12 -> cancelWaiterAtPublication(request)
+            13 -> discardThroughALease(cancelWithin = null)
+            14 -> discardThroughALease(cancelWithin = random.nextLong(CANCEL_WITHIN_MS))
+            15 -> synchronized(leases) { leases.randomOrNull(random) }?.let { lease ->
+                jobs += scope.launch { spool.discard(lease.entry, lease.view.transferId + 1) }
+            }
             else -> delay(random.nextLong(PAUSE_MS))
+        }
+    }
+
+    private suspend fun discardThroughALease(cancelWithin: Long?) {
+        val lease = synchronized(leases) { leases.randomOrNull(random) } ?: return
+        val discard = scope.launch { lease.discard() }.also(jobs::add)
+        if (cancelWithin != null) {
+            delay(cancelWithin)
+            discard.cancel()
         }
     }
 
@@ -197,7 +212,10 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         }
         val job = scope.launch {
             try {
-                spool.open(request, role, seed) { close.await() }
+                spool.open(request, role, seed) { lease ->
+                    leases += lease
+                    close.await()
+                }
             } catch (_: IOException) {
                 close.await()
             }
@@ -208,10 +226,13 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
 
     private suspend fun assertSettled(previous: Set<String>, current: Set<String>) {
         val label = "seed $seed"
-        assertEquals("$label: no in-flight op is left", emptySet<String>(), spool.busyKeys())
-        assertTrue("$label: retention runner is idle", spool.isRetentionIdle())
+        assertEquals("$label: no in-flight op is left", emptySet<String>(), spool.audit().ops.keys)
+        assertTrue("$label: retention runner is idle", spool.audit().retentionIdle)
         assertTrue("$label: no admission turn or waiter is left", admission.idle)
-        val tracked = spool.tracked()
+        assertEquals("$label: no doomed entry is left", 0, spool.audit().doomed)
+        val markers = directory.listFiles().orEmpty().filter { it.name.endsWith(".discarded") }
+        assertEquals("$label: no discard marker is left", emptyList<File>(), markers)
+        val tracked = spool.audit().entries
         tracked.forEach { (key, entry) ->
             val outcome = entry.state.value.outcome
             assertTrue("$label: idle entry $key failed ($outcome) but stayed", outcome != SpoolOutcome.Failed && outcome != SpoolOutcome.TooLarge)
@@ -258,7 +279,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private companion object {
         const val KEYS = 4
         const val STEPS = 16
-        const val OPERATIONS = 15
+        const val OPERATIONS = 18
         const val MIN_BYTES = 3_000
         const val MAX_BYTES = 6_000
         const val BUDGET_FILES = 2

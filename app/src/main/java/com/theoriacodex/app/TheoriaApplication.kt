@@ -159,9 +159,10 @@ class TheoriaApplication :
             .directory(cacheDir.resolve(IMAGE_DISK_CACHE_DIRECTORY))
             .maxSizeBytes(IMAGE_DISK_CACHE_MAX_BYTES)
             .build()
+        val spoolGifs = SpoolGifFetcher.Factory(this)
         return ImageLoader.Builder(this)
             .components {
-                add(SpoolGifFetcher.Factory(this@TheoriaApplication))
+                add(spoolGifs)
                 add(AnimatedWebPDecoder.Factory())
                 add(FileBackedGifDecoder.Factory())
                 add(ImageDecoderDecoder.Factory())
@@ -169,7 +170,7 @@ class TheoriaApplication :
             }
             .diskCache(diskCache)
             .respectCacheHeaders(false)
-            .eventListener(NetworkUsage.countingImageResults(UndecodableImageEviction(diskCache)))
+            .eventListener(NetworkUsage.countingImageResults(UndecodableImageEviction(diskCache, spoolGifs::discardUndecodable)))
             .okHttpClient { httpClients.images }
             .build()
     }

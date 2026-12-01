@@ -64,13 +64,13 @@ class MediaSpoolRetentionTest {
         val opening = scope.launch { spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }
         try {
             requested.await()
-            until { spool.isRetentionIdle() && spool.busyKeys().isEmpty() }
-            assertEquals("the new download's lease was attached", 1, spool.trackedNow()[other.key]?.leases?.value?.size)
+            until { spool.audit().retentionIdle && spool.audit().ops.keys.isEmpty() }
+            assertEquals("the new download's lease was attached", 1, spool.audit().entries[other.key]?.leases?.value?.size)
             assertNotNull("a download with no bytes yet evicted the cached file", spool.keptFile(request.key))
             opening.cancel()
             opening.join()
             spool.awaitQuiescent()
-            assertNull("the cancelled download left an entry", spool.trackedNow()[other.key])
+            assertNull("the cancelled download left an entry", spool.audit().entries[other.key])
             assertNotNull("the cancelled download left the cached file evicted", spool.keptFile(request.key))
         } finally {
             gate.countDown()
@@ -94,16 +94,16 @@ class MediaSpoolRetentionTest {
         val releaseSeed = CountDownLatch(1)
         try {
             val first = scope.async { spool.open(third, AdmissionRole.ACTIVE) { requested.await() } }
-            until { requested.count == 0L && third.key in spool.busyKeys() }
+            until { requested.count == 0L && third.key in spool.audit().ops.keys }
             val reopen = scope.async {
                 spool.open(third, AdmissionRole.ACTIVE, seed = { seeding.countDown(); releaseSeed.await(); false }) { }
             }
-            until { spool.pendingWaiters(third.key) == 1 }
+            until { (spool.audit().waiters[third.key] ?: 0) == 1 }
             assertNotNull("the file the page stopped protecting was evicted before the drain ended", spool.keptFile(request.key))
             first.await()
             seeding.await()
             withTimeout(OTHER_KEY_MS) { until { spool.keptFile(request.key) == null } }
-            assertTrue("the successor was still seeding", third.key in spool.busyKeys())
+            assertTrue("the successor was still seeding", third.key in spool.audit().ops.keys)
             reopen.cancel()
         } finally {
             releaseSeed.countDown()

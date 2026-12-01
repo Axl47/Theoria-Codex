@@ -1,6 +1,8 @@
 package com.theoriacodex.app.media
 
 import android.app.Application
+import android.graphics.ImageDecoder
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import coil.disk.DiskCache
 import coil.request.ErrorResult
@@ -11,6 +13,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okio.Path.Companion.toOkioPath
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -45,5 +48,33 @@ class UndecodableImageEvictionTest {
         assertNotNull(cache.openSnapshot(refused)?.also { it.close() })
     }
 
+    @Test
+    fun `an ImageDecoder failure on malformed or incomplete data drops the cached body and discards the spool file, and one reading the source keeps both (ADR 0108, 0237)`() {
+        val cache = DiskCache.Builder().directory(folder.root.toOkioPath()).maxSizeBytes(1_000_000L).build()
+        val discarded = mutableListOf<Any>()
+        val eviction = UndecodableImageEviction(cache) { request -> discarded += request.data }
+        val malformed = "https://media.example/malformed.gif"
+        val incomplete = "https://media.example/incomplete.gif"
+        val unreadable = "https://media.example/unreadable.gif"
+        listOf(malformed, incomplete, unreadable).forEach { key -> cache.openEditor(key)!!.commitAndOpenSnapshot()!!.close() }
+
+        eviction.onError(uriRequest(malformed), ErrorResult(null, uriRequest(malformed), decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+        eviction.onError(uriRequest(incomplete), ErrorResult(null, uriRequest(incomplete), decodeFailure(ImageDecoder.DecodeException.SOURCE_INCOMPLETE)))
+        eviction.onError(uriRequest(unreadable), ErrorResult(null, uriRequest(unreadable), decodeFailure(ImageDecoder.DecodeException.SOURCE_EXCEPTION)))
+
+        assertNull(cache.openSnapshot(malformed))
+        assertNull(cache.openSnapshot(incomplete))
+        assertNotNull(cache.openSnapshot(unreadable)?.also { it.close() })
+        assertEquals(listOf(Uri.parse(malformed), Uri.parse(incomplete)), discarded)
+    }
+
+    private fun uriRequest(url: String) = ImageRequest.Builder(ApplicationProvider.getApplicationContext()).data(Uri.parse(url)).build()
+
     private fun request(url: String) = ImageRequest.Builder(ApplicationProvider.getApplicationContext()).data(url).build()
 }
+
+internal fun decodeFailure(error: Int): Throwable =
+    ImageDecoder.DecodeException::class.java
+        .getDeclaredConstructor(Int::class.javaPrimitiveType, Throwable::class.java, ImageDecoder.Source::class.java)
+        .apply { isAccessible = true }
+        .newInstance(error, null, null)

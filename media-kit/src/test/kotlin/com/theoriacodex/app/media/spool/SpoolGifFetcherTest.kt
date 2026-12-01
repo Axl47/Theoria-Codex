@@ -1,21 +1,28 @@
 package com.theoriacodex.app.media.spool
 
 import android.app.Application
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Looper
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
 import coil.decode.DataSource
+import coil.decode.Decoder
 import coil.decode.ImageSource
+import coil.disk.DiskCache
 import coil.fetch.Fetcher
 import coil.fetch.SourceResult
+import coil.request.ErrorResult
+import coil.request.ImageRequest
 import coil.request.Options
-import coil.request.Parameters
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.media.PreparedGifMetadata
+import com.theoriacodex.app.media.UndecodableImageEviction
+import com.theoriacodex.app.media.decodeFailure
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
@@ -31,10 +38,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Headers.Companion.headersOf
 import okio.Buffer
+import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -43,6 +53,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoilApi::class)
@@ -203,10 +214,139 @@ class SpoolGifFetcherTest {
         }
     }
 
+    @Test
+    fun `a GIF that fails to decode is discarded through the eviction hook, so each load fetches it once and nothing fetches it again by itself (ADR 0237)`() = fetchTest {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val spool = spool(host)
+        val factory = factory(spool)
+        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
+        val image = imageRequest(ProgressiveGif.FEED_CARD)
+        repeat(LOADS) { load ->
+            val result = fetch(spool, factory, image = image)
+            val file = requireNotNull(result.source.fileOrNull()).toFile()
+            result.source.close()
+            eviction.onError(image, ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
+            while (file.exists()) delay(POLL_MS)
+            delay(QUIET_MS)
+            assertEquals(load + 1, host.requests.size)
+        }
+        val kept = fetch(spool, factory, image = image)
+        val file = requireNotNull(kept.source.fileOrNull()).toFile()
+        kept.source.close()
+        eviction.onError(image, ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_EXCEPTION)))
+        delay(QUIET_MS)
+
+        assertTrue(file.isFile)
+        assertEquals(DataSource.DISK, fetch(spool, factory).also { it.source.close() }.dataSource)
+        assertEquals(LOADS + 1, host.requests.size)
+    }
+
+    @Test
+    fun `a late decode error from an earlier load never discards the download that replaced its file (ADR 0237)`() = fetchTest {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val spool = spool(host)
+        val factory = factory(spool)
+        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
+        val malformed = { image: ImageRequest -> ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) }
+        val first = imageRequest(ProgressiveGif.FEED_CARD)
+        val late = imageRequest(ProgressiveGif.FEED_CARD)
+        val broken = servedFile(spool, factory, first)
+        assertEquals(broken, servedFile(spool, factory, late))
+        eviction.onError(first, malformed(first))
+        while (broken.exists()) delay(POLL_MS)
+        val repaired = imageRequest(ProgressiveGif.FEED_CARD)
+        val file = servedFile(spool, factory, repaired)
+        assertEquals(2, host.requests.size)
+
+        eviction.onError(late, malformed(late))
+        delay(QUIET_MS)
+
+        assertTrue("the repaired download is still on disk", file.isFile)
+        assertEquals(DataSource.DISK, fetch(spool, factory).also { it.source.close() }.dataSource)
+        assertEquals(2, host.requests.size)
+    }
+
+    @Test
+    fun `a decode error a real image loader reports names the execution its fetcher served, so the spool file is discarded and the next load downloads it again (ADR 0237)`() {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val spool = spool(host)
+        val factory = factory(spool)
+        val loader = ImageLoader.Builder(context)
+            .components {
+                add(factory)
+                add(Decoder.Factory { _, _, _ -> Decoder { throw decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA) } })
+            }
+            .eventListener(UndecodableImageEviction(diskCache(), factory::discardUndecodable))
+            .build()
+        val key = SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)).key
+
+        repeat(LOADS) { load ->
+            assertTrue(onMain { loader.execute(imageRequest(ProgressiveGif.FEED_CARD)) } is ErrorResult)
+            assertEquals(load + 1, host.requests.size)
+            assertNotNull("the decode error discarded the spool file", onMain { withTimeoutOrNull(DISCARD_MS) { while (spool.keptFile(key) != null) delay(POLL_MS) } })
+        }
+    }
+
+    private suspend fun servedFile(spool: MediaSpool, factory: SpoolGifFetcher.Factory, image: ImageRequest): java.io.File {
+        val result = fetch(spool, factory, image = image)
+        return try {
+            requireNotNull(result.source.fileOrNull()).toFile()
+        } finally {
+            result.source.close()
+        }
+    }
+
+    private fun <T> onMain(block: suspend () -> T): T {
+        val running = scope.async { block() }
+        val main = shadowOf(Looper.getMainLooper())
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (!running.isCompleted) {
+            check(System.currentTimeMillis() < deadline) { "The image loader did not finish" }
+            main.idle()
+            Thread.sleep(POLL_MS)
+        }
+        return runBlocking { running.await() }
+    }
+
+    @Test
+    fun `the Viewer's fallback image opens the Viewer's own file, so a GIF the Viewer's player rejects is downloaded once (ADR 0235, 0237)`() = fetchTest {
+        val host = ScriptedMediaHost(tinyDelayGif().bytes)
+        val spool = spool(host)
+        val release = CompletableDeferred<Unit>()
+        val viewerFile = CompletableDeferred<java.io.File>()
+        val viewer = scope.async {
+            spool.open(SpoolRequest(URL, mapOf(REFERER_HEADER to REFERER)), AdmissionRole.ACTIVE) { lease ->
+                viewerFile.complete(lease.awaitComplete())
+                release.await()
+            }
+        }
+        val file = viewerFile.await()
+
+        val result = fetch(spool, kind = ProgressiveGif.VIEWER_FALLBACK)
+        val opened = result.source.fileOrNull()?.toFile()
+        result.source.close()
+
+        assertEquals(file, opened)
+        assertEquals(DataSource.DISK, result.dataSource)
+        assertEquals(0, fallbacks.get())
+        assertEquals(1, host.requests.size)
+        release.complete(Unit)
+        viewer.await()
+    }
+
+    private fun diskCache() = DiskCache.Builder().directory(temporary.newFolder().toOkioPath()).maxSizeBytes(DISK_CACHE_BYTES).build()
+
+    private fun imageRequest(kind: ProgressiveGif) = ImageRequest.Builder(context)
+        .data(URL)
+        .headers(headersOf(REFERER_HEADER, REFERER))
+        .setParameter(PROGRESSIVE_GIF_PARAMETER, kind)
+        .build()
+
     private suspend fun fetch(
         spool: MediaSpool,
         factory: SpoolGifFetcher.Factory = factory(spool),
         kind: ProgressiveGif = ProgressiveGif.FEED_CARD,
+        image: ImageRequest = imageRequest(kind),
     ): SourceResult {
         val loader = ImageLoader.Builder(context).components {
             add(factory)
@@ -220,7 +360,7 @@ class SpoolGifFetcherTest {
         val options = Options(
             context,
             headers = headersOf(REFERER_HEADER, REFERER),
-            parameters = Parameters.Builder().set(PROGRESSIVE_GIF_PARAMETER, kind).build(),
+            parameters = image.parameters,
         )
         val uri = Uri.parse(URL)
         var index = 0
@@ -248,5 +388,9 @@ class SpoolGifFetcherTest {
         const val TIMEOUT_MS = 20_000L
         const val THROTTLED_TIMEOUT_MS = 90_000L
         const val POLL_MS = 5L
+        const val QUIET_MS = 200L
+        const val LOADS = 3
+        const val DISCARD_MS = 3_000L
+        const val DISK_CACHE_BYTES = 1_000_000L
     }
 }

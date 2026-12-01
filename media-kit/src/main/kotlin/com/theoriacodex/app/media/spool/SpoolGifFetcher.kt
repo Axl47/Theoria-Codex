@@ -9,7 +9,9 @@ import coil.decode.ImageSource
 import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.fetch.SourceResult
+import coil.request.ImageRequest
 import coil.request.Options
+import coil.request.Parameters
 import com.theoriacodex.app.diagnostics.MediaContainer
 import com.theoriacodex.app.diagnostics.MediaFailure
 import com.theoriacodex.app.diagnostics.MediaKind
@@ -64,6 +66,7 @@ class SpoolGifFetcher private constructor(
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> })
         private val tooLarge = LinkedHashSet<String>()
+        private val served = LinkedHashMap<Execution, Served>()
 
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             if (options.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER) == null) return null
@@ -77,6 +80,25 @@ class SpoolGifFetcher private constructor(
         internal fun rememberTooLarge(key: String) = synchronized(tooLarge) {
             tooLarge += key
             if (tooLarge.size > TOO_LARGE_MEMORY) tooLarge.remove(tooLarge.first())
+        }
+
+        fun discardUndecodable(request: ImageRequest) {
+            if (request.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER) == null) return
+            val last = synchronized(served) { served.remove(Execution(request.parameters)) } ?: return
+            scope.launch { spool().discard(last.entry, last.transferId) }
+        }
+
+        private fun remember(parameters: Parameters, lease: SpoolLease) = synchronized(served) {
+            served[Execution(parameters)] = Served(lease.entry, lease.view.transferId)
+            if (served.size > SERVED_MEMORY) served.remove(served.keys.first())
+        }
+
+        private class Served(val entry: SpoolEntry, val transferId: Long)
+
+        private class Execution(private val parameters: Parameters) {
+            override fun equals(other: Any?): Boolean = other is Execution && other.parameters === parameters
+
+            override fun hashCode(): Int = System.identityHashCode(parameters)
         }
 
         internal suspend fun fetchFromSpool(request: SpoolRequest, options: Options, imageLoader: ImageLoader): SpoolFetch {
@@ -96,6 +118,7 @@ class SpoolGifFetcher private constructor(
                         return@open
                     }
                     start?.run { byteSize = prepared.file.length(); loaded() }
+                    remember(options.parameters, lease)
                     outcome.complete(SpoolFetch.Fetched(sourceResult(prepared, path) { released.complete(Unit) }))
                     withTimeoutOrNull(holdTimeoutMs) { released.await() }
                 }
@@ -157,3 +180,4 @@ const val PROGRESSIVE_GIF_PARAMETER = "theoria.progressiveGif"
 private const val GIF_MIME_TYPE = "image/gif"
 private const val SPOOL_GIF_HOLD_TIMEOUT_MS = 60_000L
 private const val TOO_LARGE_MEMORY = 256
+private const val SERVED_MEMORY = 256

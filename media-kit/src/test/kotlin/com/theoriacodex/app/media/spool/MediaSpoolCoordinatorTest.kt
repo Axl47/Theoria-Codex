@@ -62,20 +62,20 @@ class MediaSpoolCoordinatorTest {
         }
         try {
             val entry = drainingEntry.await()
-            until { entry.transfer == null && request.key in spool.busyKeys() }
+            until { entry.transfer == null && request.key in spool.audit().ops.keys }
             spool.open(other, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(gif(SMALL)); true }) { lease ->
                 assertEquals(SpoolOrigin.COMPLETE, lease.origin)
             }
-            until { spool.isRetentionIdle() && spool.busyKeys() == setOf(request.key) }
+            until { spool.audit().retentionIdle && spool.audit().ops.keys == setOf(request.key) }
             assertNotNull("newer file survived while draining key was skipped", spool.keptFile(other.key))
         } finally {
             host.release()
         }
         draining.await()
         withTimeout(OTHER_KEY_MS) { spool.awaitQuiescent() }
-        assertTrue("after DRAIN ended, retention evicted the over-budget entry", spool.tracked().size <= 1)
+        assertTrue("after DRAIN ended, retention evicted the over-budget entry", spool.audit().entries.size <= 1)
         assertNotNull("newer file remained after retention settled", spool.keptFile(other.key))
-        assertNull("draining key was evicted once its drain ended", spool.tracked()[request.key])
+        assertNull("draining key was evicted once its drain ended", spool.audit().entries[request.key])
 
         val copying = CountDownLatch(1)
         val finish = CountDownLatch(1)
@@ -86,13 +86,13 @@ class MediaSpoolCoordinatorTest {
             opener.cancel()
             withTimeout(OTHER_KEY_MS) { opener.join() }
             spool.open(other, AdmissionRole.ACTIVE) { lease -> assertEquals(SpoolOrigin.COMPLETE, lease.origin) }
-            until { spool.isRetentionIdle() && spool.busyKeys() == setOf(third.key) }
+            until { spool.audit().retentionIdle && spool.audit().ops.keys == setOf(third.key) }
             assertNotNull("existing file remained while PREPARE ran", spool.keptFile(other.key))
         } finally {
             finish.countDown()
         }
         withTimeout(OTHER_KEY_MS) { spool.awaitQuiescent() }
-        assertEquals("budget held at rest after PREPARE ended", 1, spool.tracked().size)
+        assertEquals("budget held at rest after PREPARE ended", 1, spool.audit().entries.size)
         assertNotNull("landed seed stayed and evicted the older entry", spool.keptFile(third.key))
         assertNull("older entry was evicted by the post-PREPARE retention pass", spool.keptFile(other.key))
     }
@@ -119,11 +119,11 @@ class MediaSpoolCoordinatorTest {
         val opener = scope.async { spool.open(request, AdmissionRole.ACTIVE) { } }
         try {
             withTimeout(OTHER_KEY_MS) { entered.await() }
-            assertTrue("earlier-run key is in PREPARE", request.key in spool.busyKeys())
+            assertTrue("earlier-run key is in PREPARE", request.key in spool.audit().ops.keys)
             spool.open(other, AdmissionRole.ACTIVE, seed = { file -> file.writeBytes(bytes); true }) { lease ->
                 assertEquals(SpoolOrigin.COMPLETE, lease.origin)
             }
-            until { spool.isRetentionIdle() && spool.busyKeys() == setOf(request.key) }
+            until { spool.audit().retentionIdle && spool.audit().ops.keys == setOf(request.key) }
             assertTrue("earlier-run file was left untouched while PREPARE held its key", File(directory, request.key).isFile)
             opener.cancel()
             withTimeout(OTHER_KEY_MS) { opener.join() }
@@ -132,7 +132,7 @@ class MediaSpoolCoordinatorTest {
         }
         withTimeout(OTHER_KEY_MS) { spool.awaitQuiescent() }
         assertEquals("only one file fits the budget at rest", 1, directory.listFiles().orEmpty().count(File::isFile))
-        assertEquals("the one tracked survivor fits the budget", 1, spool.tracked().size)
+        assertEquals("the one tracked survivor fits the budget", 1, spool.audit().entries.size)
     }
 
     @Test
@@ -174,7 +174,7 @@ class MediaSpoolCoordinatorTest {
             gate.holdNext()
             finishSeed.countDown()
             gate.awaitHeld()
-            assertEquals("PREPARE attached a lease before waiter resumed", 1, spool.trackedNow()[request.key]?.leases?.value?.size)
+            assertEquals("PREPARE attached a lease before waiter resumed", 1, spool.audit().entries[request.key]?.leases?.value?.size)
             prepareWaiter.cancel()
             gate.releaseAll()
             withTimeout(OTHER_KEY_MS) { prepareWaiter.join() }
@@ -183,8 +183,8 @@ class MediaSpoolCoordinatorTest {
             finishSeed.countDown()
             gate.releaseAll()
         }
-        assertTrue("PREPARE waiter lease released", spool.tracked()[request.key]?.leases?.value.orEmpty().isEmpty())
-        assertEquals("PREPARE reader count is zero", 0, spool.tracked()[request.key]?.state?.value?.readers ?: 0)
+        assertTrue("PREPARE waiter lease released", spool.audit().entries[request.key]?.leases?.value.orEmpty().isEmpty())
+        assertEquals("PREPARE reader count is zero", 0, spool.audit().entries[request.key]?.state?.value?.readers ?: 0)
         assertTrue("admission idle after PREPARE cancel", admission.idle)
 
         val drainHost = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply { holdWholeAfter = HELD; ignoresCancel = true }
@@ -200,13 +200,13 @@ class MediaSpoolCoordinatorTest {
         }
         try {
             val entry = drainingEntry.await()
-            until { entry.transfer == null && request.key in drainSpool.busyKeys() }
+            until { entry.transfer == null && request.key in drainSpool.audit().ops.keys }
             val drainWaiter = scope.launch { drainSpool.open(request, AdmissionRole.ACTIVE) { } }
-            until { drainSpool.pendingWaiters(request.key) == 1 }
+            until { (drainSpool.audit().waiters[request.key] ?: 0) == 1 }
             drainGate.holdNext()
             drainHost.release()
             drainGate.awaitHeld()
-            val heldAfterDrain = drainSpool.trackedNow()[request.key]
+            val heldAfterDrain = drainSpool.audit().entries[request.key]
             assertTrue("DRAIN kept the same entry and attached the waiter's lease before resume", heldAfterDrain === entry && heldAfterDrain.leases.value.size == 1)
             drainWaiter.cancel()
             drainGate.releaseAll()
@@ -217,8 +217,8 @@ class MediaSpoolCoordinatorTest {
             drainHost.release()
             drainGate.releaseAll()
         }
-        assertTrue("DRAIN-kept waiter lease released", drainSpool.tracked()[request.key]?.leases?.value.orEmpty().isEmpty())
-        assertEquals("DRAIN-kept reader count is zero", 0, drainSpool.tracked()[request.key]?.state?.value?.readers ?: 0)
+        assertTrue("DRAIN-kept waiter lease released", drainSpool.audit().entries[request.key]?.leases?.value.orEmpty().isEmpty())
+        assertEquals("DRAIN-kept reader count is zero", 0, drainSpool.audit().entries[request.key]?.state?.value?.readers ?: 0)
         assertTrue("admission idle after DRAIN-kept cancel", drainAdmission.idle)
 
         val purgeGate = GatedDispatcher(Dispatchers.IO)
@@ -237,13 +237,13 @@ class MediaSpoolCoordinatorTest {
             val purgeWaiter = scope.launch {
                 purgeSpool.open(request, AdmissionRole.ACTIVE, seed = { file -> handoffSeedStarted.countDown(); handoffSeedFinish.await(); file.writeBytes(bytes); true }) { }
             }
-            until { purgeSpool.pendingWaiters(request.key) == 1 }
+            until { (purgeSpool.audit().waiters[request.key] ?: 0) == 1 }
             releaseFence.countDown()
             handoffSeedStarted.await()
             purgeGate.holdNext()
             handoffSeedFinish.countDown()
             purgeGate.awaitHeld()
-            assertEquals("PURGE->PREPARE handoff attached the waiter's lease before resume", 1, purgeSpool.trackedNow()[request.key]?.leases?.value?.size)
+            assertEquals("PURGE->PREPARE handoff attached the waiter's lease before resume", 1, purgeSpool.audit().entries[request.key]?.leases?.value?.size)
             purgeWaiter.cancel()
             purgeGate.releaseAll()
             withTimeout(OTHER_KEY_MS) { purgeWaiter.join() }
@@ -252,7 +252,7 @@ class MediaSpoolCoordinatorTest {
             releaseFence.countDown()
             purgeGate.releaseAll()
         }
-        assertTrue("PURGE handoff waiter lease released", purgeSpool.tracked().values.all { it.leases.value.isEmpty() && it.state.value.readers == 0 })
+        assertTrue("PURGE handoff waiter lease released", purgeSpool.audit().entries.values.all { it.leases.value.isEmpty() && it.state.value.readers == 0 })
         assertTrue("admission idle after PURGE handoff cancel", purgeAdmission.idle)
     }
 
@@ -318,10 +318,10 @@ class MediaSpoolCoordinatorTest {
         var loop: Job? = null
         try {
             val entry = drainingEntry.await()
-            until { entry.transfer == null && request.key in spool.busyKeys() }
+            until { entry.transfer == null && request.key in spool.audit().ops.keys }
             val clearing = scope.async { spool.clear() }
             clearSnap.await()
-            assertTrue("draining key was in ops when clear snapshotted", request.key in spool.busyKeys())
+            assertTrue("draining key was in ops when clear snapshotted", request.key in spool.audit().ops.keys)
             val firstReopen = scope.async {
                 spool.open(request, AdmissionRole.ACTIVE) {
                     successorReady.complete(Unit)
@@ -334,7 +334,7 @@ class MediaSpoolCoordinatorTest {
                     spool.open(request, AdmissionRole.ACTIVE) { delay(POLL_MS) }
                 }
             }
-            until { spool.pendingWaiters(request.key) == 1 }
+            until { (spool.audit().waiters[request.key] ?: 0) == 1 }
             host.release()
             draining.await()
             withTimeout(OTHER_KEY_MS) { successorReady.await() }
@@ -381,7 +381,7 @@ class MediaSpoolCoordinatorTest {
             copyingB.await()
             closeA.complete(Unit)
             openA.await()
-            until { spool.isRetentionIdle() && spool.busyKeys() == setOf(other.key) }
+            until { spool.audit().retentionIdle && spool.audit().ops.keys == setOf(other.key) }
             assertNotNull("A stayed on disk while B was still in PREPARE", spool.keptFile(request.key))
             finishB.countDown()
             withTimeout(OTHER_KEY_MS) { bReady.await() }
@@ -409,20 +409,20 @@ class MediaSpoolCoordinatorTest {
         }
         try {
             copying.await()
-            assertEquals(1, spool.pendingWaiters(request.key))
+            assertEquals(1, (spool.audit().waiters[request.key] ?: 0))
             repeat(CANCELLED_WAITER_BURST) {
                 val waiter = scope.launch { spool.open(request, AdmissionRole.ACTIVE) { } }
-                until { spool.pendingWaiters(request.key) >= 2 }
+                until { (spool.audit().waiters[request.key] ?: 0) >= 2 }
                 waiter.cancel()
                 withTimeout(OTHER_KEY_MS) { waiter.join() }
             }
-            assertEquals("every cancelled waiter unlinked while PREPARE stayed gated", 1, spool.pendingWaiters(request.key))
+            assertEquals("every cancelled waiter unlinked while PREPARE stayed gated", 1, (spool.audit().waiters[request.key] ?: 0))
         } finally {
             finish.countDown()
         }
         first.await()
         spool.awaitQuiescent()
-        assertEquals(0, spool.pendingWaiters(request.key))
+        assertEquals(0, (spool.audit().waiters[request.key] ?: 0))
     }
 
     @Test
@@ -447,7 +447,7 @@ class MediaSpoolCoordinatorTest {
             val reopened = scope.async(CoroutineName(QUEUED_OPENER)) {
                 spool.open(request, AdmissionRole.ACTIVE, seed = seed) { lease -> lease.awaitComplete().readBytes() to lease.entry }
             }
-            until { spool.pendingWaiters(request.key) == 1 }
+            until { (spool.audit().waiters[request.key] ?: 0) == 1 }
             val churner = scope.launch {
                 val targets = listOf(request, other, third)
                 var index = 0
@@ -462,12 +462,12 @@ class MediaSpoolCoordinatorTest {
             release.countDown()
             withTimeout(OTHER_KEY_MS) { seedStarted.await() }
             churning.set(false)
-            until { churner.isCompleted || spool.pendingWaiters(request.key) == 2 }
-            val queued = spool.pendingWaiters(request.key)
+            until { churner.isCompleted || (spool.audit().waiters[request.key] ?: 0) == 2 }
+            val queued = (spool.audit().waiters[request.key] ?: 0)
             val competitor = scope.async {
                 spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() to lease.entry }
             }
-            until { spool.pendingWaiters(request.key) == queued + 1 }
+            until { (spool.audit().waiters[request.key] ?: 0) == queued + 1 }
             seedGo.countDown()
             gate.releaseAll()
             val (reopenedBytes, reopenedEntry) = withTimeout(OTHER_KEY_MS) { reopened.await() }
@@ -541,10 +541,11 @@ class MediaSpoolCoordinatorTest {
         }
         try {
             copying.await()
-            assertTrue("replacement PREPARE owns ops[key]", request.key in spool.busyKeys())
+            assertTrue("replacement PREPARE owns ops[key]", request.key in spool.audit().ops.keys)
+            assertEquals("the replaced failed entry its old reader holds is doomed off the map", 1, spool.audit().doomed)
             closeOld.complete(Unit)
             withTimeout(OTHER_KEY_MS) { oldReader.await() }
-            assertTrue("old lease detach did not clear or clobber replacement PREPARE", request.key in spool.busyKeys() && !replacement.isCompleted)
+            assertTrue("old lease detach did not clear or clobber replacement PREPARE", request.key in spool.audit().ops.keys && !replacement.isCompleted)
             finish.countDown()
             assertArrayEquals(bytes, withTimeout(OTHER_KEY_MS) { replacement.await() })
         } finally {
@@ -553,6 +554,7 @@ class MediaSpoolCoordinatorTest {
         }
         withTimeout(OTHER_KEY_MS) { spool.awaitQuiescent() }
         assertTrue("old entry has no lingering lease", oldEntry.leases.value.isEmpty() && oldEntry.state.value.readers == 0)
+        assertEquals("the old reader's close released the doomed entry", 0, spool.audit().doomed)
         assertTrue("admission idle after replacement", admission.idle)
         assertArrayEquals(bytes, spool.keptFile(request.key)?.readBytes())
     }
@@ -583,7 +585,7 @@ class MediaSpoolCoordinatorTest {
         spool.awaitQuiescent()
         assertNotNull("cancelled clear deleted nothing after waiting on stateLock", spool.keptFile(request.key))
         assertEquals("cancelled open ran no seed after waiting on stateLock", 0, seeds.get())
-        assertNull("cancelled open left no entry for other", spool.tracked()[other.key])
+        assertNull("cancelled open left no entry for other", spool.audit().entries[other.key])
     }
 
     private class GatedDispatcher(private val delegate: CoroutineDispatcher) : CoroutineDispatcher() {

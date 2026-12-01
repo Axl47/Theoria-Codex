@@ -358,7 +358,7 @@ class MediaSpoolTest {
         }
         try {
             copying.await(); holdNext.set(true); finish.countDown(); arrived.await()
-            assertEquals(1, spool.trackedNow()[request.key]?.leases?.value?.size)
+            assertEquals(1, spool.audit().entries[request.key]?.leases?.value?.size)
             caller.cancel()
         } finally {
             finish.countDown()
