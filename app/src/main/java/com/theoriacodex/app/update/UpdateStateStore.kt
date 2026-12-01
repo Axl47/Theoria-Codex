@@ -41,27 +41,15 @@ data class UpdateStateSnapshot(
     val pendingPostInstallChangelog: PendingPostInstallChangelog? = null,
     @SerialName("lastInstalledChangelog")
     val lastInstalledChangelog: PendingPostInstallChangelog? = null,
+    @SerialName("releaseFeedCache")
+    val releaseFeedCache: ReleaseFeedCache? = null,
+    @SerialName("nextAutomaticCheckAtEpochMs")
+    val nextAutomaticCheckAtEpochMs: Long? = null,
+    @SerialName("retryNotBeforeEpochMs")
+    val retryNotBeforeEpochMs: Long? = null,
 )
 
 interface UpdateStateStore {
     suspend fun snapshot(): UpdateStateSnapshot
     suspend fun update(transform: (UpdateStateSnapshot) -> UpdateStateSnapshot)
-
-    suspend fun setPendingInstall(releaseId: Long?, versionCode: Int?) = update { current ->
-        current.copy(
-            pendingInstallReleaseId = releaseId,
-            pendingInstallVersionCode = versionCode,
-        )
-    }
-
-    suspend fun clearPendingInstall() = update { current ->
-        current.copy(
-            pendingInstallReleaseId = null,
-            pendingInstallVersionCode = null,
-        )
-    }
-
-    suspend fun setPendingPostInstallChangelog(changelog: PendingPostInstallChangelog?) = update { current ->
-        current.copy(pendingPostInstallChangelog = changelog)
-    }
 }

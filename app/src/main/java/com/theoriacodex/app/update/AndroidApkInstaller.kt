@@ -11,41 +11,32 @@ import java.io.File
 
 class AndroidApkInstaller(
     private val context: Context,
+    private val isPresentable: () -> Boolean,
+    private val launchInstaller: (Intent) -> Unit,
+    private val launchSettings: (Intent) -> Unit,
 ) : ApkInstaller {
-    override fun launchInstaller(apkFile: File): Result<Unit> {
-        return runCatching {
-            if (!context.packageManager.canRequestPackageInstalls()) {
-                throw UnknownSourcesPermissionRequiredException()
-            }
+    override fun canPresent(): Boolean = isPresentable()
 
-            val contentUri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile,
-            )
-            context.startActivity(buildApkInstallerIntent(contentUri))
-        }
+    override fun hasInstallPermission(): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    override fun prepareInstaller(apkFile: File): () -> Unit {
+        val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        val intent = buildApkInstallerIntent(contentUri)
+        return { launchInstaller(intent) }
     }
 
-    fun openUnknownSourcesSettings() {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            "package:${context.packageName}".toUri(),
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }
+    override fun openPermissionSettings() = launchSettings(buildUnknownSourcesIntent(context.packageName))
 }
 
 internal fun buildApkInstallerIntent(contentUri: Uri): Intent {
     return Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(contentUri, APK_MIME_TYPE)
         clipData = ClipData.newRawUri("update_apk", contentUri)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        putExtra(Intent.EXTRA_RETURN_RESULT, true)
     }
 }
+
+internal fun buildUnknownSourcesIntent(packageName: String): Intent =
+    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri())
 
 internal const val APK_MIME_TYPE = "application/vnd.android.package-archive"

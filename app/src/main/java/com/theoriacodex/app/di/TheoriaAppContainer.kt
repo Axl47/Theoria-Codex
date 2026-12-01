@@ -46,14 +46,11 @@ import com.theoriacodex.app.sourceauth.ObservableSourceAccountStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.extensionhost.ExtensionHost
 import com.theoriacodex.app.sourceauth.SourceAccountStore
-import com.theoriacodex.app.update.AndroidApkInstaller
 import com.theoriacodex.app.update.ApkDownloadManager
 import com.theoriacodex.app.update.ApkUpdateValidator
 import com.theoriacodex.app.update.FileBackedUpdateStateStore
 import com.theoriacodex.app.update.GitHubReleaseFeedClient
-import com.theoriacodex.app.update.StartupUpdater
-import com.theoriacodex.app.update.UpdateFeedClient
-import com.theoriacodex.app.update.UpdateStateStore
+import com.theoriacodex.app.update.AppUpdater
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
 import com.theoriacodex.data.repository.CacheRepository
@@ -169,6 +166,7 @@ data class DataDependencies(
     val savedSearches: SavedSearchRepository = InMemorySavedSearchRepository(),
     val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
     val librarySections: LibrarySectionStore = LibrarySectionStore(uiRestoreRepository),
+    val homeTabs: HomeTabStore = HomeTabStore(uiRestoreRepository, librarySections),
     val forYouVerdicts: ForYouVerdictRepository,
     val visualSignatures: VisualSignatureRepository,
     private val writeBehind: WriteBehind,
@@ -194,9 +192,8 @@ data class SourceDependencies(
 )
 
 data class UpdateDependencies(
-    val stateStore: UpdateStateStore,
-    val feedClient: UpdateFeedClient,
-    val startupUpdater: StartupUpdater,
+    val updater: AppUpdater,
+    val enabled: Boolean,
 )
 
 data class FeatureDependencies(
@@ -469,23 +466,22 @@ internal class DefaultTheoriaAppContainer(
         file = File(storageDirectory, "update_state.json"),
         recoveryRegistry = fileStoreRecoveryRegistry,
     )
-    private val updateFeedClient = GitHubReleaseFeedClient(
-        owner = BuildConfig.UPDATE_REPO_OWNER,
-        repo = BuildConfig.UPDATE_REPO_NAME,
-        assetName = BuildConfig.UPDATE_ASSET_NAME,
-        httpClient = sourceHttpClient,
-    )
-    private val startupUpdater = StartupUpdater(
+    private val updater = AppUpdater(
         context = appContext,
-        feedClient = updateFeedClient,
+        feedClient = GitHubReleaseFeedClient(
+            owner = BuildConfig.UPDATE_REPO_OWNER,
+            repo = BuildConfig.UPDATE_REPO_NAME,
+            assetName = BuildConfig.UPDATE_ASSET_NAME,
+            apiBaseUrl = BuildConfig.UPDATE_API_BASE_URL,
+            httpClient = DefaultSourceHttpClient(maxRetries = 0, okHttpClient = httpClients.sources),
+        ),
         downloadManager = ApkDownloadManager(
             context = appContext,
-            outputFileName = BuildConfig.UPDATE_ASSET_NAME,
+            legacyFileName = BuildConfig.UPDATE_ASSET_NAME,
         ),
         validator = ApkUpdateValidator(appContext),
-        installer = AndroidApkInstaller(appContext),
         stateStore = updateStateStore,
-        updateCheckTimeoutMs = BuildConfig.UPDATE_CHECK_TIMEOUT_MS,
+        scope = durableStoreScope,
     )
 
     override val data = DataDependencies(
@@ -528,9 +524,8 @@ internal class DefaultTheoriaAppContainer(
     )
 
     override val updates = UpdateDependencies(
-        stateStore = updateStateStore,
-        feedClient = updateFeedClient,
-        startupUpdater = startupUpdater,
+        updater = updater,
+        enabled = BuildConfig.UPDATER_ENABLED,
     )
 
     private val tagAffinity = shareTagAffinityInputs(
@@ -642,6 +637,7 @@ internal class DefaultTheoriaAppContainer(
         statisticsReady.await()
         uiRestoreReady.await()
         contentReady.await()
+        data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
         offlineMedia.recoverPendingJobs()

@@ -73,7 +73,6 @@ data class SettingsUiState(
     val sheet: SettingsSheet? = null,
     val accounts: SettingsAccountUiState = SettingsAccountUiState(),
     val profileDeleteTargetId: String? = null,
-    val changelogLoading: Boolean = false,
     val recoveredStores: List<CorruptionRecovery> = emptyList(),
     val statsComparison: StatsShareFile? = null,
 )
@@ -103,7 +102,6 @@ sealed interface SettingsAction {
     data object ClearThumbnailCache : SettingsAction
     data object ClearFullImageCache : SettingsAction
     data object OpenChangelog : SettingsAction
-    data object ChangelogRequestFinished : SettingsAction
     data object ConnectPixiv : SettingsAction
     data object DisconnectPixiv : SettingsAction
     data class SetGelbooruUserId(val value: String) : SettingsAction
@@ -126,7 +124,7 @@ sealed interface SettingsAction {
 sealed interface SettingsEffect {
     data class OpenExternalUri(val uri: String) : SettingsEffect
     data class ShowMessage(val message: String, val long: Boolean = false) : SettingsEffect
-    data object LoadChangelog : SettingsEffect
+    data object ShowChangelog : SettingsEffect
     data object ThumbnailCacheCleared : SettingsEffect
     data object NavigateToSettings : SettingsEffect
 }

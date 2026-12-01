@@ -46,18 +46,6 @@ internal fun ChangelogBulletText(bullet: String) {
     )
 }
 
-internal fun openUnknownSourcesSettings(context: Context) {
-    runCatching {
-        val intent = Intent(
-            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            "package:${context.packageName}".toUri(),
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }
-}
-
 internal fun installedAppVersionCode(context: Context): Int {
     val packageInfo = context.packageManager.getPackageInfo(
         context.packageName,

@@ -1,24 +1,19 @@
 package com.theoriacodex.app.update
 
-import android.content.ContextWrapper
-import com.theoriacodex.sources.http.SourceByteRange
-import com.theoriacodex.sources.http.SourceByteResponse
-import com.theoriacodex.sources.http.SourceHttpClient
 import java.io.ByteArrayInputStream
-import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,35 +22,38 @@ import org.junit.rules.TemporaryFolder
 class UpdateTransportTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    @Test fun `bounded downloads promote atomically and leave an older APK intact on truncation or overflow`() = runBlocking {
-        val context = fileContext(temporary.root)
-        val connection = StubConnection(ByteArrayInputStream("good".toByteArray()), 4)
-        val manager = ApkDownloadManager(context, "app.apk", { connection }, maximumBytes = 8)
-        assertEquals("good", manager.download(remote(4)) {}.getOrThrow().readText())
+    @Test fun `bounded downloads publish under the release's own file and truncation or overflow leave it alone (ADR 0204)`() = runBlocking {
+        val manager = manager { StubConnection(ByteArrayInputStream("good".toByteArray()), 4) }
+        val published = manager.apk(UpdateKey(1, 11))
+        manager.newStagingFile().let { staged ->
+            manager.stage(remote(4), staged) {}.getOrThrow()
+            assertFalse(published.exists())
+            manager.publish(staged, UpdateKey(1, 11))
+        }
+        assertEquals("update-1-11.apk", published.name)
         for ((body, expected) in listOf("short" to 6L, "too large" to null)) {
-            val failing = ApkDownloadManager(context, "app.apk", { StubConnection(body.byteInputStream()) }, maximumBytes = 8)
-            assertTrue(failing.download(remote(expected)) {}.isFailure)
-            assertEquals("good", manager.outputFile().readText())
-            assertEquals(listOf("app.apk"), manager.outputFile().parentFile!!.list()!!.toList())
+            val failing = manager { StubConnection(body.byteInputStream()) }
+            val staged = failing.newStagingFile()
+            assertTrue(failing.stage(remote(expected), staged) {}.isFailure)
+            assertEquals("good", published.readText())
+            assertEquals(listOf(staged.name, published.name).sorted(), temporary.root.updateFiles())
+            staged.delete()
         }
     }
 
-    @Test fun `the overall download deadline cleans incomplete staging and preserves an older APK`() = runBlocking {
-        val directory = temporary.root.resolve("theoria_codex/updates").apply { mkdirs() }
-        directory.resolve("update-abandoned.part").writeText("interrupted old process")
-        directory.resolve("app.apk").writeText("previous")
+    @Test fun `the overall download deadline fails the transfer and leaves every other file`() = runBlocking {
         val stalled = object : InputStream() {
             override fun read(): Int { Thread.sleep(5_000); return -1 }
         }
-        val manager = ApkDownloadManager(fileContext(temporary.root), "app.apk", { StubConnection(stalled) }, timeoutMs = 50)
-        val result = withTimeout(1_000) { manager.download(remote(null)) {} }
+        val manager = manager(timeoutMs = 50) { StubConnection(stalled) }
+        temporary.root.updateFile("update-1-11.apk").writeText("previous")
+        val result = withTimeout(1_000) { manager.stage(remote(null), manager.newStagingFile()) {} }
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message?.contains("timed out") == true)
-        assertEquals("previous", manager.outputFile().readText())
-        assertFalse(directory.resolve("update-abandoned.part").exists())
+        assertEquals("previous", manager.apk(UpdateKey(1, 11)).readText())
     }
 
-    @Test fun `cancelled late reads cannot publish over a retry or keep its staging file`() = runBlocking {
+    @Test fun `cancelled late reads cannot publish over a retry or keep their staging file (ADR 0204)`() = runBlocking {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val oldFinished = CountDownLatch(1)
@@ -75,52 +73,40 @@ class UpdateTransportTest {
             override fun close() { oldFinished.countDown() }
         }
         val attempts = AtomicInteger()
-        val manager = ApkDownloadManager(fileContext(temporary.root), "app.apk", {
+        val manager = manager {
             if (attempts.getAndIncrement() == 0) StubConnection(oldStream) else StubConnection("new".byteInputStream())
-        })
-        val old = async { manager.download(remote(null)) {} }
+        }
+        val abandoned = manager.newStagingFile()
+        val old = async { manager.stage(remote(null), abandoned) {} }
         try {
             kotlinx.coroutines.yield()
             assertTrue(started.await(3, TimeUnit.SECONDS))
             withTimeout(1_000) { old.cancelAndJoin() }
-            assertEquals("new", manager.download(remote(null)) {}.getOrThrow().readText())
+            val retry = manager.newStagingFile()
+            manager.stage(remote(null), retry) {}.getOrThrow()
+            manager.publish(retry, UpdateKey(1, 11))
         } finally { release.countDown() }
         assertTrue(oldFinished.await(3, TimeUnit.SECONDS))
-        assertEquals("new", manager.outputFile().readText())
         withTimeout(1_000) {
-            while (manager.outputFile().parentFile!!.list()!!.any { it.endsWith(".part") }) kotlinx.coroutines.delay(10)
+            while (abandoned.exists()) kotlinx.coroutines.delay(10)
+        }
+        assertEquals("new", manager.apk(UpdateKey(1, 11)).readText())
+        assertEquals(listOf("update-1-11.apk"), temporary.root.updateFiles())
+    }
+
+    @Test fun `an update file needs a positive release and version (ADR 0204)`() {
+        val manager = manager { StubConnection("unused".byteInputStream()) }
+        for (key in listOf(UpdateKey(0, 11), UpdateKey(-1, 11), UpdateKey(1, 0), UpdateKey(1, -3))) {
+            assertThrows(IllegalArgumentException::class.java) { manager.apk(key) }
         }
     }
 
-    @Test fun `latest and history share one bounded cancellable release request with expiry`() = runBlocking {
-        val release = CompletableDeferred<Unit>()
-        val calls = AtomicInteger()
-        var now = 0L
-        val http = object : SourceHttpClient {
-            override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>) = error("bounded bytes expected")
-            override suspend fun postForm(url: String, form: Map<String, String>, headers: Map<String, String>) = error("unexpected POST")
-            override suspend fun getBytes(url: String, query: Map<String, String>, headers: Map<String, String>, range: SourceByteRange?, maxBodyBytes: Int): SourceByteResponse {
-                calls.incrementAndGet()
-                assertEquals(4 * 1024 * 1024, maxBodyBytes)
-                release.await()
-                return SourceByteResponse(200, "[]".toByteArray())
-            }
-        }
-        val client = GitHubReleaseFeedClient("owner", "repo", "app.apk", http) { now }
-        val latest = async { client.latestMainPrerelease() }
-        val history = async { client.mainPrereleaseHistory(50) }
-        release.complete(Unit)
-        assertTrue(latest.await().isSuccess)
-        assertTrue(history.await().isSuccess)
-        assertEquals(1, calls.get())
-        now = 300_001L
-        assertTrue(client.latestMainPrerelease().isSuccess)
-        assertEquals(2, calls.get())
-    }
-
-    private fun fileContext(directory: File) = object : ContextWrapper(null) {
-        override fun getFilesDir(): File = directory
-    }
+    private fun manager(timeoutMs: Long = 300_000L, connection: () -> HttpURLConnection) = ApkDownloadManager(
+        context = FilesContext(temporary.root),
+        legacyFileName = LEGACY_APK,
+        transport = HttpApkTransport({ connection() }, maximumBytes = 8),
+        timeoutMs = timeoutMs,
+    )
 
     private fun remote(size: Long?) = RemoteUpdate(1, "v0.1.1", 11, "abcdef0", "https://example.test/app.apk", size)
 

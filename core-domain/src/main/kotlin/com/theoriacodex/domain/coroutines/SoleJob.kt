@@ -19,5 +19,9 @@ class SoleJob(private val scope: CoroutineScope) {
         next.start()
     }
 
+    fun cancel() {
+        synchronized(lock) { job }?.cancel()
+    }
+
     private val Job?.busy: Boolean get() = this != null && !isCompleted && !isCancelled
 }
