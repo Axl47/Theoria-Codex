@@ -277,7 +277,7 @@ class ViewerGifStreamLoadTest {
         val players = CopyOnWriteArrayList<StreamedViewerGif?>()
         val load = scope.async { loadStreamedGif(context, "$base/undecodable.gif", SourceKey.PIXIV, current, start, players::add) { null } }
 
-        withTimeout(TIMEOUT_MS) { until { start.hasLoaded } }
+        withTimeout(TIMEOUT_MS) { until { start.hasLoaded && players.lastOrNull() != null } }
         assertNull(checkNotNull(players.last()).decodeFrame(0))
         assertNull(withTimeout(TIMEOUT_MS) { load.await() })
         assertFalse(start.hasLoaded)

@@ -297,8 +297,8 @@ class ViewerGifStreamPlaybackTest {
         }) { _, lease ->
             val first = lease.view.transferId
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, display) { it } }
-            until { start.streamRejection != null }
-            assertNull(shown.last())
+            until { shown.isNotEmpty() && shown.last() == null }
+            assertNotNull(start.streamRejection)
             assertEquals(first, lease.view.transferId)
             rejected.countDown()
             until { shown.lastOrNull()?.timeline?.value?.complete == true }
@@ -423,11 +423,11 @@ class ViewerGifStreamPlaybackTest {
             val load = async { streamDecoded(ViewerGifStream(lease, idleTimeoutMs = IDLE_MS), MutableStateFlow(true), start, shown::add) { it } }
             until { start.hasLoaded || load.isCompleted }
             val elapsedMs = (System.nanoTime() - began) / NANOS_PER_MILLI
-            until { shown.last()?.timeline?.value?.complete == true || load.isCompleted }
+            until { shown.lastOrNull()?.timeline?.value?.complete == true || load.isCompleted }
 
             assertTrue("the download took $elapsedMs ms", elapsedMs > IDLE_MS * 2)
             assertTrue(load.isActive)
-            assertEquals(true, shown.last()?.timeline?.value?.complete)
+            assertEquals(true, shown.lastOrNull()?.timeline?.value?.complete)
             load.cancel()
         }
     }
