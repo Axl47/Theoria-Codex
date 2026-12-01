@@ -21,6 +21,7 @@ import com.theoriacodex.domain.model.SourceKey
 import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -54,7 +55,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
     }
 
     @Test
-    fun aGifMovesWhileItDownloadsWithNoSpinnerOverItAndItsTimelineScrubsBeforeTheEnd_adr_0238() {
+    fun aGifMovesWhileItDownloadsWithNoSpinnerOverItItsTimelineScrubsBeforeTheEndAndItLoopsFromTheSpool_adr_0238() {
         openRecentSearch(RECENT_SEARCH)
         val cardTag = searchCardTestTag(posts.getValue(SourceKey.PIXIV)[GIF_POST].id)
         waitFor("the GIF's search card is laid out", timeoutMillis = DOWNLOAD_TIMEOUT_MS) { compose.onAllNodesWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -92,11 +93,19 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         assertFalse("no spinner after the drag", spinnerShown())
 
         poll("the whole file arrives") { servedBytes() >= gifBytes }
-        val afterEnd = mutableSetOf<Int>()
-        poll("the GIF keeps playing once it is complete") {
-            positionSeconds()?.let(afterEnd::add)
-            afterEnd.size >= MOVING_SAMPLES
+        val requestsWhenComplete = requests()
+        var reachedEnd = false
+        poll("playback reaches the last frames of the complete file and wraps to its start") {
+            val (position, duration) = timeLabel() ?: return@poll false
+            if (position >= duration - END_SECONDS) reachedEnd = true
+            reachedEnd && position < WRAP_SECONDS
         }
+        val afterWrap = mutableSetOf<Int>()
+        poll("the GIF's pixels move again after the wrap") {
+            afterWrap += mediaColour()
+            afterWrap.size > MOVING_SAMPLES
+        }
+        assertEquals("the loop plays from the spool without downloading again", requestsWhenComplete, requests())
         assertFalse("no spinner once complete", spinnerShown())
     }
 
@@ -111,6 +120,8 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
     }
 
     private fun servedBytes(): Long = server.snapshot().optJSONObject("/$GIF_NAME")?.optLong("uniqueBytes") ?: 0L
+
+    private fun requests(): Int = server.snapshot().optJSONObject("/$GIF_NAME")?.optInt("requests") ?: 0
 
     private fun allNodes(): List<AccessibilityNodeInfo> {
         val found = mutableListOf<AccessibilityNodeInfo>()
@@ -241,6 +252,8 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         const val DOWNLOAD_TIMEOUT_MS = 120_000L
         const val MOVING_SAMPLES = 3
         const val LATE_SECONDS = 3
+        const val END_SECONDS = 2
+        const val WRAP_SECONDS = 2
         const val SECONDS_PER_MINUTE = 60
         val TIME_LABEL = Regex("""(\d+):(\d{2}) / (\d+):(\d{2})""")
         const val SAMPLE_X_FRACTION = 0.3f
