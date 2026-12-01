@@ -69,22 +69,21 @@ internal fun ViewerGifPlayer(
     val movie = state.movie
     val streamed = state.streamed
     when {
-        movie != null -> ViewerGifMovie(movie, state.movieSource, state.display, modifier, mediaModifier, controls, events)
+        movie != null -> ViewerGifMovie(movie, state.display, modifier, mediaModifier, controls, events)
         streamed != null -> key(streamed) { ViewerGifStreamed(streamed, state.start, state.display, modifier, mediaModifier, controls, events) }
         else -> ViewerGifFallback(state, sourceKey, modifier, mediaModifier, controls, events)
     }
 }
 
 private class ViewerGifState(locations: List<String>) {
-    var movie by mutableStateOf<Movie?>(null)
-    var movieSource: ViewerGifSource? = null
+    var movie by mutableStateOf<ViewerGifDecoded<Movie>?>(null)
     var streamed by mutableStateOf<StreamedViewerGif?>(null)
     var loading by mutableStateOf(true)
     val fallbackLocations = locations
     var fallbackIndex by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
     var start: MediaStart? = null
-    var display: ViewerGifDisplay? = null
+    var display: ViewerGifRecord? = null
 }
 
 @Composable
@@ -97,7 +96,7 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, debug = mediaDebugRef { MediaDebugRef(source.id) })
         start.container = MediaContainer.GIF
         state.start = start
-        val display = ViewerGifDisplay(start)
+        val display = ViewerGifRecord(start)
         state.display = display
         var loaded: GifMovieLoadResult? = null
         for (attempt in 1..GIF_MOVIE_LOAD_ATTEMPTS) {
@@ -106,7 +105,6 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
             if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
         }
         if (loaded != null) start.loaded()
-        state.movieSource = loaded?.source
         state.movie = loaded?.movie
         state.streamed = null
         state.loading = false
@@ -162,50 +160,50 @@ private fun ViewerGifFallbackImage(
 
 @Composable
 private fun ViewerGifMovie(
-    movie: Movie, source: ViewerGifSource?, display: ViewerGifDisplay?, modifier: Modifier, mediaModifier: Modifier,
+    decoded: ViewerGifDecoded<Movie>, display: ViewerGifRecord?, modifier: Modifier, mediaModifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
+    val movie = decoded.value
     val duration = remember(movie) { movie.duration().takeIf { it > 0 }?.toLong() ?: GIF_FALLBACK_DURATION_MS }
     val frames = rememberAnimatedFrames(movie, durationMs = duration, controls = controls, events = events)
     AnimatedFramesPlayer(
         frames, controls, events, viewerAspectRatio(movie.width(), movie.height()), modifier,
         preview = { target -> ViewerGifMoviePreview(movie, target.coerceAtMost(duration - 1L)) },
     ) {
-        ViewerGifCanvas(remember(movie, display) { ViewerGifFrameRenderer.of(movie, source?.let { display?.movieWriter(it) }) }, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier), display, source)
+        ViewerGifCanvas(remember(movie, display) { ViewerGifFrameRenderer.of(movie, display?.movieWriter(decoded.source)) }, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier))
     }
 }
 
 @Composable
 private fun ViewerGifStreamed(
-    gif: StreamedViewerGif, start: MediaStart?, display: ViewerGifDisplay?, modifier: Modifier, mediaModifier: Modifier,
+    gif: StreamedViewerGif, start: MediaStart?, display: ViewerGifRecord?, modifier: Modifier, mediaModifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
     val timeline = gif.timeline.collectAsStateWithLifecycle().value ?: return
     val renderer = remember(gif, display) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, display?.streamedWriter(gif.source)) }
     val painted by remember(renderer) { derivedStateOf { renderer.frame != null } }
-    val shownControls = if (timeline.stopped) controls.copy(isPlaying = false, showControls = false, showPassiveProgress = false) else controls
     val frames = rememberAnimatedFrames(
-        gif, durationMs = timeline.durationMs, controls = shownControls, events = events,
+        gif, durationMs = timeline.durationMs, controls = controls, events = events,
         availableUntilMs = if (painted) timeline.playableUntilMs else 1L, durationFinal = timeline.complete && painted,
     )
-    ViewerGifStallEffect(frames, timeline, start, shownControls)
+    ViewerGifStallEffect(frames, timeline, start, controls)
     AnimatedFramesPlayer(
-        frames, shownControls, events, viewerAspectRatio(timeline.width, timeline.height), modifier,
+        frames, controls, events, viewerAspectRatio(timeline.width, timeline.height), modifier,
         preview = { target -> ViewerGifStreamedPreview(gif, timeline, target) },
     ) {
         val backing = if (painted) Modifier.background(Color.Black) else Modifier
-        ViewerGifCanvas(renderer, { if (painted) frames.positionMs else 0L }, Modifier.fillMaxSize().then(backing).then(mediaModifier), display, gif.source, refresh = gif)
+        ViewerGifCanvas(renderer, { if (painted) frames.positionMs else 0L }, Modifier.fillMaxSize().then(backing).then(mediaModifier), refresh = gif)
         if (!painted) CircularProgressIndicator()
     }
 }
 
 @Composable
 private fun ViewerGifMoviePreview(movie: Movie, positionMs: Long) =
-    ViewerGifCanvas(remember(movie) { ViewerGifFrameRenderer.of(movie) }, { positionMs }, Modifier.fillMaxSize(), display = null, source = null)
+    ViewerGifCanvas(remember(movie) { ViewerGifFrameRenderer.of(movie) }, { positionMs }, Modifier.fillMaxSize())
 
 @Composable
 private fun ViewerGifStreamedPreview(gif: StreamedViewerGif, timeline: ViewerGifTimeline, positionMs: Long) =
-    ViewerGifCanvas(remember(gif) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height) }, { positionMs }, Modifier.fillMaxSize(), display = null, source = null, refresh = gif)
+    ViewerGifCanvas(remember(gif) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height) }, { positionMs }, Modifier.fillMaxSize(), refresh = gif)
 
 @Composable
 private fun ViewerGifStallEffect(frames: AnimatedFrames, timeline: ViewerGifTimeline, start: MediaStart?, controls: ViewerRendererControls) {
@@ -220,14 +218,13 @@ private fun ViewerGifStallEffect(frames: AnimatedFrames, timeline: ViewerGifTime
 
 @Composable
 internal fun ViewerGifCanvas(
-    renderer: ViewerGifFrameRenderer, positionMs: () -> Long, modifier: Modifier,
-    display: ViewerGifDisplay?, source: ViewerGifSource?, refresh: StreamedViewerGif? = null,
+    renderer: ViewerGifFrameRenderer, positionMs: () -> Long, modifier: Modifier, refresh: StreamedViewerGif? = null,
 ) {
     val latestPosition by rememberUpdatedState(positionMs)
     DisposableEffect(renderer) { onDispose(renderer::close) }
     LaunchedEffect(renderer) { snapshotFlow { latestPosition() }.collect { renderer.request(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) } }
     LaunchedEffect(renderer, refresh) { refresh?.timeline?.collect { renderer.refresh() } }
-    ViewerGifFrameCanvas({ renderer.frame ?: display?.frameFor(source) }, modifier)
+    ViewerGifFrameCanvas({ renderer.frame }, modifier)
 }
 
 @Composable

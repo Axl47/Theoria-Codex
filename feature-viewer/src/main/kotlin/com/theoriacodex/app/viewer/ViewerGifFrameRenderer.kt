@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import java.util.WeakHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -20,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class ViewerGifFrameRenderer(
     private val width: Int,
     private val height: Int,
-    private val writer: ViewerGifWriter<ImageBitmap>? = null,
+    private val writer: ViewerGifWriter? = null,
     private val frameAt: (positionMs: Int) -> Int = { it },
     private val partial: () -> Boolean = { false },
     private val drawFrame: (Bitmap, frame: Int) -> Int?,
@@ -85,15 +86,15 @@ internal class ViewerGifFrameRenderer(
         shown = bitmap
         val image = bitmap.asImageBitmap()
         frame = image
-        writer?.publish(image, drawn, partial())
+        writer?.publish(drawn, partial())
         gifRenderThread.execute { if (previous != null) spare = previous; schedule() }
     }
 
     companion object {
-        fun of(movie: Movie, writer: ViewerGifWriter<ImageBitmap>? = null) =
+        fun of(movie: Movie, writer: ViewerGifWriter? = null) =
             ViewerGifFrameRenderer(movie.width(), movie.height(), writer, drawFrame = movieFrames(movie))
 
-        fun of(gif: StreamedViewerGif, width: Int, height: Int, writer: ViewerGifWriter<ImageBitmap>? = null) =
+        fun of(gif: StreamedViewerGif, width: Int, height: Int, writer: ViewerGifWriter? = null) =
             ViewerGifFrameRenderer(width, height, writer, { gif.frameAt(it.toLong()) }, { gif.partial }, gif::draw)
 
         private const val GIF_RENDER_BUFFERS = 2
@@ -104,12 +105,20 @@ internal class ViewerGifFrameRenderer(
     }
 }
 
-private fun movieFrames(movie: Movie): (Bitmap, Int) -> Int {
+private val timeSetBy = WeakHashMap<Any, Any>()
+
+private fun movieFrames(movie: Movie) = sharedClockFrames(movie, movie::setTime) { movie.draw(it, 0f, 0f) }
+
+internal fun sharedClockFrames(clock: Any, setTime: (Int) -> Boolean, draw: (Canvas) -> Unit): (Bitmap, Int) -> Int {
+    val owner = Any()
     var shown = 0
+    var shownAtMs: Int? = null
     return { bitmap, positionMs ->
         bitmap.eraseColor(0)
-        if (movie.setTime(positionMs)) shown += 1
-        movie.draw(Canvas(bitmap), 0f, 0f)
+        if (timeSetBy.put(clock, owner) !== owner) shownAtMs?.let(setTime)
+        if (setTime(positionMs)) shown += 1
+        shownAtMs = positionMs
+        draw(Canvas(bitmap))
         shown
     }
 }

@@ -25,7 +25,7 @@ internal suspend fun loadFirstGifMovie(
     attempt: Int,
     current: Flow<Boolean>,
     start: MediaStart?,
-    display: ViewerGifDisplay,
+    display: ViewerGifRecord,
     show: (StreamedViewerGif?) -> Unit,
 ): GifMovieLoadResult? {
     locations.forEachIndexed { index, location ->
@@ -52,12 +52,12 @@ private suspend fun loadGifMovie(
     sourceKey: SourceKey,
     current: Flow<Boolean>,
     start: MediaStart?,
-    display: ViewerGifDisplay,
+    display: ViewerGifRecord,
     show: (StreamedViewerGif?) -> Unit,
 ): GifMovieLoadResult = withContext(Dispatchers.IO) {
     if (location.isRemoteGifLocation()) {
         val decoded = loadStreamedViewerGif(context, location, sourceKey, current, start, display, show)
-        return@withContext GifMovieLoadResult(movie = decoded?.value, source = decoded?.source, failure = if (decoded == null) "Movie decoder rejected the GIF" else null)
+        return@withContext GifMovieLoadResult(movie = decoded, failure = if (decoded == null) "Movie decoder rejected the GIF" else null)
     }
     val bytesResult = loadGifBytes(context, location)
     val bytes = bytesResult.bytes
@@ -65,7 +65,7 @@ private suspend fun loadGifMovie(
     val decoded = Movie.decodeByteArray(bytes, 0, bytes.size)
     if (decoded != null) start?.apply { attempt(MediaStartPath.CACHE); decoder = MediaDecoder.MOVIE }
     GifMovieLoadResult(
-        movie = decoded,
+        movie = decoded?.let { ViewerGifDecoded.local(it) },
         failure = if (decoded == null) "Movie decoder rejected ${bytes.size} bytes" else null,
     )
 }
@@ -115,7 +115,7 @@ internal fun gifLocationLabel(location: String): String {
 }
 
 @Suppress("DEPRECATION")
-internal data class GifMovieLoadResult(val movie: Movie? = null, val source: ViewerGifSource? = null, val failure: String? = null)
+internal data class GifMovieLoadResult(val movie: ViewerGifDecoded<Movie>? = null, val failure: String? = null)
 
 private data class GifBytesLoadResult(val bytes: ByteArray? = null, val failure: String? = null)
 

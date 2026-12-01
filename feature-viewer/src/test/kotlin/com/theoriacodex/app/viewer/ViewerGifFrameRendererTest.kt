@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Canvas
 import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
 import coil.decode.DataSource
@@ -145,7 +146,7 @@ class ViewerGifFrameRendererTest {
     }
 
     @Test
-    fun `a stopped player serving its held frame for later positions records no first motion (ADR 0227, 0238)`() {
+    fun `a draw that repeats the frame already shown records no first motion (ADR 0227, 0238)`() {
         var now = 0L
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
@@ -170,30 +171,30 @@ class ViewerGifFrameRendererTest {
     }
 
     @Test
-    fun `only a main renderer writes the display record, tagged with its candidate and transfer, and a preview renderer writes nothing (ADR 0238)`() {
-        val display = ViewerGifDisplay(null)
-        val shown = ViewerGifSource(1L, 1L)
-        val main = ViewerGifFrameRenderer(4, 4, display.streamedWriter(shown)) { bitmap, _ -> bitmap.eraseColor(Color.RED); 0 }
-        val preview = ViewerGifFrameRenderer(4, 4) { bitmap, _ -> bitmap.eraseColor(Color.BLUE); 0 }
-
-        assertNull(display.frameFor(shown))
-        main.request(0)
-        val red = awaitFrame(main, Color.RED)
-        preview.request(0)
-        awaitFrame(preview, Color.BLUE)
-
-        assertSame(red, display.frameFor(shown)?.asAndroidBitmap())
-        assertNull(display.frameFor(ViewerGifSource(1L, 2L)))
-        assertNull(display.frameFor(ViewerGifSource(2L, 1L)))
-        assertNull(display.frameFor(null))
-    }
-
-    @Test
-    fun `a decoder that takes over a shown frame records no first motion with its own first frame, only with its first changed one (ADR 0227, 0238)`() {
+    fun `only a main renderer's frames reach the record, and a preview renderer's never do (ADR 0238)`() {
         var now = 0L
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
-        val display = ViewerGifDisplay(start)
+        val main = ViewerGifFrameRenderer(4, 4, writer(start)) { bitmap, _ -> bitmap.eraseColor(Color.RED); 0 }
+        val preview = ViewerGifFrameRenderer(4, 4) { bitmap, _ -> bitmap.eraseColor(Color.BLUE); 0 }
+
+        now = 5L
+        preview.request(0)
+        awaitFrame(preview, Color.BLUE)
+        now = 10L
+        main.request(0)
+        awaitFrame(main, Color.RED)
+        start.finish()
+
+        assertEquals(10L, log.snapshot().single().event.firstFrameMs)
+    }
+
+    @Test
+    fun `a decoder that takes over records no first motion with its own first frame, only with its first changed one (ADR 0227, 0238)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
+        val display = ViewerGifRecord(start)
         val source = ViewerGifSource(1L, 1L)
         val streamed = ViewerGifFrameRenderer(4, 4, display.streamedWriter(source)) { bitmap, _ -> bitmap.eraseColor(Color.GREEN); 0 }
         val movie = ViewerGifFrameRenderer(4, 4, display.movieWriter(source)) { bitmap, positionMs -> twoFrames(bitmap, positionMs) }
@@ -205,7 +206,6 @@ class ViewerGifFrameRendererTest {
         now = 20L
         movie.request(0)
         awaitFrame(movie, Color.RED)
-        assertSame(movie.frame, display.frameFor(source))
         now = 30L
         movie.request(BLUE_MS)
         awaitFrame(movie, Color.BLUE)
@@ -214,6 +214,44 @@ class ViewerGifFrameRendererTest {
         val event = log.snapshot().single().event
         assertEquals(10L, event.firstFrameMs)
         assertEquals(30L, event.firstMotionMs)
+    }
+
+    @Test
+    fun `the scrub preview moving a shared Movie does not make the main canvas count its unchanged frame as motion (ADR 0227, 0238)`() {
+        var now = 0L
+        val log = MediaTimingLog()
+        val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
+        val movie = SharedClock()
+        val main = ViewerGifFrameRenderer(4, 4, writer(start), drawFrame = sharedClockFrames(movie, movie::setTime, movie::draw))
+        val preview = ViewerGifFrameRenderer(4, 4, drawFrame = sharedClockFrames(movie, movie::setTime, movie::draw))
+
+        now = 10L
+        main.request(0)
+        val held = awaitFrame(main, Color.RED)
+        preview.request(BLUE_MS)
+        awaitFrame(preview, Color.BLUE)
+        now = 20L
+        val shown = main.frame
+        main.request(FRAME_MS / 2)
+        awaitNewFrame(main, shown)
+        assertEquals(Color.RED, main.frame?.asAndroidBitmap()?.getPixel(0, 0))
+        assertNotSame(held, main.frame?.asAndroidBitmap())
+        start.finish()
+
+        val event = log.snapshot().single().event
+        assertEquals(10L, event.firstFrameMs)
+        assertNull(event.firstMotionMs)
+    }
+
+    private class SharedClock {
+        private var frame = -1
+
+        fun setTime(positionMs: Int): Boolean {
+            val next = if (positionMs < FRAME_MS) 0 else 1
+            return (next != frame).also { frame = next }
+        }
+
+        fun draw(canvas: Canvas) = canvas.drawColor(if (frame == 0) Color.RED else Color.BLUE)
     }
 
     private fun awaitNewFrame(renderer: ViewerGifFrameRenderer, previous: Any?) {
@@ -245,7 +283,7 @@ class ViewerGifFrameRendererTest {
         return frame
     }
 
-    private fun writer(start: MediaStart) = ViewerGifDisplay(start).streamedWriter(ViewerGifSource(1L, 1L))
+    private fun writer(start: MediaStart) = ViewerGifRecord(start).streamedWriter(ViewerGifSource(1L, 1L))
 
     @Test
     fun `the Coil fallback that shows the GIF takes the start path from where its bytes came, over a failed attempt's (ADR 0227, 0235)`() {
@@ -253,7 +291,7 @@ class ViewerGifFrameRendererTest {
         listOf(DataSource.DISK, DataSource.NETWORK).forEach { source ->
             MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { 0L }, log = log, trace = NoMediaTrace, demandedAtMs = 0L).apply {
                 path = MediaStartPath.NETWORK
-                ViewerGifDisplay(this).fallbackShown(source)
+                ViewerGifRecord(this).fallbackShown(source)
                 finish()
             }
         }
@@ -268,9 +306,9 @@ class ViewerGifFrameRendererTest {
         val log = MediaTimingLog()
         MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L).apply {
             now = 40L
-            ViewerGifDisplay(this).fallbackShown(DataSource.NETWORK)
+            ViewerGifRecord(this).fallbackShown(DataSource.NETWORK)
             now = 90L
-            ViewerGifDisplay(this).fallbackShown(DataSource.MEMORY_CACHE)
+            ViewerGifRecord(this).fallbackShown(DataSource.MEMORY_CACHE)
             finish()
         }
 

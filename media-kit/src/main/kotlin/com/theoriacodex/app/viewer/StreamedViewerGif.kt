@@ -20,7 +20,6 @@ class ViewerGifTimeline internal constructor(
     internal val frames: GifTimeline,
     val moving: Boolean,
     releasedUntilMs: Long = Long.MAX_VALUE,
-    val stopped: Boolean = false,
 ) {
     val width: Int get() = frames.width
     val height: Int get() = frames.height
@@ -28,11 +27,11 @@ class ViewerGifTimeline internal constructor(
     val durationMs: Long = frames.durationMs.coerceAtLeast(1L)
     val playableUntilMs: Long = if (moving) minOf(durationMs, releasedUntilMs.coerceAtLeast(1L)) else frames.frameEndMs(0)
 
-    fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && !stopped && !complete && playing && positionMs >= playableUntilMs - 1
+    fun stalled(positionMs: Long, playing: Boolean): Boolean = moving && !complete && playing && positionMs >= playableUntilMs - 1
 
     internal fun sameAs(other: ViewerGifTimeline?): Boolean = other != null && other.moving == moving &&
         other.frames.frameCount == frames.frameCount && other.complete == complete && other.width == width &&
-        other.playableUntilMs == playableUntilMs && other.stopped == stopped
+        other.playableUntilMs == playableUntilMs
 }
 
 class StreamedViewerGif internal constructor(
@@ -55,16 +54,12 @@ class StreamedViewerGif internal constructor(
     private val published = MutableStateFlow<ViewerGifTimeline?>(null)
     private val failed = MutableStateFlow<Exception?>(null)
     private var pixels = IntArray(0)
-    @Volatile private var shown = NONE
+    private var shown = NONE
 
     val timeline: StateFlow<ViewerGifTimeline?> = published
 
     var motionOpening: GifMotionOpening? = null
         private set
-
-    @Volatile private var stoppedAt: Int? = null
-
-    internal val canShowFrame: Boolean get() = stoppedAt.let { it == null || it == shown }
 
     val partial: Boolean get() = published.value?.complete != true && currentView().outcome != SpoolOutcome.Complete
 
@@ -97,23 +92,16 @@ class StreamedViewerGif internal constructor(
         if (!next.sameAs(published.value)) published.value = next
     }
 
-    internal fun stop(hold: Int) {
-        stoppedAt = hold
-        val last = published.value ?: return
-        published.value = ViewerGifTimeline(last.frames, moving = true, last.frames.frameEndMs(hold), stopped = true)
-    }
-
     fun frameAt(positionMs: Long): Int = published.value?.frames?.frameAt(positionMs) ?: 0
 
     fun draw(target: Bitmap, requested: Int): Int? {
         val frames = published.value ?: return null
-        val frame = stoppedAt ?: requested
-        val pixels = decode(frame) ?: return null
+        val pixels = decode(requested) ?: return null
         target.setPixels(pixels, 0, frames.width, 0, 0, frames.width, frames.height)
-        return frame
+        return requested
     }
 
-    internal fun decodeFrame(requested: Int): IntArray? = decode(stoppedAt ?: requested)
+    internal fun decodeFrame(requested: Int): IntArray? = decode(requested)
 
     private fun decode(frame: Int): IntArray? {
         if (frame == shown) return pixels
