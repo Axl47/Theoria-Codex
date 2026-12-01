@@ -327,6 +327,7 @@ class ViewerGifStreamPlaybackTest {
             val load = async { streamDecoded(ViewerGifStream(lease, idleTimeoutMs = IDLE_MS), MutableStateFlow(true), start, shown::add) { it } }
             until { start.hasLoaded || load.isCompleted }
             val elapsedMs = (System.nanoTime() - began) / NANOS_PER_MILLI
+            until { shown.last()?.timeline?.value?.complete == true || load.isCompleted }
 
             assertTrue("the download took $elapsedMs ms", elapsedMs > IDLE_MS * 2)
             assertTrue(load.isActive)
