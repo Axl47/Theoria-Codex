@@ -31,15 +31,30 @@ fun normalizeMatchToken(value: String): String {
         .trim()
         .lowercase()
         .replace('_', ' ')
-        .replace(SOURCE_TAG_WHITESPACE_REGEX, " ")
+        .collapsingWhitespace(" ")
 }
 
 fun normalizeGelbooruToken(value: String): String {
     return decodeHtmlEntities(value)
         .trim()
         .lowercase()
-        .replace(SOURCE_TAG_WHITESPACE_REGEX, "_")
+        .collapsingWhitespace("_")
 }
+
+private fun String.collapsingWhitespace(replacement: String): String =
+    if (isAlreadyCollapsed(replacement)) this else replace(SOURCE_TAG_WHITESPACE_REGEX, replacement)
+
+private fun String.isAlreadyCollapsed(replacement: String): Boolean {
+    var afterSpace = false
+    for (character in this) {
+        val space = character.mayBeWhitespace()
+        if (space && (afterSpace || character != ' ' || replacement != " ")) return false
+        afterSpace = space
+    }
+    return true
+}
+
+private fun Char.mayBeWhitespace(): Boolean = this <= ' ' || this == '\u0085' || Character.isSpaceChar(this)
 
 fun decodeHtmlEntities(value: String): String {
     if ('&' !in value) return value
