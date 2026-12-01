@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import android.graphics.Color
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -9,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -23,6 +25,8 @@ import com.theoriacodex.app.testing.waitUntilSettled
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -89,8 +93,8 @@ class ViewerGifHandOverTest {
     }
 
     @Test
-    fun `the complete-file player shows the loading state until its renderer paints its first frame, then removes it (ADR 0238)`() {
-        val movie = ViewerGifFrameRenderer(4, 4) { bitmap, _ ->
+    fun `the complete-file player shows the loading preview and spinner until its renderer paints its first frame, then removes both (ADR 0238)`() {
+        val movie = ViewerGifFrameRenderer(4, 2) { bitmap, _ ->
             movieRenderStarted.countDown()
             movieGate.await(TIMEOUT_S, TimeUnit.SECONDS)
             bitmap.eraseColor(Color.BLUE)
@@ -102,6 +106,7 @@ class ViewerGifHandOverTest {
                 ViewerGifCompletePlayer(
                     movie, DURATION_MS, aspectRatio = 1f, Modifier.fillMaxSize(), Modifier,
                     ViewerRendererControls.feedCard(isActive = true), ViewerRendererEvents.feedCard {}, preview = {},
+                    loadingPreview = { Box(Modifier.fillMaxSize().background(ComposeColor(PREVIEW))) },
                 )
             }
         }
@@ -110,6 +115,7 @@ class ViewerGifHandOverTest {
         compose.waitForIdle()
         assertTrue(movie.frame == null)
         compose.onNode(loading).assertExists()
+        assertEquals(PREVIEW, corner())
 
         movieGate.countDown()
         compose.waitUntilSettled(TIMEOUT_MS) { movie.frame != null }
@@ -117,6 +123,7 @@ class ViewerGifHandOverTest {
         compose.waitForIdle()
         compose.onNode(loading).assertDoesNotExist()
         assertTrue(centre() == Color.BLUE)
+        assertNotEquals(PREVIEW, corner())
     }
 
     @Test
@@ -143,11 +150,14 @@ class ViewerGifHandOverTest {
         return pixels[pixels.width / 2, pixels.height / 2].toArgb()
     }
 
+    private fun corner(): Int = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()[1, 1].toArgb()
+
     private companion object {
         const val TAG = "gif"
         const val CANVAS_DP = 40
         const val TIMEOUT_S = 10L
         const val TIMEOUT_MS = 10_000L
         const val DURATION_MS = 1_000L
+        const val PREVIEW = 0xFFFF00FF.toInt()
     }
 }

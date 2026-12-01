@@ -1,10 +1,12 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -43,7 +45,9 @@ import org.robolectric.annotation.GraphicsMode
 class ViewerGifLateRejectionTest {
     @get:Rule val compose = createComposeRule()
 
-    private data class Sample(val ready: Boolean, val loading: Boolean, val colour: Int)
+    private data class Sample(val ready: Boolean, val loading: Boolean, val colour: Int, val corner: Int) {
+        val waiting get() = loading && corner == PREVIEW
+    }
 
     private val requests = ConcurrentHashMap<String, AtomicInteger>()
     private val heldReleased = CountDownLatch(1)
@@ -75,7 +79,7 @@ class ViewerGifLateRejectionTest {
     }
 
     @Test
-    fun `a GIF that reported ready after its first frame and then cannot decode a later frame shows the loading spinner over an empty page until the last-resort decoder paints, and is never streamed again (ADR 0238)`() {
+    fun `a GIF that reported ready after its first frame and then cannot decode a later frame shows the loading preview and spinner until the last-resort decoder paints, and is never streamed again (ADR 0238)`() {
         val samples = play(DAMAGED)
 
         assertOneStreamedCycleThenAStablePicture(samples)
@@ -90,7 +94,7 @@ class ViewerGifLateRejectionTest {
     }
 
     @Test
-    fun `each last-resort candidate shows the loading spinner until it paints or fails, and the page then ends on the could-not-play message (ADR 0238)`() {
+    fun `each last-resort candidate shows the loading preview and spinner until it paints or fails, and the page then ends on the could-not-play message over the preview (ADR 0238)`() {
         host(MISSING, HELD)
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (System.currentTimeMillis() < deadline && (requests[HELD]?.get() ?: 0) <= GIF_MOVIE_LOAD_ATTEMPTS) frame()
@@ -99,14 +103,16 @@ class ViewerGifLateRejectionTest {
 
         repeat(HELD_FRAMES) {
             frame()
-            assertTrue(loadingShown())
+            assertTrue(sample().waiting)
             assertFalse(failureShown())
         }
         heldReleased.countDown()
         while (System.currentTimeMillis() < deadline && !failureShown()) frame()
 
         assertTrue(failureShown())
-        assertFalse(loadingShown())
+        val end = sample()
+        assertFalse(end.loading)
+        assertEquals(PREVIEW, end.corner)
     }
 
     private fun host(vararg paths: String, onReady: () -> Unit = {}) {
@@ -121,6 +127,7 @@ class ViewerGifLateRejectionTest {
                 ViewerGifPlayer(
                     SourceKey.PIXIV, paths.map { "http://127.0.0.1:${server.address.port}$it" },
                     Modifier.fillMaxSize(), controls = controls, events = events,
+                    loadingPreview = { Box(Modifier.fillMaxSize().background(Color(PREVIEW))) },
                 )
             }
         }
@@ -134,16 +141,22 @@ class ViewerGifLateRejectionTest {
 
     private fun loadingShown() = compose.onAllNodes(loading).fetchSemanticsNodes().isNotEmpty()
 
+    private var ready = false
+
+    private fun sample(): Sample {
+        val pixels = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()
+        return Sample(ready, loadingShown(), pixels[pixels.width / 2, pixels.height / 2].toArgb(), pixels[1, 1].toArgb())
+    }
+
     private fun failureShown() = compose.onAllNodesWithText(COULD_NOT_PLAY).fetchSemanticsNodes().isNotEmpty()
 
     private fun play(vararg paths: String): List<Sample> {
-        var ready = false
         host(*paths) { ready = true }
         val samples = mutableListOf<Sample>()
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (System.currentTimeMillis() < deadline && Phases.of(samples)?.watched != true) {
             frame()
-            samples += Sample(ready, loadingShown(), centre())
+            samples += sample()
         }
         return samples
     }
@@ -155,15 +168,16 @@ class ViewerGifLateRejectionTest {
         val atReady = samples[phases.ready]
         assertFalse(atReady.loading)
         assertTrue(atReady.colour in COLOURS)
-        assertTrue(samples.subList(phases.ready, phases.dropped).all { !it.loading && it.colour in COLOURS.take(DAMAGED_FRAME) })
-        assertTrue(samples.subList(0, repainted).all { it.loading || it.colour in COLOURS })
-        assertTrue("an empty page without the spinner after the drop: $samples", samples.subList(phases.dropped, repainted).all { it.loading && it.colour !in COLOURS })
+        assertTrue(atReady.corner != PREVIEW)
+        assertTrue("a sample before the first paint without the preview and spinner: $samples", samples.subList(0, phases.ready).all { it.waiting && it.colour == PREVIEW || it.colour in COLOURS })
+        assertTrue(samples.subList(phases.ready, phases.dropped).all { !it.loading && it.corner != PREVIEW && it.colour in COLOURS.take(DAMAGED_FRAME) })
+        assertTrue("a sample after the drop without the preview and spinner: $samples", samples.subList(phases.dropped, repainted).all { it.waiting && it.colour == PREVIEW })
         assertEquals(COLOURS[0], samples[repainted].colour)
         val after = samples.drop(repainted)
         assertTrue("the page dropped again after the repaint: $samples", after.all { it.colour in COLOURS })
-        val cleared = after.indexOfFirst { !it.loading }
-        assertTrue("the spinner stayed after the repaint: $samples", cleared in 0..SPINNER_CLEAR_SAMPLES)
-        assertTrue(after.drop(cleared).none { it.loading })
+        val cleared = after.indexOfFirst { !it.loading && it.corner != PREVIEW }
+        assertTrue("the preview or spinner stayed after the repaint: $samples", cleared in 0..SPINNER_CLEAR_SAMPLES)
+        assertTrue(after.drop(cleared).none { it.loading || it.corner == PREVIEW })
     }
 
     private class Phases(val ready: Int, val dropped: Int, val repainted: Int?, val watched: Boolean) {
@@ -179,11 +193,6 @@ class ViewerGifLateRejectionTest {
     }
 
     private val loading = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)
-
-    private fun centre(): Int {
-        val pixels = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()
-        return pixels[pixels.width / 2, pixels.height / 2].toArgb()
-    }
 
     private fun gifDamagedAt(frame: Int): ByteArray {
         val frames = List(FRAMES) { index ->
@@ -217,6 +226,7 @@ class ViewerGifLateRejectionTest {
         const val SPINNER_CLEAR_SAMPLES = 2
         const val TIMEOUT_MS = 20_000L
         const val STEP_REAL_MS = 2L
+        const val PREVIEW = 0xFFFF00FF.toInt()
         val COLOURS = listOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF0000FF.toInt(), 0xFFFFFF00.toInt())
     }
 }
