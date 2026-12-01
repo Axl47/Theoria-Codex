@@ -219,8 +219,7 @@ detekt_tasks=(
 )
 # AGP reads dependency analysis results, so the main analyses for ui-kit, media-kit, feed-kit,
 # feature-viewer and app run in sequence. They summed to 101s of active analysis in one 117s
-# forced lint run (AGP 9.3.3, four workers, Dec 2026). Prioritizing viewer and settings gained
-# 3.8% in paired runs, below the 5% minimum.
+# forced lint run (AGP 9.3.3, four workers, Dec 2026).
 lint_tasks=(:app:lint :core-data-android:lintDebug :extension-host:lintDebug :ui-kit:lintDebug :media-kit:lintDebug :vision-kit:lintDebug :feed-kit:lintDebug :feature-viewer:lintDebug :feature-search:lintDebug :feature-library:lintDebug :feature-discover:lintDebug :feature-series:lintDebug :feature-settings:lintDebug)
 # Everything lint shares with the tests and Detekt: all compilation and code generation. Once these
 # are built, a lint build and a tests-and-Detekt build have no task left in common, so the two can
