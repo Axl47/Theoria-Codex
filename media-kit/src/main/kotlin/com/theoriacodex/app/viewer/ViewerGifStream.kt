@@ -131,7 +131,6 @@ private suspend fun streamUntilRejected(
         transferId = nextTransferOrDone(stream, rejected.transferId, ready)
         if (transferId == rejected.transferId) transferId = stream.transferId
         if (transferId == rejected.transferId) return rejected
-        display.retire(rejected)
     }
 }
 

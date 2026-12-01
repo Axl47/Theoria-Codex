@@ -117,10 +117,11 @@ class ViewerGifRecordTest {
         private fun restart(candidate: Candidate) {
             if (closed(candidate.source) || candidate.movie || !candidate.streamed && !candidate.rejected) return
             steps += "restart ${candidate.source}"
-            record.retire(candidate.source)
             if (candidate.rejected) {
                 record.streaming()
                 rejection = null
+            } else {
+                record.retire(candidate.source)
             }
             candidate.streamed = false
             candidate.rejected = false
