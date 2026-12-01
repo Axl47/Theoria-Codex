@@ -11,6 +11,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -127,6 +128,14 @@ internal class SpoolEntry(
     @Volatile
     var transfer: Job? = null
     var lastUsed = 0L
+
+    private val rejectedTransfer = AtomicLong()
+
+    val rejected: Boolean get() = rejectedTransfer.get() == state.value.transferId
+
+    fun reject(transferId: Long) {
+        rejectedTransfer.accumulateAndGet(transferId, ::maxOf)
+    }
 
     @Volatile
     private var finishedTransfer: Long? = null

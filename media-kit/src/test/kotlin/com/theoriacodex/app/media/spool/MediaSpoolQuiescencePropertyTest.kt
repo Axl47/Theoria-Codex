@@ -7,6 +7,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +37,7 @@ class MediaSpoolQuiescencePropertyTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun `seeded random opens, cancels, closes, completions, failures, clears and discards always settle within budget with every file tracked and nothing held (ADR 0233, 0236, 0237)`() {
+    fun `seeded random opens, closes, failures, clears, discards and rejections settle within budget, track every file, hold nothing and never reattach a rejection (ADR 0233, 0236, 0237)`() {
         val steered = (0 until SEEDS).count { seed -> runBlocking(Dispatchers.IO) { withTimeout(SCRIPT_MS) { QuiescenceScript(seed, temporary.newFolder()).run() } } }
         assertTrue("only $steered of $SEEDS scripts reached the forced skip-a-busy-op schedule over budget", steered >= MIN_STEERED)
     }
@@ -70,6 +71,9 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val handles = ArrayList<Pair<Job, CompletableDeferred<Unit>>>()
     private val leases = java.util.Collections.synchronizedList(ArrayList<SpoolLease>())
     private val jobs = ArrayList<Job>()
+    private val rejections = ConcurrentHashMap<Pair<SpoolEntry, Long>, Long>()
+    private val moments = AtomicLong()
+    private val reattached = java.util.Collections.synchronizedList(ArrayList<String>())
 
     private enum class Mode { HOLD, SERVE, FAIL }
 
@@ -170,8 +174,17 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             15 -> synchronized(leases) { leases.randomOrNull(random) }?.let { lease ->
                 jobs += scope.launch { spool.discard(lease.entry, lease.view.transferId + 1) }
             }
+            16 -> rejectAPastIdentity()
             else -> delay(random.nextLong(PAUSE_MS))
         }
+    }
+
+    private fun rejectAPastIdentity() {
+        val lease = synchronized(leases) { leases.randomOrNull(random) } ?: return
+        val identity = lease.entry to lease.view.transferId
+        lease.entry.reject(identity.second)
+        rejections.putIfAbsent(identity, moments.incrementAndGet())
+        if (random.nextBoolean()) jobs += scope.launch { spool.discard(identity.first, identity.second) }
     }
 
     private suspend fun discardThroughALease(cancelWithin: Long?) {
@@ -211,8 +224,10 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             }
         }
         val job = scope.launch {
+            val startedAt = moments.incrementAndGet()
             try {
                 spool.open(request, role, seed) { lease ->
+                    rejections[lease.entry to lease.view.transferId]?.takeIf { it < startedAt }?.let { reattached += "${request.key}@${lease.view.transferId}" }
                     leases += lease
                     close.await()
                 }
@@ -226,6 +241,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
 
     private suspend fun assertSettled(previous: Set<String>, current: Set<String>) {
         val label = "seed $seed"
+        assertEquals("$label: an open started after a rejection attached to the rejected identity", emptyList<String>(), reattached.toList())
         assertEquals("$label: no in-flight op is left", emptySet<String>(), spool.audit().ops.keys)
         assertTrue("$label: retention runner is idle", spool.audit().retentionIdle)
         assertTrue("$label: no admission turn or waiter is left", admission.idle)
@@ -279,7 +295,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private companion object {
         const val KEYS = 4
         const val STEPS = 16
-        const val OPERATIONS = 18
+        const val OPERATIONS = 19
         const val MIN_BYTES = 3_000
         const val MAX_BYTES = 6_000
         const val BUDGET_FILES = 2

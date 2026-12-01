@@ -29,9 +29,7 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -69,7 +67,6 @@ class SpoolGifFetcher private constructor(
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> })
         private val tooLarge = LinkedHashSet<String>()
         private val served = LinkedHashMap<Execution, Served>()
-        private val discarding = mutableMapOf<String, Job>()
 
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             if (options.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER) == null) return null
@@ -88,12 +85,8 @@ class SpoolGifFetcher private constructor(
         fun discardUndecodable(request: ImageRequest) {
             if (request.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER) == null) return
             val last = synchronized(served) { served.remove(Execution(request.parameters)) } ?: return
-            synchronized(discarding) {
-                val discard = scope.launch(start = CoroutineStart.LAZY) { spool().discard(last.entry, last.transferId) }
-                discarding[last.entry.key] = discard
-                discard.invokeOnCompletion { synchronized(discarding) { discarding.remove(last.entry.key, discard) } }
-                discard.start()
-            }
+            last.entry.reject(last.transferId)
+            scope.launch { spool().discard(last.entry, last.transferId) }
         }
 
         private fun remember(parameters: Parameters, lease: SpoolLease) = synchronized(served) {
@@ -110,7 +103,6 @@ class SpoolGifFetcher private constructor(
         }
 
         internal suspend fun fetchFromSpool(request: SpoolRequest, options: Options, imageLoader: ImageLoader): SpoolFetch {
-            synchronized(discarding) { discarding[request.key] }?.join()
             val kind = checkNotNull(options.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER))
             val start = kind.timedSurface?.let(newStart)
             val outcome = CompletableDeferred<SpoolFetch>()

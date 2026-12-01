@@ -269,36 +269,42 @@ class SpoolGifFetcherTest {
     }
 
     @Test
-    fun `a load right after a decode error waits for that discard, so it never gets the rejected file (ADR 0237)`() = fetchTest {
-        val host = ScriptedMediaHost(tinyDelayGif().bytes)
-        val spool = spool(host)
-        val armed = AtomicBoolean(false)
-        val entered = CompletableDeferred<Unit>()
-        val resume = CountDownLatch(1)
-        val factory = SpoolGifFetcher.Factory({
-            if (armed.compareAndSet(true, false)) {
-                entered.complete(Unit)
-                resume.await()
+    fun `a load right after a decode error never gets the rejected file, even while its discard has not started and a stale error for the file before it arrives (ADR 0237)`() =
+        fetchTest {
+            val host = ScriptedMediaHost(tinyDelayGif().bytes)
+            val spool = spool(host)
+            val armed = AtomicBoolean(false)
+            val entered = CompletableDeferred<Unit>()
+            val resume = CountDownLatch(1)
+            val factory = SpoolGifFetcher.Factory({
+                if (armed.compareAndSet(true, false)) {
+                    entered.complete(Unit)
+                    resume.await()
+                }
+                spool
+            }, newStart = { null })
+            val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
+            val malformed = { image: ImageRequest -> ErrorResult(null, image, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)) }
+            val first = imageRequest(ProgressiveGif.FEED_CARD)
+            val stale = imageRequest(ProgressiveGif.FEED_CARD)
+            val replaced = servedFile(spool, factory, first)
+            assertEquals(replaced, servedFile(spool, factory, stale))
+            eviction.onError(first, malformed(first))
+            while (replaced.exists()) delay(POLL_MS)
+            val rejected = imageRequest(ProgressiveGif.FEED_CARD)
+            servedFile(spool, factory, rejected)
+            try {
+                armed.set(true)
+                eviction.onError(rejected, malformed(rejected))
+                entered.await()
+                eviction.onError(stale, malformed(stale))
+                val next = withTimeoutOrNull(DISCARD_MS) { fetch(spool, factory).also { it.source.close() } }
+                assertNotNull("the next load finished while the rejected file's discard was still held", next)
+                assertEquals("the next load downloaded the file again", 3, host.requests.size)
+            } finally {
+                resume.countDown()
             }
-            spool
-        }, newStart = { null })
-        val eviction = UndecodableImageEviction(diskCache(), factory::discardUndecodable)
-        val first = imageRequest(ProgressiveGif.FEED_CARD)
-        servedFile(spool, factory, first)
-        try {
-            armed.set(true)
-            eviction.onError(first, ErrorResult(null, first, decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA)))
-            entered.await()
-            val next = async { fetch(spool, factory).also { it.source.close() } }
-            withTimeoutOrNull(QUIET_MS) { next.await() }
-            resume.countDown()
-            next.await()
-        } finally {
-            resume.countDown()
         }
-
-        assertEquals("the next load downloaded the file again", 2, host.requests.size)
-    }
 
     @Test
     fun `a decode error a real image loader reports names the execution its fetcher served, so the spool file is discarded and the next load downloads it again (ADR 0237)`() {
