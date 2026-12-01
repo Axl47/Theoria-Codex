@@ -84,6 +84,10 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val clockAheadMs = AtomicLong()
     private val turnClockBack = AtomicBoolean()
     private val observer = SpoolLockObserver { site, _, _ ->
+        if (site == SpoolLockSite.CLEAR && snapshotting.compareAndSet(true, false)) {
+            val audit = spool.audit()
+            discardsAtSnapshot = audit.ops.filterValues { it == "DISCARD" }.mapValues { (key, _) -> audit.opEntries[key] }
+        }
         if (site == SpoolLockSite.FENCE && turnClockBack.compareAndSet(true, false)) clockAheadMs.set(0)
         if (site == SpoolLockSite.RETAIN) retentionClaims.incrementAndGet()
         if (site == SpoolLockSite.KEY || site == SpoolLockSite.DETACH || site == SpoolLockSite.RETAIN) {
@@ -91,7 +95,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             if (pause > 0) Thread.sleep(pause)
         }
     }
-    private val spool = MediaSpool(
+    private val spool: MediaSpool = MediaSpool(
         directory, client, budget = budget, clock = { System.currentTimeMillis() + clockAheadMs.get() }, scope = scope, stallMs = STALL_MS,
         admission = admission, drainMs = DRAIN_MS, observer = observer,
     )
@@ -105,6 +109,9 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val discards = ArrayList<Job>()
     private val clears = ArrayList<Job>()
     private val clearedEarly = ArrayList<String>()
+    private val snapshotting = AtomicBoolean()
+
+    @Volatile private var discardsAtSnapshot: Map<String, SpoolEntry?> = emptyMap()
     private val writes = AtomicLong()
     private val endings = ConcurrentHashMap<String, CountDownLatch>()
     private val servers = ConcurrentHashMap<Long, Pair<SpoolEntry, Long>>()
@@ -343,11 +350,15 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         clears.joinAll()
         until { spool.audit().activeClears == 0 }
         val claimsBefore = retentionClaims.get()
+        discardsAtSnapshot = emptyMap()
+        snapshotting.set(true)
         spool.clear()
+        snapshotting.set(false)
         val audit = spool.audit()
         val retentionClaimed = retentionClaims.get() != claimsBefore
         val deleting = audit.ops.filter { (key, kind) ->
-            kind == "PURGE" && !retentionClaimed || kind == "DISCARD" && audit.opEntries[key]?.leases?.value.isNullOrEmpty()
+            kind == "PURGE" && !retentionClaimed ||
+                kind == "DISCARD" && key in discardsAtSnapshot && discardsAtSnapshot[key] === audit.opEntries[key] && audit.opEntries[key]?.leases?.value.isNullOrEmpty()
         }
         if (deleting.isNotEmpty()) clearedEarly += deleting.toString()
     }

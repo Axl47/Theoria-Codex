@@ -211,6 +211,42 @@ class MediaSpoolRejectTest {
         }
     }
 
+    @Test
+    fun `an open that arrives on a rejected entry a reader still holds after a clear starts its discard after that clear, and the burial waits for the reader (ADR 0237)`() = spoolTest {
+        val host = ScriptedMediaHost(broken)
+        val spool = spool(host)
+        val opened = CompletableDeferred<Triple<SpoolEntry, Long, File>>()
+        val detach = CompletableDeferred<Unit>()
+        val reader = async {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                opened.complete(Triple(lease.entry, lease.view.transferId, lease.awaitComplete()))
+                detach.await()
+            }
+        }
+        val (entry, transferId, file) = opened.await()
+        entry.reject(transferId)
+        host.bytes = repaired
+        host.holdWholeAfter = 0
+
+        spool.clear()
+
+        assertEquals("clear kept the entry its reader holds and started nothing", emptyMap<String, String>(), spool.audit().ops)
+        assertTrue(file.isFile)
+        val late = async { spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() } }
+        while (host.heldBodies.get() == 0) delay(POLL_MS)
+        assertEquals(1, spool.audit().doomed)
+        assertArrayEquals("the reader keeps its file while the late discard is behind it", broken, file.readBytes())
+
+        detach.complete(Unit)
+        reader.await()
+        while (spool.audit().doomed != 0) delay(POLL_MS)
+        assertFalse(file.exists())
+        host.release()
+        val (origin, bytes) = late.await()
+        assertEquals(SpoolOrigin.STARTED, origin)
+        assertArrayEquals(repaired, bytes)
+    }
+
     private fun blockedCount(holder: Thread): Int =
         ManagementFactory.getThreadMXBean().dumpAllThreads(true, false).count { info ->
             info.threadState == Thread.State.BLOCKED && info.lockOwnerId == holder.id
