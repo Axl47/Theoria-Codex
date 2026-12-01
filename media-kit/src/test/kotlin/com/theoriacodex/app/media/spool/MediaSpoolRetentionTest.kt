@@ -4,6 +4,8 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -111,8 +114,41 @@ class MediaSpoolRetentionTest {
         }
     }
 
-    private fun spool(host: ScriptedMediaHost, budget: SpoolBudget, drainMs: Long = SHORT_DRAIN_MS) =
-        MediaSpool(temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), drainMs = drainMs)
+    @Test
+    fun `a clear that finds a key purging returns only after that purge ends (ADR 0108, 0236)`() = spoolTest {
+        val armed = AtomicBoolean(false)
+        val paused = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val observer = SpoolLockObserver { site, _, _ ->
+            if (site == SpoolLockSite.FENCE && armed.compareAndSet(true, false)) {
+                paused.complete(Unit)
+                resume.await()
+            }
+        }
+        val spool = spool(ScriptedMediaHost(gif(SMALL)), budget = SpoolBudget(), observer = observer)
+        spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+        until { spool.audit().ops.isEmpty() }
+        armed.set(true)
+        val first = async { spool.clear() }
+        try {
+            paused.await()
+            assertEquals("the first clear's purge holds the key", "PURGE", spool.audit().ops[request.key])
+            val second = async { spool.clear() }
+            delay(QUIET_MS)
+            assertFalse("the second clear returned while the purge it found was still running", second.isCompleted)
+            resume.countDown()
+            second.await()
+            assertNull(spool.keptFile(request.key))
+            first.await()
+        } finally {
+            resume.countDown()
+        }
+    }
+
+    private fun spool(host: ScriptedMediaHost, budget: SpoolBudget, drainMs: Long = SHORT_DRAIN_MS, observer: SpoolLockObserver = SpoolLockObserver.None) =
+        MediaSpool(
+            temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), drainMs = drainMs, observer = observer,
+        )
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
@@ -128,5 +164,6 @@ class MediaSpoolRetentionTest {
         const val OTHER_KEY_MS = 3_000L
         const val TIMEOUT_MS = 30_000L
         const val POLL_MS = 5L
+        const val QUIET_MS = 300L
     }
 }
