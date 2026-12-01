@@ -131,6 +131,24 @@ class CodexSaveRelevanceTest {
         assertTrue(CodexSaveRelevance(incoming, predicted = predicted).score(perfect) < SEARCH_SAVE_TIER)
     }
 
+    @Test fun `one library snapshot answers each search as a fresh snapshot would (ADR 0121)`() {
+        val shared = post("shared", listOf("yellow", "cat"))
+        val posts = mapOf(
+            "yellow" to collection(4, listOf("yellow"), prefix = "yellow") + shared + shared,
+            "cats" to collection(2, listOf("cat"), prefix = "cat") + shared,
+        )
+        val reused = SavedLibrary(posts)
+        val incoming = listOf(post("incoming", listOf("yellow", "cat")))
+        val searches = listOf(query("yellow"), query("cat"), query("yellow", "cat"), null, query("yellow"))
+
+        searches.forEach { search ->
+            val relevance = CodexSaveRelevance(incoming, search)
+            assertEquals(relevance.scoreEach(SavedLibrary(posts)), relevance.scoreEach(reused))
+        }
+        val cats = CodexSaveRelevance(incoming, query("cat")).scoreEach(reused)
+        assertTrue(cats.getValue("cats") > cats.getValue("yellow"))
+    }
+
     private fun query(vararg tags: String) = emptySearchQuery().withIncludeTermsAsRequired(tags.map(::SearchTerm))
     private fun collection(count: Int, tags: List<String>, prefix: String = "saved") =
         (1..count).map { post("$prefix-$it", tags) }
