@@ -27,11 +27,11 @@ import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.domain.model.SourceKey
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,6 +60,8 @@ class ViewerGifHandOverTest {
     fun releaseRenderThread() {
         streamedRenderGate.countDown()
         movieGate.countDown()
+        SolidRedMovie.drawing = null
+        SolidRedMovie.gate = null
     }
 
     @Test
@@ -100,64 +102,30 @@ class ViewerGifHandOverTest {
 
         movieGate.countDown()
         compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.BLUE }
-    }
-
-    @Test
-    fun `the complete-file player shows the loading preview and spinner until its renderer paints its first frame, then removes both (ADR 0238)`() {
-        val movie = ViewerGifFrameRenderer(4, 2) { bitmap, _ ->
-            movieRenderStarted.countDown()
-            movieGate.await()
-            bitmap.eraseColor(Color.BLUE)
-            0
-        }
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
-                ViewerGifLoadingSlot(
-                    painted = movie.painted,
-                    modifier = Modifier.fillMaxSize(),
-                    loadingPreview = { Box(Modifier.fillMaxSize().background(ComposeColor(PREVIEW))) },
-                ) {
-                    ViewerGifCompletePlayer(
-                        movie, DURATION_MS, aspectRatio = 1f, Modifier.fillMaxSize(), Modifier,
-                        ViewerRendererControls.feedCard(isActive = true), ViewerRendererEvents.feedCard {}, preview = {},
-                    )
-                }
-            }
-        }
-        compose.mainClock.advanceTimeByFrame()
-        assertTrue(movieRenderStarted.await(TIMEOUT_S, TimeUnit.SECONDS))
-        compose.waitForIdle()
-        assertTrue(movie.frame == null)
-        compose.onNode(loading).assertExists()
-        assertEquals(PREVIEW, corner())
-
-        movieGate.countDown()
-        compose.waitUntilSettled(TIMEOUT_MS) { movie.frame != null }
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        compose.onNode(loading).assertDoesNotExist()
-        assertTrue(centre() == Color.BLUE)
-        assertNotEquals(PREVIEW, corner())
+        assertNull(streamed.frame)
     }
 
     @Test
     @Config(application = Application::class, shadows = [SolidRedMovie::class])
-    fun `a local GIF played through the page removes the loading preview and spinner once the complete-file decoder paints (ADR 0238)`() {
+    fun `a local GIF played through the page shows the loading preview and spinner until the complete-file decoder paints its first frame, then removes both (ADR 0238)`() {
         SolidRedMovie.decoded = 0
+        SolidRedMovie.drawing = movieRenderStarted
+        SolidRedMovie.gate = movieGate
         compose.mainClock.autoAdvance = false
         hostLocalGif(isActive = { true }, onReady = {})
-
-        val deadline = System.currentTimeMillis() + TIMEOUT_MS
-        while (centre() != Color.RED || corner() == PREVIEW) {
-            assertTrue("the complete-file player never replaced the loading preview", System.currentTimeMillis() < deadline)
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            Thread.sleep(2L)
+        stepUntil("the complete-file decoder never started to draw") { movieRenderStarted.count == 0L }
+        repeat(SETTLE_STEPS) {
+            step()
+            compose.onNode(loading).assertExists()
+            assertEquals(PREVIEW, corner())
         }
 
-        assertEquals("the page must play through the complete-file decoder", 1, SolidRedMovie.decoded)
+        movieGate.countDown()
+        stepUntil("the first frame never replaced the loading preview") { centre() == Color.RED && corner() != PREVIEW }
+        step()
+
         compose.onNode(loading).assertDoesNotExist()
+        assertEquals("the page must play through the complete-file decoder", 1, SolidRedMovie.decoded)
     }
 
     @Test
@@ -166,7 +134,7 @@ class ViewerGifHandOverTest {
         var active by mutableStateOf(false)
         hostLocalGif(isActive = { active }, onReady = { ready += 1 })
         compose.waitUntilSettled(TIMEOUT_MS) { ready > 0 }
-        compose.waitForIdle()
+        repeat(SETTLE_STEPS) { step() }
         assertEquals(1, ready)
 
         active = true
@@ -194,7 +162,8 @@ class ViewerGifHandOverTest {
     @Test
     fun `the canvas hands a position past the Int range to its renderer whole, so the last frames of a very long GIF draw (ADR 0238)`() {
         val late = Int.MAX_VALUE + DURATION_MS
-        val renderer = ViewerGifFrameRenderer(4, 4, frameAt = { if (it >= late) 1 else 0 }) { bitmap, frame ->
+        val asked = CopyOnWriteArrayList<Long>()
+        val renderer = ViewerGifFrameRenderer(4, 4, frameAt = { asked += it; if (it == late) 1 else 0 }) { bitmap, frame ->
             bitmap.eraseColor(if (frame == 0) Color.RED else Color.BLUE)
             frame
         }
@@ -206,6 +175,21 @@ class ViewerGifHandOverTest {
 
         positionMs = late
         compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.BLUE }
+        assertEquals(listOf(0L, late), asked.distinct())
+    }
+
+    private fun step() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        Thread.sleep(2L)
+    }
+
+    private fun stepUntil(failure: String, reached: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (!reached()) {
+            assertTrue(failure, System.currentTimeMillis() < deadline)
+            step()
+        }
     }
 
     private val loading = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)
@@ -223,6 +207,7 @@ class ViewerGifHandOverTest {
         const val TIMEOUT_S = 10L
         const val TIMEOUT_MS = 10_000L
         const val DURATION_MS = 1_000L
+        const val SETTLE_STEPS = 20
         const val PREVIEW = 0xFFFF00FF.toInt()
     }
 }
@@ -238,10 +223,16 @@ class SolidRedMovie {
 
     @Implementation fun setTime(relativeMilliseconds: Int) = true
 
-    @Implementation fun draw(canvas: Canvas, x: Float, y: Float) = canvas.drawColor(Color.RED)
+    @Implementation fun draw(canvas: Canvas, x: Float, y: Float) {
+        drawing?.countDown()
+        gate?.await()
+        canvas.drawColor(Color.RED)
+    }
 
     companion object {
         var decoded = 0
+        @Volatile var drawing: CountDownLatch? = null
+        @Volatile var gate: CountDownLatch? = null
 
         @JvmStatic
         @Implementation

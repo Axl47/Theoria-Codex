@@ -3,12 +3,9 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.ObserverHandle
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -21,14 +18,12 @@ import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.domain.model.SourceKey
-import java.lang.ref.WeakReference
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -39,7 +34,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +51,7 @@ class ViewerGifDroppedDecoderTest {
     private val downloads = CopyOnWriteArrayList<ByteArray>()
     private val requests = AtomicInteger()
     private val serving = ConcurrentHashMap.newKeySet<Int>()
+    private val holding = ConcurrentHashMap.newKeySet<Int>()
     private val cut = CountDownLatch(1)
     private val finish = CountDownLatch(1)
     private val cutResume = CountDownLatch(1)
@@ -72,7 +67,7 @@ class ViewerGifDroppedDecoderTest {
                 if (download == null) {
                     if (validator != null && index > REFUSED_REQUEST) {
                         exchange.sendResponseHeaders(200, 0)
-                        exchange.responseBody.holdBeforeFirstFrame(solidGif()) { closeAll.count == 0L }
+                        exchange.responseBody.holdBeforeFirstFrame(solidGif()) { holding += index; closeAll.count == 0L }
                     } else {
                         exchange.sendResponseHeaders(500, -1)
                     }
@@ -85,6 +80,7 @@ class ViewerGifDroppedDecoderTest {
                 try {
                     exchange.responseBody.write(download)
                     val sent = exchange.responseBody.holdUntil(filler = byteArrayOf(1, 0)) {
+                        holding += index
                         closeAll.count == 0L || index == 0 && (cut.count == 0L || finish.count == 0L) ||
                             index == RESUME_REQUEST && cutResume.count == 0L
                     }
@@ -101,35 +97,21 @@ class ViewerGifDroppedDecoderTest {
         start()
     }
 
-    private val players = CopyOnWriteArrayList<WeakReference<StreamedViewerGif>>()
-    private var pageSlot = WeakReference<State<*>>(null)
-    private lateinit var observer: ObserverHandle
+    private val players = ObservedGifPlayers()
     private var mounted by mutableStateOf(true)
     private var locations by mutableStateOf(emptyList<String>())
     private var playing by mutableStateOf(true)
 
-    @Before
-    fun watchPlayers() {
-        observer = Snapshot.registerApplyObserver { changed, _ ->
-            changed.forEach { state ->
-                val slot = state as? State<*> ?: return@forEach
-                val player = slot.value as? StreamedViewerGif ?: return@forEach
-                pageSlot = WeakReference(slot)
-                if (players.none { it.get() === player }) players += WeakReference(player)
-            }
-        }
-    }
-
     @After
     fun stop() {
-        observer.dispose()
         renderGate.countDown()
         closeAll.countDown()
-        server.stop(0)
+        server.stopAndAwaitHandlers()
+        players.dispose()
     }
 
     @Test
-    fun `a player rejected before its first frame is held while its download is open and unreachable once that download completes (ADR 0238)`() {
+    fun `a player rejected before its first frame is unreachable once that download completes (ADR 0238)`() {
         downloads += damagedGif(frame = 0)
         holdRenderThread()
         open()
@@ -137,6 +119,7 @@ class ViewerGifDroppedDecoderTest {
 
         renderGate.countDown()
         awaitRejection()
+        assertFalse("a frame was drawn", centre() in FRAME_COLOURS)
         assertHeldWhileDownloading()
         assertEquals(emptyList<String>(), loadEndings(attempt = 1))
         finish.countDown()
@@ -146,7 +129,7 @@ class ViewerGifDroppedDecoderTest {
     }
 
     @Test
-    fun `a player rejected after it showed frames is held while its download is open and unreachable once its page is left (ADR 0238)`() {
+    fun `a player rejected after it showed frames is unreachable once its page is left (ADR 0238)`() {
         downloads += damagedGif(frame = 1)
         playing = false
         open()
@@ -183,13 +166,15 @@ class ViewerGifDroppedDecoderTest {
         awaitFirstPlayer()
 
         cut.countDown()
-        stepUntil("the interrupted download was never resumed") { requests.get() == 2 }
+        stepUntil("the interrupted download was never resumed and held") { RESUME_REQUEST in holding }
         assertFirstPlayerStillShown()
         assertEquals(emptyList<String>(), loadEndings(attempt = 1))
         cutResume.countDown()
         awaitFirstLoadEnding("Http")
 
         assertDroppedAndUnreachable()
+        stepUntil("the next attempt was never held") { NEXT_ATTEMPT_REQUEST in holding }
+        assertNull(players.first())
         assertEquals("the next attempt must not have ended", emptyList<String>(), loadEndings(attempt = 2))
         assertEquals("no other version may have taken the player's place", 1, players.size)
     }
@@ -236,7 +221,7 @@ class ViewerGifDroppedDecoderTest {
 
         renderGate.countDown()
         val drained = CountDownLatch(1)
-        renderThread().execute { drained.countDown() }
+        viewerGifRenderThread().execute { drained.countDown() }
         assertTrue(drained.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
         assertNull(decoderOf(renderer))
     }
@@ -261,20 +246,24 @@ class ViewerGifDroppedDecoderTest {
     private fun url() = "http://127.0.0.1:${server.address.port}/${UUID.randomUUID()}.gif"
 
     private fun awaitFirstPlayer(drawsFrame: Boolean = true) {
-        stepUntil("no streamed player was shown") { players.isNotEmpty() }
+        stepUntil("no streamed player was shown") { players.size > 0 }
         repeat(SETTLE_STEPS) { step() }
-        if (drawsFrame) stepUntil("no frame was drawn before the player was dropped") { centre() in FRAME_COLOURS } else centre()
+        if (drawsFrame) {
+            stepUntil("no frame was drawn before the player was dropped") { centre() in FRAME_COLOURS }
+        } else {
+            assertFalse("a frame was drawn", centre() in FRAME_COLOURS)
+        }
         assertFirstPlayerAliveAndDownloading()
     }
 
     private fun assertFirstPlayerAliveAndDownloading() {
-        val player = checkNotNull(players.first().get()) { "the first player must be alive before it is dropped" }
+        val player = checkNotNull(players.first()) { "the first player must be alive before it is dropped" }
         assertFalse("the first player's download must still be open", player.timeline.value?.settled == true)
         assertTrue(0 in serving)
     }
 
     private fun awaitRejection() = stepUntil("the page never dropped the player") {
-        checkNotNull(pageSlot.get()) { "the page state is gone" }.value == null
+        checkNotNull(players.pageSlot.get()) { "the page state is gone" }.value == null
     }
 
     private fun assertHeldWhileDownloading() {
@@ -282,19 +271,19 @@ class ViewerGifDroppedDecoderTest {
             step()
             System.gc()
         }
-        assertNotNull("the waiting load holds a rejected player", players.first().get())
+        assertNotNull("the waiting load holds a rejected player", players.first())
         assertTrue(0 in serving)
     }
 
     private fun assertDroppedAndUnreachable() = stepUntil("the dropped player is still reachable") {
         System.gc()
-        players.first().get() == null
+        players.first() == null
     }
 
     private fun assertFirstPlayerStillShown() {
         repeat(SETTLE_STEPS) { step() }
-        val player = checkNotNull(players.first().get()) { "the resumed download's player is gone" }
-        assertSame("the resumed download must belong to the player on screen", player, pageSlot.get()?.value)
+        val player = checkNotNull(players.first()) { "the resumed download's player is gone" }
+        assertSame("the resumed download must belong to the player on screen", player, players.pageSlot.get()?.value)
     }
 
     private fun loadEndings(attempt: Int) = ShadowLog.getLogs().map { it.msg }
@@ -310,14 +299,10 @@ class ViewerGifDroppedDecoderTest {
 
     private fun centre(): Int = compose.onNodeWithTag("gif").captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
 
-    private fun holdRenderThread() = renderThread().execute { renderGate.await() }
+    private fun holdRenderThread() = viewerGifRenderThread().execute { renderGate.await() }
 
-    private fun renderThread(): Executor = rendererField("gifRenderThread", null) as Executor
-
-    private fun decoderOf(renderer: ViewerGifFrameRenderer): Any? = rendererField("decoder", renderer)
-
-    private fun rendererField(name: String, target: Any?): Any? =
-        ViewerGifFrameRenderer::class.java.getDeclaredField(name).apply { isAccessible = true }.get(target)
+    private fun decoderOf(renderer: ViewerGifFrameRenderer): Any? =
+        ViewerGifFrameRenderer::class.java.getDeclaredField("decoder").apply { isAccessible = true }.get(renderer)
 
     private fun step() {
         compose.mainClock.advanceTimeByFrame()
@@ -369,6 +354,7 @@ class ViewerGifDroppedDecoderTest {
         const val UNSENT_BYTES = 10_000L
         const val RESUME_REQUEST = 1
         const val REFUSED_REQUEST = 2
+        const val NEXT_ATTEMPT_REQUEST = 3
         const val SETTLE_STEPS = 20
         const val TIMEOUT_MS = 20_000L
     }

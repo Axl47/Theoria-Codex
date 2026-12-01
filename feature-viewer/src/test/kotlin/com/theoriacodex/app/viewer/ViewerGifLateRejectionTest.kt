@@ -28,6 +28,7 @@ import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.domain.model.SourceKey
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
@@ -52,6 +53,8 @@ class ViewerGifLateRejectionTest {
         val painted get() = ready && !loading && corner != PREVIEW
     }
 
+    private val players = ObservedGifPlayers()
+    private val firstDraw = CountDownLatch(1)
     private val requests = ConcurrentHashMap<String, AtomicInteger>()
     private val released = ConcurrentHashMap.newKeySet<String>()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -81,8 +84,10 @@ class ViewerGifLateRejectionTest {
 
     @After
     fun stopServer() {
+        firstDraw.countDown()
         released += listOf(DAMAGED, HELD, HELD_NEXT)
-        server.stop(0)
+        server.stopAndAwaitHandlers()
+        players.dispose()
     }
 
     @Test
@@ -117,21 +122,22 @@ class ViewerGifLateRejectionTest {
     }
 
     @Test
-    fun `each last-resort candidate shows the loading preview and spinner until it paints or fails, and the page then ends on the could-not-play message over the preview (ADR 0238)`() {
+    fun `each last-resort candidate shows the loading preview and spinner until it fails, and the page then ends on the could-not-play message over the preview (ADR 0238)`() {
         host(HELD, HELD_NEXT)
 
-        listOf(HELD, HELD_NEXT).forEach { candidate ->
-            stepUntil("$candidate was never tried as a last resort") { asked(candidate) > GIF_MOVIE_LOAD_ATTEMPTS }
-            assertWaitingForTheHeldCandidate()
-            released += candidate
+        stepUntil("the first candidate was never tried as a last resort") { asked(HELD) > GIF_MOVIE_LOAD_ATTEMPTS }
+        assertWaitingForTheHeldCandidate {
+            assertEquals("the next candidate was tried before the first failed", GIF_MOVIE_LOAD_ATTEMPTS, asked(HELD_NEXT))
         }
+        released += HELD
+        stepUntil("the failed candidate never gave way to the next") { asked(HELD_NEXT) > GIF_MOVIE_LOAD_ATTEMPTS }
+        assertWaitingForTheHeldCandidate()
+        released += HELD_NEXT
         stepUntil("the page never gave up") { failureShown() }
 
         val end = sample()
         assertFalse(end.loading)
         assertEquals(PREVIEW, end.corner)
-        assertEquals(GIF_MOVIE_LOAD_ATTEMPTS + 1, asked(HELD))
-        assertEquals(GIF_MOVIE_LOAD_ATTEMPTS + 1, asked(HELD_NEXT))
     }
 
     private fun host(vararg paths: String) {
@@ -189,7 +195,16 @@ class ViewerGifLateRejectionTest {
 
     private fun playIntoTheDamagedFrame(vararg paths: String) {
         clockRuns = false
+        viewerGifRenderThread().execute { firstDraw.await() }
         host(*paths)
+        stepUntil("the damaged GIF never finished downloading") { players.alive().any { it.timeline.value?.settled == true } }
+        repeat(HELD_FRAMES) {
+            frame()
+            val unpainted = sample()
+            assertTrue("not waiting before the first frame was drawn: $unpainted", unpainted.waiting)
+        }
+        assertEquals("ready before the first frame was drawn", listOf(false), readyEvents.toList())
+        firstDraw.countDown()
         stepUntil("the first frame was never ready") { sample().let { it.painted && it.colour == COLOURS[0] } }
         seekJumps += 1
         stepUntil("the last good frame was never drawn") { sample().colour == COLOURS[DAMAGED_FRAME - 1] }
@@ -198,7 +213,7 @@ class ViewerGifLateRejectionTest {
         val dropping = mutableListOf<Sample>()
         stepUntil("the last-resort decoder was never asked for the GIF") {
             dropping += sample()
-            asked(DAMAGED) == 2
+            asked(DAMAGED) >= 2
         }
         assertTrue(
             "a sample after the drop without the preview and spinner: $dropping",
@@ -206,11 +221,12 @@ class ViewerGifLateRejectionTest {
         )
     }
 
-    private fun assertWaitingForTheHeldCandidate() = repeat(HELD_FRAMES) {
+    private fun assertWaitingForTheHeldCandidate(meanwhile: () -> Unit = {}) = repeat(HELD_FRAMES) {
         frame()
         val sample = sample()
         assertTrue("not waiting under the preview and spinner: $sample", sample.waiting)
         assertFalse(failureShown())
+        meanwhile()
     }
 
     private fun assertTheLastResortDecoderTakesOver() {

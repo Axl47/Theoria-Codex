@@ -95,7 +95,7 @@ class ViewerGifSettledReportTest {
     @After
     fun stop() {
         cut.countDown()
-        server.stop(0)
+        server.stopAndAwaitHandlers()
         ownerScope.cancel()
     }
 
@@ -140,6 +140,7 @@ class ViewerGifSettledReportTest {
     fun `a Play-once GIF replaced after it played out its unfinished download still plays the replacement to its end (ADR 0238)`() {
         playOutUnfinished()
         assertTrue(owner.state.value.controls.playback.playing)
+        assertFalse(owner.state.value.controls.playback.completed)
 
         replaceAndFinish()
 
