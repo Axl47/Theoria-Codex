@@ -22,7 +22,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -199,14 +198,6 @@ class MediaSpoolAdoptionTest {
                 GifDelayPatch.PATCHED
             }),
         )
-    }
-
-    private suspend fun <T> readOnly(directory: File, block: suspend () -> T): T = try {
-        directory.setWritable(false)
-        assumeFalse(directory.canWrite())
-        block()
-    } finally {
-        directory.setWritable(true)
     }
 
     private suspend fun holdComplete(spool: MediaSpool, owner: CoroutineScope = scope): Triple<SpoolLease, Deferred<Unit>, CompletableDeferred<Unit>> {

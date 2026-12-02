@@ -84,6 +84,10 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val clockAheadMs = AtomicLong()
     private val turnClockBack = AtomicBoolean()
     private val observer = SpoolLockObserver { site, _, _ ->
+        if (site == SpoolLockSite.CLEAR && snapshotting.compareAndSet(true, false)) {
+            val audit = spool.audit()
+            discardsAtSnapshot = audit.ops.filterValues { it == "DISCARD" }.mapValues { (key, _) -> audit.opEntries[key] }
+        }
         if (site == SpoolLockSite.FENCE && turnClockBack.compareAndSet(true, false)) clockAheadMs.set(0)
         if (site == SpoolLockSite.RETAIN) retentionClaims.incrementAndGet()
         if (site == SpoolLockSite.KEY || site == SpoolLockSite.DETACH || site == SpoolLockSite.RETAIN) {
@@ -91,7 +95,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             if (pause > 0) Thread.sleep(pause)
         }
     }
-    private val spool = MediaSpool(
+    private val spool: MediaSpool = MediaSpool(
         directory, client, budget = budget, clock = { System.currentTimeMillis() + clockAheadMs.get() }, scope = scope, stallMs = STALL_MS,
         admission = admission, drainMs = DRAIN_MS, observer = observer,
     )
@@ -101,9 +105,13 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private val rejections = ConcurrentHashMap<Pair<SpoolEntry, Long>, Long>()
     private val moments = AtomicLong()
     private val reattached = java.util.Collections.synchronizedList(ArrayList<String>())
+    private val looksAtIncomplete = java.util.Collections.synchronizedList(ArrayList<String>())
     private val discards = ArrayList<Job>()
     private val clears = ArrayList<Job>()
     private val clearedEarly = ArrayList<String>()
+    private val snapshotting = AtomicBoolean()
+
+    @Volatile private var discardsAtSnapshot: Map<String, SpoolEntry?> = emptyMap()
     private val writes = AtomicLong()
     private val endings = ConcurrentHashMap<String, CountDownLatch>()
     private val servers = ConcurrentHashMap<Long, Pair<SpoolEntry, Long>>()
@@ -308,6 +316,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             }
             16 -> rejectAPastIdentity()
             17 -> clearAgainstRejections()
+            in 18..19 -> handles += look(request)
             else -> delay(random.nextLong(PAUSE_MS))
         }
     }
@@ -341,11 +350,15 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         clears.joinAll()
         until { spool.audit().activeClears == 0 }
         val claimsBefore = retentionClaims.get()
+        discardsAtSnapshot = emptyMap()
+        snapshotting.set(true)
         spool.clear()
+        snapshotting.set(false)
         val audit = spool.audit()
         val retentionClaimed = retentionClaims.get() != claimsBefore
         val deleting = audit.ops.filter { (key, kind) ->
-            kind == "PURGE" && !retentionClaimed || kind == "DISCARD" && audit.opEntries[key]?.leases?.value.isNullOrEmpty()
+            kind == "PURGE" && !retentionClaimed ||
+                kind == "DISCARD" && key in discardsAtSnapshot && discardsAtSnapshot[key] === audit.opEntries[key] && audit.opEntries[key]?.leases?.value.isNullOrEmpty()
         }
         if (deleting.isNotEmpty()) clearedEarly += deleting.toString()
     }
@@ -403,6 +416,22 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         return job to close
     }
 
+    private fun look(request: SpoolRequest): Pair<Job, CompletableDeferred<Unit>> {
+        val close = CompletableDeferred<Unit>()
+        val job = scope.launch {
+            val startedAt = moments.incrementAndGet()
+            spool.openIfComplete(request) { lease ->
+                if (lease.entry.finalFile.value == null || lease.view.outcome != SpoolOutcome.Complete) looksAtIncomplete += request.key
+                checkServedOnlyByItsWriter(lease)
+                rejections[lease.entry to lease.view.transferId]?.takeIf { it < startedAt }?.let { reattached += "${request.key}@${lease.view.transferId}" }
+                leases += lease
+                close.await()
+            }
+        }
+        jobs += job
+        return job to close
+    }
+
     private suspend fun checkingUntilClosed(lease: SpoolLease, close: CompletableDeferred<Unit>) = coroutineScope {
         val completion = launch {
             try {
@@ -423,6 +452,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private suspend fun assertSettled(previous: Set<String>, current: Set<String>) {
         val label = "seed $seed"
         assertEquals("$label: an open started after a rejection attached to the rejected identity", emptyList<String>(), reattached.toList())
+        assertEquals("$label: a look leased content that was not complete", emptyList<String>(), looksAtIncomplete.toList())
         assertEquals("$label: a clear returned while a discard or purge still owned a file", emptyList<String>(), clearedEarly)
         assertEquals("$label: complete bytes were served under a second identity", emptyList<String>(), handedOver.toList())
         assertEquals("$label: no in-flight op is left", emptySet<String>(), spool.audit().ops.keys)
@@ -485,7 +515,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
     private companion object {
         const val KEYS = 4
         const val STEPS = 16
-        const val OPERATIONS = 20
+        const val OPERATIONS = 22
         const val MIN_BYTES = 3_000
         const val MAX_BYTES = 6_000
         const val BUDGET_FILES = 2

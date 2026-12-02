@@ -32,9 +32,13 @@ internal class SpoolRequest(
     val url: String,
     val headers: Map<String, String>,
     val usage: NetworkUsage.Stack = NetworkUsage.Stack.DOWNLOAD,
+    unkeyedHeaders: Set<String> = emptySet(),
 ) {
     val key: String = MessageDigest.getInstance("SHA-256")
-        .digest((listOf(url) + headers.toSortedMap().map { (name, value) -> "$name: $value" }).joinToString("\n").toByteArray())
+        .digest(
+            (listOf(url) + headers.filterKeys { name -> unkeyedHeaders.none { it.equals(name, ignoreCase = true) } }
+                .toSortedMap().map { (name, value) -> "$name: $value" }).joinToString("\n").toByteArray(),
+        )
         .toHexString()
 }
 
@@ -52,6 +56,7 @@ internal class SpoolLease internal constructor(
     private val consumer: AdmissionConsumer,
     internal val hold: suspend () -> Unit,
     val origin: SpoolOrigin,
+    internal val look: Boolean,
     private val discarder: suspend (SpoolEntry, Long) -> Unit,
 ) {
     var role: AdmissionRole
@@ -119,6 +124,7 @@ internal class SpoolEntry(
     private val maxConnections: Int,
     private val stateLock: Any = Any(),
     val final: File = File(directory, key),
+    private val accepts: (File) -> Unit = ::validateOfflineMediaFile,
 ) {
     val state = MutableStateFlow(initial)
     val connections = MutableStateFlow(1)
@@ -223,7 +229,7 @@ internal class SpoolEntry(
             val part = part(state.transferId)
             try {
                 if (part.length() != state.totalLength) throw IOException("The finished download is missing bytes")
-                validateOfflineMediaFile(part)
+                accepts(part)
                 if (!part.renameTo(final)) throw IOException("The finished download could not be kept")
                 publish(state.transferId)
                 deleteStaleParts()

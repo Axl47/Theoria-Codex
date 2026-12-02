@@ -28,11 +28,10 @@ import com.theoriacodex.app.media.spool.PROGRESSIVE_GIF_PARAMETER
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.media.spool.SpoolGifFetcher
 import com.theoriacodex.app.viewer.BenchMediaServer
-import com.theoriacodex.app.viewer.BinaryResponse
 import com.theoriacodex.app.viewer.PixivUgoiraClient
+import com.theoriacodex.app.viewer.StreamedViewerGif
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.UgoiraSizeBucket
-import com.theoriacodex.app.viewer.StreamedViewerGif
 import com.theoriacodex.app.viewer.loadStreamedViewerGif
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.PixivAuthTokens
@@ -50,11 +49,16 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -191,10 +195,7 @@ class AnimatedFileDecodeDeviceTest {
             metadataFetcher = { _, _ ->
                 TextResponse(200, """{"ugoira_metadata":{"zip_urls":{"medium":"https://fixture.invalid/a.zip"},"frames":[{"file":"0.png","delay":40},{"file":"1.png","delay":120}]}}""")
             },
-            zipDownloader = { _, _, file ->
-                writeUgoiraFixture(file)
-                BinaryResponse(200)
-            },
+            downloadClient = fixedResponseClient { File.createTempFile("ugoira", ".zip").let { file -> writeUgoiraFixture(file); file.readBytes().also { file.delete() } } },
         )
         try {
             val started = SystemClock.elapsedRealtime()
@@ -404,3 +405,8 @@ private const val LARGE_PADDING_BYTES = 24 * 1024 * 1024
 private const val LOOPBACK_BYTES_PER_SECOND = 512L * 1024 * 1024
 private const val WEBP_FIXTURE_FRAME_MS = 120
 private const val UGOIRA_SIDE = 64
+
+private fun fixedResponseClient(bytes: () -> ByteArray): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
+    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+        .body(bytes().toResponseBody("application/zip".toMediaType())).build()
+}.build()

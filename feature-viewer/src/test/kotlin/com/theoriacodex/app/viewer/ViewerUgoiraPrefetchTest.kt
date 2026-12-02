@@ -23,16 +23,32 @@ import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.MediaAdmission
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowNetworkInfo
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkInfo
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -66,6 +82,31 @@ class ViewerUgoiraPrefetchTest {
         assertEquals(0, archiveDownloads.get())
     }
 
+    @Test
+    fun `on a metered network the poster warm queues for admission and is granted when its neighbour is opened (ADR 0239)`() = runBlocking(Dispatchers.IO) {
+        setMetered(true)
+        val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
+        val holding = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val holder = launch { admission.admitted(MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) { holding.complete(Unit); gate.await() } }
+        holding.await()
+
+        val role = MutableStateFlow(AdmissionRole.NEXT_SWIPE)
+        val prefetch = async {
+            prefetchViewerMedia(context, ugoiraMedia(), VideoQuality.AUTO, ugoiraClient = client(), role = role, admission = admission)
+        }
+        delay(SETTLE_MS)
+        assertFalse(prefetch.isCompleted)
+
+        role.value = AdmissionRole.ACTIVE
+
+        val promoted = withTimeoutOrNull(TIMEOUT_MS) { prefetch.await() }
+        gate.complete(Unit)
+        assertEquals(ViewerPrefetchOutcome.SKIPPED, promoted?.outcome)
+        assertEquals(0, archiveDownloads.get())
+        holder.join()
+    }
+
     private fun setMetered(metered: Boolean) {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val type = if (metered) ConnectivityManager.TYPE_MOBILE else ConnectivityManager.TYPE_WIFI
@@ -91,12 +132,16 @@ class ViewerUgoiraPrefetchTest {
                 """{"ugoira_metadata":{"zip_urls":{"medium":"https://example.test/a.zip"},"frames":[{"file":"0001.jpg","delay":50}]}}""",
             )
         },
-        zipDownloader = { _, _, destination ->
-            archiveDownloads.incrementAndGet()
-            writeZip(destination)
-            BinaryResponse(200)
-        },
+        downloadClient = archiveClient { archiveDownloads.incrementAndGet() },
     )
+
+    private fun archiveClient(onRequest: () -> Unit = {}): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
+        onRequest()
+        val archive = File.createTempFile("ugoira", ".zip").also(::writeZip)
+        val bytes = archive.readBytes().also { archive.delete() }
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body(bytes.toResponseBody("application/zip".toMediaType())).build()
+    }.build()
 
     private fun writeZip(destination: File) {
         ZipOutputStream(FileOutputStream(destination)).use { zip ->
@@ -118,5 +163,10 @@ class ViewerUgoiraPrefetchTest {
 
         override suspend fun postForm(url: String, form: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
             error("unused")
+    }
+
+    private companion object {
+        const val SETTLE_MS = 300L
+        const val TIMEOUT_MS = 10_000L
     }
 }

@@ -13,6 +13,8 @@ internal class SpoolFiles(
 
     fun claimInherited(key: String): Boolean = inherited.remove(key)
 
+    fun inherits(key: String): Boolean = key in inherited
+
     fun prepare(
         key: String,
         generation: Long,

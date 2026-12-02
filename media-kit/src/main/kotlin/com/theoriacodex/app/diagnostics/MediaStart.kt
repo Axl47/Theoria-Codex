@@ -163,11 +163,11 @@ class MediaStart(
     }
 
     @Synchronized
-    fun frameShown(index: Int, atMs: Long = clock()): Boolean {
+    fun frameShown(index: Int, atMs: Long = clock(), fromPrefix: Boolean = false): Boolean {
         val first = firstShownFrame
         if (first == null) {
             firstShownFrame = index
-            firstFrame(atMs)
+            firstFrame(atMs, fromPrefix)
         } else if (index != first) {
             firstMotion(atMs)
         }

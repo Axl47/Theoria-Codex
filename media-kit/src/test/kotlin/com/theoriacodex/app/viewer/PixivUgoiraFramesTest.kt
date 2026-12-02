@@ -42,8 +42,8 @@ class PixivUgoiraFramesTest {
             }
         }
 
-        assertEquals(listOf(65, 67, 69, 71, 73, 75), sampleUgoiraFrames(archive, specs, count = 6, sizePx = 64).map { it.width })
-        assertEquals(listOf(16, 16), sampleUgoiraFrames(archive, specs, count = 2, sizePx = 16).map { it.height })
+        assertEquals(listOf(65, 67, 69, 71, 73, 75), sampleUgoiraFrames(archive, specs, count = 6, sizePx = 64, verify = true).map { it.width })
+        assertEquals(listOf(16, 16), sampleUgoiraFrames(archive, specs, count = 2, sizePx = 16, verify = true).map { it.height })
     }
 
     @Test
@@ -67,7 +67,7 @@ class PixivUgoiraFramesTest {
             }
         }
 
-        assertEquals(6, sampleUgoiraFrames(archive, specs, count = 6, sizePx = 4).size)
+        assertEquals(6, sampleUgoiraFrames(archive, specs, count = 6, sizePx = 4, verify = true).size)
     }
 
     @Test
@@ -102,7 +102,9 @@ class PixivUgoiraFramesTest {
         }
         validateUgoiraArchive(archive, specs)
         val batches = mutableListOf<UgoiraPlayback>()
-        val complete = decodeUgoiraFrames(archive, specs, UgoiraSizeBucket.CARD) { batches += it }
+        val complete = ZipFileUgoiraFrames(archive, verify = true).use { source ->
+            decodeUgoiraFrames(source, specs, UgoiraSizeBucket.CARD, publish = { batches += it })
+        }
         assertEquals(listOf(1, 8), batches.map { it.frames.size })
         assertEquals(12, batches.first().frameDelaysMs.size)
         assertFalse(batches.first().isComplete)

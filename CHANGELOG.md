@@ -15,6 +15,9 @@
 - With a large library, the Save button names the right Codex much sooner after you open a post.
 - GIFs in the Viewer start playing while they download, instead of showing a still frame until the whole file has arrived.
 - A slow or stuck GIF download no longer delays other GIFs from loading.
+- Pixiv animations start playing before they finish downloading.
+- A Pixiv animation you swipe to before it has preloaded now downloads ahead of the others.
+- Pixiv animations visible in a feed start downloading together instead of three at a time.
 
 ### Fixed
 

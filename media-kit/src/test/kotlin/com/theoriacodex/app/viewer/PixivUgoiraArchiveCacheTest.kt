@@ -1,20 +1,16 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -28,196 +24,259 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class PixivUgoiraArchiveCacheTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
     @Test
-    fun `clearing the disposable cache while an archive downloads keeps it and reports false (ADR 0112)`() = runTest {
+    fun `clearing the disposable cache while an archive downloads keeps it and reports false, so the owner can clear again later (ADR 0108, 0112)`() = runIo {
         val directory = temporaryFolder.newFolder()
-        val written = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        val client = temporaryFolder.fixtureClient(directory, download = { _, _, file ->
-            writeFrameZip(file)
-            written.complete(Unit)
-            release.await(5, TimeUnit.SECONDS)
-            BinaryResponse(200)
-        })
+        val host = ScriptedMediaHost(frameZip("0001.png")).apply { holdWholeAfter = 0 }
+        val client = temporaryFolder.fixtureClient(directory, host = host)
         val warming = async { client.warmArchive("busy") }
-        written.await()
+        awaitUntil { host.heldBodies.get() == 1 }
 
         assertFalse(client.clearDisposableCache())
-        assertTrue(File(directory, "busy.zip").isFile)
 
-        release.countDown()
+        host.release()
         assertTrue(warming.await())
+        assertEquals(1, host.wholeRequests)
+        assertEquals(1, directory.spoolFiles().size)
         assertTrue(client.clearDisposableCache())
-        assertEquals(emptyList<String>(), directory.list().orEmpty().toList())
+        assertEquals(emptyList<File>(), directory.spoolFiles())
     }
 
     @Test
-    fun `an archive that fails validation leaves neither the archive nor its timing (ADR 0112)`() = runTest {
+    fun `sampling a cached archive keeps its place in the eviction order, so the archive played after it outlives it (ADR 0107)`() = runIo {
         val directory = temporaryFolder.newFolder()
-        val client = temporaryFolder.fixtureClient(directory, frames = """[{"file":"0001.png","delay":50},{"file":"0002.png","delay":50}]""")
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(
+            directory, host = host, archiveCacheMaxFiles = 2,
+            metadataFetcher = { postId, _ -> fixtureMetadata(framesJson("0001.png"), "https://example.test/$postId.zip") },
+        )
+        assertTrue(client.warmArchive("older"))
+        delay(CLOCK_STEP_MS)
+        assertTrue(client.warmArchive("recent"))
+        delay(CLOCK_STEP_MS)
+        assertTrue(client.sampleFrames("older", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)) is FrameSample.Frames)
+        assertEquals(2, host.requests.size)
+        delay(CLOCK_STEP_MS)
+
+        assertTrue(client.warmArchive("newest"))
+
+        awaitUntil { directory.spoolFiles().size == 2 }
+        assertTrue(client.warmArchive("recent"))
+        assertEquals(3, host.requests.size)
+        assertTrue(client.warmArchive("older"))
+        assertEquals(4, host.requests.size)
+    }
+
+    @Test
+    fun `a damaged archive that fails validation is discarded, while one over a reader limit stays cached (ADR 0112, 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"))
 
         assertTrue(client.load("partial", UgoiraSizeBucket.CARD).isFailure)
 
-        assertEquals(emptyList<String>(), directory.list().orEmpty().toList())
+        assertEquals(emptyList<File>(), directory.spoolFiles())
 
-        val inflating = temporaryFolder.fixtureClient(directory, download = { _, _, file ->
-            ZipOutputStream(FileOutputStream(file)).use { zip ->
-                zip.putNextEntry(ZipEntry("0001.png"))
-                val block = ByteArray(64 * 1024)
-                repeat((UGOIRA_MAX_FRAME_EXPANDED_BYTES / block.size).toInt() + 1) { zip.write(block) }
-                zip.closeEntry()
-            }
-            BinaryResponse(200)
-        })
-        assertTrue(inflating.load("inflating", UgoiraSizeBucket.CARD).isFailure)
-        assertEquals(emptyList<String>(), directory.list().orEmpty().toList())
-    }
-
-    @Test
-    fun `a cached archive that fails to decode loses its timing, so the next load validates it again (ADR 0112)`() = runTest {
-        val directory = temporaryFolder.newFolder()
-        val broken = temporaryFolder.fixtureClient(directory, decode = { _, _, _, _ -> throw IOException("damaged frame") })
-
-        assertTrue(broken.load("damaged", UgoiraSizeBucket.CARD).isFailure)
-        assertFalse(File(directory, "damaged.zip.json").exists())
-
-        val reopened = temporaryFolder.fixtureClient(directory, download = { _, _, _ -> error("a valid archive is reused") })
-        assertTrue(reopened.load("damaged", UgoiraSizeBucket.CARD).isSuccess)
-        assertTrue(File(directory, "damaged.zip.json").exists())
-    }
-
-    @Test
-    fun `the client that failed to decode an archive validates it again before the next load (ADR 0112)`() = runTest {
-        val directory = temporaryFolder.newFolder()
-        val decodes = AtomicInteger()
-        val client = temporaryFolder.fixtureClient(directory, decode = { file, frames, size, publish ->
-            if (decodes.incrementAndGet() == 1) throw IOException("damaged frame")
-            decodeUgoiraFrames(file, frames, size, publish)
-        })
-
-        assertTrue(client.load("damaged", UgoiraSizeBucket.CARD).isFailure)
-        assertFalse(File(directory, "damaged.zip.json").exists())
-
-        assertTrue(client.load("damaged", UgoiraSizeBucket.CARD).isSuccess)
-        assertTrue(File(directory, "damaged.zip.json").exists())
-    }
-
-    @Test
-    fun `a cached archive whose bytes changed under a matching sidecar is downloaded again (ADR 0112)`() = runTest {
-        val directory = temporaryFolder.newFolder()
-        val downloads = AtomicInteger()
-        val download: (String, String, File) -> BinaryResponse = { _, _, file ->
-            downloads.incrementAndGet()
-            writeFrameZip(file)
-            BinaryResponse(200)
+        val inflating = File(temporaryFolder.newFolder(), "inflating.zip")
+        ZipOutputStream(FileOutputStream(inflating)).use { zip ->
+            zip.putNextEntry(ZipEntry("0001.png"))
+            val block = ByteArray(64 * 1024)
+            repeat((UGOIRA_MAX_FRAME_EXPANDED_BYTES / block.size).toInt() + 1) { zip.write(block) }
+            zip.closeEntry()
         }
-        assertTrue(temporaryFolder.fixtureClient(directory, download = download).warmArchive("swapped"))
-        val archive = File(directory, "swapped.zip")
-        val modified = archive.lastModified()
-        archive.writeBytes(ByteArray(archive.length().toInt()))
-        archive.setLastModified(modified)
-        assertNotNull(readUgoiraFrameMetadata(archive))
-
-        assertTrue(temporaryFolder.fixtureClient(directory, download = download).load("swapped", UgoiraSizeBucket.CARD).isSuccess)
-        assertEquals(2, downloads.get())
+        val host = ScriptedMediaHost(inflating.readBytes())
+        val bomb = temporaryFolder.fixtureClient(directory, host = host)
+        repeat(2) { assertTrue(bomb.load("inflating", UgoiraSizeBucket.CARD).isFailure) }
+        assertEquals(1, directory.spoolFiles().size)
+        assertEquals(1, host.wholeRequests)
     }
 
     @Test
-    fun `an offline copy of an archive with a damaged frame fails and leaves no copy (ADR 0230)`() = runTest {
+    fun `a complete archive whose decode fails without damage stays cached and plays on the next load (ADR 0112, 0239)`() = runIo {
         val directory = temporaryFolder.newFolder()
-        val client = temporaryFolder.fixtureClient(
-            directory,
-            frames = """[{"file":"0001.png","delay":50},{"file":"0002.png","delay":50}]""",
-            download = { _, _, file ->
-                writeFramesZip(file, "0001.png", "0002.png")
-                damageEntryData(file, "0002.png")
-                BinaryResponse(200)
-            },
-        )
-        val offline = File(temporaryFolder.newFolder("offline"), "animation.zip")
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val decodes = AtomicInteger()
+        val client = temporaryFolder.fixtureClient(directory, host = host, decode = { source, frames, size, publish ->
+            if (decodes.incrementAndGet() == 1) {
+                source.frame(frames.first())
+                throw IOException("undecodable frame")
+            }
+            decodeUgoiraFrames(source, frames, size, publish)
+        })
+        assertTrue(client.warmArchive("undecodable"))
+        assertEquals(1, directory.spoolFiles().size)
 
-        assertTrue(runCatching { client.copyArchiveForOffline("damaged", offline) }.isFailure)
+        assertTrue(client.load("undecodable", UgoiraSizeBucket.CARD).isFailure)
+        assertEquals(1, directory.spoolFiles().size)
 
-        assertFalse(offline.exists())
-        assertFalse(File(directory, "damaged.zip.json").exists())
+        assertTrue(client.load("undecodable", UgoiraSizeBucket.CARD).isSuccess)
+        assertEquals(1, host.wholeRequests)
     }
 
     @Test
-    fun `an offline archive that fails validation is left untouched (ADR 0112)`() = runTest {
+    fun `an offline copy of an archive with a frame that cannot inflate or fails its checksum fails, leaves no copy and discards the archive (ADR 0230, 0239)`() = runIo {
+        listOf(ZipLayout.SIZED_DEFLATED, ZipLayout.SIZED_STORED).forEach { layout ->
+            val directory = temporaryFolder.newFolder()
+            val damaged = File(temporaryFolder.newFolder(), "damaged.zip").apply {
+                writeBytes(frameZip("0001.png", "0002.png", layout = layout))
+                damageEntryData(this, "0002.png")
+            }
+            val client = temporaryFolder.fixtureClient(
+                directory,
+                frames = framesJson("0001.png", "0002.png"),
+                host = ScriptedMediaHost(damaged.readBytes()),
+            )
+            val offline = File(temporaryFolder.newFolder(), "animation.zip")
+
+            assertTrue("$layout", runCatching { client.copyArchiveForOffline("damaged", offline) }.isFailure)
+
+            assertFalse("$layout", offline.exists())
+            assertFalse("$layout", ugoiraMetadataFile(offline).exists())
+            assertEquals("$layout", emptyList<File>(), directory.spoolFiles())
+        }
+    }
+
+    @Test
+    fun `a saved offline copy whose stored frame has a flipped byte still plays, as it did before ADR 0239`() = runIo {
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
+            writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+            damageEntryData(this, "0001.png")
+        }
+        writeUgoiraFrameMetadata(saved, listOf(UgoiraFrameSpec("0001.png", 50)))
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(host = host, offlineArchiveLookup = { saved })
+
+        assertEquals(1, client.load("saved", UgoiraSizeBucket.CARD).getOrThrow().frames.size)
+
+        assertEquals(0, host.requests.size)
+    }
+
+    @Test
+    fun `a saved offline copy whose stored frame has a flipped byte still samples, as it did before ADR 0239`() = runIo {
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
+            writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+            damageEntryData(this, "0001.png")
+        }
+        writeUgoiraFrameMetadata(saved, listOf(UgoiraFrameSpec("0001.png", 50)))
+        val before = saved.readBytes()
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(host = host, offlineArchiveLookup = { saved })
+
+        assertTrue(client.sampleFrames("saved", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)) is FrameSample.Frames)
+
+        assertEquals(0, host.requests.size)
+        assertEquals(before.toList(), saved.readBytes().toList())
+    }
+
+    @Test
+    fun `an offline copy onto its own source whose frame fails its checksum fails and leaves that file (ADR 0239)`() = runIo {
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
+            writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+            damageEntryData(this, "0001.png")
+        }
+        writeUgoiraFrameMetadata(saved, listOf(UgoiraFrameSpec("0001.png", 50)))
+        val before = saved.readBytes()
+        val client = temporaryFolder.fixtureClient(host = ScriptedMediaHost(before), offlineArchiveLookup = { saved })
+
+        assertTrue(runCatching { client.copyArchiveForOffline("saved", saved) }.isFailure)
+
+        assertEquals(before.toList(), saved.readBytes().toList())
+    }
+
+    @Test
+    fun `a warm of an archive that lacks a listed frame reports failure and discards it, so the open page downloads it again (ADR 0112, 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"), host = host)
+
+        assertFalse(client.warmArchive("partial"))
+
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+        host.bytes = frameZip("0001.png", "0002.png")
+        assertEquals(2, client.load("partial", UgoiraSizeBucket.CARD).getOrThrow().frames.size)
+        assertEquals(2, host.wholeRequests)
+    }
+
+    @Test
+    fun `an offline copy of an animation already saved offline copies that file without credentials or a download (ADR 0112)`() = runIo {
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply { writeFramesZip(this, "0001.png") }
+        writeUgoiraFrameMetadata(saved, listOf(UgoiraFrameSpec("0001.png", 50)))
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(
+            host = host,
+            credentials = CancellingCredentialsProvider(CancellationException("no credentials")),
+            offlineArchiveLookup = { saved },
+        )
+        val copy = File(temporaryFolder.newFolder("copy"), "animation.zip")
+
+        client.copyArchiveForOffline("saved", copy)
+
+        assertEquals(saved.readBytes().toList(), copy.readBytes().toList())
+        assertNotNull(readUgoiraFrameMetadata(copy))
+        assertEquals(0, host.requests.size)
+    }
+
+    @Test
+    fun `sampling a cached archive whose frame is damaged discards it (ADR 0107, 0112)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png", "0002.png", layout = ZipLayout.SIZED_DEFLATED))
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png", "0002.png"), host = host)
+        assertTrue(client.warmArchive("cached"))
+        val archive = directory.spoolFiles().single()
+        damageEntryData(archive, "0002.png")
+
+        val sample = client.sampleFrames("cached", count = 2, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20))
+
+        assertFalse(sample is FrameSample.Frames)
+        assertEquals(1, host.wholeRequests)
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `sampling a cached archive whose stored frame fails its checksum discards it (ADR 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png"), host = host)
+        assertTrue(client.warmArchive("cached"))
+        damageEntryData(directory.spoolFiles().single(), "0001.png")
+
+        assertFalse(client.sampleFrames("cached", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)) is FrameSample.Frames)
+
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `sampling a fresh download whose stored frame fails its checksum shows nothing and caches nothing (ADR 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val damaged = File(temporaryFolder.newFolder("source"), "animation.zip").apply {
+            writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
+            damageEntryData(this, "0001.png")
+        }
+        val client = temporaryFolder.fixtureClient(directory, frames = framesJson("0001.png"), host = ScriptedMediaHost(damaged.readBytes()))
+
+        assertFalse(client.sampleFrames("fresh", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)) is FrameSample.Frames)
+
+        assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `an offline archive that fails validation is left untouched (ADR 0112)`() = runIo {
         val offline = File(temporaryFolder.newFolder("offline"), "animation.zip").apply { writeBytes(ByteArray(64) { 7 }) }
         writeUgoiraFrameMetadata(offline, listOf(UgoiraFrameSpec("0001.png", 50)))
-        val client = PixivUgoiraClient(
-            credentialsProvider = FixedCredentialsProvider,
-            httpClient = UnusedHttpClient,
-            archiveDirectory = temporaryFolder.newFolder("cache"),
-            offlineArchiveLookup = { offline },
-            metadataFetcher = { _, _ ->
-                TextResponse(200, """{"ugoira_metadata":{"zip_urls":{"medium":"https://example.test/a.zip"},"frames":[{"file":"0001.png","delay":50}]}}""")
-            },
-            zipDownloader = { _, _, file ->
-                writeFrameZip(file)
-                BinaryResponse(200)
-            },
-        )
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(host = host, offlineArchiveLookup = { offline })
 
         assertTrue(client.load("pinned", UgoiraSizeBucket.CARD).isSuccess)
 
+        assertEquals(1, host.wholeRequests)
         assertEquals(ByteArray(64) { 7 }.toList(), offline.readBytes().toList())
     }
 
     @Test
-    fun `pruning the archive store leaves an archive still being decoded (ADR 0112)`() = runTest {
-        val directory = temporaryFolder.newFolder()
-        repeat(130) { index -> File(directory, "stale-$index.zip").apply { writeBytes(byteArrayOf(1)); setLastModified(2_000L + index) } }
-        val decoding = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val client = temporaryFolder.fixtureClient(
-            directory,
-            download = { _, _, file ->
-                writeFrameZip(file)
-                if (file.name == "playing.zip") file.setLastModified(1_000L)
-                BinaryResponse(200)
-            },
-            decode = { file, frames, size, publish ->
-                decoding.complete(Unit)
-                release.await()
-                decodeUgoiraFrames(file, frames, size, publish)
-            },
-        )
-        val playing = async { client.load("playing", UgoiraSizeBucket.CARD) }
-        decoding.await()
-
-        assertTrue(client.warmArchive("fresh"))
-        assertTrue(File(directory, "playing.zip").isFile)
-
-        release.complete(Unit)
-        assertTrue(playing.await().isSuccess)
-    }
-
-    @Test
-    fun `a cached archive that no longer validates is downloaded again (ADR 0112)`() = runTest {
-        val directory = temporaryFolder.newFolder()
-        val downloads = AtomicInteger()
-        val download: (String, String, File) -> BinaryResponse = { _, _, file ->
-            downloads.incrementAndGet()
-            writeFrameZip(file)
-            BinaryResponse(200)
-        }
-        assertTrue(temporaryFolder.fixtureClient(directory, decode = { _, _, _, _ -> throw IOException("damaged frame") }, download = download)
-            .load("damaged", UgoiraSizeBucket.CARD).isFailure)
-        File(directory, "damaged.zip").writeBytes(ByteArray(64) { 7 })
-
-        assertTrue(temporaryFolder.fixtureClient(directory, download = download).load("damaged", UgoiraSizeBucket.CARD).isSuccess)
-        assertEquals(2, downloads.get())
-    }
-
-    @Test
-    fun `an offline archive that fails to decode keeps its timing (ADR 0112)`() = runTest {
+    fun `an offline archive that fails to decode keeps its timing (ADR 0112)`() = runIo {
         val offline = File(temporaryFolder.newFolder("offline"), "animation.zip")
         temporaryFolder.fixtureClient().copyArchiveForOffline("pinned", offline)
         val reopened = PixivUgoiraClient(
@@ -235,63 +294,44 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
-    fun `an archive over the compressed limit is not downloaded again (ADR 0112)`() = runTest {
-        val downloads = AtomicInteger()
-        val client = temporaryFolder.fixtureClient(download = { _, _, _ ->
-            downloads.incrementAndGet()
-            throw UgoiraArchiveTooLarge()
-        })
+    fun `pruning old frame lists keeps the one whose archive is still cached, so a fresh client plays it without credentials (ADR 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(
+            directory, host = host,
+            metadataFetcher = { postId, _ -> fixtureMetadata(framesJson("0001.png"), "https://example.test/$postId.zip") },
+        )
+        assertTrue(client.warmArchive("kept"))
+        val lists = File(directory, "metadata")
+        assertTrue(File(lists, "kept.json").setLastModified(HOUR_MS))
+        val uncached = File(lists, "uncached.json").apply { writeText("{}") }
+        assertTrue(uncached.setLastModified(2 * HOUR_MS))
+        repeat(UGOIRA_METADATA_MAX_FILES - 1) { File(lists, "newer-$it.json").writeText("{}") }
+
+        assertTrue(client.warmArchive("newest"))
+
+        assertFalse("pruning ran over both of the oldest lists", uncached.exists())
+        val fresh = temporaryFolder.fixtureClient(
+            directory,
+            host = host,
+            credentials = CancellingCredentialsProvider(CancellationException("no credentials")),
+        )
+        assertTrue(fresh.load("kept", UgoiraSizeBucket.CARD).isSuccess)
+    }
+
+    @Test
+    fun `an archive over the compressed limit is not downloaded again (ADR 0112)`() = runIo {
+        val host = ScriptedMediaHost(ByteArray((UGOIRA_MAX_COMPRESSED_BYTES + 1).toInt()))
+        val client = temporaryFolder.fixtureClient(host = host)
 
         assertTrue(client.load("huge", UgoiraSizeBucket.CARD).isFailure)
-        assertEquals(1, downloads.get())
+        assertEquals(1, host.wholeRequests)
         assertEquals(FrameSample.Unreadable, client.sampleFrames("huge", count = 2, sizePx = 2, NetworkBudget(maxBytes = 1L shl 20)))
-        assertEquals(2, downloads.get())
+        assertEquals(2, host.wholeRequests)
     }
 
-    @Test
-    fun `clearing the disposable cache while playback decodes keeps the archive and reports false (ADR 0112)`() = runTest {
-        val directory = temporaryFolder.newFolder()
-        val decoding = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val client = temporaryFolder.fixtureClient(directory, decode = { file, frames, size, publish ->
-            decoding.complete(Unit)
-            release.await()
-            decodeUgoiraFrames(file, frames, size, publish)
-        })
-        val playing = async { client.load("playing", UgoiraSizeBucket.CARD) }
-        decoding.await()
-
-        assertFalse(client.clearDisposableCache())
-        assertTrue(File(directory, "playing.zip").isFile)
-
-        release.complete(Unit)
-        assertTrue(playing.await().isSuccess)
-    }
-
-    @Test
-    fun `pruning the archive store leaves an archive still being fetched (ADR 0112)`() = runTest {
-        val directory = temporaryFolder.newFolder()
-        repeat(130) { index -> File(directory, "stale-$index.zip").apply { writeBytes(byteArrayOf(1)); setLastModified(2_000L + index) } }
-        val fetching = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val client = temporaryFolder.fixtureClient(directory, download = { _, _, file ->
-            writeFrameZip(file)
-            if (file.name == "busy.zip") {
-                file.setLastModified(1_000L)
-                fetching.countDown()
-                release.await(5, TimeUnit.SECONDS)
-            }
-            BinaryResponse(200)
-        })
-        val busy = async { client.warmArchive("busy") }
-        runCurrent()
-        assertTrue(fetching.await(5, TimeUnit.SECONDS))
-
-        assertTrue(client.warmArchive("fresh"))
-        assertTrue(File(directory, "busy.zip").isFile)
-        assertFalse(File(directory, "stale-0.zip").exists())
-
-        release.countDown()
-        assertTrue(busy.await())
+    private companion object {
+        const val CLOCK_STEP_MS = 5L
+        const val HOUR_MS = 3_600_000L
     }
 }

@@ -23,6 +23,7 @@ import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
+import org.junit.Assume.assumeFalse
 
 internal suspend fun MediaSpool.completeAfterRestart(host: ScriptedMediaHost, request: SpoolRequest, next: ByteArray): Triple<SpoolEntry, Long, Long> {
     host.holdWholeAfter = HELD_BEFORE_RESTART
@@ -39,6 +40,14 @@ internal suspend fun MediaSpool.completeAfterRestart(host: ScriptedMediaHost, re
 }
 
 private const val HELD_BEFORE_RESTART = 64L * 1024
+
+internal suspend fun <T> readOnly(directory: File, block: suspend () -> T): T = try {
+    directory.setWritable(false)
+    assumeFalse(directory.canWrite())
+    block()
+} finally {
+    directory.setWritable(true)
+}
 
 internal class ScriptedMediaHost(
     @Volatile var bytes: ByteArray,

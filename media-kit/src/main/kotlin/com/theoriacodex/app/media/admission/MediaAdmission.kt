@@ -1,11 +1,13 @@
 package com.theoriacodex.app.media.admission
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 enum class AdmissionRole {
@@ -30,6 +32,31 @@ class MediaAdmission(
     private var batches = 0
 
     fun transfer(): AdmissionTransfer = AdmissionTransfer(this)
+
+    internal val waitingSteps: Int get() = read { waiting.size }
+
+    suspend fun <T> admitted(role: StateFlow<AdmissionRole>, step: suspend () -> T): T {
+        val transfer = transfer()
+        val consumer = transfer.join(role.value)
+        return try {
+            coroutineScope {
+                val follow = launch(Dispatchers.Unconfined) {
+                    try {
+                        role.collect { consumer.role = it }
+                    } finally {
+                        consumer.close()
+                    }
+                }
+                try {
+                    transfer.withTurn(step)
+                } finally {
+                    follow.cancel()
+                }
+            }
+        } finally {
+            consumer.close()
+        }
+    }
 
     fun <T> batch(block: () -> T): T {
         synchronized(lock) { batches++ }

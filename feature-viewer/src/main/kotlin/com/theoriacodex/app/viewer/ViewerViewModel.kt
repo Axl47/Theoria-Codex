@@ -88,9 +88,9 @@ class ViewerViewModel(
     private val sessionJobs = mutableMapOf<ViewerWorkKey, Job>()
     private val recordedVisiblePosts = mutableSetOf<PostId>()
     private val prefetchConsumers = mutableMapOf<ViewerPrefetchTarget, AdmissionConsumer>()
-    private val gifRoles = mutableMapOf<ViewerPrefetchTarget, MutableStateFlow<AdmissionRole>>()
+    private val spoolRoles = mutableMapOf<ViewerPrefetchTarget, MutableStateFlow<AdmissionRole>>()
     private var desiredPrefetchTargets = emptySet<ViewerPrefetchTarget>()
-    private val downloadingGifs = mutableMapOf<ViewerMediaKey, Job>()
+    private val downloadingSpools = mutableMapOf<ViewerMediaKey, Job>()
     private val prefetchLedger = ViewerPrefetchLedger()
     private val firstMediaShown = MutableStateFlow(false)
     private var lastCurrentPostId: PostId? = null
@@ -441,14 +441,19 @@ class ViewerViewModel(
             }
             return
         }
-        if (media.kind == ViewerMediaKind.GIF) {
+        if (media.kind == ViewerMediaKind.GIF || media.kind == ViewerMediaKind.UGOIRA) {
             val role = MutableStateFlow(request.role)
-            gifRoles[request.target] = role
+            spoolRoles[request.target] = role
             launchSessionJob(key, CoroutineStart.UNDISPATCHED) {
-                awaitCurrentSettled()
-                runGifPrefetch(session, request, media, role)
+                if (media.kind == ViewerMediaKind.GIF) {
+                    awaitCurrentSettled()
+                    runSpoolPrefetch(session, request, media, role, ::awaitCurrentSettled)
+                } else {
+                    awaitFirstMediaShown()
+                    runSpoolPrefetch(session, request, media, role)
+                }
             }.invokeOnCompletion {
-                synchronized(lock) { gifRoles.remove(request.target, role) }
+                synchronized(lock) { spoolRoles.remove(request.target, role) }
             }
             return
         }
@@ -466,7 +471,7 @@ class ViewerViewModel(
 
     private fun cancelPrefetch(key: ViewerWorkKey.Prefetch) {
         prefetchConsumers.remove(key.target)?.close()
-        gifRoles -= key.target
+        spoolRoles -= key.target
         sessionJobs.remove(key)?.cancel()
     }
 
@@ -490,18 +495,19 @@ class ViewerViewModel(
         }
     }
 
-    private suspend fun runGifPrefetch(
+    private suspend fun runSpoolPrefetch(
         session: ViewerSessionIdentity,
         request: ViewerPrefetchRequest,
         media: ViewerMediaState,
         role: StateFlow<AdmissionRole>,
+        hold: suspend () -> Unit = {},
     ) {
         val job = currentCoroutineContext().job
-        synchronized(lock) { downloadingGifs[request.key] = job }
+        synchronized(lock) { downloadingSpools[request.key] = job }
         try {
-            runPrefetch(session, request, media, role, ::awaitCurrentSettled)
+            runPrefetch(session, request, media, role, hold)
         } finally {
-            synchronized(lock) { downloadingGifs.remove(request.key, job) }
+            synchronized(lock) { downloadingSpools.remove(request.key, job) }
         }
     }
 
@@ -549,14 +555,14 @@ class ViewerViewModel(
                 .mapNotNull { request -> mediaFor(request.key)?.let { media -> request to media } }
                 .toList()
             val wantedTargets = wanted.map { (request, _) -> request.target }.toSet()
-            val gifKeys = downloadingGifs.filter { (key, job) -> key == current.currentMedia?.key && job.isActive }.keys
+            val downloadingKeys = downloadingSpools.filter { (key, job) -> key == current.currentMedia?.key && job.isActive }.keys
             val prefetches = sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>()
-            desiredPrefetchTargets = wantedTargets + prefetches.map(ViewerWorkKey.Prefetch::target).filter { target -> target.key in gifKeys }
+            desiredPrefetchTargets = wantedTargets + prefetches.map(ViewerWorkKey.Prefetch::target).filter { target -> target.key in downloadingKeys }
             val roles = wanted.associate { (request, _) -> request.target to request.role }
             admission.batch {
                 prefetches.filterNot { key -> key.target in desiredPrefetchTargets }.forEach(::cancelPrefetch)
                 prefetchConsumers.forEach { (target, consumer) -> consumer.role = roles[target] ?: AdmissionRole.ACTIVE }
-                gifRoles.forEach { (target, role) -> role.value = roles[target] ?: AdmissionRole.ACTIVE }
+                spoolRoles.forEach { (target, role) -> role.value = roles[target] ?: AdmissionRole.ACTIVE }
                 wanted.sortedByDescending { (request, _) -> request.role }.forEach { (request, media) ->
                     if (ViewerWorkKey.Prefetch(request.target) !in sessionJobs) launchPrefetch(session, request, media)
                 }
@@ -587,7 +593,7 @@ class ViewerViewModel(
         prefetchLedger.clear()
         prefetchConsumers.values.toList().forEach(AdmissionConsumer::close)
         prefetchConsumers.clear()
-        gifRoles.clear()
+        spoolRoles.clear()
         sessionJobs.values.toList().forEach(Job::cancel)
         sessionJobs.clear()
     }

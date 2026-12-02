@@ -295,12 +295,13 @@ internal class DefaultTheoriaAppContainer(
         credentialsProvider = accountStore,
         httpClient = sourceHttpClient,
         tokenCoordinator = pixivTokenCoordinator,
-        archiveDirectory = File(appContext.cacheDir, "theoria_codex/pixiv/ugoira"),
+        archiveDirectory = File(appContext.cacheDir, "ugoira"),
         offlineArchiveLookup = { id ->
             offlineStore.find(PostId(SourceKey.PIXIV, id))?.full?.localPath?.let(::File)
         },
         metadataCache = pixivUgoiraMetadataCache,
         downloadClient = httpClients.downloads,
+        retiredArchiveDirectory = File(appContext.cacheDir, "theoria_codex/pixiv/ugoira"),
     )
     private val allPotentialSourceRegistry = RealAdapterRegistry(
         credentialsProvider = accountStore,
