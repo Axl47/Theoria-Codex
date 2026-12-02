@@ -2,6 +2,7 @@ package com.theoriacodex.app.update
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class ChangelogSection(
@@ -11,18 +12,45 @@ data class ChangelogSection(
     val bullets: List<String> = emptyList(),
 )
 
+@Serializable
 data class RemoteUpdate(
-    val releaseId: Long,
-    val tagName: String,
-    val versionCode: Int,
-    val commitShaShort: String,
-    val assetDownloadUrl: String,
-    val assetSizeBytes: Long?,
+    @SerialName("releaseId")
+    val releaseId: Long = 0L,
+    @SerialName("tagName")
+    val tagName: String = "",
+    @SerialName("versionCode")
+    val versionCode: Int = 0,
+    @SerialName("commitShaShort")
+    val commitShaShort: String = "",
+    @SerialName("assetDownloadUrl")
+    val assetDownloadUrl: String = "",
+    @SerialName("assetSizeBytes")
+    val assetSizeBytes: Long? = null,
+    @SerialName("releaseName")
     val releaseName: String? = null,
+    @SerialName("publishedAtEpochMs")
     val publishedAtEpochMs: Long? = null,
+    @SerialName("changelogMarkdown")
     val changelogMarkdown: String = "",
-    val changelogSections: List<ChangelogSection> = emptyList(),
+) {
+    @Transient
+    val changelogSections: List<ChangelogSection> = ReleaseChangelogParser.parse(changelogMarkdown)
+}
+
+@Serializable
+data class ReleaseFeedCache(
+    @SerialName("entries")
+    val entries: List<RemoteUpdate> = emptyList(),
+    @SerialName("etag")
+    val etag: String? = null,
 )
+
+internal val newestReleaseFirst: Comparator<RemoteUpdate> =
+    compareByDescending(RemoteUpdate::versionCode)
+        .thenByDescending { it.publishedAtEpochMs ?: Long.MIN_VALUE }
+        .thenByDescending(RemoteUpdate::releaseId)
+
+internal fun List<RemoteUpdate>.newestRelease(): RemoteUpdate? = minWithOrNull(newestReleaseFirst)
 
 data class ParsedMainReleaseTag(
     val versionCode: Int,

@@ -303,13 +303,7 @@ class SettingsViewModel(
             SettingsAction.ClearFullImageCache -> launchMutation {
                 dependencies.cacheRepository.clearFullImageCache()
             }
-            SettingsAction.OpenChangelog -> {
-                if (!state.value.changelogLoading) {
-                    updateState { copy(changelogLoading = true) }
-                    effectChannel.trySend(SettingsEffect.LoadChangelog)
-                }
-            }
-            SettingsAction.ChangelogRequestFinished -> updateState { copy(changelogLoading = false) }
+            SettingsAction.OpenChangelog -> effectChannel.trySend(SettingsEffect.ShowChangelog)
             else -> return false
         }
         return true

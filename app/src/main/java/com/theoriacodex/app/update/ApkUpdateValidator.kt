@@ -5,14 +5,24 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import java.io.File
 import java.security.MessageDigest
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+fun interface ApkValidator {
+    suspend fun validate(apkFile: File, expectedVersionCode: Int): Result<Unit>
+}
 
 class ApkUpdateValidator(
     private val context: Context,
-) {
-    fun validate(
+    private val io: CoroutineContext = Dispatchers.IO,
+) : ApkValidator {
+    override suspend fun validate(
         apkFile: File,
         expectedVersionCode: Int,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = withContext(io) { runCatching { inspect(apkFile, expectedVersionCode) } }
+
+    private fun inspect(apkFile: File, expectedVersionCode: Int) {
         val packageManager = context.packageManager
         val archiveInfo = packageManager.readArchivePackageInfo(apkFile)
             ?: error("Downloaded update APK is unreadable")

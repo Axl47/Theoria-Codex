@@ -276,9 +276,7 @@ private fun SettingsHomeGroups(
         SettingsRowDivider()
         SettingsRow(
             SettingDestinations.WhatsNew.title,
-            "Loading release history…".takeIf { state.changelogLoading },
-            Icons.Default.NewReleases,
-            enabled = !state.changelogLoading,
+            icon = Icons.Default.NewReleases,
             onClick = { onAction(SettingsAction.OpenChangelog) },
         )
         if (showDiagnostics) {

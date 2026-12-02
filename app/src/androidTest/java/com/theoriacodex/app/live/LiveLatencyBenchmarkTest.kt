@@ -145,10 +145,11 @@ class LiveLatencyBenchmarkTest {
         val registry = owner.sources.registry
         val source = registry.availableSources().firstOrNull { it.id == id } ?: return JSONObject().put("unavailable", true)
         val adapter = requireNotNull(registry.adapterFor(source))
-        val tabs = owner.data.uiRestoreRepository
-        val previousTab = runBlocking {
+        val tabs = owner.data.homeTabs
+        val previousTab = tabs.lastTab
+        runBlocking {
             clearDisposableCaches(owner)
-            tabs.getLastTab().also { tabs.setLastTab(TopLevelDestination.Library.route) }
+            tabs.save(TopLevelDestination.Library.route)
         }
         try {
             val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
@@ -162,7 +163,7 @@ class LiveLatencyBenchmarkTest {
                 report
             }
         } finally {
-            runBlocking { previousTab?.let { tabs.setLastTab(it) } }
+            runBlocking { previousTab?.let { tabs.save(it) } }
         }
     }
 
@@ -253,13 +254,13 @@ class LiveLatencyBenchmarkTest {
         val owner = runBlocking { container() }
         val queries = owner.data.queryRepository
         val keys = listOf(LAST_ACTIVE_QUERY_KEY, modeKey(QueryMode.Unified))
-        val tabs = owner.data.uiRestoreRepository
-        val previousTab = runBlocking { tabs.getLastTab() }
+        val tabs = owner.data.homeTabs
+        val previousTab = tabs.lastTab
         val previous: List<Pair<String, Query>> = runBlocking {
             if (clearCaches) clearDisposableCaches(owner)
             val saved = keys.mapNotNull { key -> queries.observeAppliedQuery(key).first()?.let { key to it } }
             keys.forEach { key -> queries.upsertAppliedQuery(key, defaultQuery()) }
-            tabs.setLastTab(TopLevelDestination.Search.route)
+            tabs.save(TopLevelDestination.Search.route)
             saved
         }
         try {
@@ -267,7 +268,7 @@ class LiveLatencyBenchmarkTest {
         } finally {
             runBlocking {
                 previous.forEach { (key, query) -> queries.upsertAppliedQuery(key, query) }
-                previousTab?.let { tabs.setLastTab(it) }
+                previousTab?.let { tabs.save(it) }
             }
         }
     }

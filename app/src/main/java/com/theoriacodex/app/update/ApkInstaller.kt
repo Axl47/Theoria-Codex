@@ -3,9 +3,8 @@ package com.theoriacodex.app.update
 import java.io.File
 
 interface ApkInstaller {
-    fun launchInstaller(apkFile: File): Result<Unit>
+    fun canPresent(): Boolean
+    fun hasInstallPermission(): Boolean
+    fun prepareInstaller(apkFile: File): () -> Unit
+    fun openPermissionSettings()
 }
-
-class UnknownSourcesPermissionRequiredException(
-    message: String = "Unknown sources permission is not granted",
-) : IllegalStateException(message)

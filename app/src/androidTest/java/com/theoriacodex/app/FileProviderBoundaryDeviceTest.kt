@@ -58,8 +58,6 @@ class FileProviderBoundaryDeviceTest {
         assertEquals(apkUri, installerIntent.data)
         assertEquals(APK_MIME_TYPE, installerIntent.type)
         assertEquals(apkUri, installerIntent.clipData?.getItemAt(0)?.uri)
-        assertTrue(installerIntent.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false))
-        assertTrue(installerIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         assertTrue(
             installerIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0,
         )

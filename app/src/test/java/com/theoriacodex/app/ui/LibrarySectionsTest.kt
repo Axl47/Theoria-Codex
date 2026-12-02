@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.di.legacyTabSections
 import com.theoriacodex.app.library.LibrarySection
 import org.junit.Assert.assertEquals
 import org.junit.Test

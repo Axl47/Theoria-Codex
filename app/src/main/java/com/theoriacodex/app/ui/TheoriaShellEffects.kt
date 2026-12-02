@@ -23,13 +23,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.theoriacodex.app.statistics.observeAppBackground
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.theoriacodex.app.BuildConfig
 import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellEffect
 import com.theoriacodex.app.appshell.AppShellUiState
@@ -42,9 +39,6 @@ import com.theoriacodex.app.settings.SettingsEffect
 import com.theoriacodex.app.ui.components.MutationFeedbackHost
 import com.theoriacodex.app.ui.routes.CollectRouteEffects
 import com.theoriacodex.app.ui.routes.PixivAuthorizationCallbackEffect
-import com.theoriacodex.app.update.PendingPostInstallChangelog
-import com.theoriacodex.app.update.StartupUpdateWorkflowEffect
-import com.theoriacodex.app.update.mergeReleaseHistory
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import kotlinx.coroutines.flow.collect
 
@@ -77,27 +71,20 @@ internal fun ShellOwnerHosts(shell: TheoriaShell) {
 }
 
 @Composable
-internal fun ShellStartupEffects(shell: TheoriaShell, appShellState: AppShellUiState) {
+internal fun ShellStartupEffects(shell: TheoriaShell) {
     val appContext = shell.appContext
     val appShellOwner = shell.appShellOwner
-    LaunchedEffect(appShellState.readyToEnterApp, shell.navReady) {
-        if (appShellState.readyToEnterApp && !shell.navReady) shell.completeAppStartup()
-    }
+    LaunchedEffect(shell.owners.settings) { shell.owners.settings.onAction(SettingsAction.RefreshAccounts) }
     LaunchedEffect(appShellOwner) {
         appShellOwner.effects.collect { effect ->
             when (effect) {
-                is AppShellEffect.Startup -> when (effect.effect) {
-                    StartupUpdateWorkflowEffect.ContinueToApp -> Unit
-                    StartupUpdateWorkflowEffect.OpenUnknownSourcesSettings -> openUnknownSourcesSettings(appContext)
-                    is StartupUpdateWorkflowEffect.InstallerOpened -> Unit
-                }
+                is AppShellEffect.UpdateFailed -> shell.toast(effect.message)
             }
         }
     }
     LaunchedEffect(appShellOwner, shell.container) {
         appShellOwner.beginStartup(
-            shell.updates.startupUpdater, shell.updates.feedClient,
-            installedAppVersionCode(appContext), BuildConfig.UPDATER_ENABLED,
+            shell.updates.updater, installedAppVersionCode(appContext), shell.updates.enabled,
         )
     }
 }
@@ -130,8 +117,7 @@ internal fun ShellIncomingUriEffects(
         onCompleted = { failure -> shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(failure)) },
     )
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
-    LaunchedEffect(shell.navReady, pendingCodexImport) {
-        if (!shell.navReady) return@LaunchedEffect
+    LaunchedEffect(pendingCodexImport) {
         val pending = pendingCodexImport ?: return@LaunchedEffect
         val uri = pending.value.toUri()
         runCatching {
@@ -140,18 +126,18 @@ internal fun ShellIncomingUriEffects(
         shell.owners.codexImports.start(uri.toString())
         appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending))
     }
-    LaunchedEffect(shell.navReady) {
-        if (!shell.navReady) return@LaunchedEffect
+    LaunchedEffect(shell) {
         val customSites = shell.container.customSites
         customSites.linkAfterSetup.filterNotNull().collect { link ->
             customSites.clearLinkAfterSetup()
+            shell.awaitNavGraph()
             shell.openExternalContent(link.toUri())
         }
     }
     val pendingExternalContent = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.EXTERNAL_CONTENT }
-    LaunchedEffect(shell.navReady, pendingExternalContent) {
-        if (!shell.navReady) return@LaunchedEffect
+    LaunchedEffect(pendingExternalContent) {
         val pending = pendingExternalContent ?: return@LaunchedEffect
+        shell.awaitNavGraph()
         shell.openExternalContent(pending.value.toUri())
         appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending))
     }
@@ -160,10 +146,11 @@ internal fun ShellIncomingUriEffects(
 
 @Composable
 private fun ShellSeriesNotificationEffect(shell: TheoriaShell) {
-    LaunchedEffect(shell.navReady) {
-        if (!shell.navReady) return@LaunchedEffect
+    LaunchedEffect(shell) {
         SeriesNotificationActivity.opened.filterNotNull().collect { link ->
             SeriesNotificationActivity.opened.value = null
+            shell.appShellOwner.onAction(AppShellAction.ExternalEntry)
+            shell.awaitNavGraph()
             shell.navController.navigate(AppRoute.series(link.series, link.entry))
         }
     }
@@ -200,10 +187,7 @@ internal fun PagerScrollFocusEffect(pagerState: PagerState) {
 }
 
 @Composable
-internal fun ShellFollowAndSettingsEffects(
-    shell: TheoriaShell,
-    latestInstalledChangelog: PendingPostInstallChangelog?,
-) {
+internal fun ShellFollowAndSettingsEffects(shell: TheoriaShell) {
     val appContext = shell.appContext
     val owners = shell.owners
     val codexCollection = codexCollectionOwner(shell.data)
@@ -216,24 +200,10 @@ internal fun ShellFollowAndSettingsEffects(
                 effect.message,
                 if (effect.long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
             ).show()
-            SettingsEffect.LoadChangelog -> loadReleaseHistory(shell, latestInstalledChangelog)
+            SettingsEffect.ShowChangelog -> shell.appShellOwner.openWhatsNew(shell.updates.updater)
             SettingsEffect.ThumbnailCacheCleared -> codexCollection.thumbnailCacheCleared()
             SettingsEffect.NavigateToSettings -> shell.showSettingsRoute()
         }
-    }
-}
-
-private suspend fun loadReleaseHistory(shell: TheoriaShell, latestInstalledChangelog: PendingPostInstallChangelog?) {
-    try {
-        val remoteHistory = shell.updates.feedClient.mainPrereleaseHistory(limit = 50).getOrElse { emptyList() }
-        val merged = mergeReleaseHistory(remoteHistory = remoteHistory, localCurrent = latestInstalledChangelog)
-        if (merged.isEmpty()) {
-            shell.toast("No changelog available yet")
-        } else {
-            shell.overlays.releaseHistoryEntries = merged
-        }
-    } finally {
-        shell.owners.settings.onAction(SettingsAction.ChangelogRequestFinished)
     }
 }
 
@@ -241,20 +211,20 @@ private suspend fun loadReleaseHistory(shell: TheoriaShell, latestInstalledChang
 internal fun HomeTabEffects(shell: TheoriaShell, currentRoute: String?) {
     val navigation = shell.navigation
     val pagerState = navigation.pagerState
-    val onHome = shell.navReady && currentRoute == AppRoute.Home
+    val onHome = currentRoute == AppRoute.Home
     var homeTabRestoreComplete by remember { mutableStateOf(false) }
     var persistedHomeTabRoute by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(shell.navReady, currentRoute) {
+    LaunchedEffect(currentRoute) {
         if (!onHome) return@LaunchedEffect
         pagerState.scrollToRoute(navigation.homeTabRoute)
         homeTabRestoreComplete = true
     }
-    LaunchedEffect(shell.navReady, currentRoute, homeTabRestoreComplete, pagerState.currentPage, pagerState.isScrollInProgress) {
+    LaunchedEffect(currentRoute, homeTabRestoreComplete, pagerState.currentPage, pagerState.isScrollInProgress) {
         if (!onHome || !homeTabRestoreComplete || pagerState.isScrollInProgress) return@LaunchedEffect
         val route = TopLevelDestination.entries[pagerState.currentPage.coerceIn(0, TopLevelDestination.entries.lastIndex)].route
         navigation.homeTabRoute = route
         if (persistedHomeTabRoute != route) {
-            shell.data.uiRestoreRepository.setLastTab(route)
+            shell.data.homeTabs.save(route)
             persistedHomeTabRoute = route
         }
     }
@@ -279,14 +249,4 @@ internal fun ShellPlatformEffects(shell: TheoriaShell, currentRoute: String?) {
         orientationLock = orientationLock,
         orientation = LocalConfiguration.current.orientation,
     )
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val appShellOwner = shell.appShellOwner
-    val appContext = shell.appContext
-    DisposableEffect(lifecycleOwner, appShellOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) appShellOwner.onInstallerReturn(installedAppVersionCode(appContext))
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 }

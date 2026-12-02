@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshotFlow
 import com.theoriacodex.app.series.openExtensions
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.settings.SettingsPage
@@ -14,7 +13,6 @@ import com.theoriacodex.app.settings.rememberPictureTagsEntry
 import com.theoriacodex.app.settings.rememberSettingsBackupEntry
 import com.theoriacodex.app.settings.sites.rememberCustomSitesEntry
 import com.theoriacodex.app.ui.routes.SettingsDestinationStateBoundary
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -46,7 +44,7 @@ internal fun TheoriaShell.openSettings(page: SettingsPage = SettingsPage.HOME, s
 
 internal fun TheoriaShell.showSettingsRoute() {
     scope.launch {
-        snapshotFlow { navReady }.first { ready -> ready }
+        awaitNavGraph()
         if (navigation.currentRoute != AppRoute.Settings) navController.navigate(AppRoute.Settings)
     }
 }

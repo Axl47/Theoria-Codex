@@ -2,19 +2,11 @@ package com.theoriacodex.app.ui
 
 import android.net.Uri
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
@@ -46,23 +38,19 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
 import com.theoriacodex.app.tags.PostTagSavedTags
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.theoriacodex.uikit.R
 import com.theoriacodex.app.ui.components.PostMenuActions
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.media.copyPostTagsToClipboard
 import com.theoriacodex.app.media.copyTextToClipboard
 import com.theoriacodex.app.appshell.AppShellUiState
 import com.theoriacodex.app.appshell.AppShellViewModel
-import com.theoriacodex.app.appshell.StartupUpdateChoice
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.codex.SaveToCodexSheet
 import com.theoriacodex.app.codex.ChosenCodex
@@ -75,14 +63,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.ui.navigation.LocalTriageOpener
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.tags.PostTagContextProvider
 import com.theoriacodex.app.ui.routes.ActiveProfileCoordinationEffect
 import com.theoriacodex.app.ui.routes.CredentialRecoveryOverlay
 import com.theoriacodex.app.ui.routes.SaveToCodexDestinationStateBoundary
 import com.theoriacodex.app.ui.theme.TheoriaNightTheme
-import com.theoriacodex.app.update.StartupUpdateState
-import com.theoriacodex.app.update.toReleaseHistoryEntry
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
@@ -137,18 +124,21 @@ private fun TheoriaAppShellContent(
             }
         }
     }
-    ShellStartupEffects(shell, appShellState)
+    ShellStartupEffects(shell)
     ShellIncomingUriEffects(shell, appShellState, incomingUri, onIncomingUriConsumed)
     val backStackEntry by shell.navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     ShellUsageEffect(shell, currentRoute, backStackEntry?.arguments?.getString("codexId"))
     PagerScrollFocusEffect(shell.navigation.pagerState)
-    ShellFollowAndSettingsEffects(shell, appShellState.latestInstalledChangelog)
+    ShellFollowAndSettingsEffects(shell)
     HomeTabEffects(shell, currentRoute)
     ShellPlatformEffects(shell, currentRoute)
     ActiveProfileCoordinationEffect(
         settingsRepository = shell.data.settingsRepository,
-        onProfileChanged = { profile -> shell.workflows.likesCodexSync.ensureProfileCodex(profile) },
+        onProfileChanged = { profile ->
+            runCatchingPreservingCancellation { shell.workflows.likesCodexSync.ensureProfileCodex(profile) }
+                .onFailure { Diagnostics.report("startup", "The profile's Likes Codex could not be created", it) }
+        },
     )
     val savedTags = rememberPostTagSavedTags(shell)
     ShellCompositionLocals(shell) {
@@ -162,11 +152,7 @@ private fun TheoriaAppShellContent(
             ) {
                 TheoriaNightTheme {
                     ShellOverlaySheets(shell)
-                    if (shell.navReady) {
-                        TheoriaNavigationSurface(shell, currentRoute)
-                    } else {
-                        StartupSurface(shell, appShellState)
-                    }
+                    TheoriaNavigationSurface(shell, currentRoute)
                     ShellLiftOverlay(shell)
                     ShellHiddenTagsSheet(shell)
                     ShellDialogs(shell, appShellState)
@@ -205,46 +191,7 @@ private fun ShellOverlaySheets(shell: TheoriaShell) {
 }
 
 @Composable
-private fun StartupSurface(shell: TheoriaShell, appShellState: AppShellUiState) {
-    val appShellOwner = shell.appShellOwner
-    val startup = appShellState.startup
-    val promptRemote = startup.choice
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.theoria_splash_mark),
-            contentDescription = "Theoria splash",
-            modifier = Modifier.size(180.dp),
-        )
-        if (startup.updateState is StartupUpdateState.AwaitingUserChoice && promptRemote != null) {
-            StartupUpdatePromptCard(
-                releases = appShellState.startupReleaseHistory.ifEmpty { listOf(promptRemote.toReleaseHistoryEntry()) },
-                installedVersionCode = rememberInstalledVersionCode(shell),
-                actionEnabled = !startup.actionLocked,
-                onYes = { appShellOwner.chooseUpdate(StartupUpdateChoice.INSTALL) },
-                onNo = { appShellOwner.chooseUpdate(StartupUpdateChoice.SKIP) },
-                onRemindLater = { appShellOwner.chooseUpdate(StartupUpdateChoice.REMIND_LATER) },
-            )
-        } else {
-            if (startup.updateState !is StartupUpdateState.Failed) CircularProgressIndicator()
-            Text(text = startup.statusMessage, color = Color.White)
-            if (startup.awaitingInstallerReturn) {
-                TextButton(
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
-                    onClick = appShellOwner::continueCurrentVersion,
-                ) {
-                    Text(text = "Continue current version", color = Color.White)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberInstalledVersionCode(shell: TheoriaShell): Int =
+internal fun rememberInstalledVersionCode(shell: TheoriaShell): Int =
     remember(shell.appContext) { installedAppVersionCode(shell.appContext) }
 
 @Composable
@@ -320,22 +267,8 @@ private fun TheoriaNavHost(
 
 @Composable
 private fun ShellDialogs(shell: TheoriaShell, appShellState: AppShellUiState) {
-    val overlays = shell.overlays
     if (shell.pendingSave.visible && shell.pendingSave.posts.isNotEmpty()) SaveToCodexOverlay(shell)
-    appShellState.postInstallChangelog?.let { changelog ->
-        PostInstallChangelogDialog(
-            releases = appShellState.postInstallReleaseHistory.ifEmpty { listOf(changelog.toReleaseHistoryEntry()) },
-            installedVersionCode = rememberInstalledVersionCode(shell),
-            onDismiss = shell.appShellOwner::dismissPostInstallChangelog,
-        )
-    }
-    overlays.releaseHistoryEntries?.let { entries ->
-        ReleaseHistoryDialog(
-            releases = entries,
-            installedVersionCode = rememberInstalledVersionCode(shell),
-            onDismiss = { overlays.releaseHistoryEntries = null },
-        )
-    }
+    ShellUpdateHost(shell, appShellState)
     LibraryTransferDialogs(
         shell.transfers,
         onOpenPost = { item -> shell.openDownloadedPost(item) },
@@ -441,15 +374,13 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
 @Composable
 internal fun rememberSourceHealth(shell: TheoriaShell): SourceHealth {
     val outages = shell.sources.outages
-    LaunchedEffect(shell.navReady) {
-        if (shell.navReady) {
-            startSourceHealthCheck(shell.scope, shell.sources.healthCheck) {
-                val keyedSiteIds = shell.container.customSites.sites.value.filter { it.hasCredentials }.mapTo(HashSet()) { it.sourceId }
-                startupCheckSources(shell.sources.availableSources.value.inPresentationOrder(), keyedSiteIds)
-            }
-            shell.scope.launch(kotlinx.coroutines.Dispatchers.IO) { shell.sources.warmConnections() }
-            shell.scope.launch { runCatchingPreservingCancellation { shell.sources.pixivTokens.activeTokens() } }
+    LaunchedEffect(shell) {
+        startSourceHealthCheck(shell.scope, shell.sources.healthCheck) {
+            val keyedSiteIds = shell.container.customSites.sites.value.filter { it.hasCredentials }.mapTo(HashSet()) { it.sourceId }
+            startupCheckSources(shell.sources.availableSources.value.inPresentationOrder(), keyedSiteIds)
         }
+        shell.scope.launch(kotlinx.coroutines.Dispatchers.IO) { shell.sources.warmConnections() }
+        shell.scope.launch { runCatchingPreservingCancellation { shell.sources.pixivTokens.activeTokens() } }
     }
     val issues by produceState(emptyMap<SourceKey, HostOutageKind>(), outages) {
         val extensions = shell.container.extensionSites

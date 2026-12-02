@@ -11,36 +11,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun StartupUpdatePromptActions(
-    actionEnabled: Boolean,
-    onYes: () -> Unit,
-    onNo: () -> Unit,
+internal fun UpdatePromptActions(
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    onSkip: () -> Unit,
     onRemindLater: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Button(
-            onClick = onYes,
-            enabled = actionEnabled,
-            modifier = Modifier.weight(1f),
-        ) {
-            Text("Yes")
+        Button(onClick = onPrimary, modifier = Modifier.weight(1f)) {
+            Text(primaryLabel)
         }
-        TextButton(
-            onClick = onNo,
-            enabled = actionEnabled,
-            modifier = Modifier.weight(1f),
-        ) {
-            Text("No")
+        TextButton(onClick = onSkip, modifier = Modifier.weight(1f)) {
+            Text("Skip")
         }
     }
-    TextButton(
-        onClick = onRemindLater,
-        enabled = actionEnabled,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("Remind Later")
+    TextButton(onClick = onRemindLater, modifier = Modifier.fillMaxWidth()) {
+        Text("Remind later")
     }
 }

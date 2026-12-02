@@ -39,11 +39,10 @@ import com.theoriacodex.app.sourceauth.InMemoryPixivPkceSessionStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.app.statistics.AppUsageTracker
 import com.theoriacodex.app.update.ApkDownloadManager
-import com.theoriacodex.app.update.ApkInstaller
 import com.theoriacodex.app.update.ApkUpdateValidator
+import com.theoriacodex.app.update.AppUpdater
 import com.theoriacodex.app.update.FileBackedUpdateStateStore
-import com.theoriacodex.app.update.RemoteUpdate
-import com.theoriacodex.app.update.StartupUpdater
+import com.theoriacodex.app.update.ReleaseFeedResponse
 import com.theoriacodex.app.update.UpdateFeedClient
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.di.ListingPictures
@@ -94,6 +93,8 @@ class JourneyAppContainer(
     httpClient: SourceHttpClient = JourneyNoNetworkHttpClient,
     providerShapedSources: Set<SourceKey> = emptySet(),
     realWriteTimers: Boolean = false,
+    private val feed: UpdateFeedClient = NoUpdateFeed,
+    updaterEnabled: Boolean = false,
 ) : TheoriaAppContainer, AutoCloseable {
     private val appContext = context.applicationContext
     private val ownerJob = SupervisorJob(scope.coroutineContext[Job])
@@ -123,10 +124,6 @@ class JourneyAppContainer(
     private val auth = PixivAuthApi(httpClient)
     private val tags = FileBackedTagSuggestionStore(storageDirectory.resolve("tags.json"), writeBehind = writeBehind)
     private val updateState = FileBackedUpdateStateStore(storageDirectory.resolve("updates.json"))
-    private val feed = object : UpdateFeedClient {
-        override suspend fun latestMainPrerelease(): Result<RemoteUpdate?> = Result.success(null)
-        override suspend fun mainPrereleaseHistory(limit: Int): Result<List<RemoteUpdate>> = Result.success(emptyList())
-    }
     private val ready = CompletableDeferred<Unit>()
     private val offline = OfflineMediaCoordinator(
         store = OfflineMediaStore(storageDirectory.resolve("offline-media")),
@@ -163,10 +160,9 @@ class JourneyAppContainer(
         registry, accounts.availableSources,
     )
     override val updates = UpdateDependencies(
-        updateState, feed, StartupUpdater(appContext, feed, ApkDownloadManager(appContext, "fixture.apk"),
-            ApkUpdateValidator(appContext), object : ApkInstaller {
-                override fun launchInstaller(apkFile: File): Result<Unit> = error("Fixture cannot install APKs")
-            }, updateState, updateCheckTimeoutMs = 1_000L),
+        AppUpdater(appContext, feed, ApkDownloadManager(appContext, "fixture.apk"),
+            ApkUpdateValidator(appContext), updateState, scope = ownerScope),
+        updaterEnabled,
     )
     private val tagAffinity = shareTagAffinityInputs(ownerScope, settings, content, content, data.savedSearches, statistics)
     override val features = FeatureDependencies(
@@ -215,6 +211,7 @@ class JourneyAppContainer(
     suspend fun awaitReady() {
         settings.awaitReady()
         restore.awaitReady()
+        data.homeTabs.restore()
         statistics.awaitReady()
         workflows.profileBackup.recoverPendingRestore()
         workflows.profileDeletion.recoverPendingDeletion()
@@ -239,3 +236,6 @@ class JourneyAppContainer(
     }
 }
 
+private object NoUpdateFeed : UpdateFeedClient {
+    override suspend fun fetchReleases(etag: String?): ReleaseFeedResponse = ReleaseFeedResponse.Releases(emptyList(), etag = null)
+}
