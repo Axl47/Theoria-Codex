@@ -2,9 +2,7 @@ package com.theoriacodex.app.series
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.theoriacodex.app.source.LocalSourceHealth
-import com.theoriacodex.app.source.VERIFY_IN_BROWSER_LABEL
-import com.theoriacodex.app.source.retryWhenVerified
+import com.theoriacodex.app.source.sourceFailure
 import com.theoriacodex.app.ui.components.EmptyState
 import com.theoriacodex.app.ui.components.ErrorState
 import com.theoriacodex.domain.model.SourceKey
@@ -18,16 +16,11 @@ internal fun SourceLoadFailure(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    val health = LocalSourceHealth.current
-    val challenged = onRetry != null && retryWhenVerified(listOfNotNull(source)) { onRetry() }.isNotEmpty()
-    val text = if (challenged) "$sourceName needs browser verification" else message
-    val label = if (challenged) VERIFY_IN_BROWSER_LABEL else RETRY
-    val action = if (challenged && source != null) { { health.verify(source) } } else onRetry
+    val failure = sourceFailure(message, source, sourceName, onRetry)
+    val action = failure.action
     when {
-        compact -> FailureRow(action, modifier, text, label)
-        action == null -> EmptyState(text, modifier)
-        else -> ErrorState(text, action, modifier, label)
+        compact -> FailureRow(action, modifier, failure.message, failure.actionLabel)
+        action == null -> EmptyState(failure.message, modifier)
+        else -> ErrorState(failure.message, action, modifier, failure.actionLabel)
     }
 }
-
-private const val RETRY = "Retry"

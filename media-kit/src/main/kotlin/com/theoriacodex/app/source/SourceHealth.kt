@@ -46,6 +46,19 @@ val LocalSourceHealth = compositionLocalOf { SourceHealth() }
 
 const val VERIFY_IN_BROWSER_LABEL = "Verify in browser"
 
+const val RETRY_LABEL = "Retry"
+
+class SourceFailure(val message: String, val actionLabel: String, val action: (() -> Unit)?)
+
+@Composable
+fun sourceFailure(message: String, source: SourceKey?, sourceName: String, onRetry: (() -> Unit)?): SourceFailure {
+    val health = LocalSourceHealth.current
+    val retryable = source?.takeIf { onRetry != null }
+    val challenged = retryWhenVerified(listOfNotNull(retryable)) { onRetry?.invoke() }.isNotEmpty()
+    if (!challenged || retryable == null) return SourceFailure(message, RETRY_LABEL, onRetry)
+    return SourceFailure("$sourceName needs browser verification", VERIFY_IN_BROWSER_LABEL) { health.verify(retryable) }
+}
+
 @Composable
 fun retryWhenVerified(sources: Collection<SourceKey>, retry: (SourceKey) -> Unit): Set<SourceKey> {
     val health = LocalSourceHealth.current

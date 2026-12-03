@@ -37,6 +37,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.source.displayName
+import com.theoriacodex.app.source.sourceFailure
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import kotlinx.coroutines.delay
@@ -192,6 +194,13 @@ internal fun ViewerMediaErrorOverlay(
     error: ViewerMediaError,
     onRetry: () -> Unit,
 ) {
+    val source = error.mediaKey?.postId?.source
+    val failure = sourceFailure(
+        message = error.message,
+        source = source,
+        sourceName = source?.displayName().orEmpty(),
+        onRetry = onRetry.takeIf { error is ViewerMediaError.Recoverable },
+    )
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
         shape = MaterialTheme.shapes.medium,
@@ -203,14 +212,14 @@ internal fun ViewerMediaErrorOverlay(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = error.message,
+                text = failure.message,
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
             )
-            if (error is ViewerMediaError.Recoverable) {
-                TextButton(onClick = onRetry) {
-                    Text("Retry")
+            failure.action?.let { action ->
+                TextButton(onClick = action) {
+                    Text(failure.actionLabel)
                 }
             }
         }
