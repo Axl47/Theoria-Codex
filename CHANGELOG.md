@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-03
+
 ### Added
 
 - Share a series, a chapter or episode, or an exact page or timestamp as a link. It opens that series in Theoria Codex with the shared chapter or episode highlighted, or a download page on devices without the app.
