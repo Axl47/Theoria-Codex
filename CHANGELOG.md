@@ -32,9 +32,6 @@
 - A GIF whose download arrived damaged is downloaded again the next time it loads, instead of failing to play for up to a day.
 - When a post in the Viewer can't load because its source needs browser verification, the error now offers Verify in browser and reloads the post once you pass, instead of sending you to Settings or Search to verify.
 - Tapping Retry in the Viewer while a source still needs verification keeps showing the verification prompt, instead of replacing it with an unrelated source error.
-
-### Fixed
-
 - Update checks reuse the saved release list and wait when GitHub asks them to, instead of asking again on every launch.
 - An update that fails to download or fails its check stays on screen with Retry, and if the installer can't be opened Install stays available.
 - A downloaded update is checked again right before every install, so a damaged or mismatched file is removed instead of being handed to the installer.
