@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
@@ -85,34 +86,36 @@ internal fun ViewerImageRenderer(
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
-        when {
-            animated && location != null ->
-                ViewerAnimatedWebPPlayer(
-                    sourceKey = post.id.source, location = location,
-                    contentDescription = post.title ?: post.id.sourcePostId,
-                    modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
-                    controls = controls, events = events,
-                    onLoading = { state.loading = true }, onSuccess = onReady, onError = onError,
-                    onStill = { imageSession.stills += media },
-                )
-            model != null -> {
-                AsyncImage(
-                    model = model, contentDescription = post.title ?: post.id.sourcePostId,
-                    modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
-                    onLoading = { state.loading = true },
-                    onSuccess = {
-                        painted.value = it.result.memoryCacheKey
-                        onPainted?.invoke(it.painter.intrinsicSize)
-                        onReady()
-                    },
-                    onError = { onError(it.result.throwable) },
-                )
-                if (state.loading && !state.visible) CircularProgressIndicator(spinnerModifier)
-            }
-            else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(post.id.source.displayName(), style = MaterialTheme.typography.titleLarge)
-                Text(post.id.sourcePostId, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                post.canonicalTags.firstOrNull()?.let { AssistChip(onClick = {}, label = { Text("#$it") }) }
+        key(generation) {
+            when {
+                animated && location != null ->
+                    ViewerAnimatedWebPPlayer(
+                        sourceKey = post.id.source, location = location,
+                        contentDescription = post.title ?: post.id.sourcePostId,
+                        modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
+                        controls = controls, events = events,
+                        onLoading = { state.loading = true }, onSuccess = onReady, onError = onError,
+                        onStill = { imageSession.stills += media },
+                    )
+                model != null -> {
+                    AsyncImage(
+                        model = model, contentDescription = post.title ?: post.id.sourcePostId,
+                        modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
+                        onLoading = { state.loading = true },
+                        onSuccess = {
+                            painted.value = it.result.memoryCacheKey
+                            onPainted?.invoke(it.painter.intrinsicSize)
+                            onReady()
+                        },
+                        onError = { onError(it.result.throwable) },
+                    )
+                    if (state.loading && !state.visible) CircularProgressIndicator(spinnerModifier)
+                }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(post.id.source.displayName(), style = MaterialTheme.typography.titleLarge)
+                    Text(post.id.sourcePostId, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    post.canonicalTags.firstOrNull()?.let { AssistChip(onClick = {}, label = { Text("#$it") }) }
+                }
             }
         }
     }

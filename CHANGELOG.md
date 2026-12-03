@@ -30,6 +30,8 @@
 
 - A GIF in the Viewer keeps its thumbnail until it appears, instead of flashing blank for a moment first.
 - A GIF whose download arrived damaged is downloaded again the next time it loads, instead of failing to play for up to a day.
+- When a post in the Viewer can't load because its source needs browser verification, the error now offers Verify in browser and reloads the post once you pass, instead of sending you to Settings or Search to verify.
+- Tapping Retry in the Viewer while a source still needs verification keeps showing the verification prompt, instead of replacing it with an unrelated source error.
 
 ### Fixed
 
