@@ -7,7 +7,10 @@ import com.theoriacodex.app.series.FakeSeriesSource
 import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.series.StoredOnly
 import com.theoriacodex.app.series.seriesDependencies
+import com.theoriacodex.app.series.seriesQueryHash
 import com.theoriacodex.app.viewer.ViewerPlaybackProgress
+import com.theoriacodex.app.viewer.ViewerRestorationRequest
+import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.data.repository.StoredSeries
@@ -70,6 +73,20 @@ class SeriesViewerWorkflowTest {
             assertEquals(2, source.asked)
             assertEquals(listOf("1080p", "720p"), recovered.media.single().streams.map { it.label })
             assertEquals("https://video.test/2/1080p.m3u8", recovered.media.single().streams.first().url)
+        }
+    }
+
+    @Test
+    fun `a restored episode resumes at its saved spot over its stored one, zero included, peek or tracked (ADR 0240)`() = runTest {
+        withWorkflow { _, workflow, session, episode ->
+            workflow.recordPlaybackProgress(episode, ViewerPlaybackProgress(positionMs = 600_000, durationMs = 1_440_000), session)
+            suspend fun restoredAt(queryHash: String) = (workflow.restoreSession(ViewerRestorationRequest(
+                session = ViewerSessionIdentity("restored", queryHash, ViewerStreamSource.SERIES.name),
+                selectedPostId = episode.id, orderedPostIds = listOf(episode.id), selectedMediaIndex = 0, recentsSection = null, selectedPositionMs = 0L,
+            ))?.series as ViewerSeries.Watching).startPositionsMs[episode.id]
+
+            assertEquals(0L, restoredAt(seriesQueryHash(anime, trackProgress = false)))
+            assertEquals(0L, restoredAt(seriesQueryHash(anime)))
         }
     }
 

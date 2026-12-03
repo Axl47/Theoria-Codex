@@ -21,6 +21,7 @@ import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.UnsupportedEntriesException
 import com.theoriacodex.domain.series.seriesKind
+import com.theoriacodex.domain.series.seriesWebUrl
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,6 +70,9 @@ data class SeriesPageState(
     val sortDescending: Boolean = true,
     val chapterFilter: ChapterFilter = ChapterFilter.ALL,
     val chapterQuery: String = "",
+    val sharedWebUrl: String? = null,
+    val addressRefused: Boolean = false,
+    val fromLink: Boolean = false,
 ) {
     fun canOpen(entry: String): Boolean = !sourceMissing || downloads[entry] == ChapterDownload.OnDevice
 
@@ -76,15 +80,14 @@ data class SeriesPageState(
 
     val started: Boolean get() = entries.any { it.read || it.position > 0 }
 
+    val canFollow: Boolean
+        get() = !addressRefused && (!fromLink || source != null || isKnown(stored, entries))
+
     val hasActiveChapterOptions: Boolean
         get() = chapterFilter != ChapterFilter.ALL || chapterSort != ChapterSort.SOURCE_ORDER || !sortDescending
 
     val webUrl: String?
-        get() = stored?.series?.let { series ->
-            source?.webUrl(series) ?: series.id.address.takeIf {
-                it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
-            }
-        }
+        get() = if (addressRefused) sharedWebUrl else stored?.series?.let { seriesWebUrl(source, it) } ?: sharedWebUrl
 }
 
 data class RefreshFailure(val message: String, val retryable: Boolean) {
@@ -100,10 +103,11 @@ class SeriesPageViewModel(
     downloadStates: Flow<Map<String, ChapterDownload>> = downloads?.states(id) ?: flowOf(emptyMap()),
     private val chapterPreferences: SeriesChapterPreferences = NoOpSeriesChapterPreferences,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val link: SeriesPageLink? = null,
 ) : ViewModel() {
     private val kind = id.source.seriesKind
     private val downloads = downloads.takeIf { kind == SeriesKind.MANGA }
-    private val refresh = MutableStateFlow(SeriesPageState(kind = kind))
+    private val refresh = MutableStateFlow(SeriesPageState(kind = kind, sharedWebUrl = link?.webUrl, fromLink = link != null))
     private val chapterOptions = MutableStateFlow(ChapterViewOptions())
     private var optionsTouched = false
 
@@ -172,10 +176,26 @@ class SeriesPageViewModel(
         val sources = loadSources()
         val source = sources.firstOrNull { it.key == id.source }
         if (source == null) {
-            refresh.update { it.copy(refreshing = false, userRefreshing = false, source = null, sourceName = "", sourceMissing = true) }
+            refresh.update {
+                it.copy(refreshing = false, userRefreshing = false, source = null, sourceName = "", sourceMissing = true, addressRefused = false)
+            }
             return
         }
-        refresh.update { it.copy(source = source, sourceName = source.label(sources), sourceMissing = false) }
+        if (link != null && !isKnown(repository.series(id), repository.entries(id)) && !source.acceptsAddress(id.address)) {
+            refresh.update {
+                it.copy(
+                    refreshing = false,
+                    userRefreshing = false,
+                    source = null,
+                    sourceName = source.label(sources),
+                    sourceMissing = false,
+                    addressRefused = true,
+                    failure = RefreshFailure(LINK_ADDRESS_MISMATCH, retryable = false),
+                )
+            }
+            return
+        }
+        refresh.update { it.copy(source = source, sourceName = source.label(sources), sourceMissing = false, addressRefused = false) }
         val failure = runCatchingExceptionsPreservingCancellation {
             repository.series(id)?.let { stored ->
                 repository.refresh(source, stored.series) { added -> downloads?.downloadNew(SeriesUpdate(stored.series, added)) }
@@ -264,6 +284,7 @@ class SeriesPageViewModel(
     }
 
     fun toggleFollowed(onFollowed: () -> Unit) {
+        if (!state.value.canFollow) return
         val followed = state.value.stored?.followed ?: return
         viewModelScope.launch {
             repository.setFollowed(id, !followed)
@@ -271,6 +292,13 @@ class SeriesPageViewModel(
         }
     }
 }
+
+private fun isKnown(stored: StoredSeries?, entries: List<StoredSeriesEntry>): Boolean =
+    stored?.checkedAtEpochMs != null || entries.isNotEmpty()
+
+data class SeriesPageLink(val webUrl: String? = null)
+
+internal const val LINK_ADDRESS_MISMATCH = "Link address doesn't match this source"
 
 private inline fun <T> MutableStateFlow<T>.updateAndGet(transform: (T) -> T): T {
     while (true) {

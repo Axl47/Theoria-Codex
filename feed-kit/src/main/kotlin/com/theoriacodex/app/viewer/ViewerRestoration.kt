@@ -11,6 +11,7 @@ data class ViewerRestorationRequest(
     val orderedPostIds: List<PostId>,
     val selectedMediaIndex: Int,
     val recentsSection: RecentPostSection?,
+    val selectedPositionMs: Long? = null,
 )
 
 fun <T> viewerRestorationWindow(items: List<T>, selectedIndex: Int): List<T> {

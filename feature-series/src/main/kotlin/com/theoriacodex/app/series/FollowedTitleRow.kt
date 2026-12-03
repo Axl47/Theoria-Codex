@@ -30,7 +30,7 @@ import com.theoriacodex.domain.series.SeriesId
 internal class TitleActions(
     val canSwitch: (Series) -> Boolean,
     val onSwitch: (Series) -> Unit,
-    val onUnfollow: (SeriesId) -> Unit,
+    val onUnfollow: ((SeriesId) -> Unit)?,
     val onOpen: ((Series) -> Unit)? = null,
     val summary: (Series) -> String?,
 )
@@ -50,7 +50,7 @@ internal fun FollowedTitleRow(series: Series, nested: Boolean, actions: TitleAct
             Text(series.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             actions.summary(series)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        Box {
+        if (actions.canSwitch(series) || actions.onUnfollow != null) Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More options") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (actions.canSwitch(series)) {
@@ -59,10 +59,12 @@ internal fun FollowedTitleRow(series: Series, nested: Boolean, actions: TitleAct
                         actions.onSwitch(series)
                     })
                 }
-                DropdownMenuItem(text = { Text(UNFOLLOW) }, onClick = {
-                    menu = false
-                    actions.onUnfollow(series.id)
-                })
+                actions.onUnfollow?.let { unfollow ->
+                    DropdownMenuItem(text = { Text(UNFOLLOW) }, onClick = {
+                        menu = false
+                        unfollow(series.id)
+                    })
+                }
             }
         }
     }

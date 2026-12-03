@@ -1,10 +1,13 @@
 package com.theoriacodex.app.series
 
+import android.os.Bundle
 import com.theoriacodex.app.ui.LocalTabShown
+import com.theoriacodex.domain.series.SeriesEntry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,27 +30,48 @@ import com.theoriacodex.domain.series.SeriesSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
-internal val extensionsArguments = listOf(
-    navArgument("page") {
-        type = NavType.StringType
-        nullable = true
-        defaultValue = null
-    },
-)
+private fun optionalArgument(name: String) = navArgument(name) {
+    type = NavType.StringType
+    nullable = true
+    defaultValue = null
+}
+
+internal val extensionsArguments = listOf(optionalArgument("page"))
+
+internal val sharedExtensionsArguments = listOf("page", "addRepo", "extension").map(::optionalArgument)
 
 internal val seriesArguments = listOf(
     navArgument("source") { type = NavType.StringType },
     navArgument("address") { type = NavType.StringType },
-    navArgument("entry") {
-        type = NavType.StringType
-        nullable = true
-        defaultValue = null
-    },
+    optionalArgument("entry"),
 )
 
+internal val sharedSeriesArguments = seriesArguments +
+    listOf("sharedEntry", "sharedNumber", "sharedPage", "sharedAt", "link", "sharedWeb").map(::optionalArgument)
+
+private fun Bundle.pageLink(): SeriesPageLink? = getString("link")?.let { SeriesPageLink(getString("sharedWeb")) }
+
+internal fun Bundle.sharedFocus(): SharedEntryFocus? = SharedEntryFocus(
+    entryAddress = getString("sharedEntry"),
+    entryNumber = getString("sharedNumber")?.toFloatOrNull(),
+    page = getString("sharedPage")?.toIntOrNull(),
+    positionSeconds = getString("sharedAt")?.toLongOrNull(),
+).takeIf { it.hasTarget }
+
 private const val ROUTE_ENTRY_OPENED = "routeEntryOpened"
+internal const val ROUTE_SHARED_CONSUMED = "routeSharedConsumed"
+private const val OPENED_FROM_LINK = "Progress unchanged"
 
 internal class SeriesGenreRequests {
     private val mutablePending = MutableStateFlow<Pair<SourceKey, String>?>(null)
@@ -109,7 +133,11 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
 internal fun ExtensionsDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
     val series = shell.container.series ?: return
     val page = entry.arguments?.getString("page")?.let { name -> ExtensionsSubpage.entries.firstOrNull { it.name == name } }
-    val viewModel = viewModel { ExtensionsViewModel(series.extensions, series.repos, page) }
+    val addRepo = entry.arguments?.getString("addRepo")
+    val extension = entry.arguments?.getString("extension")
+    val viewModel = viewModel {
+        ExtensionsViewModel(series.extensions, series.repos, page, initialRepoUrl = addRepo, entryExtension = extension, savedState = createSavedStateHandle())
+    }
     val missing = remember(series) {
         MissingExtensionsActions(
             missing = { MissingSeriesViewModel(series.repository, series.sources, series.extensions.revision) },
@@ -117,17 +145,29 @@ internal fun ExtensionsDestination(shell: TheoriaShell, entry: NavBackStackEntry
             onOpenSeries = { id -> shell.navController.navigate(AppRoute.series(id)) },
         )
     }
-    ExtensionsScreen(viewModel, onBack = { shell.navController.popBackStack() }, missing = missing)
+    ExtensionsScreen(
+        viewModel,
+        onBack = { shell.navController.popBackStack() },
+        missing = missing,
+        onShareRepo = shell::shareRepo,
+    )
 }
 
-private fun TheoriaShell.switchSourceViewModel(series: SeriesDependencies, id: SeriesId, switch: suspend (SeriesSource, Series) -> Boolean) =
-    SwitchSourceViewModel(id, series.sources, series.extensions.revision, store = { series.repository.store(it) }, choices = data.uiRestoreRepository, switch = switch)
+private fun TheoriaShell.switchSourceViewModel(
+    series: SeriesDependencies,
+    id: SeriesId,
+    includeOrigin: Flow<Boolean> = flowOf(false),
+    switch: suspend (SeriesSource, Series) -> Boolean,
+) = SwitchSourceViewModel(
+    id, series.sources, series.extensions.revision, store = { series.repository.store(it) }, choices = data.uiRestoreRepository, switch = switch,
+    includeOrigin = includeOrigin,
+)
 
 private fun TheoriaShell.switchSources(series: SeriesDependencies): (SeriesId) -> SwitchSourceViewModel =
     { id -> switchSourceViewModel(series, id) { source, to -> series.switchSource(id, source, to) } }
 
-internal fun TheoriaShell.openExtensions(page: ExtensionsSubpage? = null) {
-    navController.navigate(AppRoute.extensions(page)) { launchSingleTop = true }
+internal fun TheoriaShell.openExtensions(page: ExtensionsSubpage? = null, extension: String? = null) {
+    navController.navigate(AppRoute.extensions(page, extension = extension)) { launchSingleTop = extension == null }
 }
 
 @Composable
@@ -137,6 +177,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
     val id = SeriesId(source, entry.arguments?.getString("address") ?: return)
     val chapterPreferences = remember(shell.appContext) { SharedPreferencesSeriesChapterPreferences(shell.appContext) }
     val genreRequests = LocalSeriesGenreSearch.current
+    val link = remember(entry) { entry.arguments?.pageLink() }
     val viewModel = viewModel {
         SeriesPageViewModel(
             id = id,
@@ -145,37 +186,108 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
             sourcesChanged = series.extensions.revision,
             downloads = series.downloads,
             chapterPreferences = chapterPreferences,
+            link = link,
         )
     }
     val switchSource = viewModel {
-        shell.switchSourceViewModel(series, id) { source, to -> viewModel.whileMoving { series.switchSource(id, source, to) } }
+        val refused = viewModel.state.map { it.addressRefused }.distinctUntilChanged()
+        shell.switchSourceViewModel(series, id, includeOrigin = refused) { source, to -> viewModel.whileMoving { series.switchSource(id, source, to) } }
     }
-    val openEntry: suspend (String) -> Unit = { address ->
-        shell.seriesReader?.session(id, address)?.let { session -> shell.launchViewer(session, saveContext = false, singleTop = true) }
-    }
+    val onPage = { shell.navController.currentBackStackEntry?.id == entry.id }
+    val openScope = rememberCoroutineScope()
+    val opener = remember(openScope) { EntryOpener(openScope) }
+    val openEntry: (String) -> Unit = { address -> opener.open { shell.openEntry(id, address, onPage) } }
+    OpenRoutedEntry(entry, openEntry)
+    val sharedConsumed by entry.savedStateHandle.getStateFlow(ROUTE_SHARED_CONSUMED, false).collectAsStateWithLifecycle()
+    val sharedFocus = remember(entry) { entry.arguments?.sharedFocus() }?.takeUnless { sharedConsumed }
+    val carriedFocus = { sharedFocus?.entryNumber?.let { SharedEntryFocus(entryNumber = it) } }
+    SeriesPageScreen(
+        viewModel = viewModel,
+        onBack = { shell.navController.popBackStack() },
+        onOpenExtensions = shell::openExtensions,
+        switchSource = switchSource,
+        onOpenSeries = { opened -> shell.navController.navigate(AppRoute.series(opened, shared = carriedFocus())) },
+        onSwitched = { moved ->
+            if (shell.navController.currentBackStackEntry == entry) {
+                shell.navController.navigate(AppRoute.series(moved, shared = carriedFocus())) { popUpTo(entry.destination.id) { inclusive = true } }
+            }
+        },
+        onOpenEntry = openEntry,
+        onSearchGenre = { genre ->
+            genreRequests.request(id.source, genre)
+            shell.navigation.goToTab(TopLevelDestination.Series)
+        },
+        sharedFocus = sharedFocus,
+        onConsumeSharedFocus = {
+            opener.dismissShared()
+            entry.savedStateHandle[ROUTE_SHARED_CONSUMED] = true
+        },
+        onOpenSharedEntry = { address, focus -> opener.openShared { shell.openSharedEntry(id, address, focus, onPage) } },
+        onShareSeries = { shell.shareSeries(viewModel.share()) },
+        onShareEntry = { shared -> shell.shareSeries(viewModel.share(shared.entry)) },
+        missingExtension = remember(series) { shell.missingExtensionHost(series) },
+    )
+}
+
+private suspend fun TheoriaShell.openEntry(id: SeriesId, address: String, canNavigate: () -> Boolean) {
+    val session = seriesReader?.session(id, address) ?: return
+    currentCoroutineContext().ensureActive()
+    launchViewer(session, saveContext = false, singleTop = true, canNavigate = canNavigate)
+}
+
+@Composable
+private fun OpenRoutedEntry(entry: NavBackStackEntry, openEntry: (String) -> Unit) {
     LaunchedEffect(entry) {
         val routed = entry.arguments?.getString("entry") ?: return@LaunchedEffect
         if (entry.savedStateHandle.get<Boolean>(ROUTE_ENTRY_OPENED) == true) return@LaunchedEffect
         entry.savedStateHandle[ROUTE_ENTRY_OPENED] = true
         openEntry(routed)
     }
-    SeriesPageScreen(
-        viewModel = viewModel,
-        onBack = { shell.navController.popBackStack() },
-        onOpenExtensions = shell::openExtensions,
-        switchSource = switchSource,
-        onOpenSeries = { opened -> shell.navController.navigate(AppRoute.series(opened)) },
-        onSwitched = { moved ->
-            if (shell.navController.currentBackStackEntry == entry) {
-                shell.navController.navigate(AppRoute.series(moved)) { popUpTo(entry.destination.id) { inclusive = true } }
-            }
-        },
-        onOpenEntry = { address -> shell.scope.launch { openEntry(address) } },
-        onSearchGenre = { genre ->
-            genreRequests.request(id.source, genre)
-            shell.navigation.goToTab(TopLevelDestination.Series)
-        },
-    )
+}
+
+private fun TheoriaShell.missingExtensionHost(series: SeriesDependencies) = MissingExtensionHost(
+    extensions = { ExtensionsViewModel(series.extensions, series.repos) },
+    onOpenRepos = { openExtensions(ExtensionsSubpage.REPOS) },
+    onOpenExtension = { extension -> openExtensions(extension = extension) },
+)
+
+private fun SeriesPageViewModel.share(entry: SeriesEntry? = null): SeriesShare? =
+    state.value.let { page -> page.stored?.series?.let { seriesShare(it, page.webUrl, entry) } }
+
+internal class EntryOpener(private val scope: CoroutineScope) {
+    private var job: Job? = null
+    private var sharedOpen = false
+
+    fun open(block: suspend () -> Unit) {
+        start(shared = false, block)
+    }
+
+    suspend fun <T> openShared(block: suspend () -> T): T = start(shared = true, block).await()
+
+    fun dismissShared() {
+        if (sharedOpen) job?.cancel()
+    }
+
+    private fun <T> start(shared: Boolean, block: suspend () -> T): Deferred<T> {
+        job?.cancel()
+        sharedOpen = shared
+        return scope.async { block() }.also { job = it }
+    }
+}
+
+private suspend fun TheoriaShell.openSharedEntry(
+    id: SeriesId,
+    address: String,
+    focus: SharedEntryFocus,
+    canNavigate: () -> Boolean,
+): SharedEntryOpened {
+    val start = sharedStart(focus, address)
+    val session = seriesReader?.session(id, address, pageIndex = start.pageIndex, startPositionMs = start.positionMs, peekIfStarted = true) ?: return SharedEntryOpened.NOT_OPENED
+    currentCoroutineContext().ensureActive()
+    if (!launchViewer(session, saveContext = false, singleTop = true, canNavigate = canNavigate)) return SharedEntryOpened.NOT_OPENED
+    val peek = isSeriesPeekQueryHash(session.context.queryHash)
+    if (peek) toast(OPENED_FROM_LINK)
+    return if (peek) SharedEntryOpened.PEEK else SharedEntryOpened.TRACKED
 }
 
 private val SeriesTabContent.firstContentDrawn: Boolean

@@ -3,7 +3,10 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.app.series.ExtensionsDestination
 import com.theoriacodex.app.series.extensionsArguments
 import com.theoriacodex.app.series.seriesArguments
+import com.theoriacodex.app.series.sharedExtensionsArguments
+import com.theoriacodex.app.series.sharedSeriesArguments
 import com.theoriacodex.app.series.SeriesPageDestination
+import com.theoriacodex.app.series.shareSeriesEntry
 import kotlinx.coroutines.flow.emptyFlow
 import com.theoriacodex.app.ui.components.feedDurations
 import androidx.activity.compose.BackHandler
@@ -117,7 +120,9 @@ internal fun NavGraphBuilder.theoriaDestinations(
     }
     opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
     opaqueScreen(AppRoute.Series, seriesArguments) { entry -> SeriesPageDestination(shell, entry) }
+    opaqueScreen(AppRoute.SharedSeries, sharedSeriesArguments) { entry -> SeriesPageDestination(shell, entry) }
     opaqueScreen(AppRoute.Extensions, extensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
+    opaqueScreen(AppRoute.SharedExtensions, sharedExtensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
     opaqueScreen(AppRoute.Triage, triageArguments) { entry -> TriageDestination(shell, entry.triageRequest()) }
 }
 
@@ -495,6 +500,7 @@ private fun viewerScreenCallbacks(shell: TheoriaShell) = ViewerScreenCallbacks(
         shell.navigation.goToTab(TopLevelDestination.Search)
     },
     onOpenCreatorFallback = shell::launchOpenCreator,
+    onShareSeriesEntry = shell::shareSeriesEntry,
 )
 
 @Composable

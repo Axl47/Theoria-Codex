@@ -72,6 +72,11 @@ class MihonSeriesSource(private val source: Source, host: HostServices) : Series
         return extensionWebUrl(series, super.webUrl(series), http?.baseUrl, http?.let { { it.getMangaUrl(manga(series)) } })
     }
 
+    override fun acceptsAddress(address: String): Boolean {
+        val http = source as? HttpSource ?: return true
+        return extensionAcceptsAddress(address, runCatching { http.baseUrl }.getOrNull())
+    }
+
     private fun MangasPage.listed() = SeriesPage(
         series = mangas.map { manga ->
             listedSeries[manga.url] = manga

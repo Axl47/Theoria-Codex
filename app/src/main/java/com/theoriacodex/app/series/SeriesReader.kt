@@ -55,11 +55,21 @@ internal class SeriesReader(private val series: SeriesDependencies) {
     private val open = AtomicInteger()
     private val progressWrites = Mutex()
 
-    suspend fun session(id: SeriesId, entryAddress: String, pageIndex: Int? = null, sessionId: String? = null): ViewerSession? {
+    suspend fun session(
+        id: SeriesId,
+        entryAddress: String,
+        pageIndex: Int? = null,
+        sessionId: String? = null,
+        startPositionMs: Long? = null,
+        peekIfStarted: Boolean = false,
+        forcePeek: Boolean = false,
+    ): ViewerSession? {
         val stored = series.repository.series(id) ?: return null
         val entries = series.repository.entries(id).inReadingOrder()
         val start = entries.indexOfFirst { it.entry.address == entryAddress }.takeIf { it >= 0 } ?: return null
-        val context = ViewerLaunchContext(seriesQueryHash(id), start, ViewerStreamSource.SERIES, scrollOffsetHint = 0)
+        val explicitStart = sessionId == null || forcePeek
+        val trackProgress = !forcePeek && !(peekIfStarted && series.repository.hasAnyProgress(id))
+        val context = ViewerLaunchContext(seriesQueryHash(id, trackProgress), start, ViewerStreamSource.SERIES, scrollOffsetHint = 0)
         fun postId(entry: StoredSeriesEntry) = PostId(id.source, entry.entry.address)
         val cover = series.covers.address(stored.series)
         val session = when (id.source.seriesKind) {
@@ -71,7 +81,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                     entry.entry.number?.takeIf { it >= 0f && it.isFinite() }?.let { postId(entry) to seriesChapterMark(stored.series.title, entry.entry.name, it) }
                 }.toMap()
                 val marks = withPictures(numbered, posts, series.downloads.leadPages(id).first(), stored.chapterLeadPage())
-                val picked = pageIndex?.takeIf { it != entries[start].resumePageIndex() }?.let { posts[start].id }
+                val picked = pageIndex?.takeIf { explicitStart || it != entries[start].resumePageIndex() }?.let { posts[start].id }
                 val fractions = entries.mapNotNull { entry ->
                     entry.resumePageOffset()?.let { postId(entry) to ViewerPageFraction(entry.resumePageIndex(), it) }
                 }.toMap() - setOfNotNull(picked)
@@ -80,13 +90,17 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                     stripMarks = marks,
                 )
             }
-            SeriesKind.ANIME -> ViewerSession(
-                entries.map { episodePost(stored.series, it.entry, cover) }, context,
-                series = ViewerSeries.Watching(
-                    startPositionsMs = entries.associate { postId(it) to it.resumePositionMs() },
-                    seriesTitle = stored.series.title,
-                ),
-            )
+            SeriesKind.ANIME -> {
+                val explicit = startPositionMs?.takeIf { it >= 0L }?.let { postId(entries[start]) to it }
+                ViewerSession(
+                    entries.map { episodePost(stored.series, it.entry, cover) }, context,
+                    series = ViewerSeries.Watching(
+                        startPositionsMs = entries.associate { postId(it) to it.resumePositionMs() } + listOfNotNull(explicit),
+                        seriesTitle = stored.series.title,
+                        explicitStartPosts = setOfNotNull(explicit?.first?.takeIf { explicitStart }),
+                    ),
+                )
+            }
         }
         return if (sessionId == null) session else session.copy(sessionId = sessionId)
     }
@@ -128,6 +142,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
     }
 
     fun recordPageProgress(session: ViewerSession, post: Post, page: Int, pageOffset: Float? = null) {
+        if (isSeriesPeekQueryHash(session.context.queryHash)) return
         val id = seriesIdOf(session.context.queryHash) ?: return
         when (session.series) {
             is ViewerSeries.Reading -> if (post.media.isNotEmpty()) {
@@ -140,6 +155,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
     }
 
     fun recordPlaybackProgress(session: ViewerSession, post: Post, progress: ViewerPlaybackProgress) {
+        if (isSeriesPeekQueryHash(session.context.queryHash)) return
         if (session.series !is ViewerSeries.Watching) return
         val id = seriesIdOf(session.context.queryHash) ?: return
         record { recordProgress(id, post.id.sourcePostId, progress.positionMs, progress.durationMs.takeIf { it > 0 }) }
@@ -199,10 +215,14 @@ private fun withPictures(marks: Map<PostId, ViewerStripMark>, posts: List<Post>,
         post.id to (marks[post.id] ?: ViewerStripMark()).copy(image = pages.getOrNull(lead) ?: pages.firstOrNull(), page = lead)
     }.filterValues { it != ViewerStripMark() }
 
-internal fun seriesQueryHash(id: SeriesId): String = "$SERIES_QUERY_PREFIX${id.source.id}:${id.address}"
+internal fun seriesQueryHash(id: SeriesId, trackProgress: Boolean = true): String =
+    "${if (trackProgress) SERIES_QUERY_PREFIX else SERIES_PEEK_QUERY_PREFIX}${id.source.id}:${id.address}"
+
+internal fun isSeriesPeekQueryHash(queryHash: String?): Boolean = queryHash?.startsWith(SERIES_PEEK_QUERY_PREFIX) == true
 
 internal fun seriesIdOf(queryHash: String?): SeriesId? {
-    val pieces = queryHash?.takeIf { it.startsWith(SERIES_QUERY_PREFIX) }?.removePrefix(SERIES_QUERY_PREFIX)?.split(':', limit = 2)
+    val prefix = listOf(SERIES_QUERY_PREFIX, SERIES_PEEK_QUERY_PREFIX).firstOrNull { queryHash?.startsWith(it) == true }
+    val pieces = prefix?.let { queryHash?.removePrefix(it) }?.split(':', limit = 2)
     if (pieces == null || pieces.size != 2 || pieces[1].isEmpty()) return null
     return SourceKey.parse(pieces[0])?.let { SeriesId(it, pieces[1]) }
 }
@@ -210,6 +230,7 @@ internal fun seriesIdOf(queryHash: String?): SeriesId? {
 private fun StoredSeries.readingModeOrGuess() = seriesReadingMode(readingMode, series.genres, series.language)
 
 private const val SERIES_QUERY_PREFIX = "series:"
+private const val SERIES_PEEK_QUERY_PREFIX = "series-peek:"
 private const val WRONG_MEDIA = "This extension served the wrong kind of media"
 private const val NO_STREAM = "No stream found for this episode"
 private const val LOOKING_UP_EPISODE = "Looking up an episode"

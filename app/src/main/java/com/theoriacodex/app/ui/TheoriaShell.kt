@@ -87,6 +87,7 @@ import com.theoriacodex.app.ui.routes.CreatorProfileStateSaver
 import com.theoriacodex.app.ui.routes.PendingRouteActions
 import com.theoriacodex.app.ui.routes.RouteOwnerSlot
 import com.theoriacodex.app.series.SeriesReader
+import com.theoriacodex.app.series.openShareLink
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerSession
@@ -576,6 +577,7 @@ internal class TheoriaShell(
     })
 
     suspend fun openExternalContent(uri: Uri) {
+        if (openShareLink(uri.toString())) return
         val customSites = container.customSites.sites.value
         val deepLink = parseExternalPostDeepLink(uri) ?: parseCustomSitePostDeepLink(uri.toString(), customSites)
         if (deepLink != null) {

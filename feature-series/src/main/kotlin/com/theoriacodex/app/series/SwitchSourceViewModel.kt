@@ -54,7 +54,8 @@ data class SwitchSourceSheet(
 
 data class SwitchSourceState(val others: List<SeriesSource> = emptyList(), val sheet: SwitchSourceSheet? = null)
 
-internal fun List<SeriesSource>.switchTargets(from: SeriesId): List<SeriesSource> = filter { it.key != from.source && it.kind == from.source.seriesKind }
+internal fun List<SeriesSource>.switchTargets(from: SeriesId, includeOrigin: Boolean = false): List<SeriesSource> =
+    filter { (includeOrigin || it.key != from.source) && it.kind == from.source.seriesKind }
 
 class SwitchSourceViewModel(
     private val from: SeriesId,
@@ -62,6 +63,7 @@ class SwitchSourceViewModel(
     sourcesChanged: Flow<*> = flowOf(Unit),
     private val store: suspend (Series) -> Unit,
     private val choices: SwitchSourceSkips,
+    private val includeOrigin: Flow<Boolean> = flowOf(false),
     private val switch: suspend (SeriesSource, Series) -> Boolean,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SwitchSourceState())
@@ -87,7 +89,7 @@ class SwitchSourceViewModel(
             sourcesChanged.collectLatest {
                 sources = loadSources()
                 storedSkips = choices.observeSwitchSourceSkipped().first()
-                mutableState.update { state -> state.copy(others = sources.switchTargets(from)) }
+                includeOrigin.collect { include -> mutableState.update { state -> state.copy(others = sources.switchTargets(from, include)) } }
             }
         }
     }

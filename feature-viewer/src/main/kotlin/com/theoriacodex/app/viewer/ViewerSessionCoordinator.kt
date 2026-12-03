@@ -36,6 +36,7 @@ sealed interface ViewerSeries {
     data class Watching(
         val startPositionsMs: Map<PostId, Long> = emptyMap(),
         val seriesTitle: String? = null,
+        val explicitStartPosts: Set<PostId> = emptySet(),
     ) : ViewerSeries
 }
 

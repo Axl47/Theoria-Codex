@@ -81,6 +81,9 @@ class AniyomiSeriesSource internal constructor(
     override fun webUrl(series: Series): String? =
         extensionWebUrl(series, super.webUrl(series), http?.baseUrl, http?.let { { it.getAnimeUrl(anime(series)) } })
 
+    override fun acceptsAddress(address: String): Boolean =
+        http?.let { source -> extensionAcceptsAddress(address, runCatching { source.baseUrl }.getOrNull()) } ?: true
+
     private fun AnimesPage.listed() = SeriesPage(
         series = animes.map { anime ->
             if (listedAnime[anime.url]?.initialized != true) listedAnime[anime.url] = anime

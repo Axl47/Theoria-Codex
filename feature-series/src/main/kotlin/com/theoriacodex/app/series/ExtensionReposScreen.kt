@@ -18,16 +18,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -49,6 +54,7 @@ import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SingleChoiceMenu
 import com.theoriacodex.app.ui.components.focusOnOpen
 import com.theoriacodex.domain.series.ApkIcon
+import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.SeriesKind
@@ -58,9 +64,10 @@ import com.theoriacodex.domain.series.languagePart
 internal const val REPOS_TITLE = "Repos"
 internal const val BROWSE_TITLE = "Get extensions"
 internal const val ADD_REPO_LABEL = "Add repo"
+internal const val REPO_ALREADY_ADDED = "Repo is already added"
 
 @Composable
-internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, onBack: () -> Unit) {
+internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, onBack: () -> Unit, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
     SettingsPageColumn {
         SettingsHeader(REPOS_TITLE, onBack, parents = listOf(EXTENSIONS_TITLE))
         val repos = state.repos
@@ -70,13 +77,7 @@ internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, o
             SettingsGroup(null) {
                 repos.forEachIndexed { index, repo ->
                     if (index > 0) SettingsRowDivider()
-                    val problem = state.listing?.problems?.get(repo.url)
-                    SettingsRow(
-                        title = repo.name,
-                        summary = problem ?: repo.url,
-                        summaryIsError = problem != null,
-                        trailing = { TextButton(onClick = { viewModel.removeRepo(repo.url) }) { Text("Remove") } },
-                    )
+                    RepoRow(repo, state.listing?.problems?.get(repo.url), onRemove = { viewModel.removeRepo(repo.url) }, onShare = onShareRepo?.let { share -> { share(repo) } })
                 }
             }
         }
@@ -89,11 +90,32 @@ internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, o
         }
     }
     state.addRepo?.let { ask -> AddRepoDialog(ask, onDismiss = { viewModel.askForRepo(false) }, onAdd = viewModel::addRepo) }
+    val context = LocalContext.current
+    LaunchedEffect(state.repoAlreadyAdded) {
+        if (!state.repoAlreadyAdded) return@LaunchedEffect
+        Toast.makeText(context, REPO_ALREADY_ADDED, Toast.LENGTH_SHORT).show()
+        viewModel.repoNoticeShown()
+    }
+}
+
+@Composable
+private fun RepoRow(repo: ExtensionRepo, problem: String?, onRemove: () -> Unit, onShare: (() -> Unit)?) {
+    SettingsRow(
+        title = repo.name,
+        summary = problem ?: repo.url,
+        summaryIsError = problem != null,
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onShare != null) IconButton(onClick = onShare) { Icon(Icons.Default.Share, contentDescription = "Share repo") }
+                TextButton(onClick = onRemove) { Text("Remove") }
+            }
+        },
+    )
 }
 
 @Composable
 private fun AddRepoDialog(ask: AddRepo, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
-    var url by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable(ask.initialUrl) { mutableStateOf(ask.initialUrl) }
     val submit = { if (url.isNotBlank() && !ask.busy) onAdd(url.trim()) }
     AlertDialog(
         onDismissRequest = { if (!ask.busy) onDismiss() },

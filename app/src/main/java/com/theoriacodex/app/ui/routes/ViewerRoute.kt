@@ -320,8 +320,8 @@ private fun rememberViewerScreenHost(
         onVisibleMediaChanged = { post, viewedMediaNumber, pageOffset ->
             viewerOwner.recordVisibleMedia(post, viewedMediaNumber, pageOffset, callbacks.onVisibleMediaChanged)
         },
-        onPlaybackProgress = { post, progress ->
-            viewerOwner.recordPlaybackProgress(post, progress, callbacks.onPlaybackProgress)
+        onPlaybackProgress = { post, progress, session ->
+            viewerOwner.recordPlaybackProgress(post, progress, session, callbacks.onPlaybackProgress)
         },
         durations = durationOwner?.let { owner ->
             ViewerPostDurations(
@@ -334,6 +334,9 @@ private fun rememberViewerScreenHost(
                 },
             )
         } ?: ViewerPostDurations.None,
+        onShareSeriesEntry = callbacks.onShareSeriesEntry?.let { share ->
+            { post, spot -> viewerOwner.session.value?.let { session -> share(session, post, spot) } }
+        },
     )
 }
 

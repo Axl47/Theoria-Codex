@@ -16,7 +16,7 @@ An extension's code runs inside the app and can read its data, so turning one on
 - Followed series whose source isn't loaded are listed on this page, not on the Series tab: each kind's card starts with a Missing extensions row while that kind has any, and it opens the sheet for that kind only. The Series tab shows only their count, as a badge on its Extensions button. The page computes them itself (`MissingSeriesViewModel`), so it lists them however it was opened. The sheet's Repos opens the repo list in place.
 - The Add repo dialog cannot be dismissed while the repo is read (`AddRepo.busy`), so the answer or refusal lands in that dialog.
 - The list is read again whenever the host's `revision` moves (an install, removal or switch), and the repos' offerings are compared with the device again each time. Opening the page refreshes the repos for updates. A file put in the debug folder sends no signal, so `refresh` lists again on return to the page.
-- `showListing` publishes the repo list at once, then the available extensions only if no newer request began meanwhile; an earlier request still waiting on the available extensions is dropped. A request that supersedes an in-flight refresh refreshes too, through `refreshing`, so a refresh is never lost.
+- `showListing` runs one listing load at a time: each load publishes the repo list at once, then the available extensions. A request made while a load is in flight is queued, and queued requests run as one follow-up load once it finishes, so a slow load is never discarded and re-fetched. A follow-up queued behind a refresh refreshes too, through `refreshQueued`, so a refresh is never lost.
 
 ## Consequences
 
@@ -25,7 +25,7 @@ A key change still turns an extension off until the user approves again (see the
 ## Applies to
 
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsScreen.kt`: `TurnOnDialog`, the extension row's switch
-- `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsViewModel.kt`: `setOn`, `showListing`, `listingRequest`, `refreshing`, `refresh`, `AddRepo`
+- `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsViewModel.kt`: `setOn`, `showListing`, `listingQueued`, `refreshQueued`, `refresh`, `AddRepo`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionSettingRows.kt`: `ExtensionSettingRows`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionReposScreen.kt`: `AddRepoDialog`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/MissingExtensionsSheet.kt`: `ProviderRow`, `MissingExtensionsOverlay`

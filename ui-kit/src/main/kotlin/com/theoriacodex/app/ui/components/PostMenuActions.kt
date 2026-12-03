@@ -51,7 +51,10 @@ fun PostMenuActions.availableFor(post: Post): List<PostMenuAction> = listOfNotNu
     post.link?.let { url -> PostMenuAction("Copy link", Icons.Default.Link) { copyLink(url) } },
 )
 
-fun sharePostLink(context: Context, url: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+fun formatShareText(label: String, url: String): String = "$label\n$url"
+
+fun sharePostLink(context: Context, url: String, label: String? = null) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, label?.let { formatShareText(it, url) } ?: url)
+    label?.let { send.putExtra(Intent.EXTRA_TITLE, it) }
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }

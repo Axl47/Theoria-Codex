@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Theoria Codex</title>
+<style>
+  :root { --bg: #0a0f18; --surface: #111826; --outline: #273041; --text: #e3e8f5; --muted: #c6cdd9; --primary: #8bc4ff; --on-primary: #002e4f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: 100%; max-width: 440px; padding: 28px 24px; border: 1px solid var(--outline); border-radius: 20px; background: var(--surface); }
+  .badge { display: inline-block; margin-bottom: 12px; padding: 2px 10px; border-radius: 999px; background: var(--outline); color: var(--primary); font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  h1 { margin: 0 0 6px; font-size: 1.4rem; font-weight: 600; overflow-wrap: anywhere; }
+  h1.url { font-size: 1.05rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  p { margin: 0 0 6px; color: var(--muted); overflow-wrap: anywhere; }
+  .actions { display: grid; gap: 10px; margin-top: 24px; }
+  .button { display: block; padding: 14px 20px; border-radius: 999px; border: 1px solid var(--primary); color: var(--primary); font-weight: 600; text-align: center; text-decoration: none; }
+  .button.primary { background: var(--primary); color: var(--on-primary); }
+  .button:focus-visible, footer a:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  footer { margin-top: 20px; text-align: center; font-size: .9rem; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main id="card">
+  <noscript>
+    <h1>Turn on JavaScript to open this link</h1>
+    <footer><a href="https://github.com/Axl47/Theoria-Codex/releases" rel="noopener noreferrer">Get Theoria Codex</a></footer>
+  </noscript>
+</main>
+<script>
+(function () {
+  var RELEASES = 'https://github.com/Axl47/Theoria-Codex/releases';
+  var PACKAGE = 'com.theoriacodex';
+  var CONTROL = /[\u0000-\u001F\u007F]/;
+  var DIGITS = /^[0-9]+$/;
+  var DECIMAL = /^[0-9]+(\.[0-9]+)?$/;
+  var KNOWN_KEYS = ['v', 't', 'src', 'addr', 'title', 'entry', 'num', 'page', 'at', 'web', 'url'];
+  var MAX_SOURCE_LENGTH = 96;
+  var WEB_PREFIX = /^https?:\/\/[^\/?#]+/i;
+  var HTTPS_PREFIX = /^https:\/\/[^\/?#]+/i;
+
+  function decode(value) {
+    if (/%(?![0-9A-Fa-f]{2})/.test(value)) return null;
+    try {
+      return decodeURIComponent(value.replace(/\+/g, ' '));
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function readParams() {
+    var raw = window.location.hash.slice(1) || window.location.search.slice(1);
+    var params = {};
+    var keys = [];
+    var invalid = false;
+    raw.split('&').forEach(function (pair) {
+      if (pair === '') return;
+      var separator = pair.indexOf('=');
+      var key = decode(separator < 0 ? pair : pair.slice(0, separator));
+      if (key === null || KNOWN_KEYS.indexOf(key) < 0) return;
+      var value = decode(separator < 0 ? '' : pair.slice(separator + 1));
+      if (value === null || CONTROL.test(value) || keys.indexOf(key) >= 0) invalid = true;
+      keys.push(key);
+      params[key] = value;
+    });
+    return invalid ? null : { params: params, empty: keys.length === 0 };
+  }
+
+  function get(params, key) {
+    return Object.prototype.hasOwnProperty.call(params, key) ? params[key] : null;
+  }
+
+  function text(value, maxLength) {
+    return typeof value === 'string' && value.trim() !== '' && value.length <= maxLength && !CONTROL.test(value);
+  }
+
+  function hasScheme(value) {
+    var end = value.indexOf('://');
+    return end >= 0 && !/[\/?#]/.test(value.slice(0, end));
+  }
+
+  function webUrl(value, httpsOnly) {
+    if (!text(value, 2048) || !(httpsOnly ? HTTPS_PREFIX : WEB_PREFIX).test(value)) return null;
+    if (!/^[\x21-\x7E]+$/.test(value.slice(value.indexOf('://') + 3).split(/[\/?#]/)[0])) return null;
+    try {
+      var url = new URL(value);
+      var scheme = url.protocol === 'https:' || (!httpsOnly && url.protocol === 'http:');
+      return scheme && url.hostname !== '' && url.username === '' && url.password === '' ? url.href : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function seriesAddress(value) {
+    if (!text(value, 2048) || value.indexOf('//') === 0 || value.charAt(0) === '@' || value.indexOf('\\') >= 0) return false;
+    return !hasScheme(value) || webUrl(value, false) !== null;
+  }
+
+  function whole(value, min, max) {
+    if (value === null) return null;
+    if (!DIGITS.test(value) || value.length > 32) return undefined;
+    var number = Number(value);
+    return number >= min && number <= max ? number : undefined;
+  }
+
+  function versionState(version) {
+    if (version === null || !DIGITS.test(version)) return 'invalid';
+    var trimmed = version.replace(/^0+/, '');
+    if (trimmed === '') return 'invalid';
+    return trimmed === '1' ? 'ok' : 'update';
+  }
+
+  function parseSeries(params) {
+    var src = get(params, 'src') || '';
+    var match = src.length <= MAX_SOURCE_LENGTH ? /^custom_(mihon|aniyomi)_[0-9]+$/.exec(src.trim().toLowerCase()) : null;
+    var title = get(params, 'title');
+    var entry = get(params, 'entry');
+    var num = get(params, 'num');
+    if (!match || !seriesAddress(get(params, 'addr')) || !text(title, 512)) return null;
+    if (entry !== null && !text(entry, 2048)) return null;
+    if (num !== null && (num.length > 32 || !DECIMAL.test(num))) return null;
+    var anime = match[1] === 'aniyomi';
+    var page = anime ? null : whole(get(params, 'page'), 1, 100000);
+    var at = anime ? whole(get(params, 'at'), 0, 86400) : null;
+    if (page === undefined || at === undefined) return null;
+    return { anime: anime, title: title, num: num, page: page, at: at, web: webUrl(get(params, 'web'), false) };
+  }
+
+  function parse() {
+    var read = readParams();
+    if (read === null || read.empty) return { kind: 'invalid' };
+    var params = read.params;
+    var version = versionState(get(params, 'v'));
+    if (version !== 'ok') return { kind: version };
+    var type = get(params, 't');
+    if (type === null || type.trim() === '') return { kind: 'invalid' };
+    if (type === 'series') {
+      var series = parseSeries(params);
+      if (!series) return { kind: 'invalid' };
+      if (series.web === null) delete params.web;
+      return { kind: 'series', series: series, params: params };
+    }
+    if (type === 'repo') {
+      var url = webUrl((get(params, 'url') || '').trim(), true);
+      return url ? { kind: 'repo', url: url, params: params } : { kind: 'invalid' };
+    }
+    return { kind: 'update' };
+  }
+
+  function serialize(params) {
+    return KNOWN_KEYS.filter(function (key) { return get(params, key) !== null; }).map(function (key) {
+      return encodeURIComponent(key) + '=' + encodeURIComponent(params[key]);
+    }).join('&');
+  }
+
+  function appHref(params) {
+    var query = serialize(params);
+    if (/Android/i.test(navigator.userAgent)) {
+      return 'intent://open?' + query + '#Intent;scheme=theoriacodex;package=' + PACKAGE +
+        ';S.browser_fallback_url=' + encodeURIComponent(RELEASES) + ';end';
+    }
+    return 'theoriacodex://open#' + query;
+  }
+
+  function clock(seconds) {
+    var hours = Math.floor(seconds / 3600);
+    var minutes = Math.floor((seconds % 3600) / 60);
+    var rest = seconds % 60;
+    var pad = function (value) { return (value < 10 ? '0' : '') + value; };
+    return hours > 0 ? hours + ':' + pad(minutes) + ':' + pad(rest) : minutes + ':' + pad(rest);
+  }
+
+  function element(tag, className, content) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (content !== undefined) node.textContent = content;
+    return node;
+  }
+
+  function link(className, label, href, external) {
+    var node = element('a', className, label);
+    node.href = href;
+    if (external) node.rel = 'noopener noreferrer';
+    return node;
+  }
+
+  function footer() {
+    var node = element('footer');
+    node.appendChild(link('', 'Get Theoria Codex', RELEASES, true));
+    return node;
+  }
+
+  function render(state) {
+    var card = document.getElementById('card');
+    document.title = 'Theoria Codex';
+    var nodes = [];
+    var actions = element('div', 'actions');
+    if (state.kind === 'series') {
+      var series = state.series;
+      document.title = series.title + ' · Theoria Codex';
+      nodes.push(element('span', 'badge', series.anime ? 'Anime' : 'Manga'));
+      nodes.push(element('h1', '', series.title));
+      var spot = [];
+      if (series.num !== null) spot.push((series.anime ? 'Episode ' : 'Chapter ') + series.num);
+      if (series.page !== null) spot.push('Page ' + series.page);
+      if (series.at !== null && series.at > 0) spot.push(clock(series.at));
+      if (spot.length > 0) nodes.push(element('p', '', spot.join(' · ')));
+      actions.appendChild(link('button primary', 'Open in Theoria Codex', appHref(state.params), false));
+      if (series.web !== null) actions.appendChild(link('button', 'Open on site', series.web, true));
+      nodes.push(actions);
+    } else if (state.kind === 'repo') {
+      nodes.push(element('span', 'badge', 'Extension repo'));
+      nodes.push(element('h1', 'url', state.url));
+      nodes.push(element('p', '', 'Only add repos you trust. Their extensions run on your device.'));
+      actions.appendChild(link('button primary', 'Open in Theoria Codex', appHref(state.params), false));
+      nodes.push(actions);
+    } else if (state.kind === 'update') {
+      nodes.push(element('h1', '', 'Update Theoria Codex to open this link'));
+    } else {
+      nodes.push(element('h1', '', 'Invalid or incomplete link'));
+    }
+    nodes.push(footer());
+    card.replaceChildren.apply(card, nodes);
+  }
+
+  window.addEventListener('hashchange', function () { render(parse()); });
+  render(parse());
+})();
+</script>
+</body>
+</html>

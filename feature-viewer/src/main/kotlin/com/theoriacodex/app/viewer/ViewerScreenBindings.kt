@@ -14,6 +14,7 @@ import com.theoriacodex.domain.model.SubtitleTuning
 import com.theoriacodex.domain.model.VideoQuality
 import com.theoriacodex.domain.model.ViewerOrientation
 import com.theoriacodex.domain.model.ViewerPlaybackMode
+import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 
 data class ViewerScreenConfig(
     val creatorBrowsingSources: Set<SourceKey> = emptySet(),
@@ -50,6 +51,7 @@ data class ViewerScreenCallbacks(
     val onShowRelatedPosts: (ViewerStreamSource, Post) -> Unit = { _, _ -> },
     val onRemoveFromCodex: (codexId: String, Post) -> Unit = { _, _ -> },
     val onOpenCreatorFallback: ((Post) -> Unit)? = null,
+    val onShareSeriesEntry: ((ViewerSession, Post, SeriesShareSpot?) -> Unit)? = null,
 )
 
 @Immutable
@@ -61,9 +63,10 @@ class ViewerScreenHost(
     val onRequestMediaRecovery: ViewerMediaRecoveryRequest? = null,
     val onVisiblePostChanged: ((Post, Int) -> Unit)? = null,
     val onVisibleMediaChanged: ((Post, Int, Float?) -> Unit)? = null,
-    val onPlaybackProgress: ((Post, ViewerPlaybackProgress) -> Unit)? = null,
+    val onPlaybackProgress: ((Post, ViewerPlaybackProgress, ViewerSessionIdentity?) -> Unit)? = null,
     val onVideoQualitySelected: (VideoQuality) -> Unit = {},
     val onOrientationLockChanged: (ViewerOrientation?) -> Unit = {},
     val onSubtitleSizeAdjusted: (SubtitleAdjustment) -> Unit = {},
     val durations: ViewerPostDurations = ViewerPostDurations.None,
+    val onShareSeriesEntry: ((Post, SeriesShareSpot?) -> Unit)? = null,
 )

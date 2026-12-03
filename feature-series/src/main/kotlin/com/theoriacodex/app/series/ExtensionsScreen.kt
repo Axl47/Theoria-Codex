@@ -35,6 +35,7 @@ import com.theoriacodex.app.ui.components.SettingsRow
 import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SwitchRow
 import com.theoriacodex.domain.series.ExtensionLanguage
+import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionSourceSettings
 import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.Series
@@ -45,7 +46,7 @@ import com.theoriacodex.domain.series.seriesKind
 internal const val EXTENSIONS_TITLE = "Extensions"
 
 @Composable
-fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing: MissingExtensionsActions? = null) {
+fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing: MissingExtensionsActions? = null, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val open = state.extensions?.firstOrNull { it.id == state.openId && it.hasPage }
     val missingSeries = missing?.let { actions -> viewModel(key = MISSING_SERIES_KEY) { actions.missing() } }
@@ -55,10 +56,11 @@ fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing
         onPauseOrDispose {}
     }
     val closeSubpage = { if (state.subpage == viewModel.entryPage) onBack() else viewModel.openSubpage(null) }
-    BackHandler(enabled = open != null || state.subpage != null) { if (open != null) viewModel.open(null) else closeSubpage() }
+    val closeExtension = { if (state.openId == viewModel.entryExtension) onBack() else viewModel.open(null) }
+    BackHandler(enabled = open != null || state.subpage != null) { if (open != null) closeExtension() else closeSubpage() }
     when {
-        open != null -> ExtensionPage(open, state.settings.orEmpty(), viewModel, onBack = { viewModel.open(null) })
-        state.subpage == ExtensionsSubpage.REPOS -> ReposPage(state, viewModel, onBack = closeSubpage)
+        open != null -> ExtensionPage(open, state.settings.orEmpty(), viewModel, onBack = closeExtension)
+        state.subpage == ExtensionsSubpage.REPOS -> ReposPage(state, viewModel, onBack = closeSubpage, onShareRepo = onShareRepo)
         state.subpage == ExtensionsSubpage.BROWSE -> BrowsePage(state, viewModel, onBack = closeSubpage)
         else -> {
             val shown = missingSeries?.state?.collectAsStateWithLifecycle()?.value?.series.orEmpty().map { it.series }

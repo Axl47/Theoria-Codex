@@ -70,6 +70,7 @@ import com.theoriacodex.app.ui.components.PostMenuAction
 import com.theoriacodex.app.ui.components.shareFor
 import com.theoriacodex.app.ui.components.availableFor
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.Query
@@ -137,6 +138,7 @@ internal fun ViewerInfoSheet(
     host: ViewerScreenHost,
     config: ViewerScreenConfig,
     series: ViewerSeries?,
+    videoPositions: ViewerVideoPositions,
     saveToCodexQuery: Query?,
     contextActions: ViewerContextActions,
     comments: ViewerComments,
@@ -144,8 +146,17 @@ internal fun ViewerInfoSheet(
 ) {
     val post = selection.post
     if (series != null) {
+        val currentSpot = {
+            seriesShareSpot(series, selection.mediaIndex, videoPositions.livePosition(ViewerMediaKey(post.id, selection.mediaIndex)))
+        }
+        val onShare = host.onShareSeriesEntry?.let { share ->
+            { chosen: SeriesShareSpot? ->
+                share(post, chosen)
+                controls.setInfoSheetVisible(false)
+            }
+        }
         AdaptiveViewerInfo(onDismiss = { controls.setInfoSheetVisible(false) }) {
-            ViewerChapterActions(post) {
+            ViewerChapterActions(post, currentSpot, onShare) {
                 if (series is ViewerSeries.Watching) {
                     restartViewerEpisode(post, controls, host.onAction)
                 } else {
@@ -287,11 +298,26 @@ private fun ViewerInfoActions(
 }
 
 @Composable
-private fun ViewerChapterActions(post: Post, onStartOver: () -> Unit) {
+internal fun ViewerChapterActions(post: Post, currentSpot: () -> SeriesShareSpot?, onShare: ((SeriesShareSpot?) -> Unit)?, onStartOver: () -> Unit) {
     Column {
         PostActionHeader(post)
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceEvenly) {
             ViewerInfoAction(Icons.Default.Replay, "Start over", "Start over", onClick = onStartOver)
+            onShare?.let { share -> ViewerSeriesShareAction(currentSpot, share) }
+        }
+    }
+}
+
+@Composable
+private fun ViewerSeriesShareAction(currentSpot: () -> SeriesShareSpot?, onShare: (SeriesShareSpot?) -> Unit) {
+    var captured by remember { mutableStateOf<SeriesShareSpot?>(null) }
+    Box {
+        ViewerInfoAction(Icons.Default.Share, "Share", "Share") { currentSpot()?.let { captured = it } ?: onShare(null) }
+        captured?.let { chosen ->
+            DropdownMenu(expanded = true, onDismissRequest = { captured = null }) {
+                DropdownMenuItem(text = { Text(chosen.wholeLabel) }, onClick = { captured = null; onShare(null) })
+                DropdownMenuItem(text = { Text(chosen.label) }, onClick = { captured = null; onShare(chosen) })
+            }
         }
     }
 }

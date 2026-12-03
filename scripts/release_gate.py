@@ -153,11 +153,11 @@ def git(*arguments: str) -> str:
 
 
 def affects_checks(path: str) -> bool:
-    """False only for files no build or check reads: prose outside source trees, release notes, and
-    workflows other than Verify. No check reads Markdown (jscpd scans only Kotlin)."""
+    """False only for files no build or check reads: prose outside source trees, release notes, the
+    `site/` web pages, and workflows other than Verify. No check reads Markdown (jscpd scans only Kotlin)."""
     if path.startswith(".github/"):
         return path == ".github/workflows/verify.yml"
-    if path.startswith("release-notes/"):
+    if path.startswith(("release-notes/", "site/")):
         return False
     return not path.endswith(".md") or "/src/" in f"/{path}"
 

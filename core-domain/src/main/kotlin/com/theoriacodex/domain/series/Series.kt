@@ -94,9 +94,20 @@ interface SeriesSource {
 
     fun mediaUpdates(entry: SeriesEntry): Flow<EntryMedia> = flow { emit(media(entry)) }
 
-    fun webUrl(series: Series): String? =
-        series.id.address.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+    fun webUrl(series: Series): String? = series.id.address.takeIf(::isWebAddress)
+
+    fun acceptsAddress(address: String): Boolean = true
 }
+
+fun seriesWebUrl(source: SeriesSource?, series: Series): String? = source?.webUrl(series) ?: series.id.address.takeIf(::isWebAddress)
+
+fun hasUrlScheme(address: String): Boolean {
+    val schemeEnd = address.indexOf("://")
+    return schemeEnd >= 0 && address.substring(0, schemeEnd).none { it == '/' || it == '?' || it == '#' }
+}
+
+private fun isWebAddress(address: String): Boolean =
+    address.startsWith("http://", ignoreCase = true) || address.startsWith("https://", ignoreCase = true)
 
 fun interface SeriesCovers {
     fun address(series: Series): String?

@@ -86,11 +86,13 @@ class SeriesReaderTest {
 
         val resumed = checkNotNull(reader.session(id, "/c2")).series as ViewerSeries.Reading
         val picked = checkNotNull(reader.session(id, "/c2", pageIndex = 3)).series as ViewerSeries.Reading
-        val restored = checkNotNull(reader.session(id, "/c2", pageIndex = 6)).series as ViewerSeries.Reading
+        val restored = checkNotNull(reader.session(id, "/c2", pageIndex = 6, sessionId = "restored")).series as ViewerSeries.Reading
+        val shared = checkNotNull(reader.session(id, "/c2", pageIndex = 6)).series as ViewerSeries.Reading
 
         assertEquals(mapOf(PostId(source, "/c3") to ViewerPageFraction(1, 0.25f), PostId(source, "/c2") to ViewerPageFraction(6, 0.6f)), resumed.pageFractions)
         assertEquals(mapOf(PostId(source, "/c3") to ViewerPageFraction(1, 0.25f)), picked.pageFractions)
         assertEquals(resumed.pageFractions, restored.pageFractions)
+        assertEquals(picked.pageFractions, shared.pageFractions)
     }
 
     @Test
