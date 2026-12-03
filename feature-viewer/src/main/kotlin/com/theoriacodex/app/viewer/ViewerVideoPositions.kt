@@ -14,9 +14,11 @@ internal class ViewerVideoPositions(watching: ViewerSeries.Watching? = null) {
     private var retainedPosts = emptySet<PostId>()
     private val positions = mutableStateMapOf<ViewerMediaKey, Long>()
     private val episodes = watching?.startPositionsMs?.mapKeysTo(mutableStateMapOf()) { (postId) -> ViewerMediaKey(postId, mediaIndex = 0) }
+    private val explicitStarts = watching?.explicitStartPosts.orEmpty().mapTo(mutableSetOf()) { ViewerMediaKey(it, mediaIndex = 0) }
     private val frames = LinkedHashMap<ViewerMediaKey, StoredFrame>()
     private val capturing = mutableMapOf<ViewerMediaKey, Any>()
     private var leaving: Pair<ViewerMediaKey, ViewerResumeFrameCapture>? = null
+    private var live: Pair<ViewerMediaKey, Long>? = null
 
     fun retainAround(posts: List<PostId>, currentIndex: Int) {
         retainedPosts = posts.slice(
@@ -28,6 +30,12 @@ internal class ViewerVideoPositions(watching: ViewerSeries.Watching? = null) {
     }
 
     fun position(key: ViewerMediaKey): Long = positions[key] ?: episodes?.get(key) ?: 0L
+
+    fun noteLive(key: ViewerMediaKey, positionMs: Long) {
+        live = key to positionMs
+    }
+
+    fun livePosition(key: ViewerMediaKey): Long = live?.takeIf { it.first == key }?.second ?: position(key)
 
     fun resumeFrame(key: ViewerMediaKey): ImageBitmap? = frames[key]?.frame?.takeIf { it.positionMs == position(key) }?.image
 
@@ -61,9 +69,16 @@ internal class ViewerVideoPositions(watching: ViewerSeries.Watching? = null) {
         stored?.snaps = false
         if (captured == null) frames.remove(key)
         val position = (captured ?: positionMs).coerceAtLeast(0L)
+        explicitStarts.remove(key)
         episodes?.set(key, position)
         if (key.postId in retainedPosts) positions[key] = position
         return position
+    }
+
+    fun settledStart(key: ViewerMediaKey, positionMs: Long, durationMs: Long): Long? = when {
+        key in explicitStarts -> (durationMs - VIEWER_EXPLICIT_END_MARGIN_MS).coerceAtLeast(0L).takeIf { positionMs > it }
+        startsOver(positionMs, durationMs) -> 0L
+        else -> null
     }
 
     fun startsOver(positionMs: Long, durationMs: Long): Boolean =
@@ -79,6 +94,7 @@ internal typealias ViewerResumeFrameCapture = (deliver: (ViewerResumeFrame) -> U
 internal class ViewerResumeFrame(val positionMs: Long, val durationMs: Long, val image: ImageBitmap)
 
 internal const val VIEWER_EPISODE_END_MARGIN_MS = 5_000L
+private const val VIEWER_EXPLICIT_END_MARGIN_MS = 1_000L
 private const val VIEWER_RESUME_FRAME_LIMIT = 4
 private const val VIEWER_RESUME_FRAME_DRIFT_MS = 1_000L
 

@@ -61,6 +61,34 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
+    fun `a shared stub is stored only when the series is absent (ADR 0240)`() = runTest {
+        repository.store(series)
+        assertFalse(repository.storeIfAbsent(Series(id, "Renamed")))
+        assertEquals(series, repository.series(id)?.series)
+
+        val other = Series(SeriesId(id.source, "/series/b"), "Shared")
+        assertTrue(repository.storeIfAbsent(other))
+        assertEquals(other, repository.series(other.id)?.series)
+        assertFalse(repository.series(other.id)!!.followed)
+    }
+
+    @Test
+    fun `any progress counts, including a last opened entry at its start and a delisted one (ADR 0240)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        assertFalse(repository.hasAnyProgress(id))
+
+        repository.setEntriesRead(id, listOf("/c/1"), read = true)
+        repository.storeEntries(id, listOf(SeriesEntry("/c/2", "Chapter 2")))
+        assertNull(repository.series(id)?.lastOpenedEntry)
+        assertTrue("Delisted progress", repository.hasAnyProgress(id))
+
+        val opened = Series(SeriesId(id.source, "/series/b"), "Opened")
+        repository.store(opened, listOf(SeriesEntry("/e/1", "Episode 1")))
+        repository.recordProgress(opened.id, "/e/1", position = 0, length = null)
+        assertTrue("Opened at 0 ms", repository.hasAnyProgress(opened.id))
+    }
+
+    @Test
     fun `whether any series is followed, and one entry while its source lists it (ADR 0015)`() = runTest {
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         assertFalse(repository.observeHasFollowed().first())

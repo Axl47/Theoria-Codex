@@ -1,5 +1,6 @@
 package com.theoriacodex.app.series
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -103,20 +104,19 @@ internal fun EntryRow(
     onSetRead: (Boolean) -> Unit,
     onMarkPreviousRead: () -> Unit,
     onToggleDownload: () -> Unit,
+    sharedLabel: String? = null,
+    onShare: (() -> Unit)? = null,
+    onDismissShared: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val dates = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     val detail = remember(entry, kind) { entryDetail(entry, kind, dates) }
-    val rowAlpha = when {
-        !enabled -> DISABLED_ALPHA
-        entry.read -> READ_ALPHA
-        else -> 1f
-    }
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
         Surface(
             shape = CHAPTER_CARD_SHAPE,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth().alpha(rowAlpha),
+            color = if (sharedLabel != null) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
+            border = sharedLabel?.let { BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = SHARED_BORDER_ALPHA)) },
+            modifier = Modifier.fillMaxWidth().alpha(entryRowAlpha(enabled, entry.read && sharedLabel == null)),
         ) {
             Row(
                 modifier = Modifier
@@ -125,24 +125,7 @@ internal fun EntryRow(
                     .padding(start = 16.dp, end = if (canToggleDownload) 6.dp else 16.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = entry.entry.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (detail != null) {
-                        Text(
-                            text = detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                EntryTexts(entry.entry.name, detail, sharedLabel, Modifier.weight(1f))
                 if (canToggleDownload) {
                     Spacer(Modifier.width(4.dp))
                     DownloadMark(download, onToggleDownload)
@@ -160,7 +143,28 @@ internal fun EntryRow(
             onSetRead = onSetRead,
             onMarkPreviousRead = onMarkPreviousRead,
             onToggleDownload = onToggleDownload,
+            onShare = onShare,
+            onDismissShared = onDismissShared,
         )
+    }
+}
+
+private fun entryRowAlpha(enabled: Boolean, read: Boolean): Float = when {
+    !enabled -> DISABLED_ALPHA
+    read -> READ_ALPHA
+    else -> 1f
+}
+
+@Composable
+private fun EntryTexts(name: String, detail: String?, sharedLabel: String?, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (sharedLabel != null) {
+            Text(sharedLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        }
+        Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (detail != null) {
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -188,6 +192,8 @@ private fun EntryContextMenu(
     onSetRead: (Boolean) -> Unit,
     onMarkPreviousRead: () -> Unit,
     onToggleDownload: () -> Unit,
+    onShare: (() -> Unit)?,
+    onDismissShared: (() -> Unit)?,
 ) {
     if (!expanded) return
     val read = entry.read
@@ -209,17 +215,25 @@ private fun EntryContextMenu(
             )
         }
         if (canToggleDownload) {
-            val downloadLabel = when (download) {
-                null -> "Download"
-                is ChapterDownload.Queued -> "Cancel download"
-                ChapterDownload.OnDevice -> "Delete download"
-            }
             DropdownMenuItem(
-                text = { Text(downloadLabel) },
+                text = { Text(downloadLabel(download)) },
                 onClick = { onDismiss(); onToggleDownload() },
             )
         }
+        onShare?.let { MenuAction("Share ${words.one}", onDismiss, it) }
+        onDismissShared?.let { MenuAction("Dismiss highlight", onDismiss, it) }
     }
+}
+
+@Composable
+private fun MenuAction(label: String, onDismiss: () -> Unit, action: () -> Unit) {
+    DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); action() })
+}
+
+private fun downloadLabel(download: ChapterDownload?): String = when (download) {
+    null -> "Download"
+    is ChapterDownload.Queued -> "Cancel download"
+    ChapterDownload.OnDevice -> "Delete download"
 }
 
 @Composable
@@ -268,5 +282,6 @@ internal fun entryDetail(
 private val CHAPTER_CARD_SHAPE = RoundedCornerShape(12.dp)
 private val DOWNLOAD_RING = 22.dp
 private val DOWNLOAD_STOP = 12.dp
+private const val SHARED_BORDER_ALPHA = 0.6f
 private const val READ_ALPHA = 0.5f
 private const val DISABLED_ALPHA = 0.38f

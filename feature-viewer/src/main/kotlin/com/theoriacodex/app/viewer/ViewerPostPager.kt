@@ -274,7 +274,7 @@ private fun ViewerScreenHost.rememberPageEvents(
     return remember(session, key, loadGeneration, this, controls, post, media, series, clipping) {
         viewerRendererEvents(
             session = session, key = key, generation = loadGeneration,
-            onAction = onAction, onPlaybackProgress = episodeProgress(series, post).takeUnless { clipping },
+            onAction = onAction, onPlaybackProgress = episodeProgress(series, post, session).takeUnless { clipping },
             onTimelineInteractionActiveChanged = { controls.onTimelineInteractionChanged(it) },
             onDurationKnown = { duration -> if (carriesPostDuration(post, media)) durations.onPlayerDuration(post, duration) },
         )
@@ -303,8 +303,8 @@ private fun ViewerScreenHost.rememberVideoOptions(
     )
 }
 
-internal fun ViewerScreenHost.episodeProgress(series: ViewerSeries?, post: Post): ((ViewerPlaybackProgress) -> Unit)? =
-    onPlaybackProgress?.takeIf { series is ViewerSeries.Watching }?.let { report -> { progress -> report(post, progress) } }
+internal fun ViewerScreenHost.episodeProgress(series: ViewerSeries?, post: Post, session: ViewerSessionIdentity?): ((ViewerPlaybackProgress) -> Unit)? =
+    onPlaybackProgress?.takeIf { series is ViewerSeries.Watching }?.let { report -> { progress -> report(post, progress, session) } }
 
 private fun ViewerResolutionState.terminalMessage(): String? = takeIf { it.status == com.theoriacodex.app.viewer.state.ViewerResolutionStatus.FAILED && !it.recoverable }
     ?.message

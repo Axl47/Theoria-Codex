@@ -26,6 +26,23 @@ import org.junit.Test
 class ExtensionCallsTest {
     private val calls = ExtensionCalls("Ext") {}
 
+    @Test
+    fun `unseen series addresses must stay on the source's own host (ADR 0240)`() {
+        val base = "https://samehost.example"
+        listOf(
+            "/manga/1", "/manga/one piece", "/manga/[1]", "/series?ref=https://other.example", "https://samehost.example/manga/1",
+            "https://www.samehost.example/manga/1", "?id=7",
+        ).forEach {
+            assertTrue(it, extensionAcceptsAddress(it, base))
+        }
+        listOf(
+            "@evil.example", ".evil.example", "//evil.example", "https://evil.example/x", "https://user@samehost.example/x",
+            "ftp://samehost.example/x", "/a\\b", "/a\nb", " ", "manga/1",
+        ).forEach { assertFalse(it, extensionAcceptsAddress(it, base)) }
+        assertTrue(extensionAcceptsAddress("/manga/1", null))
+        assertFalse(extensionAcceptsAddress("https://samehost.example/x", null))
+    }
+
     @After
     fun stopListeningToDiagnostics() {
         Diagnostics.install { _, _, _ -> }

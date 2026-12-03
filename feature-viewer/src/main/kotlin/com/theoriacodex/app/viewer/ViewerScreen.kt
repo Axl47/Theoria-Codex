@@ -191,7 +191,7 @@ private fun ViewerLoadedScreen(
         }
     }
     if (uiState.controls.panel == ViewerPanel.INFO && !inPictureInPicture) {
-        ViewerInfoSheet(selection, controls, host, config, uiState.series, saveContext.query, contextActions, comments, trail)
+        ViewerInfoSheet(selection, controls, host, config, uiState.series, videoPositions, saveContext.query, contextActions, comments, trail)
     }
 }
 

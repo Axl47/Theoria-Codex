@@ -8,6 +8,7 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.extensionSeriesStatus
+import com.theoriacodex.domain.series.hasUrlScheme
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
 import eu.kanade.tachiyomi.network.HttpException
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class ExtensionCalls(private val name: String, private val onChallenged: (host: String) -> Unit) {
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
@@ -118,6 +121,22 @@ internal fun extensionWebUrl(series: Series, stored: String?, baseUrl: String?, 
     sourceUrl?.let { runCatching(it).getOrNull()?.takeIf(String::isNotBlank) }
         ?: stored
         ?: baseUrl?.takeIf(String::isNotBlank)?.let { "${it.trimEnd('/')}/${series.id.address.trimStart('/')}" }
+
+internal fun extensionAcceptsAddress(address: String, baseUrl: String?): Boolean {
+    if (address.isBlank() || address.any { it < ' ' || it == '\u007F' || it == '\\' }) return false
+    val base = baseUrl?.toHttpUrlOrNull()
+    if (hasUrlScheme(address)) {
+        val target = address.toHttpUrlOrNull() ?: return false
+        return base != null && target.scheme in setOf("http", "https") && target.hasNoCredentials() &&
+            target.host.removePrefix("www.").equals(base.host.removePrefix("www."), ignoreCase = true)
+    }
+    if (address.startsWith("//") || address.startsWith("@")) return false
+    if (base == null) return true
+    val joined = (baseUrl + address).toHttpUrlOrNull() ?: return false
+    return joined.hasNoCredentials() && joined.host.equals(base.host, ignoreCase = true)
+}
+
+private fun HttpUrl.hasNoCredentials(): Boolean = username.isEmpty() && password.isEmpty()
 
 internal fun extensionEntry(
     seriesTitle: String,

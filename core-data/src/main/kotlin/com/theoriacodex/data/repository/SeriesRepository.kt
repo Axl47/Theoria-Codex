@@ -79,6 +79,15 @@ interface SeriesRepository {
 
     suspend fun store(series: Series, entries: List<SeriesEntry>? = null): List<SeriesEntry>
 
+    suspend fun storeIfAbsent(series: Series): Boolean {
+        if (series(series.id) != null) return false
+        store(series)
+        return true
+    }
+
+    suspend fun hasAnyProgress(id: SeriesId): Boolean =
+        series(id)?.lastOpenedEntry != null || entries(id).any { it.hasProgress }
+
     suspend fun storeEntries(id: SeriesId, entries: List<SeriesEntry>, seriesMemo: String? = null): List<SeriesEntry>
 
     suspend fun setFollowed(id: SeriesId, followed: Boolean)

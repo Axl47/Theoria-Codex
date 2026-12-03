@@ -99,8 +99,15 @@ def listing(*paths: str, blob: str = "a" * 40) -> str:
 class InputKeyTest(unittest.TestCase):
     code = ("app/src/main/java/Feature.kt", "gradle.properties", ".github/workflows/verify.yml")
 
-    def test_prose_notes_and_other_workflows_keep_the_key(self) -> None:
-        extra = ("README.md", ".docs/notes.md", "release-notes/v1.0.0.md", ".github/workflows/release.yml")
+    def test_prose_notes_site_pages_and_other_workflows_keep_the_key(self) -> None:
+        extra = (
+            "README.md",
+            ".docs/notes.md",
+            "release-notes/v1.0.0.md",
+            ".github/workflows/release.yml",
+            "site/open/index.html",
+            "site/.well-known/assetlinks.json",
+        )
         self.assertEqual(gate.input_key(listing(*self.code)), gate.input_key(listing(*self.code, *extra)))
 
     def test_build_inputs_change_the_key(self) -> None:

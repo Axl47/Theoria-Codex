@@ -73,6 +73,17 @@ class RoomSeriesRepository(
     override suspend fun store(series: Series, entries: List<SeriesEntry>?): List<SeriesEntry> =
         database.withTransaction { write(series, entries) }
 
+    override suspend fun storeIfAbsent(series: Series): Boolean = database.withTransaction {
+        val absent = dao.series(series.id.source.id, series.id.address) == null
+        if (absent) dao.upsertSeries(StoredSeries(series).toEntity())
+        absent
+    }
+
+    override suspend fun hasAnyProgress(id: SeriesId): Boolean = database.withTransaction {
+        dao.series(id.source.id, id.address)?.toStored()?.lastOpenedEntry != null ||
+            dao.allEntries(id.source.id, id.address).any { it.toStored().hasProgress }
+    }
+
     private fun write(series: Series, entries: List<SeriesEntry>?): List<SeriesEntry> {
         val id = series.id
         val before = dao.series(id.source.id, id.address)?.toStored() ?: StoredSeries(series)

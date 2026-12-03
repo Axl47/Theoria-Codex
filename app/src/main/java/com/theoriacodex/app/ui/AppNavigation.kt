@@ -38,6 +38,8 @@ import com.theoriacodex.app.ui.trails.isTrailLevel
 import com.theoriacodex.app.ui.trails.viewerForkFadeIn
 import com.theoriacodex.app.ui.trails.viewerForkFadeOut
 import com.theoriacodex.app.series.ExtensionsSubpage
+import com.theoriacodex.app.series.SeriesPageLink
+import com.theoriacodex.app.series.SharedEntryFocus
 import com.theoriacodex.app.statistics.StatisticsUsageCategory
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerSession
@@ -53,12 +55,32 @@ internal object AppRoute {
 
     const val Extensions = "extensions?page={page}"
 
-    fun extensions(page: ExtensionsSubpage? = null): String = "extensions" + page?.let { "?page=${it.name}" }.orEmpty()
+    const val SharedExtensions = "extensions-shared?page={page}&addRepo={addRepo}&extension={extension}"
+
+    fun extensions(page: ExtensionsSubpage? = null, addRepo: String? = null, extension: String? = null): String =
+        (if (addRepo == null && extension == null) "extensions" else "extensions-shared") +
+            query("page" to page?.name, "addRepo" to addRepo, "extension" to extension)
 
     const val Series = "series?source={source}&address={address}&entry={entry}"
 
-    fun series(id: SeriesId, entry: String? = null): String =
-        "series?source=${id.source.id}&address=${Uri.encode(id.address)}" + entry?.let { "&entry=${Uri.encode(it)}" }.orEmpty()
+    const val SharedSeries = "series-shared?source={source}&address={address}&entry={entry}" +
+        "&sharedEntry={sharedEntry}&sharedNumber={sharedNumber}&sharedPage={sharedPage}&sharedAt={sharedAt}&link={link}&sharedWeb={sharedWeb}"
+
+    fun series(id: SeriesId, entry: String? = null, shared: SharedEntryFocus? = null, link: SeriesPageLink? = null): String =
+        (if (shared == null && link == null) "series" else "series-shared") + query(
+            "source" to id.source.id,
+            "address" to id.address,
+            "entry" to entry,
+            "sharedEntry" to shared?.entryAddress,
+            "sharedNumber" to shared?.entryNumber?.toString(),
+            "sharedPage" to shared?.page?.toString(),
+            "sharedAt" to shared?.positionSeconds?.toString(),
+            "link" to link?.let { "1" },
+            "sharedWeb" to link?.webUrl,
+        )
+
+    private fun query(vararg params: Pair<String, String?>): String =
+        params.filter { it.second != null }.joinToString("&") { (key, value) -> "$key=${Uri.encode(value)}" }.let { if (it.isEmpty()) "" else "?$it" }
 
     const val Triage = "triage/{source}?feedKey={feedKey}&removes={removes}&alsoIn={alsoIn}"
 

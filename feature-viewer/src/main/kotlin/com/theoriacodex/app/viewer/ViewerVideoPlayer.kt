@@ -122,7 +122,7 @@ internal fun ViewerVideoPlayer(
     val latestEpisode = rememberUpdatedState(episode)
     val recovery = remember(key) { ViewerVideoRecovery(key.load, episode, key.label, currentLabels = { latestEpisode.value?.labels }) }
     val state = remember(key) { ViewerVideoState(recovery.opening(startMs), startMs) }
-    val start = remember(mediaKey, positions) { ViewerVideoStart({ positions.position(mediaKey) }, positions::startsOver) }
+    val start = remember(mediaKey, positions) { ViewerVideoStart({ positions.position(mediaKey) }) { at, duration -> positions.settledStart(mediaKey, at, duration) } }
     val clipReturn = remember(mediaKey) { ViewerClipReturnPosition() }
     val poster = loadingPreview.takeIf { startMs == 0L && !start.underWay }
     val cover = resumeFrame.takeIf { !start.underWay }
@@ -149,6 +149,7 @@ internal fun ViewerVideoPlayer(
     ViewerVideoSubtitleDelay(state, subtitleTuning.delayMs, playing = controls.isActive && controls.isPlaying && state.actuallyPlaying)
     ViewerVideoLifecycle(state, controls)
     ViewerVideoProgress(state, events)
+    TrackViewerLivePosition(state, positions, mediaKey, controls.isActive)
     ViewerResumeFrames(state, positions, mediaKey, controls.isActive)
     ViewerVideoContent(state, postId, playback, playbackDiagnosticsEnabled, controls, events, modifier, mediaModifier, aspectRatio, poster, cover, subtitleTuning.sizePercent)
 }
@@ -454,7 +455,7 @@ private fun ViewerVideoStreamRecovery(state: ViewerVideoState, recovery: ViewerV
 
 internal class ViewerVideoStart(
     private val resume: () -> Long,
-    private val startsOver: (positionMs: Long, durationMs: Long) -> Boolean,
+    private val settledStart: (positionMs: Long, durationMs: Long) -> Long?,
 ) {
     var underWay = false
         private set
@@ -462,15 +463,15 @@ internal class ViewerVideoStart(
     fun startMs(): Long = resume().coerceAtLeast(0L)
 
     fun applyTo(player: Player): ViewerStartedPlayback {
-        val startsOver = startsOver.takeUnless { underWay } ?: { _, _ -> false }
-        return ViewerStartedPlayback(player, startMs(), startsOver) { underWay = true }.also(player::addListener)
+        val settledStart = settledStart.takeUnless { underWay } ?: { _, _ -> null }
+        return ViewerStartedPlayback(player, startMs(), settledStart) { underWay = true }.also(player::addListener)
     }
 }
 
 internal class ViewerStartedPlayback(
     private val player: Player,
     private val resumeMs: Long,
-    private val startsOver: (positionMs: Long, durationMs: Long) -> Boolean,
+    private val settledStart: (positionMs: Long, durationMs: Long) -> Long?,
     private val arrived: () -> Unit = {},
 ) : Player.Listener {
     private var settled = resumeMs == 0L
@@ -488,8 +489,8 @@ internal class ViewerStartedPlayback(
 
     private fun settle() {
         val durationMs = player.duration.takeIf { it > 0L } ?: return
-        if (startsOver(resumeMs, durationMs)) {
-            player.seekTo(0L)
+        settledStart(resumeMs, durationMs)?.takeIf { it != resumeMs }?.let { target ->
+            player.seekTo(target)
             shown = false
         }
         settled = true
@@ -607,6 +608,13 @@ private fun ViewerVideoProgress(state: ViewerVideoState, events: ViewerRendererE
             delay(120L)
             state.updateProgress()
         }
+    }
+}
+
+@Composable
+private fun TrackViewerLivePosition(state: ViewerVideoState, positions: ViewerVideoPositions, mediaKey: ViewerMediaKey, active: Boolean) {
+    LaunchedEffect(state, positions, mediaKey, active) {
+        if (active) snapshotFlow { state.position }.collect { positionMs -> positions.noteLive(mediaKey, positionMs) }
     }
 }
 

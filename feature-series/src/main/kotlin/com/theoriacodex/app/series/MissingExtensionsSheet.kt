@@ -70,12 +70,7 @@ internal fun MissingExtensionsOverlay(
     val shown = state?.series.orEmpty().filter { it.series.id.source.seriesKind == request.kind }
     val resolved = state != null && shown.isEmpty()
     LaunchedEffect(resolved) { if (resolved) request.onDismiss() }
-    var resumed by rememberSaveable { mutableStateOf(false) }
-    LifecycleResumeEffect(extensions) {
-        if (resumed) extensions.reloadListing()
-        resumed = true
-        onPauseOrDispose {}
-    }
+    ReloadListingOnResume(extensions)
     var switching by remember { mutableStateOf<Series?>(null) }
     val from = switching
     if (from == null) {
@@ -98,13 +93,55 @@ internal fun MissingExtensionsOverlay(
     }
 }
 
+class MissingExtensionHost(
+    val extensions: () -> ExtensionsViewModel,
+    val onOpenRepos: () -> Unit,
+    val onOpenExtension: (String) -> Unit,
+)
+
 @Composable
-private fun MissingExtensionsSheet(missing: List<Series>, extensions: ExtensionsViewModel, titles: TitleActions, request: MissingSheetRequest) {
+fun SingleSeriesMissingExtensionsSheet(
+    series: Series,
+    extensions: ExtensionsViewModel,
+    switchSource: SwitchSourceViewModel,
+    onOpenRepos: () -> Unit,
+    onOpenExtension: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val state by extensions.state.collectAsStateWithLifecycle()
-    val provider = ProviderActions(extensions::install, extensions::ask, { copy, languages -> languages.forEach { extensions.setLanguage(copy.id, it, true) } }, request.onOpenExtension)
+    val canSwitch = switchSource.state.collectAsStateWithLifecycle().value.others.isNotEmpty()
+    ReloadListingOnResume(extensions)
+    MissingExtensionsSheet(
+        missing = listOf(series),
+        extensions = extensions,
+        titles = TitleActions({ canSwitch }, { onDismiss(); switchSource.open(it.title) }, onUnfollow = null) { null },
+        request = MissingSheetRequest(series.id.source.seriesKind, onOpenRepos, onOpenExtension, onDismiss),
+        single = true,
+    )
+    state.asking?.let { extension -> TurnOnDialog(extension, onDismiss = { extensions.ask(null) }) { extensions.setOn(extension, true) } }
+}
+
+@Composable
+private fun ReloadListingOnResume(extensions: ExtensionsViewModel) {
+    var resumed by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(extensions) {
+        if (resumed) extensions.reloadListing()
+        resumed = true
+        onPauseOrDispose {}
+    }
+}
+
+@Composable
+private fun MissingExtensionsSheet(missing: List<Series>, extensions: ExtensionsViewModel, titles: TitleActions, request: MissingSheetRequest, single: Boolean = false) {
+    val state by extensions.state.collectAsStateWithLifecycle()
+    val provider = ProviderActions(
+        extensions::install, extensions::ask, { copy, languages -> languages.forEach { extensions.setLanguage(copy.id, it, true) } }, request.onOpenExtension,
+        countsSeries = !single,
+    )
+    val title = if (single) MISSING_EXTENSION_TITLE else MISSING_EXTENSIONS_TITLE
     ExpandedBottomSheet(onDismiss = request.onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-            SheetHeader(MISSING_EXTENSIONS_TITLE, closeDescription = "Close", onDismiss = request.onDismiss) {
+            SheetHeader(title, closeDescription = "Close", onDismiss = request.onDismiss) {
                 TextButton(onClick = request.onOpenRepos) { Text(REPOS) }
             }
             val listing = state.listing
@@ -166,6 +203,7 @@ private class ProviderActions(
     val onTurnOn: (InstalledExtension) -> Unit,
     val onTurnOnLanguages: (InstalledExtension, List<String>) -> Unit,
     val onOpenExtension: (String) -> Unit,
+    val countsSeries: Boolean,
 )
 
 @Composable
@@ -183,7 +221,7 @@ private fun ProviderRow(provider: MissingProvider, state: ExtensionsState, open:
     RepoExtensionRow(
         extension,
         state,
-        summary = listOfNotNull("${provider.series.size} series", status).joinToString(" · "),
+        summary = listOfNotNull("${provider.series.size} series".takeIf { handlers.countsSeries }, status).joinToString(" · "),
         onInstall = handlers.onInstall,
         onClick = onToggle,
         after = {
@@ -211,6 +249,7 @@ internal fun languagesOffLine(languages: List<String>): String = "${languages.jo
 internal fun unreadReposLine(count: Int): String = if (count == 1) "Couldn't read 1 repo" else "Couldn't read $count repos"
 
 internal const val MISSING_EXTENSIONS_TITLE = "Missing extensions"
+internal const val MISSING_EXTENSION_TITLE = "Missing extension"
 internal const val IN_YOUR_REPOS = "In your repos"
 internal const val NOT_IN_YOUR_REPOS = "Not in your repos"
 internal const val REPOS = "Repos"

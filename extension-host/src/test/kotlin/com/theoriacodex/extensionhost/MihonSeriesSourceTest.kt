@@ -305,6 +305,10 @@ class MihonSeriesSourceTest {
         assertEquals("https://manga.example/series/42", webSource.webUrl(Series(SeriesId(webSource.key, "/series/42"), "Title")))
         assertNull(series.webUrl(Series(SeriesId(series.key, "/relative"), "Title")))
         assertEquals("https://direct.example/s", series.webUrl(Series(SeriesId(series.key, "https://direct.example/s"), "Title")))
+        assertTrue(webSource.acceptsAddress("/manga/1"))
+        assertFalse(webSource.acceptsAddress("@evil.example/x"))
+        assertFalse(webSource.acceptsAddress("https://evil.example/x"))
+        assertTrue(series.acceptsAddress("@anything"))
     }
 
     private suspend fun failureOf(error: Throwable): SourceFailureReason {

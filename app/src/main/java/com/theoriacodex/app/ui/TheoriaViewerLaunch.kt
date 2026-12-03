@@ -22,12 +22,19 @@ internal data class FeedViewerLaunch(
     val visibilityFilters: SearchVisibilityFilters,
 )
 
-internal suspend fun TheoriaShell.launchViewer(session: ViewerSession, saveContext: Boolean, singleTop: Boolean) {
+internal suspend fun TheoriaShell.launchViewer(
+    session: ViewerSession,
+    saveContext: Boolean,
+    singleTop: Boolean,
+    canNavigate: () -> Boolean = { true },
+): Boolean {
     features.offlineMedia.store.load()
-    viewerSessions.retain(session)
     if (saveContext) data.uiRestoreRepository.setViewerLaunchContext(session.context)
+    if (!canNavigate()) return false
+    viewerSessions.retain(session)
     viewerReturn.launching(session.posts.map { it.id }, navController.viewerLaunchTarget(singleTop))
     navController.navigate(AppRoute.Viewer) { launchSingleTop = singleTop }
+    return true
 }
 
 internal fun NavController.viewerLaunchTarget(singleTop: Boolean): ViewerLaunchTarget {

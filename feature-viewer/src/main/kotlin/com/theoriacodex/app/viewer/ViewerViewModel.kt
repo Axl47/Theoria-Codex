@@ -121,6 +121,10 @@ class ViewerViewModel(
                 recentsSection = savedStateHandle.get<String>(ViewerSavedStateKeys.RECENTS_SECTION)?.let { encoded ->
                     com.theoriacodex.data.repository.RecentPostSection.entries.firstOrNull { it.name == encoded }
                 },
+                selectedPositionMs = savedStateHandle.get<Long>(ViewerSavedStateKeys.POSITION_MS)?.takeIf {
+                    savedStateHandle.get<String>(ViewerSavedStateKeys.POSITION_POST) == savedStateHandle.get<String>(ViewerSavedStateKeys.SELECTED_POST) &&
+                        savedStateHandle.get<String>(ViewerSavedStateKeys.POSITION_SESSION) == identity.value
+                },
             )
         }
 
@@ -293,9 +297,13 @@ class ViewerViewModel(
     fun recordPlaybackProgress(
         post: Post,
         progress: ViewerPlaybackProgress,
+        from: ViewerSessionIdentity?,
         record: suspend (Post, ViewerPlaybackProgress, ViewerSession) -> Unit,
     ) {
+        val current = state.value
+        if (from != null && from.value != current.session?.value) return
         noteWatchedPoint(post, progress)
+        if (current.currentPage?.post?.id == post.id) current.session?.let { savePosition(it, post.id, progress.positionMs) }
         val reporting = reportingSession ?: return
         if (reporting.posts.none { it.id == post.id } && state.value.pages.none { it.post.id == post.id }) return
         workScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -611,6 +619,12 @@ class ViewerViewModel(
         saveIfChanged(ViewerSavedStateKeys.MEDIA_INDEX, mediaIndex)
         current.currentPage?.let { page ->
             saveIfChanged(ViewerSavedStateKeys.SELECTED_POST, encodeViewerPostId(page.post.id))
+            val positionSaved = savedStateHandle.get<String>(ViewerSavedStateKeys.POSITION_POST) == encodeViewerPostId(page.post.id) &&
+                savedStateHandle.get<String>(ViewerSavedStateKeys.POSITION_SESSION) == session.value
+            if (!positionSaved) {
+                (current.series as? ViewerSeries.Watching)?.startPositionsMs?.get(page.post.id)
+                    ?.let { savePosition(session, page.post.id, it) } ?: clearSavedPosition()
+            }
             saveIfChanged(
                 ViewerSavedStateKeys.ORDERED_POSTS,
                 ArrayList(viewerRestorationWindow(current.pages, current.currentPageIndex)
@@ -618,6 +632,18 @@ class ViewerViewModel(
             )
             saveIfChanged(ViewerSavedStateKeys.RECENTS_SECTION, mutableSession.value?.context?.recentsSection?.name)
         }
+    }
+
+    private fun savePosition(session: ViewerSessionIdentity, postId: PostId, positionMs: Long) {
+        saveIfChanged(ViewerSavedStateKeys.POSITION_SESSION, session.value)
+        saveIfChanged(ViewerSavedStateKeys.POSITION_POST, encodeViewerPostId(postId))
+        saveIfChanged(ViewerSavedStateKeys.POSITION_MS, positionMs)
+    }
+
+    private fun clearSavedPosition() {
+        savedStateHandle.remove<String>(ViewerSavedStateKeys.POSITION_SESSION)
+        savedStateHandle.remove<String>(ViewerSavedStateKeys.POSITION_POST)
+        savedStateHandle.remove<Long>(ViewerSavedStateKeys.POSITION_MS)
     }
 
     private fun <T> saveIfChanged(key: String, value: T) {
@@ -634,6 +660,7 @@ class ViewerViewModel(
         savedStateHandle.remove<String>(ViewerSavedStateKeys.SELECTED_POST)
         savedStateHandle.remove<ArrayList<String>>(ViewerSavedStateKeys.ORDERED_POSTS)
         savedStateHandle.remove<String>(ViewerSavedStateKeys.RECENTS_SECTION)
+        clearSavedPosition()
     }
 
     override fun onCleared() {
@@ -759,6 +786,9 @@ internal object ViewerSavedStateKeys {
     const val SELECTED_POST = "viewer_selected_post"
     const val ORDERED_POSTS = "viewer_ordered_posts"
     const val RECENTS_SECTION = "viewer_recents_section"
+    const val POSITION_SESSION = "viewer_position_session"
+    const val POSITION_POST = "viewer_position_post"
+    const val POSITION_MS = "viewer_position_ms"
 }
 
 internal fun ViewerSession.toViewerSessionIdentity(): ViewerSessionIdentity {

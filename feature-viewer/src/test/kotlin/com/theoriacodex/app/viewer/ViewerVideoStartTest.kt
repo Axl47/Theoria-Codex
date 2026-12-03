@@ -9,6 +9,9 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.Util
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.theoriacodex.app.viewer.state.ViewerMediaKey
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ViewerVideoStartTest {
     @Test fun `a player that plays without ever rendering a frame has been at its position`() {
-        val start = ViewerVideoStart({ 600_000L }) { _, _ -> false }
+        val start = ViewerVideoStart({ 600_000L }) { _, _ -> null }
         val started = start.applyTo(EpisodePlayer())
         assertFalse(started.atPosition)
         started.onIsPlayingChanged(true)
@@ -29,7 +32,7 @@ class ViewerVideoStartTest {
 
     @Test fun `a player replacing one under way resumes near the end, where only the first starts over`() {
         var stored = 1_438_000L
-        val start = ViewerVideoStart({ stored }) { positionMs, durationMs -> positionMs >= durationMs - 5_000L }
+        val start = ViewerVideoStart({ stored }) { positionMs, durationMs -> 0L.takeIf { positionMs >= durationMs - 5_000L } }
         val opening = EpisodePlayer()
         start.applyTo(opening).onIsPlayingChanged(true)
         assertEquals(0L, opening.currentPosition)
@@ -42,7 +45,7 @@ class ViewerVideoStartTest {
 
     @Test fun `what showed before the start-over seek does not count as being at the start`() {
         val player = EpisodePlayer(durationMs = C.TIME_UNSET)
-        val started = ViewerVideoStart({ 1_438_000L }) { positionMs, durationMs -> positionMs >= durationMs - 5_000L }.applyTo(player)
+        val started = ViewerVideoStart({ 1_438_000L }) { positionMs, durationMs -> 0L.takeIf { positionMs >= durationMs - 5_000L } }.applyTo(player)
         started.onRenderedFirstFrame()
         player.know(1_440_000L)
         assertEquals(0L, player.currentPosition)
@@ -53,7 +56,7 @@ class ViewerVideoStartTest {
 
     @Test fun `a player reports nothing before it is at its start, and the start's own seeks never`() {
         val player = EpisodePlayer(durationMs = C.TIME_UNSET)
-        val started = ViewerVideoStart({ 1_438_000L }) { positionMs, durationMs -> positionMs >= durationMs - 5_000L }.applyTo(player)
+        val started = ViewerVideoStart({ 1_438_000L }) { positionMs, durationMs -> 0L.takeIf { positionMs >= durationMs - 5_000L } }.applyTo(player)
         val reports = mutableListOf<ViewerPlaybackProgress>()
         player.addListener(ViewerSeekReports(started, { false }) { reports += it })
         player.know(1_440_000L)
@@ -69,7 +72,7 @@ class ViewerVideoStartTest {
 
     @Test fun `every seek of a started player reports where it landed, a drag's at its release`() {
         val player = EpisodePlayer()
-        val started = ViewerVideoStart({ 0L }) { _, _ -> false }.applyTo(player).apply { onIsPlayingChanged(true) }
+        val started = ViewerVideoStart({ 0L }) { _, _ -> null }.applyTo(player).apply { onIsPlayingChanged(true) }
         var scrubbing = false
         val reports = mutableListOf<ViewerPlaybackProgress>()
         player.addListener(ViewerSeekReports(started, { scrubbing }) { reports += it })
@@ -84,7 +87,7 @@ class ViewerVideoStartTest {
 
     @Test fun `an episode paused at the end of its item, with the next one queued behind it, has ended (ADR 0228)`() {
         val player = EpisodePlayer()
-        val started = ViewerVideoStart({ 0L }) { _, _ -> false }.applyTo(player).apply { onIsPlayingChanged(true) }
+        val started = ViewerVideoStart({ 0L }) { _, _ -> null }.applyTo(player).apply { onIsPlayingChanged(true) }
         player.seekTo(1_440_000L)
         started.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM)
         assertEquals(0L, started.resumeMs())
@@ -96,10 +99,33 @@ class ViewerVideoStartTest {
 
     @Test fun `a started video whose duration is never known still resumes where it stopped`() {
         val player = EpisodePlayer(durationMs = C.TIME_UNSET)
-        val started = ViewerVideoStart({ 0L }) { _, _ -> false }.applyTo(player).apply { onRenderedFirstFrame() }
+        val started = ViewerVideoStart({ 0L }) { _, _ -> null }.applyTo(player).apply { onRenderedFirstFrame() }
         player.seekTo(12_000L)
         assertEquals(12_000L, started.resumeMs())
         assertNull(started.releaseProgress())
+    }
+
+    @Test fun `an explicit shared start near the end plays there, and one past the end waits a second before it (ADR 0240)`() {
+        val key = ViewerMediaKey(EPISODE, 0)
+        val positions = ViewerVideoPositions(ViewerSeries.Watching(mapOf(EPISODE to 1_410_000L), explicitStartPosts = setOf(EPISODE)))
+        val near = EpisodePlayer()
+        ViewerVideoStart({ positions.position(key) }) { at, duration -> positions.settledStart(key, at, duration) }.applyTo(near)
+        assertEquals(1_410_000L, near.currentPosition)
+
+        val late = ViewerVideoPositions(ViewerSeries.Watching(mapOf(EPISODE to 1_500_000L), explicitStartPosts = setOf(EPISODE)))
+        val unknown = EpisodePlayer(durationMs = C.TIME_UNSET)
+        ViewerVideoStart({ late.position(key) }) { at, duration -> late.settledStart(key, at, duration) }.applyTo(unknown)
+        assertEquals(1_500_000L, unknown.currentPosition)
+        unknown.know(1_440_000L)
+        assertEquals(1_439_000L, unknown.currentPosition)
+    }
+
+    @Test fun `an explicit start becomes an ordinary resume once the episode saves its own position (ADR 0240)`() {
+        val key = ViewerMediaKey(EPISODE, 0)
+        val positions = ViewerVideoPositions(ViewerSeries.Watching(mapOf(EPISODE to 1_438_000L), explicitStartPosts = setOf(EPISODE)))
+        assertNull(positions.settledStart(key, 1_438_000L, 1_440_000L))
+        positions.save(key, 1_438_000L)
+        assertEquals(0L, positions.settledStart(key, 1_438_000L, 1_440_000L))
     }
 
     private class EpisodePlayer(private var durationMs: Long = 1_440_000L) : SimpleBasePlayer(Looper.getMainLooper()) {
@@ -122,3 +148,5 @@ class ViewerVideoStartTest {
         }
     }
 }
+
+private val EPISODE = PostId(SourceKey.parseOrThrow("custom_aniyomi_1"), "/ep/1")

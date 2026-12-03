@@ -1,5 +1,6 @@
 package com.theoriacodex.app.series
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.domain.model.SourceKey
@@ -13,6 +14,7 @@ import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.RepoListing
 import com.theoriacodex.domain.series.SeriesExtensions
 import com.theoriacodex.domain.series.SourceOff
+import com.theoriacodex.domain.series.storedRepoAddress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -20,7 +22,7 @@ import kotlinx.coroutines.launch
 
 enum class ExtensionsSubpage { REPOS, BROWSE }
 
-data class AddRepo(val busy: Boolean = false, val problem: String? = null)
+data class AddRepo(val busy: Boolean = false, val problem: String? = null, val initialUrl: String = "")
 
 data class ExtensionsState(
     val extensions: List<InstalledExtension>? = null,
@@ -34,6 +36,7 @@ data class ExtensionsState(
     val failures: Map<String, String> = emptyMap(),
     val addRepo: AddRepo? = null,
     val sourcesOff: Map<SourceKey, SourceOff> = emptyMap(),
+    val repoAlreadyAdded: Boolean = false,
 ) {
     val updates: List<RepoExtension> get() = listing?.extensions.orEmpty().filter { it.status == RepoExtension.Status.UPDATE }
 }
@@ -42,19 +45,41 @@ class ExtensionsViewModel(
     private val extensions: SeriesExtensions,
     private val repos: ExtensionRepos,
     val entryPage: ExtensionsSubpage? = null,
+    initialRepoUrl: String? = null,
+    val entryExtension: String? = null,
+    private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ExtensionsState(subpage = entryPage))
     val state: StateFlow<ExtensionsState> = mutableState
 
     init {
+        initialRepoUrl?.trim()?.takeIf(String::isNotEmpty)?.let(::offerLinkedRepo)
+        var linkedExtension = entryExtension
         viewModelScope.launch {
             extensions.revision.collect {
-                show(extensions.installed())
+                val installed = extensions.installed()
+                show(installed)
+                linkedExtension?.let { id -> if (installed.any { it.id == id }) open(id) }
+                linkedExtension = null
                 if (mutableState.value.listing != null) showListing(refresh = false)
             }
         }
+        viewModelScope.launch { repos.changes.collect { if (repos.repos() != listedRepos) showListing(refresh = false) } }
         viewModelScope.launch { showListing(refresh = true) }
     }
+
+    private fun offerLinkedRepo(url: String) {
+        mutableState.update { it.copy(subpage = ExtensionsSubpage.REPOS) }
+        if (savedState.get<Boolean>(LINKED_REPO_HANDLED) == true) return
+        viewModelScope.launch {
+            val address = storedRepoAddress(url)
+            val added = repos.repos().any { storedRepoAddress(it.url) == address }
+            if (added) linkedRepoHandled()
+            mutableState.update { if (added) it.copy(repoAlreadyAdded = true) else it.copy(addRepo = AddRepo(initialUrl = url)) }
+        }
+    }
+
+    fun repoNoticeShown() = mutableState.update { it.copy(repoAlreadyAdded = false) }
 
     fun refresh() {
         viewModelScope.launch { show(extensions.installed()) }
@@ -95,22 +120,26 @@ class ExtensionsViewModel(
 
     fun openSubpage(subpage: ExtensionsSubpage?) = mutableState.update { it.copy(subpage = subpage) }
 
-    fun askForRepo(open: Boolean) = mutableState.update { it.copy(addRepo = if (open) AddRepo() else null) }
+    fun askForRepo(open: Boolean) {
+        if (!open) linkedRepoHandled()
+        mutableState.update { it.copy(addRepo = if (open) AddRepo() else null) }
+    }
+
+    private fun linkedRepoHandled() {
+        savedState[LINKED_REPO_HANDLED] = true
+    }
 
     fun addRepo(url: String) {
-        mutableState.update { it.copy(addRepo = AddRepo(busy = true)) }
+        mutableState.update { it.copy(addRepo = AddRepo(busy = true, initialUrl = url)) }
         viewModelScope.launch {
             val problem = repos.add(listOf(NewExtensionRepo(url))).values.firstOrNull()
-            mutableState.update { it.copy(addRepo = problem?.let { reason -> AddRepo(problem = reason) }) }
-            if (problem == null) showListing(refresh = false)
+            if (problem == null) linkedRepoHandled()
+            mutableState.update { it.copy(addRepo = problem?.let { reason -> AddRepo(problem = reason, initialUrl = url) }) }
         }
     }
 
     fun removeRepo(url: String) {
-        viewModelScope.launch {
-            repos.remove(url)
-            showListing(refresh = false)
-        }
+        viewModelScope.launch { repos.remove(url) }
     }
 
     fun install(extension: RepoExtension) {
@@ -138,19 +167,31 @@ class ExtensionsViewModel(
         showListing(refresh = false)
     }
 
-    private var listingRequest = 0
-    private var refreshing = false
+    private var loadingListing = false
+    private var listingQueued = false
+    private var refreshQueued = false
+    private var listedRepos: List<ExtensionRepo>? = null
 
     private suspend fun showListing(refresh: Boolean) {
-        val request = ++listingRequest
-        refreshing = refresh || refreshing
-        val fresh = refreshing
-        val repos = repos.repos()
-        mutableState.update { it.copy(repos = repos) }
-        val listing = this.repos.available(fresh)
-        if (request != listingRequest) return
-        refreshing = false
-        mutableState.update { it.copy(listing = listing) }
+        listingQueued = true
+        refreshQueued = refreshQueued || refresh
+        if (loadingListing) return
+        loadingListing = true
+        try {
+            var fresh = false
+            while (listingQueued) {
+                fresh = fresh || refreshQueued
+                listingQueued = false
+                refreshQueued = false
+                val shown = repos.repos()
+                listedRepos = shown
+                mutableState.update { it.copy(repos = shown) }
+                val available = repos.available(fresh)
+                mutableState.update { it.copy(listing = available) }
+            }
+        } finally {
+            loadingListing = false
+        }
     }
 
     private suspend fun show(listed: List<InstalledExtension>) {
@@ -163,3 +204,5 @@ class ExtensionsViewModel(
         mutableState.update { if (it.openId == id) it.copy(settings = settings) else it }
     }
 }
+
+private const val LINKED_REPO_HANDLED = "linkedRepoHandled"

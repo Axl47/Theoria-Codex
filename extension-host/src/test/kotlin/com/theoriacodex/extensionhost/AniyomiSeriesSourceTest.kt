@@ -38,6 +38,7 @@ import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -83,6 +84,9 @@ class AniyomiSeriesSourceTest {
         val series = AniyomiSeriesSource(object : FakeAnimeSource() {}, HostServices(ExtensionImages()))
 
         assertEquals("https://anime.example/a/1", series.webUrl(Series(SeriesId(series.key, "/a/1"), "Show")))
+        assertTrue(series.acceptsAddress("/a/1"))
+        assertFalse(series.acceptsAddress(".evil.example/a/1"))
+        assertFalse(series.acceptsAddress("https://evil.example/a/1"))
     }
 
     @Test

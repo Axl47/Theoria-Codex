@@ -25,6 +25,7 @@ import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.SeriesCovers
 import com.theoriacodex.domain.series.UnsupportedEntriesException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -72,6 +73,99 @@ class SeriesPageViewModelTest {
         assertFalse(state.refreshing)
         assertEquals(stored, state.stored)
         assertEquals(entries, state.entries)
+        collecting.cancel()
+    }
+
+    @Test
+    fun `a linked series whose address the source refuses is never fetched and offers a search instead (ADR 0240)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "@evil.example")
+        val refusing = WebSeriesSource(id.source, "https://site.example", accepts = false)
+        val repository = Restored(StoredSeries(Series(id, "Title")), emptyList())
+        val linked = SeriesPageViewModel(
+            id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler),
+            link = SeriesPageLink("https://site.example/title"),
+        )
+        val collecting = launch { linked.state.collect {} }
+        advanceUntilIdle()
+
+        assertEquals(RefreshFailure(LINK_ADDRESS_MISMATCH, retryable = false), linked.state.value.failure)
+        assertTrue(linked.state.value.addressRefused)
+        assertNull(linked.state.value.source)
+        assertEquals("https://site.example/title", linked.state.value.webUrl)
+        var followed = false
+        linked.toggleFollowed { followed = true }
+        advanceUntilIdle()
+        assertFalse(followed)
+        assertEquals(0, repository.followChanges)
+        val bare = SeriesPageViewModel(id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink())
+        val collectingBare = launch { bare.state.collect {} }
+        advanceUntilIdle()
+        assertNull(bare.state.value.webUrl)
+        assertEquals(0, refusing.detailsAsked)
+        assertEquals(0, refusing.webUrlsAsked)
+        collectingBare.cancel()
+
+        val opened = SeriesPageViewModel(id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val collectingOpened = launch { opened.state.collect {} }
+        advanceUntilIdle()
+        assertEquals(1, refusing.detailsAsked)
+        collecting.cancel()
+        collectingOpened.cancel()
+    }
+
+    @Test
+    fun `a linked unseen series cannot be followed until its source accepts the address (ADR 0240)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
+        val repository = Restored(StoredSeries(Series(id, "Title")), emptyList())
+        val sources = CompletableDeferred<List<SeriesSource>>()
+        val loading = SeriesPageViewModel(
+            id, repository, loadSources = { sources.await() }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
+        )
+        val collectingLoading = launch { loading.state.collect {} }
+        advanceUntilIdle()
+        assertFalse(loading.state.value.canFollow)
+        loading.toggleFollowed {}
+        advanceUntilIdle()
+        assertEquals(0, repository.followChanges)
+
+        val missing = SeriesPageViewModel(
+            id, repository, loadSources = { emptyList() }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
+        )
+        val collectingMissing = launch { missing.state.collect {} }
+        advanceUntilIdle()
+        assertTrue(missing.state.value.sourceMissing)
+        assertFalse(missing.state.value.canFollow)
+        missing.toggleFollowed {}
+        advanceUntilIdle()
+        assertEquals(0, repository.followChanges)
+
+        sources.complete(listOf(WebSeriesSource(id.source, "https://site.example")))
+        advanceUntilIdle()
+        assertTrue(loading.state.value.canFollow)
+        loading.toggleFollowed {}
+        advanceUntilIdle()
+        assertEquals(1, repository.followChanges)
+        collectingLoading.cancel()
+        collectingMissing.cancel()
+    }
+
+    @Test
+    fun `a followed row never checked or listed is still validated when opened from a link (ADR 0240)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "@evil.example")
+        val refusing = WebSeriesSource(id.source, "https://site.example", accepts = false)
+        val repository = Restored(StoredSeries(Series(id, "Title"), followed = true), emptyList())
+        val linked = SeriesPageViewModel(
+            id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink(),
+        )
+        val collecting = launch { linked.state.collect {} }
+        advanceUntilIdle()
+
+        assertTrue(linked.state.value.addressRefused)
+        assertFalse(linked.state.value.canFollow)
+        assertEquals(0, refusing.detailsAsked)
         collecting.cancel()
     }
 
@@ -372,7 +466,10 @@ private class Restored(stored: StoredSeries, entries: List<StoredSeriesEntry>) :
     override suspend fun entries(id: SeriesId): List<StoredSeriesEntry> = entryFlow.value
     override suspend fun store(series: Series, entries: List<SeriesEntry>?) = added
     override suspend fun storeEntries(id: SeriesId, entries: List<SeriesEntry>, seriesMemo: String?) = emptyList<SeriesEntry>()
-    override suspend fun setFollowed(id: SeriesId, followed: Boolean) = Unit
+    var followChanges = 0
+    override suspend fun setFollowed(id: SeriesId, followed: Boolean) {
+        followChanges++
+    }
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit
@@ -411,13 +508,16 @@ private class Restored(stored: StoredSeries, entries: List<StoredSeriesEntry>) :
     override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>) = false
 }
 
-private class WebSeriesSource(override val key: SourceKey, private val baseUrl: String) : SeriesSource {
+private class WebSeriesSource(override val key: SourceKey, private val baseUrl: String, private val accepts: Boolean = true) : SeriesSource {
     override val name = "WebSource"
     override val language = "en"
+    var detailsAsked = 0
+    var webUrlsAsked = 0
     override suspend fun popular(page: Int) = SeriesPage(emptyList(), false)
     override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>) = SeriesPage(emptyList(), false)
-    override suspend fun details(series: Series) = series
+    override fun acceptsAddress(address: String) = accepts
+    override suspend fun details(series: Series) = series.also { detailsAsked++ }
     override suspend fun entries(series: Series, stored: List<SeriesEntry>) = SeriesEntries(emptyList())
     override suspend fun media(entry: SeriesEntry) = EntryMedia.Pages(emptyList())
-    override fun webUrl(series: Series): String = "$baseUrl${series.id.address}"
+    override fun webUrl(series: Series): String = "$baseUrl${series.id.address}".also { webUrlsAsked++ }
 }

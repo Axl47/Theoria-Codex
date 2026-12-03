@@ -53,7 +53,7 @@ class ViewerEpisodeScreenTest {
         compose.setContent {
             val uiState by owner.state.collectAsState()
             MaterialTheme {
-                ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction, onPlaybackProgress = { post, at -> progress += post.id.sourcePostId to at }))
+                ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction, onPlaybackProgress = { post, at, _ -> progress += post.id.sourcePostId to at }))
             }
         }
 

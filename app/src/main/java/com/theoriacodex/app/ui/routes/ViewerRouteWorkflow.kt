@@ -12,6 +12,7 @@ import com.theoriacodex.app.statistics.statisticsTagsForPost
 import com.theoriacodex.app.codex.SAVED_CODEX_ID
 import com.theoriacodex.app.codex.isVirtualCodex
 import com.theoriacodex.app.series.SeriesReader
+import com.theoriacodex.app.series.isSeriesPeekQueryHash
 import com.theoriacodex.app.series.seriesIdOf
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.ViewerPlaybackProgress
@@ -144,7 +145,11 @@ internal class ViewerRouteWorkflow(
         val selectedId = request.selectedPostId ?: return null
         if (streamSource == ViewerStreamSource.SERIES) {
             val id = seriesIdOf(identity.queryHash) ?: return null
-            return series?.session(id, selectedId.sourcePostId, request.selectedMediaIndex, identity.value)
+            val peek = isSeriesPeekQueryHash(identity.queryHash)
+            return series?.session(
+                id, selectedId.sourcePostId, request.selectedMediaIndex, identity.value,
+                startPositionMs = request.selectedPositionMs, forcePeek = peek,
+            )
         }
         val restoredContext = data.uiRestoreRepository.observeViewerLaunchContext()
             .first()

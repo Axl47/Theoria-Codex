@@ -247,13 +247,13 @@ class SeriesPageScreenTest {
     }
 }
 
-private class PageHarness(
+internal class PageHarness(
     val page: SeriesPageViewModel,
     val switchSource: SwitchSourceViewModel,
     val repository: PageMemoryRepository,
 )
 
-private fun pageHarness(chapterCount: Int, readIndices: Set<Int> = emptySet()): PageHarness {
+internal fun pageHarness(chapterCount: Int, readIndices: Set<Int> = emptySet()): PageHarness {
     val primary = PageFakeSource("custom_mihon_1", "Ink Harbor", "https://inkharbor.example")
     val alternate = PageFakeSource("custom_mihon_2", "Paper Lantern", "https://paperlantern.example")
     val id = SeriesId(primary.key, "/series/1")
@@ -280,7 +280,7 @@ private fun pageHarness(chapterCount: Int, readIndices: Set<Int> = emptySet()): 
     return PageHarness(page, switchSource, repository)
 }
 
-private class PageFakeSource(id: String, override val name: String, private val baseUrl: String) : SeriesSource {
+internal class PageFakeSource(id: String, override val name: String, private val baseUrl: String) : SeriesSource {
     override val key = SourceKey.parseOrThrow(id)
     override val language = "en"
     override suspend fun popular(page: Int) = SeriesPage(emptyList(), false)
@@ -291,7 +291,7 @@ private class PageFakeSource(id: String, override val name: String, private val 
     override fun webUrl(series: Series): String = "$baseUrl${series.id.address}"
 }
 
-private class PageMemoryRepository(stored: StoredSeries, entries: List<StoredSeriesEntry>) : SeriesRepository {
+internal class PageMemoryRepository(stored: StoredSeries, entries: List<StoredSeriesEntry>) : SeriesRepository {
     private val storedFlow = MutableStateFlow<StoredSeries?>(stored)
     private val entriesFlow = MutableStateFlow(entries)
 

@@ -1,0 +1,74 @@
+name: Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.asset-links.outputs.ready }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Validate asset links
+        id: asset-links
+        run: |
+          python3 -m json.tool site/.well-known/assetlinks.json > /dev/null
+          if grep -q 'REPLACE_WITH_' site/.well-known/assetlinks.json; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Deploy skipped: site/.well-known/assetlinks.json still holds a placeholder signing fingerprint." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # actions/upload-pages-artifact leaves out dotfiles, which would drop .well-known/assetlinks.json and
+      # silently break Android App Links, so the tarball is packed here and checked before upload.
+      - name: Package site
+        run: |
+          tar --dereference --hard-dereference --directory site --create --file "$RUNNER_TEMP/artifact.tar" .
+          listing="$(tar --list --file "$RUNNER_TEMP/artifact.tar")"
+          for required in ./.well-known/assetlinks.json ./.nojekyll ./CNAME ./index.html ./open/index.html; do
+            grep -qxF "$required" <<< "$listing" || { echo "::error::$required is missing from the Pages artifact"; exit 1; }
+          done
+
+      - name: Upload Pages artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy site
+    needs: build
+    if: ${{ needs.build.outputs.ready == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

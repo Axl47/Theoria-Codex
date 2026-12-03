@@ -128,13 +128,13 @@ class ViewerWatchingTest {
         val report: suspend (Post, ViewerPlaybackProgress, ViewerSession) -> Unit = { _, _, _ -> }
         assertEquals(66_000L, viewerNextEpisodeLeadMs(playbackRate = 1f, resolutionMs = 0L))
         assertEquals(132_000L, viewerNextEpisodeLeadMs(playbackRate = 2f, resolutionMs = 0L))
-        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_224_000, 1_440_000), report)
-        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_360_000, 1_440_000), report)
+        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_224_000, 1_440_000), null, report)
+        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_360_000, 1_440_000), null, report)
         advanceUntilIdle()
         assertEquals("With 80 s left at normal speed only the episode on screen resolves", listOf(episodes[0].id), started)
 
         owner.onAction(ViewerAction.SetPlaybackRate(2f))
-        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_360_000, 1_440_000), report)
+        owner.recordPlaybackProgress(episodes[0], ViewerPlaybackProgress(1_360_000, 1_440_000), null, report)
         advanceUntilIdle()
         assertEquals(listOf(episodes[0].id, episodes[1].id), started)
         owner.onAction(ViewerAction.RequestPageResolution(episodes[2].id))
@@ -163,11 +163,11 @@ class ViewerWatchingTest {
             recorded += session.sessionId to progress.positionMs
         }
         val owner = testViewerOwner(SavedStateHandle(), scopeOverride = this)
-        val host = ViewerScreenHost(onAction = owner::onAction, onPlaybackProgress = { post, progress -> owner.recordPlaybackProgress(post, progress, record) })
+        val host = ViewerScreenHost(onAction = owner::onAction, onPlaybackProgress = { post, progress, session -> owner.recordPlaybackProgress(post, progress, session, record) })
         owner.replaceSession(session("watching", listOf(episode)).copy(series = ViewerSeries.Watching()))
-        requireNotNull(host.episodeProgress(owner.state.value.series, episode))(ViewerPlaybackProgress(4_000, 1_440_000))
+        requireNotNull(host.episodeProgress(owner.state.value.series, episode, owner.state.value.session))(ViewerPlaybackProgress(4_000, 1_440_000))
         owner.clearSession(retainPresentation = true)
-        requireNotNull(host.episodeProgress(owner.state.value.series, episode))(ViewerPlaybackProgress(6_000, 1_440_000))
+        requireNotNull(host.episodeProgress(owner.state.value.series, episode, owner.state.value.session))(ViewerPlaybackProgress(6_000, 1_440_000))
         advanceUntilIdle()
         assertEquals(listOf("watching" to 4_000L, "watching" to 6_000L), recorded)
     }
@@ -374,5 +374,25 @@ class ViewerWatchingTest {
         val retried = reduceViewerState(state, ViewerAction.RetryMedia)
         assertEquals(1L, retried.state.currentMedia?.loadGeneration)
         assertEquals(emptyList<Any>(), retried.effects)
+    }
+
+    @Test
+    fun `a session replaced on the same episode keeps its own saved spot and drops the old one's reports (ADR 0240)`() = runTest {
+        val handle = SavedStateHandle()
+        val episode = post("first")
+        val peek = session("peek", listOf(episode)).copy(series = ViewerSeries.Watching(mapOf(episode.id to 0L), explicitStartPosts = setOf(episode.id)))
+        val owner = testViewerOwner(handle, scopeOverride = this)
+        owner.replaceSession(peek)
+        val peekIdentity = owner.state.value.session
+        fun restored() = testViewerOwner(SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }), scopeOverride = this).restorationRequest
+        assertEquals(0L, restored()?.selectedPositionMs)
+
+        owner.replaceSession(session("tracked", listOf(episode)).copy(series = ViewerSeries.Watching(mapOf(episode.id to 600_000L))))
+        assertEquals(600_000L, restored()?.selectedPositionMs)
+        var recorded = false
+        owner.recordPlaybackProgress(episode, ViewerPlaybackProgress(positionMs = 5_000, durationMs = 1_440_000), peekIdentity) { _, _, _ -> recorded = true }
+
+        assertEquals(600_000L, restored()?.selectedPositionMs)
+        assertFalse(recorded)
     }
 }

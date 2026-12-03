@@ -12,6 +12,9 @@ import com.theoriacodex.app.ui.TheoriaApp
 import com.theoriacodex.app.viewer.ViewerAutoPictureInPicture
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import com.theoriacodex.app.viewer.ViewerRotationState
+import com.theoriacodex.domain.links.THEORIA_SHARE_LINK_SCHEME
+import com.theoriacodex.domain.links.TheoriaShareLinkParse
+import com.theoriacodex.domain.links.TheoriaShareLinks
 
 class MainActivity : ViewerHostActivity() {
     override var viewerPictureInPictureActive by mutableStateOf(false)
@@ -66,14 +69,15 @@ internal fun Intent.incomingPayloadUri(): Uri? {
             clip.getItemAt(index).uri?.let { return it }
         }
     }
-    if (action == Intent.ACTION_SEND) getStringExtra(Intent.EXTRA_TEXT)?.let(::firstWebUrl)?.let { return it.toUri() }
+    if (action == Intent.ACTION_SEND) getStringExtra(Intent.EXTRA_TEXT)?.let(::firstLinkUrl)?.let { return it.toUri() }
     return null
 }
 
-private val WEB_URL = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
+private val LINK_URL = Regex("""(?:https?|$THEORIA_SHARE_LINK_SCHEME)://\S+""", RegexOption.IGNORE_CASE)
 
-internal fun firstWebUrl(text: String): String? =
-    WEB_URL.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '"', '\'')
+internal fun firstLinkUrl(text: String): String? =
+    text.lineSequence().map(String::trim).firstOrNull { TheoriaShareLinks.parse(it) !is TheoriaShareLinkParse.NotAShareLink }
+        ?: LINK_URL.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '"', '\'')
 
 internal fun Intent.clearConsumedIncomingPayload() {
     data = null

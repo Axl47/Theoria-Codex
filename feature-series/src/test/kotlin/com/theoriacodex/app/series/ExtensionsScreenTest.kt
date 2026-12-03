@@ -34,6 +34,7 @@ import com.theoriacodex.domain.series.RepoListing
 import com.theoriacodex.domain.series.SeriesExtensions
 import com.theoriacodex.domain.series.SeriesKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -80,6 +81,20 @@ class ExtensionsScreenTest {
         compose.onNodeWithContentDescription("Back").performClick()
         assertTrue(left)
         assertEquals(ExtensionsSubpage.REPOS, vm.state.value.subpage)
+    }
+
+    @Test fun `each repo row offers Share for that repo`() {
+        val shared = mutableListOf<ExtensionRepo>()
+        val repos = FakeRepos()
+        val vm = ExtensionsViewModel(Device(), repos, entryPage = ExtensionsSubpage.REPOS)
+        vm.addRepo("https://repo.example")
+        compose.setContent {
+            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}, onShareRepo = { shared += it }) } }
+        }
+        compose.waitUntilSettled { vm.state.value.repos?.isNotEmpty() == true }
+
+        compose.onNodeWithContentDescription("Share repo").performClick()
+        assertEquals(listOf(ExtensionRepo("https://repo.example", "Repo", "key")), shared)
     }
 
     @Test fun `each store row leads with its repo icon, or a same-size placeholder when the repo has none`() {
@@ -143,9 +158,11 @@ class ExtensionsScreenTest {
 
     private class FakeRepos(private val offered: List<RepoExtension> = emptyList()) : ExtensionRepos {
         private val added = mutableListOf<ExtensionRepo>()
+        override val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override suspend fun repos() = added.toList()
         override suspend fun add(repos: List<NewExtensionRepo>): Map<String, String> {
             added += ExtensionRepo("https://repo.example", "Repo", "key")
+            changes.tryEmit(Unit)
             return emptyMap()
         }
 

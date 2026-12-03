@@ -372,6 +372,24 @@ class ViewerViewModelTest {
     }
 
     @Test
+    fun `a restored episode starts at its shared spot, then where it was last watched (ADR 0240)`() = runTest {
+        val handle = SavedStateHandle()
+        val plain = session("series-peek:custom_aniyomi_1:/a", listOf(post("first"), post("second")))
+        val shared = plain.posts[1].id
+        val watching = plain.copy(series = ViewerSeries.Watching(mapOf(shared to 862_000L), explicitStartPosts = setOf(shared)))
+        val owner = testViewerOwner(handle, scopeOverride = this)
+        owner.replaceSession(watching)
+        owner.onAction(ViewerAction.SelectPage(1))
+        fun restored() = testViewerOwner(SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }), scopeOverride = this).restorationRequest
+
+        assertEquals(862_000L, restored()?.selectedPositionMs)
+        owner.recordPlaybackProgress(watching.posts[1], ViewerPlaybackProgress(positionMs = 900_000, durationMs = 1_440_000), null) { _, _, _ -> }
+        assertEquals(900_000L, restored()?.selectedPositionMs)
+        owner.onAction(ViewerAction.SelectPage(0))
+        assertNull(restored()?.selectedPositionMs)
+    }
+
+    @Test
     fun `cold restoration selects canonical post when missing neighbors change its index`() = runTest {
         val handle = SavedStateHandle()
         val original = session("filtered-oldest", listOf(post("oldest"), post("removed"), post("selected")))
