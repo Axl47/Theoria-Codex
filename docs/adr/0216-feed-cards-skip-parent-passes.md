@@ -18,6 +18,8 @@ Values a grid cell receives are identity-stable across parent passes. Routes rem
 
 A card's media reports visibility through two `Modifier.onVisibilityChanged` checks: one against the enclosing feed viewport (the grid in `AdaptivePostGrid`, or the column in `ViewerReturnColumn`, provided as `FeedViewport` through `LocalFeedViewport`; the window outside one) and one against the window. Media counts as visible while some part of it lies inside both, so every card the user can see still autoplays, media scrolled under a header while its caption shows does not, and a feed the pager has moved beside the window during a tab swipe plays nothing. Duration visibility is reported from an effect keyed on the post and its visibility, so a slot reused for another post reports both changes. The feed viewport also supplies the lifecycle state cards read. The card keeps its media coordinates from `onPlaced` and computes bounds only on a click, and tracks positions for the Viewer return only on the card a pending return names.
 
+Drag overlays keep per-frame pointer and offset reads out of composition. `CollectTargets` takes its pointer as a lambda and derives the armed target with `derivedStateOf`, and the Triage drag cues derive only their side and armed state, drawing progress in `graphicsLayer`, so a drag recomposes them only when a cue appears, flips side or arms, or the armed target changes.
+
 ## Consequences
 
 A new feed screen that builds card parameters inline will pass review but re-run every card on each pass; copy the remembered pattern and add a case to the recomposition tests, which count card bodies with `countCompositions`.
@@ -37,6 +39,9 @@ A scrolling container of cards that is neither `AdaptivePostGrid` nor `ViewerRet
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/search/SearchResultCard.kt`: `SearchResultCard`, `SearchCardMediaGeometry`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesFollowingView.kt`: `rememberSeriesHold`, `HeldSeriesCard`
 - `ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/CompositionCounter.kt`: `countCompositions`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/CollectTargets.kt`: `CollectTargets`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/triage/TriageDeckArea.kt`: `TriageDragOverlays`, `VerticalEdgeHint`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/triage/TriageDeckOverlays.kt`: `TriageEdgeCue`
 - `feature-search/src/test/kotlin/com/theoriacodex/app/search/SearchCardRecompositionTest.kt`: `SearchCardRecompositionTest`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/FeedGridVisibilityTest.kt`: `FeedGridVisibilityTest`
 
@@ -50,3 +55,5 @@ A scrolling container of cards that is neither `AdaptivePostGrid` nor `ViewerRet
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/FeedGridVisibilityTest.kt`: `cards report visible exactly while their media shows inside the grid (ADR 0216)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/FeedGridVisibilityTest.kt`: `a grid laid out beside the window, as in a tab swipe, reports no card visible (ADR 0216)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSavedReturnTest.kt`: `visible Saved card supplies its own return bounds (ADR 0216)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/CollectTargetsTest.kt`: `a pointer moving within one target recomposes the targets only when the armed target changes (ADR 0216)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/triage/TriageDragOverlaysTest.kt`: `a drag recomposes its cue and targets only when the side or armed target changes (ADR 0216)`

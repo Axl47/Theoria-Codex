@@ -14,6 +14,7 @@ import com.theoriacodex.app.codex.saveMenuTargets
 import com.theoriacodex.app.ui.components.CollectTarget
 import com.theoriacodex.app.ui.components.CollectTargetVisual
 import com.theoriacodex.app.ui.components.CollectTargetsState
+import com.theoriacodex.app.testing.countCompositions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -106,6 +107,22 @@ class TriageDragOverlaysTest {
         compose.runOnIdle { assertNull(saveState.armed) }
     }
 
+    @Test fun `a drag recomposes its cue and targets only when the side or armed target changes (ADR 0216)`() = countCompositions { counter ->
+        showOverlays(removes = false, save = saveTargets)
+        dragTo(Offset(30f, 0f))
+        val cue = compose.runOnIdle { counter.count(TRIAGE_EDGE_CUE) }
+        listOf(40f, 50f, 60f).forEach { dragTo(Offset(it, 0f)) }
+        compose.runOnIdle { assertEquals(cue, counter.count(TRIAGE_EDGE_CUE)) }
+        dragTo(Offset(110f, 0f))
+        compose.runOnIdle { assertTrue(counter.count(TRIAGE_EDGE_CUE) > cue) }
+        dragTo(Offset(0f, -60f))
+        val row = compose.runOnIdle { counter.count(COLLECT_TARGETS) }
+        listOf(-70f, -80f, -90f).forEach { dragTo(Offset(0f, it)) }
+        compose.runOnIdle { assertEquals(row, counter.count(COLLECT_TARGETS)) }
+        dragTo(Offset(0f, -110f))
+        compose.runOnIdle { assertTrue(counter.count(COLLECT_TARGETS) > row) }
+    }
+
     @Test fun `a sideways drag names what letting go there does`() {
         showOverlays(removes = false)
         dragTo(Offset(60f, 0f))
@@ -144,3 +161,6 @@ class TriageDragOverlaysTest {
         assertTrue(down.sideways in 0.1f..0.5f)
     }
 }
+
+private const val TRIAGE_EDGE_CUE = "com.theoriacodex.app.triage.TriageEdgeCue"
+private const val COLLECT_TARGETS = "com.theoriacodex.app.ui.components.CollectTargets"
