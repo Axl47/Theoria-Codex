@@ -33,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,7 +92,9 @@ internal class ViewerSaveFanState {
 
     var showingSaved by mutableStateOf(false)
 
-    val holdsChrome: Boolean get() = pointer != null || showingSaved
+    val fanned by derivedStateOf { pointer != null }
+
+    val holdsChrome by derivedStateOf { fanned || showingSaved }
 }
 
 @Composable
@@ -182,9 +185,9 @@ private fun RowScope.ViewerSavedInLabel(savedIn: SaveSuggestion, next: SaveSugge
 
 @Composable
 internal fun ViewerSaveFanOverlay(fan: ViewerSaveFanState) {
-    val pointer = fan.pointer ?: return
+    if (!fan.fanned) return
     CompositionLocalProvider(LocalContentColor provides Color.White) {
-        CollectTargets(fan.targets, pointer, CollectTargetsLayout.Rising(fan.anchor), Modifier.background(FAN_SCRIM), fan.collect)
+        CollectTargets(fan.targets, { fan.pointer }, CollectTargetsLayout.Rising(fan.anchor), Modifier.background(FAN_SCRIM), fan.collect)
     }
 }
 

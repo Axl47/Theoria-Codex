@@ -13,8 +13,8 @@ import androidx.compose.ui.test.SemanticsMatcher.Companion.expectValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -64,7 +64,7 @@ class CompactControlAccessibilityDeviceTest {
 
         val like = composeRule.onNodeWithContentDescription("Like post")
         like.assertRole(Role.Checkbox)
-        like.assertIsNotSelected()
+        like.assertIsOff()
         like.assertStateDescription("Not liked")
         like.assertTouchWidthIsEqualTo(48.dp)
         like.assertTouchHeightIsEqualTo(48.dp)
@@ -74,9 +74,7 @@ class CompactControlAccessibilityDeviceTest {
 
         like.performClick()
 
-        composeRule.onNodeWithContentDescription("Unlike post")
-            .assertIsSelected()
-            .assertStateDescription("Liked")
+        like.assertIsOn().assertStateDescription("Liked")
     }
 
     @Test

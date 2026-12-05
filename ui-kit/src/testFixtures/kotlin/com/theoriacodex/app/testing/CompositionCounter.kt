@@ -32,5 +32,3 @@ fun <T> countCompositions(block: (CompositionCounter) -> T): T {
         Composer.setTracer(null)
     }
 }
-
-const val FEED_POST_CARD = "com.theoriacodex.app.ui.components.FeedPostCard"

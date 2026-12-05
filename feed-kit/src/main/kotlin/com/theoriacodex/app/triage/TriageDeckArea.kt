@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +28,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
@@ -251,44 +251,45 @@ internal fun TriageDragOverlays(
     thresholds: SwipeThresholds,
     removes: Boolean,
 ) {
+    val hints = remember(drag, thresholds) { { edgeHints(drag.offset, thresholds) } }
+    val cues by remember(drag, hints) { derivedStateOf { edgeCues(hints(), held = drag.rowPointer != null) } }
     Box(Modifier.fillMaxSize()) {
-        val offset = drag.offset
-        val hints = edgeHints(offset, thresholds)
-        if (hints.sideways > 0f) {
+        cues.sideways?.let { side ->
+            val right = side == SwipeDirection.Right
             val (icon, label) = when {
-                offset.x > 0f && removes -> Icons.Filled.Check to "Keep"
-                offset.x > 0f -> Icons.Filled.Favorite to "Like"
+                right && removes -> Icons.Filled.Check to "Keep"
+                right -> Icons.Filled.Favorite to "Like"
                 removes -> Icons.Outlined.RemoveCircleOutline to "Remove"
                 else -> Icons.Filled.Close to "Skip"
             }
-            val armed = hints.armed == SwipeDirection.Left || hints.armed == SwipeDirection.Right
-            TriageEdgeCue(icon, label, if (offset.x > 0f) Alignment.CenterEnd else Alignment.CenterStart, hints.sideways, armed)
+            TriageEdgeCue(icon, label, if (right) Alignment.CenterEnd else Alignment.CenterStart, { hints().sideways }, cues.sidewaysArmed)
         }
-        if (hints.vertical > 0f) VerticalEdgeHint(drag, targets, saveState, hideState, hints)
+        cues.vertical?.let { side ->
+            VerticalEdgeHint(side == SwipeDirection.Up, cues.verticalCommitted, { hints().vertical }, drag, targets, saveState, hideState)
+        }
     }
 }
 
 @Composable
 private fun BoxScope.VerticalEdgeHint(
+    up: Boolean,
+    committed: Boolean,
+    progress: () -> Float,
     drag: TriageDrag,
     targets: TriageTargets,
     saveState: CollectTargetsState<SaveTarget>,
     hideState: CollectTargetsState<String>,
-    hints: EdgeHints,
 ) {
-    val up = drag.offset.y < 0f
-    val fade = Modifier.alpha(hints.vertical)
-    val held = drag.rowPointer != null
+    val fade = Modifier.graphicsLayer { alpha = progress() }
+    val pointer = { drag.rowPointer }
     when {
-        up && targets.save.isEmpty() ->
-            TriageEdgeCue(Icons.Outlined.CollectionsBookmark, "Save", Alignment.TopCenter, hints.vertical, held && hints.armed == SwipeDirection.Up)
-        !up && targets.hide.isEmpty() ->
-            TriageEdgeCue(Icons.Filled.Close, "Skip", Alignment.BottomCenter, hints.vertical, held && hints.armed == SwipeDirection.Down)
-        up -> CollectTargets(targets.save, drag.rowPointer, CollectTargetsLayout.EdgeRow(atTop = true), fade, saveState) { hovered ->
-            releasePick(hovered, saveState.armed, targets.save, held && hints.armed == SwipeDirection.Up) { it is SaveTarget.Codex }
+        up && targets.save.isEmpty() -> TriageEdgeCue(Icons.Outlined.CollectionsBookmark, "Save", Alignment.TopCenter, progress, committed)
+        !up && targets.hide.isEmpty() -> TriageEdgeCue(Icons.Filled.Close, "Skip", Alignment.BottomCenter, progress, committed)
+        up -> CollectTargets(targets.save, pointer, CollectTargetsLayout.EdgeRow(atTop = true), fade, saveState) { hovered ->
+            releasePick(hovered, saveState.armed, targets.save, committed) { it is SaveTarget.Codex }
         }
-        else -> CollectTargets(targets.hide, drag.rowPointer, CollectTargetsLayout.EdgeRow(atTop = false), fade, hideState) { hovered ->
-            releasePick(hovered, hideState.armed, targets.hide, held && hints.armed == SwipeDirection.Down) { true }
+        else -> CollectTargets(targets.hide, pointer, CollectTargetsLayout.EdgeRow(atTop = false), fade, hideState) { hovered ->
+            releasePick(hovered, hideState.armed, targets.hide, committed) { true }
         }
     }
 }
@@ -303,7 +304,19 @@ internal fun <T> releasePick(
     previous?.let { kept -> targets.firstOrNull { it.key == kept.key } } ?: targets.firstOrNull { isDefault(it.payload) }
 }
 
-internal class EdgeHints(val sideways: Float, val vertical: Float, val armed: SwipeDirection?)
+internal class EdgeHints(val sideways: Float, val vertical: Float, val armed: SwipeDirection?, val right: Boolean, val up: Boolean)
+
+private data class EdgeCues(val sideways: SwipeDirection?, val sidewaysArmed: Boolean, val vertical: SwipeDirection?, val verticalCommitted: Boolean)
+
+private fun edgeCues(hints: EdgeHints, held: Boolean): EdgeCues {
+    val vertical = if (hints.vertical <= 0f) null else if (hints.up) SwipeDirection.Up else SwipeDirection.Down
+    return EdgeCues(
+        sideways = if (hints.sideways <= 0f) null else if (hints.right) SwipeDirection.Right else SwipeDirection.Left,
+        sidewaysArmed = hints.armed == SwipeDirection.Left || hints.armed == SwipeDirection.Right,
+        vertical = vertical,
+        verticalCommitted = held && vertical != null && hints.armed == vertical,
+    )
+}
 
 internal fun edgeHints(offset: Offset, thresholds: SwipeThresholds): EdgeHints {
     val armed = swipeDirection(offset.x, offset.y, 0f, 0f, thresholds.commitPx, thresholds.flingPx)
@@ -313,7 +326,7 @@ internal fun edgeHints(offset: Offset, thresholds: SwipeThresholds): EdgeHints {
         return if (otherArmed) shown * UNARMED_DIM else shown
     }
     val vertical = if (abs(offset.y) > thresholds.cuePx) progress(offset.y, armedSideways) else 0f
-    return EdgeHints(progress(offset.x, armed != null && !armedSideways), vertical, armed)
+    return EdgeHints(progress(offset.x, armed != null && !armedSideways), vertical, armed, right = offset.x > 0f, up = offset.y < 0f)
 }
 
 internal const val TRIAGE_DECK_TAG = "triage-deck"

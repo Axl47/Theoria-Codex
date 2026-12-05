@@ -48,6 +48,7 @@ import com.theoriacodex.domain.model.SortChoice
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
+import com.theoriacodex.domain.series.SeriesSource
 
 @Composable
 internal fun FollowingBody(
@@ -156,25 +157,28 @@ internal class SeriesHold(
 
 @Composable
 internal fun rememberSeriesHold(
-    state: SeriesTabState,
+    sources: List<SeriesSource>?,
+    checking: Boolean,
     viewModel: SeriesTabViewModel,
     canSwitchSource: Boolean,
 ): SeriesHold {
     val undo = LocalUndoSlot.current
-    return SeriesHold(
-        actions = { item ->
-            val actions = item.actions(state.sources, checking = state.checking != null)
-            actions.copy(canSwitchSource = actions.canSwitchSource && canSwitchSource)
-        },
-        canDownload = viewModel::canDownload,
-        onMarkAllRead = { id, read ->
-            viewModel.markAllRead(id, read) { done ->
-                undo.offer(undo.scope, UndoOffer(done.label, UndoAnchor.App) { viewModel.undoBulkRead(id, done) })
-            }
-        },
-        onRefresh = { id -> viewModel.retry(setOf(id)) },
-        onDownload = viewModel::download,
-    )
+    return remember(sources, checking, viewModel, canSwitchSource, undo) {
+        SeriesHold(
+            actions = { item ->
+                val actions = item.actions(sources, checking)
+                actions.copy(canSwitchSource = actions.canSwitchSource && canSwitchSource)
+            },
+            canDownload = viewModel::canDownload,
+            onMarkAllRead = { id, read ->
+                viewModel.markAllRead(id, read) { done ->
+                    undo.offer(undo.scope, UndoOffer(done.label, UndoAnchor.App) { viewModel.undoBulkRead(id, done) })
+                }
+            },
+            onRefresh = { id -> viewModel.retry(setOf(id)) },
+            onDownload = viewModel::download,
+        )
+    }
 }
 
 @Composable

@@ -17,6 +17,12 @@
 
 - Sharing stats no longer includes unchecked profiles' overall time, counts, or shared system Codices (Saved, Followed, Saved Searches), and comparing stats now compares against the active profile.
 - For You tag recommendations and Search tag suggestions no longer mix watched or searched tags from another profile.
+- Voice Access and Switch Access no longer target tab header controls that have scrolled out of view.
+- TalkBack reads the like button on feed cards as an on/off toggle.
+- Overlay labels on feed cards and trail chips no longer clip at large font sizes.
+- Back on a tab no longer triggers actions belonging to another, hidden tab.
+- Followed series covers stay still while Series checks for updates.
+- Swiping cards in triage and dragging to save targets stays smoother during the drag.
 
 ## [2.2.0] - 2026-12-03
 

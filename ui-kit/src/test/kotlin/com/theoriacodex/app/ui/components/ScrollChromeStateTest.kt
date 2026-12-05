@@ -1,6 +1,8 @@
 package com.theoriacodex.app.ui.components
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScrollChromeStateTest {
@@ -83,5 +85,22 @@ class ScrollChromeStateTest {
         chrome.consume(-70f)
         chrome.show()
         assertEquals(0f, chrome.offsetPx)
+    }
+
+    @Test fun `a hideable is off screen only once the shift covers it, and never while focused or inactive (ADR 0218)`() {
+        val chrome = state(header = 60).apply { record("chips", 160) }
+        chrome.consume(-59f)
+        assertFalse(chrome.offScreen("header"))
+        chrome.consume(-1f)
+        assertTrue(chrome.offScreen("header"))
+        assertFalse(chrome.offScreen("chips"))
+        chrome.consume(-100f)
+        assertTrue(chrome.offScreen("chips"))
+        chrome.focus("chips", hasFocus = true)
+        assertFalse(chrome.offScreen("header"))
+        chrome.focus("chips", hasFocus = false)
+        chrome.consume(-160f)
+        chrome.active = false
+        assertFalse(chrome.offScreen("chips"))
     }
 }
