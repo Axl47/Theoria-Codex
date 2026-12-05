@@ -133,6 +133,29 @@ class WrappedRecapTagsTest {
         val hitomiCreator = hitomiInputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
         assertEquals("ink wash", hitomiCreator.profile?.profileId)
         assertEquals("artist:ink wash", hitomiCreator.profile?.uploadsQuery)
+
+        val nhentaiInputs = WrappedInputs()
+        val nhentaiProfile = requireNotNull(com.theoriacodex.domain.model.nhentaiArtistCreatorProfile("-Ink Wash"))
+        nhentaiInputs.save(
+            "c1",
+            still("n1", SourceKey.NHENTAI).copy(creatorProfiles = listOf(nhentaiProfile)) to at(2, 1),
+            still("n2", SourceKey.NHENTAI).withArtistTerm("Ink_Wash") to at(2, 2),
+        )
+        val nhentaiCreator = nhentaiInputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals(2, nhentaiCreator.postCount)
+        assertEquals("ink wash", nhentaiCreator.profile?.profileId)
+        assertEquals("artist:\"ink wash\"", nhentaiCreator.profile?.uploadsQuery)
+
+        val nhentaiTagOnly = WrappedInputs()
+        nhentaiTagOnly.save(
+            "c1",
+            still("t1", SourceKey.NHENTAI).withArtistTerm("Ink_Wash") to at(2, 1),
+            still("t2", SourceKey.NHENTAI).withArtistTerm("-Ink Wash") to at(2, 2),
+        )
+        val nhentaiFallback = nhentaiTagOnly.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals(2, nhentaiFallback.postCount)
+        assertEquals("ink wash", nhentaiFallback.profile?.profileId)
+        assertEquals("artist:\"ink wash\"", nhentaiFallback.profile?.uploadsQuery)
     }
 
     @Test
