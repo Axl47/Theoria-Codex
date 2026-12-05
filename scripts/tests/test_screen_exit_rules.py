@@ -35,6 +35,9 @@ class ScreenExitRulesTest(unittest.TestCase):
             ),
             "app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt": (
                 "fun NavGraphBuilder.opaqueScreen(\n    route: String,\n) {\n"
+                '    val note = """\n'
+                "        opaque\n"
+                '    """.trimIndent()\n'
                 "    composable(route, arguments) { }\n"
                 "}\n"
                 "fun NavGraphBuilder.sheet(route: String) { composable(route) { } }\n"
@@ -52,8 +55,8 @@ class ScreenExitRulesTest(unittest.TestCase):
                 [f"{relative}:{line} declares {route} with composable; declare full screens with opaqueScreen {self.adr}"
                  for relative, line, route in [
                      ("app/src/main/java/com/theoriacodex/app/series/SeriesGraph.kt", 2, "route"),
-                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 6, "route"),
-                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 7, "route"),
+                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 9, "route"),
+                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 10, "route"),
                      (destinations, 8, "AppRoute.Settings"),
                      (destinations, 9, "AppRoute.Series"),
                      (destinations, 12, "CreatorRoute"),

@@ -40,6 +40,7 @@ class _Lexer:
         self.kotlin = kotlin
         self.index = 0
         self.comments: list[Comment] = []
+        self.spans: list[tuple[int, int]] = []
 
     def line(self, index: int) -> int:
         return self.source.count("\n", 0, index) + 1
@@ -53,9 +54,11 @@ class _Lexer:
         while self.index < len(source):
             char = source[self.index]
             if self.peek("//"):
-                end = source.find("\n", self.index)
+                start = self.index
+                end = source.find("\n", start)
                 end = len(source) if end == -1 else end
-                self.comments.append(Comment(self.line(self.index), source[self.index:end]))
+                self.comments.append(Comment(self.line(start), source[start:end]))
+                self.spans.append((start, end))
                 self.index = end
             elif self.peek("/*"):
                 self.block_comment()
@@ -95,6 +98,7 @@ class _Lexer:
             else:
                 self.index += 1
         self.comments.append(Comment(self.line(start), self.source[start:self.index]))
+        self.spans.append((start, self.index))
 
     def string(self, raw: bool) -> None:
         source = self.source
@@ -131,6 +135,22 @@ def find_comments(source: str, kotlin: bool = True) -> list[Comment]:
     lexer = _Lexer(source, kotlin)
     lexer.code()
     return lexer.comments
+
+
+def strip_comments(source: str, kotlin: bool = True) -> str:
+    """Replace comments with spaces while keeping line breaks, columns, and string contents."""
+    lexer = _Lexer(source, kotlin)
+    lexer.code()
+    if not lexer.spans:
+        return source
+    parts: list[str] = []
+    cursor = 0
+    for start, end in lexer.spans:
+        parts.append(source[cursor:start])
+        parts.append("".join("\n" if ch == "\n" else " " for ch in source[start:end]))
+        cursor = end
+    parts.append(source[cursor:])
+    return "".join(parts)
 
 
 def banned_comments(path: pathlib.Path) -> list[Comment]:

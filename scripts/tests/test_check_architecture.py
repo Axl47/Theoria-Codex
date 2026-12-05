@@ -593,14 +593,15 @@ class BuildSettingsRuleTest(unittest.TestCase):
         with main_sources({
             "gradle.properties": "kotlin.compiler.execution.strategy=daemon\n",
             "app/build.gradle.kts": 'kotlin { compilerOptions { freeCompilerArgs.add("-Xbackend-threads=0") } }\n',
-            "media-kit/gradle.properties": "# Leave -Xbackend-threads unset\nkotlin.daemon.jvmargs=-Xmx2g\n",
-            "feed-kit/build.gradle.kts": "val a = 1 // Leave -Xbackend-threads unset (AGENTS.md)\n",
+            "media-kit/gradle.properties": "# Leave -Xbackend-threads unset\n! Leave -Xbackend-threads unset\nkotlin.daemon.jvmargs=-Xmx2g\n",
+            "feed-kit/build.gradle.kts": "val a = 1 // Leave -Xbackend-threads unset (AGENTS.md)\n/* outer /* inner */ -Xbackend-threads=2 */\n",
             "core-data/build.gradle.kts": '/* jvm */ freeCompilerArgs.add("-Xbackend-threads=2")\n',
-            "feed-kit/gradle.properties": "kotlin.compiler.args=-Xbackend-threads=4\n",
+            "ui-kit/build.gradle.kts": 'val flag = """\n    #-Xbackend-threads=2\n""".trimMargin("#")\n',
+            "feed-kit/gradle.properties": "kotlin.compiler.args=https://example.invalid/-Xbackend-threads=4\n",
             "app/build/tmp/gradle.properties": "-Xbackend-threads=4\n",
         }):
             self.assertEqual(
-                ["app/build.gradle.kts", "core-data/build.gradle.kts", "feed-kit/gradle.properties"],
+                ["app/build.gradle.kts", "core-data/build.gradle.kts", "ui-kit/build.gradle.kts", "feed-kit/gradle.properties"],
                 flagged(check_architecture.kotlin_backend_threads_stay_unset()),
             )
 

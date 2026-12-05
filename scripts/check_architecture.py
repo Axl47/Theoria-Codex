@@ -9,6 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_comments  # noqa: E402
 
 FORBIDDEN_APP_LOGIC_DEPENDENCIES = [
     'project(":app")',
@@ -62,7 +64,8 @@ def files_under(directory: Path):
 
 
 TEST_SOURCE_SETS = ("test", "androidTest", "sharedTest")
-STRINGS_AND_COMMENTS = re.compile(r"'(?:\\.|[^'\\\n])'|" r'""".*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
+LITERALS = re.compile(r"'(?:\\.|[^'\\\n])'|" r'""".*?"""|"(?:\\.|[^"\\\n])*"', re.DOTALL)
+PROPERTIES_COMMENT = re.compile(r"(?m)^[ \t\f]*[#!].*$")
 
 
 def relative(path: Path) -> str:
@@ -78,14 +81,17 @@ def shipped_files(*patterns: str) -> list[Path]:
 
 
 @functools.cache
-def without_strings_and_comments(text: str) -> str:
+def without_strings_and_comments(text: str, kotlin: bool = True) -> str:
     def blank(match: re.Match[str]) -> str:
-        return ('""' if match.group()[0] in "'\"" else " ") + "\n" * match.group().count("\n")
-    return STRINGS_AND_COMMENTS.sub(blank, text)
+        lines = match.group().split("\n")
+        if len(lines) == 1:
+            return '""'
+        return "\n".join('""' if index == 0 else " " * len(line) for index, line in enumerate(lines))
+    return LITERALS.sub(blank, check_comments.strip_comments(text, kotlin=kotlin))
 
 
-def without_comments(text: str) -> str:
-    return re.sub(r"(?m)^\s*#.*$", "", STRINGS_AND_COMMENTS.sub(lambda match: match.group() if match.group()[0] in "'\"" else " ", text))
+def without_properties_comments(text: str) -> str:
+    return PROPERTIES_COMMENT.sub("", text)
 
 
 def function_body(code: str, signature: str) -> tuple[int, int]:
@@ -98,7 +104,7 @@ def function_body(code: str, signature: str) -> tuple[int, int]:
 
 def shipped_sources() -> list[tuple[str, str]]:
     return [
-        (relative(path), without_strings_and_comments(path.read_text(encoding="utf-8")))
+        (relative(path), without_strings_and_comments(path.read_text(encoding="utf-8"), kotlin=path.suffix == ".kt"))
         for path in shipped_files("*/src/*/**/*")
         if path.suffix in (".kt", ".java")
     ]
@@ -547,14 +553,18 @@ def only_tests_replace_the_feed_computation_context() -> list[str]:
 @rule
 def kotlin_backend_threads_stay_unset() -> list[str]:
     properties = [
-        (path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8"))
+        (path.relative_to(ROOT).as_posix(), without_properties_comments(path.read_text(encoding="utf-8")))
         for path in sorted(ROOT.glob("**/gradle.properties"))
         if not {"build", ".gradle"} & set(path.relative_to(ROOT).parts[:-1])
     ]
+    scripts = [
+        (relative, check_comments.strip_comments(text, kotlin=True))
+        for relative, text in build_scripts()
+    ]
     return [
         f"{relative} sets -Xbackend-threads; Kotlin's parallel code generation races and fails compiles (AGENTS.md)"
-        for relative, text in build_scripts() + properties
-        if "Xbackend-threads" in without_comments(text)
+        for relative, stripped in scripts + properties
+        if "Xbackend-threads" in stripped
     ]
 
 
