@@ -252,7 +252,10 @@ class ViewerSessionCoordinatorTest {
         val episode = samplePost(SourceKey.PIXIV, preview = blank, full = blank.copy(mime = "video/mp4", streams = listOf(MediaStream("https://example.test/e.m3u8", "A"))))
 
         assertTrue(listOf(local, remote, progressive, preview, episode).all(::hasUsableViewerMedia))
-        assertFalse(hasUsableViewerMedia(samplePost(SourceKey.PIXIV, preview = blank, full = null)))
+        val mediaLess = samplePost(SourceKey.PIXIV, preview = blank, full = null)
+        assertFalse(hasUsableViewerMedia(mediaLess))
+        assertTrue(requiresViewerPostResolution(mediaLess, ViewerStreamSource.RECENTS))
+        assertTrue(requiresViewerPostResolution(mediaLess.copy(id = PostId(SourceKey.DANBOORU, "2")), ViewerStreamSource.RECENTS))
     }
 
     @Test

@@ -28,6 +28,8 @@ import com.theoriacodex.app.media.spool.SpoolOrigin
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolRequest
 import com.theoriacodex.app.media.spool.SpoolView
+import com.theoriacodex.app.media.spool.awaitPreparedGif
+import com.theoriacodex.app.media.spool.startPath
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -42,6 +44,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -178,7 +182,7 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a 4K canvas streams, and a canvas over the decoder's 8 MP limit shows no player, records a rejection before frame 1 and takes the complete-file decoder (ADR 0238)`() {
+    fun `a 4K canvas streams, and a canvas over the decoder's 8 MP limit shows no player, records a rejection before frame 1 and is kept from the complete-file decoder (ADR 0231, 0238)`() {
         val uhd = withCanvas(gif, UHD_WIDTH, UHD_HEIGHT)
         playback(uhd, holdAt = Long.MAX_VALUE) { _, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
@@ -192,24 +196,28 @@ class ViewerGifStreamPlaybackTest {
         shown.clear()
         val oversize = withCanvas(gif, UHD_WIDTH, OVERSIZE_HEIGHT)
         playback(oversize, holdAt = Long.MAX_VALUE) { _, lease ->
-            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
+            var completeFileDecodes = 0
+            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes.also { completeFileDecodes++ } }
 
-            assertEquals(oversize.size, checkNotNull(decoded).value.size)
+            assertNull(decoded)
+            assertEquals(0, completeFileDecodes)
             assertTrue(shown.none { it != null })
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
-            assertEquals(MediaDecoder.MOVIE, start.decoder)
+            assertEquals(MediaDecoder.STREAMING, start.decoder)
         }
     }
 
     @Test
-    fun `a GIF whose structure the block walker rejects before frame 1 had no early frame from the old first-frame finder and gets none from streaming (ADR 0235, 0238)`() {
+    fun `a GIF whose structure the block walker rejects before frame 1 had no early frame from the old first-frame finder and gets none from streaming or the complete-file decoder (ADR 0231, 0235, 0238)`() {
         val broken = gif.copyOf().also { it[firstBlockOffset(it)] = UNKNOWN_BLOCK }
         val finder = runCatching { extractFirstGifFramePrefix(GifInput { position, buffer, offset, length -> broken.copyInto(buffer, offset, position.toInt(), position.toInt() + length); length }, broken.size.toLong()) }
         assertTrue("${finder.exceptionOrNull()}", finder.exceptionOrNull() is GifDecodeException)
         playback(broken, holdAt = Long.MAX_VALUE) { _, lease ->
-            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
+            var completeFileDecodes = 0
+            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes.also { completeFileDecodes++ } }
 
-            assertEquals(broken.size, checkNotNull(decoded).value.size)
+            assertNull(decoded)
+            assertEquals(0, completeFileDecodes)
             assertTrue(shown.none { it != null })
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
         }
@@ -252,8 +260,8 @@ class ViewerGifStreamPlaybackTest {
 
                 views.value = views.value.copy(contiguousPrefix = corrupt.size.toLong(), outcome = SpoolOutcome.Complete)
                 ready.complete(PreparedGifFile(completeFile, playsFromFile = false))
-                assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
-                assertEquals(MediaDecoder.MOVIE, start.decoder)
+                assertNull(load.await())
+                assertEquals(MediaDecoder.STREAMING, start.decoder)
             }
         }
 
@@ -336,8 +344,13 @@ class ViewerGifStreamPlaybackTest {
             holdRanges = true
         }
         playback(host) { _, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease, idleTimeoutMs = IDLE_MS), MutableStateFlow(true), start, shown::add) { it } }
-            until { shown.lastOrNull()?.timeline?.value?.complete == true }
+            val indexed = { shown.lastOrNull()?.timeline?.value?.complete == true }
+            val untilIndexed = flow { while (!indexed()) { emit(lease.view); delay(POLL_MS) } }
+            val stream = ViewerGifStream(
+                lease.startPath(), { lease.view }, merge(lease.views, untilIndexed), lease::read, { lease.awaitPreparedGif() }, IDLE_MS,
+            )
+            val load = async { streamDecoded(stream, MutableStateFlow(true), start, shown::add) { it } }
+            until(indexed)
             delay(IDLE_MS * 3)
 
             assertTrue(load.isActive)
@@ -405,7 +418,7 @@ class ViewerGifStreamPlaybackTest {
             assertNotNull(streamed.decodeFrame(0))
             host.release()
 
-            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
+            assertNull(load.await())
             assertNull(shown.last())
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
             paint(streamed)

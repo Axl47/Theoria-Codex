@@ -250,11 +250,14 @@ private fun ViewerGifStreamed(
     val renderer = remember(gif, display) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, display?.streamedWriter(gif.source)) }
     val painted = renderer.painted
     SideEffect { if (painted) onPainted() }
-    val playableUntilMs = viewerGifPlayableUntilMs(renderer, timeline, controls.loopPlayback)
+    val endDrawn = viewerGifEndDrawn(renderer, timeline)
+    val finalDrawn = viewerGifFinalDrawn(renderer, timeline, endDrawn)
+    val playableUntilMs = viewerGifPlayableUntilMs(timeline, controls.loopPlayback, endDrawn, finalDrawn)
     val frames = rememberAnimatedFrames(
         gif, durationMs = timeline.durationMs, controls = controls, events = events,
         availableUntilMs = if (painted) playableUntilMs else 1L,
         durationFinal = timeline.settled && painted, lengthKnown = timeline.complete && painted,
+        lengthFinal = timeline.settled && painted && finalDrawn,
     )
     ViewerGifStallEffect(frames, timeline, start, controls)
     AnimatedFramesPlayer(
@@ -267,10 +270,22 @@ private fun ViewerGifStreamed(
 }
 
 @Composable
-private fun viewerGifPlayableUntilMs(renderer: ViewerGifFrameRenderer, timeline: ViewerGifTimeline, loop: Boolean): Long {
+private fun viewerGifEndDrawn(renderer: ViewerGifFrameRenderer, timeline: ViewerGifTimeline): Boolean {
     val lastFrame = timeline.lastFrame
     val endDrawn by remember(renderer, lastFrame) { derivedStateOf { renderer.drawnFrame == lastFrame } }
-    return if (loop || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
+    return endDrawn
+}
+
+@Composable
+private fun viewerGifFinalDrawn(renderer: ViewerGifFrameRenderer, timeline: ViewerGifTimeline, endDrawn: Boolean): Boolean {
+    var finalDrawn by remember(renderer, timeline.lastFrame) { mutableStateOf(false) }
+    LaunchedEffect(finalDrawn, endDrawn) { if (endDrawn) finalDrawn = true }
+    return finalDrawn || endDrawn
+}
+
+private fun viewerGifPlayableUntilMs(timeline: ViewerGifTimeline, loop: Boolean, endDrawn: Boolean, finalDrawn: Boolean): Long {
+    val wraps = loop && (finalDrawn || !timeline.settled)
+    return if (wraps || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
 }
 
 @Composable

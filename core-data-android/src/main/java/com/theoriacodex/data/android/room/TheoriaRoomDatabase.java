@@ -36,18 +36,6 @@ import org.json.JSONObject;
 public abstract class TheoriaRoomDatabase extends RoomDatabase {
     public static final String DEFAULT_DATABASE_NAME = "theoria_content.db";
 
-    public static final Migration MIGRATION_10_11 = new Migration(10, 11) {
-        @Override public void migrate(@NonNull SupportSQLiteDatabase database) {
-            database.execSQL("DROP TABLE IF EXISTS `migration_metadata`");
-            database.execSQL("DROP TABLE IF EXISTS `recents_migration_metadata`");
-        }
-    };
-    public static final Migration MIGRATION_11_12 = new Migration(11, 12) {
-        @Override public void migrate(@NonNull SupportSQLiteDatabase database) {
-            database.execSQL("DELETE FROM `recent_searches` WHERE `query_payload_json` LIKE '%\"kind\":\"FYP\"%'");
-            database.execSQL("DELETE FROM `recent_watched` WHERE `section` = 'FYP'");
-        }
-    };
     public static final Migration MIGRATION_12_13 = new Migration(12, 13) {
         @Override public void migrate(@NonNull SupportSQLiteDatabase database) {
             database.execSQL("CREATE TABLE IF NOT EXISTS `for_you_verdicts` (`profile_id` TEXT NOT NULL, `source` TEXT NOT NULL, `source_post_id` TEXT NOT NULL, `decision` TEXT NOT NULL, `decided_at_epoch_ms` INTEGER NOT NULL, `preview_url` TEXT, PRIMARY KEY(`profile_id`, `source`, `source_post_id`))");
@@ -173,8 +161,6 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
     };
 
     public static final Migration[] MIGRATIONS = new Migration[] {
-            MIGRATION_10_11,
-            MIGRATION_11_12,
             MIGRATION_12_13,
             MIGRATION_13_14,
             MIGRATION_14_15,

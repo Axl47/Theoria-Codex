@@ -2,11 +2,13 @@ package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.createViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,6 +50,30 @@ class ViewerRendererContractTest {
         assertNull(state.mediaError)
         assertTrue(state.currentMedia?.ready == true)
         assertTrue(state.controls.playback.playing)
+    }
+
+    @Test
+    fun `a painted thumbnail stand-in does not hide a failed post lookup`() {
+        val post = testPost(source = SourceKey.IWARA, full = null)
+        val session = ViewerSessionIdentity("stand-in")
+        var state = createViewerUiState(session, listOf(post), requiresResolution = { true })
+        val key = requireNotNull(state.currentMedia).key
+        state = reduceViewerState(state, ViewerAction.MediaReady(session, key, 0L)).state
+        state = reduceViewerState(state, ViewerAction.ResolutionFailed(session, post.id, "Needs browser verification", true)).state
+        assertEquals(ViewerMediaError.Recoverable(key, "Needs browser verification"), state.mediaError)
+    }
+
+    @Test
+    fun `a thumbnail stand-in painting after a failed post lookup keeps the error`() {
+        val post = testPost(source = SourceKey.IWARA, full = null)
+        val session = ViewerSessionIdentity("stand-in")
+        var state = createViewerUiState(session, listOf(post), requiresResolution = { true })
+        val key = requireNotNull(state.currentMedia).key
+        state = reduceViewerState(state, ViewerAction.ResolutionFailed(session, post.id, "Needs browser verification", true)).state
+        val error = requireNotNull(state.mediaError)
+        state = reduceViewerState(state, ViewerAction.MediaReady(session, key, 0L)).state
+        assertTrue(requireNotNull(state.currentMedia).ready)
+        assertEquals(error, state.mediaError)
     }
 
     @Test

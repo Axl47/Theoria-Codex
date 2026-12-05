@@ -35,6 +35,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +44,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = Application::class, shadows = [RefusingMovie::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ViewerGifLateRejectionTest {
     @get:Rule val compose = createComposeRule()
@@ -82,8 +83,12 @@ class ViewerGifLateRejectionTest {
         start()
     }
 
+    @Before
+    fun refuseEveryMovie() = RefusingMovie.reset()
+
     @After
     fun stopServer() {
+        RefusingMovie.reset()
         firstDraw.countDown()
         released += listOf(DAMAGED, HELD, HELD_NEXT)
         server.stopAndAwaitHandlers()
@@ -209,8 +214,21 @@ class ViewerGifLateRejectionTest {
         seekJumps += 1
         stepUntil("the last good frame was never drawn") { sample().colour == COLOURS[DAMAGED_FRAME - 1] }
         assertTrue(sample().painted)
+        val movieGate = CountDownLatch(1)
+        RefusingMovie.gate = movieGate
         seekJumps += 1
         val dropping = mutableListOf<Sample>()
+        stepUntil("the complete-file decoder was never asked for the GIF") {
+            dropping += sample()
+            RefusingMovie.offered.isNotEmpty()
+        }
+        assertTrue("the complete-file decoder was given other bytes", RefusingMovie.offered.single().contentEquals(gifDamagedAt(DAMAGED_FRAME)))
+        stepUntil("the dropped player never gave way to the preview and spinner") {
+            dropping += sample()
+            dropping.last().waiting
+        }
+        assertEquals("the last-resort decoder started before the dropped canvas was sampled", 1, asked(DAMAGED))
+        movieGate.countDown()
         stepUntil("the last-resort decoder was never asked for the GIF") {
             dropping += sample()
             asked(DAMAGED) >= 2
@@ -242,6 +260,7 @@ class ViewerGifLateRejectionTest {
         }
         assertEquals(listOf(false, true, false, true), readyEvents.toList())
         assertEquals(2, asked(DAMAGED))
+        assertEquals("the complete-file decoder was asked again", 1, RefusingMovie.offered.size)
     }
 
     private val loading = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)

@@ -648,6 +648,7 @@ internal class DefaultTheoriaAppContainer(
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
+        claimOrphanedMainStatistics()
         offlineMedia.recoverPendingJobs()
         sourceReadiness.open()
         if (series != null) {
@@ -685,6 +686,15 @@ internal class DefaultTheoriaAppContainer(
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
         }
+    }
+
+    private suspend fun claimOrphanedMainStatistics() {
+        val liveProfiles = settingsRepository.observeSettings().first().recommendationProfiles
+        val primary = liveProfiles.firstOrNull() ?: return
+        statisticsRepository.claimOrphanedMainLegacyStatistics(
+            primaryProfileId = primary.profileId,
+            existingProfileIds = liveProfiles.mapTo(HashSet()) { it.profileId },
+        )
     }
 }
 

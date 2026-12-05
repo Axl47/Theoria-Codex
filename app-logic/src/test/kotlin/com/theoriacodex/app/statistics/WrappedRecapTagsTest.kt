@@ -70,7 +70,11 @@ class WrappedRecapTagsTest {
             still("a4").byArtist("Solo Artist") to at(3, 4),
         )
 
-        assertEquals(WrappedCreator("Ink Wash", 3), inputs.build().slide<WrappedSlide.Tags>()!!.topCreator)
+        val creator = inputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals("Ink Wash", creator.name)
+        assertEquals(3, creator.postCount)
+        assertEquals(SourceKey.GELBOORU, creator.source)
+        assertEquals(CreatorProfile(SourceKey.GELBOORU, "Ink Wash"), creator.profile)
     }
 
     @Test
@@ -86,19 +90,83 @@ class WrappedRecapTagsTest {
             still("g4").copy(creatorProfiles = listOf(legacy)) to at(2, 4),
         )
 
-        assertEquals(WrappedCreator("ink_wash", 2), inputs.build().slide<WrappedSlide.Tags>()!!.topCreator)
+        val creator = inputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals("ink_wash", creator.name)
+        assertEquals(2, creator.postCount)
+        assertEquals(SourceKey.GELBOORU, creator.source)
+        assertEquals("ink_wash", creator.profile?.uploadsQuery)
     }
 
     @Test
-    fun `watched and saved sources are contrasted when both exist`() {
+    fun `distinct creator accounts with the same display name do not merge into one top creator`() {
+        val inputs = WrappedInputs()
+        val firstAccount = CreatorProfile(SourceKey.PIXIV, "A", profileId = "100")
+        val secondAccount = CreatorProfile(SourceKey.PIXIV, "A", profileId = "200")
+        inputs.save(
+            "c1",
+            still("p1", SourceKey.PIXIV).copy(creatorProfiles = listOf(firstAccount)) to at(2, 1),
+            still("p2", SourceKey.PIXIV).copy(creatorProfiles = listOf(secondAccount)) to at(2, 2),
+        )
+
+        assertNull(inputs.build().slide<WrappedSlide.Tags>())
+    }
+
+    @Test
+    fun `tag-based creator profiles merge with artist taxonomy saves and Hitomi fallback uses canonical contract`() {
+        val danbooruInputs = WrappedInputs()
+        val profile = CreatorProfile(SourceKey.DANBOORU, "ink wash", profileId = "ink_wash", uploadsQuery = "ink_wash")
+        danbooruInputs.save(
+            "c1",
+            still("d1", SourceKey.DANBOORU).copy(creatorProfiles = listOf(profile)) to at(2, 1),
+            still("d2", SourceKey.DANBOORU).withArtistTerm("ink_wash") to at(2, 2),
+        )
+        val danbooruCreator = danbooruInputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals(2, danbooruCreator.postCount)
+        assertEquals(profile, danbooruCreator.profile)
+
+        val hitomiInputs = WrappedInputs()
+        hitomiInputs.save(
+            "c1",
+            still("h1", SourceKey.HITOMI).withArtistTerm("Ink Wash") to at(2, 1),
+            still("h2", SourceKey.HITOMI).withArtistTerm("Ink Wash") to at(2, 2),
+        )
+        val hitomiCreator = hitomiInputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals("ink wash", hitomiCreator.profile?.profileId)
+        assertEquals("artist:ink wash", hitomiCreator.profile?.uploadsQuery)
+
+        val nhentaiInputs = WrappedInputs()
+        val nhentaiProfile = requireNotNull(com.theoriacodex.domain.model.nhentaiArtistCreatorProfile("-Ink Wash"))
+        nhentaiInputs.save(
+            "c1",
+            still("n1", SourceKey.NHENTAI).copy(creatorProfiles = listOf(nhentaiProfile)) to at(2, 1),
+            still("n2", SourceKey.NHENTAI).withArtistTerm("Ink_Wash") to at(2, 2),
+        )
+        val nhentaiCreator = nhentaiInputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals(2, nhentaiCreator.postCount)
+        assertEquals("ink wash", nhentaiCreator.profile?.profileId)
+        assertEquals("artist:\"ink wash\"", nhentaiCreator.profile?.uploadsQuery)
+
+        val nhentaiTagOnly = WrappedInputs()
+        nhentaiTagOnly.save(
+            "c1",
+            still("t1", SourceKey.NHENTAI).withArtistTerm("Ink_Wash") to at(2, 1),
+            still("t2", SourceKey.NHENTAI).withArtistTerm("-Ink Wash") to at(2, 2),
+        )
+        val nhentaiFallback = nhentaiTagOnly.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals(2, nhentaiFallback.postCount)
+        assertEquals("ink wash", nhentaiFallback.profile?.profileId)
+        assertEquals("artist:\"ink wash\"", nhentaiFallback.profile?.uploadsQuery)
+    }
+
+    @Test
+    fun `sources slide lists watched and saved counts separately`() {
         val inputs = WrappedInputs(statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.PIXIV to 50L, SourceKey.GELBOORU to 10L)))
         inputs.save("c1", still("p1") to at(2, 1))
 
-        val slide = inputs.build().slide<WrappedSlide.Tags>()!!
+        val slide = inputs.build().slide<WrappedSlide.Sources>()!!
 
-        assertEquals(WrappedSourceContrast(watched = SourceKey.PIXIV, saved = SourceKey.GELBOORU), slide.sourceContrast)
-
-        inputs.statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.GELBOORU to 10L))
+        assertEquals(SourceKey.PIXIV, slide.watchedSources.first().source)
+        assertEquals(SourceKey.GELBOORU, slide.savedSources.first().source)
         assertNull(inputs.build().slide<WrappedSlide.Tags>())
     }
 

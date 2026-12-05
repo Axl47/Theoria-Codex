@@ -120,19 +120,24 @@ fun postDownloadMediaCandidate(post: Post): PostMediaCandidate? {
 val Post.downloadablePages: List<ImageRef>
     get() = media.ifEmpty { listOfNotNull(full) }
 
-fun postMediaItems(post: Post): List<ImageRef> {
+fun postMediaItems(post: Post): List<ImageRef> =
+    postOwnMediaItems(post).ifEmpty { listOf(normalizedMediaRef(post, post.preview)) }
+
+fun postMediaIsPreviewStandIn(post: Post): Boolean = postOwnMediaItems(post).isEmpty()
+
+private fun postOwnMediaItems(post: Post): List<ImageRef> {
     val explicitMedia = post.media.map { ref -> normalizedMediaRef(post, ref) }
         .filter(ImageRef::hasAnyLocation)
     if (explicitMedia.isNotEmpty()) return explicitMedia
     return listOfNotNull(post.full?.let { normalizedMediaRef(post, it) })
-        .ifEmpty { listOf(normalizedMediaRef(post, post.preview)) }
 }
 
 fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     val animatedFull = post.full?.takeIf(::isAnimatedImageMediaRef)
     val hasLocalAnimation = !animatedFull?.localPath.isNullOrBlank()
     val preferred = if (hasLocalAnimation) animatedFull else postPreviewImageCandidate(post)?.ref
-    val animationUpgrade = animatedFull?.takeUnless { hasLocalAnimation || it.url.isNullOrBlank() }
+    val primaryAlreadyAnimated = preferred != null && isAnimatedImageMediaRef(preferred)
+    val animationUpgrade = animatedFull?.takeUnless { hasLocalAnimation || primaryAlreadyAnimated || it.url.isNullOrBlank() }
     val refs = buildList {
         preferred?.let(::add)
         add(post.preview)
@@ -142,7 +147,7 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     return mediaDeliveryPlan(
         post = post,
         refs = refs,
-        qualityUpgradeRefs = if (post.id.source.presentation().cardsStayOnPreview) {
+        qualityUpgradeRefs = if (post.id.source.presentation().cardsStayOnPreview || primaryAlreadyAnimated) {
             emptySet()
         } else {
             refs.filterTo(linkedSetOf()) { ref -> ref != post.preview || ref == preferred }
@@ -309,4 +314,4 @@ private fun Post.candidate(
 private fun ImageRef.hasAnyLocation(): Boolean = !url.isNullOrBlank() || !localPath.isNullOrBlank() || streams.isNotEmpty()
 
 private val IMAGE_EXTENSIONS = setOf("gif", "png", "webp", "jpg", "jpeg", "bmp", "heic", "heif", "avif")
-private val STATIC_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "bmp")
+private val STATIC_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "bmp", "avif", "heic", "heif")

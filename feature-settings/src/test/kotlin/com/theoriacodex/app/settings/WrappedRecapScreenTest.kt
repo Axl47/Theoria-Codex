@@ -26,13 +26,15 @@ import com.theoriacodex.app.statistics.WrappedRecap
 import com.theoriacodex.app.statistics.WrappedRevisitedPost
 import com.theoriacodex.app.statistics.WrappedSeriesHighlight
 import com.theoriacodex.app.statistics.WrappedSlide
-import com.theoriacodex.app.statistics.WrappedSourceContrast
+import com.theoriacodex.app.statistics.WrappedSourceCount
+import com.theoriacodex.app.statistics.WrappedSourceHighlight
 import com.theoriacodex.app.statistics.WrappedStreak
 import com.theoriacodex.app.statistics.WrappedTag
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.FeedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
 import com.theoriacodex.app.viewer.encodeViewerPostId
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -67,8 +69,8 @@ class WrappedRecapScreenTest {
         val recap = recap()
         show(recap)
         val titles = listOf(
-            "Your year in Theoria", "Time in Theoria", "Saving rhythm", "What you archived", "Media mix",
-            "Most-visited Codex", "Most revisited", "Tags & creators", "Series · Manga & Manhwa", "Compare 2026",
+            "Your year in Theoria", "Time in Theoria", "Saving rhythm & archive", "Media mix",
+            "Most-visited Codex", "Most revisited", "Top sources", "Tags & creators", "Series · Manga & Manhwa", "Compare 2026",
         )
         assertEquals(recap.slides.size, titles.size)
         titles.forEachIndexed { index, title ->
@@ -105,8 +107,31 @@ class WrappedRecapScreenTest {
         compose.onNodeWithText("8 / 8").assertExists()
         compose.onNodeWithText("Compare 2026").assertExists()
         compose.onNodeWithTag("wrapped-progress-1").performClick()
-        compose.onNodeWithText("Saving rhythm").assertExists()
+        compose.onNodeWithText("Saving rhythm & archive").assertExists()
         compose.onNodeWithText("Time in Theoria").assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping a month bar updates the displayed month save count`() {
+        show(recap())
+        compose.onNodeWithTag("wrapped-progress-2").performClick()
+        compose.onNodeWithText("Busiest in December").assertExists()
+        compose.onNodeWithText("33 saves").assertExists()
+
+        compose.onNodeWithTag("wrapped-month-4").performClick()
+        compose.onNodeWithText("April").assertExists()
+        compose.onNodeWithText("9 saves").assertExists()
+    }
+
+    @Test
+    fun `codex accordion switches expanded details when tapping another codex`() {
+        show(recap())
+        compose.onNodeWithTag("wrapped-progress-4").performClick()
+        compose.onNodeWithText("1h 00m watched · 12 opens · 30 added").assertExists()
+
+        compose.onNodeWithText("Portraits").performClick()
+        compose.onNodeWithText("10m watched · 4 opens · 7 added").assertExists()
+        compose.onNodeWithText("1h 00m watched · 12 opens · 30 added").assertDoesNotExist()
     }
 
     @Test
@@ -139,12 +164,39 @@ class WrappedRecapScreenTest {
     }
 
     @Test
-    fun `a most revisited post opens in the viewer`() {
-        val opened = mutableListOf<PostId>()
-        show(recap(), onOpenPost = { opened += it })
-        compose.onNodeWithTag("wrapped-progress-6").performClick()
-        compose.onNodeWithText("Evening harbor").performClick()
-        assertEquals(listOf(post("revisit").id), opened)
+    fun `most revisited opens the whole list at the tapped post and tags opens the top creator with month ranges`() {
+        val openedLists = mutableListOf<Pair<List<PostId>, Int>>()
+        val openedCreators = mutableListOf<CreatorProfile>()
+        show(recap(), onOpenPosts = { ids, index -> openedLists += ids to index }, onOpenCreator = { openedCreators += it })
+        compose.onNodeWithTag("wrapped-progress-5").performClick()
+        compose.onNodeWithText("#2  Morning mist").performClick()
+        assertEquals(listOf(listOf(post("revisit").id, post("revisit-2").id) to 1), openedLists)
+
+        compose.onNodeWithTag("wrapped-progress-7").performClick()
+        compose.onNodeWithText("Jan–Mar").assertExists()
+        compose.onNodeWithText("ink_painter").performClick()
+        assertEquals(listOf(CreatorProfile(SourceKey.GELBOORU, "ink_painter", uploadsQuery = "ink_painter")), openedCreators)
+    }
+
+    @Test
+    fun `top creator card does not trigger click when creator source is unsupported`() {
+        val openedCreators = mutableListOf<CreatorProfile>()
+        show(recap(), onOpenCreator = { openedCreators += it }, canOpenCreator = { false })
+        compose.onNodeWithTag("wrapped-progress-7").performClick()
+        compose.onNodeWithText("ink_painter").performClick()
+        assertEquals(emptyList<CreatorProfile>(), openedCreators)
+    }
+
+    @Test
+    fun `anime slide shows estimated watch time when tracked time is absent`() {
+        val anime = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_2"), "/a/1"), "Starlight")
+        val slide = WrappedSlide.SeriesHistory(
+            SeriesKind.ANIME, 4, 1, WrappedSeriesHighlight(anime, 4), emptyList(), emptyList(),
+            timeMs = null, estimatedTimeMs = 5_760_000L, sharedAcrossProfiles = false,
+        )
+        show(WrappedRecap("p", "Main", 2026, listOf(slide)))
+        compose.onNodeWithText("~1h 36m").assertExists()
+        compose.onNodeWithText("Est. watch time").assertExists()
     }
 
     @Test
@@ -166,13 +218,15 @@ class WrappedRecapScreenTest {
 
     private fun show(
         recap: WrappedRecap,
-        onOpenPost: (PostId) -> Unit = {},
+        onOpenPosts: (List<PostId>, Int) -> Unit = { _, _ -> },
+        onOpenCreator: (CreatorProfile) -> Unit = {},
+        canOpenCreator: (CreatorProfile) -> Boolean = { true },
         onCompareYear: (Int) -> Unit = {},
     ) {
         compose.setContent {
             MaterialTheme {
                 val environment = rememberFeedCardEnvironment(null, emptySet(), emptyMap(), FeedDurations.NONE, null)
-                WrappedRecapScreen(recap, environment, onOpenPost, onCompareYear, onBack = {})
+                WrappedRecapScreen(recap, environment, onOpenPosts, onOpenCreator, onCompareYear, onBack = {}, canOpenCreator = canOpenCreator)
             }
         }
     }
@@ -185,7 +239,9 @@ class WrappedRecapScreenTest {
     private fun recap(coverage: WrappedCoverage = WrappedCoverage.FullYear): WrappedRecap {
         val stills = (1..6).map { post("still-$it") }
         val codex = WrappedCodexHighlight("c1", "Landscapes", 3_600_000L, 12L, 4L, 30, stills.take(3))
+        val secondCodex = WrappedCodexHighlight("c2", "Portraits", 600_000L, 4L, 2L, 7, stills.drop(3))
         val manga = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/s/1"), "Harbor Lights", genres = listOf("Drama"))
+        val creatorProfile = CreatorProfile(SourceKey.GELBOORU, "ink_painter", uploadsQuery = "ink_painter")
         return WrappedRecap(
             profileId = "p",
             profileName = "Main",
@@ -193,19 +249,31 @@ class WrappedRecapScreenTest {
             slides = listOf(
                 WrappedSlide.Cover(2026, "Main", stills, LocalDate.of(2026, 2, 3), LocalDate.of(2026, 12, 1), 1_248),
                 WrappedSlide.Time(7_200_000L, 40L, 1_000_000L, 4_000_000L, 1_200_000L, 500_000L, 500_000L, 320L, 85L, coverage),
-                WrappedSlide.Rhythm(
+                WrappedSlide.ArchivingRhythm(
+                    1_248, 300, 3,
+                    WrappedBookends(featured("first"), LocalDate.of(2026, 2, 3), featured("last"), LocalDate.of(2026, 12, 1)),
                     List(12) { it * 3 }, Month.DECEMBER, WrappedDayCount(LocalDate.of(2026, 3, 14), 38),
                     WrappedStreak(LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 13), 12), streakFromPartialDailyHistory = true,
                 ),
-                WrappedSlide.Archiving(1_248, 300, 3, WrappedBookends(featured("first"), LocalDate.of(2026, 2, 3), featured("last"), LocalDate.of(2026, 12, 1))),
                 WrappedSlide.MediaMix(listOf(WrappedFormatShare(PostFormat.STILL, 1_248, 100, featured("mix", "Quiet shore"))), totalGalleryPages = 0),
-                WrappedSlide.TopCodex(codex, listOf(codex.copy(codexId = "c2", name = "Portraits", watchingMs = 600_000L))),
-                WrappedSlide.MostRevisited(listOf(WrappedRevisitedPost(featured("revisit", "Evening harbor"), 14L, 900_000L))),
-                WrappedSlide.Tags(
-                    listOf(WrappedTag("seascape", SourceKey.GELBOORU, 40)), WrappedCreator("ink_painter", 18),
-                    WrappedSourceContrast(SourceKey.PIXIV, SourceKey.GELBOORU), listOf(WrappedQuarterTag(1, "seascape", 9)),
+                WrappedSlide.TopCodex(codex, listOf(secondCodex)),
+                WrappedSlide.MostRevisited(
+                    listOf(
+                        WrappedRevisitedPost(featured("revisit", "Evening harbor"), 14L, 900_000L),
+                        WrappedRevisitedPost(featured("revisit-2", "Morning mist"), 8L, 300_000L),
+                    ),
                 ),
-                WrappedSlide.SeriesHistory(SeriesKind.MANGA, 120, 4, WrappedSeriesHighlight(manga, 80), emptyList(), listOf("Drama"), null, false),
+                WrappedSlide.Sources(
+                    watchedSources = listOf(WrappedSourceCount(SourceKey.PIXIV, 200L, 70), WrappedSourceCount(SourceKey.GELBOORU, 86L, 30)),
+                    savedSources = listOf(WrappedSourceCount(SourceKey.GELBOORU, 900L, 75), WrappedSourceCount(SourceKey.PIXIV, 300L, 25)),
+                    topPostsBySource = listOf(WrappedSourceHighlight(SourceKey.GELBOORU, featured("src-1", "Shore"), 900, 86L)),
+                ),
+                WrappedSlide.Tags(
+                    listOf(WrappedTag("seascape", SourceKey.GELBOORU, 40)),
+                    WrappedCreator("ink_painter", 18, SourceKey.GELBOORU, creatorProfile),
+                    listOf(WrappedQuarterTag(1, "seascape", 9)),
+                ),
+                WrappedSlide.SeriesHistory(SeriesKind.MANGA, 120, 4, WrappedSeriesHighlight(manga, 80), emptyList(), listOf("Drama"), null, null, false),
                 WrappedSlide.Summary(
                     2026, "Main", stills.take(4), 1_248, 300, 7_200_000L, 320L, 120, 0,
                     "Landscapes", listOf("seascape"), "ink_painter", SourceKey.GELBOORU,

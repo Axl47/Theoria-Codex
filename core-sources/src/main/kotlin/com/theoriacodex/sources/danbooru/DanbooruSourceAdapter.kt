@@ -98,6 +98,9 @@ class DanbooruSourceAdapter(
         searchTags(compileTags(query), idCursor = query.sort == SortMode.NEWEST, pageToken)
     }
 
+    override fun supportsCreator(creator: CreatorProfile): Boolean =
+        creator.source == sourceKey && !creator.uploadsQuery.isNullOrBlank()
+
     override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> = sourceCall {
         val artistTag = creator.uploadsQuery?.trim()
         if (creator.source != sourceKey || artistTag.isNullOrBlank()) return@sourceCall canonicalPostPage(emptyList(), null)

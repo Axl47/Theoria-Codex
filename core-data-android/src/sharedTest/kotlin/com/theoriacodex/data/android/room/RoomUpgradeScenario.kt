@@ -37,7 +37,7 @@ object RoomUpgradeScenario {
         val name = "upgrade-journey-v$startingVersion.db"
         context.deleteDatabase(name)
         try {
-            helper.createDatabase(name, startingVersion).use { seed(it, startingVersion) }
+            helper.createDatabase(name, startingVersion).use(::seed)
             val shared = post("shared")
             val durationKey = StoredMediaDurationKey(shared.id, "full-media-v1")
             val duration = StoredMediaDurationState.Known(12_000L, "PROVIDER")
@@ -76,7 +76,7 @@ object RoomUpgradeScenario {
                 }
                 assertEquals(25, database.openHelper.readableDatabase.version)
                 database.openHelper.readableDatabase.query(
-                    "SELECT name FROM sqlite_master WHERE name IN ('migration_metadata','recents_migration_metadata','viewer_translation_cache')",
+                    "SELECT name FROM sqlite_master WHERE name = 'viewer_translation_cache'",
                 ).use { assertFalse(it.moveToFirst()) }
                 database.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
             }
@@ -181,7 +181,7 @@ object RoomUpgradeScenario {
         assertEquals(listOf(SourceKey.PIXIV), search.sources)
     }
 
-    private fun seed(database: SupportSQLiteDatabase, version: Int) {
+    private fun seed(database: SupportSQLiteDatabase) {
         listOf("saved" to "Saved", "likes-a" to "Likes A", "likes-b" to "Likes B").forEachIndexed { index, (id, name) ->
             database.execSQL("INSERT INTO codices(codex_id,name,created_at_epoch_ms,display_order) VALUES(?,?,1,?)", arrayOf<Any>(id, name, index))
         }
@@ -199,7 +199,6 @@ object RoomUpgradeScenario {
         database.execSQL("INSERT INTO posts(source,source_post_id,payload_json) VALUES('custom_mihon_example_org','1',?)", arrayOf(payload("named-site")))
         database.execSQL("INSERT INTO codex_items VALUES('saved','custom_mihon_7','L3M',5)")
         database.execSQL("INSERT INTO liked_posts VALUES('a','custom_mihon_7','L3M',5,'[]')")
-        if (version < 11) database.execSQL("INSERT INTO migration_metadata VALUES('codex-likes','s','c','l','d','p',1,1,1,1,1,1,1,1,1)")
         for ((index, id) in listOf("shared", "other").withIndex()) {
             val origin = if (index == 0) "SEARCH" else "CODEX"
             val section = if (index == 0) "WATCHED" else "CODEX"
@@ -212,10 +211,6 @@ object RoomUpgradeScenario {
         database.execSQL("INSERT INTO recent_searches VALUES('site-search',?,34,4)", arrayOf(LEGACY_QUERY.replace("PIXIV", "custom_mihon_example_org")))
         database.execSQL("INSERT INTO recent_searches VALUES('tag-search',?,35,5)", arrayOf(LEGACY_QUERY.replace("sky", "custom_mihon_7")))
         database.execSQL("INSERT INTO recent_searches VALUES('old-search',?,32,1)", arrayOf(LEGACY_QUERY))
-        database.execSQL("INSERT INTO recent_searches VALUES('for_you:seed',?,33,2)", arrayOf(FOR_YOU_SEARCH))
-        database.execSQL("INSERT INTO recent_watched(source,source_post_id,viewed_at_epoch_ms,sort_sequence,origin,origin_query_hash,section) " +
-            "VALUES('PIXIV','other',34,3,'SEARCH','for_you:seed','FYP')")
-        if (version < 11) database.execSQL("INSERT INTO recents_migration_metadata VALUES('recents','s',1,1,0,'d',1,1,'p',1,1)")
         for (tag in listOf("sky", "cloud")) {
             database.execSQL("INSERT INTO codex_automatic_tags(codex_id,source,tag_key,tag_display,group_index) VALUES('saved','PIXIV',?,?,0)", arrayOf(tag, tag))
         }
@@ -238,9 +233,6 @@ object RoomUpgradeScenario {
 
     private fun query() = Query(QueryMode.Source(SourceKey.PIXIV), includeTags = listOf("sky"),
         excludeTags = listOf("comic"), sort = SortMode.NEWEST, dateRange = null, minScore = null)
-
-    private const val FOR_YOU_SEARCH = """{"recentSearchSchemaVersion":1,"query":{"schemaVersion":1,"modeType":"unified",""" +
-        """"includeTags":["sky"],"excludeTags":[],"sort":"TOP"},"kind":"FYP","sources":["PIXIV"],"sourceTags":{"PIXIV":["sky"]}}"""
 
     private const val LEGACY_QUERY = """{"schemaVersion":1,"modeType":"source","modeSource":"PIXIV","includeTags":["sky"],"excludeTags":["comic"],"sort":"NEWEST"}"""
 

@@ -8,7 +8,9 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoVariant
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PostMediaTest {
@@ -64,6 +66,8 @@ class PostMediaTest {
         val withFull = post(SourceKey.AIBOORU, full).copy(media = emptyList())
         assertEquals(listOf(full), postMediaItems(withFull))
         assertEquals(listOf(withFull.preview), postMediaItems(withFull.copy(full = null)))
+        assertFalse(postMediaIsPreviewStandIn(withFull))
+        assertTrue(postMediaIsPreviewStandIn(withFull.copy(full = null)))
     }
 
     @Test
@@ -286,6 +290,40 @@ class PostMediaTest {
         )
         assertEquals(listOf(1, 2), plan.upgradeIndicesAfter(0))
         assertEquals(emptyList<Int>(), plan.upgradeIndicesAfter(1))
+    }
+
+    @Test
+    fun `animated primary preview keeps its fallbacks as failure fallbacks instead of upgrading to static avif`() {
+        val animated = ref("a.webp", "image/webp").copy(
+            isAnimated = true,
+            fallbackUrls = listOf("https://example.test/a.webp", "https://example.test/a.avif"),
+        )
+        val hitomiGallery = post(SourceKey.HITOMI, animated).copy(preview = animated, media = listOf(animated, ref("page2.webp", "image/webp")))
+
+        val plan = previewMediaDeliveryPlan(hitomiGallery)
+
+        assertEquals(
+            listOf(
+                "https://example.test/a.webp" to MediaDeliveryActivation.PRIMARY,
+                "https://example.test/a.avif" to MediaDeliveryActivation.FAILURE_FALLBACK,
+            ),
+            plan.candidates.map { it.location to it.activation },
+        )
+        assertEquals(emptyList<Int>(), plan.upgradeIndicesAfter(0))
+    }
+
+    @Test
+    fun `animated gif with blank preview never upgrades to a static sample jpeg (ADR 0105)`() {
+        val gif = ref("file.gif", "image/gif").copy(
+            progressiveUrls = listOf("https://example.test/sample.jpg"),
+        )
+        val blankPreviewPost = post(SourceKey.DANBOORU, gif).copy(preview = ImageRef(url = null, localPath = null, mime = null))
+
+        val plan = previewMediaDeliveryPlan(blankPreviewPost)
+
+        assertEquals("https://example.test/file.gif", plan.primary?.location)
+        assertEquals(MediaDeliveryActivation.PRIMARY, plan.primary?.activation)
+        assertEquals(emptyList<Int>(), plan.upgradeIndicesAfter(0))
     }
 
     @Test
