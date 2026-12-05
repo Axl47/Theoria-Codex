@@ -3,12 +3,16 @@ package com.theoriacodex.app.settings
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import com.theoriacodex.app.media.PostFormat
 import com.theoriacodex.app.statistics.WrappedBookends
 import com.theoriacodex.app.statistics.WrappedCodexHighlight
@@ -78,6 +82,18 @@ class WrappedRecapScreenTest {
         compose.onNodeWithTag("wrapped-progress-0").performClick()
         compose.onNodeWithText("Your year in Theoria").assertExists()
         compose.onNodeWithText("Back").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `edge taps step through slides without blocking swipes that start at the edge`() {
+        show(recap())
+        val deck = compose.onNodeWithTag(WRAPPED_DECK_TAG)
+        deck.performTouchInput { click(Offset(right - 2f, centerY)) }
+        compose.onNodeWithText("2 / 10").assertExists()
+        deck.performTouchInput { click(Offset(left + 2f, centerY)) }
+        compose.onNodeWithText("1 / 10").assertExists()
+        deck.performTouchInput { swipeLeft(startX = right - 2f, endX = left) }
+        compose.onNodeWithText("2 / 10").assertExists()
     }
 
     @Test

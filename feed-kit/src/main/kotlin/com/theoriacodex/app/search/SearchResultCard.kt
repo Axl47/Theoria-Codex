@@ -109,7 +109,7 @@ fun SearchResultCard(
     refreshOnPreviewError: Boolean = false,
     playbackDiagnosticsEnabled: Boolean = false,
     bareMedia: Boolean = false,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)? = null,
     onViewportChanged: (Boolean) -> Unit = {},
     onAuthoritativeDurationKnown: (Long) -> Unit = {},
@@ -144,16 +144,22 @@ fun SearchResultCard(
         .newPostMarking(isNew, cardShape, MaterialTheme.colorScheme.primary)
         .testTag(searchCardTestTag(post.id))
         .then(rememberFeedCardTouchDown(post))
-        .clickable {
-            viewerReturn?.openedFrom(
-                viewerReturnGrid,
-                mediaGeometry.boundsInWindow(),
-                shelfId = viewerReturnShelf,
-                corners = mediaGeometry.corners(cardShape, layoutDirection, cardDensity),
-                post = post.id,
-            )
-            onClick()
-        }
+        .then(
+            if (onClick == null) {
+                Modifier
+            } else {
+                Modifier.clickable {
+                    viewerReturn?.openedFrom(
+                        viewerReturnGrid,
+                        mediaGeometry.boundsInWindow(),
+                        shelfId = viewerReturnShelf,
+                        corners = mediaGeometry.corners(cardShape, layoutDirection, cardDensity),
+                        post = post.id,
+                    )
+                    onClick()
+                }
+            },
+        )
         .then(liftModifier)
     val content: @Composable () -> Unit = {
         SearchCardContent(

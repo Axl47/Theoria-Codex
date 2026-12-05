@@ -83,12 +83,13 @@ class WrappedRecapProjectionTest {
     }
 
     @Test
-    fun `a bulk import day never claims the first save, and an all-import year has no bookends`() {
+    fun `a bulk import never claims the first save or the rhythm, and an all-import year has no bookends`() {
         val inputs = WrappedInputs()
         val imported = (0 until 25).map { still("bulk$it") to at(1, 3, seconds = it.toLong()) }
         inputs.save("c1", *imported.toTypedArray())
 
         assertNull(inputs.build().slide<WrappedSlide.Archiving>()!!.bookends)
+        assertNull(inputs.build().slide<WrappedSlide.Rhythm>())
 
         val march = still("march")
         val june = still("june")
@@ -98,6 +99,9 @@ class WrappedRecapProjectionTest {
         assertEquals(statisticsPostKey(march.id), bookends.first.key)
         assertEquals(LocalDate.of(YEAR, 3, 1), bookends.firstSavedOn)
         assertEquals(statisticsPostKey(june.id), bookends.latest.key)
+        val rhythm = inputs.build().slide<WrappedSlide.Rhythm>()!!
+        assertEquals(listOf(0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0), rhythm.monthlySaves)
+        assertEquals(WrappedDayCount(LocalDate.of(YEAR, 3, 1), 1), rhythm.busiestDay)
     }
 
     @Test
@@ -141,7 +145,7 @@ class WrappedRecapProjectionTest {
     }
 
     @Test
-    fun `time is labelled partial with legacy totals, since a late first date, and full otherwise`() {
+    fun `time needs foreground time and is labelled partial with legacy totals, since a late first date, and full otherwise`() {
         val inputs = WrappedInputs()
         assertNull(inputs.build().slide<WrappedSlide.Time>())
 
@@ -157,8 +161,7 @@ class WrappedRecapProjectionTest {
         assertEquals(WrappedCoverage.FullYear, inputs.build().slide<WrappedSlide.Time>()!!.coverage)
 
         inputs.statistics = LifetimeStatistics(watchedPostCount = 2L)
-        inputs.firstDated = null
-        assertEquals(WrappedCoverage.FullYear, inputs.build().slide<WrappedSlide.Time>()!!.coverage)
+        assertNull(inputs.build().slide<WrappedSlide.Time>())
     }
 
     @Test
@@ -192,16 +195,18 @@ class WrappedRecapProjectionTest {
     }
 
     @Test
-    fun `top codex ranks watch time, then entries, then saves, and skips idle codices`() {
-        val inputs = WrappedInputs(codices = listOf(codex("c1", "Alpha"), codex("c2", "Beta"), codex("c3", "Gamma"), codex("c4", "Delta")))
+    fun `top codex ranks watch time, then entries, then saves, and skips idle codices and Likes`() {
+        val codices = listOf(codex("c1", "Alpha"), codex("c2", "Beta"), codex("c3", "Gamma"), codex("c4", "Delta"), codex(LIKES_CODEX, "Likes"))
+        val inputs = WrappedInputs(codices = codices)
         val posts = (1..4).map { still("p$it") }
         inputs.save("c1", *posts.mapIndexed { i, post -> post to at(2, i + 1) }.toTypedArray())
         inputs.statistics = LifetimeStatistics(
             codexStatistics = mapOf(
                 "c1" to CodexStatistics(watchingMs = 1_000L, posts = mapOf(statisticsPostKey(posts[0].id) to CodexPostStatistics(opens = 9L))),
                 "c2" to CodexStatistics(watchingMs = 5_000L),
+                LIKES_CODEX to CodexStatistics(watchingMs = 50_000L),
             ),
-            codexEntryCounts = mapOf("c4" to 3L),
+            codexEntryCounts = mapOf("c4" to 3L, LIKES_CODEX to 40L),
         )
 
         val slide = inputs.build().slide<WrappedSlide.TopCodex>()!!

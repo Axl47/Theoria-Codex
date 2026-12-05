@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.statistics.WrappedSlide
@@ -82,7 +83,7 @@ private fun WrappedSummaryMetrics(metrics: List<Pair<String, String>>) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { (label, value) ->
                     Column(Modifier.weight(1f)) {
-                        Text(value, style = MaterialTheme.typography.headlineSmall.tabular(), maxLines = 1)
+                        Text(value, style = MaterialTheme.typography.headlineSmall.tabular(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         WrappedCaption(label)
                     }
                 }

@@ -5,6 +5,7 @@ import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.CreatorRole
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.PostId
@@ -225,7 +226,7 @@ class GelbooruSourceAdapterTest {
     }
 
     @Test
-    fun `search maps creator metadata`() = runTest {
+    fun `search maps creator metadata and marks the account an uploader (ADR 0241)`() = runTest {
         val httpClient = FakeHttpClient().apply {
             nextGetResponse = SourceHttpResponse(
                 statusCode = 200,
@@ -246,6 +247,7 @@ class GelbooruSourceAdapterTest {
             "https://gelbooru.com/index.php?page=account&s=profile&id=179338",
             post.creatorProfile?.profileUrl,
         )
+        assertEquals(CreatorRole.UPLOADER, post.creatorProfile?.role)
     }
 
     @Test

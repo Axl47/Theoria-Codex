@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -122,7 +123,7 @@ private fun WrappedRevisitedRow(rank: Int, revisited: WrappedRevisitedPost, envi
         verticalAlignment = Alignment.CenterVertically,
     ) {
         WrappedRank(rank)
-        WrappedPostMedia(featured, environment, open, Modifier.size(56.dp))
+        WrappedPostMedia(featured, environment, null, Modifier.size(56.dp).clearAndSetSemantics {})
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 featured.label ?: source.orEmpty(),

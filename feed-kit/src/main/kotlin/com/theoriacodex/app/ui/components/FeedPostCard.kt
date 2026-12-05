@@ -77,7 +77,7 @@ private fun <T> rememberStateSetAfterComposition(value: T): State<T> {
 fun FeedPostCard(
     post: Post,
     environment: FeedCardEnvironment,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)?,
     showWatchHistory: Boolean = false,
     showSourceBadge: Boolean = false,

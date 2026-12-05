@@ -2,6 +2,7 @@ package com.theoriacodex.app.statistics
 
 import com.theoriacodex.app.recommend.TagAffinityInputs
 import com.theoriacodex.data.repository.LifetimeStatistics
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -29,6 +30,14 @@ class WrappedRecapTagsTest {
         inputs.save("c1", *(1..3).map { still("p$it", tags = listOf("1girl", "rare_tag", "common")) to at(2, it) }.toTypedArray())
 
         assertEquals(listOf("rare tag"), inputs.build().tags())
+    }
+
+    @Test
+    fun `without watch history a tag on most of a source's saves is too common to be distinctive`() {
+        val inputs = WrappedInputs()
+        inputs.save("c1", *(1..6).map { i -> still("p$i", tags = listOfNotNull("1girl", "solo".takeIf { i <= 4 }, "rain".takeIf { i <= 3 })) to at(2, i) }.toTypedArray())
+
+        assertEquals(listOf("rain"), inputs.build().tags())
     }
 
     @Test
@@ -65,6 +74,22 @@ class WrappedRecapTagsTest {
     }
 
     @Test
+    fun `a Gelbooru uploader account never wins top creator, whether known by its user query or its account page (ADR 0241)`() {
+        val inputs = WrappedInputs()
+        val uploader = CreatorProfile(SourceKey.GELBOORU, "prolific_uploader", uploadsQuery = "user:prolific_uploader")
+        val legacy = CreatorProfile(SourceKey.GELBOORU, "prolific_uploader", "42", "https://gelbooru.com/index.php?page=account&s=profile&id=42")
+        inputs.save(
+            "c1",
+            still("g1").copy(creatorProfiles = listOf(uploader)).withArtistTerm("ink_wash") to at(2, 1),
+            still("g2").copy(creatorProfiles = listOf(legacy)).withArtistTerm("ink_wash") to at(2, 2),
+            still("g3").copy(creatorProfiles = listOf(uploader)) to at(2, 3),
+            still("g4").copy(creatorProfiles = listOf(legacy)) to at(2, 4),
+        )
+
+        assertEquals(WrappedCreator("ink_wash", 2), inputs.build().slide<WrappedSlide.Tags>()!!.topCreator)
+    }
+
+    @Test
     fun `watched and saved sources are contrasted when both exist`() {
         val inputs = WrappedInputs(statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.PIXIV to 50L, SourceKey.GELBOORU to 10L)))
         inputs.save("c1", still("p1") to at(2, 1))
@@ -72,6 +97,9 @@ class WrappedRecapTagsTest {
         val slide = inputs.build().slide<WrappedSlide.Tags>()!!
 
         assertEquals(WrappedSourceContrast(watched = SourceKey.PIXIV, saved = SourceKey.GELBOORU), slide.sourceContrast)
+
+        inputs.statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.GELBOORU to 10L))
+        assertNull(inputs.build().slide<WrappedSlide.Tags>())
     }
 
     @Test

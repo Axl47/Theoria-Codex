@@ -107,6 +107,12 @@ internal class YearLibrary(
 
     val rankedSavedPosts: List<PostId> by lazy { savedAt.keys.sortedWith(postRanking) }
 
+    val savesInOrder: List<Map.Entry<PostId, Long>> by lazy {
+        savedAt.entries.sortedWith(compareBy<Map.Entry<PostId, Long>> { it.value }.thenBy { statisticsPostKey(it.key) })
+    }
+
+    val bulkImported: Set<PostId> by lazy { bulkImported(savesInOrder) }
+
     val postRanking: Comparator<PostId> = compareByDescending<PostId> { postStatistics[statisticsPostKey(it)]?.opens ?: 0L }
         .thenByDescending { postStatistics[statisticsPostKey(it)]?.viewingMs ?: 0L }
         .thenByDescending { codexCounts[it] ?: 0 }
@@ -187,7 +193,7 @@ private fun timeSlide(
     firstDatedActivity: LocalDate?,
     hasUndatedLegacyActivity: Boolean,
 ): WrappedSlide.Time? {
-    if (statistics.totalForegroundMs <= 0L && statistics.watchedPostCount <= 0L) return null
+    if (statistics.totalForegroundMs <= 0L) return null
     val coverage = when {
         hasUndatedLegacyActivity -> WrappedCoverage.PartialYear
         firstDatedActivity != null && firstDatedActivity.isAfter(LocalDate.of(year, 1, COVERAGE_GRACE_DAY)) ->
@@ -201,7 +207,7 @@ private fun timeSlide(
 }
 
 private fun rhythmSlide(library: YearLibrary, statistics: LifetimeStatistics, hasUndatedLegacyActivity: Boolean): WrappedSlide.Rhythm? {
-    val saveDates = library.savedAt.values.map(library::date)
+    val saveDates = library.savedAt.filterKeys { it !in library.bulkImported }.values.map(library::date)
     val streak = longestStreak(activeHistoryDays(statistics, library.year))?.takeIf { it.days >= MIN_STREAK_DAYS }
     if (saveDates.isEmpty() && streak == null) return null
     val monthly = List(Month.entries.size) { month -> saveDates.count { it.monthValue == month + 1 } }
@@ -228,23 +234,25 @@ private fun archivingSlide(library: YearLibrary, codices: List<Codex>): WrappedS
 }
 
 private fun bookends(library: YearLibrary): WrappedBookends? {
-    val bySave = library.savedAt.entries.sortedWith(compareBy<Map.Entry<PostId, Long>> { it.value }.thenBy { statisticsPostKey(it.key) })
-    if (bySave.size < 2) return null
-    val bulk = bulkImported(bySave.map { it.key to it.value })
-    val first = bySave.firstOrNull { it.key !in bulk } ?: return null
+    if (library.savesInOrder.size < 2) return null
+    val first = library.savesInOrder.firstOrNull { it.key !in library.bulkImported } ?: return null
     val latest = library.latestSavedAt.entries
         .sortedWith(compareByDescending<Map.Entry<PostId, Long>> { it.value }.thenBy { statisticsPostKey(it.key) }).first()
     if (first.key == latest.key) return null
     return WrappedBookends(library.featured(first.key), library.date(first.value), library.featured(latest.key), library.date(latest.value))
 }
 
-private fun bulkImported(savesInOrder: List<Pair<PostId, Long>>): Set<PostId> {
+private fun bulkImported(savesInOrder: List<Map.Entry<PostId, Long>>): Set<PostId> {
     val bulk = HashSet<PostId>()
     var end = 0
+    var lastMarked = -1
     for (start in savesInOrder.indices) {
         if (end < start) end = start
-        while (end + 1 < savesInOrder.size && savesInOrder[end + 1].second - savesInOrder[start].second <= BULK_WINDOW_MS) end++
-        if (end - start + 1 >= BULK_IMPORT_MIN_ITEMS) (start..end).mapTo(bulk) { savesInOrder[it].first }
+        while (end + 1 < savesInOrder.size && savesInOrder[end + 1].value - savesInOrder[start].value <= BULK_WINDOW_MS) end++
+        if (end - start + 1 >= BULK_IMPORT_MIN_ITEMS) {
+            (maxOf(start, lastMarked + 1)..end).mapTo(bulk) { savesInOrder[it].key }
+            lastMarked = end
+        }
     }
     return bulk
 }
@@ -262,7 +270,8 @@ private fun mediaMixSlide(library: YearLibrary): WrappedSlide.MediaMix? {
 }
 
 private fun topCodexSlide(library: YearLibrary, codices: List<Codex>, statistics: LifetimeStatistics): WrappedSlide.TopCodex? {
-    val ranked = codices.map { codex -> codexHighlight(library, codex, statistics) }
+    val ranked = codices.filterNot { it.codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) }
+        .map { codex -> codexHighlight(library, codex, statistics) }
         .filter { it.watchingMs > 0L || it.opens > 0L || it.entries > 0L || it.savedInYear > 0 }
         .sortedWith(
             compareByDescending<WrappedCodexHighlight> { it.watchingMs }.thenByDescending { it.entries }.thenByDescending { it.savedInYear }

@@ -140,7 +140,7 @@ internal fun WrappedStatTile(value: String, label: String, modifier: Modifier = 
         modifier.clip(WrappedTileShape).background(MaterialTheme.colorScheme.surface).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(value, style = MaterialTheme.typography.headlineSmall.tabular(), color = accent, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.headlineSmall.tabular(), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -233,7 +233,7 @@ internal fun WrappedLivePost(
         FeedPostCard(
             post = post,
             environment = environment,
-            onClick = onClick ?: {},
+            onClick = onClick,
             onLongPress = null,
             showTitle = false,
             likeEnabled = false,

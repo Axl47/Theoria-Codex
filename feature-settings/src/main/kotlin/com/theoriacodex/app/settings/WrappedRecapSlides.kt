@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,8 +61,8 @@ internal fun WrappedCoverSlide(slide: WrappedSlide.Cover) {
             )
         }
         Column(
-            Modifier.align(Alignment.BottomStart).padding(WrappedGutter),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(WrappedGutter),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
         ) {
             Text(
                 "${slide.year}",
@@ -74,8 +76,6 @@ internal fun WrappedCoverSlide(slide: WrappedSlide.Cover) {
             if (slide.savedPostCount > 0) {
                 WrappedCaption("${formatCount(slide.savedPostCount)} ${plural(slide.savedPostCount, "post")} archived")
             }
-            Spacer(Modifier.height(20.dp))
-            Text("Swipe or tap to begin", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -127,18 +127,18 @@ internal fun WrappedRhythmSlide(slide: WrappedSlide.Rhythm) {
     WrappedSlideColumn {
         WrappedSlideTitle("Saving rhythm")
         slide.busiestMonth?.let { month ->
-            Text(
-                "Busiest in ${month.fullName()}",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            val saves = slide.monthlySaves.getOrElse(month.value - 1) { 0 }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Busiest in ${month.fullName()}",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                WrappedCaption("${formatCount(saves)} ${plural(saves, "save")}")
+            }
         }
         if (slide.monthlySaves.any { it > 0 }) WrappedMonthChart(slide.monthlySaves, slide.busiestMonth)
         Column {
-            slide.busiestMonth?.let { month ->
-                val saves = slide.monthlySaves.getOrElse(month.value - 1) { 0 }
-                WrappedHairlineRow("Busiest month", "${month.fullName()} · ${formatCount(saves)} ${plural(saves, "save")}")
-            }
             slide.busiestDay?.let { day ->
                 WrappedHairlineRow("Busiest day", "${day.date.wrappedShortDate()} · ${formatCount(day.count)} ${plural(day.count, "save")}")
             }

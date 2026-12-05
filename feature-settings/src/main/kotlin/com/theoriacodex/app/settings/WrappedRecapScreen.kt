@@ -3,17 +3,17 @@ package com.theoriacodex.app.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -35,6 +35,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -93,7 +94,11 @@ private fun WrappedDeck(
     Column(Modifier.fillMaxSize()) {
         WrappedProgress(slides.size, pagerState.currentPage, goTo)
         WrappedHeader(recap, onBack)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        val latestGoTo by rememberUpdatedState(goTo)
+        val edgeTaps = Modifier.pointerInput(pagerState) {
+            detectEdgeTaps { forward -> latestGoTo(pagerState.currentPage + if (forward) 1 else -1) }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().testTag(WRAPPED_DECK_TAG).then(edgeTaps)) {
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 0,
@@ -102,8 +107,6 @@ private fun WrappedDeck(
             ) { page ->
                 WrappedSlideContent(slides[page], feedEnvironment, onOpenPost, onCompareYear)
             }
-            WrappedEdgeTap(Modifier.align(Alignment.CenterStart)) { goTo(pagerState.currentPage - 1) }
-            WrappedEdgeTap(Modifier.align(Alignment.CenterEnd)) { goTo(pagerState.currentPage + 1) }
         }
         WrappedBottomBar(pagerState.currentPage, slides.size, goTo)
     }
@@ -173,15 +176,16 @@ private fun WrappedHeader(recap: WrappedRecap, onClose: () -> Unit) {
     }
 }
 
-@Composable
-private fun WrappedEdgeTap(modifier: Modifier, onTap: () -> Unit) {
-    val latestOnTap by rememberUpdatedState(onTap)
-    Box(
-        modifier
-            .width(WrappedGutter)
-            .fillMaxHeight()
-            .pointerInput(Unit) { detectTapGestures { latestOnTap() } },
-    )
+private suspend fun PointerInputScope.detectEdgeTaps(onEdgeTap: (forward: Boolean) -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false)
+    val edge = WrappedGutter.toPx()
+    val forward = when {
+        down.position.x < edge -> false
+        down.position.x > size.width - edge -> true
+        else -> return@awaitEachGesture
+    }
+    val up = waitForUpOrCancellation()
+    if (up != null && !up.isConsumed) onEdgeTap(forward)
 }
 
 @Composable
@@ -236,4 +240,5 @@ private fun wrappedSlideKey(slide: WrappedSlide): String = when (slide) {
 }
 
 private const val PRELOAD_SLIDES_AHEAD = 2
+internal const val WRAPPED_DECK_TAG = "wrapped-deck"
 internal const val TOP_CODEX_COVERS = 3
