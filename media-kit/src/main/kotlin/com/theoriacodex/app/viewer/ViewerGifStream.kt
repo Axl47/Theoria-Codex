@@ -110,7 +110,7 @@ internal suspend fun <T : Any> streamDecoded(
     try {
         val rejected = streamTransfers(stream, pages, complete, start, display, show)
         val playable = complete.await().getOrThrow()
-        decoded = withContext(stream.io) { decode(playable.prepared.file.readBytes()) }?.let { ViewerGifDecoded(it, rejected) }
+        decoded = withContext(stream.io) { readViewerGifWithinLimitsOrNull(playable.prepared.file)?.let(decode) }?.let { ViewerGifDecoded(it, rejected) }
         if (decoded != null) {
             start?.decoder = MediaDecoder.MOVIE
             playable.atMs?.let { start?.loaded(it) }

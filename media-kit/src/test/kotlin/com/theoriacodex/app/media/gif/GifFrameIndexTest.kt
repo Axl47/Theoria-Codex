@@ -33,26 +33,30 @@ class GifFrameIndexTest {
     }
 
     @Test
-    fun `the loop count and a clamped delay are read from a file that arrives in pieces (ADR 0238)`() {
+    fun `the loop count as written and a clamped delay are read from a file that arrives in pieces (ADR 0231, 0238)`() {
         val random = Random(2)
         val palette = randomPalette(random, 4)
         val frames = listOf(0, 1, 5).map { delay -> FixtureFrame(0, 0, 4, 4, patternIndices(random, 4, 4, 4), delayCentiseconds = delay) }
-        val bytes = FixtureGif(4, 4, frames, globalPalette = palette, loopCount = 3).encode()
-        val input = ByteArrayGifInput(bytes)
-        val index = GifFrameIndex(input)
-        input.watermark = 0L
-        assertNull(index.advance(0L, inputComplete = false).loopCount)
-        val chunks = randomChunks(7)
-        var available = 0L
-        var timeline = index.advance(available, false)
-        while (!timeline.complete) {
-            available = minOf(bytes.size.toLong(), chunks(available))
-            input.watermark = available
-            timeline = index.advance(available, available == bytes.size.toLong())
+        for (loop in listOf(null, 0, 3)) {
+            val bytes = FixtureGif(4, 4, frames, globalPalette = palette, loopCount = loop).encode()
+            val input = ByteArrayGifInput(bytes)
+            val index = GifFrameIndex(input)
+            input.watermark = 0L
+            val empty = index.advance(0L, inputComplete = false)
+            assertNull(empty.loopCount)
+            assertEquals(0, empty.frameAt(0L))
+            val chunks = randomChunks(7)
+            var available = 0L
+            var timeline = empty
+            while (!timeline.complete) {
+                available = minOf(bytes.size.toLong(), chunks(available))
+                input.watermark = available
+                timeline = index.advance(available, available == bytes.size.toLong())
+            }
+            assertEquals(loop, timeline.loopCount)
+            assertEquals(listOf(100L, 200L, 250L), List(3) { timeline.frameEndMs(it) })
+            assertEquals(listOf(0, 0, 1, 1, 2, 2), listOf(0L, 99L, 100L, 199L, 200L, 9_999L).map(timeline::frameAt))
         }
-        assertEquals(3, timeline.loopCount)
-        assertEquals(listOf(100L, 200L, 250L), List(3) { timeline.frameEndMs(it) })
-        assertEquals(listOf(0, 0, 1, 1, 2, 2), listOf(0L, 99L, 100L, 199L, 200L, 9_999L).map(timeline::frameAt))
     }
 
     @Test

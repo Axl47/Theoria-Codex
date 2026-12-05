@@ -1,13 +1,17 @@
 package com.theoriacodex.app.viewer
 
+import android.graphics.Movie
 import androidx.compose.runtime.State
 import androidx.compose.runtime.snapshots.Snapshot
 import com.sun.net.httpserver.HttpServer
 import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 
 internal class ObservedGifPlayers {
     private val seen = CopyOnWriteArrayList<WeakReference<StreamedViewerGif>>()
@@ -39,6 +43,28 @@ internal fun HttpServer.stopAndAwaitHandlers() {
     val handlers = executor as ExecutorService
     handlers.shutdown()
     check(handlers.awaitTermination(HANDLER_EXIT_S, TimeUnit.SECONDS)) { "a fixture response handler outlived its test" }
+}
+
+@Implements(Movie::class)
+class RefusingMovie {
+    companion object {
+        val offered = CopyOnWriteArrayList<ByteArray>()
+        @Volatile var gate: CountDownLatch? = null
+
+        fun reset() {
+            gate?.countDown()
+            gate = null
+            offered.clear()
+        }
+
+        @JvmStatic
+        @Implementation
+        fun decodeByteArray(data: ByteArray, offset: Int, length: Int): Movie? {
+            offered += data.copyOfRange(offset, offset + length)
+            gate?.await()
+            return null
+        }
+    }
 }
 
 private const val HANDLER_EXIT_S = 10L
