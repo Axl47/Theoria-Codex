@@ -29,6 +29,7 @@
 - Still pages in Hitomi galleries tagged animated load like other stills, with a quick thumbnail first and no space held for a video timeline.
 - Rule34Video and Rule34Gen cards take their video's shape instead of a square.
 - nhentai cards load a lighter cover image first instead of the full first page.
+- A sudden power loss while saving no longer leaves saved searches, reading positions, or offline download details empty on the next launch.
 
 ## [2.2.0] - 2026-12-03
 

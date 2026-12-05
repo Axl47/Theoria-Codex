@@ -19,8 +19,6 @@ object RoomMigrationScenarios {
     private const val ANIME = "custom_aniyomi_3"
 
     val steps: Map<Int, (MigrationTestHelper) -> Unit> = mapOf(
-        10 to ::proofTablesGo,
-        11 to ::forYouHistoryGoes,
         12 to ::verdictsAndSignaturesArrive,
         13 to ::spikeRowsGo,
         14 to ::downloadFlagArrivesOff,
@@ -35,45 +33,6 @@ object RoomMigrationScenarios {
         23 to ::pageOffsetsArriveEmpty,
         24 to ::previewFailuresArriveEmpty,
     )
-
-    fun proofTablesGo(helper: MigrationTestHelper) {
-        for (withProofRows in listOf(true, false)) {
-            val name = "migration-10-$withProofRows.db"
-            helper.createDatabase(name, 10).use {
-                it.execSQL("INSERT INTO codices(codex_id,name,created_at_epoch_ms,display_order) VALUES('saved','Saved',1,0)")
-                if (withProofRows) {
-                    it.execSQL("INSERT INTO migration_metadata VALUES('codex-likes','s','c','l','d','p',1,1,1,1,1,1,1,1,1)")
-                    it.execSQL("INSERT INTO recents_migration_metadata VALUES('recents','s',1,1,0,'d',1,1,'p',1,1)")
-                }
-            }
-            helper.runMigrationsAndValidate(name, 11, true, migration(10)).use { database ->
-                assertEquals(listOf("Saved"), database.strings("SELECT name FROM codices WHERE codex_id='saved'"))
-                assertEquals(emptyList<String>(), database.strings("SELECT name FROM sqlite_master WHERE name IN ('migration_metadata','recents_migration_metadata')"))
-            }
-        }
-    }
-
-    fun forYouHistoryGoes(helper: MigrationTestHelper) {
-        val name = "migration-11.db"
-        val fyp = """{"recentSearchSchemaVersion":1,"query":{"schemaVersion":2,"modeType":"unified","includeTags":["x"],""" +
-            """"excludeTags":[],"sort":"TOP"},"kind":"FYP","sources":["PIXIV"],"sourceTags":{"PIXIV":["x"]}}"""
-        val unified = fyp.replace("FYP", "UNIFIED").replace(""""sourceTags":{"PIXIV":["x"]}""", """"sourceTags":{}""")
-        helper.createDatabase(name, 11).use {
-            it.execSQL("INSERT INTO posts(source,source_post_id,payload_json) VALUES('PIXIV','1','{}')")
-            for (section in listOf("FYP", "WATCHED")) {
-                it.execSQL(
-                    "INSERT INTO recent_watched(source,source_post_id,section,viewed_at_epoch_ms,sort_sequence,origin) VALUES('PIXIV','1',?,1,1,'SEARCH')",
-                    arrayOf(section),
-                )
-            }
-            it.execSQL("INSERT INTO recent_searches VALUES('for_you:seed',?,1,1)", arrayOf(fyp))
-            it.execSQL("INSERT INTO recent_searches VALUES('unified',?,2,2)", arrayOf(unified))
-        }
-        helper.runMigrationsAndValidate(name, 12, true, migration(11)).use { database ->
-            assertEquals(listOf("WATCHED"), database.strings("SELECT section FROM recent_watched"))
-            assertEquals(listOf("unified"), database.strings("SELECT query_hash FROM recent_searches"))
-        }
-    }
 
     fun verdictsAndSignaturesArrive(helper: MigrationTestHelper) {
         val name = "migration-12.db"

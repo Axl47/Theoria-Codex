@@ -10,9 +10,12 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.READ
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +40,7 @@ class AtomicJsonFileStore internal constructor(
         onRecovery: (CorruptionRecovery) -> Unit = {},
     ): T {
         return withContext(ioDispatcher) {
+            deleteOrphanedTempFilesOnce(file)
             val path = file.toPath()
             if (Files.notExists(path)) return@withContext fallback
             if (!Files.exists(path)) throw IOException("Could not determine whether ${file.absolutePath} is readable")
@@ -84,20 +88,32 @@ class AtomicJsonFileStore internal constructor(
                 val newParents = if (maxBytes == null) emptyList() else generateSequence(parent) { it.parentFile }
                     .takeWhile { !it.exists() }.toList()
                 parent.mkdirs()
-                val tempFile = fileOperations.createTempFile(file)
+                deleteOrphanedTempFilesOnce(file)
+                val bytes = encode().toByteArray(Charsets.UTF_8)
+                require(maxBytes == null || bytes.size <= maxBytes) { "${file.name} exceeds its intent size limit" }
                 try {
-                    writeTempPayload(tempFile, encode(), maxBytes)
-                    try {
-                        fileOperations.moveAtomically(tempFile, file)
-                    } catch (_: AtomicMoveNotSupportedException) {
-                        fileOperations.replace(tempFile, file)
-                    }
-                    if (maxBytes != null) syncIntentDirectories(parent, newParents)
-                } finally {
-                    if (tempFile.exists()) {
-                        tempFile.delete()
-                    }
+                    replaceThroughTempFile(file, bytes)
+                } catch (_: NoSuchFileException) {
+                    replaceThroughTempFile(file, bytes)
                 }
+                if (maxBytes != null) syncIntentDirectories(parent, newParents)
+                else fileOperations.syncDirectoryIfSupported(parent)
+            }
+        }
+    }
+
+    private fun replaceThroughTempFile(file: File, bytes: ByteArray) {
+        val tempFile = fileOperations.createTempFile(file)
+        try {
+            fileOperations.writeAndSync(tempFile, bytes)
+            try {
+                fileOperations.moveAtomically(tempFile, file)
+            } catch (_: AtomicMoveNotSupportedException) {
+                fileOperations.replace(tempFile, file)
+            }
+        } finally {
+            if (tempFile.exists()) {
+                tempFile.delete()
             }
         }
     }
@@ -106,14 +122,17 @@ class AtomicJsonFileStore internal constructor(
         fileOperations.syncDirectory(parent)
         newParents.forEach { fileOperations.syncDirectory(it.parentFile ?: File(".")) }
     }
+}
 
-    private fun writeTempPayload(file: File, text: String, maxBytes: Int?) {
-        if (maxBytes == null) file.writeText(text)
-        else {
-            val bytes = text.toByteArray(Charsets.UTF_8)
-            require(bytes.size <= maxBytes) { "${file.name} exceeds its intent size limit" }
-            fileOperations.writeAndSync(file, bytes)
-        }
+private val cleanedStores = ConcurrentHashMap<String, Unit>()
+
+private fun deleteOrphanedTempFilesOnce(file: File) {
+    val live = file.absoluteFile.normalize()
+    cleanedStores.computeIfAbsent(live.path) {
+        val tempName = Regex("${Regex.escape(live.name)}\\.-?\\d+\\.tmp")
+        live.parentFile?.listFiles { _, name -> tempName.matches(name) }.orEmpty()
+            .filter { candidate -> Files.isRegularFile(candidate.toPath(), LinkOption.NOFOLLOW_LINKS) }
+            .forEach(File::delete)
     }
 }
 
@@ -130,6 +149,12 @@ internal interface AtomicFileOperations {
     }
     fun syncDirectory(directory: File) {
         FileChannel.open(directory.toPath(), READ).use { it.force(true) }
+    }
+    fun syncDirectoryIfSupported(directory: File) {
+        try {
+            syncDirectory(directory)
+        } catch (_: IOException) {
+        }
     }
     fun moveWithoutReplace(source: File, target: File) {
         Files.move(source.toPath(), target.toPath())
