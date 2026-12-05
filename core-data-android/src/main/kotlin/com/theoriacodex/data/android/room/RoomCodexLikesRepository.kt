@@ -226,6 +226,12 @@ class RoomCodexLikesRepository(
         }
     }
 
+    override suspend fun codexItems(codexIds: Set<String>): List<CodexItem> {
+        if (codexIds.isEmpty()) return emptyList()
+        return withContext(Dispatchers.IO) { dao.itemsForCodices(codexIds.sorted()) }
+            .mapNotNull(CodexItemEntity::toDomainOrNull)
+    }
+
     override fun observeCodexItems(codexId: String): Flow<List<CodexItem>> {
         return dao.observeCodexItems(codexId).map { entities ->
             entities.mapNotNull(CodexItemEntity::toDomainOrNull)

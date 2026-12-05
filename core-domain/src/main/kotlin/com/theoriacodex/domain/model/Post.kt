@@ -13,7 +13,19 @@ data class CreatorProfile(
     val profileId: String? = null,
     val profileUrl: String? = null,
     val uploadsQuery: String? = null,
-)
+) {
+    val role: CreatorRole
+        get() = if (uploadsQuery?.startsWith(UPLOADER_QUERY_PREFIX) == true || profileUrl?.contains(ACCOUNT_PROFILE_PAGE) == true) {
+            CreatorRole.UPLOADER
+        } else {
+            CreatorRole.ARTIST
+        }
+}
+
+enum class CreatorRole { ARTIST, UPLOADER }
+
+private const val UPLOADER_QUERY_PREFIX = "user:"
+private const val ACCOUNT_PROFILE_PAGE = "page=account"
 
 data class VideoVariant(val url: String, val height: Int? = null, val original: Boolean = false, val mime: String? = null)
 

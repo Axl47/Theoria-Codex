@@ -25,6 +25,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.statistics.CodexStatisticsSummary
 import com.theoriacodex.app.statistics.ComparedPost
+import com.theoriacodex.app.statistics.ComparedRecap
+import com.theoriacodex.app.statistics.StatsShareRecap
+import com.theoriacodex.app.source.displayName
+import androidx.compose.ui.platform.LocalConfiguration
+import java.time.Month
+import java.time.format.TextStyle
 import com.theoriacodex.app.statistics.StatsShareFile
 import com.theoriacodex.app.statistics.StatsShareOverall
 import com.theoriacodex.app.statistics.buildStatsShare
@@ -47,14 +53,16 @@ fun StatsComparisonScreen(
     previewPost: suspend (PostId) -> Post?,
     onOpenPost: (PostId) -> Unit,
     onBack: () -> Unit,
+    yourRecap: StatsShareRecap? = null,
+    hasYourYear: Boolean = true,
 ) {
-    val comparison = remember(codices, theirs) { compareStats(buildStatsShare(codices), theirs) }
+    val comparison = remember(codices, theirs, yourRecap) { compareStats(buildStatsShare(codices).copy(recap = yourRecap), theirs) }
     val theirName = theirs.name ?: "Them"
     var view by rememberSaveable { mutableStateOf(ComparedPostView.BOTH) }
     val thumbnails = remember(codices) { codices.firstOrNull { it.thumbnails.isNotEmpty() }?.thumbnails.orEmpty() }
     val loadPost = remember(previewPost) { memoizedPostLoader(previewPost) }
     SettingsPageColumn {
-        SettingsHeader("You vs $theirName", onBack, SETTINGS_PATH)
+        ComparisonIntro(theirs, comparison.recap, theirName, hasYourYear, onBack)
         StatsSectionTitle("Overall")
         ComparedOverall(yourOverall, theirs.overall, theirName)
         StatsSectionTitle("In Codices")
@@ -111,6 +119,42 @@ private fun ComparedOverall(yours: StatsShareOverall, theirs: StatsShareOverall?
             Triple("Posts saved", { it.postsSaved }, Long::toString),
             Triple("Searches", { it.searches }, Long::toString),
         ).forEach { (label, value, format) -> ComparedValue(label, value(yours), value(theirs), theirName, format) }
+    }
+}
+
+@Composable
+private fun ComparisonIntro(theirs: StatsShareFile, recap: ComparedRecap?, theirName: String, hasYourYear: Boolean, onBack: () -> Unit) {
+    SettingsHeader(theirs.year?.let { "$it: You vs $theirName" } ?: "You vs $theirName", onBack, SETTINGS_PATH)
+    if (theirs.year != null && !hasYourYear) StatsCaption("You have no stats recorded for ${theirs.year} yet.")
+    if (recap != null) {
+        StatsSectionTitle("Recap")
+        ComparedRecapCard(recap, theirName)
+    }
+}
+
+@Composable
+private fun ComparedRecapCard(recap: ComparedRecap, theirName: String) {
+    val locale = LocalConfiguration.current.locales[0]
+    fun month(value: Int?) = value?.let { Month.of(it).getDisplayName(TextStyle.FULL, locale) }
+    StatsCard {
+        if (recap.sharedTags.isNotEmpty()) ComparedText("Top tags you share", recap.sharedTags.joinToString())
+        ComparedPair("Peak month", month(recap.yourPeakMonth), month(recap.theirPeakMonth), theirName)
+        ComparedPair("Top creator", recap.yourTopCreator, recap.theirTopCreator, theirName)
+        ComparedPair("Top source", recap.yourTopSource?.displayName(), recap.theirTopSource?.displayName(), theirName)
+    }
+}
+
+@Composable
+private fun ComparedPair(label: String, yours: String?, theirs: String?, theirName: String) {
+    if (yours == null && theirs == null) return
+    ComparedText(label, "You ${yours ?: "—"} · $theirName ${theirs ?: "—"}")
+}
+
+@Composable
+private fun ComparedText(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        StatsCaption(value)
     }
 }
 

@@ -34,17 +34,21 @@ internal fun FeedImagePreloadEffect(entries: List<Post?>, gridState: LazyStagger
                 .collect { lastVisible ->
                     if (lastVisible == null || context.isMediaNetworkMetered()) return@collect
                     inFlight.removeAll(Disposable::isDisposed)
-                    currentEntries.subList(
+                    val ahead = currentEntries.subList(
                         (lastVisible + 1).coerceAtMost(currentEntries.size),
                         (lastVisible + 1 + PRELOAD_CARDS_AHEAD).coerceAtMost(currentEntries.size),
-                    ).filterNotNull().filter { post -> considered.add(post.id) }.forEach { post ->
-                        preloadRequest(context, post, screenWidthPx)?.let { inFlight += context.imageLoader.enqueue(it) }
-                    }
+                    ).filterNotNull().filter { post -> considered.add(post.id) }
+                    inFlight += preloadPostPreviews(context, ahead, screenWidthPx)
                 }
         } finally {
             inFlight.forEach(Disposable::dispose)
         }
     }
+}
+
+fun preloadPostPreviews(context: Context, posts: List<Post>, screenWidthPx: Int): List<Disposable> {
+    if (posts.isEmpty() || context.isMediaNetworkMetered()) return emptyList()
+    return posts.mapNotNull { post -> preloadRequest(context, post, screenWidthPx)?.let(context.imageLoader::enqueue) }
 }
 
 private fun preloadRequest(context: Context, post: Post, screenWidthPx: Int): ImageRequest? {

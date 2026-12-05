@@ -4,16 +4,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.source.inPresentationOrder
 import com.theoriacodex.app.statistics.AppUsageTracker
+import com.theoriacodex.app.recommend.SharedTagAffinity
 import com.theoriacodex.app.statistics.StatisticsSummary
+import com.theoriacodex.app.statistics.WrappedRecap
 import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
 import com.theoriacodex.app.sourceauth.CredentialStoreUnavailableException
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.app.sourceauth.SourceAccountStore
 import com.theoriacodex.app.sourceauth.parseCredentialSnippet
 import com.theoriacodex.app.ui.state.RouteStateOwner
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CacheRepository
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.LikesRepository
+import com.theoriacodex.data.repository.RecommendationProfile
+import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.UiRestoreRepository
@@ -145,6 +150,8 @@ data class SettingsOwnerDependencies(
     val accounts: SettingsAccountGateway,
     val availableSources: StateFlow<Set<SourceKey>>,
     val recoveredStores: StateFlow<List<CorruptionRecovery>> = MutableStateFlow(emptyList()),
+    val seriesRepository: SeriesRepository? = null,
+    val sharedTagAffinity: SharedTagAffinity? = null,
 )
 
 class SettingsViewModel(
@@ -175,6 +182,31 @@ class SettingsViewModel(
     )
         .stateIn(ownerScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), StatisticsSummary())
 
+    private val wrappedSource = WrappedRecapSource(
+        statisticsRepository = dependencies.statisticsRepository,
+        codexRepository = dependencies.codexRepository,
+        likesRepository = dependencies.likesRepository,
+        appUsageTracker = dependencies.appUsageTracker,
+        seriesRepository = dependencies.seriesRepository,
+        sharedTagAffinity = dependencies.sharedTagAffinity,
+    )
+
+    val wrappedEntry: StateFlow<WrappedStatsEntryState> = wrappedSource.observeEntryState(
+        dependencies.settingsRepository.observeSettings().map(::activeProfileOf),
+        dependencies.settingsRepository.observeSettings().map { it.recommendationProfiles.first().profileId },
+    ).stateIn(ownerScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), WrappedStatsEntryState())
+
+    suspend fun loadWrappedRecap(year: Int): WrappedRecap {
+        val settings = dependencies.settingsRepository.observeSettings().first()
+        val profile = activeProfileOf(settings)
+        return wrappedSource.loadRecapSnapshot(profile, profile.profileId == settings.recommendationProfiles.first().profileId, year)
+    }
+
+    suspend fun loadYearShareBundle(year: Int): YearShareBundle {
+        val settings = dependencies.settingsRepository.observeSettings().first()
+        return wrappedSource.loadYearShareBundle(year, settings.recommendationProfiles)
+    }
+
     init {
         ownerScope.launch {
             dependencies.availableSources.collect { sources ->
@@ -183,13 +215,12 @@ class SettingsViewModel(
         }
         ownerScope.launch {
             dependencies.settingsRepository.observeSettings().collect { settings ->
-                val activeProfile = settings.recommendationProfiles
-                    .firstOrNull { profile -> profile.profileId == settings.activeProfileId }
-                    ?: settings.recommendationProfiles.first()
+                val activeProfile = activeProfileOf(settings)
                 updateState {
                     copy(
                         settings = settings,
                         activeProfile = activeProfile,
+                        openWrapped = openWrapped?.takeIf { it.recap.profileId == activeProfile.profileId },
                         activeProfileBlacklist = settings.forYouBlacklistByProfile[activeProfile.profileId]
                             .orEmpty()
                             .sortedWith(
@@ -231,10 +262,12 @@ class SettingsViewModel(
 
     private fun handleProfileAction(action: SettingsAction): Boolean {
         when (action) {
-            is SettingsAction.OpenPage -> updateState { copy(page = action.page, sheet = action.sheet.takeIf { action.page == SettingsPage.HOME }) }
-            is SettingsAction.SetStatsComparison -> updateState {
-                copy(statsComparison = action.file, page = if (action.file != null) SettingsPage.STATS_COMPARE else SettingsPage.HOME, sheet = null)
+            is SettingsAction.OpenPage -> updateState { openingPage(action) }
+            is SettingsAction.SetStatsComparison -> updateState { settingComparison(action.file) }
+            is SettingsAction.SetOpenWrapped -> updateState {
+                copy(openWrapped = action.recap?.takeIf { it.profileId == activeProfile.profileId }?.let(::OpenWrappedRecap))
             }
+            is SettingsAction.SetWrappedPage -> updateState { copy(openWrapped = openWrapped?.copy(page = action.page)) }
             is SettingsAction.SetActiveProfile -> launchMutation {
                 profileMutationMutex.withLock {
                     check(!dependencies.profileMutations.isRemoving(action.profileId)) { "This profile is being removed" }
@@ -639,3 +672,7 @@ internal fun recoveryMessage(state: CredentialStoreRecoveryState): String = when
 }
 
 private const val PIXIV_TOKEN_REFRESH_TIMEOUT_MS = 6_000L
+
+private fun activeProfileOf(settings: AppSettings): RecommendationProfile =
+    settings.recommendationProfiles.firstOrNull { profile -> profile.profileId == settings.activeProfileId }
+        ?: settings.recommendationProfiles.first()

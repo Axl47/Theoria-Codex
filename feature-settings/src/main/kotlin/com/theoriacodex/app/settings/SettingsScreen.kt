@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.media.videoQualityLabel
 import com.theoriacodex.app.statistics.StatisticsSummary
-import com.theoriacodex.app.statistics.shareOverall
 import com.theoriacodex.app.ui.components.ActionMenuRow
 import com.theoriacodex.app.ui.components.ConfirmDialog
 import com.theoriacodex.app.ui.components.NameEntryDialog
@@ -78,6 +77,7 @@ fun SettingsScreen(
     backup: SettingsBackupEntry? = null,
     pictures: SettingsPicturesEntry? = null,
     statsActions: StatsActions = StatsActions(),
+    wrapped: StatsWrappedEntry = StatsWrappedEntry(),
     diagnostics: SettingsDiagnosticsEntry? = null,
     storageTools: (@Composable () -> Unit)? = null,
     showSeries: Boolean = false,
@@ -112,20 +112,13 @@ fun SettingsScreen(
             )
             SettingsPage.STORAGE -> StoragePage(state, onAction, storageTools, openHome)
             SettingsPage.BACKUP -> backup?.let { BackupPage(it, openHome) }
-            SettingsPage.STATS -> StatsScreen(activeStatistics, openPost, openHome)
-            SettingsPage.STATS_SHARE -> StatsSharePreview(
-                statistics.profiles, state.activeProfile.profileId, statsActions, openPost, openHome,
-            )
+            SettingsPage.STATS -> StatsScreen(activeStatistics, openPost, openHome, wrapped, statsActions, state.openWrapped, onAction)
+            SettingsPage.STATS_SHARE -> StatsSharePage(state, statistics.profiles, wrapped, statsActions, openPost, openHome)
             SettingsPage.STATS_COMPARE -> state.statsComparison?.let { theirs ->
-                val close = {
+                StatsComparePage(theirs, state, activeStatistics, wrapped, statsActions, openPost) {
                     onAction(SettingsAction.SetStatsComparison(null))
                     if (closesFrom == SettingsPage.STATS_COMPARE) onClose()
                 }
-                BackHandler(onBack = close)
-                StatsComparisonScreen(
-                    activeStatistics.codices, activeStatistics.shareOverall(), theirs, state.availableSources,
-                    statsActions.previewPost, openPost, close,
-                )
             }
             SettingsPage.DIAGNOSTICS -> diagnostics?.let { DiagnosticsPage(it, openHome) }
             SettingsPage.PICTURE_TAGS -> pictures?.page?.invoke(openHome)

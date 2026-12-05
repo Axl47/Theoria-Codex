@@ -16,7 +16,7 @@ Stats can be shared as a file with another person and compared against theirs. T
 
 ## Consequences
 
-Exclusions apply to Codices and posts. The overall statistics block has its own toggle (on by default) and is not affected by them. Any new field in the file needs a null default and bounds on import.
+Exclusions apply to Codices and posts. The overall statistics block has its own toggle (on by default) and is not affected by them. Any new field in the file needs a null default and bounds on import. Year-scoped files (`year`) and their optional recap block follow [0242](0242-yearly-recap-and-share-scoping.md).
 
 ## Applies to
 

@@ -140,6 +140,23 @@ class PostMediaPolicyTest {
         )
     }
 
+    @Test
+    fun `post format sorts every source into still, video, animated or gallery`() {
+        listOf(SourceKey.IWARA, SourceKey.RULE34VIDEO, SourceKey.RULE34GEN).forEach { source ->
+            assertEquals(source.id, PostFormat.VIDEO, postFormat(post(source, full = null)))
+        }
+        assertEquals(PostFormat.VIDEO, postFormat(post(SourceKey.GELBOORU, full = ref("file.webm", "video/webm"))))
+        assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.PIXIV, full = ref("file.zip", "image/ugoira"))))
+        assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.AIBOORU, full = ref("file.gif", "image/gif"))))
+        val animatedWebp = ImageRef("https://x/a.webp", null, "image/webp", isAnimated = true)
+        assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.GELBOORU, full = animatedWebp)))
+        assertEquals(PostFormat.STILL, postFormat(post(SourceKey.GELBOORU, full = ref("file.jpg", "image/jpeg"))))
+        val pages = listOf(ref("1.jpg", "image/jpeg"), ref("2.jpg", "image/jpeg"))
+        assertEquals(PostFormat.GALLERY, postFormat(post(SourceKey.PIXIV, full = pages.first()).copy(media = pages)))
+        assertEquals(PostFormat.GALLERY, postFormat(post(SourceKey.HITOMI, full = null).copy(mediaCount = 30)))
+        assertEquals(PostFormat.GALLERY, postFormat(post(SourceKey.NHENTAI, full = null).copy(galleryLengthUnknown = true)))
+    }
+
     private fun animatedPost(durationMs: Long?): Post = post(
         source = SourceKey.GELBOORU,
         full = ref("file.mp4", "video/mp4"),

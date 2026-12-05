@@ -224,48 +224,22 @@ object StatisticsProjection {
         liveUsage: ScopedUsageDurationDelta = ScopedUsageDurationDelta(yearly.profileId),
         topTagLimit: Int = DEFAULT_YEARLY_TOP_TAG_LIMIT,
     ): YearlyStatisticsSummary {
-        val statistics = yearly.statistics
-        val live = if (liveUsage.profileId == yearly.profileId) {
-            liveUsage.delta.dailyUsage.filter { slice -> slice.date.year == yearly.year }
-        } else {
-            emptyList()
-        }
-        val mergedHistory = statistics.history.withDailyUsage(live).yearHistory(yearly.year).toSortedMap()
-        val totalForegroundMs = statistics.totalForegroundMs.saturatingAdd(live.usageSum { it.totalMs })
-        val browsingMs = statistics.browsingMs.saturatingAdd(live.usageSum { it.browsingMs })
-        val watchingMs = statistics.watchingMs.saturatingAdd(live.usageSum { it.watchingMs })
-        val codexMs = statistics.codexMs.saturatingAdd(live.usageSum { it.codexMs })
-        val readingMs = statistics.readingMs.saturatingAdd(live.usageSum { it.readingMs })
-        val animeMs = statistics.animeMs.saturatingAdd(live.usageSum { it.animeMs })
-        val coverage = if (live.isEmpty()) {
-            yearly.coverage
-        } else {
-            computeCoverage(
-                statistics.copy(
-                    history = mergedHistory,
-                    totalForegroundMs = totalForegroundMs,
-                    browsingMs = browsingMs,
-                    watchingMs = watchingMs,
-                    codexMs = codexMs,
-                    readingMs = readingMs,
-                    animeMs = animeMs,
-                ),
-            )
-        }
+        val merged = yearly.withLiveUsage(liveUsage)
+        val statistics = merged.statistics
         val limit = topTagLimit.coerceAtLeast(0)
         return YearlyStatisticsSummary(
             profileId = yearly.profileId,
             year = yearly.year,
-            coverage = coverage,
-            history = dailyRows(mergedHistory),
+            coverage = merged.coverage,
+            history = dailyRows(statistics.history.yearHistory(yearly.year).toSortedMap()),
             codices = yearCodexStatistics(statistics, codices),
             appOpenCount = statistics.appOpenCount,
-            totalForegroundMs = totalForegroundMs,
-            browsingMs = browsingMs,
-            watchingMs = watchingMs,
-            codexMs = codexMs,
-            readingMs = readingMs,
-            animeMs = animeMs,
+            totalForegroundMs = statistics.totalForegroundMs,
+            browsingMs = statistics.browsingMs,
+            watchingMs = statistics.watchingMs,
+            codexMs = statistics.codexMs,
+            readingMs = statistics.readingMs,
+            animeMs = statistics.animeMs,
             watchedPostCount = statistics.watchedPostCount,
             watchedSources = sourceRows(statistics.watchedBySource, statistics.watchedPostCount),
             forYouSaveCount = statistics.forYouSaveCount,
@@ -369,6 +343,21 @@ private fun percentage(count: Long, denominator: Long): Int {
     return ((count.toDouble() / denominator.toDouble()) * 100.0).roundToInt().coerceAtLeast(0)
 }
 
+fun YearlyStatistics.withLiveUsage(usage: ScopedUsageDurationDelta): YearlyStatistics {
+    val live = if (usage.profileId == profileId) usage.delta.dailyUsage.filter { slice -> slice.date.year == year } else emptyList()
+    if (live.isEmpty()) return this
+    val merged = statistics.copy(
+        history = statistics.history.withDailyUsage(live).yearHistory(year),
+        totalForegroundMs = statistics.totalForegroundMs.saturatingAdd(live.usageSum { it.totalMs }),
+        browsingMs = statistics.browsingMs.saturatingAdd(live.usageSum { it.browsingMs }),
+        watchingMs = statistics.watchingMs.saturatingAdd(live.usageSum { it.watchingMs }),
+        codexMs = statistics.codexMs.saturatingAdd(live.usageSum { it.codexMs }),
+        readingMs = statistics.readingMs.saturatingAdd(live.usageSum { it.readingMs }),
+        animeMs = statistics.animeMs.saturatingAdd(live.usageSum { it.animeMs }),
+    )
+    return copy(statistics = merged, coverage = computeCoverage(merged))
+}
+
 private fun Long.saturatingAdd(delta: Long): Long {
     val normalizedDelta = delta.coerceAtLeast(0L)
     return if (this > Long.MAX_VALUE - normalizedDelta) Long.MAX_VALUE else this + normalizedDelta
@@ -385,7 +374,7 @@ private val SYSTEM_CODEX_NAMES = mapOf(
     "system:followed" to "Followed",
     "system:saved-searches" to "Saved Searches",
 )
-private const val DELETED_CODEX_NAME = "Deleted Codex"
+internal const val DELETED_CODEX_NAME = "Deleted Codex"
 
 private val CODEX_SUMMARY_ORDER = compareByDescending<CodexStatisticsSummary> { it.watchingMs }
     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.codexId }

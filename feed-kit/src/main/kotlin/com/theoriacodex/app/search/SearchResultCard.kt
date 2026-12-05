@@ -108,7 +108,8 @@ fun SearchResultCard(
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
     refreshOnPreviewError: Boolean = false,
     playbackDiagnosticsEnabled: Boolean = false,
-    onClick: () -> Unit,
+    bareMedia: Boolean = false,
+    onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)? = null,
     onViewportChanged: (Boolean) -> Unit = {},
     onAuthoritativeDurationKnown: (Long) -> Unit = {},
@@ -138,31 +139,37 @@ fun SearchResultCard(
     val liftModifier = rememberCardLiftModifier(
         post, mediaGeometry::boundsInWindow, liked, onToggleLike, onLongPress,
     )
-    ElevatedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .newPostMarking(isNew, cardShape, MaterialTheme.colorScheme.primary)
-            .testTag(searchCardTestTag(post.id))
-            .then(rememberFeedCardTouchDown(post))
-            .clickable {
-                viewerReturn?.openedFrom(
-                    viewerReturnGrid,
-                    mediaGeometry.boundsInWindow(),
-                    shelfId = viewerReturnShelf,
-                    corners = mediaGeometry.corners(cardShape, layoutDirection, cardDensity),
-                    post = post.id,
-                )
-                onClick()
-            }
-            .then(liftModifier),
-    ) {
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .newPostMarking(isNew, cardShape, MaterialTheme.colorScheme.primary)
+        .testTag(searchCardTestTag(post.id))
+        .then(rememberFeedCardTouchDown(post))
+        .then(
+            if (onClick == null) {
+                Modifier
+            } else {
+                Modifier.clickable {
+                    viewerReturn?.openedFrom(
+                        viewerReturnGrid,
+                        mediaGeometry.boundsInWindow(),
+                        shelfId = viewerReturnShelf,
+                        corners = mediaGeometry.corners(cardShape, layoutDirection, cardDensity),
+                        post = post.id,
+                    )
+                    onClick()
+                }
+            },
+        )
+        .then(liftModifier)
+    val content: @Composable () -> Unit = {
         SearchCardContent(
             post, resolution, pixivUgoiraClient, playbackActive, acquiredDurationMs, showSourceBadge, metadataLabel,
             viewedMediaNumber, showWatchHistory, mediaAspectRatio, showTitle, liked, isNew, onToggleLike, resolvePostById,
             recoverPostMedia, refreshOnPreviewError, playbackDiagnosticsEnabled, onAuthoritativeDurationKnown,
-            mediaGeometry, mediaTracking, autoplayProbe,
+            mediaGeometry, mediaTracking, autoplayProbe, bareMedia,
         )
     }
+    if (bareMedia) Box(cardModifier) { content() } else ElevatedCard(cardModifier) { content() }
 }
 
 private fun mediaVisibilityTracking(viewport: FeedViewport?, visibility: SearchCardVisibility): Modifier {
@@ -342,6 +349,7 @@ private fun SearchCardContent(
     mediaGeometry: SearchCardMediaGeometry,
     mediaTracking: Modifier,
     autoplayProbe: FeedAutoplayProbe?,
+    bareMedia: Boolean,
 ) {
     val resolvedPost = resolution.resolvedPost
     val effectivePost = remember(post, resolvedPost) {
@@ -380,13 +388,12 @@ private fun SearchCardContent(
             resolution.requestPreview(scope, currentResolvePostById)
         }
     }
-    val titleBelowMedia = showTitle && supportingContent.showTitleFooter
+    val titleBelowMedia = !bareMedia && showTitle && supportingContent.showTitleFooter
     SideEffect { mediaGeometry.titleBelowMedia = titleBelowMedia }
     Box(
         modifier = Modifier
             .testTag(searchMediaTestTag(post.id))
-            .fillMaxWidth()
-            .aspectRatio(ratio)
+            .then(if (bareMedia) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(ratio))
             .then(mediaTracking),
     ) {
         SearchCardMedia(
@@ -395,7 +402,7 @@ private fun SearchCardContent(
             resolvePostById, recoverPostMedia, refreshOnPreviewError, playbackDiagnosticsEnabled, onAuthoritativeDurationKnown,
             autoplayProbe,
         )
-        SearchCardBadges(
+        if (!bareMedia) SearchCardBadges(
             effectivePost, watch.viewedMediaNumber, watch.watchedDescription, liked, onToggleLike, metadataLabel, showSourceBadge,
             supportingContent.showPreviewContext, animatedDurationLabel(effectivePost, acquiredDurationMs), isNew,
         )

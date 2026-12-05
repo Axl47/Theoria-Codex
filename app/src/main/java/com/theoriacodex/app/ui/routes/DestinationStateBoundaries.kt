@@ -50,6 +50,7 @@ import com.theoriacodex.app.settings.SettingsBackupEntry
 import com.theoriacodex.app.settings.SettingsPicturesEntry
 import com.theoriacodex.app.settings.SettingsSitesEntry
 import com.theoriacodex.app.settings.StatsActions
+import com.theoriacodex.app.settings.StatsWrappedEntry
 import com.theoriacodex.app.settings.SettingsViewModel
 import com.theoriacodex.app.source.creatorBrowsingSources
 import com.theoriacodex.app.ui.findActivity
@@ -421,11 +422,16 @@ internal fun SettingsDestinationStateBoundary(
 ) {
     val state = owner.state.collectAsStateWithLifecycle()
     val statistics = owner.statistics.collectAsStateWithLifecycle()
+    val wrappedState = owner.wrappedEntry.collectAsStateWithLifecycle()
+    val wrapped = remember(owner, wrappedState.value) {
+        StatsWrappedEntry(wrappedState.value, owner::loadWrappedRecap, owner::loadYearShareBundle)
+    }
     val alerts = series.extensionAlertsOrNone.collectAsStateWithLifecycle()
     DestinationStateBoundary(state) {
         SettingsScreen(
             state = it, onAction = owner::onAction, statistics = statistics.value,
             storageSummary = storageSummary, sites = sites, backup = backup, pictures = pictures, statsActions = statsActions,
+            wrapped = wrapped,
             diagnostics = diagnostics,
             storageTools = storageTools, showSeries = series != null, appLock = { AppLockRow() }, onClose = onClose, closesFrom = closesFrom,
             onOpenExtensions = onOpenExtensions, extensionAlerts = alerts.value,

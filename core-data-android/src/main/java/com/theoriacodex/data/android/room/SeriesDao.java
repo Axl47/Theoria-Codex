@@ -64,6 +64,22 @@ public interface SeriesDao {
             + "ORDER BY source ASC, address ASC")
     List<SeriesEntity> keptSeries();
 
+    String READ_IN_RANGE = "series_entries.read = 1 AND series_entries.last_read_at_epoch_ms >= :startEpochMs "
+            + "AND series_entries.last_read_at_epoch_ms < :endEpochMs";
+
+    @Query("SELECT * FROM series_entries WHERE " + READ_IN_RANGE + " "
+            + "ORDER BY source ASC, series_address ASC, last_read_at_epoch_ms ASC, address ASC")
+    List<SeriesEntryEntity> entriesReadInRange(long startEpochMs, long endEpochMs);
+
+    @Query("SELECT * FROM series WHERE EXISTS (SELECT 1 FROM series_entries "
+            + "WHERE series_entries.source = series.source AND series_entries.series_address = series.address "
+            + "AND " + READ_IN_RANGE + ") ORDER BY source ASC, address ASC")
+    List<SeriesEntity> seriesReadInRange(long startEpochMs, long endEpochMs);
+
+    @Query("SELECT DISTINCT last_read_at_epoch_ms FROM series_entries WHERE read = 1 AND last_read_at_epoch_ms IS NOT NULL "
+            + "ORDER BY last_read_at_epoch_ms ASC")
+    Flow<List<Long>> observeReadActivityTimestamps();
+
     @Insert(onConflict = OnConflictStrategy.IGNORE) long insertSeries(SeriesEntity entity);
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) void insertEntries(List<SeriesEntryEntity> entities);
