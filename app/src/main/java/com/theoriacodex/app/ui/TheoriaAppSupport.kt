@@ -16,11 +16,9 @@ import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.RecommendationProfile
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 
-internal suspend fun isCodexImportUri(context: Context, uri: Uri): Boolean {
+internal fun isCodexImportUri(context: Context, uri: Uri): Boolean {
     val scheme = uri.scheme?.lowercase().orEmpty()
     if (scheme != "content" && scheme != "file") return false
 
@@ -28,7 +26,8 @@ internal suspend fun isCodexImportUri(context: Context, uri: Uri): Boolean {
     val lastSegment = uri.lastPathSegment?.lowercase().orEmpty()
     if (path.endsWith(".json") || lastSegment.endsWith(".json")) return true
 
-    val mimeType = withContext(Dispatchers.IO) { runCatching { context.contentResolver.getType(uri) }.getOrNull() }
+    val mimeType = runCatching { context.contentResolver.getType(uri) }
+        .getOrNull()
         ?.lowercase()
     return mimeType == null ||
         mimeType in CODEX_IMPORT_MIME_TYPES ||
