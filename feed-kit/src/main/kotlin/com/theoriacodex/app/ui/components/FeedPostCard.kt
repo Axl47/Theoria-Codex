@@ -89,6 +89,7 @@ fun FeedPostCard(
     refreshOnPreviewError: Boolean = false,
     resolvePostById: (suspend (PostId) -> Post?)? = null,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
+    bareMedia: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val observedDurationMs = observedMediaDurationMs(post, environment.durationStateForPost)
@@ -117,6 +118,7 @@ fun FeedPostCard(
         resolvePostById = resolvePostById ?: environment.resolvePostById,
         recoverPostMedia = recoverPostMedia,
         refreshOnPreviewError = refreshOnPreviewError,
+        bareMedia = bareMedia,
         onClick = onClick,
         onLongPress = onLongPress,
         onViewportChanged = { visible -> environment.onViewportChanged(post, visible) },

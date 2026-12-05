@@ -19,15 +19,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -36,37 +33,10 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.ui.theme.TextOverMediaShadow
 import com.theoriacodex.domain.series.Series
-import com.theoriacodex.domain.series.SeriesCovers
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.seriesKind
-
-val LocalSeriesCovers = staticCompositionLocalOf { SeriesCovers.Stored }
-
-@Composable
-internal fun rememberSeriesCoverRequest(
-    series: Series,
-    targetWidthPx: Int = COVER_WIDTH_PX,
-    targetHeightPx: Int = COVER_HEIGHT_PX,
-): ImageRequest? {
-    val context = LocalContext.current
-    val covers = LocalSeriesCovers.current
-    return remember(context, covers, series.id, series.coverUrl, targetWidthPx, targetHeightPx) {
-        covers.address(series)?.let { url ->
-            MediaRequestFactory.imageRequest(
-                context,
-                url,
-                series.id.source,
-                crossfade = true,
-                targetWidthPx = targetWidthPx,
-                targetHeightPx = targetHeightPx,
-            )
-        }
-    }
-}
 
 @Composable
 internal fun SeriesCover(series: Series, modifier: Modifier = Modifier) {
@@ -210,9 +180,6 @@ private val TITLE_SCRIM = Brush.verticalGradient(
     0.78f to Color.Black.copy(alpha = 0.55f),
     1f to Color.Black.copy(alpha = 0.85f),
 )
-
-private const val COVER_WIDTH_PX = 480
-private const val COVER_HEIGHT_PX = 720
 
 internal const val FULL_COVER_WIDTH_PX = 1600
 internal const val FULL_COVER_HEIGHT_PX = 2400
