@@ -13,7 +13,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -40,7 +39,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import com.theoriacodex.app.ui.LocalTabShown
+import com.theoriacodex.app.ui.rememberTabShown
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -145,8 +144,7 @@ fun ScrollChromeBox(
     content: @Composable () -> Unit,
 ) {
     val state = remember { ScrollChromeState() }
-    val tabShown = LocalTabShown.current
-    val shown by remember(tabShown) { derivedStateOf(tabShown) }
+    val shown by rememberTabShown()
     val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
     val active = enabled && shown && started && !rememberTouchExplorationEnabled()
     SideEffect {

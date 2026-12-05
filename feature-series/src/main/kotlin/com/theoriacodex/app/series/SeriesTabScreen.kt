@@ -2,7 +2,6 @@ package com.theoriacodex.app.series
 
 import com.theoriacodex.app.ui.components.ScrollChromeBox
 import com.theoriacodex.app.ui.components.hidesOnScroll
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
@@ -60,6 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
+import com.theoriacodex.app.ui.TabBackHandler
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.EmptyState
@@ -158,7 +158,7 @@ private fun SeriesTabHomeContent(
     val scrollable = grids.shown(content.view, state.search != null)
 
     SeriesScrollChromeEffect(scrollable = scrollable, onScrollStarted = { searchBarDismissed = true })
-    BackHandler(enabled = search.searching, onBack = search.onClear)
+    TabBackHandler(enabled = search.searching, onBack = search.onClear)
 
     CollapsingSearchChrome(
         expanded = !searchBarDismissed,

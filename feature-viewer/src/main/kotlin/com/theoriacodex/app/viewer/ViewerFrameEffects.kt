@@ -170,17 +170,22 @@ internal fun viewerKeepsScreenOn(frame: ViewerFrame, screen: ViewerScreenState):
         activity = viewerActivity(frame, screen),
     )
 
-internal fun viewerActivity(frame: ViewerFrame, screen: ViewerScreenState): () -> Any =
-    { listOf(screen.touchSerial, screen.interactionSerial, frame.selection.post.id, frame.selection.mediaIndex) }
+internal fun viewerActivity(frame: ViewerFrame, screen: ViewerScreenState): () -> Any {
+    val dwellActivity = viewerDwellActivity(frame, screen)
+    return { screen.touchSerial to dwellActivity() }
+}
+
+private fun viewerDwellActivity(frame: ViewerFrame, screen: ViewerScreenState): () -> Any =
+    { listOf(screen.interactionSerial, frame.selection.post.id, frame.selection.mediaIndex) }
 
 @Composable
 private fun ViewerDwellEffect(frame: ViewerFrame, screen: ViewerScreenState, onAction: (ViewerAction) -> Unit) {
     val dwellApplies = frame.uiState.dwellApplies
-    val activity by rememberUpdatedState(viewerActivity(frame, screen))
+    val dwellActivity by rememberUpdatedState(viewerDwellActivity(frame, screen))
     val dispatch by rememberUpdatedState(onAction)
     LaunchedEffect(dwellApplies) {
         if (!dwellApplies) return@LaunchedEffect
-        snapshotFlow { activity() }.collect {
+        snapshotFlow { dwellActivity() }.collect {
             dispatch(ViewerAction.RestartDwell(SystemClock.uptimeMillis(), interacting = screen.touching))
         }
     }

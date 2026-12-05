@@ -2,7 +2,6 @@ package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.ui.components.hidesOnScroll
 import com.theoriacodex.app.ui.components.ScrollChromeBox
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -27,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.related.RelatedShelfBinding
 import com.theoriacodex.app.search.StatusRow
+import com.theoriacodex.app.ui.TabBackHandler
 import com.theoriacodex.app.triage.TriageCardSupport
 import com.theoriacodex.app.ui.components.FeedDurations
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
@@ -82,7 +82,7 @@ fun ForYouDeckScreen(
     var showFilters by remember { mutableStateOf(false) }
     var actionPost by remember { mutableStateOf<Post?>(null) }
     ForgetRetainedFeedsEffect(LEVEL_ID_PREFIX, levels.mapTo(mutableSetOf(), ForYouLevel::id))
-    BackHandler(enabled = onTrail) { owner.popTo(levels.lastIndex - 1) }
+    TabBackHandler(enabled = onTrail) { owner.popTo(levels.lastIndex - 1) }
 
     ScrollChromeBox(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), enabled = config.grid) {
         Column(Modifier.fillMaxSize()) {
