@@ -84,10 +84,16 @@ def without_strings_and_comments(text: str) -> str:
     return STRINGS_AND_COMMENTS.sub(blank, text)
 
 
+def without_comments(text: str) -> str:
+    return re.sub(r"(?m)^\s*#.*$", "", STRINGS_AND_COMMENTS.sub(lambda match: match.group() if match.group()[0] in "'\"" else " ", text))
+
+
 def function_body(code: str, signature: str) -> tuple[int, int]:
     start = code.find(signature)
-    end = code.find("\n}", start)
-    return (start, end if end >= 0 else len(code)) if start >= 0 else (0, 0)
+    if start < 0:
+        return 0, 0
+    end = re.compile(r"\n(?=[^\s)])").search(code, start)
+    return start, end.start() if end else len(code)
 
 
 def shipped_sources() -> list[tuple[str, str]]:
@@ -481,7 +487,7 @@ WEBVIEW_LOCKS = (re.compile(r"\ballowFileAccess\s*=\s*false\b"), re.compile(r"\b
 WEBVIEW_OPENINGS = re.compile(
     r"\baddJavascriptInterface\b|\b(?:allow|setAllow)(?:File|Content|Universal)Access(?:FromFileURLs)?\s*[=(]\s*true\b"
 )
-WEBVIEW_DEBUGGING = re.compile(r"\bsetWebContentsDebuggingEnabled\s*\((?!\s*false\s*\))")
+WEBVIEW_DEBUGGING = re.compile(r"\bsetWebContentsDebuggingEnabled\s*\((?!\s*false\s*,?\s*\))")
 WEBVIEW_ADR = "(docs/adr/0093-in-app-browser-webview.md)"
 
 
@@ -548,7 +554,7 @@ def kotlin_backend_threads_stay_unset() -> list[str]:
     return [
         f"{relative} sets -Xbackend-threads; Kotlin's parallel code generation races and fails compiles (AGENTS.md)"
         for relative, text in build_scripts() + properties
-        if any("Xbackend-threads" in line for line in text.splitlines() if not line.lstrip().startswith(("//", "/*", "*", "#")))
+        if "Xbackend-threads" in without_comments(text)
     ]
 
 

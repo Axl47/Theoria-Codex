@@ -34,10 +34,11 @@ class ScreenExitRulesTest(unittest.TestCase):
                 "}\n"
             ),
             "app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt": (
-                "fun NavGraphBuilder.opaqueScreen(route: String) {\n"
+                "fun NavGraphBuilder.opaqueScreen(\n    route: String,\n) {\n"
                 "    composable(route, arguments) { }\n"
                 "}\n"
                 "fun NavGraphBuilder.sheet(route: String) { composable(route) { } }\n"
+                "fun NavGraphBuilder.dialog(route: String) = composable(route) { }\n"
             ),
             "app/src/main/java/com/theoriacodex/app/series/SeriesGraph.kt": (
                 "// composable(route) is declared by opaqueScreen\n"
@@ -51,7 +52,8 @@ class ScreenExitRulesTest(unittest.TestCase):
                 [f"{relative}:{line} declares {route} with composable; declare full screens with opaqueScreen {self.adr}"
                  for relative, line, route in [
                      ("app/src/main/java/com/theoriacodex/app/series/SeriesGraph.kt", 2, "route"),
-                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 4, "route"),
+                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 6, "route"),
+                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 7, "route"),
                      (destinations, 8, "AppRoute.Settings"),
                      (destinations, 9, "AppRoute.Series"),
                      (destinations, 12, "CreatorRoute"),
@@ -64,7 +66,7 @@ class ScreenExitRulesTest(unittest.TestCase):
         owner = check_architecture.VIEWER_LAUNCH_OWNER
         files = {
             owner: (
-                "internal suspend fun TheoriaShell.launchViewer(session: ViewerSession): Boolean {\n"
+                "internal suspend fun TheoriaShell.launchViewer(\n    session: ViewerSession,\n): Boolean {\n"
                 "    viewerReturn.launching(session.posts.map { it.id }, target)\n"
                 "    navController.navigate(AppRoute.Viewer) { launchSingleTop = singleTop }\n"
                 "    return true\n"
@@ -93,7 +95,7 @@ class ScreenExitRulesTest(unittest.TestCase):
                      ("app/src/main/java/com/theoriacodex/app/series/SeriesDestinations.kt", 2),
                      ("app/src/main/java/com/theoriacodex/app/ui/Reopen.kt", 1),
                      ("app/src/main/java/com/theoriacodex/app/ui/Reopen.kt", 3),
-                     (owner, 7),
+                     (owner, 9),
                  ]],
                 check_architecture.viewers_launch_through_launch_viewer(),
             )

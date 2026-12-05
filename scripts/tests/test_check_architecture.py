@@ -148,7 +148,8 @@ class DeliveryPlanTest(unittest.TestCase):
     def test_requires_the_lighter_rendition_call_inside_media_delivery_plan_adr_0074(self) -> None:
         with main_sources({"media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt": (
             "private fun mediaDeliveryPlanCandidates() = hasLighterRenditions()\n"
-            "private fun mediaDeliveryPlan(ref: ImageRef): Plan {\n    return Plan(ref)\n}\n"
+            "private fun mediaDeliveryPlan(ref: ImageRef) = Plan(ref)\n"
+            "private fun upgrade(ref: ImageRef): Plan {\n    return ref.hasLighterRenditions()\n}\n"
             "private fun ImageRef.hasLighterRenditions() = true\n"
         )}):
             self.assertEqual(
@@ -507,7 +508,7 @@ class WebViewRuleTest(unittest.TestCase):
             "ui-kit/src/main/kotlin/com/theoriacodex/app/ui/Content.kt": "settings.allowFileAccess = false\nsettings.allowContentAccess = true\n",
             "app/src/release/java/com/theoriacodex/app/Debugging.kt": "WebView.setWebContentsDebuggingEnabled(true)\n",
             "app/src/debug/java/com/theoriacodex/app/Debugging.kt": "WebView.setWebContentsDebuggingEnabled(true)\n",
-            "app/src/main/java/com/theoriacodex/app/NoDebugging.kt": "WebView.setWebContentsDebuggingEnabled( false )\n",
+            "app/src/main/java/com/theoriacodex/app/NoDebugging.kt": "WebView.setWebContentsDebuggingEnabled( false )\nWebView.setWebContentsDebuggingEnabled(\n    false,\n)\n",
             "ui-kit/src/test/kotlin/com/theoriacodex/app/ui/BrowserTest.kt": "val view = WebView(context)\nview.addJavascriptInterface(probe, \"t\")\n",
         }):
             self.assertEqual(
@@ -593,12 +594,13 @@ class BuildSettingsRuleTest(unittest.TestCase):
             "gradle.properties": "kotlin.compiler.execution.strategy=daemon\n",
             "app/build.gradle.kts": 'kotlin { compilerOptions { freeCompilerArgs.add("-Xbackend-threads=0") } }\n',
             "media-kit/gradle.properties": "# Leave -Xbackend-threads unset\nkotlin.daemon.jvmargs=-Xmx2g\n",
-            "feed-kit/build.gradle.kts": "// Leave -Xbackend-threads unset (AGENTS.md)\n",
+            "feed-kit/build.gradle.kts": "val a = 1 // Leave -Xbackend-threads unset (AGENTS.md)\n",
+            "core-data/build.gradle.kts": '/* jvm */ freeCompilerArgs.add("-Xbackend-threads=2")\n',
             "feed-kit/gradle.properties": "kotlin.compiler.args=-Xbackend-threads=4\n",
             "app/build/tmp/gradle.properties": "-Xbackend-threads=4\n",
         }):
             self.assertEqual(
-                ["app/build.gradle.kts", "feed-kit/gradle.properties"],
+                ["app/build.gradle.kts", "core-data/build.gradle.kts", "feed-kit/gradle.properties"],
                 flagged(check_architecture.kotlin_backend_threads_stay_unset()),
             )
 
