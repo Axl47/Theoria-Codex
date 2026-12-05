@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.storage.AtomicFileOperations
+import com.theoriacodex.data.storage.DefaultAtomicFileOperations
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostTaxonomyTerm
@@ -10,6 +12,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.VideoVariant
 import java.io.File
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -70,6 +73,57 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
             store.removeOwner("shared")
             assertEquals(mapOf("all" to ids), store.snapshot.value!!.postsByOwner)
         }
+    }
+
+    @Test
+    fun `a saved manifest is synced before it replaces the live one and its folder after (ADR 0032)`() = runTest {
+        val events = mutableListOf<String>()
+        val operations = object : AtomicFileOperations {
+            override fun createTempFile(target: File) = DefaultAtomicFileOperations.createTempFile(target)
+            override fun moveAtomically(tempFile: File, target: File) {
+                events += "move ${target.name}"
+                DefaultAtomicFileOperations.moveAtomically(tempFile, target)
+            }
+            override fun replace(tempFile: File, target: File) = DefaultAtomicFileOperations.replace(tempFile, target)
+            override fun writeAndSync(file: File, bytes: ByteArray) {
+                super.writeAndSync(file, bytes)
+                events += "sync ${file.name}"
+            }
+            override fun syncDirectory(directory: File) {
+                super.syncDirectory(directory)
+                events += "sync folder holding ${File(directory, "manifest.json").isFile}"
+            }
+        }
+        val post = gallery()
+        OfflineMediaStore(tempDir("synced-manifest"), Dispatchers.IO, OfflineManifest.serializer(), operations)
+            .save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
+        assertEquals(listOf("sync manifest.pending", "move manifest.json", "sync folder holding true"), events)
+    }
+
+    @Test
+    fun `a manifest is never replaced without an atomic move (ADR 0032)`() = runTest {
+        val directory = tempDir("atomic-manifest")
+        val post = gallery()
+        OfflineMediaStore(directory).save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
+        var replacedNonAtomically = false
+        val operations = object : AtomicFileOperations {
+            override fun createTempFile(target: File) = DefaultAtomicFileOperations.createTempFile(target)
+            override fun moveAtomically(tempFile: File, target: File) = throw AtomicMoveNotSupportedException(null, null, null)
+            override fun replace(tempFile: File, target: File) {
+                replacedNonAtomically = true
+                DefaultAtomicFileOperations.replace(tempFile, target)
+            }
+        }
+        val store = OfflineMediaStore(directory, Dispatchers.IO, OfflineManifest.serializer(), operations)
+        store.refresh()
+
+        assertTrue(runCatching { store.retain(post.id, "codex:b") }.isFailure)
+        assertFalse(replacedNonAtomically)
+
+        val reopened = OfflineMediaStore(directory)
+        reopened.refresh()
+        assertEquals(mapOf("codex:a" to setOf(post.id)), reopened.snapshot.value!!.postsByOwner)
+        assertNotNull(reopened.find(post.id))
     }
 
     @Test
