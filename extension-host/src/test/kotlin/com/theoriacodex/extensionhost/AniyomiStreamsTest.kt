@@ -82,7 +82,11 @@ class AniyomiStreamsTest {
         return seen
     }
 
-    private fun TestScope.host() = HostServices(ExtensionImages(), detached = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)))
+    private fun TestScope.host() = HostServices(
+        images = ExtensionImages(),
+        detached = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
+        clock = { java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(currentTime) },
+    )
 
     private fun video(name: String, title: String) = Video("https://$name.example/v.mp4", title)
 

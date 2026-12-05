@@ -10,20 +10,26 @@ import kotlinx.coroutines.ThreadContextElement
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal suspend fun <T : Any> abandonAfter(runMs: Long, waitMs: Long, scope: CoroutineScope, block: suspend () -> T): T? {
+internal suspend fun <T : Any> abandonAfter(
+    runMs: Long,
+    waitMs: Long,
+    scope: CoroutineScope,
+    clock: () -> Long = System::nanoTime,
+    block: suspend () -> T,
+): T? {
     val interrupter = Interrupter(scope.coroutineContext[ContinuationInterceptor])
     val started = CompletableDeferred<Long>()
     val finished = CompletableDeferred<Long>()
     val work = scope.async(interrupter) {
-        started.complete(System.nanoTime())
+        started.complete(clock())
         try {
             block()
         } finally {
-            finished.complete(System.nanoTime())
+            finished.complete(clock())
         }
     }
     work.invokeOnCompletion {
-        val now = System.nanoTime()
+        val now = clock()
         started.complete(now)
         finished.complete(now)
     }
@@ -31,7 +37,7 @@ internal suspend fun <T : Any> abandonAfter(runMs: Long, waitMs: Long, scope: Co
         val startedAt = withTimeoutOrNull(waitMs) { started.await() } ?: return null
         val limitNanos = TimeUnit.MILLISECONDS.toNanos(runMs)
         if (finished.isCompleted && finished.await() - startedAt <= limitNanos) return work.await()
-        val remainingNanos = limitNanos - (System.nanoTime() - startedAt)
+        val remainingNanos = limitNanos - (clock() - startedAt)
         val result = if (remainingNanos > 0) {
             withTimeoutOrNull((remainingNanos + 999_999L) / 1_000_000L) { work.await() }
         } else {

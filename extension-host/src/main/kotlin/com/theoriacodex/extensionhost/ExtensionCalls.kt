@@ -86,7 +86,7 @@ internal class ExtensionCalls(
 }
 
 internal suspend fun <T : Any> boundedExtensionCall(limitMs: Long = ExtensionCalls.CALL_LIMIT_MS, block: suspend () -> T): T? =
-    withContext(Dispatchers.Default) { abandonAfter(limitMs, limitMs, callScope, block) }
+    withContext(Dispatchers.Default) { abandonAfter(limitMs, limitMs, callScope, block = block) }
 
 internal fun tookLongerThan(limitMs: Long) = "Took longer than ${limitMs / MILLIS_PER_SECOND} s"
 
