@@ -80,8 +80,14 @@ def shipped_files(*patterns: str) -> list[Path]:
 @functools.cache
 def without_strings_and_comments(text: str) -> str:
     def blank(match: re.Match[str]) -> str:
-        return ('""' if match.group()[0] in "'\"" else "") + "\n" * match.group().count("\n")
+        return ('""' if match.group()[0] in "'\"" else " ") + "\n" * match.group().count("\n")
     return STRINGS_AND_COMMENTS.sub(blank, text)
+
+
+def function_body(code: str, signature: str) -> tuple[int, int]:
+    start = code.find(signature)
+    end = code.find("\n}", start)
+    return (start, end if end >= 0 else len(code)) if start >= 0 else (0, 0)
 
 
 def shipped_sources() -> list[tuple[str, str]]:
@@ -184,7 +190,7 @@ def delivery_plans_ignore_source_names() -> list[str]:
     for exception in (PIXIV_MEDIUM_FIRST_EXCEPTION, *GELBOORU_URL_REWRITE_EXCEPTIONS):
         decided = decided.replace(exception, "", 1)
     expectations = [
-        ("hasLighterRenditions()" in post_media.split("private fun mediaDeliveryPlan", 1)[-1].split("\n}", 1)[0],
+        ("hasLighterRenditions()" in post_media[slice(*function_body(post_media, "private fun mediaDeliveryPlan("))],
          "PostMedia.kt's mediaDeliveryPlan must upgrade quality from hasLighterRenditions()"),
         ("SourceKey." not in decided, "PostMedia.kt's delivery plans must decide from the media, not from SourceKey"),
         (not SOURCE_DECISION.search(decided),
@@ -425,7 +431,8 @@ def viewer_owns_keep_screen_on() -> list[str]:
 
 SCREENS_ADR = "(docs/adr/0220-screens-leave-as-one-opaque-unit.md)"
 DESTINATION = re.compile(r"\bcomposable\s*(?:<(?P<type>[^>]*)>|\(\s*(?:route\s*=\s*)?(?P<route>[^,)]*)|(?=\{))")
-OPAQUE_SCREEN_OWNER = ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", "route")
+OPAQUE_SCREEN_OWNER = "app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt"
+OPAQUE_SCREEN = "fun NavGraphBuilder.opaqueScreen("
 SEE_THROUGH_DESTINATIONS = {"AppRoute.Viewer", "AppRoute.CodexDetail"}
 VIEWER_NAVIGATION = re.compile(r"\bnavigate\s*\(\s*(?:route\s*=\s*)?AppRoute\s*\.\s*Viewer\b")
 VIEWER_LAUNCH_OWNER = "app/src/main/java/com/theoriacodex/app/ui/TheoriaViewerLaunch.kt"
@@ -440,9 +447,10 @@ def line_of(text: str, offset: int) -> int:
 def full_screens_are_opaque() -> list[str]:
     failures = []
     for relative, code in shipped_sources():
+        start, end = function_body(code, OPAQUE_SCREEN) if relative == OPAQUE_SCREEN_OWNER else (0, 0)
         for match in DESTINATION.finditer(code):
             route = (match["type"] or match["route"] or "").strip()
-            if route not in SEE_THROUGH_DESTINATIONS and (relative, route) != OPAQUE_SCREEN_OWNER:
+            if route not in SEE_THROUGH_DESTINATIONS and not start <= match.start() < end:
                 failures.append(
                     f"{relative}:{line_of(code, match.start())} declares {route or 'a destination'} with composable; "
                     f"declare full screens with opaqueScreen {SCREENS_ADR}"
@@ -454,13 +462,12 @@ def full_screens_are_opaque() -> list[str]:
 def viewers_launch_through_launch_viewer() -> list[str]:
     failures = []
     for relative, code in shipped_sources():
-        start = code.find(VIEWER_LAUNCH) if relative == VIEWER_LAUNCH_OWNER else -1
-        end = code.find("\n}", start)
+        start, end = function_body(code, VIEWER_LAUNCH) if relative == VIEWER_LAUNCH_OWNER else (0, 0)
         failures += [
             f"{relative}:{line_of(code, match.start())} navigates to AppRoute.Viewer outside launchViewer, "
             f"which hands the launch its card origin {SCREENS_ADR}"
             for match in VIEWER_NAVIGATION.finditer(code)
-            if not 0 <= start <= match.start() < end
+            if not start <= match.start() < end
         ]
     return failures
 
@@ -474,6 +481,7 @@ WEBVIEW_LOCKS = (re.compile(r"\ballowFileAccess\s*=\s*false\b"), re.compile(r"\b
 WEBVIEW_OPENINGS = re.compile(
     r"\baddJavascriptInterface\b|\b(?:allow|setAllow)(?:File|Content|Universal)Access(?:FromFileURLs)?\s*[=(]\s*true\b"
 )
+WEBVIEW_DEBUGGING = re.compile(r"\bsetWebContentsDebuggingEnabled\s*\((?!\s*false\s*\))")
 WEBVIEW_ADR = "(docs/adr/0093-in-app-browser-webview.md)"
 
 
@@ -485,7 +493,7 @@ def webviews_stay_locked_down() -> list[str]:
             failures.append(f"{relative} must set allowFileAccess and allowContentAccess to false {WEBVIEW_ADR}")
         if WEBVIEW_OPENINGS.search(text):
             failures.append(f"{relative} opens a WebView to a script bridge, files or content providers {WEBVIEW_ADR}")
-        if "setWebContentsDebuggingEnabled" in text and Path(relative).parts[2] != "debug":
+        if WEBVIEW_DEBUGGING.search(text) and Path(relative).parts[2] != "debug":
             failures.append(f"{relative} enables WebView debugging outside debug builds {WEBVIEW_ADR}")
     return failures
 
@@ -540,7 +548,7 @@ def kotlin_backend_threads_stay_unset() -> list[str]:
     return [
         f"{relative} sets -Xbackend-threads; Kotlin's parallel code generation races and fails compiles (AGENTS.md)"
         for relative, text in build_scripts() + properties
-        if "Xbackend-threads" in text
+        if any("Xbackend-threads" in line for line in text.splitlines() if not line.lstrip().startswith(("//", "/*", "*", "#")))
     ]
 
 

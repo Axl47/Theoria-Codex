@@ -37,6 +37,7 @@ class ScreenExitRulesTest(unittest.TestCase):
                 "fun NavGraphBuilder.opaqueScreen(route: String) {\n"
                 "    composable(route, arguments) { }\n"
                 "}\n"
+                "fun NavGraphBuilder.sheet(route: String) { composable(route) { } }\n"
             ),
             "app/src/main/java/com/theoriacodex/app/series/SeriesGraph.kt": (
                 "// composable(route) is declared by opaqueScreen\n"
@@ -50,6 +51,7 @@ class ScreenExitRulesTest(unittest.TestCase):
                 [f"{relative}:{line} declares {route} with composable; declare full screens with opaqueScreen {self.adr}"
                  for relative, line, route in [
                      ("app/src/main/java/com/theoriacodex/app/series/SeriesGraph.kt", 2, "route"),
+                     ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", 4, "route"),
                      (destinations, 8, "AppRoute.Settings"),
                      (destinations, 9, "AppRoute.Series"),
                      (destinations, 12, "CreatorRoute"),
@@ -80,7 +82,7 @@ class ScreenExitRulesTest(unittest.TestCase):
                 "    // navController.navigate(AppRoute.Viewer)\n"
                 "}\n"
             ),
-            "app/src/main/java/com/theoriacodex/app/ui/Reopen.kt": "fun reopen() = navigate(/* card */ AppRoute.Viewer)\n",
+            "app/src/main/java/com/theoriacodex/app/ui/Reopen.kt": "fun reopen() = navigate(/* card */AppRoute.Viewer)\nfun back() {\n    return/* card */navigate(AppRoute.Viewer)\n}\n",
             "app/src/test/java/com/theoriacodex/app/ui/ViewerReturnOriginLifetimeTest.kt": "navigation.navigate(AppRoute.Viewer)\n",
         }
         with main_sources(files):
@@ -90,6 +92,7 @@ class ScreenExitRulesTest(unittest.TestCase):
                  for relative, line in [
                      ("app/src/main/java/com/theoriacodex/app/series/SeriesDestinations.kt", 2),
                      ("app/src/main/java/com/theoriacodex/app/ui/Reopen.kt", 1),
+                     ("app/src/main/java/com/theoriacodex/app/ui/Reopen.kt", 3),
                      (owner, 7),
                  ]],
                 check_architecture.viewers_launch_through_launch_viewer(),
