@@ -45,6 +45,10 @@ class FindCommentsTest(unittest.TestCase):
     def test_java_text_blocks_honour_escaped_quotes(self) -> None:
         source = 'String a = """\n  \\""" // inside\n  """; // after\n'
         self.assertEqual(texts(source, kotlin=False), ["// after"])
+        masked = check_comments.mask_source(source, kotlin=False, mask_literals=True)
+        self.assertNotIn("inside", masked)
+        self.assertNotIn("after", masked)
+        self.assertIn(";", masked)
 
     def test_finds_comments_inside_string_templates(self) -> None:
         self.assertEqual(texts('val a = "${ b /* inner */ }"'), ["/* inner */"])
@@ -54,20 +58,19 @@ class FindCommentsTest(unittest.TestCase):
         self.assertEqual(texts(source), [source[:-2]])
         self.assertEqual(texts(source, kotlin=False), ["/* outer /* inner */"])
 
-    def test_tool_directives_are_allowed(self) -> None:
+    def test_only_the_licence_notice_is_allowed(self) -> None:
         source = "// Derived from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0; "
         source += "see LICENSE-APACHE-2.0.txt in this module.\n"
         source += "// Derived from Mihon (https://github.com/mihonapp/mihon), Fake License. TODO\n"
-        source += "//noinspection AndroidLintSdCardPath and prose\n"
-        source += "//noinspection AndroidLintSdCardPath\n// @formatter:off\n// prose\n/* @formatter:on\nTODO */\n"
+        source += "//noinspection AndroidLintSdCardPath\n// @formatter:off\n/* @formatter:on */\n"
         path = write_source(self, source)
         self.assertEqual(
             [c.text for c in check_comments.banned_comments(path)],
             [
                 "// Derived from Mihon (https://github.com/mihonapp/mihon), Fake License. TODO",
-                "//noinspection AndroidLintSdCardPath and prose",
-                "// prose",
-                "/* @formatter:on\nTODO */",
+                "//noinspection AndroidLintSdCardPath",
+                "// @formatter:off",
+                "/* @formatter:on */",
             ],
         )
 

@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
+import functools
 import ipaddress
+import json
 import re
 import sys
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_comments  # noqa: E402
 
 FORBIDDEN_APP_LOGIC_DEPENDENCIES = [
     'project(":app")',
@@ -57,6 +61,79 @@ def read(relative: str) -> str:
 
 def files_under(directory: Path):
     return (path for path in directory.rglob("*") if path.is_file())
+
+
+TEST_SOURCE_SETS = ("test", "androidTest", "sharedTest")
+
+
+def relative(path: Path) -> str:
+    return path.as_posix().removeprefix(f"{ROOT.as_posix()}/")
+
+
+def is_shipped(path: Path) -> bool:
+    return not relative(path).split("/")[2].startswith(TEST_SOURCE_SETS)
+
+
+def shipped_files(*patterns: str) -> list[Path]:
+    return sorted({path for pattern in patterns for path in ROOT.glob(pattern) if path.is_file() and is_shipped(path)})
+
+
+@functools.cache
+def without_strings_and_comments(text: str, kotlin: bool = True) -> str:
+    return check_comments.mask_source(text, kotlin=kotlin, mask_literals=True)
+
+
+def active_properties_text(text: str) -> str:
+    logical: list[str] = []
+    current = ""
+    continuing = False
+    for raw in text.splitlines():
+        if not continuing:
+            stripped = raw.lstrip(" \t\f")
+            if not stripped or stripped[0] in "#!":
+                continue
+            piece = raw
+        else:
+            piece = raw.lstrip(" \t\f")
+        trailing_backslashes = len(piece) - len(piece.rstrip("\\"))
+        if trailing_backslashes % 2 == 1:
+            current += piece[:-1]
+            continuing = True
+        else:
+            logical.append(current + piece)
+            current = ""
+            continuing = False
+    if continuing:
+        logical.append(current)
+    return "\n".join(logical)
+
+
+def function_body(code: str, signature: str) -> tuple[int, int]:
+    start = code.find(signature)
+    if start < 0:
+        return 0, 0
+    end = re.compile(r"\n(?=[^\s)])").search(code, start)
+    return start, end.start() if end else len(code)
+
+
+def shipped_sources() -> list[tuple[str, str]]:
+    return [
+        (relative(path), without_strings_and_comments(path.read_text(encoding="utf-8"), kotlin=path.suffix == ".kt"))
+        for path in shipped_files("*/src/*/**/*")
+        if path.suffix in (".kt", ".java")
+    ]
+
+
+def confined(pattern: re.Pattern[str], owners: dict[str, int | None], breach: str) -> list[str]:
+    """Shipped sources that match [pattern] outside [owners], or an owner whose match count differs from its own
+    (None: any count)."""
+    failures = []
+    for relative, text in shipped_sources():
+        found = len(pattern.findall(text))
+        allowed = owners.get(relative, 0)
+        if allowed is not None and found != allowed:
+            failures.append(f"{relative} {breach}" + (f" ({found} found where its owner entry says {allowed})" if allowed else ""))
+    return failures
 
 
 @rule
@@ -112,31 +189,35 @@ def moved_owners_stay_in_app_logic() -> list[str]:
 @rule
 def quality_gates_cover_app_logic() -> list[str]:
     check = read("scripts/check.sh")
-    boundaries = read("config/quality/coverage-boundaries.json")
-    included_modules = boundaries.split('"includeModules": [', 1)[-1].split("]", 1)[0]
+    included_modules = json.loads(read("config/quality/coverage-boundaries.json")).get("includeModules", [])
     expectations = [
         ('include(":app-logic")' in read("settings.gradle.kts"), "settings.gradle.kts must include :app-logic"),
         ('kover(project(":app-logic"))' in read("build.gradle.kts"), "build.gradle.kts must include :app-logic in coverage"),
         (":app-logic:detektMain" in check, "scripts/check.sh must run :app-logic:detektMain"),
         ("--boundaries config/quality/coverage-boundaries.json" in check, "scripts/check.sh must check coverage boundaries"),
-        ('"app-logic"' in included_modules, "config/quality/coverage-boundaries.json must include app-logic"),
+        ("app-logic" in included_modules, "config/quality/coverage-boundaries.json must include app-logic"),
         ("app-logic/build/reports/detekt/" in read(".github/workflows/verify.yml"), "verify.yml must upload app-logic's Detekt report"),
     ]
     return [message for passed, message in expectations if not passed]
 
 
 PIXIV_MEDIUM_FIRST_EXCEPTION = "if (post.id.source == SourceKey.PIXIV && full != null) {"
+GELBOORU_URL_REWRITE_EXCEPTIONS = (
+    "if (source == SourceKey.GELBOORU) normalizeGelbooruMediaUrl(location) else location",
+    "if (post.id.source != SourceKey.GELBOORU) return ref",
+)
 SOURCE_DECISION = re.compile(r"source\.id\b|isCustom|source\s*[!=]=")
 
 
 @rule
 def delivery_plans_ignore_source_names() -> list[str]:
     post_media = read("media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt")
-    plans = post_media.split("fun previewMediaDeliveryPlan", 1)[-1].split("private fun ImageRef.hasLighterRenditions", 1)[0]
-    candidate = post_media.split("fun postPreviewImageCandidate", 1)[-1].split("fun postPlaybackMediaCandidate", 1)[0]
-    decided = candidate.replace(PIXIV_MEDIUM_FIRST_EXCEPTION, "") + plans
+    masked = without_strings_and_comments(post_media, kotlin=True)
+    decided = post_media
+    for exception in (PIXIV_MEDIUM_FIRST_EXCEPTION, *GELBOORU_URL_REWRITE_EXCEPTIONS):
+        decided = decided.replace(exception, "", 1)
     expectations = [
-        ("hasLighterRenditions()" in plans.split("private fun mediaDeliveryPlan", 1)[-1],
+        ("hasLighterRenditions()" in masked[slice(*function_body(masked, "private fun mediaDeliveryPlan("))],
          "PostMedia.kt's mediaDeliveryPlan must upgrade quality from hasLighterRenditions()"),
         ("SourceKey." not in decided, "PostMedia.kt's delivery plans must decide from the media, not from SourceKey"),
         (not SOURCE_DECISION.search(decided),
@@ -146,6 +227,7 @@ def delivery_plans_ignore_source_names() -> list[str]:
     return [message for passed, message in expectations if not passed]
 
 
+WAIT_HELPERS = "ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/ComposeWaitTestSupport.kt"
 NON_IDLING_WAIT_FILES = {
     "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerUgoiraReadyTest.kt",
     "media-kit/src/test/kotlin/com/theoriacodex/app/ui/components/OffMainComputationTest.kt",
@@ -163,8 +245,10 @@ def is_bare_compose_wait(line: str) -> bool:
 @rule
 def host_tests_wait_settled() -> list[str]:
     failures = []
-    for source in sorted(ROOT.glob("*/src/test/**/*.kt")):
+    for source in sorted(ROOT.glob("*/src/test*/**/*.kt")):
         relative = source.relative_to(ROOT).as_posix()
+        if relative == WAIT_HELPERS:
+            continue
         for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
             if is_bare_compose_wait(line):
                 failures.append(f"{relative}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
@@ -174,9 +258,6 @@ def host_tests_wait_settled() -> list[str]:
                     "docs/adr/0210-host-test-compose-waits.md and NON_IDLING_WAIT_FILES may use"
                 )
     return failures
-
-
-KOTLIN_LITERAL = re.compile(r"'(?:\\.|[^'\\\n])'|\"\"\"[\s\S]*?\"\"\"|\"(?:\\.|[^\"\\\n])*\"")
 
 
 VISION_COMMIT = re.compile(r"\bVisionCommit\b")
@@ -190,18 +271,6 @@ VISION_PROPAGATORS = (
     "core-data/src/main/kotlin/com/theoriacodex/data/repository/VisualSignatureRepository.kt",
     "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomVisualSignatureRepository.kt",
 )
-TEST_SOURCE_SET = re.compile(r"^(test|androidTest|sharedTest|testFixtures)")
-
-
-def shipped_sources() -> list[tuple[str, str]]:
-    sources = []
-    for path in sorted(ROOT.glob("*/src/*/**/*")):
-        relative = path.relative_to(ROOT)
-        if path.suffix in (".kt", ".java") and path.is_file() and not TEST_SOURCE_SET.match(relative.parts[2]):
-            sources.append((relative.as_posix(), KOTLIN_LITERAL.sub('""', path.read_text(encoding="utf-8"))))
-    return sources
-
-
 def build_scripts() -> list[tuple[str, str]]:
     return [
         (path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8"))
@@ -247,15 +316,6 @@ def no_manifest_reads_other_apps_logs() -> list[str]:
 
 DOWNLOAD_MANAGER = re.compile(r"\bDownloadManager\b|\bDOWNLOAD_SERVICE\b")
 DOWNLOAD_MANAGER_OWNERS = re.compile(r"media-kit/src/main/kotlin/(?:.+/)?(?:PostDownloads|PostDownloadService|PostDownloadFiles)\.kt")
-STRINGS_AND_COMMENTS = re.compile(r"'(?:\\.|[^'\\\n])'|" r'""".*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
-TEST_SOURCE_SETS = ("test", "androidTest", "sharedTest")
-
-
-def shipping_sources() -> Iterable[Path]:
-    return sorted(
-        path for pattern in ("*/src/*/**/*.kt", "*/src/*/**/*.java") for path in ROOT.glob(pattern)
-        if not path.relative_to(ROOT).parts[2].startswith(TEST_SOURCE_SETS)
-    )
 
 
 @rule
@@ -263,9 +323,8 @@ def only_post_downloads_use_download_manager() -> list[str]:
     return [
         f"{relative} uses Android's DownloadManager; only post downloads queue there, and animation export uses the "
         "app's own transport (docs/adr/0110-offline-media-jobs.md)"
-        for path in shipping_sources()
-        if not DOWNLOAD_MANAGER_OWNERS.fullmatch(relative := path.relative_to(ROOT).as_posix())
-        and DOWNLOAD_MANAGER.search(STRINGS_AND_COMMENTS.sub("", path.read_text(encoding="utf-8")))
+        for relative, text in shipped_sources()
+        if not DOWNLOAD_MANAGER_OWNERS.fullmatch(relative) and DOWNLOAD_MANAGER.search(text)
     ]
 
 
@@ -309,10 +368,6 @@ def provider_media_never_loads_in_cleartext() -> list[str]:
     return failures
 
 
-def shipped_files(pattern: str) -> list[Path]:
-    return [path for path in sorted(ROOT.glob(pattern)) if not path.relative_to(ROOT).parts[2].startswith(("test", "androidTest"))]
-
-
 def is_loopback(host: str) -> bool:
     name = host.strip().strip("[]").lower()
     if name == "localhost":
@@ -335,25 +390,220 @@ def cleartext_hosts(parent: ElementTree.Element, inherited: bool) -> set[str]:
 
 
 OKHTTP_CLIENT_CONSTRUCTION = re.compile(r"\bOkHttpClient\s*(?:\.\s*Builder\s*)?\(\s*\)")
-OKHTTP_CLIENT_OWNERS = (
-    "core-sources/src/main/kotlin/com/theoriacodex/sources/http/DefaultSourceHttpClient.kt",
-    "extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionHost.kt",
-    "media-kit/src/main/kotlin/com/theoriacodex/app/network/AppHttpClients.kt",
-    "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt",
-    "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt",
-    "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt",
-)
+OKHTTP_CLIENT_OWNERS: dict[str, int | None] = {
+    "core-sources/src/main/kotlin/com/theoriacodex/sources/http/DefaultSourceHttpClient.kt": 1,
+    "extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionHost.kt": 1,
+    "media-kit/src/main/kotlin/com/theoriacodex/app/network/AppHttpClients.kt": 1,
+    "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt": 1,
+    "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt": 1,
+    "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt": 1,
+}
 
 
 @rule
 def http_clients_derive_from_the_shared_client() -> list[str]:
-    return [
-        f"{relative} builds its own OkHttpClient; derive it from AppHttpClients' shared client with newBuilder() "
-        "(docs/adr/0102-app-http-clients.md)"
-        for path in shipping_sources()
-        if (relative := path.relative_to(ROOT).as_posix()) not in OKHTTP_CLIENT_OWNERS
-        and OKHTTP_CLIENT_CONSTRUCTION.search(STRINGS_AND_COMMENTS.sub("", path.read_text(encoding="utf-8")))
+    return confined(
+        OKHTTP_CLIENT_CONSTRUCTION,
+        OKHTTP_CLIENT_OWNERS,
+        "builds its own OkHttpClient; derive it from AppHttpClients' shared client with newBuilder() "
+        "(docs/adr/0102-app-http-clients.md)",
+    )
+
+
+REQUEST_BODY = re.compile(r"\b(?:toRequestBody|asRequestBody|FormBody|MultipartBody)\b|\bRequestBody\s*\.\s*create\b|\.\s*method\s*\(")
+REQUEST_BODY_OWNERS: dict[str, int | None] = {
+    "core-sources/src/main/kotlin/com/theoriacodex/sources/http/DefaultSourceHttpClient.kt": None,
+    "extension-host/src/main/kotlin/eu/kanade/tachiyomi/network/Requests.kt": None,
+}
+PROVIDER_POST = re.compile(r"\.\s*post(?:Form|Json)\s*\(")
+PROVIDER_POST_OWNERS: dict[str, int | None] = {
+    "core-sources/src/main/kotlin/com/theoriacodex/sources/pixiv/PixivAuthApi.kt": None,
+    "core-sources/src/main/kotlin/com/theoriacodex/sources/nhentai/NhentaiSourceAdapter.kt": None,
+    "core-sources/src/main/kotlin/com/theoriacodex/sources/health/ChallengeObservingHttpClient.kt": None,
+    "app/src/fixtures/java/com/theoriacodex/app/fixtures/ProviderShapedSource.kt": None,
+}
+LOCAL_ACTIONS_ADR = "(docs/adr/0019-followed-and-saved-new-post-marks.md)"
+
+
+@rule
+def likes_and_follows_send_nothing() -> list[str]:
+    return confined(
+        REQUEST_BODY, REQUEST_BODY_OWNERS,
+        f"builds a request body; only the source HTTP transports do, and likes and follows stay local {LOCAL_ACTIONS_ADR}",
+    ) + confined(
+        PROVIDER_POST, PROVIDER_POST_OWNERS,
+        f"posts to a provider; only Pixiv login and nhentai's lookups do, and likes and follows stay local {LOCAL_ACTIONS_ADR}",
+    )
+
+
+KEEP_SCREEN_ON = re.compile(r"\b(?:keepScreenOn|setKeepScreenOn|FLAG_KEEP_SCREEN_ON)\b")
+KEEP_SCREEN_ON_OWNERS: dict[str, int | None] = {
+    "feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreen.kt": None,
+    "app/src/benchmarkRelease/java/com/theoriacodex/app/benchmark/BenchmarkFixtureActivity.kt": None,
+    "app/src/debug/java/com/theoriacodex/app/fixtures/JourneyTestActivity.kt": None,
+}
+KEEP_SCREEN_ON_ADR = "(docs/adr/0211-viewer-owns-keep-screen-on.md)"
+
+
+@rule
+def viewer_owns_keep_screen_on() -> list[str]:
+    return confined(
+        KEEP_SCREEN_ON, KEEP_SCREEN_ON_OWNERS, f"keeps the screen on; only the Viewer decides that {KEEP_SCREEN_ON_ADR}",
+    ) + [
+        f"{path.relative_to(ROOT).as_posix()} sets keepScreenOn; only the Viewer decides that {KEEP_SCREEN_ON_ADR}"
+        for path in shipped_files("*/src/*/res/layout*/*.xml")
+        if "keepScreenOn" in XML_COMMENT.sub("", path.read_text(encoding="utf-8"))
     ]
+
+
+SCREENS_ADR = "(docs/adr/0220-screens-leave-as-one-opaque-unit.md)"
+DESTINATION = re.compile(r"\bcomposable\s*(?:<(?P<type>[^>]*)>|\(\s*(?:route\s*=\s*)?(?P<route>[^,)]*)|(?=\{))")
+OPAQUE_SCREEN_OWNER = "app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt"
+OPAQUE_SCREEN = "fun NavGraphBuilder.opaqueScreen("
+SEE_THROUGH_DESTINATIONS = {"AppRoute.Viewer", "AppRoute.CodexDetail"}
+VIEWER_NAVIGATION = re.compile(r"\bnavigate\s*\(\s*(?:route\s*=\s*)?AppRoute\s*\.\s*Viewer\b")
+VIEWER_LAUNCH_OWNER = "app/src/main/java/com/theoriacodex/app/ui/TheoriaViewerLaunch.kt"
+VIEWER_LAUNCH = "fun TheoriaShell.launchViewer("
+
+
+def line_of(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+@rule
+def full_screens_are_opaque() -> list[str]:
+    failures = []
+    for relative, code in shipped_sources():
+        start, end = function_body(code, OPAQUE_SCREEN) if relative == OPAQUE_SCREEN_OWNER else (0, 0)
+        for match in DESTINATION.finditer(code):
+            route = (match["type"] or match["route"] or "").strip()
+            if route not in SEE_THROUGH_DESTINATIONS and not start <= match.start() < end:
+                failures.append(
+                    f"{relative}:{line_of(code, match.start())} declares {route or 'a destination'} with composable; "
+                    f"declare full screens with opaqueScreen {SCREENS_ADR}"
+                )
+    return failures
+
+
+@rule
+def viewers_launch_through_launch_viewer() -> list[str]:
+    failures = []
+    for relative, code in shipped_sources():
+        start, end = function_body(code, VIEWER_LAUNCH) if relative == VIEWER_LAUNCH_OWNER else (0, 0)
+        failures += [
+            f"{relative}:{line_of(code, match.start())} navigates to AppRoute.Viewer outside launchViewer, "
+            f"which hands the launch its card origin {SCREENS_ADR}"
+            for match in VIEWER_NAVIGATION.finditer(code)
+            if not start <= match.start() < end
+        ]
+    return failures
+
+
+WEBVIEW_CONSTRUCTION = re.compile(r"\bWebView\s*\(")
+WEBVIEW_OWNERS: dict[str, int | None] = {
+    "ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/BrowserPage.kt": 1,
+    "media-kit/src/main/kotlin/com/theoriacodex/app/network/WebViewChallengeBrowser.kt": 1,
+}
+WEBVIEW_LOCKS = (re.compile(r"\ballowFileAccess\s*=\s*false\b"), re.compile(r"\ballowContentAccess\s*=\s*false\b"))
+WEBVIEW_OPENINGS = re.compile(
+    r"\baddJavascriptInterface\b|\b(?:allow|setAllow)(?:File|Content|Universal)Access(?:FromFileURLs)?\s*[=(]\s*true\b"
+)
+WEBVIEW_DEBUGGING = re.compile(r"\bsetWebContentsDebuggingEnabled\s*\((?!\s*false\s*,?\s*\))")
+WEBVIEW_ADR = "(docs/adr/0093-in-app-browser-webview.md)"
+
+
+@rule
+def webviews_stay_locked_down() -> list[str]:
+    failures = confined(WEBVIEW_CONSTRUCTION, WEBVIEW_OWNERS, f"creates a WebView; only the in-app browsers do {WEBVIEW_ADR}")
+    for relative, text in shipped_sources():
+        if relative in WEBVIEW_OWNERS and not all(lock.search(text) for lock in WEBVIEW_LOCKS):
+            failures.append(f"{relative} must set allowFileAccess and allowContentAccess to false {WEBVIEW_ADR}")
+        if WEBVIEW_OPENINGS.search(text):
+            failures.append(f"{relative} opens a WebView to a script bridge, files or content providers {WEBVIEW_ADR}")
+        if WEBVIEW_DEBUGGING.search(text) and Path(relative).parts[2] != "debug":
+            failures.append(f"{relative} enables WebView debugging outside debug builds {WEBVIEW_ADR}")
+    return failures
+
+
+SINGLE_OWNER_BUILDERS: tuple[tuple[re.Pattern[str], dict[str, int | None], str], ...] = (
+    (
+        re.compile(r"\bExoPlayer\s*\.\s*Builder\s*\("),
+        {
+            "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt": 1,
+            "feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ScrubPreviewPlayer.kt": 1,
+        },
+        "builds an ExoPlayer; players come from the player pool's playerBuilder or the scrub preview player "
+        "(docs/adr/0119-video-player-tuning.md, docs/adr/0176-viewer-scrub-preview-player.md)",
+    ),
+    (
+        re.compile(r"\bImageLoader\s*\.\s*Builder\s*\("),
+        {"app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt": 1},
+        "builds an ImageLoader; TheoriaApplication.newImageLoader is the only one "
+        "(docs/adr/0183-application-image-loader-and-memory.md)",
+    ),
+    (
+        re.compile(r"\bJobInfo\s*\.\s*Builder\s*\("),
+        {"app/src/main/java/com/theoriacodex/app/AppJob.kt": 1},
+        "builds a JobInfo; schedule jobs through AppJob.builder so their IDs stay unique (docs/adr/0182-app-job-ids.md)",
+    ),
+)
+
+
+@rule
+def players_image_loaders_and_jobs_have_one_builder() -> list[str]:
+    return [failure for pattern, owners, breach in SINGLE_OWNER_BUILDERS for failure in confined(pattern, owners, breach)]
+
+
+FEED_COMPUTATION_OVERRIDE = re.compile(r"\bLocalFeedComputationContext\s*(?:\.\s*)?provides")
+
+
+@rule
+def only_tests_replace_the_feed_computation_context() -> list[str]:
+    return confined(
+        FEED_COMPUTATION_OVERRIDE, {},
+        "provides LocalFeedComputationContext; only tests replace it (docs/adr/0106-feed-state-retained-across-viewer.md)",
+    )
+
+
+@rule
+def kotlin_backend_threads_stay_unset() -> list[str]:
+    properties = [
+        (path.relative_to(ROOT).as_posix(), active_properties_text(path.read_text(encoding="utf-8")))
+        for path in sorted(ROOT.glob("**/gradle.properties"))
+        if not {"build", ".gradle"} & set(path.relative_to(ROOT).parts[:-1])
+    ]
+    scripts = [
+        (relative, check_comments.strip_comments(text, kotlin=relative.endswith(".kts")))
+        for relative, text in build_scripts()
+    ]
+    return [
+        f"{relative} sets -Xbackend-threads; Kotlin's parallel code generation races and fails compiles (AGENTS.md)"
+        for relative, stripped in scripts + properties
+        if "Xbackend-threads" in stripped
+    ]
+
+
+ROBOLECTRIC_RUNTIME = re.compile(r'^robolectricAndroidAll\s*=\s*"(\d+)-', re.MULTILINE)
+ROBOLECTRIC_SDK = re.compile(r"^\s*sdk\s*=\s*(.+)$", re.MULTILINE)
+# An API level is its Android release plus 20 from Android 13 (API 33) on, which covers the support window.
+ANDROID_RELEASE_TO_API = 20
+
+
+@rule
+def robolectric_runtime_matches_its_sdk() -> list[str]:
+    runtime = ROBOLECTRIC_RUNTIME.search(read("gradle/libs.versions.toml"))
+    if runtime is None:
+        return ["gradle/libs.versions.toml must pin robolectricAndroidAll to an Android release (AGENTS.md)"]
+    api = int(runtime.group(1)) + ANDROID_RELEASE_TO_API
+    return [
+        f"{path.relative_to(ROOT).as_posix()} runs sdk {sdk}, but robolectricAndroidAll is Android {runtime.group(1)} "
+        f"(API {api}); Robolectric can only load the runtime Gradle resolved (AGENTS.md)"
+        for path in sorted(ROOT.glob("*/src/*/resources/robolectric.properties"))
+        for line in ROBOLECTRIC_SDK.findall(path.read_text(encoding="utf-8"))
+        for sdk in (part.strip() for part in line.split(","))
+        if sdk != str(api)
+    ]
+
 
 def main() -> int:
     failures = [failure for rule in RULES for failure in rule()]
