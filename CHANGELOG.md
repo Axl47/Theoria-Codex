@@ -5,6 +5,17 @@
 ### Added
 
 - Share an image from any app to Theoria Codex, or use Search by image in Search, to see the copies already saved in your Library and search every site, or one, using the picture's predicted tags. The image never leaves your phone; only the tags you pick are searched.
+- Share a Custom Site from its page in Settings → Sites as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
+
+### Changed
+
+- Opening or picking a Codex file now asks "Import “name”?" with its post count before anything is saved, and always adds it as a new Codex.
+
+### Fixed
+
+- Importing a Codex file no longer replaces the details of posts you had already saved in other Codices.
+- A Codex file that is too large, made by a newer version, or not a Codex file now says which, instead of always blaming the file size.
+- Codex files are no longer imported from plain file paths or untyped links, only from JSON files shared through Android's document providers.
 
 ## [2.3.0] - 2026-12-05
 

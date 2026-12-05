@@ -9,16 +9,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -32,6 +38,8 @@ import com.theoriacodex.app.settings.ExpandableSection
 import com.theoriacodex.app.source.VERIFY_IN_BROWSER_LABEL
 import com.theoriacodex.app.ui.components.AnnouncedText
 import com.theoriacodex.app.ui.components.SwitchRow
+import com.theoriacodex.app.ui.components.sharePostLink
+import com.theoriacodex.domain.links.TheoriaShareLinks
 import com.theoriacodex.domain.source.ProtocolFamily
 import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.app.ui.components.SettingsHeader
@@ -78,8 +86,8 @@ private fun AddStageControls(form: SiteForm.Add, onAction: (CustomSitesAction) -
     when (val stage = form.stage) {
         is AddStage.Address -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onAction(CustomSitesAction.Probe) }) { Text("Check site") }
-            stage.blockedHost?.let { host ->
-                TextButton(onClick = { onAction(CustomSitesAction.StartVerification(host)) }) { Text(VERIFY_IN_BROWSER_LABEL) }
+            if (stage.blockedHost != null) {
+                TextButton(onClick = { onAction(CustomSitesAction.VerifyNewSite) }) { Text(VERIFY_IN_BROWSER_LABEL) }
             }
         }
         AddStage.Probing -> Progress("Checking site…")
@@ -119,6 +127,13 @@ private fun ConfirmSection(
 }
 
 @Composable
+private fun ShareSiteButton(site: CustomSiteSummary) {
+    val context = LocalContext.current
+    val url = remember(site.baseUrl) { TheoriaShareLinks.customSiteShareUrl(site.baseUrl) } ?: return
+    IconButton(onClick = { sharePostLink(context, url, site.label) }) { Icon(Icons.Default.Share, "Share site") }
+}
+
+@Composable
 internal fun EditSitePage(
     form: SiteForm.Edit,
     site: CustomSiteSummary,
@@ -128,7 +143,9 @@ internal fun EditSitePage(
 ) {
     val editable = !form.saving
     SettingsPageColumn {
-        SettingsHeader(site.label, onBack = { onAction(CustomSitesAction.CloseForm) }, parents = SITES_PATH)
+        SettingsHeader(site.label, onBack = { onAction(CustomSitesAction.CloseForm) }, parents = SITES_PATH) {
+            ShareSiteButton(site)
+        }
         SettingsGroup(null) {
             FormColumn {
                 Text(site.baseUrl, style = MaterialTheme.typography.bodyMedium)
@@ -146,7 +163,7 @@ internal fun EditSitePage(
                 SettingsRow(
                     title = VERIFY_IN_BROWSER_LABEL,
                     enabled = editable,
-                    onClick = { onAction(CustomSitesAction.StartVerification(site.host)) },
+                    onClick = { onAction(CustomSitesAction.StartVerification(site.sourceId)) },
                 )
                 (retest as? RetestStatus.Done)?.takeUnless { it.ok }?.let {
                     AnnouncedText(it.message, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), error = true)

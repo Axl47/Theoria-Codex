@@ -295,7 +295,9 @@ private fun rememberShellOwners(container: TheoriaAppContainer, appContext: Cont
         CodexImportViewModel(
             transfer = workflows.codexTransfer,
             readDocument = { document ->
-                readBoundedTextDocument(CODEX_SHARE_MAX_BYTES) { appContext.contentResolver.openInputStream(document.toUri()) }
+                document.toUri().takeIf { it.scheme.equals("content", ignoreCase = true) }?.let { uri ->
+                    readBoundedTextDocument(CODEX_SHARE_MAX_BYTES) { appContext.contentResolver.openInputStream(uri) }
+                }
             },
             newTargetCodexId = { profileScopedCodexId(data.currentActiveRecommendationProfile().profileId) },
         )

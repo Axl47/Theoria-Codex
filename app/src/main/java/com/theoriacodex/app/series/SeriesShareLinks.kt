@@ -3,6 +3,7 @@ package com.theoriacodex.app.series
 import android.os.Bundle
 import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.TheoriaShell
+import com.theoriacodex.app.ui.openSharedSite
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.viewer.SeriesShareSpot
 import com.theoriacodex.app.viewer.ViewerSession
@@ -75,6 +76,7 @@ internal suspend fun TheoriaShell.openShareLink(raw: String): Boolean {
         is TheoriaShareLinkParse.Matched -> when (val link = parsed.link) {
             is TheoriaShareLink.ExtensionRepo -> openSharedRepo(link)
             is TheoriaShareLink.Series -> openSharedSeries(link)
+            is TheoriaShareLink.CustomSite -> openSharedSite(link)
         }
     }
     return true

@@ -149,7 +149,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
 
                 <data android:scheme="content" />
-                <data android:scheme="file" />
                 <data android:mimeType="application/json" />
                 <data android:mimeType="text/json" />
             </intent-filter>

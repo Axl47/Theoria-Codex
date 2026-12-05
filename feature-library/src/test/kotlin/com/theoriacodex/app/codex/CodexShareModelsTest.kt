@@ -297,19 +297,16 @@ class CodexShareModelsTest {
     }
 
     @Test
-    fun `import resolves snapshots and stored posts before a provider`() = runTest {
+    fun `import keeps a stored post over the file's snapshot and asks a provider last (ADR 0243)`() = runTest {
         val snapshot = samplePost(SourceKey.PIXIV, "42")
         val entry = buildCodexShareFile("Import", listOf(snapshot)).posts.orEmpty().single()
         var sourceReads = 0
-        var storedReads = 0
         val source = suspend { sourceReads++; snapshot.copy(title = "Source") }
-        val stored = suspend { storedReads++; snapshot.copy(title = "Stored") }
-        assertEquals(snapshot, resolveCodexShareImportPost(entry, stored, source))
-        assertEquals(0, storedReads)
+        val stored = suspend { snapshot.copy(title = "Stored") }
+        assertEquals("Stored", resolveCodexShareImportPost(entry, stored, source)?.title)
+        assertEquals(snapshot, resolveCodexShareImportPost(entry, { null }, source))
         assertEquals(0, sourceReads)
         val idOnly = CodexSharePost(source = "PIXIV", sourcePostId = "42")
-        assertEquals("Stored", resolveCodexShareImportPost(idOnly, stored, source)?.title)
-        assertEquals(0, sourceReads)
         assertEquals("Source", resolveCodexShareImportPost(idOnly, { null }, source)?.title)
         assertEquals(1, sourceReads)
     }
@@ -323,6 +320,16 @@ class CodexShareModelsTest {
         assertNull(codexSharePostId(CodexSharePost(source = "unknown", sourcePostId = "1")))
         assertNull(codexSharePostId(CodexSharePost(source = "PIXIV", sourcePostId = " ")))
         assertNull(codexSharePostId(CodexSharePost(source = null, sourcePostId = "1")))
+    }
+
+    @Test
+    fun `imported post ids cannot leave a request path or a cache file name (ADR 0243)`() {
+        listOf("../../files/x", "1/2", "1\\2", "1?tags=x", "1#x", "%2e%2e", ".", "..", "1&id=2", "1 2").forEach { id ->
+            assertNull(id, codexSharePostId(CodexSharePost(source = "DANBOORU", sourcePostId = id)))
+        }
+        listOf("123", "a1B2-c_3", "illust_p0", "v1.2").forEach { id ->
+            assertEquals(id, PostId(SourceKey.DANBOORU, id), codexSharePostId(CodexSharePost(source = "DANBOORU", sourcePostId = id)))
+        }
     }
 
     @Test
