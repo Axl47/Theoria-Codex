@@ -11,6 +11,7 @@ import unittest
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+import check_adrs  # noqa: E402
 import release_gate as gate  # noqa: E402
 
 
@@ -99,19 +100,17 @@ def listing(*paths: str, blob: str = "a" * 40) -> str:
 class InputKeyTest(unittest.TestCase):
     code = ("app/src/main/java/Feature.kt", "gradle.properties", ".github/workflows/verify.yml")
 
-    def test_prose_notes_site_pages_skills_and_calling_workflows_keep_the_key(self) -> None:
+    def test_prose_notes_skills_and_github_settings_keep_the_key(self) -> None:
         extra = (
             "README.md",
             ".docs/notes.md",
             "docs/product-constraints.md",
+            "site/README.md",
             "release-notes/v1.0.0.md",
-            ".github/workflows/release.yml",
-            ".github/workflows/main.yml",
             ".github/dependabot.yml",
+            ".github/claude/design_review.py",
             ".codex/skills/theoria-release/SKILL.md",
             ".codex/skills/theoria-release/theoria-release.ts",
-            "site/open/index.html",
-            "site/.well-known/assetlinks.json",
         )
         self.assertEqual(gate.input_key(listing(*self.code)), gate.input_key(listing(*self.code, *extra)))
 
@@ -122,11 +121,24 @@ class InputKeyTest(unittest.TestCase):
             "scripts/check.sh",
             ".jscpd.json",
             ".github/workflows/device-validation.yml",
+            ".github/workflows/release.yml",
+            "site/open/index.html",
             "docs/adr/0001-comment-links.md",
             "docs/adr/unguarded.txt",
         ]:
             with self.subTest(path=path):
                 self.assertNotEqual(base, gate.input_key(listing(*self.code, path)))
+
+    def test_every_path_a_live_adr_names_changes_the_key(self) -> None:
+        root = SCRIPTS_DIR.parent
+        for record in check_adrs.records(root):
+            if record.superseded:
+                continue
+            for heading in ("Applies to", "Guarded by"):
+                for path in (path for bullet in check_adrs.bullets(record.text, heading) for path in bullet.paths):
+                    probe = f"{path.rstrip('/')}/file" if (root / path).is_dir() else path
+                    with self.subTest(adr=record.name, path=path):
+                        self.assertTrue(gate.affects_checks(probe))
 
     def test_content_changes_the_key(self) -> None:
         self.assertNotEqual(gate.input_key(listing(*self.code)), gate.input_key(listing(*self.code, blob="b" * 40)))

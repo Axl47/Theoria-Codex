@@ -117,8 +117,7 @@ jobs:
             21
 
       # Read-only: this build holds the private link hosts, which must not land in a shared cache.
-      # The published APK is built from scratch: --no-build-cache keeps it from reusing task outputs
-      # that another workflow saved, so the dependency cache is the only thing it restores.
+      # --no-build-cache keeps the published APK from reusing task outputs that another workflow saved.
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
