@@ -27,7 +27,7 @@ in the new profile.
 (animated images give their first frame where the platform decoder reads them), and hashes the same address with
 `localPictureHash`, which uses the Library's own still decode, so identical bytes give identical hashes. The
 bitmap goes only to that hash and to `PictureTagger.analyzePicture`, which runs the local model without storing
-or remembering anything. The hash and embedding go only to the Library similarity engine ([0243](0243-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. Saved matches show only previews already on the phone, preferring a downloaded copy, so no request reveals which post matched before the person opens one. Only the predicted
+or remembering anything. The hash and embedding go only to the Library similarity engine ([0243](0243-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. `OnDeviceImageImportRule` only stops the lookup package from naming a network client, image loader, app container or source adapter type; the host composable still holds the shell, so the boundary that keeps the picture local is those function values and `localPictureHash`'s network-disabled decode, not the rule. Saved matches show only previews already on the phone, preferring a downloaded copy, so no request reveals which post matched before the person opens one. Only the predicted
 tags the person selects leave the device, as an ordinary tag search; per-site term limits decide which single
 sites are offered, and character tags lead so a trimmed unified search keeps them.
 
@@ -36,7 +36,8 @@ sites are offered, and character tags lead so a trimmed unified search keeps the
 Matching depends on what the Library has indexed; sites that do not use the tagger's vocabulary may return
 little for its tags, as for any unified tag search. Process death during a lookup loses it, and the person
 shares again. Holding the shared picture in code that has a network client or image loader would need this
-record revisited.
+record revisited. Moving the lookup into a module with no network dependency would make the boundary a compile-time one;
+it was not needed for this feature.
 
 ## Applies to
 
