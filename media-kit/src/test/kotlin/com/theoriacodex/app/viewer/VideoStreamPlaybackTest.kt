@@ -139,13 +139,13 @@ class VideoStreamPlaybackTest {
     }
 
     @Test fun `an episode outside the cache never writes to it, while a post still does`() {
-        val episode = pool.acquire(VideoPlaybackRequest("${server.base}/ja.wav", STREAM_FIXTURE_HEADERS, cache = false))
-        until { episode.player.playbackState == Player.STATE_READY }
+        val episode = pool.acquire(VideoPlaybackRequest("${server.base}/ja.wav", STREAM_FIXTURE_HEADERS, cache = false), loop = false)
+        until { episode.player.playbackState == Player.STATE_READY && !episode.player.isLoading }
         assertEquals(0L, runBlocking { infrastructure.disposableCacheBytes() })
         pool.recycle(episode)
 
-        val post = pool.acquire(VideoPlaybackRequest("${server.base}/main.wav", STREAM_FIXTURE_HEADERS))
-        until { post.player.playbackState == Player.STATE_READY }
+        val post = pool.acquire(VideoPlaybackRequest("${server.base}/main.wav", STREAM_FIXTURE_HEADERS), loop = false)
+        until { post.player.playbackState == Player.STATE_READY && !post.player.isLoading }
         assertTrue(runBlocking { infrastructure.disposableCacheBytes() } > 0L)
         pool.recycle(post)
     }
@@ -267,6 +267,7 @@ class VideoStreamPlaybackTest {
         val player = lease.player
         until { player.playbackState == Player.STATE_READY }
         val requests = server.paths()
+        until { player.totalBufferedDuration >= 3 * player.duration }
         val states = mutableListOf<Int>()
         var repeats = 0
         player.addListener(object : Player.Listener {

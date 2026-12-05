@@ -29,6 +29,7 @@ import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.coroutines.launchRecorded
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.app.media.admission.AdmissionConsumer
 import com.theoriacodex.app.media.admission.AdmissionRole
@@ -443,7 +444,7 @@ class ViewerViewModel(
     ) {
         val key = ViewerWorkKey.Prefetch(request.target)
         if (media.kind != ViewerMediaKind.GIF && prefetchLedger.isDownloaded(request.target)) {
-            launchSessionJob(key, CoroutineStart.UNDISPATCHED) {
+            launchSessionJob(key, undispatched = true) {
                 awaitFirstMediaShown()
                 runPrefetch(session, request, media, MutableStateFlow(request.role))
             }
@@ -452,7 +453,7 @@ class ViewerViewModel(
         if (media.kind == ViewerMediaKind.GIF || media.kind == ViewerMediaKind.UGOIRA) {
             val role = MutableStateFlow(request.role)
             spoolRoles[request.target] = role
-            launchSessionJob(key, CoroutineStart.UNDISPATCHED) {
+            launchSessionJob(key, undispatched = true) {
                 if (media.kind == ViewerMediaKind.GIF) {
                     awaitCurrentSettled()
                     runSpoolPrefetch(session, request, media, role, ::awaitCurrentSettled)
@@ -468,7 +469,7 @@ class ViewerViewModel(
         val transfer = admission.transfer()
         val consumer = transfer.join(request.role)
         prefetchConsumers[request.target] = consumer
-        launchSessionJob(key, CoroutineStart.UNDISPATCHED) {
+        launchSessionJob(key, undispatched = true) {
             awaitFirstMediaShown()
             transfer.withTurn { runPrefetch(session, request, media, MutableStateFlow(request.role)) }
         }.invokeOnCompletion {
@@ -580,20 +581,18 @@ class ViewerViewModel(
 
     private fun launchSessionJob(
         key: ViewerWorkKey,
-        start: CoroutineStart = CoroutineStart.LAZY,
+        undispatched: Boolean = false,
         block: suspend CoroutineScope.() -> Unit,
     ): Job =
         synchronized(lock) {
-            sessionJobs.remove(key)?.cancel()
-            val job = workScope.launch(start = start, block = block)
-            sessionJobs[key] = job
-            job.invokeOnCompletion {
-                synchronized(lock) {
-                    if (sessionJobs[key] === job) sessionJobs.remove(key)
-                }
-            }
-            job.start()
-            job
+            workScope.launchRecorded(
+                record = { job ->
+                    sessionJobs.put(key, job)?.cancel()
+                    job.invokeOnCompletion { synchronized(lock) { sessionJobs.remove(key, job) } }
+                },
+                undispatched = undispatched,
+                block = block,
+            )
         }
 
     private fun cancelSessionJobs() {

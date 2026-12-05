@@ -60,10 +60,10 @@ class ViewerEpisodeHandoffTest {
         val player = lease.player
         pool.queueNext(lease, two)
         assertEquals(2, player.mediaItemCount)
+        until { "/two.wav" in server.paths() }
         player.play()
         until { !player.playWhenReady }
         assertEquals(0, player.currentMediaItemIndex)
-        assertTrue(server.paths().toString(), "/two.wav" in server.paths())
         val asked = server.paths()
         val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, 0)).build()

@@ -23,6 +23,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.codex.CodexListScreen
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.domain.model.Codex
@@ -30,7 +31,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -114,9 +114,7 @@ class CodexLibraryScrollReturnTest {
             println(compose.onRoot().printToString())
             throw error
         } finally {
-            compose.runOnIdle { show.value = false }
-            runBlocking(Dispatchers.IO) { graph.shutdown() }
-            scope.cancel()
+            compose.tearDownJourney(graph, scope) { show.value = false }
             pendingLoads.close()
         }
     }

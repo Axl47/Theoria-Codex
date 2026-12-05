@@ -36,6 +36,7 @@ import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.SourceRuntimeSettings
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingUnlessCallerCancelled
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
@@ -114,7 +115,7 @@ class SearchViewModel(
 
     private var nextRequestId = 0L
     private var activeRequestJob: Job? = null
-    private var restorationJob: Job? = null
+    private val restoring = SoleJob(viewModelScope)
     private var pendingRootSearch: (() -> Unit)? = null
     private var draftStaged = false
     private var firstSearchSuperseded = false
@@ -693,10 +694,10 @@ class SearchViewModel(
     }
 
     private fun restore() {
-        if (restorationJob?.isActive == true) return
+        if (restoring.isBusy) return
         if (mutableState.value.restoration is SearchRestorationUiState.Restored) return
         reduce(SearchStateChange.BeginRestoration)
-        restorationJob = viewModelScope.launch {
+        restoring.launchIfIdle {
             runCatchingPreservingCancellation {
                 val initialization = coordinator.initializeRoute()
                 runtime = initialization.runtime
