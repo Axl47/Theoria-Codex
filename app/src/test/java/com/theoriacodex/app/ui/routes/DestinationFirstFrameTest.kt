@@ -12,6 +12,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CodexRepository
@@ -24,7 +25,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -55,12 +55,7 @@ class DestinationFirstFrameTest {
 
     private val show = mutableStateOf(true)
 
-    @After fun cleanup() {
-        compose.runOnIdle { show.value = false }
-        compose.waitForIdle()
-        runBlocking(Dispatchers.IO) { graph.shutdown() }
-        scope.cancel()
-    }
+    @After fun cleanup() = compose.tearDownJourney(graph, scope) { show.value = false }
 
     private fun onlyFirstSettingsSubscriptionAnswers(): DataDependencies {
         val subscriptions = AtomicInteger()

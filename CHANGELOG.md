@@ -36,6 +36,7 @@
 - The Viewer no longer hands oversized or damaged GIFs, whether downloaded, saved offline, or opened from another app, to its unbounded GIF decoder; the standard image player tries them instead.
 - A GIF the Viewer cannot play no longer gives its post a wrong length; the length now comes from the version that plays.
 - Opening and swiping to GIFs in the Viewer no longer stutters while their cache is opened or warmed.
+- A post closed right after it opens in the Viewer still shows up in Recents and counts toward Stats.
 
 ## [2.2.0] - 2026-12-03
 

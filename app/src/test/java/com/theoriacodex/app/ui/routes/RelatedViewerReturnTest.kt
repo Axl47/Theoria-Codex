@@ -36,6 +36,7 @@ import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.TheoriaApplication
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.recommend.FOR_YOU_FILTERS_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_VIEW_TOGGLE_TAG
 import com.theoriacodex.app.search.searchCardTestTag
@@ -50,7 +51,6 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -124,13 +124,10 @@ class RelatedViewerReturnTest {
             println(compose.onRoot().printToString())
             throw error
         } finally {
-            compose.runOnIdle {
+            compose.tearDownJourney(graph, scope) {
                 showApp.value = false
                 viewModelOwner?.viewModelStore?.clear()
             }
-            compose.waitForIdle()
-            runBlocking(Dispatchers.IO) { graph.shutdown() }
-            scope.cancel()
         }
     }
 

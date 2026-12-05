@@ -24,7 +24,7 @@ object NoOpSeriesChapterPreferences : SeriesChapterPreferences {
 }
 
 class SharedPreferencesSeriesChapterPreferences(context: Context) : SeriesChapterPreferences {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs by lazy { context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
 
     override fun read(id: SeriesId): ChapterDisplayPreferences {
         val raw = prefs.getString(keyFor(id), null) ?: return ChapterDisplayPreferences()

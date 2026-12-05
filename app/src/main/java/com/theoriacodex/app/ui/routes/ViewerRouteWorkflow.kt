@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.ui.markViewedNewPost
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.statistics.statisticsPostKey
@@ -271,15 +272,16 @@ internal class ViewerRouteWorkflow(
         viewedMediaNumber: Int,
         session: ViewerSession?,
     ) = withContext(NonCancellable) {
-        val activeProfileId = runCatchingPreservingCancellation {
-            data.settingsRepository.observeSettings().first().activeProfileId
-        }.getOrDefault(DEFAULT_MAIN_PROFILE_ID)
-        val openedCodexId = statisticsCodexId(session?.context)
-        val codexName = openedCodexId?.let { codexId ->
-            runCatchingPreservingCancellation { data.codexRepository.observeCodex(codexId).first()?.name }.getOrNull()
-        }
         recordings.withLock {
+            data.markViewedNewPost(post, session)
             if (recordSeriesPage(post, viewedMediaNumber, session)) return@withLock
+            val activeProfileId = runCatchingPreservingCancellation {
+                data.settingsRepository.observeSettings().first().activeProfileId
+            }.getOrDefault(DEFAULT_MAIN_PROFILE_ID)
+            val openedCodexId = statisticsCodexId(session?.context)
+            val codexName = openedCodexId?.let { codexId ->
+                runCatchingPreservingCancellation { data.codexRepository.observeCodex(codexId).first()?.name }.getOrNull()
+            }
             val origin = historyOrigin(session?.context)
             recordReadingPosition(post, viewedMediaNumber, session)
             runCatchingPreservingCancellation { data.statisticsRepository.recordPostAvailable(post) }

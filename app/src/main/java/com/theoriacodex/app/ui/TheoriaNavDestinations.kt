@@ -519,10 +519,7 @@ private fun viewerScreenCallbacks(shell: TheoriaShell) = ViewerScreenCallbacks(
             else shell.data.galleryReadingModes.set(postId, mode)
         }
     },
-    onVisiblePostChanged = { post, viewedMediaNumber, session ->
-        shell.data.markViewedNewPost(post, session)
-        shell.viewerRouteWorkflow.recordVisiblePost(post, viewedMediaNumber, session)
-    },
+    onVisiblePostChanged = shell.viewerRouteWorkflow::recordVisiblePost,
     onVisibleMediaChanged = { post, viewedMediaNumber, pageOffset, session ->
         shell.viewerRouteWorkflow.recordVisibleMediaProgress(post, viewedMediaNumber, session, pageOffset)
     },

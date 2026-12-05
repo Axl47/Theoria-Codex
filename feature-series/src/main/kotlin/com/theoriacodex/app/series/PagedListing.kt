@@ -1,21 +1,19 @@
 package com.theoriacodex.app.series
 
+import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesPage
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 
 internal class PagedListing(
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val read: () -> SeriesListing?,
     private val show: (SeriesListing) -> Unit,
 ) {
     private var pages: (suspend (Int) -> SeriesPage)? = null
-    private var load: Job? = null
+    private val load = SoleJob(scope)
 
     fun start(pages: suspend (Int) -> SeriesPage) {
         this.pages = pages
@@ -35,17 +33,9 @@ internal class PagedListing(
         settle { loaded.withPage(page, pages) }
     }
 
-    fun launch(block: suspend CoroutineScope.() -> Unit) {
-        cancel()
-        val next = scope.launch(start = CoroutineStart.LAZY, block = block)
-        load = next
-        next.start()
-    }
+    fun launch(block: suspend CoroutineScope.() -> Unit) = load.launchReplacing(block)
 
-    fun cancel() {
-        load?.cancel()
-        load = null
-    }
+    fun cancel() = load.cancel()
 
     private fun settle(answer: suspend () -> SeriesListing) = launch {
         val listing = answer()
