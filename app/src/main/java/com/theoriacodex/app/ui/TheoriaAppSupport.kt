@@ -19,19 +19,9 @@ import com.theoriacodex.data.repository.RecommendationProfile
 import kotlinx.coroutines.flow.first
 
 internal fun isCodexImportUri(context: Context, uri: Uri): Boolean {
-    val scheme = uri.scheme?.lowercase().orEmpty()
-    if (scheme != "content" && scheme != "file") return false
-
-    val path = uri.path?.lowercase().orEmpty()
-    val lastSegment = uri.lastPathSegment?.lowercase().orEmpty()
-    if (path.endsWith(".json") || lastSegment.endsWith(".json")) return true
-
-    val mimeType = runCatching { context.contentResolver.getType(uri) }
-        .getOrNull()
-        ?.lowercase()
-    return mimeType == null ||
-        mimeType in CODEX_IMPORT_MIME_TYPES ||
-        mimeType == "application/octet-stream"
+    if (!uri.scheme.equals("content", ignoreCase = true)) return false
+    val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+    return mimeType?.lowercase() in CODEX_IMPORT_MIME_TYPES
 }
 
 @Composable

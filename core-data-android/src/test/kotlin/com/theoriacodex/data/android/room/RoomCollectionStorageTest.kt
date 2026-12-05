@@ -57,6 +57,15 @@ class RoomCollectionStorageTest {
         assertNull(repository.getPost(absent.id))
     }
 
+    @Test fun `an imported Codex keeps a post's stored copy (ADR 0243)`() = runTest {
+        val mine = post("mine").copy(title = "Mine")
+        repository.ensureCodex("existing", "Existing")
+        repository.addItems("existing", listOf(mine))
+        repository.importCodex("imported", "Imported", listOf(mine.copy(title = "Theirs", isVideo = true, media = listOf(mine.preview))))
+        assertEquals(mine, repository.getPost(mine.id))
+        assertEquals(listOf(mine.id), repository.observeCodexItems("imported").first().map { it.postId })
+    }
+
     @Test fun `multi-save deduplicates counts and rolls back all writes when a later item fails`() = runTest {
         repository.ensureCodex("saved", "Saved")
         val existing = post("existing")

@@ -33,6 +33,8 @@ class ViewerTrailLevelTest {
         assertEquals("long hair cat", viewerRootLabel(context(ViewerStreamSource.SEARCH), search))
         assertEquals("Search", viewerRootLabel(context(ViewerStreamSource.SEARCH), null))
         assertEquals("For You", viewerRootLabel(context(ViewerStreamSource.FOR_YOU), null))
+        assertEquals("Codex", viewerRootLabel(ViewerLaunchContext("codex:art", 0, ViewerStreamSource.CODEX, 0), null))
+        assertEquals("Library", viewerRootLabel(ViewerLaunchContext("library:main", 0, ViewerStreamSource.CODEX, 0), null))
     }
 
     @Test

@@ -32,7 +32,7 @@ class LibraryLikenessTest {
     private val analysed = ArrayList<PostId>()
     private var analysis: PictureResult = PictureResult.Unreachable
 
-    @Test fun `similar ranks the Library by likeness and shows each picture once, never the seed, its copies or excluded posts (ADR 0243)`() =
+    @Test fun `similar ranks the Library by likeness and shows each picture once, never the seed, its copies or excluded posts (ADR 0245)`() =
         runTest {
             signatures.stored[id("seed")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
             signatures.library("seed", 0L, vector(1f, 0f, 0f))
@@ -53,7 +53,7 @@ class LibraryLikenessTest {
             assertEquals(listOf("seed", "far"), (unsaved as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
         }
 
-    @Test fun `the seed comes from storage, then this session, then an analysis only when allowed (ADR 0243)`() = runTest {
+    @Test fun `the seed comes from storage, then this session, then an analysis only when allowed (ADR 0245)`() = runTest {
         signatures.library("other", null, vector(1f, 0f))
         signatures.stored[id("unreadable")] = StoredSignature(hash = null, analysed = true, embedding = null)
         remembered[id("seen")] = PictureResult.Analysed(emptyList(), vector(1f, 0f))
@@ -72,7 +72,7 @@ class LibraryLikenessTest {
         assertEquals(3, analysed.size)
     }
 
-    @Test fun `similar fails without a ready model or when the model changes during the scan (ADR 0243)`() = runTest {
+    @Test fun `similar fails without a ready model or when the model changes during the scan (ADR 0245)`() = runTest {
         signatures.stored[id("seed")] = StoredSignature(null, true, vector(1f, 0f))
         signatures.library("other", null, vector(1f, 0f))
         ready.value = false
@@ -83,7 +83,7 @@ class LibraryLikenessTest {
         assertEquals(LikenessSearch.Failed, engine().similar(post("seed"), 5, analyse = true))
     }
 
-    @Test fun `copies lists the same picture by hash distance, then near copies by likeness, and only trusts an embedding of the current model (ADR 0243)`() =
+    @Test fun `copies lists the same picture by hash distance, then near copies by likeness, and only trusts an embedding of the current model (ADR 0245)`() =
         runTest {
             signatures.library("same-3", 0b111L, vector(0f, 1f))
             signatures.library("same-0", 0L, null)
@@ -111,7 +111,7 @@ class LibraryLikenessTest {
             assertEquals(listOf("same-0" to null, "same-3" to null), engine.copies(0L, vector(1f, 0f), "m").map { it.postId.sourcePostId to it.likeness })
         }
 
-    @Test fun `codex likeness keeps each Codex's best few and credits every Codex holding a picture (ADR 0243)`() = runTest {
+    @Test fun `codex likeness keeps each Codex's best few and credits every Codex holding a picture (ADR 0245)`() = runTest {
         signatures.codex("a", "shared", null, vector(1f, 0f))
         signatures.codex("b", "shared", null, vector(1f, 0f))
         signatures.codex("a", "x", null, vector(0f, 1f))
@@ -129,7 +129,7 @@ class LibraryLikenessTest {
         assertTrue(engine().codexLikeness(vector(1f, 0f), "older", setOf("a"), perCodex = 2).isEmpty())
     }
 
-    @Test fun `cleaning candidates are target posts with the same picture or a hash-close look-alike in each comparison, never just the identical post (ADR 0243)`() =
+    @Test fun `cleaning candidates are target posts with the same picture or a hash-close look-alike in each comparison, never just the identical post (ADR 0245)`() =
         runTest {
             val groups = mapOf(
                 "identical" to hash("97b750923ceb3ffd"), "same" to hash("216363698b529b4a"), "look-alike" to hash("ea7b5bf55eb561a4"),
@@ -158,7 +158,7 @@ class LibraryLikenessTest {
             }
         }
 
-    @Test fun `save likeness reads one post's own picture, analysing only when allowed, and several posts by the mean of what is known (ADR 0243)`() =
+    @Test fun `save likeness reads one post's own picture, analysing only when allowed, and several posts by the mean of what is known (ADR 0245)`() =
         runTest {
             signatures.codex("a", "x", null, vector(1f, 0f))
             signatures.codex("b", "y", null, vector(0f, 1f))
@@ -179,7 +179,7 @@ class LibraryLikenessTest {
             assertTrue(engine.saveLikeness(listOf(post("stored")), analyse = true, setOf("a")).isEmpty())
         }
 
-    @Test fun `a scan cancelled between pages stops and the next call answers in full (ADR 0243)`() {
+    @Test fun `a scan cancelled between pages stops and the next call answers in full (ADR 0245)`() {
         val scope = TestScope(StandardTestDispatcher())
         signatures.stored[id("seed")] = StoredSignature(null, true, vector(1f, 0f))
         repeat(5) { signatures.library("p$it", null, vector(1f, it.toFloat())) }

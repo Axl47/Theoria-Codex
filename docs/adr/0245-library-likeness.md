@@ -1,4 +1,4 @@
-# 0243. Library likeness ranks saved posts by the tagger's picture vector, and only a hash-close look-alike counts as a copy
+# 0245. Library likeness ranks saved posts by the tagger's picture vector, and only a hash-close look-alike counts as a copy
 
 Status: Accepted
 
@@ -45,38 +45,38 @@ A Library scan reads every saved signature, so cost grows with the Library. The 
 
 ## Guarded by
 
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `similar ranks the Library by likeness and shows each picture once, never the seed, its copies or excluded posts (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `the seed comes from storage, then this session, then an analysis only when allowed (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `similar fails without a ready model or when the model changes during the scan (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `copies lists the same picture by hash distance, then near copies by likeness, and only trusts an embedding of the current model (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `codex likeness keeps each Codex's best few and credits every Codex holding a picture (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `cleaning candidates are target posts with the same picture or a hash-close look-alike in each comparison, never just the identical post (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `a scan cancelled between pages stops and the next call answers in full (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessRankingTest.kt`: `similar matches a double-precision oracle over the stored bytes for any paging (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PictureEmbeddingTest.kt`: `likeness of stored bytes is the cosine of what they encode and refuses unusable vectors (ADR 0243)`
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a profile's Library is its own Codices and likes, each post once, hashes whatever the model (ADR 0243)`
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `pages continue after the last row, past a row of an unknown source, and together list every row once (ADR 0243)`
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `Codex rows come once per membership with the Codex they belong to (ADR 0243)`
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a stored signature says whether the current model already looked at the post (ADR 0243)`
-- `app/src/test/java/com/theoriacodex/app/vision/ActiveLibraryScopeTest.kt`: `the Library is the active profile's own Codices and likes, never another profile's or a virtual Codex (ADR 0243)`
-- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `Similar falls back to the Library when online Similar fails, finds nothing or is too slow, and then reports the Library's answer (ADR 0243)`
-- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `without online Similar the Library opens directly, and without a ready model Similar stays online only (ADR 0243)`
-- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `the Library level lists saved look-alikes in order, skips posts no longer saved and the seed's file mirrors, honours Animated only and stops at thirty (ADR 0243)`
-- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `a Library level keeps Animated only and never hides liked, saved or watched posts, and Similar specs such as For You's stay online (ADR 0243)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `a source without online Similar shows the Similar chip once the Library can answer (ADR 0243)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `without online Similar or a ready model there is no Similar chip (ADR 0243)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `holding the Similar chip offers the Library explicitly (ADR 0243)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `save likeness reads one post's own picture, analysing only when allowed, and several posts by the mean of what is known (ADR 0243)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceTest.kt`: `a near-copy Codex outranks one saved to a minute ago, a weak look-alike does not, and no look reaches a recorded search save (ADR 0243)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceTest.kt`: `visual evidence rises from a same-kind picture to a copy, none means today's scores exactly, and a look elsewhere never lowers a Codex (ADR 0243)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `tag scores come first, the picture is analysed only once a Save entry asks, and a close look lifts its Codex (ADR 0243)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `tags read by the Save entry's analysis rank the post even when no Codex has a vector (ADR 0243)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `the look follows Library changes and only analyses while a Save entry is open (ADR 0243)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `a Save entry handing over to the picker never restarts the picture's analysis (ADR 0243)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `an analysis outlives its closed entry through Library changes, and the next entry asks again once it ends (ADR 0243)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCollectionSourceTest.kt`: `copy candidates come per comparison from one ask, and a failure leaves no look-alikes while the sheet keeps listening (ADR 0243)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCollectionSourceTest.kt`: `the cleaning Review deck shows the exact same posts first, then look-alikes, and nothing else (ADR 0243)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCleaningUiTest.kt`: `a look-alike in a comparison enables Review while Remove still counts only the exact same posts (ADR 0243)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `similar ranks the Library by likeness and shows each picture once, never the seed, its copies or excluded posts (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `the seed comes from storage, then this session, then an analysis only when allowed (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `similar fails without a ready model or when the model changes during the scan (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `copies lists the same picture by hash distance, then near copies by likeness, and only trusts an embedding of the current model (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `codex likeness keeps each Codex's best few and credits every Codex holding a picture (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `cleaning candidates are target posts with the same picture or a hash-close look-alike in each comparison, never just the identical post (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `a scan cancelled between pages stops and the next call answers in full (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessRankingTest.kt`: `similar matches a double-precision oracle over the stored bytes for any paging (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PictureEmbeddingTest.kt`: `likeness of stored bytes is the cosine of what they encode and refuses unusable vectors (ADR 0245)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a profile's Library is its own Codices and likes, each post once, hashes whatever the model (ADR 0245)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `pages continue after the last row, past a row of an unknown source, and together list every row once (ADR 0245)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `Codex rows come once per membership with the Codex they belong to (ADR 0245)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a stored signature says whether the current model already looked at the post (ADR 0245)`
+- `app/src/test/java/com/theoriacodex/app/vision/ActiveLibraryScopeTest.kt`: `the Library is the active profile's own Codices and likes, never another profile's or a virtual Codex (ADR 0245)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `Similar falls back to the Library when online Similar fails, finds nothing or is too slow, and then reports the Library's answer (ADR 0245)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `without online Similar the Library opens directly, and without a ready model Similar stays online only (ADR 0245)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `the Library level lists saved look-alikes in order, skips posts no longer saved and the seed's file mirrors, honours Animated only and stops at thirty (ADR 0245)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `a Library level keeps Animated only and never hides liked, saved or watched posts, and Similar specs such as For You's stay online (ADR 0245)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `a source without online Similar shows the Similar chip once the Library can answer (ADR 0245)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `without online Similar or a ready model there is no Similar chip (ADR 0245)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `holding the Similar chip offers the Library explicitly (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `save likeness reads one post's own picture, analysing only when allowed, and several posts by the mean of what is known (ADR 0245)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceTest.kt`: `a near-copy Codex outranks one saved to a minute ago, a weak look-alike does not, and no look reaches a recorded search save (ADR 0245)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceTest.kt`: `visual evidence rises from a same-kind picture to a copy, none means today's scores exactly, and a look elsewhere never lowers a Codex (ADR 0245)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `tag scores come first, the picture is analysed only once a Save entry asks, and a close look lifts its Codex (ADR 0245)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `tags read by the Save entry's analysis rank the post even when no Codex has a vector (ADR 0245)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `the look follows Library changes and only analyses while a Save entry is open (ADR 0245)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `a Save entry handing over to the picker never restarts the picture's analysis (ADR 0245)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/codex/CodexSaveRelevanceLoaderTest.kt`: `an analysis outlives its closed entry through Library changes, and the next entry asks again once it ends (ADR 0245)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCollectionSourceTest.kt`: `copy candidates come per comparison from one ask, and a failure leaves no look-alikes while the sheet keeps listening (ADR 0245)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCollectionSourceTest.kt`: `the cleaning Review deck shows the exact same posts first, then look-alikes, and nothing else (ADR 0245)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCleaningUiTest.kt`: `a look-alike in a comparison enables Review while Remove still counts only the exact same posts (ADR 0245)`
 - `scripts/verify_vision_acceptance_device.sh`: `phase similar same`, `phase likeness`
 - `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/VisionAcceptanceActivity.kt`: `"similar" -> similar()`, `"likeness" -> likeness()`
 - Left to prose: the profile re-check before a trail level shows, which needs the whole shell and navigation graph to exercise.

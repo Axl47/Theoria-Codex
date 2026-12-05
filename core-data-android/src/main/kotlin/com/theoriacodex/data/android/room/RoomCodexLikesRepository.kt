@@ -16,6 +16,7 @@ import com.theoriacodex.data.repository.CodexSummary
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.ProfileLibraryWriteGuard
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.LibraryPost
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
 import com.theoriacodex.data.repository.SourceLibraryPresence
@@ -255,6 +256,14 @@ class RoomCodexLikesRepository(
             .decodePostSnapshots(retainedPayloads, "library:${ids.joinToString("\u0000")}")
     }
 
+    override fun observeLibrary(codexIds: Set<String>): Flow<List<LibraryPost>> {
+        if (codexIds.isEmpty()) return flowOf(emptyList())
+        val ids = codexIds.sorted()
+        return dao.observeLibrary(ids).decodePostRows(retainedPayloads, "library-search:${ids.joinToString("\u0000")}", { it.post }) { row, post ->
+            LibraryPost(post, row.firstSavedAtEpochMs, row.lastSavedAtEpochMs)
+        }
+    }
+
     override suspend fun hasLibraryData(source: SourceKey): Boolean =
         withContext(Dispatchers.IO) { dao.hasPosts(source.id) }
 
@@ -331,10 +340,12 @@ class RoomCodexLikesRepository(
         return database.withTransaction {
             val codex = ensureCodexInside(codexId, name)
             val uniquePosts = posts.distinctBy(Post::id)
+            val newPosts = uniquePosts.filter { post -> sharedPosts.insertIfMissing(post).also { if (it) rememberPicture(post) } }
             CodexBulkImportResult(
                 codex = codex,
                 acceptedPosts = uniquePosts.size,
-                insertedMemberships = uniquePosts.count { post -> saveItem(codex.codexId, post, clock()) },
+                insertedMemberships = uniquePosts.count { post -> insertItem(codex.codexId, post.id, clock()) },
+                newPosts = newPosts.mapTo(mutableSetOf(), Post::id),
             )
         }
     }

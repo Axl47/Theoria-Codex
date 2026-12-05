@@ -42,7 +42,7 @@ class ViewerLibrarySimilarTest {
         }
     }
 
-    @Test fun `a source without online Similar shows the Similar chip once the Library can answer (ADR 0243)`() {
+    @Test fun `a source without online Similar shows the Similar chip once the Library can answer (ADR 0245)`() {
         showRow(onlineSimilar = false, libraryReady = true)
         compose.onNodeWithTag("viewer-trail-chip-similar").performClick()
         compose.waitUntilSettled(5_000) { opened.isNotEmpty() }
@@ -50,13 +50,13 @@ class ViewerLibrarySimilarTest {
         assertEquals(listOf<TrailRequest>(TrailRequest.Similar(shown)), opened)
     }
 
-    @Test fun `without online Similar or a ready model there is no Similar chip (ADR 0243)`() {
+    @Test fun `without online Similar or a ready model there is no Similar chip (ADR 0245)`() {
         showRow(onlineSimilar = false, libraryReady = false)
 
         compose.onNodeWithTag("viewer-trail-chip-similar").assertDoesNotExist()
     }
 
-    @Test fun `holding the Similar chip offers the Library explicitly (ADR 0243)`() {
+    @Test fun `holding the Similar chip offers the Library explicitly (ADR 0245)`() {
         showRow(onlineSimilar = true, libraryReady = true)
         compose.onNodeWithTag("viewer-trail-chip-similar").performTouchInput { longClick() }
         compose.onNodeWithText("Similar in Library").performClick()

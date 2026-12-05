@@ -16,7 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LibraryLikenessRankingTest {
-    @Test fun `similar matches a double-precision oracle over the stored bytes for any paging (ADR 0243)`() = runTest {
+    @Test fun `similar matches a double-precision oracle over the stored bytes for any paging (ADR 0245)`() = runTest {
         repeat(ROUNDS) { round ->
             val random = Random(round)
             val signatures = FakeLibrarySignatures()

@@ -31,7 +31,7 @@ class RoomLibrarySignaturesTest {
 
     @After fun close() = database.close()
 
-    @Test fun `a profile's Library is its own Codices and likes, each post once, hashes whatever the model (ADR 0243)`() = runTest {
+    @Test fun `a profile's Library is its own Codices and likes, each post once, hashes whatever the model (ADR 0245)`() = runTest {
         library.ensureCodex("mine", "Mine")
         library.ensureCodex("also-mine", "Also mine")
         library.ensureCodex("theirs", "Theirs")
@@ -58,7 +58,7 @@ class RoomLibrarySignaturesTest {
         assertArrayEquals(EMBEDDING, rows.single { it.postId == id("liked") }.embedding)
     }
 
-    @Test fun `pages continue after the last row, past a row of an unknown source, and together list every row once (ADR 0243)`() = runTest {
+    @Test fun `pages continue after the last row, past a row of an unknown source, and together list every row once (ADR 0245)`() = runTest {
         library.ensureCodex("mine", "Mine")
         val names = (1..7).map { "p$it" }
         library.addItems("mine", names.map(::post))
@@ -81,7 +81,7 @@ class RoomLibrarySignaturesTest {
         assertEquals(names - "p3", read)
     }
 
-    @Test fun `Codex rows come once per membership with the Codex they belong to (ADR 0243)`() = runTest {
+    @Test fun `Codex rows come once per membership with the Codex they belong to (ADR 0245)`() = runTest {
         library.ensureCodex("a", "A")
         library.ensureCodex("b", "B")
         library.ensureCodex("c", "C")
@@ -97,7 +97,7 @@ class RoomLibrarySignaturesTest {
         assertNull(rows.single { it.postId == id("old-model") }.embedding)
     }
 
-    @Test fun `a stored signature says whether the current model already looked at the post (ADR 0243)`() = runTest {
+    @Test fun `a stored signature says whether the current model already looked at the post (ADR 0245)`() = runTest {
         library.ensureCodex("mine", "Mine")
         library.addItems("mine", listOf(post("seen"), post("unreadable"), post("old")))
         signatures.putVision(listOf(vision("seen", "m2"), vision("unreadable", "m2", embedding = null), vision("old", "m1")))

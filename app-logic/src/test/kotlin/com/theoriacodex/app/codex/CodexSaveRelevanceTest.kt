@@ -152,7 +152,7 @@ class CodexSaveRelevanceTest {
         assertTrue(cats.getValue("cats") > cats.getValue("yellow"))
     }
 
-    @Test fun `a near-copy Codex outranks one saved to a minute ago, a weak look-alike does not, and no look reaches a recorded search save (ADR 0243)`() {
+    @Test fun `a near-copy Codex outranks one saved to a minute ago, a weak look-alike does not, and no look reaches a recorded search save (ADR 0245)`() {
         val incoming = listOf(post("incoming", listOf("cat")))
         val library = SavedLibrary(
             mapOf("copies" to collection(3, listOf("dog"), "c"), "recent" to collection(3, listOf("bird"), "r"), "weak" to collection(3, listOf("fish"), "w")),
@@ -171,7 +171,7 @@ class CodexSaveRelevanceTest {
         assertTrue(CodexSaveRelevance(incoming).scoreEach(library, mapOf("copies" to 1.0)).values.all { it < SEARCH_SAVE_TIER })
     }
 
-    @Test fun `visual evidence rises from a same-kind picture to a copy, none means today's scores exactly, and a look elsewhere never lowers a Codex (ADR 0243)`() {
+    @Test fun `visual evidence rises from a same-kind picture to a copy, none means today's scores exactly, and a look elsewhere never lowers a Codex (ADR 0245)`() {
         assertEquals(0.0, saveVisualEvidence(listOf(0.8f, 0.7f)), 1e-6)
         assertEquals(0.5, saveVisualEvidence(listOf(0.875f)), 1e-6)
         assertEquals(1.0, saveVisualEvidence(listOf(0.99f, 0.95f)), 1e-6)

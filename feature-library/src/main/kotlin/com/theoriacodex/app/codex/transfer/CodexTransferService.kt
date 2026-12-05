@@ -1,7 +1,11 @@
 package com.theoriacodex.app.codex.transfer
 
 import com.theoriacodex.app.codex.encodeCodexShareFile
-import com.theoriacodex.app.codex.parseCodexShareFile
+import com.theoriacodex.app.codex.CodexSharePost
+import com.theoriacodex.app.codex.CodexShareRead
+import com.theoriacodex.app.codex.readCodexShareFile
+import com.theoriacodex.domain.encoding.cleanDisplayText
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.source.CustomSourceIds
 import com.theoriacodex.app.codex.resolveCodexShareImportPost
 import com.theoriacodex.app.codex.sanitizeCodexExportName
@@ -37,8 +41,20 @@ sealed interface CodexExportResult {
     data object Failure : CodexExportResult
 }
 
+class CodexImportDocument internal constructor(val title: String, internal val entries: List<Pair<CodexSharePost, PostId>>) {
+    val postCount: Int get() = entries.size
+}
+
+sealed interface CodexImportRead {
+    data class Ready(val document: CodexImportDocument) : CodexImportRead
+    data object NewerVersion : CodexImportRead
+    data object Invalid : CodexImportRead
+}
+
 sealed interface CodexImportResult {
     data object Unreadable : CodexImportResult
+    data object TooLarge : CodexImportResult
+    data object NewerVersion : CodexImportResult
     data object Invalid : CodexImportResult
     data object Failure : CodexImportResult
     data object TimedOut : CodexImportResult
@@ -56,6 +72,8 @@ sealed interface CodexSaveResult {
     data class Success(val inserted: Int, val cacheFailures: Int) : CodexSaveResult
     data class Failure(val message: String) : CodexSaveResult
 }
+
+private const val MAX_IMPORTED_TITLE_LENGTH = 160
 
 class CodexTransferService constructor(
     private val codexRepository: CodexRepository,
@@ -84,23 +102,34 @@ class CodexTransferService constructor(
         )
     }
 
+    suspend fun read(raw: String): CodexImportRead = withContext(workerDispatcher) {
+        when (val read = readCodexShareFile(raw)) {
+            CodexShareRead.Newer -> CodexImportRead.NewerVersion
+            CodexShareRead.Invalid -> CodexImportRead.Invalid
+            is CodexShareRead.Parsed -> {
+                val title = cleanDisplayText(read.file.title.orEmpty(), MAX_IMPORTED_TITLE_LENGTH)
+                if (title.isEmpty()) {
+                    CodexImportRead.Invalid
+                } else {
+                    CodexImportRead.Ready(CodexImportDocument(title, selectCodexShareEntries(read.file.posts.orEmpty())))
+                }
+            }
+        }
+    }
+
     suspend fun import(
-        raw: String?,
+        document: CodexImportDocument,
         targetCodexId: String,
         onProgress: (CodexImportProgress) -> Unit = {},
     ): CodexImportResult = withContext(workerDispatcher) {
-        runCatchingPreservingCancellation { importInside(raw, targetCodexId, onProgress) }
+        runCatchingPreservingCancellation { importInside(document, targetCodexId, onProgress) }
             .onFailure { Diagnostics.report("codex-transfer", "Codex import failed", it) }
             .getOrDefault(CodexImportResult.Failure)
     }
 
-    private suspend fun importInside(raw: String?, targetCodexId: String, onProgress: (CodexImportProgress) -> Unit): CodexImportResult {
-        if (raw.isNullOrBlank()) return CodexImportResult.Unreadable
-        val parsed = parseCodexShareFile(raw) ?: return CodexImportResult.Invalid
-        val title = parsed.title?.trim().orEmpty()
-        if (title.isBlank()) return CodexImportResult.Invalid
-
-        val entries = selectCodexShareEntries(parsed.posts.orEmpty())
+    private suspend fun importInside(document: CodexImportDocument, targetCodexId: String, onProgress: (CodexImportProgress) -> Unit): CodexImportResult {
+        val title = document.title
+        val entries = document.entries
         onProgress(CodexImportProgress(0, entries.size))
         val completed = java.util.concurrent.atomic.AtomicInteger()
         val resolvedPosts = withTimeoutOrNull(120_000L) {
@@ -129,7 +158,7 @@ class CodexTransferService constructor(
             name = title,
             posts = resolvedPosts,
         )
-        cacheCommittedPosts(resolvedPosts, cacheFullImage = false)
+        cacheCommittedPosts(resolvedPosts.filter { it.id in committed.newPosts }, cacheFullImage = false)
         return CodexImportResult.Success(
             codexId = committed.codex.codexId,
             imported = committed.acceptedPosts,

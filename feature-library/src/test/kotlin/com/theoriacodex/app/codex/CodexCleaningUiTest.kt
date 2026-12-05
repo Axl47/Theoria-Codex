@@ -112,7 +112,7 @@ class CodexCleaningUiTest {
         compose.runOnIdle { assertEquals(setOf("a", "b") to false, reviewed to cleaned) }
     }
 
-    @Test fun `a look-alike in a comparison enables Review while Remove still counts only the exact same posts (ADR 0243)`() {
+    @Test fun `a look-alike in a comparison enables Review while Remove still counts only the exact same posts (ADR 0245)`() {
         val target = Codex("target", "Collection", 1)
         var reviewed: Set<String>? = null
         compose.setContent { MaterialTheme {

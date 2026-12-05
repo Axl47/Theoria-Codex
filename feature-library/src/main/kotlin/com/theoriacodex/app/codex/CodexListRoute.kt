@@ -51,6 +51,7 @@ fun CodexListScreen(
     deletes: CodexListDeletes = CodexListDeletes(),
     reorderFailures: Flow<List<String>> = emptyFlow(),
     renameInPlace: Boolean = false,
+    onSearchLibrary: (() -> Unit)? = null,
 ) {
     val state = remember {
         CodexListUiState().apply {
@@ -78,6 +79,7 @@ fun CodexListScreen(
         onOpenCodex, onImportCodex, onDownloadCodex, onShareCodex, onFilterByTag,
         onCommitReorder, onCreateCodex, onRenameCodex, onSetAutomaticTag, onDeleteCodex,
         onCleanCodex, onMakeAvailableOffline, onLibrarySortChange, deletes.act, deletes.commit,
+        searchLibrary = onSearchLibrary,
     )
     LaunchedEffect(codices) { state.synchronizeCodices(codices) }
     if (initialActionCodexId == null) CodexListContent(presentation, state, actions, header)

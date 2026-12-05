@@ -29,7 +29,7 @@ class LibrarySimilarTrailTest {
     private val similar = TrailRequest.Similar(seed)
     private val library = TrailRequest.LibrarySimilar(seed)
 
-    @Test fun `Similar falls back to the Library when online Similar fails, finds nothing or is too slow, and then reports the Library's answer (ADR 0243)`() = runTest {
+    @Test fun `Similar falls back to the Library when online Similar fails, finds nothing or is too slow, and then reports the Library's answer (ADR 0245)`() = runTest {
         val opened = ArrayList<TrailRequest>()
         var ready = true
         suspend fun open(online: suspend () -> TrailOutcome, saved: TrailOutcome = TrailOutcome.Opened): TrailOutcome {
@@ -53,7 +53,7 @@ class LibrarySimilarTrailTest {
         assertEquals(listOf(similar, library), opened)
     }
 
-    @Test fun `without online Similar the Library opens directly, and without a ready model Similar stays online only (ADR 0243)`() = runTest {
+    @Test fun `without online Similar the Library opens directly, and without a ready model Similar stays online only (ADR 0245)`() = runTest {
         val opened = ArrayList<TrailRequest>()
         val open: suspend (TrailRequest) -> TrailOutcome = { request -> opened += request; TrailOutcome.Empty }
 
@@ -64,7 +64,7 @@ class LibrarySimilarTrailTest {
         assertEquals(listOf<TrailRequest>(similar), opened)
     }
 
-    @Test fun `the Library level lists saved look-alikes in order, skips posts no longer saved and the seed's file mirrors, honours Animated only and stops at thirty (ADR 0243)`() =
+    @Test fun `the Library level lists saved look-alikes in order, skips posts no longer saved and the seed's file mirrors, honours Animated only and stops at thirty (ADR 0245)`() =
         runTest {
             val saved = (0 until 40).associate { index ->
                 val id = PostId(SourceKey.PIXIV, "p$index")
@@ -87,7 +87,7 @@ class LibrarySimilarTrailTest {
             }
         }
 
-    @Test fun `a Library level keeps Animated only and never hides liked, saved or watched posts, and Similar specs such as For You's stay online (ADR 0243)`() {
+    @Test fun `a Library level keeps Animated only and never hides liked, saved or watched posts, and Similar specs such as For You's stay online (ADR 0245)`() {
         val parent = SearchVisibilityFilters(animatedOnly = true, hideLiked = true, hideSaved = true, hideWatched = true)
         val pager = TrailPager { error("unused") }
         val sources = object : TrailSources {

@@ -15,12 +15,14 @@ suspend fun readBoundedDocument(input: InputStream, maximumBytes: Int): ByteArra
         currentCoroutineContext().ensureActive()
         val count = input.read(buffer, 0, minOf(buffer.size, maximumBytes - output.size() + 1))
         if (count < 0) break
-        require(output.size() + count <= maximumBytes) { "Document exceeds the $maximumBytes byte limit." }
+        if (output.size() + count > maximumBytes) throw DocumentTooLargeException(maximumBytes)
         output.write(buffer, 0, count)
     }
     require(output.size() > 0) { "This document is empty." }
     return output.toByteArray()
 }
+
+class DocumentTooLargeException(maximumBytes: Int) : IllegalArgumentException("Document exceeds the $maximumBytes byte limit.")
 
 fun decodeDocumentUtf8(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()
     .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)

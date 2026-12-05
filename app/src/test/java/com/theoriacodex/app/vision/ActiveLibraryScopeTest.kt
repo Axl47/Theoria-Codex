@@ -10,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ActiveLibraryScopeTest {
-    @Test fun `the Library is the active profile's own Codices and likes, never another profile's or a virtual Codex (ADR 0243)`() = runTest {
+    @Test fun `the Library is the active profile's own Codices and likes, never another profile's or a virtual Codex (ADR 0245)`() = runTest {
         val codices = InMemoryCodexRepository()
         val own = ProfileLibraryIds.codex(DEFAULT_MAIN_PROFILE_ID, "mine")
         val likes = ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID)

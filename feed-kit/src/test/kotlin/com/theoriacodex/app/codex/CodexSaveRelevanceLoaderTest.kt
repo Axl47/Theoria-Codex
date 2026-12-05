@@ -97,7 +97,7 @@ class CodexSaveRelevanceLoaderTest {
         assertTrue(scores.single().getValue("target") > 0.0)
     }
 
-    @Test fun `tag scores come first, the picture is analysed only once a Save entry asks, and a close look lifts its Codex (ADR 0243)`() = runTest {
+    @Test fun `tag scores come first, the picture is analysed only once a Save entry asks, and a close look lifts its Codex (ADR 0245)`() = runTest {
         val repository = InMemoryCodexRepository()
         repository.ensureCodex("target", "Target")
         repository.ensureCodex("lookalikes", "Look-alikes")
@@ -123,7 +123,7 @@ class CodexSaveRelevanceLoaderTest {
         assertTrue(scores.last().getValue("lookalikes") > scores.last().getValue("target"))
     }
 
-    @Test fun `tags read by the Save entry's analysis rank the post even when no Codex has a vector (ADR 0243)`() = runTest {
+    @Test fun `tags read by the Save entry's analysis rank the post even when no Codex has a vector (ADR 0245)`() = runTest {
         val repository = InMemoryCodexRepository()
         repository.ensureCodex("target", "Target")
         val incoming = testPost(sourcePostId = "untagged", canonicalTags = emptyList())
@@ -144,7 +144,7 @@ class CodexSaveRelevanceLoaderTest {
         assertTrue(scores.last().getValue("target") > 0.0)
     }
 
-    @Test fun `the look follows Library changes and only analyses while a Save entry is open (ADR 0243)`() = runTest {
+    @Test fun `the look follows Library changes and only analyses while a Save entry is open (ADR 0245)`() = runTest {
         val repository = InMemoryCodexRepository()
         repository.ensureCodex("target", "Target")
         val ready = MutableStateFlow(false)
@@ -169,7 +169,7 @@ class CodexSaveRelevanceLoaderTest {
         assertEquals(listOf(false, false), asked)
     }
 
-    @Test fun `a Save entry handing over to the picker never restarts the picture's analysis (ADR 0243)`() = runTest {
+    @Test fun `a Save entry handing over to the picker never restarts the picture's analysis (ADR 0245)`() = runTest {
         val repository = InMemoryCodexRepository()
         repository.ensureCodex("target", "Target")
         val analysed = CompletableDeferred<Unit>()
@@ -191,7 +191,7 @@ class CodexSaveRelevanceLoaderTest {
         assertEquals(listOf(true), asked)
     }
 
-    @Test fun `an analysis outlives its closed entry through Library changes, and the next entry asks again once it ends (ADR 0243)`() = runTest {
+    @Test fun `an analysis outlives its closed entry through Library changes, and the next entry asks again once it ends (ADR 0245)`() = runTest {
         val repository = InMemoryCodexRepository()
         repository.ensureCodex("target", "Target")
         val analysed = CompletableDeferred<Unit>()

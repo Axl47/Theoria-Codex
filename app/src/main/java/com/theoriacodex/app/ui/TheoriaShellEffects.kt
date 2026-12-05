@@ -5,7 +5,6 @@ import com.theoriacodex.app.library.LibrarySection
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
-import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.pager.PagerState
@@ -120,11 +119,7 @@ internal fun ShellIncomingUriEffects(
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
     LaunchedEffect(pendingCodexImport) {
         val pending = pendingCodexImport ?: return@LaunchedEffect
-        val uri = pending.value.toUri()
-        runCatching {
-            appContext.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        shell.owners.codexImports.start(uri.toString())
+        shell.owners.codexImports.start(pending.value)
         appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending))
     }
     LaunchedEffect(shell) {

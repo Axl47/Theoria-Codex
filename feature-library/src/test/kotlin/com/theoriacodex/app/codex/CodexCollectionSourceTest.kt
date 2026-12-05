@@ -44,7 +44,7 @@ class CodexCollectionSourceTest {
         assertEquals(mapOf("a" to setOf(shared.id), "b" to emptySet()), matches)
     }
 
-    @Test fun `copy candidates come per comparison from one ask, and a failure leaves no look-alikes while the sheet keeps listening (ADR 0243)`() = runTest {
+    @Test fun `copy candidates come per comparison from one ask, and a failure leaves no look-alikes while the sheet keeps listening (ADR 0245)`() = runTest {
         val repository = InMemoryCodexRepository()
         listOf("target", "a", "b").forEach { repository.ensureCodex(it, it) }
         val asked = mutableListOf<Triple<String, String, Set<String>>>()
@@ -79,7 +79,7 @@ class CodexCollectionSourceTest {
         assertEquals(setOf(PostId(SourceKey.PIXIV, "look-alike")), seen.last()["a"])
     }
 
-    @Test fun `the cleaning Review deck shows the exact same posts first, then look-alikes, and nothing else (ADR 0243)`() {
+    @Test fun `the cleaning Review deck shows the exact same posts first, then look-alikes, and nothing else (ADR 0245)`() {
         val posts = listOf("look-alike", "exact", "unrelated", "exact-and-look-alike").map { testPost(sourcePostId = it) }
         val comparison = listOf(posts[1], posts[3]).map { CodexItem("a", it.id, 0L) }
 
