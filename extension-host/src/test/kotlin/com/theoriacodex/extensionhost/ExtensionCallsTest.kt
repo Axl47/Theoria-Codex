@@ -13,8 +13,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,6 +120,34 @@ class ExtensionCallsTest {
             assertEquals(DETACHED_THREADS, detachedStarted.get())
         } finally {
             release.countDown()
+        }
+    }
+
+    @Test(timeout = 10_000)
+    fun `an extension call past its deadline is a timeout, its blocked thread is interrupted, and the caller does not wait for it (ADR 0060)`() = runBlocking {
+        val interrupted = CountDownLatch(1)
+        val never = CountDownLatch(1)
+        val limited = ExtensionCalls("Ext", limitMs = 200) {}
+        try {
+            val started = System.nanoTime()
+            val failure = assertFailsWith<SourceAdapterException> {
+                limited.calling {
+                    try {
+                        never.await()
+                    } catch (stopped: InterruptedException) {
+                        interrupted.countDown()
+                        never.await()
+                    }
+                }
+            }
+
+            assertEquals(SourceFailureReason.TIMED_OUT, failure.reason)
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 2_000)
+            assertTrue(interrupted.await(5, TimeUnit.SECONDS))
+            val ownTimeout = assertFailsWith<SourceAdapterException> { calls.calling { withTimeout(1) { delay(1_000) } } }
+            assertEquals(SourceFailureReason.TIMED_OUT, ownTimeout.reason)
+        } finally {
+            never.countDown()
         }
     }
 

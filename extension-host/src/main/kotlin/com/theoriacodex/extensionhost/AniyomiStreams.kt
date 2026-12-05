@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class AniyomiStreams(
@@ -174,16 +173,8 @@ internal class AniyomiStreams(
         }
     }
 
-    private suspend fun <T : Any> abandoning(what: String, limitMs: Long, block: suspend () -> T): T? {
-        val work = host.detached.async { block() }
-        try {
-            val result = withTimeoutOrNull(limitMs) { work.await() }
-            if (result == null) host.log("${source.name}: $what took longer than $limitMs ms")
-            return result
-        } finally {
-            work.cancel()
-        }
-    }
+    private suspend fun <T : Any> abandoning(what: String, limitMs: Long, block: suspend () -> T): T? =
+        abandonAfter(limitMs, host.detached, block).also { if (it == null) host.log("${source.name}: $what took longer than $limitMs ms") }
 
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {

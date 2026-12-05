@@ -27,7 +27,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -285,6 +287,43 @@ class AniyomiSeriesSourceTest {
             val lookup = async(Dispatchers.Default) { streamsOf(source) }
             delay(100)
             within(1.seconds) { lookup.cancelAndJoin() }
+        }
+    }
+
+    @Test
+    fun `a dead server is interrupted at its limit, and an episode queued behind it still gets its own full limits (ADR 0055, 0060)`() = runBlocking {
+        val deadStarted = CountDownLatch(1)
+        val interrupted = CountDownLatch(1)
+        val never = CountDownLatch(1)
+        val dead = ServerSource(
+            servers = listOf(Hoster(hosterName = "Dead")),
+            videos = mapOf(
+                "Dead" to {
+                    deadStarted.countDown()
+                    try {
+                        never.await()
+                    } catch (stopped: InterruptedException) {
+                        interrupted.countDown()
+                        throw stopped
+                    }
+                    emptyList()
+                },
+            ),
+        )
+        val live = ServerSource(servers = listOf(Hoster(hosterName = "Live")), videos = mapOf("Live" to { listOf(Video("https://live.example/v.mp4", "720p")) }))
+        val oneThread = HostServices(ExtensionImages(), detached = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1)))
+        val limits = AniyomiStreams.Limits(serverMs = 300, listMs = 300)
+        try {
+            val first = async(Dispatchers.Default) { runCatching { AniyomiSeriesSource(dead, oneThread, limits).media(SeriesEntry("/episode/1", "Episode 1")) } }
+            check(deadStarted.await(5, TimeUnit.SECONDS))
+
+            val second = AniyomiSeriesSource(live, oneThread, limits).media(SeriesEntry("/episode/2", "Episode 2")) as EntryMedia.Streams
+
+            assertEquals(listOf("720p · Live"), second.streams.map { it.label })
+            assertTrue(interrupted.await(5, TimeUnit.SECONDS))
+            assertEquals("No server answered in time", first.await().exceptionOrNull()?.message)
+        } finally {
+            never.countDown()
         }
     }
 
