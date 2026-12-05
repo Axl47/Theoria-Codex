@@ -156,14 +156,16 @@
     return { kind: 'update' };
   }
 
-  var SITE_ADDRESS = /^https:\/\/([a-z0-9.-]{1,253})(?::([1-9][0-9]{0,4}))?((?:\/[^\/?#\s\x00-\x1F\x7F-\x9F]+)*)$/;
+  var SITE_ADDRESS = /^https:\/\/([a-z0-9.-]{1,253})(?::([1-9][0-9]{0,4}))?((?:\/[^\/?#\x00-\x1F\x7F-\x9F]+)*)$/;
   var SITE_HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+  var SITE_PAGE_SEGMENTS = ['index.php', 'posts', 'post', 'tags', 'pools', 'wiki_pages', 'artists', 'comments'];
 
   function siteUrl(value) {
     var match = value === null || value.length > 2048 ? null : SITE_ADDRESS.exec(value);
     if (!match || !match[1].split('.').every(function (label) { return SITE_HOST_LABEL.test(label); })) return null;
     var host = match[1], port = match[2], path = match[3];
     if (port && (Number(port) > 65535 || port === '443')) return null;
+    if (path.split('/').some(function (segment) { return SITE_PAGE_SEGMENTS.indexOf(segment.toLowerCase()) >= 0; })) return null;
     var sourceIdLength = 7 + host.replace(/^www\./, '').length + (port ? 3 + port.length : 0) + (path ? 11 : 0);
     return sourceIdLength > 96 ? null : { value: value, host: port ? host + ':' + port : host };
   }
