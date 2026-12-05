@@ -121,20 +121,20 @@ private fun SiteRow(site: CustomSiteSummary, retest: RetestStatus?, working: Boo
             onClick = { onAction(CustomSitesAction.StartEdit(site.sourceId)) },
             trailing = { RetestTrailing(site.label, retest, working) { onAction(CustomSitesAction.Retest(site.sourceId)) } },
         )
-        RetestFailure(retest, site.host, onAction, KeyAction(site.sourceId, site.hasCredentials))
+        RetestFailure(retest, site.sourceId, onAction, KeyAction(site.sourceId, site.hasCredentials))
     }
 }
 
 internal data class KeyAction(val sourceId: String, val hasKey: Boolean)
 
 @Composable
-internal fun RetestFailure(retest: RetestStatus?, host: String, onAction: (CustomSitesAction) -> Unit, keyAction: KeyAction? = null) {
+internal fun RetestFailure(retest: RetestStatus?, sourceId: String, onAction: (CustomSitesAction) -> Unit, keyAction: KeyAction? = null) {
     if (retest !is RetestStatus.Done || retest.ok) return
     AnnouncedText(retest.message, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), error = true)
     val offeredKey = keyAction?.takeIf { retest.needsKey || (retest.blocked && !it.hasKey) }
     Row(Modifier.padding(start = 4.dp)) {
         if (retest.blocked) {
-            TextButton(onClick = { onAction(CustomSitesAction.StartVerification(host)) }) { Text(VERIFY_IN_BROWSER_LABEL) }
+            TextButton(onClick = { onAction(CustomSitesAction.StartVerification(sourceId)) }) { Text(VERIFY_IN_BROWSER_LABEL) }
         }
         offeredKey?.let { action ->
             TextButton(onClick = { onAction(CustomSitesAction.StartEdit(action.sourceId, expandKeys = true)) }) {

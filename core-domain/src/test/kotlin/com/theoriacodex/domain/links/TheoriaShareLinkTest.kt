@@ -1,6 +1,8 @@
 package com.theoriacodex.domain.links
 
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.source.SiteAddress
+import com.theoriacodex.domain.source.SiteAddressParse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -225,6 +227,33 @@ class TheoriaShareLinkTest {
     private fun parseParams(params: String): TheoriaShareLinkParse = TheoriaShareLinks.parse(parseUri(params))
 
     private fun parseUri(params: String): String = "https://theoria.axor.dev/open/#$params"
+
+    @Test
+    fun `a custom site link carries only its canonical https address (ADR 0243)`() {
+        val address = (SiteAddress.parse("https://Booru.Example.org:8443/sub/posts?page=2&api_key=secret") as SiteAddressParse.Valid).address
+        val vector = "https://theoria.axor.dev/open/#v=1&t=site&url=https%3A%2F%2Fbooru.example.org%3A8443%2Fsub"
+
+        assertEquals(vector, TheoriaShareLinks.encode(TheoriaShareLink.CustomSite(address)))
+        assertMatched(TheoriaShareLink.CustomSite(address), vector)
+        assertMatched(TheoriaShareLink.CustomSite(address), "theoriacodex://open/#v=1&t=site&url=https%3A%2F%2Fbooru.example.org%3A8443%2Fsub&key=x&user=y&ua=z")
+        listOf(
+            "booru.example.org",
+            "http%3A%2F%2Fbooru.example.org",
+            "https%3A%2F%2Fme%40booru.example.org",
+            "https%3A%2F%2F%5B%3A%3A1%5D",
+            "https%3A%2F%2Fbooru.example.org%0A",
+            "https%3A%2F%2Fbooru.example.org%2Fa%C2%85b",
+            "",
+        ).forEach { assertEquals(it, TheoriaShareLinkParse.Invalid, parseParams("v=1&t=site&url=$it")) }
+        assertEquals(TheoriaShareLinkParse.UnsupportedVersion, parseParams("v=2&t=site&url=https%3A%2F%2Fbooru.example.org"))
+        assertEquals(vector, TheoriaShareLinks.customSiteShareUrl("https://booru.example.org:8443/sub"))
+        assertNull(TheoriaShareLinks.customSiteShareUrl("https://booru.example.org/a\u0085b"))
+    }
+
+    @Test
+    fun `shared titles lose direction overrides as well as control characters (ADR 0243)`() {
+        assertEquals("a b", TheoriaShareLinks.normalizeSeriesForShare(mangaLink.copy(title = "a\u202Eb\u2066")).title)
+    }
 
     private fun assertMatched(expected: TheoriaShareLink, uri: String) {
         assertEquals(uri, TheoriaShareLinkParse.Matched(expected), TheoriaShareLinks.parse(uri))

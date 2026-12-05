@@ -38,7 +38,7 @@ interface CustomSitesController {
 
     val setupRequest: StateFlow<SitesRequest?>
 
-    fun requestSetup(address: String, linkAfterSetup: String? = null)
+    fun requestSetup(address: String, linkAfterSetup: String? = null, probe: Boolean = true)
 
     fun requestKeyEntry(sourceId: String)
 
@@ -50,7 +50,7 @@ interface CustomSitesController {
 }
 
 sealed interface SitesRequest {
-    data class Add(val address: String, val linkAfterSetup: String? = null) : SitesRequest
+    data class Add(val address: String, val linkAfterSetup: String? = null, val probe: Boolean = true) : SitesRequest
     data class EnterKey(val sourceId: String) : SitesRequest
 }
 

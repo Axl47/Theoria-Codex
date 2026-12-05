@@ -24,7 +24,7 @@ internal fun BuiltInSiteRow(
             onClick = { onAction(CustomSitesAction.OpenBuiltIn(site.source)) },
             trailing = { RetestTrailing(site.label, retest, site.working) { onAction(CustomSitesAction.Retest(site.source.id)) } },
         )
-        RetestFailure(retest, site.host, onAction)
+        RetestFailure(retest, site.source.id, onAction)
     }
 }
 
@@ -46,7 +46,7 @@ internal fun BuiltInSitePage(site: BuiltInSiteSummary, retest: RetestStatus?, ac
                 SettingsRow(
                     title = VERIFY_IN_BROWSER_LABEL,
                     summary = "This site is asking for a browser check".takeIf { site.needsVerification },
-                    onClick = { onAction(CustomSitesAction.StartVerification(site.host)) },
+                    onClick = { onAction(CustomSitesAction.StartVerification(site.source.id)) },
                 )
             }
         }
