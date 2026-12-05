@@ -23,6 +23,9 @@
 - Back on a tab no longer triggers actions belonging to another, hidden tab.
 - Followed series covers stay still while Series checks for updates.
 - Swiping cards in triage and dragging to save targets stays smoother during the drag.
+- A GIF or Pixiv animation download that hits a brief server error or rate limit now retries instead of failing.
+- A GIF or animation downloaded again while still on screen stays cached after the app restarts instead of downloading once more.
+- A Pixiv animation cached just before the app closed now plays offline after a restart instead of needing a sign-in and network.
 
 ## [2.2.0] - 2026-12-03
 

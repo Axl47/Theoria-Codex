@@ -69,7 +69,7 @@ class ViewerGifDroppedDecoderTest {
                         exchange.sendResponseHeaders(200, 0)
                         exchange.responseBody.holdBeforeFirstFrame(solidGif()) { holding += index; closeAll.count == 0L }
                     } else {
-                        exchange.sendResponseHeaders(500, -1)
+                        exchange.sendResponseHeaders(404, -1)
                     }
                     return@use
                 }

@@ -9,24 +9,32 @@ internal class SpoolFiles(
     private val maxAgeMs: Long,
     private val clock: () -> Long,
 ) {
-    private val inherited by lazy { onDisk().filter { '.' !in it.name && fresh(it) }.mapTo(HashSet(), File::getName) }
+    private val inherited = HashMap<String, File>()
+    private var listed = false
 
-    fun claimInherited(key: String): Boolean = inherited.remove(key)
+    fun claimInherited(key: String): File? = inherited().remove(key)
 
-    fun inherits(key: String): Boolean = key in inherited
+    fun inherits(key: String): Boolean = key in inherited()
+
+    fun forgetInherited() {
+        listed = true
+        inherited.clear()
+    }
 
     fun prepare(
         key: String,
         generation: Long,
-        wasInherited: Boolean,
+        earlierRun: File?,
         doomedHere: List<SpoolEntry>,
         seed: (File) -> Boolean,
     ): Pair<File, Long?> {
         directory.mkdirs()
         val plain = File(directory, key)
-        val adoptable = wasInherited && fresh(plain)
-        ofKey(key) { file -> adoptable && file == plain || doomedHere.any { it.owns(file) } }.forEach(File::delete)
-        val plainFree = doomedHere.none { it.owns(plain) } && !plain.exists()
+        val candidate = earlierRun?.takeIf(::fresh)
+        val othersGone = ofKey(key) { file -> file == candidate || doomedHere.any { it.owns(file) } }.map(File::delete).all { it }
+        val adoptable = candidate != null && othersGone && (candidate == plain || candidate.renameTo(plain))
+        if (candidate != null && !adoptable) candidate.delete()
+        val plainFree = doomedHere.none { it.finalFile.value != null } && !plain.exists()
         val final = if (adoptable || plainFree) plain else File(directory, "$key.$generation$FINAL_SUFFIX")
         var seededNow = false
         if (!final.exists()) {
@@ -60,6 +68,22 @@ internal class SpoolFiles(
         val bytes = files.sumOf(File::length)
         return bytes.takeIf { files.all(File::exists) }
     }
+
+    private fun inherited(): MutableMap<String, File> {
+        if (!listed) {
+            listed = true
+            inherited += adoptable(onDisk())
+        }
+        return inherited
+    }
+
+    private fun adoptable(listing: List<File>): Map<String, File> =
+        listing.mapNotNull { file -> adoptionRank(file)?.takeIf { fresh(file) }?.let { rank -> file to rank } }
+            .groupBy { (file, _) -> keyOf(file) }
+            .mapValues { (_, ranked) -> ranked.maxBy { (_, rank) -> rank }.first }
+
+    private fun adoptionRank(file: File): Long? =
+        if ('.' !in file.name) 0L else file.name.removeSuffix(FINAL_SUFFIX).takeIf { it != file.name }?.substringAfter('.')?.toLongOrNull()
 
     private fun media(file: File): Boolean = runCatching { validateOfflineMediaFile(file) }.isSuccess
 }

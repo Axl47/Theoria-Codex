@@ -163,7 +163,7 @@ internal data class SpoolState private constructor(
         val refused = rangeRefused(claimId)
         if (claim(claimId) == null || refused.rangesRefused) return refused
         return refused.copy(
-            pausedUntil = pausedUntil?.takeIf { it - nowNanos > 0 } ?: (nowNanos + TimeUnit.MILLISECONDS.toNanos(policy.backoffMs)),
+            pausedUntil = pausedFrom(nowNanos),
             claims = claims.filter { it.sequential || it.reserved > it.start },
         )
     }
@@ -175,10 +175,10 @@ internal data class SpoolState private constructor(
     fun fail(claimId: Long, cause: SpoolFailure): SpoolState =
         if (claim(claimId) == null) this else end(SpoolOutcome.Failed).copy(failure = cause)
 
-    fun attemptFailed(claimId: Long, cause: SpoolFailure): SpoolState = when {
+    fun attemptFailed(claimId: Long, cause: SpoolFailure, throttledAt: Long? = null): SpoolState = when {
         claim(claimId) == null -> this
         failures >= policy.maxFailures -> fail(claimId, cause)
-        else -> copy(failures = failures + 1).release(claimId)
+        else -> copy(failures = failures + 1, pausedUntil = throttledAt?.let(::pausedFrom) ?: pausedUntil).release(claimId)
     }
 
     fun lost(cause: SpoolFailure): SpoolState = end(SpoolOutcome.Failed).copy(failure = cause)
@@ -205,6 +205,9 @@ internal data class SpoolState private constructor(
         policy = policy,
         pausedUntil = pausedUntil,
     )
+
+    private fun pausedFrom(nowNanos: Long): Long =
+        pausedUntil?.takeIf { it - nowNanos > 0 } ?: (nowNanos + TimeUnit.MILLISECONDS.toNanos(policy.backoffMs))
 
     private fun completedIfWhole(): SpoolState {
         val length = totalLength

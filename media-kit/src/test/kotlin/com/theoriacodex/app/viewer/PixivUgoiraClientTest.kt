@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
+import com.theoriacodex.app.media.spool.SpoolPolicy
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -362,7 +363,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `metadata and archive requests retry an I-O failure, 429 and 5xx with growing waits, then stop (ADR 0112)`() = runIo {
+    fun `metadata requests retry an I-O failure, 429 and 5xx with growing waits, archive requests leave 429 and 5xx to the spool, and both stop (ADR 0112)`() = runIo {
         val metadataAt = mutableListOf<Long>()
         val zipAt = mutableListOf<Long>()
         val metadataAnswers = ArrayDeque(listOf<() -> TextResponse>({ throw IOException("reset") }, { TextResponse(503, "") }))
@@ -378,15 +379,16 @@ class PixivUgoiraClientTest {
         })
 
         assertTrue(client.load("retried", UgoiraSizeBucket.CARD).isSuccess)
-        listOf(metadataAt, zipAt).forEach { times ->
-            assertEquals(3, times.size)
-            val waits = times.zipWithNext { earlier, later -> (later - earlier) / 1_000_000 }
-            assertTrue("Each retry waits, and longer than the last: $waits", waits[0] >= 50 && waits[1] > waits[0])
-        }
+        assertEquals(3, metadataAt.size)
+        val metadataWaits = metadataAt.zipWithNext { earlier, later -> (later - earlier) / 1_000_000 }
+        assertTrue("Each retry waits, and longer than the last: $metadataWaits", metadataWaits[0] >= 50 && metadataWaits[1] > metadataWaits[0])
+        assertEquals(3, zipAt.size)
+        val zipWaits = zipAt.zipWithNext { earlier, later -> (later - earlier) / 1_000_000 }
+        assertTrue("The spool waits out a 429 before its next try: $zipWaits", zipWaits[0] >= 50)
 
         val failing = ScriptedMediaHost(ByteArray(0)).apply { status = 500 }
         assertTrue(temporaryFolder.fixtureClient(host = failing).load("down", UgoiraSizeBucket.CARD).isFailure)
-        assertTrue("A failing archive is retried before the load gives up", failing.requests.size > 1)
+        assertEquals("The spool alone retries a failing archive, four tries in all", SpoolPolicy().maxFailures + 1, failing.requests.size)
     }
 
     @Test

@@ -311,11 +311,8 @@ class PixivUgoiraClient constructor(
     suspend fun clearDisposableCache(): Boolean = withContext(Dispatchers.IO) {
         releaseMemoryCaches()
         spool.clear()
-        synchronized(metadataLock) {
-            val held = spool.keysOnDisk() + openArchives.keys
-            metadataDirectory.listFiles().orEmpty().filterNot { file -> archiveKey(file) in held }.forEach(File::delete)
-            held.isEmpty()
-        }
+        val released = synchronized(metadataLock) { pruneMetadata(metadataDirectory.listFiles().orEmpty()) }
+        released && spool.byteCount() == 0L
     }
 
     fun releaseMemoryCaches() = synchronized(cacheLock) {
@@ -437,7 +434,7 @@ class PixivUgoiraClient constructor(
                     didRefreshAfterAuthFailure = didRefreshAfterAuthFailure || current != null
                 }
 
-                attempt < UGOIRA_NETWORK_MAX_ATTEMPTS - 1 && (status == null || isRetryableUgoiraStatus(status)) -> {
+                attempt < UGOIRA_NETWORK_MAX_ATTEMPTS - 1 && status == null -> {
                     delay(ugoiraRetryDelayMs(attempt))
                 }
 
@@ -487,23 +484,25 @@ class PixivUgoiraClient constructor(
     private fun persistMetadata(postId: String, metadata: ParsedMetadata) {
         val file = metadataFile(postId)
         val record = metadata.record().takeIf { it.length <= UGOIRA_METADATA_MAX_CHARS }
-        if (record == null || file.isFile && runCatching(file::readText).getOrNull() == record) {
-            file.setLastModified(System.currentTimeMillis())
-            return
-        }
+        if (record == null || file.isFile && runCatching(file::readText).getOrNull() == record) return
         metadataDirectory.mkdirs()
         val temporary = File(metadataDirectory, ".${file.name}.${System.nanoTime()}.tmp")
         try {
             runCatching {
                 temporary.writeText(record)
                 temporary.renameTo(file)
-                val cached = spool.keysOnDisk()
-                metadataDirectory.listFiles().orEmpty().sortedByDescending(File::lastModified)
-                    .drop(UGOIRA_METADATA_MAX_FILES).filterNot { archiveKey(it) in cached }.forEach(File::delete)
+                val lists = metadataDirectory.listFiles().orEmpty()
+                if (lists.size > UGOIRA_METADATA_MAX_FILES) pruneMetadata(lists)
             }
         } finally {
             temporary.delete()
         }
+    }
+
+    private fun pruneMetadata(lists: Array<out File>): Boolean {
+        val held = spool.knownKeys() + openArchives.keys
+        lists.filterNot { file -> archiveKey(file) in held }.forEach(File::delete)
+        return held.isEmpty()
     }
 
     private fun archiveKey(metadataFile: File): String? = runCatching { archiveKey(parseMetadata(metadataFile.readText()).zipUrl) }.getOrNull()
