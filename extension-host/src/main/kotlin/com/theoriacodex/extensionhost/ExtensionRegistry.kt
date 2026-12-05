@@ -121,7 +121,16 @@ class ExtensionRegistry(
     }
 
     private suspend fun ownerSettles(key: SourceKey, owner: String): Boolean {
-        if (wanted.add(owner) || offer == null) refresh(offer?.packages)
+        val newlyWanted = wanted.add(owner)
+        if (newlyWanted || offer == null) {
+            var refreshed = false
+            try {
+                refresh(offer?.packages)
+                refreshed = true
+            } finally {
+                if (newlyWanted && !refreshed) wanted -= owner
+            }
+        }
         if (offer?.find(key) != null) return true
         if (offer?.packages.orEmpty().none { it.identity == owner }) return false
         val code = loaded.entries.firstOrNull { it.key.identity == owner }?.value
@@ -271,7 +280,7 @@ class ExtensionRegistry(
             error.cause ?: error
         } catch (_: TimeoutException) {
             task.cancel(true)
-            TimeoutException("Took longer than ${limitMs / MILLIS_PER_SECOND} s")
+            TimeoutException(tookLongerThan(limitMs))
         }
         Diagnostics.report(LOG_AREA, "Skipped $what", failure)
         return Result.failure(failure)
@@ -281,7 +290,6 @@ class ExtensionRegistry(
 
     private companion object {
         const val LIMIT_MS = 15_000L
-        const val MILLIS_PER_SECOND = 1_000L
         const val NOT_SIGNED = "Not signed"
         const val NO_SOURCES = "No sources"
         const val LOG_AREA = "extensions"

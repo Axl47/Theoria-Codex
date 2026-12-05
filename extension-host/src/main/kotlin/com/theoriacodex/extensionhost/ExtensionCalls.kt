@@ -42,8 +42,7 @@ internal class ExtensionCalls(
 ) {
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
     suspend fun <T : Any> calling(block: suspend () -> T): T = try {
-        withContext(Dispatchers.IO) { abandonAfter(limitMs, callScope, block) }
-            ?: throw SourceAdapterException(SourceFailureReason.TIMED_OUT, "Took longer than ${limitMs / MILLIS_PER_SECOND} s")
+        boundedExtensionCall(limitMs, block) ?: throw SourceAdapterException(SourceFailureReason.TIMED_OUT, tookLongerThan(limitMs))
     } catch (error: Throwable) {
         throw failure(extensionFailure(error))
     }
@@ -79,13 +78,19 @@ internal class ExtensionCalls(
 
     companion object {
         const val CALL_LIMIT_MS = 120_000L
-        private const val MILLIS_PER_SECOND = 1_000L
         private const val HTTP_TOO_MANY_REQUESTS = 429
         private const val HTTP_FORBIDDEN = 403
         private const val OKHTTP_CALL_TIMEOUT = "timeout"
         private const val LOG_AREA = "extensions"
     }
 }
+
+internal suspend fun <T : Any> boundedExtensionCall(limitMs: Long = ExtensionCalls.CALL_LIMIT_MS, block: suspend () -> T): T? =
+    withContext(Dispatchers.Default) { abandonAfter(limitMs, callScope, block) }
+
+internal fun tookLongerThan(limitMs: Long) = "Took longer than ${limitMs / MILLIS_PER_SECOND} s"
+
+private const val MILLIS_PER_SECOND = 1_000L
 
 private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

@@ -55,7 +55,12 @@ internal class MihonImages(
             name = ""
         }
         val listed = blockingFor(caller) {
-            withContext(Dispatchers.IO) { listings.share(chapterUrl) { source.getPageList(chapter).onEach { pageAddress(chapter, it) } } }
+            withContext(Dispatchers.IO) {
+                listings.share(chapterUrl) {
+                    boundedExtensionCall { source.getPageList(chapter).onEach { pageAddress(chapter, it) } }
+                        ?: throw IOException(tookLongerThan(ExtensionCalls.CALL_LIMIT_MS))
+                }
+            }
         }
         pages[address] ?: listed.firstOrNull { it.index == index } ?: throw IOException("The chapter no longer has this page")
     }

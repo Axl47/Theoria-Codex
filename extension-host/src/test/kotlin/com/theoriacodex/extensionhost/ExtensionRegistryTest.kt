@@ -141,6 +141,21 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `a lookup stopped while its recorded extension loads finds the source when asked again (ADR 0062)`() = runBlocking {
+        twoExtensionsOn()
+        store.choices = store.choices.copy(owners = mapOf("custom_mihon_1" to "a", "custom_mihon_2" to "b"))
+        var reads = 0
+        val stopping = object : ExtensionChoiceStore by store {
+            override suspend fun choices(): ExtensionChoices = if (++reads == 4) throw CancellationException("stopped") else store.choices()
+        }
+        val registry = ExtensionRegistry({ onDevice.toList() }, { extension, host -> hosted(extension, host) }, stopping, images, { error("No settings") }, { deviceLanguages }, limitMs = 500)
+
+        assertEquals("custom_mihon_1", registry.source(MihonKind.sourceKey(1), searchAll = false)?.key?.id)
+        assertTrue(runCatching { registry.source(MihonKind.sourceKey(2), searchAll = false) }.exceptionOrNull() is CancellationException)
+        assertEquals("custom_mihon_2", registry.source(MihonKind.sourceKey(2), searchAll = false)?.key?.id)
+    }
+
+    @Test
     fun `a source whose recorded extension left the device is found under the one that offers it now (ADR 0062)`() = runBlocking {
         twoExtensionsOn()
         store.choices = store.choices.copy(owners = mapOf("custom_mihon_2" to "renamed-away"))
