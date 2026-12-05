@@ -191,6 +191,33 @@ class CodexSaveRelevanceLoaderTest {
         assertEquals(listOf(true), asked)
     }
 
+    @Test fun `an analysis outlives its closed entry through Library changes, and the next entry asks again once it ends (ADR 0243)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex("target", "Target")
+        val analysed = CompletableDeferred<Unit>()
+        val asked = mutableListOf<Boolean>()
+        val library = MutableStateFlow(mapOf("target" to saved("cat")))
+        val loader = CodexSaveRelevanceLoader(
+            repository, backgroundScope, StandardTestDispatcher(testScheduler),
+            likeness = likeness { analyse -> asked += analyse; if (analyse) analysed.await(); emptyMap() },
+        ) { library }
+        val posts = listOf(post("one", "cat"))
+        backgroundScope.launch { loader.observe(posts, null).collect() }
+
+        val sheet = backgroundScope.launch { loader.observe(posts, null, analyse = true).collect() }
+        runCurrent()
+        sheet.cancel()
+        library.value = mapOf("target" to saved("cat") + post("new", "cat"))
+        runCurrent()
+        analysed.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(true, true), asked)
+
+        backgroundScope.launch { loader.observe(posts, null, analyse = true).collect() }
+        runCurrent()
+        assertEquals(listOf(true, true, true), asked)
+    }
+
     private fun likeness(ready: MutableStateFlow<Boolean> = MutableStateFlow(true), answer: suspend (Boolean) -> Map<String, List<Float>>) = object : PictureLikeness {
         override val ready = ready
         override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed

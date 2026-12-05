@@ -119,21 +119,25 @@ class CodexSaveRelevanceLoader(
         return combine(likeness.ready, analysis.upgrades, library) { ready, _, saved -> saved.takeIf { ready } }.transformLatest { saved ->
             saved ?: return@transformLatest emit(look(null))
             val targets = saved.codexIds.filterNotTo(HashSet()) { it.startsWith(LIKES_PREFIX) || it.startsWith(VIRTUAL_CODEX_PREFIX) }
-            val best = runCatchingPreservingCancellation { likeness.saveLikeness(posts, analysis.pass(), targets) }.getOrNull()
+            val analyse = analysis.begin()
+            val best = runCatchingPreservingCancellation { likeness.saveLikeness(posts, analyse, targets) }.getOrNull()
+            if (analyse) analysis.finish()
             emit(look(best?.let(::codexVisualEvidence)))
         }.onStart { emit(look(null)) }.distinctUntilChanged()
     }
 
     private class Analysis(open: Boolean) {
         private var entries = if (open) 1 else 0
-        private var analysed = false
+        private var running = false
         val upgrades = MutableStateFlow(0)
 
-        fun open() = synchronized(this) { if (entries++ == 0 && !analysed) upgrades.value++ }
+        fun open() = synchronized(this) { if (entries++ == 0 && !running) upgrades.value++ }
 
         fun close() = synchronized(this) { entries-- }
 
-        fun pass(): Boolean = synchronized(this) { (entries > 0).also { analysed = it } }
+        fun begin(): Boolean = synchronized(this) { (entries > 0 || running).also { running = it } }
+
+        fun finish() = synchronized(this) { running = false }
     }
 
     private data class Look(val visual: Map<String, Double>?, val tags: Map<PostId, List<PredictedTag>>)
