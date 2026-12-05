@@ -39,6 +39,7 @@ Keep minor and patch components below 100 so the Android version-code formula re
 ## Release-Note Writing Convention
 
 - Start with `## Highlights`: 2–4 short bullets summarizing the update's main user-visible outcomes and benefits. Prefer plain language over feature inventories or implementation detail. For a small patch, one useful highlight is enough.
+- End `## Highlights` with a closing bullet noting the scale of bug fixes and performance improvements in the update when it includes them (for example, "Plus more than 30 bug fixes and performance improvements."), grounded in the actual user-visible changes.
 - Follow with `## New`, `## Improvements`, `## Fixes`, and `## Known Issues` only when relevant. These sections explain the specific behaviors, options, limitations, and fixes behind the summary; do not repeat highlight sentences verbatim.
 - Highlights is the concise overview, not an exhaustive list. Smaller changes may appear only in the detailed sections. Keep known issues explicit in their own section.
 - Use the exact heading `Highlights` so the app presents it as the prominent summary card. The app initially collapses the other sections under “Full details” when Highlights is present. Notes without Highlights remain readable as ordinary sections.
