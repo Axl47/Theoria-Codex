@@ -267,8 +267,8 @@ android {
         targetSdk = libs.versions.androidCompileSdk.get().toInt()
         // Keep this calculation aligned with MainReleaseTagParser and the release workflow:
         // 1_500_000_000 + major * 10_000 + minor * 100 + patch.
-        versionCode = 1_500_020_200
-        versionName = "2.2.0"
+        versionCode = 1_500_020_300
+        versionName = "2.3.0"
         if (versionCodeOverride != null) {
             versionCode = versionCodeOverride
         }

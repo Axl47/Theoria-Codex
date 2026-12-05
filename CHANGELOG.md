@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-05
+
 ### Added
 
 - Revisit your year in Stats with a profile-scoped Yearly Recap covering time in app, an interactive saving rhythm and archive view, media mix, expandable top Codices, visual most-revisited and top-sources showcases (opening as swipeable Viewer lists), distinctive tags and seasonal shifts, clickable top creators with source icons, top-10 manga and anime highlights (including estimated anime watch time from episode lengths), and a screenshot-ready summary card with a Hide artwork toggle.
