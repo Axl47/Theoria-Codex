@@ -1,0 +1,217 @@
+package com.theoriacodex.app.vision
+
+import com.theoriacodex.data.repository.CodexSignatureRow
+import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.data.repository.LibrarySignatures
+import com.theoriacodex.data.repository.SignatureRow
+import com.theoriacodex.data.repository.StoredSignature
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.vision.CopyKind
+import com.theoriacodex.domain.vision.LikenessSearch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LibraryLikenessTest {
+    private val signatures = FakeLibrarySignatures()
+    private val ready = MutableStateFlow(true)
+    private var model = "m"
+    private val remembered = HashMap<PostId, PictureResult>()
+    private val analysed = ArrayList<PostId>()
+    private var analysis: PictureResult = PictureResult.Unreachable
+
+    @Test fun `similar ranks the Library by likeness and shows each picture once, never the seed, its copies or excluded posts (ADR 0243)`() =
+        runTest {
+            signatures.stored[id("seed")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
+            signatures.library("seed", 0L, vector(1f, 0f, 0f))
+            signatures.library("copy-of-seed", 1L, vector(0.99f, 0.01f, 0f))
+            signatures.library("excluded", 999L, vector(1f, 0f, 0f))
+            signatures.library("a", 0xFF00L, vector(0.9f, 0.1f, 0f))
+            signatures.library("same-picture-as-a", 0xFF01L, vector(0.95f, 0.05f, 0f))
+            signatures.library("far", null, vector(0f, 1f, 0f))
+            signatures.library("hash-only", 0x123L, null)
+
+            val found = engine(pageSize = 2).similar(post("seed"), limit = 10, analyse = false, exclude = setOf(id("excluded")))
+
+            assertEquals(listOf("same-picture-as-a", "far"), (found as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
+        }
+
+    @Test fun `the seed comes from storage, then this session, then an analysis only when allowed (ADR 0243)`() = runTest {
+        signatures.library("other", null, vector(1f, 0f))
+        signatures.stored[id("unreadable")] = StoredSignature(hash = null, analysed = true, embedding = null)
+        remembered[id("seen")] = PictureResult.Analysed(emptyList(), vector(1f, 0f))
+        val engine = engine()
+
+        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("unreadable"), 5, analyse = true))
+        assertEquals(listOf("other"), (engine.similar(post("seen"), 5, analyse = true) as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
+        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("new"), 5, analyse = false))
+        assertTrue(analysed.isEmpty())
+
+        assertEquals(LikenessSearch.Failed, engine.similar(post("new"), 5, analyse = true))
+        analysis = PictureResult.Unanalysable
+        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("new"), 5, analyse = true))
+        analysis = PictureResult.Analysed(emptyList(), vector(1f, 0f))
+        assertEquals(1, (engine.similar(post("new"), 5, analyse = true) as LikenessSearch.Found).matches.size)
+        assertEquals(3, analysed.size)
+    }
+
+    @Test fun `similar fails without a ready model or when the model changes during the scan (ADR 0243)`() = runTest {
+        signatures.stored[id("seed")] = StoredSignature(null, true, vector(1f, 0f))
+        signatures.library("other", null, vector(1f, 0f))
+        ready.value = false
+        assertEquals(LikenessSearch.Failed, engine().similar(post("seed"), 5, analyse = true))
+
+        ready.value = true
+        signatures.onRead = { model = "replaced" }
+        assertEquals(LikenessSearch.Failed, engine().similar(post("seed"), 5, analyse = true))
+    }
+
+    @Test fun `copies lists the same picture by hash distance, then near copies by likeness, and only trusts an embedding of the current model (ADR 0243)`() =
+        runTest {
+            signatures.library("same-3", 0b111L, vector(0f, 1f))
+            signatures.library("same-0", 0L, null)
+            signatures.library("near-close-hash", 0x3FFL, vector(0.97f, 0.243f))
+            signatures.library("near-no-hash", null, vector(0.99f, 0.14f))
+            signatures.library("look-alike-far-hash", 0xFFFFFL, vector(1f, 0f))
+            signatures.library("unrelated", 0xFFFFFFFFL, vector(0f, 1f))
+            val engine = engine()
+
+            val copies = engine.copies(0L, vector(1f, 0f), "m")
+            assertEquals(
+                listOf("same-0" to CopyKind.SamePicture, "same-3" to CopyKind.SamePicture, "near-no-hash" to CopyKind.NearCopy, "near-close-hash" to CopyKind.NearCopy),
+                copies.map { it.postId.sourcePostId to it.kind },
+            )
+            assertEquals(null, copies.first().likeness)
+
+            assertEquals(listOf("same-0", "same-3"), engine.copies(0L, vector(1f, 0f), "older").map { it.postId.sourcePostId })
+            assertEquals(
+                listOf("look-alike-far-hash", "near-no-hash", "near-close-hash"),
+                engine.copies(null, vector(1f, 0f), "m").map { it.postId.sourcePostId },
+            )
+            assertTrue(engine.copies(null, vector(1f, 0f), "older").isEmpty())
+            assertTrue(engine.copies(null, null, null).isEmpty())
+        }
+
+    @Test fun `codex likeness keeps each Codex's best few and credits every Codex holding a picture (ADR 0243)`() = runTest {
+        signatures.codex("a", "shared", null, vector(1f, 0f))
+        signatures.codex("b", "shared", null, vector(1f, 0f))
+        signatures.codex("a", "x", null, vector(0f, 1f))
+        signatures.codex("a", "y", null, vector(0.6f, 0.8f))
+        signatures.codex("a", "no-vector", 5L, null)
+        signatures.codex("c", "elsewhere", null, vector(1f, 0f))
+
+        val scores = engine().codexLikeness(vector(1f, 0f), "m", setOf("a", "b"), perCodex = 2)
+
+        assertEquals(setOf("a", "b"), scores.keys)
+        assertEquals(2, scores.getValue("a").size)
+        assertEquals(1f, scores.getValue("a")[0], 0.01f)
+        assertEquals(0.6f, scores.getValue("a")[1], 0.01f)
+        assertEquals(1, scores.getValue("b").size)
+        assertTrue(engine().codexLikeness(vector(1f, 0f), "older", setOf("a"), perCodex = 2).isEmpty())
+    }
+
+    @Test fun `cleaning candidates are target posts with the same picture or a hash-close look-alike elsewhere, never just the identical post (ADR 0243)`() =
+        runTest {
+            val groups = mapOf(
+                "identical" to hash("97b750923ceb3ffd"), "same" to hash("216363698b529b4a"), "look-alike" to hash("ea7b5bf55eb561a4"),
+                "weak" to hash("795b929e9a9a80fd"), "far" to hash("94b2b8fda02f34a6"),
+            )
+            groups.forEach { (name, hash) -> signatures.codex("target", name, hash, vector(1f, 0f)) }
+            signatures.codex("target", "unhashed", null, vector(1f, 0f))
+            signatures.codex("other", "identical", groups.getValue("identical"), vector(1f, 0f))
+            signatures.codex("other", "copy-of-same", groups.getValue("same") xor 0b11L, vector(0f, 1f))
+            signatures.codex("other", "copy-of-look-alike", groups.getValue("look-alike") xor 0x3FFL, vector(0.97f, 0.243f))
+            signatures.codex("other", "copy-of-weak", groups.getValue("weak") xor 0x3FL, vector(0.8f, 0.6f))
+            signatures.codex("other", "copy-of-far", groups.getValue("far") xor 0x1FFFFL, vector(1f, 0f))
+            signatures.codex("other", "copy-of-unhashed", null, vector(1f, 0f))
+
+            assertEquals(setOf("same", "look-alike"), engine().copyCandidates(MAIN, "target", setOf("other")).map { it.sourcePostId }.toSet())
+            ready.value = false
+            assertEquals(setOf("same"), engine().copyCandidates(MAIN, "target", setOf("other")).map { it.sourcePostId }.toSet())
+            assertThrows(IllegalArgumentException::class.java) {
+                kotlinx.coroutines.runBlocking { engine().copyCandidates(MAIN, "target", setOf("profile_codex_someone_1")) }
+            }
+        }
+
+    @Test fun `a scan cancelled between pages stops and the next call answers in full (ADR 0243)`() {
+        val scope = TestScope(StandardTestDispatcher())
+        signatures.stored[id("seed")] = StoredSignature(null, true, vector(1f, 0f))
+        repeat(5) { signatures.library("p$it", null, vector(1f, it.toFloat())) }
+        val gate = CompletableDeferred<Unit>()
+        signatures.onRead = { if (signatures.reads == 2) gate.await() }
+        val engine = engine(pageSize = 2, dispatcher = StandardTestDispatcher(scope.testScheduler))
+        val first = scope.launch { engine.similar(post("seed"), 10, analyse = false) }
+        scope.advanceUntilIdle()
+        first.cancel()
+        scope.advanceUntilIdle()
+        signatures.onRead = {}
+        var answer: LikenessSearch? = null
+        scope.launch { answer = engine.similar(post("seed"), 10, analyse = false) }
+        scope.advanceUntilIdle()
+
+        assertTrue(first.isCancelled)
+        assertEquals(5, (answer as LikenessSearch.Found).matches.size)
+    }
+
+    private fun engine(pageSize: Int = 1_000, dispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined) =
+        LibraryLikeness(
+            signatures, ready, { model }, { remembered[it] }, { post -> analysed += post.id; analysis },
+            { LibraryScope(MAIN, emptySet()) }, dispatcher, pageSize,
+        )
+
+    private fun post(value: String) = Post(
+        id = id(value), preview = ImageRef("https://cdn.example/$value.jpg", null, "image/jpeg"), full = null, pageUrl = null,
+        width = null, height = null, canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    )
+
+    private companion object {
+        const val MAIN = "profile-main"
+    }
+}
+
+internal fun id(value: String) = PostId(SourceKey.DANBOORU, value)
+
+internal fun hash(hex: String): Long = hex.toULong(16).toLong()
+
+internal fun vector(vararg values: Float): ByteArray = PictureEmbedding.encode(values)
+
+internal class FakeLibrarySignatures : LibrarySignatures {
+    private val libraryRows = ArrayList<SignatureRow>()
+    private val codexRows = ArrayList<CodexSignatureRow>()
+    val stored = HashMap<PostId, StoredSignature>()
+    var reads = 0
+    var onRead: suspend () -> Unit = {}
+
+    fun library(name: String, hash: Long?, embedding: ByteArray?) {
+        libraryRows += SignatureRow(libraryRows.size + 1L, id(name), hash, embedding)
+    }
+
+    fun codex(codexId: String, name: String, hash: Long?, embedding: ByteArray?) {
+        codexRows += CodexSignatureRow(codexRows.size + 1L, codexId, id(name), hash, embedding)
+    }
+
+    override suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): List<SignatureRow> {
+        reads++
+        onRead()
+        return libraryRows.filter { it.rowId > afterRowId }.take(limit)
+    }
+
+    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): List<CodexSignatureRow> {
+        reads++
+        onRead()
+        return codexRows.filter { it.codexId in codexIds && it.rowId > afterRowId }.take(limit)
+    }
+
+    override suspend fun signature(postId: PostId, modelId: String): StoredSignature? = stored[postId]
+}

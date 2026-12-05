@@ -1,10 +1,15 @@
 package com.theoriacodex.data.android.room
 
 import androidx.room.withTransaction
+import com.theoriacodex.data.repository.CodexSignatureRow
+import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.MAX_FRAME_ATTEMPTS
 import com.theoriacodex.data.repository.PictureVision
 import com.theoriacodex.data.repository.PredictedTagCodec
 import com.theoriacodex.data.repository.PREVIEW_RETRY_MS
+import com.theoriacodex.data.repository.SignatureRow
+import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.data.repository.VisionCommit
 import com.theoriacodex.data.repository.VisionFrames
 import com.theoriacodex.data.repository.VisionProgress
@@ -23,7 +28,7 @@ import kotlinx.coroutines.withContext
 class RoomVisualSignatureRepository(
     private val database: TheoriaRoomDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
-) : VisualSignatureRepository {
+) : VisualSignatureRepository, LibrarySignatures {
     private val dao = database.visualSignatureDao()
 
     override fun observePictureHashes(): Flow<Map<PostId, Long>> = dao.observeHashed().map { rows ->
@@ -122,6 +127,26 @@ class RoomVisualSignatureRepository(
                 dao.deleteUnhashedRows()
             }
         }
+    }
+
+    override suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): List<SignatureRow> =
+        withContext(Dispatchers.IO) {
+            dao.librarySignatures(scope.profileId, scope.codexIds.toList(), modelId, afterRowId, limit).mapNotNull { row ->
+                val source = SourceKey.parse(row.source) ?: return@mapNotNull null
+                SignatureRow(row.rowId, PostId(source, row.sourcePostId), row.phash, row.embedding)
+            }
+        }
+
+    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): List<CodexSignatureRow> =
+        withContext(Dispatchers.IO) {
+            dao.codexSignatures(codexIds.toList(), modelId, afterRowId, limit).mapNotNull { row ->
+                val source = SourceKey.parse(row.source) ?: return@mapNotNull null
+                CodexSignatureRow(row.rowId, row.codexId, PostId(source, row.sourcePostId), row.phash, row.embedding)
+            }
+        }
+
+    override suspend fun signature(postId: PostId, modelId: String): StoredSignature? = withContext(Dispatchers.IO) {
+        dao.signature(postId.source.id, postId.sourcePostId, modelId)?.let { StoredSignature(it.phash, it.analysed, it.embedding) }
     }
 
     private companion object {
