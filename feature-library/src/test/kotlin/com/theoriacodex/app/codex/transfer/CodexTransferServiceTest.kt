@@ -60,7 +60,7 @@ class CodexTransferServiceTest {
         val service = CodexTransferService(broken, failingTransactions, InMemoryCacheRepository(), emptyRegistry())
 
         assertEquals(CodexExportResult.Failure, service.export("source"))
-        assertEquals(CodexImportResult.Failure, service.import(payload, "target"))
+        assertEquals(CodexImportResult.Failure, service.importRaw(payload, "target"))
     }
 
     @Test
@@ -124,7 +124,7 @@ class CodexTransferServiceTest {
             targetCache,
             emptyRegistry(),
         )
-        val imported = importer.import(exported.payload.text, "target") as CodexImportResult.Success
+        val imported = importer.importRaw(exported.payload.text, "target") as CodexImportResult.Success
 
         assertEquals(2, imported.imported)
         assertEquals(0, imported.skipped)
@@ -147,8 +147,7 @@ class CodexTransferServiceTest {
         )
 
         assertTrue(service.export("missing") is CodexExportResult.NotFound)
-        assertTrue(service.import(null, "target") is CodexImportResult.Unreadable)
-        assertTrue(service.import("{}", "target") is CodexImportResult.Invalid)
+        assertEquals(CodexImportRead.Invalid, service.read("{}"))
     }
 
     @Test
@@ -170,7 +169,7 @@ class CodexTransferServiceTest {
             InMemoryCodexLikesTransactions(codices = target),
             failingThumbnailCache(),
             emptyRegistry(),
-        ).import(exported.payload.text, "target") as CodexImportResult.Success
+        ).importRaw(exported.payload.text, "target") as CodexImportResult.Success
 
         assertEquals(1, imported.imported)
         assertEquals(
@@ -195,4 +194,7 @@ class CodexTransferServiceTest {
         override suspend fun clearThumbnailCache() = Unit
         override suspend fun clearFullImageCache() = Unit
     }
+
+    private suspend fun CodexTransferService.importRaw(raw: String, target: String) =
+        import((read(raw) as CodexImportRead.Ready).document, target)
 }
