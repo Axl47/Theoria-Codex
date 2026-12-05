@@ -1,5 +1,6 @@
 package com.theoriacodex.domain.links
 
+import com.theoriacodex.domain.encoding.cleanDisplayText
 import com.theoriacodex.domain.encoding.decodePercentEncodedUtf8Strict
 import com.theoriacodex.domain.encoding.percentEncode
 import com.theoriacodex.domain.model.SourceKey
@@ -8,6 +9,8 @@ import com.theoriacodex.domain.series.hasUrlScheme
 import com.theoriacodex.domain.series.isExtensionSource
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.storedRepoAddress
+import com.theoriacodex.domain.source.SiteAddress
+import com.theoriacodex.domain.source.SiteAddressParse
 import java.math.BigDecimal
 import java.net.URI
 import java.util.Locale
@@ -30,6 +33,8 @@ sealed interface TheoriaShareLink {
     ) : TheoriaShareLink
 
     data class ExtensionRepo(val url: String) : TheoriaShareLink
+
+    data class CustomSite(val address: SiteAddress) : TheoriaShareLink
 }
 
 sealed interface TheoriaShareLinkParse {
@@ -53,6 +58,7 @@ object TheoriaShareLinks {
     private const val FALLBACK_TITLE = "Series"
     private const val SERIES_TYPE = "series"
     private const val REPO_TYPE = "repo"
+    private const val SITE_TYPE = "site"
     private val DECIMAL = Regex("[0-9]+(\\.[0-9]+)?")
     private val WEB_SCHEMES = setOf("http", "https")
     private val REPO_SCHEMES = setOf("https")
@@ -64,6 +70,10 @@ object TheoriaShareLinks {
             when (link) {
                 is TheoriaShareLink.Series -> addSeries(link)
                 is TheoriaShareLink.ExtensionRepo -> addRepo(link)
+                is TheoriaShareLink.CustomSite -> {
+                    add("t" to SITE_TYPE)
+                    add("url" to link.address.baseUrl)
+                }
             }
         }
         val fragment = params.joinToString("&") { (key, value) -> "$key=${value.percentEncode()}" }
@@ -76,11 +86,7 @@ object TheoriaShareLinks {
         webUrl = link.webUrl?.let(::webUrlOrNull),
     )
 
-    private fun shareTitle(title: String): String {
-        val cleaned = title.map { if (isControl(it)) ' ' else it }.joinToString("").trim().take(MAX_TITLE_LENGTH)
-        val whole = if (cleaned.lastOrNull()?.isHighSurrogate() == true) cleaned.dropLast(1) else cleaned
-        return whole.trim().ifEmpty { FALLBACK_TITLE }
-    }
+    private fun shareTitle(title: String): String = cleanDisplayText(title, MAX_TITLE_LENGTH).ifEmpty { FALLBACK_TITLE }
 
     fun parse(rawUri: String): TheoriaShareLinkParse {
         val raw = matchedParams(rawUri.trim()) ?: return TheoriaShareLinkParse.NotAShareLink
@@ -176,6 +182,7 @@ object TheoriaShareLinks {
         val link = when (params["t"]?.takeIf { it.isNotBlank() } ?: throw InvalidShareLink()) {
             SERIES_TYPE -> parseSeries(params)
             REPO_TYPE -> TheoriaShareLink.ExtensionRepo(repoUrlOrNull(params["url"]) ?: throw InvalidShareLink())
+            SITE_TYPE -> TheoriaShareLink.CustomSite(siteAddressOrNull(params["url"]) ?: throw InvalidShareLink())
             else -> return TheoriaShareLinkParse.UnsupportedVersion
         }
         return TheoriaShareLinkParse.Matched(link)
@@ -217,6 +224,11 @@ object TheoriaShareLinks {
         if (!isBoundedText(value, MAX_ADDRESS_LENGTH)) return false
         if (value.startsWith("//") || value.startsWith("@") || '\\' in value) return false
         return !hasUrlScheme(value) || webUrlOrNull(value) != null
+    }
+
+    private fun siteAddressOrNull(value: String?): SiteAddress? {
+        if (value == null || !value.startsWith("https://", ignoreCase = true)) return null
+        return (SiteAddress.parse(value) as? SiteAddressParse.Valid)?.address
     }
 
     private fun repoUrlOrNull(value: String?): String? =

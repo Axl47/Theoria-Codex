@@ -90,10 +90,11 @@ class CustomSitesViewModel(
         scope.launch {
             controller.setupRequest.filterNotNull().collect { request ->
                 controller.clearSetupRequest()
+                if (state.value.form.isSaving()) return@collect
                 when (request) {
                     is SitesRequest.Add -> {
                         openForm(SiteForm.Add(address = request.address, linkAfterSetup = request.linkAfterSetup))
-                        probe()
+                        if (request.probe) probe()
                     }
                     is SitesRequest.EnterKey -> startEdit(request.sourceId, expandKeys = true)
                 }
@@ -463,6 +464,12 @@ internal val AddStage.busy: Boolean
 private sealed interface FormInput<out T> {
     data class Ok<T>(val value: T) : FormInput<T>
     data class Invalid(val message: String) : FormInput<Nothing>
+}
+
+private fun SiteForm?.isSaving(): Boolean = when (this) {
+    is SiteForm.Add -> stage is AddStage.Saving
+    is SiteForm.Edit -> saving
+    null -> false
 }
 
 private fun SiteFields.credentials(): FormInput<SiteCredentials?> {

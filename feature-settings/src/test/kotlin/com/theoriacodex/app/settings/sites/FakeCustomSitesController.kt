@@ -36,8 +36,8 @@ internal class FakeCustomSitesController(initial: List<CustomSiteSummary> = empt
 
     override val setupRequest = MutableStateFlow<SitesRequest?>(null)
 
-    override fun requestSetup(address: String, linkAfterSetup: String?) {
-        setupRequest.value = SitesRequest.Add(address, linkAfterSetup)
+    override fun requestSetup(address: String, linkAfterSetup: String?, probe: Boolean) {
+        setupRequest.value = SitesRequest.Add(address, linkAfterSetup, probe)
     }
 
     override fun requestKeyEntry(sourceId: String) {

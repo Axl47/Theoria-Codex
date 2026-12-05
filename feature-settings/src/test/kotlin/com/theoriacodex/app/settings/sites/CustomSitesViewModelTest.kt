@@ -438,6 +438,32 @@ class CustomSitesViewModelTest {
         assertNull(owner.add.linkAfterSetup)
     }
 
+    @Test fun `a shared site opens prefilled without contacting it until Check, and cannot interrupt a save (ADR 0243)`() = runTest {
+        controller.onProbe = { supported() }
+        val saving = CompletableDeferred<CustomSiteMutation>()
+        controller.onAdd = { saving.await() }
+        val owner = owner()
+
+        controller.requestSetup("https://safebooru.org", probe = false)
+        runCurrent()
+        assertEquals("https://safebooru.org", owner.add.address)
+        assertEquals(AddStage.Address(), owner.add.stage)
+        assertTrue(controller.probes.isEmpty())
+
+        owner.onAction(CustomSitesAction.Probe)
+        runCurrent()
+        owner.onAction(CustomSitesAction.SaveNew)
+        runCurrent()
+        controller.requestSetup("https://other.example", probe = false)
+        runCurrent()
+        assertEquals("https://safebooru.org", owner.add.address)
+        assertNull(controller.setupRequest.value)
+        saving.complete(CustomSiteMutation.Success)
+        runCurrent()
+        assertEquals(1, controller.drafts.size)
+        assertNull(owner.state.value.form)
+    }
+
     @Test fun `a key request opens that site's page with its key section open`() = runTest {
         controller.sites.value = listOf(site())
         val owner = owner()
