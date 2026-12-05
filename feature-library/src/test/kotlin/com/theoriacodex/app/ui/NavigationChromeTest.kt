@@ -89,7 +89,7 @@ class NavigationChromeTest {
                     sortMode = CodexSortMode.OLDEST_SAVED,
                     availableSources = setOf(SourceKey.PIXIV, SourceKey.GELBOORU),
                     fabRestoreState = FeedFabRestoreState(source = SourceKey.PIXIV.id),
-                    onOpenViewer = { posts, index -> launch = posts to index },
+                    onOpenViewer = { posts, index, _ -> launch = posts to index },
                     onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {},
                     onBack = {},
                 )

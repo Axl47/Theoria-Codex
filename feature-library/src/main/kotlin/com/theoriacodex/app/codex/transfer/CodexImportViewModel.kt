@@ -93,6 +93,14 @@ class CodexImportViewModel(
         mutableState.value = CodexImportState.Idle
     }
 
+    fun withdrawPrompt() {
+        when (val current = state.value) {
+            is CodexImportState.Reading -> dismiss(current.request)
+            is CodexImportState.Confirm -> dismiss(current.request)
+            else -> Unit
+        }
+    }
+
     fun retry(request: Long) {
         if (state.value != CodexImportState.Idle) return
         val failed = retained?.takeIf { it.request == request } ?: return

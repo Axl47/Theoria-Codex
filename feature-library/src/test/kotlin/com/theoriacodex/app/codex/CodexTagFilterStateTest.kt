@@ -73,7 +73,7 @@ class CodexTagFilterStateTest {
                 CodexDetailScreen(
                     codexId = "codex", codexName = "Codex", loading = loading,
                     posts = if (loading) emptyList() else listOf(testPost(source = SourceKey.DANBOORU, sourcePostId = "1")),
-                    sortMode = CodexSortMode.NEWEST_SAVED, availableSources = setOf(SourceKey.DANBOORU), onOpenViewer = { _, _ -> },
+                    sortMode = CodexSortMode.NEWEST_SAVED, availableSources = setOf(SourceKey.DANBOORU), onOpenViewer = { _, _, _ -> },
                     onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {}, onBack = {},
                     customHeader = { _, _ -> Text("Codex") }, fabRestoreState = restore, onFabRestoreStateChange = { restore = it },
                 )

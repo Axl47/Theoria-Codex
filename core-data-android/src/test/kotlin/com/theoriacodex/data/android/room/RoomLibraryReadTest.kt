@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.data.repository.LibraryPost
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -42,7 +43,7 @@ class RoomLibraryReadTest {
         repository.addItem(first.codexId, y)
         repository.addItem(second.codexId, otherX)
         val updates = Channel<List<LibraryPost>>(Channel.UNLIMITED)
-        val watching = launch(Dispatchers.IO) { repository.observeLibrary(setOf(first.codexId, second.codexId)).collect(updates::send) }
+        val watching = launch(Dispatchers.IO) { repository.observeLibrary(LibraryScope("nobody", setOf(first.codexId, second.codexId))).collect(updates::send) }
         suspend fun next(): Map<PostId, LibraryPost> {
             val rows = withTimeout(UPDATE_TIMEOUT_MS) { updates.receive() }
             assertEquals(rows.size, rows.map { it.post.id }.toSet().size)

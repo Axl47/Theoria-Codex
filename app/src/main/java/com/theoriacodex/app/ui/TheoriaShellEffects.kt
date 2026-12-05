@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -132,7 +133,8 @@ internal fun ShellIncomingUriEffects(
     }
     val pendingExternalContent = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.EXTERNAL_CONTENT }
     LaunchedEffect(pendingExternalContent) {
-        val pending = pendingExternalContent ?: return@LaunchedEffect
+        val pending = pendingExternalContent?.takeUnless { IncomingImages.opening() } ?: return@LaunchedEffect
+        shell.owners.codexImports.withdrawPrompt()
         shell.awaitNavGraph()
         shell.openExternalContent(pending.value.toUri())
         appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending))

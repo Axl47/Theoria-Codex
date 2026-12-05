@@ -7,20 +7,22 @@
 - Share an image from any app to Theoria Codex, or use Search by image in Search, to see the copies already saved in your Library and search every site, or one, using the picture's predicted tags. The image never leaves your phone; only the tags you pick are searched.
 - Share a Custom Site from its page in Settings → Sites as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
 - Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
-- Filtering a Codex by tags also finds posts by their on-device Picture Tags, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
-- Codex tag filtering also matches Pixiv's English tag translations and creator names.
+- Filtering a Codex by tags also matches its posts' on-device Picture Tags, Pixiv's English tag translations and creator names, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
 - Similar in Library: open the saved posts that look most like the one you're viewing, across every source, from the info sheet's More menu or by holding the Similar chip on a Trail.
-- The Similar chip now appears on every source once picture analysis is set up. When a source has no online Similar posts, or they fail to load, take too long or you're offline, it opens your closest saved look-alikes instead.
+- The Similar chip now appears on every source once picture analysis is set up. When a source has no online Similar posts, or they fail to load, take too long or you're offline, it opens your closest saved look-alikes instead. A picture that hasn't been analysed yet needs a connection first.
 
 ### Changed
 
 - Opening or picking a Codex file now asks "Import “name”?" with its post count before anything is saved, and always adds it as a new Codex.
+- Animated only and the length range set on a Codex or Library search now carry into the Viewer, so its related posts and Similar in Library show only animated posts too.
+- When several links, Codex files or shared images arrive before you get to them, such as while App Lock is on, only the latest one opens.
 - Chosen Codex tag filters stay selected when the Codex no longer has a matching post, instead of being silently removed.
 - Save-to-Codex suggestions and the Codex picker now favour Codices whose posts look like the one you're saving, alongside its tags.
 - Cleaning a Codex now finds copies of the same picture in your other Codices even when they come from another site or were re-uploaded at a different size. They appear in Review after the exact matches; Remove still removes only the exact same posts.
 
 ### Fixed
 
+- A link opened while App Lock is on is no longer lost when you return to the app from its icon before unlocking.
 - Importing a Codex file no longer replaces the details of posts you had already saved in other Codices.
 - A Codex file that is too large, made by a newer version, or not a Codex file now says which, instead of always blaming the file size.
 - Codex files are no longer imported from plain file paths or untyped links, only from JSON files shared through Android's document providers.

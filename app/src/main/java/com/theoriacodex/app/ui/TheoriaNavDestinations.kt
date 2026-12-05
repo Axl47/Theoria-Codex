@@ -247,7 +247,7 @@ private fun CodexDetailContent(
         pixivUgoiraClient = shell.sources.pixivUgoiraClient,
         durations = durationOwner.feedDurations(durationStates, state.resolveUnknownAnimatedDurations),
         resolvePostById = { postId -> shell.viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.CODEX) },
-        onOpenViewer = { posts, index -> shell.openCodexViewer(codexId, posts, index) },
+        onOpenViewer = { posts, index, filters -> shell.openCodexViewer(codexId, posts, index, filters) },
         onRemovePosts = { posts -> commands.remove(codexId, state.items, posts) },
         onAddPostsToAnotherCodex = { posts -> shell.pendingSave.request(posts, excludedCodexId = codexId) },
         onSavePostToDevice = { post ->

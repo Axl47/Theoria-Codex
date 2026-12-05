@@ -4,9 +4,10 @@ import android.app.Application
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
-import com.theoriacodex.app.routedPayloadUri
+import com.theoriacodex.app.IncomingDeliveries
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -34,6 +35,15 @@ class ImageLookupIntakeTest {
         IncomingImages.drop()
     }
 
+    private val deliveries = IncomingDeliveries()
+
+    private fun Intent.routed(): Uri? {
+        deliveries.receive(this)
+        return deliveries.uri
+    }
+
+    private fun offeredUri() = (IncomingImages.offered.value as? ImageLookupRequest.Open)?.uri
+
     private fun send(type: String, configure: Intent.() -> Unit) = Intent(Intent.ACTION_SEND).setType(type).apply(configure)
 
     @Test
@@ -41,22 +51,20 @@ class ImageLookupIntakeTest {
         val intent = Intent(Intent.ACTION_SEND).setDataAndType("https://example.test/not-this".toUri(), "image/png")
             .putExtra(Intent.EXTRA_STREAM, stream)
 
-        assertNull(intent.routedPayloadUri(fresh = true))
-        assertEquals(stream, IncomingImages.offered.value?.uri)
-        assertNull(intent.data)
-        assertNull(intent.sharedImageUri())
+        assertNull(intent.routed())
+        assertEquals(stream, offeredUri())
     }
 
     @Test
     fun `a shared image carried only in the clip is found, and a recreated activity does not offer it again`() {
         val intent = send("image/jpeg") { clipData = ClipData.newRawUri("shared", stream) }
 
-        assertNull(intent.routedPayloadUri(fresh = false))
+        assertNull(intent.routed())
+        assertEquals(stream, offeredUri())
+        IncomingImages.drop()
+        val state = Bundle().also(deliveries::save)
+        IncomingDeliveries().restore(state)
         assertNull(IncomingImages.offered.value)
-
-        val again = send("image/jpeg") { clipData = ClipData.newRawUri("shared", stream) }
-        assertNull(again.routedPayloadUri(fresh = true))
-        assertEquals(stream, IncomingImages.offered.value?.uri)
     }
 
     @Test
@@ -75,7 +83,7 @@ class ImageLookupIntakeTest {
     fun `an image share without a picture never falls through to the link route`() {
         val intent = send("image/png") { putExtra(Intent.EXTRA_TEXT, "https://example.test/post/1") }
 
-        assertNull(intent.routedPayloadUri(fresh = true))
+        assertNull(intent.routed())
         assertNull(IncomingImages.offered.value)
     }
 
@@ -84,9 +92,9 @@ class ImageLookupIntakeTest {
         val text = send("text/plain") { putExtra(Intent.EXTRA_TEXT, "look https://example.test/post/1") }
         val json = Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json")
 
-        assertEquals("https://example.test/post/1".toUri(), text.routedPayloadUri(fresh = true))
-        assertEquals("content://files/codex.json".toUri(), json.routedPayloadUri(fresh = true))
-        assertNull(IncomingImages.offered.value)
+        assertEquals("https://example.test/post/1".toUri(), text.routed())
+        assertEquals("content://files/codex.json".toUri(), json.routed())
+        assertNull(offeredUri())
     }
 
     @Test

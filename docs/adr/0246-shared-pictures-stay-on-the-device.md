@@ -15,10 +15,18 @@ taken through a different decoder or size can differ by more bits than the same-
 
 ## Decision
 
-An image arrives only through `SEND` with an `image/*` type, or through the system photo picker. `MainActivity`
-takes it before the link and Codex-import routes, offers it to `IncomingImages`, and clears the intent, so it is
+An image arrives only through `SEND` with an `image/*` type, or through the system photo picker. `MainActivity`'s
+`IncomingDeliveries` takes it before the link and Codex-import routes and offers it to `IncomingImages`, so it is
 never classified as a link or an import and never stored in saved state: a lookup that the process outlives is
-dropped rather than replayed. An `image/*` share without a picture goes nowhere. Each offer is its own delivery,
+dropped rather than replayed. An `image/*` share without a picture goes nowhere.
+
+The latest delivery wins across both routes, as a second link already replaced a first. An image clears a link or
+Codex file still waiting in the activity, withdraws one the shell has accepted but not opened (never a Pixiv sign-in
+under way), and withdraws a Codex file still being read or awaiting confirmation; a running import is never
+withdrawn. A link or Codex file replaces a waiting image and closes an open lookup sheet (`ImageLookupRequest.Close`),
+and a link also withdraws a Codex file awaiting confirmation; the shell opens no link while an image is waiting for
+the sheet. Nothing is queued. An intent with no delivery, such as a launcher tap, changes nothing, and a rebuilt
+activity restores its waiting link from saved state instead of reading its intent again. Each offer is its own delivery,
 claimed once, and an offer still waiting when the activity finishes is dropped with the grant. The shell reads it
 after App Lock opens, inside the activity that holds the grant; a profile change looks the open picture up again
 in the new profile.
@@ -41,8 +49,9 @@ it was not needed for this feature.
 
 ## Applies to
 
-- `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `routedPayloadUri`, `imagePicker`, `onDestroy`
-- `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `isImageShare`, `sharedImageUri`, `readIncomingPicture`
+- `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `IncomingDeliveries`, `imagePicker`, `onDestroy`
+- `app/src/main/java/com/theoriacodex/app/ui/IncomingDeliveryRule.kt`: `yieldToImageDelivery`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `ImageLookupRequest`, `isImageShare`, `sharedImageUri`, `readIncomingPicture`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `ImageLookupViewModel`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupTags.kt`: `lookupTags`, `sourcesFitting`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupSheet.kt`: `FoundContent`
@@ -54,6 +63,8 @@ it was not needed for this feature.
 ## Guarded by
 
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `the latest delivery wins across images, site links, Codex files and other links, whatever arrives in between (ADR 0246)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/transfer/CodexImportWorkflowTest.kt`: `another delivery withdraws a file still being read or awaiting confirmation, never a running import (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `the reader opens only content addresses, never a file path (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupViewModelTest.kt`: `a second picture replaces the first, and the first's late answer is never shown (ADR 0246)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/PictureHashParityTest.kt`: `a shared picture hashes exactly as the Library hashes the same bytes, and the Library's hash is unchanged (ADR 0111, 0246)`
