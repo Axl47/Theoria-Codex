@@ -73,6 +73,7 @@ class StatisticsProjectionTest {
         others.forEach { source -> assertNull(source.name, statisticsCodexId(launch("codex:abc", source))) }
         assertNull(statisticsCodexId(launch("codex:", ViewerStreamSource.CODEX)))
         assertNull(statisticsCodexId(launch("recents:abc", ViewerStreamSource.CODEX)))
+        assertNull(statisticsCodexId(launch("library:main", ViewerStreamSource.CODEX)))
         assertNull(statisticsCodexId(null))
     }
 

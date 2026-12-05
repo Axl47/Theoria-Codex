@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
+- Filtering a Codex by tags also finds posts by their on-device Picture Tags, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
+- Codex tag filtering also matches Pixiv's English tag translations and creator names.
+
+### Changed
+
+- Chosen Codex tag filters stay selected when the Codex no longer has a matching post, instead of being silently removed.
+
+### Fixed
+
+- Restored Codex source and language filters are no longer cleared while a Codex is still loading.
+
 ## [2.3.0] - 2026-12-05
 
 ### Added

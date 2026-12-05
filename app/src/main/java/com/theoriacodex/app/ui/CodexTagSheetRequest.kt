@@ -20,4 +20,9 @@ internal fun TheoriaShell.openCodexTagSheet(codexId: String) {
     navController.currentBackStackEntry?.savedStateHandle?.set(CODEX_TAG_SHEET_REQUEST, true)
 }
 
+internal fun TheoriaShell.openLibrarySearch(profileId: String) {
+    navController.navigate(AppRoute.librarySearch(profileId))
+    navController.currentBackStackEntry?.savedStateHandle?.set(CODEX_TAG_SHEET_REQUEST, true)
+}
+
 private const val CODEX_TAG_SHEET_REQUEST = "codex-tag-sheet-request"

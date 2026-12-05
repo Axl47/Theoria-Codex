@@ -1,0 +1,42 @@
+# 0243. Codex tag filtering keys Picture Tags beside source tags, and Library search is a Codex screen over every saved post that is never treated as a Codex
+
+Status: Accepted
+
+## Context
+
+Pixiv, Iwara and many Custom Sites tag in Japanese or barely at all, so a Codex's own tags cannot find their posts by an English word. The on-device tagger already keeps an app-wide index of predicted tags (`PictureTags.library`), refreshed as backfill runs and emptied when the model is deleted. Users also wanted to filter across every saved and liked post at once, which no single Codex holds. At 20,000 posts with 25 source and 20 predicted tags each, keying every post on each filter change costs hundreds of milliseconds, and predictions change far more often than the posts do.
+
+## Decision
+
+- A post's filter keys are its source taxonomy values other than exclusions, their translations (Pixiv's English names), its creators' names, and its confident predicted tags (`PredictedTagUse.EVIDENCE`), all normalized with `normalizeMatchToken`, so one key matches whichever layer spells it. The chip row shows only source keys that some but not all posts carry (`CodexTagIndex.chipTags`); the tag sheet lists every key, predicted ones included, so they stay searchable without filling persistent screen space.
+- The index is forward: `CodexSourceTags` maps each `Post` instance to a sorted array of key ids, built once per posts list; `CodexTagIndex` adds a per-`PostId` predicted layer over a copy of its dictionary, so a prediction refresh rebuilds only that layer. Counts come from one pass and a filter walks candidates in order. A candidate instance the index has not seen (a new save or a replaced payload) is keyed on the spot with the same extractor, so results never depend on index freshness.
+- Chosen keys are never pruned. A key the index does not know keeps its text and matches nothing, because a Picture Tag can disappear and return as backfill runs or the model is reinstalled. Until the first index exists, a screen with chosen keys stays in its loading state instead of showing every post. Codex filter reconciliation waits for the Codex to load, so a restored source or language filter is not cleared against an empty list.
+- Library search (`AppRoute.LibrarySearch`) carries the profile it was opened for and pops itself when the active profile differs. It reads one continuous grouped query, `CodexRepository.observeLibrary`, over the profile's Codices and its Likes Codex: one row per post with its earliest and latest save, so a second membership or a removed one reorders in the same emission. Ordering is in memory (`libraryPosts`): Date added uses the latest save when newest first and the earliest when oldest first; usage sorts are hidden because the Library has no statistics of its own.
+- The Viewer origin is `library:<profile>` with the Codex stream source, never a `codex:` id, so the Viewer offers no removal, Codex statistics do not attribute usage to it, and downloads are labelled Library. The screen reuses `CodexDetailScreen` with a custom header, which already turns off editing, removal and Triage.
+
+## Consequences
+
+Codices with sparse or Japanese tags become searchable in English offline, at the cost of an index build off the main thread when a Codex's posts change. A chosen tag can show "No matching posts" after predictions are cleared rather than vanishing. Adding another key layer means another per-post array in `CodexTagIndex`; giving the Library its own statistics would let usage sorts return.
+
+## Applies to
+
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexTagFilter.kt`: `CodexSourceTags`, `CodexTagIndex`, `TagKeys`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailChips.kt`: `CodexTagFilter`, `rememberCodexTagFilter`, `rememberCodexTagIndex`, `codexSortOptions`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailScreen.kt`: `CodexDetailScreen`, `CodexPostFilter`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/LibrarySearch.kt`: `libraryPosts`, `LibraryHeader`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/LibraryPosts.kt`: `LibraryPost`, `libraryPostsOf`
+- `core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java`: `observeLibrary`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomCodexLikesRepository.kt`: `observeLibrary`
+- `app/src/main/java/com/theoriacodex/app/ui/LibrarySearchDestination.kt`: `LibrarySearchDestination`, `libraryFlow`, `libraryViewerId`
+- `app/src/main/java/com/theoriacodex/app/ui/CodexTagSheetRequest.kt`: `openLibrarySearch`
+
+## Guarded by
+
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagIndexModelTest.kt`: `the index agrees with a per-post reference on random libraries (ADR 0243)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterTest.kt`: `confident predicted tags find posts in English and join the list but not the chips (ADR 0243)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterTest.kt`: `a selected tag that no longer exists keeps its text and matches nothing (ADR 0243)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterStateTest.kt`: `a restored Picture Tag selection matches once predictions arrive and stops when they go (ADR 0243)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/LibraryPostsTest.kt`: `newest first uses each post's latest save and oldest first its earliest (ADR 0243)`
+- `app/src/test/java/com/theoriacodex/app/ui/LibrarySearchFlowTest.kt`: `the Library holds one profile's saved and liked posts and follows new Codices (ADR 0243)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomCodexLikesRepositoryTest.kt`: `library search sees every membership and post change with each post's first and last save (ADR 0243)`
+- Left to prose: the profile guard that pops Library search and the Viewer's `library:` origin are checked on device, since they depend on navigation and the Viewer route together.
