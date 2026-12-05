@@ -18,6 +18,7 @@ fun libraryPosts(rows: List<LibraryPost>, sort: CodexSortMode): List<Post> {
 }
 
 @Composable
-fun LibraryHeader(feed: FeedView, onBack: () -> Unit) {
-    SecondaryScreenAppBar(title = "Library", subtitle = "${feed.visiblePosts.size} posts", onBack = onBack)
+fun LibrarySearchHeader(feed: FeedView, total: Int, onBack: () -> Unit) {
+    val visible = feed.visiblePosts.size
+    SecondaryScreenAppBar(title = "Library", subtitle = codexItemSummary(visible, total, filtersActive = visible != total), onBack = onBack)
 }

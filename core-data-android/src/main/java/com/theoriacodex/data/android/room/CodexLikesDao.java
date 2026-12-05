@@ -94,12 +94,12 @@ public interface CodexLikesDao {
     Flow<List<PostEntity>> observeLibraryPosts(List<String> codexIds);
 
     @Query("SELECT posts.source, posts.source_post_id, posts.payload_json, "
-            + "MIN(codex_items.saved_at_epoch_ms) AS first_saved_at_epoch_ms, "
-            + "MAX(codex_items.saved_at_epoch_ms) AS last_saved_at_epoch_ms "
-            + "FROM codex_items INNER JOIN posts "
-            + "ON posts.source = codex_items.source AND posts.source_post_id = codex_items.source_post_id "
-            + "WHERE codex_items.codex_id IN (:codexIds) "
-            + "GROUP BY posts.source, posts.source_post_id")
+            + "saves.first_saved_at_epoch_ms, saves.last_saved_at_epoch_ms "
+            + "FROM (SELECT source, source_post_id, MIN(saved_at_epoch_ms) AS first_saved_at_epoch_ms, "
+            + "MAX(saved_at_epoch_ms) AS last_saved_at_epoch_ms FROM codex_items "
+            + "WHERE codex_id IN (:codexIds) GROUP BY source, source_post_id) AS saves "
+            + "INNER JOIN posts ON posts.source = saves.source AND posts.source_post_id = saves.source_post_id "
+            + "ORDER BY posts.source ASC, posts.source_post_id ASC")
     Flow<List<LibraryRow>> observeLibrary(List<String> codexIds);
 
     @Query("SELECT codices.codex_id, "

@@ -1,7 +1,5 @@
 package com.theoriacodex.app.codex
 
-import com.theoriacodex.app.tags.TagCount
-import com.theoriacodex.app.tags.normalizedTagFilterText
 import com.theoriacodex.app.tags.postActionTerms
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -12,13 +10,22 @@ import com.theoriacodex.domain.vision.PredictedTagUse
 import com.theoriacodex.domain.vision.tokens
 import java.util.IdentityHashMap
 
+internal data class CodexTag(val tag: String, val key: String, val count: Int)
+
 internal class CodexSourceTags(val posts: List<Post>) {
     internal val keys = TagKeys()
     internal val idsByPost = IdentityHashMap<Post, IntArray>(posts.size)
+    internal val counts: IntArray
 
     init {
         posts.forEach { post -> if (post !in idsByPost) idsByPost[post] = keys.idsOf(sourceTagLabels(post)) }
+        counts = IntArray(keys.size)
+        posts.forEach { post -> idsByPost.getValue(post).forEach { id -> counts[id]++ } }
     }
+
+    val chipTags: List<CodexTag> = keys.ranked(counts, counted = 1 until posts.size)
+
+    fun covers(other: List<Post>): Boolean = other.size == posts.size && other.all { it in idsByPost }
 }
 
 internal class CodexTagIndex(val source: CodexSourceTags, private val predicted: PredictedTagIndex = PredictedTagIndex.Empty) {
@@ -29,18 +36,21 @@ internal class CodexTagIndex(val source: CodexSourceTags, private val predicted:
         }
     }
 
-    val tags: List<TagCount> = ranked(counted = 1..Int.MAX_VALUE) { post -> merged(post) }
+    val tags: List<CodexTag> = run {
+        val counts = source.counts.copyOf(dictionary.size)
+        source.posts.forEach { post ->
+            val sourceIds = source.idsByPost.getValue(post)
+            predictedIds[post.id]?.forEach { id -> if (!sourceIds.holds(id)) counts[id]++ }
+        }
+        dictionary.ranked(counts, counted = 1..Int.MAX_VALUE)
+    }
 
-    val chipTags: List<TagCount> = ranked(counted = 1 until source.posts.size) { post -> source.idsByPost.getValue(post) }
+    val chipTags: List<CodexTag> get() = source.chipTags
 
     fun label(key: String): String = dictionary.id(key)?.let(dictionary::label) ?: key
 
-    fun missing(selected: Collection<String>): List<TagCount> {
-        val from = source.posts.firstOrNull() ?: return emptyList()
-        return selected.filter { dictionary.id(it) == null }.map { key -> TagCount(key, key, 0, from) }
-    }
-
-    fun normalizedLabel(tag: TagCount): String = dictionary.id(tag.key)?.let(dictionary::normalizedLabel) ?: tag.tag.normalizedTagFilterText()
+    fun missing(selected: Collection<String>): List<CodexTag> =
+        selected.distinct().filter { dictionary.id(it) == null }.map { key -> CodexTag(key, key, 0) }
 
     fun filter(candidates: List<Post>, selected: Collection<String>): List<Post> {
         if (selected.isEmpty()) return candidates
@@ -58,27 +68,6 @@ internal class CodexTagIndex(val source: CodexSourceTags, private val predicted:
 
     private fun keysOf(post: Post): Set<String> =
         (sourceTagLabels(post) + predicted[post.id]?.let(::predictedTagLabels).orEmpty()).mapTo(HashSet()) { it.first }
-
-    private fun merged(post: Post): IntArray {
-        val sourceIds = source.idsByPost.getValue(post)
-        val predictedIds = predictedIds[post.id] ?: return sourceIds
-        return (sourceIds + predictedIds).distinct().toIntArray()
-    }
-
-    private fun ranked(counted: IntRange, idsOf: (Post) -> IntArray): List<TagCount> {
-        val counts = IntArray(dictionary.size)
-        val firstPost = arrayOfNulls<Post>(dictionary.size)
-        source.posts.forEach { post ->
-            idsOf(post).forEach { id ->
-                counts[id]++
-                if (firstPost[id] == null) firstPost[id] = post
-            }
-        }
-        return (0 until dictionary.size)
-            .filter { id -> counts[id] in counted }
-            .map { id -> TagCount(dictionary.label(id), dictionary.key(id), counts[id], checkNotNull(firstPost[id])) }
-            .sortedWith(compareByDescending<TagCount> { it.count }.thenBy { it.tag.lowercase() })
-    }
 }
 
 internal class TagKeys private constructor(
@@ -95,21 +84,25 @@ internal class TagKeys private constructor(
 
     fun label(id: Int): String = entries[id].label
 
-    fun normalizedLabel(id: Int): String = entries[id].normalizedLabel
-
     fun idsOf(labels: List<Pair<String, String>>): IntArray {
         val found = IntArray(labels.size)
-        var count = 0
-        labels.forEach { (key, label) ->
-            val id = ids.getOrPut(key) { entries.size.also { entries += Entry(key, label, label.normalizedTagFilterText()) } }
-            found[count++] = id
+        labels.forEachIndexed { index, (key, label) ->
+            found[index] = ids.getOrPut(key) { entries.size.also { entries += Entry(key, label) } }
         }
-        return found.copyOf(count).distinct().sorted().toIntArray()
+        found.sort()
+        var distinct = 0
+        found.forEach { id -> if (distinct == 0 || found[distinct - 1] != id) found[distinct++] = id }
+        return found.copyOf(distinct)
     }
+
+    fun ranked(counts: IntArray, counted: IntRange): List<CodexTag> = (0 until size)
+        .filter { id -> counts[id] in counted }
+        .map { id -> CodexTag(label(id), key(id), counts[id]) }
+        .sortedWith(compareByDescending<CodexTag> { it.count }.thenBy { it.tag.lowercase() })
 
     fun copy(): TagKeys = TagKeys(HashMap(ids), ArrayList(entries))
 
-    class Entry(val key: String, val label: String, val normalizedLabel: String)
+    class Entry(val key: String, val label: String)
 }
 
 private fun IntArray.holds(id: Int): Boolean = binarySearch(id) >= 0

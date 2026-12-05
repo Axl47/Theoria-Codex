@@ -21,7 +21,7 @@ internal fun TheoriaShell.openCodexTagSheet(codexId: String) {
 }
 
 internal fun TheoriaShell.openLibrarySearch(profileId: String) {
-    navController.navigate(AppRoute.librarySearch(profileId))
+    navController.navigate(AppRoute.librarySearch(profileId)) { launchSingleTop = true }
     navController.currentBackStackEntry?.savedStateHandle?.set(CODEX_TAG_SHEET_REQUEST, true)
 }
 

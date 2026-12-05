@@ -46,6 +46,14 @@ class CodexTagFilterSheetTest {
         compose.onNodeWithText("snow").assertIsSelected()
     }
 
+    @Test fun `a chosen tag the index lost stays listed until it is cleared`() {
+        selected = listOf("ghost")
+        compose.setContent { MaterialTheme { CodexTagFilterSheet(filter, onSearchSites = {}, onDismiss = {}) } }
+        compose.onNodeWithText("ghost").assertIsSelected().performClick()
+        compose.runOnIdle { assertEquals(emptyList<String>(), selected) }
+        compose.onNodeWithText("ghost").assertDoesNotExist()
+    }
+
     @Test fun `the first chip shows the chosen tags and clears them`() {
         compose.setContent {
             MaterialTheme {

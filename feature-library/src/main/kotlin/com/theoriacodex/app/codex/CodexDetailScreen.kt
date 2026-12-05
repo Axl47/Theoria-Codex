@@ -257,7 +257,7 @@ private fun CodexDetailBody(
             codexId, codexName, posts, feed.visiblePosts, filtersActive || customFiltersActive, editSelection, headerActions,
             onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts,
         )
-        if (posts.isNotEmpty() && !editSelection.active) CodexDetailChipRow(chips)
+        if ((posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty()) && !editSelection.active) CodexDetailChipRow(chips)
         val cards = rememberFeedCardEnvironment(
             pixivUgoiraClient, likedPostIds, feed.durations.knownDurationMsByPostId, durations, onToggleLike,
             newPostIds = newPostIds,
@@ -338,7 +338,9 @@ internal fun rememberCodexDetailFeed(
     return rememberFeedView(
         "codex-detail:$codexId", posts, visibility, durations, relatedShelf?.state ?: RelatedPostsUiState.Idle,
         revealInOrder = !sortMode.usesDuration,
-        postFilter = remember(filters, tagIndex, tagKeys) { CodexPostFilter(filters, tagIndex, tagKeys) },
+        postFilter = remember(filters, tagIndex.takeIf { tagKeys.isNotEmpty() }, tagKeys) {
+            CodexPostFilter(filters, tagIndex.takeIf { tagKeys.isNotEmpty() }, tagKeys)
+        },
     )
 }
 

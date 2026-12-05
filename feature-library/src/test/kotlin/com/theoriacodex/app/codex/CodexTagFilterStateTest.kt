@@ -1,6 +1,8 @@
 package com.theoriacodex.app.codex
 
 import android.app.Application
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +10,9 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
+import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
@@ -47,6 +52,36 @@ class CodexTagFilterStateTest {
         compose.waitUntilSettled(TIMEOUT_MS) { shown() == listOf(umbrella) }
         predicted.value = PredictedTagIndex.Empty
         compose.waitUntilSettled(TIMEOUT_MS) { shown() == emptyList<Post>() }
+    }
+
+    @Test fun `a reload drops the old index until the new posts are keyed`() {
+        var loaded by mutableStateOf<List<Post>?>(listOf(testPost(sourcePostId = "1", canonicalTags = listOf("fog"))))
+        var filter: CodexTagFilter? = null
+        compose.setContent { filter = rememberCodexTagFilter("codex", loaded, MutableStateFlow(PredictedTagIndex.Empty), sheetRequested = false) {} }
+        compose.waitUntilSettled(TIMEOUT_MS) { filter?.index != null }
+        loaded = null
+        compose.waitUntilSettled(TIMEOUT_MS) { filter?.index == null }
+        loaded = listOf(testPost(sourcePostId = "2", canonicalTags = listOf("sea")))
+        compose.waitUntilSettled(TIMEOUT_MS) { filter?.index?.tags?.map { it.tag }?.let { "sea" in it && "fog" !in it } == true }
+    }
+
+    @Test fun `a restored source filter is kept while the Codex loads (ADR 0243)`() {
+        var restore by mutableStateOf(FeedFabRestoreState(source = SourceKey.DANBOORU.id))
+        var loading by mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                CodexDetailScreen(
+                    codexId = "codex", codexName = "Codex", loading = loading,
+                    posts = if (loading) emptyList() else listOf(testPost(source = SourceKey.DANBOORU, sourcePostId = "1")),
+                    sortMode = CodexSortMode.NEWEST_SAVED, availableSources = setOf(SourceKey.DANBOORU), onOpenViewer = { _, _ -> },
+                    onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {}, onBack = {},
+                    customHeader = { _, _ -> Text("Codex") }, fabRestoreState = restore, onFabRestoreStateChange = { restore = it },
+                )
+            }
+        }
+        compose.runOnIdle { assertEquals(SourceKey.DANBOORU.id, restore.source) }
+        loading = false
+        compose.runOnIdle { assertEquals(SourceKey.DANBOORU.id, restore.source) }
     }
 
     private companion object {

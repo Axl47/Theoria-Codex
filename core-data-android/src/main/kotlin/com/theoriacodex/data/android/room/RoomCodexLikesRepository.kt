@@ -259,7 +259,7 @@ class RoomCodexLikesRepository(
     override fun observeLibrary(codexIds: Set<String>): Flow<List<LibraryPost>> {
         if (codexIds.isEmpty()) return flowOf(emptyList())
         val ids = codexIds.sorted()
-        return dao.observeLibrary(ids).decodePostRows(retainedPayloads, "library-search:${ids.joinToString("\u0000")}", { it.post }) { row, post ->
+        return dao.observeSavedPostIds(ids).flatMapLatest { dao.observeLibrary(ids).take(1) }.decodePostRows(retainedPayloads, "library-search:${ids.joinToString("\u0000")}", { it.post }) { row, post ->
             LibraryPost(post, row.firstSavedAtEpochMs, row.lastSavedAtEpochMs)
         }
     }

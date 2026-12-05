@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.theoriacodex.app.tags.TagCount
 import com.theoriacodex.app.ui.navigation.TriageMode
 import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.app.ui.navigation.TriageSeed
@@ -73,8 +72,8 @@ internal class CodexTagFilter(
 ) {
     val known: Boolean get() = index != null
     val ready: Boolean get() = known || selected.isEmpty()
-    val tags: List<TagCount> get() = index?.let { known -> known.tags + known.missing(selected) }.orEmpty()
-    val chipTags: List<TagCount> get() = index?.chipTags.orEmpty()
+    val tags: List<CodexTag> get() = index?.let { known -> known.missing(selected).let { gone -> if (gone.isEmpty()) known.tags else known.tags + gone } }.orEmpty()
+    val chipTags: List<CodexTag> get() = index?.chipTags.orEmpty()
     val selectedTags: List<String> get() = selected.map { key -> index?.label(key) ?: key }
 
     fun toggle(key: String) = onSelectedChange(if (key in selected) selected - key else selected + key)
@@ -91,7 +90,7 @@ internal fun rememberCodexTagFilter(
     val index = rememberCodexTagIndex(posts, predicted)
     var keys by rememberSaveable(stateKey, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
     var sheet by rememberSaveable { mutableStateOf<CodexTagSheet?>(null) }
-    var focusOnOpen by rememberSaveable { mutableStateOf(false) }
+    var focusOnOpen by remember { mutableStateOf(false) }
     LaunchedEffect(sheetRequested) {
         if (sheetRequested) {
             sheet = CodexTagSheet.Filter
@@ -106,11 +105,10 @@ internal fun rememberCodexTagFilter(
 internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<PredictedTagIndex>): CodexTagIndex? {
     val predictions by predicted.collectAsStateWithLifecycle()
     val source by produceState<CodexSourceTags?>(null, posts) {
-        value = posts?.let { loaded -> withContext(Dispatchers.Default) { CodexSourceTags(loaded) } }
+        value = posts?.let { loaded -> value?.takeIf { it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded) } }
     }
     val index by produceState<CodexTagIndex?>(null, source, predictions) {
-        val built = source ?: return@produceState
-        value = withContext(Dispatchers.Default) { CodexTagIndex(built, predictions) }
+        value = source?.let { built -> withContext(Dispatchers.Default) { CodexTagIndex(built, predictions) } }
     }
     return index
 }

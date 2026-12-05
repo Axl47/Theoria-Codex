@@ -26,7 +26,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.tags.TagChipRow
-import com.theoriacodex.app.tags.TagCount
 import com.theoriacodex.app.tags.TagFilterField
 import com.theoriacodex.app.tags.compactTagCount
 import com.theoriacodex.app.tags.normalizedTagFilterText
@@ -42,10 +41,8 @@ import kotlinx.coroutines.withContext
 internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> Unit)?, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val normalized = text.normalizedTagFilterText()
-    val index = filter.index
-    val shown = remember(index, normalized) {
-        if (index == null || normalized.isEmpty()) filter.tags else filter.tags.filter { normalized in index.normalizedLabel(it) }
-    }
+    val tags = remember(filter.index, filter.selected) { filter.tags }
+    val shown = remember(tags, normalized) { if (normalized.isEmpty()) tags else tags.filter { normalized in it.key } }
     val focus = remember { FocusRequester() }
     ExpandedBottomSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
@@ -57,14 +54,14 @@ internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> U
                 TagFilterField(text, { text = it }, Modifier.weight(1f).focusRequester(focus))
                 onSearchSites?.let { search -> TextButton(onClick = search) { Text("Search sites") } }
             }
-            CodexTagFilterList(shown, filter, emptyText = if (filter.tags.isEmpty()) "No tags" else "No matching tags")
+            CodexTagFilterList(shown, filter, emptyText = if (tags.isEmpty()) "No tags" else "No matching tags")
         }
     }
     if (filter.focusOnOpen) LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
 @Composable
-private fun CodexTagFilterList(tags: List<TagCount>, filter: CodexTagFilter, emptyText: String) {
+private fun CodexTagFilterList(tags: List<CodexTag>, filter: CodexTagFilter, emptyText: String) {
     val rows = remember(tags) { tags.tagChipChunks() }
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         if (rows.isEmpty()) {

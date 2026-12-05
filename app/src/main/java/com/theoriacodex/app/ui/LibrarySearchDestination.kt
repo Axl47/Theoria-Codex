@@ -10,15 +10,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
-import com.theoriacodex.app.codex.LibraryHeader
+import com.theoriacodex.app.codex.LibrarySearchHeader
 import com.theoriacodex.app.codex.libraryPosts
 import com.theoriacodex.app.codex.rememberSortedCodexPosts
 import com.theoriacodex.app.codex.storeOrder
+import com.theoriacodex.app.codex.usesUsage
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.app.media.MediaDurationRouteViewModel
 import com.theoriacodex.app.ui.components.feedDurations
 import com.theoriacodex.app.ui.routes.rememberCodexContentFlows
 import com.theoriacodex.app.ui.routes.activeRecommendationProfile
+import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import com.theoriacodex.app.ui.routes.rememberRetained
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.LibraryPost
@@ -37,7 +39,8 @@ import kotlinx.coroutines.withContext
 internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
     BackHandler { shell.navController.popBackStack() }
     val profileId = requireNotNull(entry.arguments?.getString("profileId"))
-    val settings = rememberRetained("settings") { shell.data.settingsRepository.observeSettings() }.value ?: return
+    val metadata = browsingMetadataOwner(shell.data).state.collectAsStateWithLifecycle().value ?: return
+    val settings = metadata.settings
     if (settings.activeRecommendationProfile().profileId != profileId) {
         LaunchedEffect(entry) { shell.navController.popBackStack(entry.destination.id, inclusive = true) }
         return
@@ -45,7 +48,7 @@ internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEn
     val libraryId = libraryViewerId(profileId)
     val fabRestoreState = shell.feedFabRestoreRegistry.state(libraryId) ?: return
     val sortMode = fabRestoreState.sortMode?.let { encoded -> CodexSortMode.entries.firstOrNull { it.name == encoded } }
-        ?: CodexSortMode.NEWEST_SAVED
+        ?.takeUnless { it.usesUsage } ?: CodexSortMode.NEWEST_SAVED
     val rows by rememberRetained(libraryId, rememberCodexContentFlows()) { libraryFlow(shell.data.codexRepository, profileId) }
     val storeSort = sortMode.storeOrder
     val stored by produceState<List<Post>?>(null, rows, storeSort) {
@@ -64,7 +67,7 @@ internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEn
     CodexDetailScreen(
         codexId = libraryId,
         codexName = "Library",
-        customHeader = { feed, _ -> LibraryHeader(feed) { shell.navController.popBackStack() } },
+        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size) { shell.navController.popBackStack() } },
         loading = posts == null,
         posts = posts.orEmpty(),
         sortMode = sortMode,
@@ -79,7 +82,9 @@ internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEn
             shell.transfers.downloads.submitPosts(listOf(post), originLabel = "Library")
             shell.transfers.showDownloads = true
         },
+        onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
         onBack = { shell.navController.popBackStack() },
+        likedPostIds = metadata.likedPostIds,
         fabRestoreState = fabRestoreState,
         onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(libraryId, updated) },
         onSearchSites = shell::searchFromCodex,

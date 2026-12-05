@@ -13,8 +13,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,38 +33,48 @@ class RoomLibraryReadTest {
     @After fun tearDown() = database.close()
 
     @Test
-    fun `library search sees every membership and post change with each post's first and last save (ADR 0243)`() = runBlocking {
+    fun `library search rereads on membership, not on payload writes, with each post's first and last save (ADR 0243)`() = runBlocking {
         val repository = repository()
         val first = repository.createCodex("First")
         val second = repository.createCodex("Second")
-        repository.addItem(first.codexId, post("x"))
-        repository.addItem(first.codexId, post("y"))
+        val x = post("x")
+        val y = post("y")
+        val otherX = post("x", SourceKey.DANBOORU)
+        repository.addItem(first.codexId, x)
+        repository.addItem(first.codexId, y)
+        repository.addItem(second.codexId, otherX)
         val updates = Channel<List<LibraryPost>>(Channel.UNLIMITED)
         val watching = launch(Dispatchers.IO) { repository.observeLibrary(setOf(first.codexId, second.codexId)).collect(updates::send) }
-        suspend fun next() = withTimeout(UPDATE_TIMEOUT_MS) { updates.receive() }.associateBy { it.post.id.sourcePostId }
+        suspend fun next(): Map<PostId, LibraryPost> {
+            val rows = withTimeout(UPDATE_TIMEOUT_MS) { updates.receive() }
+            assertEquals(rows.size, rows.map { it.post.id }.toSet().size)
+            return rows.associateBy { it.post.id }
+        }
 
         val start = next()
-        assertEquals(start.getValue("x").firstSavedAtEpochMs, start.getValue("x").lastSavedAtEpochMs)
-        repository.addItem(second.codexId, post("x"))
+        assertEquals(setOf(x.id, y.id, otherX.id), start.keys)
+        assertEquals(start.getValue(x.id).firstSavedAtEpochMs, start.getValue(x.id).lastSavedAtEpochMs)
+        repository.addItem(second.codexId, x)
         val saved = next()
-        assertEquals(start.getValue("x").firstSavedAtEpochMs, saved.getValue("x").firstSavedAtEpochMs)
-        assertTrue(saved.getValue("x").lastSavedAtEpochMs > saved.getValue("y").lastSavedAtEpochMs)
-        repository.updatePost(post("y").copy(title = "edited"))
-        assertEquals("edited", next().getValue("y").post.title)
-        repository.removeItems(first.codexId, setOf(post("x").id))
-        val moved = next().getValue("x")
-        assertEquals(saved.getValue("x").lastSavedAtEpochMs, moved.firstSavedAtEpochMs)
-        repository.removeItems(second.codexId, setOf(post("x").id))
-        assertEquals(setOf("y"), next().keys)
+        assertEquals(start.getValue(x.id).firstSavedAtEpochMs, saved.getValue(x.id).firstSavedAtEpochMs)
+        assertTrue(saved.getValue(x.id).lastSavedAtEpochMs > saved.getValue(otherX.id).lastSavedAtEpochMs)
+        repository.updatePost(y.copy(title = "edited"))
+        assertNull(withTimeoutOrNull(QUIET_MS) { updates.receive() })
+        repository.removeItems(first.codexId, setOf(x.id))
+        val moved = next()
+        assertEquals("edited", moved.getValue(y.id).post.title)
+        assertEquals(saved.getValue(x.id).lastSavedAtEpochMs, moved.getValue(x.id).firstSavedAtEpochMs)
+        repository.removeItems(second.codexId, setOf(x.id))
+        assertEquals(setOf(y.id, otherX.id), next().keys)
         watching.cancel()
     }
 
     private fun repository() = RoomCodexLikesRepository(database = database, clock = { now++ }, newId = { "codex-${id++}" })
 
-    private fun post(id: String): Post {
+    private fun post(id: String, source: SourceKey = SourceKey.PIXIV): Post {
         val image = ImageRef("https://example.com/$id.jpg", null, "image/jpeg")
         return Post(
-            id = PostId(SourceKey.PIXIV, id), preview = image, full = image, pageUrl = "https://example.com/post/$id",
+            id = PostId(source, id), preview = image, full = image, pageUrl = "https://example.com/post/$id",
             width = 100, height = 100, canonicalTags = listOf("landscape"), rawTags = listOf("landscape"),
             authorName = "artist", createdAtEpochMs = 1L,
         )
@@ -70,5 +82,6 @@ class RoomLibraryReadTest {
 
     private companion object {
         const val UPDATE_TIMEOUT_MS = 5_000L
+        const val QUIET_MS = 500L
     }
 }

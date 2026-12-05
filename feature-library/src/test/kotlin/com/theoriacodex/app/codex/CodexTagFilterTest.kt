@@ -44,7 +44,7 @@ class CodexTagFilterTest {
             mapOf(
                 umbrella.id to listOf(general("umbrella", 0.5f), general("rain", 0.49f)),
                 rain.id to listOf(general("rain", 0.9f), PredictedTag("hatsune_miku", 0.69f, PredictedTag.Kind.CHARACTER)),
-                custom.id to listOf(general("long_hair", 0.8f)),
+                custom.id to listOf(general("long_hair", 0.8f), general("smile", 0.8f)),
             ),
         )
         val library = listOf(umbrella, rain, custom)
@@ -53,8 +53,9 @@ class CodexTagFilterTest {
         assertEquals(listOf(rain), tagged.filter(library, listOf("rain")))
         assertEquals(emptyList<Any>(), tagged.filter(library, listOf("hatsune miku")))
         assertEquals(listOf(custom), tagged.filter(library, listOf("long hair")))
+        assertEquals(listOf(custom), tagged.filter(library, listOf("smile")))
         assertEquals(1, tagged.tags.first { it.key == "long hair" }.count)
-        assertEquals(listOf("Long_Hair", "rain", "umbrella", "傘", "雨"), tagged.tags.map { it.tag }.sorted())
+        assertEquals(listOf("Long_Hair", "rain", "smile", "umbrella", "傘", "雨"), tagged.tags.map { it.tag }.sorted())
         assertEquals(emptyList<String>(), tagged.chipTags.map { it.tag }.filter { it in setOf("rain", "umbrella") })
     }
 

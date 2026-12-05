@@ -24,12 +24,12 @@ Reads can observe the last committed state, not in-flight transactions. Changing
 
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomCodexLikesRepository.kt`: `hasLibraryData`, library and Codex post flows
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomMediaDurationRepository.kt`: `get`
-- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RetainedPostPayloads.kt`: `RetainedPostPayloads`, `RetainedPostPayloadCache`, `decodePostSnapshots`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RetainedPostPayloads.kt`: `RetainedPostPayloads`, `RetainedPostPayloadCache`, `decodePostSnapshots`, `decodePostRows`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomRecentsRepository.kt`: `watchedPayloads`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`: series flow mapping
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/RecentsDao.java`: `raiseWatchedMediaProgress`
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/SeriesDao.java`: `observeHasFollowed`
-- `core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java`: `observeLibraryPosts`
+- `core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java`: `observeLibraryPosts`, `observeLibrary`
 
 ## Guarded by
 
