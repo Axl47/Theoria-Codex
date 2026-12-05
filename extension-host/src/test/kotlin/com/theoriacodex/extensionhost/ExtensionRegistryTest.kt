@@ -179,15 +179,10 @@ class ExtensionRegistryTest {
     fun `a full load stopped midway keeps which extension offers what it already loaded (ADR 0062)`() = runBlocking {
         twoExtensionsOn()
         val loadingB = CountDownLatch(1)
-        sourcesOf = {
-            if (it.packageName == "b") loadingB.countDown().also { Thread.sleep(30_000) }
-            listOf(StubSource(if (it.packageName == "a") 1 else 2, "en"))
-        }
-
+        sourcesOf = { if (it.packageName == "b") loadingB.countDown().also { Thread.sleep(30_000) }; listOf(StubSource(if (it.packageName == "a") 1 else 2, "en")) }
         val full = launch(Dispatchers.Default) { registry.sources() }
         check(loadingB.await(5, TimeUnit.SECONDS))
         full.cancelAndJoin()
-
         assertEquals(mapOf("custom_mihon_1" to "a"), store.choices.owners)
     }
 
@@ -196,18 +191,24 @@ class ExtensionRegistryTest {
         twoExtensionsOn()
         store.choices = store.choices.copy(languages = mapOf("a" to setOf("fr")))
         val loadingB = CountDownLatch(1)
-        sourcesOf = {
-            if (it.packageName == "b") loadingB.countDown().also { Thread.sleep(30_000) }
-            listOf(StubSource(1, "en"))
-        }
-
+        sourcesOf = { if (it.packageName == "b") loadingB.countDown().also { Thread.sleep(30_000) }; listOf(StubSource(1, "en")) }
         val full = launch(Dispatchers.Default) { registry.sources() }
         check(loadingB.await(5, TimeUnit.SECONDS))
         full.cancelAndJoin()
-
         assertEquals(emptyMap<String, String>(), store.choices.owners)
         sourcesOf = { listOf(StubSource(1, "en")) }
         assertEquals("custom_mihon_1", registry { error("unused") }.source(MihonKind.sourceKey(1))?.key?.id)
+    }
+
+    @Test
+    fun `enabling another language on an already-loaded extension records its owner for later cover lookups (ADR 0062)`() = runBlocking {
+        twoExtensionsOn()
+        store.choices = store.choices.copy(owners = mapOf("custom_mihon_1" to "a"), languages = mapOf("a" to setOf("en")))
+        sourcesOf = { if (it.packageName == "a") listOf(StubSource(1, "en"), StubSource(10, "fr")) else listOf(StubSource(2, "en")) }
+        assertEquals("custom_mihon_1", registry.source(MihonKind.sourceKey(1), searchAll = false)?.key?.id)
+        assertNull(store.choices.owners["custom_mihon_10"])
+        registry.setLanguage("file:a", "fr", on = true)
+        assertEquals("a", store.choices.owners["custom_mihon_10"])
     }
 
     @Test
