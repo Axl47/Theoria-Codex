@@ -35,6 +35,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -109,6 +111,12 @@ internal class ScrollChromeState {
         if (hideableBottoms[key] != bottom) hideableBottoms[key] = bottom
     }
 
+    fun offScreen(key: Any): Boolean {
+        val shift = shiftPx
+        val bottom = hideableBottoms[key] ?: return false
+        return shift > 0 && shift >= bottom
+    }
+
     fun focus(key: Any, hasFocus: Boolean) {
         if (hasFocus) {
             focused[key] = Unit
@@ -175,8 +183,10 @@ fun Modifier.hidesOnScroll(): Modifier {
     val chrome = LocalScrollChrome.current ?: return this
     val key = remember { Any() }
     DisposableEffect(chrome, key) { onDispose { chrome.forget(key) } }
+    val offScreen by remember(chrome, key) { derivedStateOf { chrome.offScreen(key) } }
     return onGloballyPositioned { chrome.place(key, it) }
         .onFocusChanged { chrome.focus(key, it.hasFocus) }
+        .then(if (offScreen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
 }
 
 @Composable
