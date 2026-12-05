@@ -81,6 +81,22 @@ internal class ViewerRouteWorkflow(
         }
     }
 
+    fun sparseRemotePost(postId: PostId): Post? {
+        if (sources.registry.adapterFor(postId.source) == null) return null
+        return Post(
+            id = postId,
+            preview = ImageRef(null, null, null),
+            full = null,
+            pageUrl = null,
+            width = null,
+            height = null,
+            canonicalTags = emptyList(),
+            rawTags = emptyList(),
+            authorName = null,
+            createdAtEpochMs = null,
+        )
+    }
+
     suspend fun resolvePost(postId: PostId, streamSource: ViewerStreamSource): Post? {
         offlineMedia.find(postId)?.let { return it }
         val adapter = checkNotNull(sources.registry.adapterFor(postId.source)) {
@@ -165,20 +181,9 @@ internal class ViewerRouteWorkflow(
                 streamSource = streamSource,
                 scrollOffsetHint = 0,
             )
-        val recentPosts = data.recentsRepository.observeWatchedPosts().first().associate { it.post.id to it.post }
-        val orderedIds = request.orderedPostIds.ifEmpty { listOf(selectedId) }.distinct()
-        val restored = linkedMapOf<PostId, Post>()
-        for (postId in orderedIds) {
-            val post = data.codexRepository.getPost(postId) ?: recentPosts[postId] ?: offlineMedia.find(postId)
-            if (post != null) restored[postId] = post
-        }
-        val selected = restored[selectedId]
-        if (selected == null || request.selectedMediaIndex >= selected.media.size.coerceAtLeast(1)) {
-            val resolved = resolvePostWithoutSaving(selectedId)
-            if (resolved != null) restored[selectedId] = resolved
-        }
-        if (selectedId !in restored) return null
-        val posts = orderedIds.mapNotNull(restored::get)
+        val allowSparseSiblings = streamSource == ViewerStreamSource.RECENTS &&
+            restoredContext.queryHash.startsWith(STATS_LIST_QUERY_HASH_PREFIX)
+        val posts = restoreOrderedPosts(request, selectedId, allowSparseSiblings) ?: return null
         val selectedIndex = posts.indexOfFirst { it.id == selectedId }
         if (selectedIndex < 0) return null
         return ViewerSession(
@@ -192,6 +197,26 @@ internal class ViewerRouteWorkflow(
             initialMediaIndices = savedMediaIndices(request.recentsSection ?: recentPostSectionForViewer(restoredContext)) +
                 (selectedId to request.selectedMediaIndex),
         )
+    }
+
+    private suspend fun restoreOrderedPosts(
+        request: ViewerRestorationRequest,
+        selectedId: PostId,
+        allowSparseSiblings: Boolean,
+    ): List<Post>? {
+        val recentPosts = data.recentsRepository.observeWatchedPosts().first().associate { it.post.id to it.post }
+        val orderedIds = request.orderedPostIds.ifEmpty { listOf(selectedId) }.distinct()
+        val restored = linkedMapOf<PostId, Post>()
+        for (postId in orderedIds) {
+            val post = data.codexRepository.getPost(postId) ?: recentPosts[postId] ?: offlineMedia.find(postId)
+                ?: sparseRemotePost(postId).takeIf { allowSparseSiblings && postId != selectedId }
+            if (post != null) restored[postId] = post
+        }
+        val selected = restored[selectedId]
+        if (selected == null || request.selectedMediaIndex >= selected.media.size.coerceAtLeast(1)) {
+            resolvePostWithoutSaving(selectedId)?.let { restored[selectedId] = it }
+        }
+        return orderedIds.mapNotNull(restored::get).takeIf { selectedId in restored }
     }
 
     suspend fun prepareResumableSession(
@@ -353,6 +378,8 @@ internal class ViewerRelatedShelves(private val feedOwner: (ViewerStreamSource) 
         val SOURCES = setOf(ViewerStreamSource.SEARCH, ViewerStreamSource.FOR_YOU, ViewerStreamSource.CREATOR_PROFILE)
     }
 }
+
+internal const val STATS_LIST_QUERY_HASH_PREFIX = "stats-list:"
 
 internal fun ViewerLaunchContext.removableCodexId(): String? = queryHash.removePrefix("codex:").takeIf { id ->
     streamSource == ViewerStreamSource.CODEX && id != queryHash && id != SAVED_CODEX_ID && !isVirtualCodex(id)

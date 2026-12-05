@@ -145,6 +145,9 @@ class IwaraSourceAdapter(
         )
     }
 
+    override fun supportsCreator(creator: CreatorProfile): Boolean =
+        creator.source == SourceKey.IWARA && (!creator.uploadsQuery.isNullOrBlank() || !creator.profileId.isNullOrBlank())
+
     override suspend fun searchCreatorPosts(
         creator: CreatorProfile,
         pageToken: String?,

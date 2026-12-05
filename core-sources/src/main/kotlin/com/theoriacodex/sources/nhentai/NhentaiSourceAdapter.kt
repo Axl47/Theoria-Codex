@@ -132,6 +132,9 @@ class NhentaiSourceAdapter(
         )
     }
 
+    override fun supportsCreator(creator: CreatorProfile): Boolean =
+        creator.source == sourceKey && !creator.profileId.isNullOrBlank()
+
     override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> = sourceCall(callContext) {
         if (creator.source != sourceKey) return@sourceCall Page(emptyList(), null)
         val artist = creator.profileId?.takeIf(String::isNotBlank) ?: return@sourceCall Page(emptyList(), null)

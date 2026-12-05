@@ -257,6 +257,64 @@ class ProfileStatisticsTest {
         }
     }
 
+    @Test fun `orphaned main legacy statistics recover into an imported primary profile without double-counting or invalid backup keys`() = runTest {
+        val directory = temporary.newFolder()
+        directory.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText(LEGACY_FILE)
+        val imported = "restored-op-0"
+        withDataStoreScope { scope ->
+            val repository = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 12, 5)))
+            repository.addUsage(imported, listOf(DailyUsageDuration(LocalDate.of(2026, 12, 5), UsageDurationDelta(totalMs = 40L, watchingMs = 20L))))
+            repository.addUsage(imported, listOf(DailyUsageDuration(LocalDate.of(2026, 3, 1), UsageDurationDelta(totalMs = 50L))))
+            repository.claimOrphanedMainLegacyStatistics(imported, setOf(imported, ALT))
+            repository.claimOrphanedMainLegacyStatistics(imported, setOf(imported, ALT))
+
+            val all = repository.observeAllProfiles().first()
+            val snapshot = all.getValue(imported)
+            val lifetime = repository.observeLifetime(imported).first()
+            assertEquals(215L, lifetime.totalForegroundMs)
+            assertEquals(90L, snapshot.years.getValue(2026).statistics.totalForegroundMs)
+            assertEquals(10L, lifetime.appOpenCount)
+            assertEquals(3L, lifetime.watchedPostCount)
+            assertEquals(5L, lifetime.codexStatistics.getValue(ProfileLibraryIds.likes(imported)).browsingMs)
+            assertEquals(0L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+            assertEquals(listOf(2027, 2026, 2025), repository.observeAvailableYears(imported).first())
+            val allCodexKeys = snapshot.lifetime.codexStatistics.keys + snapshot.lifetime.codexEntryCounts.keys +
+                snapshot.years.values.flatMap { it.statistics.codexStatistics.keys + it.statistics.codexEntryCounts.keys }
+            assertTrue(allCodexKeys.all { it.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX) || ProfileLibraryIds.belongsTo(it, imported) })
+
+            val codec = ProfileBackupCodec()
+            val exported = ProfileBackup(
+                createdAtEpochMs = 1L,
+                settings = RepositoryPolicies.normalizeSettings(
+                    AppSettings(
+                        recommendationProfiles = listOf(RecommendationProfile(imported, "Main"), RecommendationProfile(ALT, "Alt")),
+                        activeProfileId = imported,
+                    ),
+                ),
+                library = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
+                profileStatistics = all,
+            )
+            assertEquals(all, codec.decode(codec.encode(exported)).profileStatistics)
+        }
+        withDataStoreScope { scope ->
+            val reopened = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 12, 5)))
+            assertEquals(215L, reopened.observeLifetime(imported).first().totalForegroundMs)
+            assertTrue(MAIN !in reopened.observeAllProfiles().first())
+        }
+    }
+
+    @Test fun `claimOrphanedMainLegacyStatistics leaves main untouched while main still exists`() = runTest {
+        val directory = temporary.newFolder()
+        directory.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText(LEGACY_FILE)
+        withDataStoreScope { scope ->
+            val repository = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 12, 5)))
+            repository.claimOrphanedMainLegacyStatistics(ALT, setOf(MAIN, ALT))
+
+            assertEquals(150L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+            assertEquals(0L, repository.observeLifetime(ALT).first().totalForegroundMs)
+        }
+    }
+
     private fun decode(raw: String) =
         DurableJson.decodeFromString(StatisticsDataStoreFile.serializer(), raw).also(StatisticsDataStoreFile::validate).toDomain()
 

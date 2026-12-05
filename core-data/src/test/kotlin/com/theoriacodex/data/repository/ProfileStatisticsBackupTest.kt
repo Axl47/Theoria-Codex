@@ -1,7 +1,6 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
-import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import java.time.Clock
@@ -166,6 +165,49 @@ class ProfileStatisticsBackupTest {
         assertTrue(runCatching { codec.encode(onlyWork) }.isFailure)
     }
 
+    @Test fun `v5 legacy backup without profile-main remaps legacy codices and keeps app-wide statistics on the first profile`() = runTest {
+        val importedMain = "restored-old-0"
+        val backup = ProfileBackup(
+            createdAtEpochMs = 1L,
+            settings = RepositoryPolicies.normalizeSettings(
+                AppSettings(recommendationProfiles = listOf(RecommendationProfile(importedMain, "Main")), activeProfileId = importedMain),
+            ),
+            library = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
+            statistics = LifetimeStatistics(
+                appOpenCount = 12L,
+                totalForegroundMs = 5_000L,
+                codexStatistics = mapOf(
+                    ProfileLibraryIds.LIKES_PREFIX to CodexStatistics(browsingMs = 7L),
+                    "legacy-orphan" to CodexStatistics(browsingMs = 3L),
+                ),
+            ),
+        )
+
+        val direct = InMemoryStatisticsRepository()
+        direct.mergeRestoredLegacy(requireNotNull(backup.statistics), linkedSetOf(importedMain))
+        val directSnapshot = direct.observeAllProfiles().first().getValue(importedMain)
+
+        assertEquals(12L, directSnapshot.lifetime.appOpenCount)
+        assertEquals(5_000L, directSnapshot.lifetime.totalForegroundMs)
+        assertEquals(7L, directSnapshot.lifetime.codexStatistics.getValue(ProfileLibraryIds.likes(importedMain)).browsingMs)
+        assertEquals(
+            mapOf(importedMain to directSnapshot),
+            codec.decode(codec.encode(backup.copy(statistics = null, profileStatistics = mapOf(importedMain to directSnapshot)))).profileStatistics,
+        )
+    }
+
+    @Test fun `v5 legacy backup with profile-main listed second still attributes app-wide counters to profile-main`() = runTest {
+        val target = InMemoryStatisticsRepository()
+        target.mergeRestoredLegacy(
+            LifetimeStatistics(appOpenCount = 9L, totalForegroundMs = 4_000L),
+            linkedSetOf(ALT, MAIN),
+        )
+        val restored = target.observeAllProfiles().first()
+
+        assertEquals(0L, restored[ALT]?.lifetime?.appOpenCount ?: 0L)
+        assertEquals(9L, restored.getValue(MAIN).lifetime.appOpenCount)
+        assertEquals(4_000L, restored.getValue(MAIN).lifetime.totalForegroundMs)
+    }
     private fun agedYear(profile: String, year: Int) = LifetimeStatistics(
         history = (0L until 365L).associate { day ->
             LocalDate.of(year, 1, 1).plusDays(day) to DailyActivity(2L, 3_600_000L, 1_800_000L, 900_000L, 600_000L, 200_000L, 100_000L, 120L, 6L)

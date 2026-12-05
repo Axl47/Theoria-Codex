@@ -68,7 +68,7 @@ class CreatorProfileCoordinator(
     }
 
     private fun adapterFor(creator: CreatorProfile): CreatorPostsSourceAdapter? =
-        registry.adapterFor(creator.source) as? CreatorPostsSourceAdapter
+        (registry.adapterFor(creator.source) as? CreatorPostsSourceAdapter)?.takeIf { it.supportsCreator(creator) }
 
     private fun accountAdapterFor(creator: CreatorProfile): AccountProfileSourceAdapter? =
         (registry.adapterFor(creator.source) as? AccountProfileSourceAdapter)?.takeIf { it.accountFeeds(creator).isNotEmpty() }

@@ -41,6 +41,7 @@ sealed interface ViewerSeries {
 }
 
 internal fun requiresViewerPostResolution(post: Post, streamSource: ViewerStreamSource): Boolean {
+    if (!hasUsableViewerMedia(post)) return true
     if (requiresLazyMediaResolution(post)) return true
     if (
         streamSource == ViewerStreamSource.CODEX ||
