@@ -31,7 +31,7 @@ internal fun viewerGifPageRole(current: Boolean): AdmissionRole = if (current) A
 suspend fun loadRemoteViewerGifBytes(context: Context, source: SourceKey, location: String, current: Flow<Boolean>): ByteArray =
     coroutineScope {
         val role = current.map(::viewerGifPageRole).stateIn(this)
-        followingRole(context, source, location, role, hold = {}) { file -> file.readBytes() }.also { coroutineContext.cancelChildren() }
+        readRemoteViewerGif(context, source, location, role, hold = {}) { file -> file.readBytes() }.also { coroutineContext.cancelChildren() }
     }
 
 suspend fun warmRemoteViewerGif(
@@ -40,9 +40,9 @@ suspend fun warmRemoteViewerGif(
     location: String,
     role: StateFlow<AdmissionRole>,
     hold: suspend () -> Unit = {},
-): Long = followingRole(context, source, location, role, hold, File::length)
+): Long = readRemoteViewerGif(context, source, location, role, hold, File::length)
 
-private suspend fun <T> followingRole(
+internal suspend fun <T> readRemoteViewerGif(
     context: Context,
     source: SourceKey,
     location: String,
@@ -51,7 +51,10 @@ private suspend fun <T> followingRole(
     read: (File) -> T,
 ): T {
     val request = gifRequest(source, location)
-    return viewerSpool(context).open(request, role, gifSeed(context, source, request), hold) { lease -> read(completeViewerGif(lease)) }
+    return viewerSpool(context).open(request, role, gifSeed(context, source, request), hold) { lease ->
+        val file = completeViewerGif(lease)
+        withContext(Dispatchers.IO) { read(file) }
+    }
 }
 
 suspend fun markCurrentViewerGifs(context: Context, source: SourceKey, locations: List<String>) =
