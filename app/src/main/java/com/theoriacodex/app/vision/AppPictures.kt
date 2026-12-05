@@ -19,11 +19,18 @@ import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.domain.vision.LibraryScope
+import com.theoriacodex.data.repository.LibrarySignatures
+import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.VisionProgress
 import com.theoriacodex.data.repository.VisualSignatureRepository
+import com.theoriacodex.domain.vision.PictureLikeness
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 
 class AppPictures(
@@ -31,6 +38,7 @@ class AppPictures(
     val tagger: PictureTagger,
     private val hashes: LibraryPictureBackfill,
     val tags: LibraryVisionBackfill,
+    val likeness: PictureLikeness,
     val progress: Flow<VisionProgress>,
     val libraryTotal: Flow<Int>,
 ) {
@@ -42,17 +50,18 @@ class AppPictures(
     suspend fun readFrames(): Boolean = tags.drainFrames()
 }
 
-fun appPictures(
+fun <S> appPictures(
     context: Context,
     client: OkHttpClient,
-    signatures: VisualSignatureRepository,
+    signatures: S,
     hashes: LibraryPictureBackfill,
     ugoira: PixivUgoiraClient,
     offlineCopy: suspend (PostId) -> Post?,
     resolvePost: suspend (PostId) -> Post?,
     reachable: (Post) -> Boolean,
+    libraryScope: suspend () -> LibraryScope,
     scope: CoroutineScope,
-): AppPictures {
+): AppPictures where S : VisualSignatureRepository, S : LibrarySignatures {
     val app = context.applicationContext
     lateinit var tagger: PictureTagger
     val model = VisualModelStore(
@@ -61,7 +70,18 @@ fun appPictures(
     tagger = PictureTagger(model, signatures, AppPictureSource(app, ugoira, offlineCopy, resolvePost), scope)
     val power = app.getSystemService(PowerManager::class.java)
     val tags = LibraryVisionBackfill(tagger, signatures, hot = { power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE }, reachable)
-    return AppPictures(model, tagger, hashes, tags, signatures.observeVisionProgress(model.id), signatures.observeLibraryTotal())
+    val likeness = LibraryLikeness(signatures, tagger.ready, { tagger.modelId }, tagger::remembered, { tagger.analyze(it) }, libraryScope)
+    return AppPictures(model, tagger, hashes, tags, likeness, signatures.observeVisionProgress(model.id), signatures.observeLibraryTotal())
+}
+
+suspend fun activeLibraryScope(settings: SettingsRepository, codices: CodexRepository): LibraryScope =
+    libraryScope(settings.observeSettings().first().activeProfileId, codices)
+
+suspend fun libraryScope(profileId: String, codices: CodexRepository): LibraryScope {
+    val codexIds = codices.observeCodices().first().mapNotNullTo(HashSet()) { codex ->
+        codex.codexId.takeIf { !it.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX) && ProfileLibraryIds.belongsTo(it, profileId) }
+    }
+    return LibraryScope(profileId, codexIds)
 }
 
 private class AppPictureSource(

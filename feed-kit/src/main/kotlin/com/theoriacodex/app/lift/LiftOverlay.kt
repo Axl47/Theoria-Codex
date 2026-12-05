@@ -34,7 +34,7 @@ import com.theoriacodex.app.codex.QuickSaveRecord
 import com.theoriacodex.app.codex.SAVE_MENU_CODICES
 import com.theoriacodex.app.codex.SaveSuggestions
 import com.theoriacodex.app.codex.save
-import com.theoriacodex.app.related.LocalRelatedPostsSupport
+import com.theoriacodex.app.related.similarTrailAvailable
 import com.theoriacodex.app.ui.components.CollectTargetVisual
 import com.theoriacodex.app.ui.components.CollectTargets
 import com.theoriacodex.app.ui.components.CollectTargetsLayout
@@ -136,7 +136,7 @@ private fun LiftStage(session: LiftSession, lift: LiftedPost, settling: LiftPhas
     val suggestions by remember(lift.post.id, lift.query, quickSave) {
         quickSave.suggestions(lift.post, lift.query, SAVE_MENU_CODICES)
     }.collectAsStateWithLifecycle<SaveSuggestions?>(null)
-    val similarAvailable = LocalRelatedPostsSupport.current(lift.post.id.source)
+    val similarAvailable = similarTrailAvailable(lift.post.id.source)
     val targets = remember(suggestions, lift.like, similarAvailable) {
         liftTargets(suggestions ?: SaveSuggestions.Empty, lift.like, similarAvailable)
     }

@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.vision.PredictedTag
@@ -46,6 +47,22 @@ interface VisualSignatureRepository {
     @VisionCommit
     suspend fun clearVision()
 }
+
+interface LibrarySignatures {
+    suspend fun librarySignatures(scope: LibraryScope, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<SignatureRow>
+
+    suspend fun codexSignatures(codexIds: Set<String>, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow>
+
+    suspend fun signature(postId: PostId, modelId: String): StoredSignature?
+}
+
+class SignaturePage<T>(val rows: List<T>, val next: Long?)
+
+class SignatureRow(val rowId: Long, val postId: PostId, val hash: Long?, val embedding: ByteArray?)
+
+class CodexSignatureRow(val rowId: Long, val codexId: String, val postId: PostId, val hash: Long?, val embedding: ByteArray?)
+
+class StoredSignature(val hash: Long?, val analysed: Boolean, val embedding: ByteArray?)
 
 data class PictureVision(
     val postId: PostId,

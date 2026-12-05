@@ -95,8 +95,10 @@ import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.VisualSignatureRepository
 import com.theoriacodex.app.media.LibraryPictureBackfill
 import com.theoriacodex.app.vision.AppPictures
+import com.theoriacodex.app.vision.activeLibraryScope
 import com.theoriacodex.app.vision.appPictures
 import com.theoriacodex.app.vision.keepLibraryPicturesScheduled
+import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.data.android.room.RoomMediaDurationRepository
 import com.theoriacodex.data.android.room.RoomRecentsRepository
@@ -208,6 +210,7 @@ data class FeatureDependencies(
     val offlineMedia: OfflineMediaCoordinator,
     val postDownloads: PostDownloads,
     val pictureTags: PictureTags = PictureTags.None,
+    val pictureLikeness: PictureLikeness = PictureLikeness.None,
 )
 
 data class WorkflowDependencies(
@@ -362,7 +365,7 @@ internal class DefaultTheoriaAppContainer(
     override val pictures = appPictures(
         appContext, httpClients.shared, visualSignatures, LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
         pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable,
-        durableStoreScope,
+        { activeLibraryScope(settingsRepository, codexRepository) }, durableStoreScope,
     )
     private val codexRepository: CodexRepository = contentRepository
     private val likesRepository: LikesRepository = contentRepository
@@ -573,6 +576,7 @@ internal class DefaultTheoriaAppContainer(
         postDownloads = appPostDownloads(appContext, File(storageDirectory, "download_jobs.json"), durableStoreScope,
             settingsRepository, sources, sourceReadiness::await),
         pictureTags = pictures.tagger,
+        pictureLikeness = pictures.likeness,
     )
 
     override val workflows = WorkflowDependencies(

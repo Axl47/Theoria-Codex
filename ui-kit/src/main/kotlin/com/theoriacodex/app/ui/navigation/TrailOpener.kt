@@ -14,6 +14,8 @@ sealed interface TrailRequest {
     data class Creator(val creator: CreatorProfile, override val from: Post) : TrailRequest
 
     data class Similar(override val from: Post) : TrailRequest
+
+    data class LibrarySimilar(override val from: Post) : TrailRequest
 }
 
 enum class TrailOutcome { Opened, Empty, Failed }

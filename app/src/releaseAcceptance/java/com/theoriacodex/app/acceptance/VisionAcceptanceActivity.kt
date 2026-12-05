@@ -19,7 +19,17 @@ import com.theoriacodex.app.viewer.FrameSample
 import com.theoriacodex.app.viewer.NetworkBudget
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
 import com.theoriacodex.app.vision.AppPictures
+import com.theoriacodex.app.vision.LibraryLikeness
 import com.theoriacodex.app.vision.ModelState
+import com.theoriacodex.app.vision.PictureEmbedding
+import com.theoriacodex.app.vision.PictureResult
+import com.theoriacodex.app.vision.libraryScope
+import com.theoriacodex.data.android.room.RoomCodexLikesRepository
+import com.theoriacodex.data.android.room.RoomVisualSignatureRepository
+import com.theoriacodex.data.android.room.TheoriaRoomDatabase
+import com.theoriacodex.domain.vision.LibraryScope
+import com.theoriacodex.data.repository.LibrarySignatures
+import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
@@ -28,14 +38,20 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.isSamePicture
 import com.theoriacodex.domain.tags.normalizeMatchToken
+import com.theoriacodex.domain.vision.CopyKind
+import com.theoriacodex.domain.vision.LikenessSearch
+import com.theoriacodex.domain.vision.NEAR_COPY_LIKENESS
 import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import com.theoriacodex.domain.vision.PredictedTagUse
 import com.theoriacodex.domain.vision.tokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 class VisionAcceptanceActivity : ComponentActivity() {
@@ -69,6 +85,8 @@ private class VisionPhases(
 
     private val videos = VIDEOS.map(::videoPost)
 
+    private val twin = fixturePost("vision-twin", 0)
+
     suspend fun run(phase: String): String = when (phase) {
         "download" -> download()
         "seed" -> seed()
@@ -76,6 +94,8 @@ private class VisionPhases(
         "stills" -> stills()
         "check" -> check()
         "sample" -> sample()
+        "likeness" -> likeness()
+        "similar" -> similar()
         "delete" -> delete()
         else -> error("unknown phase")
     }
@@ -151,6 +171,82 @@ private class VisionPhases(
         }
     }.joinToString(" ")
 
+    private suspend fun likeness(): String {
+        context.deleteDatabase(LIKENESS_DATABASE)
+        return try {
+            measureLikeness()
+        } finally {
+            context.deleteDatabase(LIKENESS_DATABASE)
+        }
+    }
+
+    private suspend fun measureLikeness(): String {
+        val random = java.util.Random(LIKENESS_POSTS.toLong())
+        val posts = List(LIKENESS_POSTS) { fixturePost("likeness-$it", it % FIXTURES) }
+        TheoriaRoomDatabase.create(context, LIKENESS_DATABASE).closing { database ->
+            val codices = RoomCodexLikesRepository(database).apply { ensureCodex(LIKENESS_CODEX, "Likeness") }
+            val signatures = RoomVisualSignatureRepository(database)
+            posts.chunked(LIKENESS_CHUNK).forEach { chunk ->
+                codices.addItems(LIKENESS_CODEX, chunk)
+                signatures.putHashes(chunk.associate { it.id to random.nextLong() })
+            }
+            withContext(Dispatchers.IO) { storeVectors(database, posts, random) }
+        }
+        val cold = ArrayList<Long>()
+        val warm = ArrayList<Long>()
+        repeat(LIKENESS_OPENS) {
+            TheoriaRoomDatabase.create(context, LIKENESS_DATABASE).closing { database ->
+                val engine = LibraryLikeness(
+                    RoomVisualSignatureRepository(database), MutableStateFlow(true), { LIKENESS_MODEL }, { null }, { PictureResult.Unreachable },
+                    { LibraryScope("likeness", setOf(LIKENESS_CODEX)) },
+                )
+                repeat(LIKENESS_WARM_RUNS + 1) { run ->
+                    val started = SystemClock.elapsedRealtime()
+                    val found = engine.similar(posts[run], LibraryScope("likeness", setOf(LIKENESS_CODEX)), LIKENESS_LIMIT, analyse = false)
+                    (if (run == 0) cold else warm) += SystemClock.elapsedRealtime() - started
+                    check((found as? LikenessSearch.Found)?.matches?.size == LIKENESS_LIMIT) { "similar gave $found" }
+                }
+            }
+        }
+        return "posts=$LIKENESS_POSTS cold=${cold.percentiles()} warm=${warm.percentiles()}"
+    }
+
+    private suspend fun similar(): String {
+        val likeness = pictures.likeness
+        check(likeness.ready.value) { "model not ready" }
+        val model = pictures.tagger.modelId
+        val signatures = container.data.visualSignatures as LibrarySignatures
+        val seed = library.first()
+        container.data.codexRepository.ensureCodex(twinCodexId(), "Vision acceptance twin")
+        container.data.codexRepository.addItems(twinCodexId(), listOf(twin))
+        pictures.indexLibrary()
+        val stored = checkNotNull(withTimeoutOrNull(IDLE_WAIT_MS) {
+            var found: Pair<StoredSignature, StoredSignature>? = null
+            while (found == null) {
+                val mine = signatures.signature(seed.id, model)
+                val theirs = signatures.signature(twin.id, model)
+                if (mine?.hash != null && mine.embedding != null && theirs?.hash != null && theirs.embedding != null) found = mine to theirs
+                else delay(POLL_MS)
+            }
+            found
+        }) { "seed or twin not indexed" }.first
+        val both = likeness.copies(stored.hash, stored.embedding, model)
+        val sameFirst = both.take(2)
+        check(sameFirst.map { it.postId }.toSet() == setOf(seed.id, twin.id) && sameFirst.all { it.kind == CopyKind.SamePicture }) { "copies $both" }
+        check(likeness.copies(stored.hash, null, null).map { it.postId }.containsAll(listOf(seed.id, twin.id))) { "hash-only copies" }
+        val byLook = likeness.copies(null, stored.embedding, model)
+        check(byLook.any { it.postId == twin.id && it.kind == CopyKind.NearCopy }) { "vector-only copies $byLook" }
+        val found = likeness.similar(seed, libraryScope(activeProfile(), container.data.codexRepository), LIKENESS_SHOWN, analyse = false)
+        val matches = (found as? LikenessSearch.Found)?.matches ?: error("similar $found")
+        check(matches.isNotEmpty() && matches.none { it.postId == seed.id || it.postId == twin.id }) { "similar $matches" }
+        val candidates = likeness.copyCandidates(activeProfile(), twinCodexId(), setOf(codexId()))[codexId()].orEmpty()
+        check(twin.id in candidates) { "candidates $candidates" }
+        val save = likeness.saveLikeness(listOf(seed), analyse = false, setOf(codexId(), twinCodexId()))
+        check((save[twinCodexId()]?.firstOrNull() ?: 0f) >= NEAR_COPY_LIKENESS) { "save $save" }
+        return "copies=${both.size} nearByLook=${byLook.count { it.kind == CopyKind.NearCopy }} similar=${matches.size} " +
+            "top=${"%.3f".format(java.util.Locale.ROOT, matches.first().likeness)} candidates=${candidates.size}"
+    }
+
     private suspend fun forYou(): String {
         val inputs = container.features.tagAffinity.latest.first { it.pictures.kept >= FIXTURES }
         val token = normalizeMatchToken("monochrome")
@@ -184,12 +280,43 @@ private class VisionPhases(
         val progress = pictures.progress.first()
         check(progress.tagged == 0) { "after delete: $progress" }
         checkNotNull(container.data.codexRepository.deleteCodexForUndo(codexId()))
+        container.data.codexRepository.deleteCodexForUndo(twinCodexId())
         return "tagged=${progress.tagged}"
     }
 
-    private suspend fun codexId(): String =
-        ProfileLibraryIds.codex(container.data.settingsRepository.observeSettings().first().activeProfileId, "vision-acceptance")
+    private suspend fun activeProfile(): String = container.data.settingsRepository.observeSettings().first().activeProfileId
+
+    private suspend fun codexId(): String = ProfileLibraryIds.codex(activeProfile(), "vision-acceptance")
+
+    private suspend fun twinCodexId(): String = ProfileLibraryIds.codex(activeProfile(), "vision-acceptance-twin")
 }
+
+private inline fun <T> TheoriaRoomDatabase.closing(block: (TheoriaRoomDatabase) -> T): T = try {
+    block(this)
+} finally {
+    close()
+}
+
+private fun storeVectors(database: TheoriaRoomDatabase, posts: List<Post>, random: java.util.Random) {
+    val writable = database.openHelper.writableDatabase
+    writable.beginTransaction()
+    try {
+        writable.compileStatement("UPDATE post_visual_signatures SET model_id = ?, embedding = ? WHERE source = ? AND source_post_id = ?").use { update ->
+            posts.forEach { post ->
+                update.bindString(1, LIKENESS_MODEL)
+                update.bindBlob(2, PictureEmbedding.encode(FloatArray(EMBEDDING_SIZE) { random.nextGaussian().toFloat() }))
+                update.bindString(3, post.id.source.id)
+                update.bindString(4, post.id.sourcePostId)
+                update.executeUpdateDelete()
+            }
+        }
+        writable.setTransactionSuccessful()
+    } finally {
+        writable.endTransaction()
+    }
+}
+
+private fun List<Long>.percentiles(): String = sorted().let { "p50=${it[(it.size - 1) / 2]}ms/p90=${it[(it.size - 1) * 9 / 10]}ms" }
 
 private fun videoUrl(file: String) = "${BuildConfig.VISION_MODEL_BASE_URL}fixtures/$file"
 
@@ -227,3 +354,15 @@ private const val PHASE_TIMEOUT_MS = 300_000L
 private const val IDLE_WAIT_MS = 10_000L
 
 private const val MIN_DISTINCT_FRAMES = 4
+
+private const val LIKENESS_DATABASE = "likeness-acceptance.db"
+private const val LIKENESS_CODEX = "likeness-acceptance"
+private const val LIKENESS_MODEL = "likeness-acceptance-model"
+private const val LIKENESS_POSTS = 20_000
+private const val LIKENESS_CHUNK = 1_000
+private const val LIKENESS_OPENS = 5
+private const val LIKENESS_WARM_RUNS = 4
+private const val LIKENESS_LIMIT = 120
+private const val LIKENESS_SHOWN = 10
+private const val POLL_MS = 250L
+private const val EMBEDDING_SIZE = 768

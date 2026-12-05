@@ -194,12 +194,13 @@ private fun PostInfoSheet(
     var commentsCollapsed by remember(post.id) { mutableStateOf(false) }
     val highlightedComment = rememberHighlightedComment(post, comments)
     val onFork = rememberViewerTagFork(controls.trailForks, post, saveToCodexQuery) { controls.setInfoSheetVisible(false); controls.markInteraction() }
+    val librarySimilar = rememberLibrarySimilarFork(controls.trailForks, post) { controls.markInteraction() }
     AdaptiveViewerInfo(onDismiss = { controls.setInfoSheetVisible(false) }) {
         PostTagActionSection(
             header = {
                 ViewerInfoActions(
                     selection, post.id in config.likedPostIds, controls, config.creatorBrowsingSources, onAction, host.onGoToSearch,
-                    host.onOpenCreatorFallback, contextActions,
+                    host.onOpenCreatorFallback, contextActions, librarySimilar,
                 )
             },
             post = post,
@@ -255,6 +256,7 @@ private fun ViewerInfoActions(
     onGoToSearch: () -> Unit,
     onOpenCreatorFallback: ((Post) -> Unit)?,
     contextActions: ViewerContextActions,
+    librarySimilar: (() -> Unit)?,
 ) {
     val post = selection.post
     val creators = if (onOpenCreatorFallback != null) creatorProfileActions(post, creatorBrowsingSources) else emptyList()
@@ -273,6 +275,7 @@ private fun ViewerInfoActions(
         contextActions.showRelated?.takeIf { relatedSupported }?.let { show ->
             add(PostMenuAction("More like this", Icons.Default.AutoAwesome) { show(post) })
         }
+        librarySimilar?.let { add(PostMenuAction(LIBRARY_SIMILAR_ACTION, Icons.Default.AutoAwesome, it)) }
         creators.drop(1).forEach { creator -> add(PostMenuAction(creator.label, Icons.Default.Person) { openCreator(creator) }) }
         if (selection.mediaIndex > 0) add(PostMenuAction("Start over", Icons.Default.Replay) { controls.jumpToMedia(post.id, 0) })
         add(PostMenuAction("Go to Search", Icons.Default.Search) { controls.setPlaybackEnabled(false); onGoToSearch() })

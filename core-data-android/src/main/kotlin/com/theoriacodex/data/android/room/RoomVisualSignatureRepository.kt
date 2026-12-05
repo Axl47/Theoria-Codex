@@ -1,10 +1,16 @@
 package com.theoriacodex.data.android.room
 
 import androidx.room.withTransaction
+import com.theoriacodex.data.repository.CodexSignatureRow
+import com.theoriacodex.domain.vision.LibraryScope
+import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.MAX_FRAME_ATTEMPTS
 import com.theoriacodex.data.repository.PictureVision
 import com.theoriacodex.data.repository.PredictedTagCodec
 import com.theoriacodex.data.repository.PREVIEW_RETRY_MS
+import com.theoriacodex.data.repository.SignaturePage
+import com.theoriacodex.data.repository.SignatureRow
+import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.data.repository.VisionCommit
 import com.theoriacodex.data.repository.VisionFrames
 import com.theoriacodex.data.repository.VisionProgress
@@ -23,7 +29,7 @@ import kotlinx.coroutines.withContext
 class RoomVisualSignatureRepository(
     private val database: TheoriaRoomDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
-) : VisualSignatureRepository {
+) : VisualSignatureRepository, LibrarySignatures {
     private val dao = database.visualSignatureDao()
 
     override fun observePictureHashes(): Flow<Map<PostId, Long>> = dao.observeHashed().map { rows ->
@@ -124,10 +130,33 @@ class RoomVisualSignatureRepository(
         }
     }
 
+    override suspend fun librarySignatures(scope: LibraryScope, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<SignatureRow> =
+        withContext(Dispatchers.IO) {
+            dao.librarySignatures(scope.profileId, scope.codexIds.toList(), modelId, afterRowId, limit).page(limit, { it.rowId }) { row ->
+                SourceKey.parse(row.source)?.let { source -> SignatureRow(row.rowId, PostId(source, row.sourcePostId), row.phash, row.embedding) }
+            }
+        }
+
+    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow> =
+        if (codexIds.isEmpty()) SignaturePage(emptyList(), null) else withContext(Dispatchers.IO) {
+            dao.codexSignatures(codexIds.toList(), modelId, afterRowId, limit).page(limit, { it.rowId }) { row ->
+                SourceKey.parse(row.source)?.let { source ->
+                    CodexSignatureRow(row.rowId, row.codexId, PostId(source, row.sourcePostId), row.phash, row.embedding)
+                }
+            }
+        }
+
+    override suspend fun signature(postId: PostId, modelId: String): StoredSignature? = withContext(Dispatchers.IO) {
+        dao.signature(postId.source.id, postId.sourcePostId, modelId)?.let { StoredSignature(it.phash, it.analysed, it.embedding) }
+    }
+
     private companion object {
         const val SIGNATURES = "post_visual_signatures"
         val LIBRARY = arrayOf("codex_items", "liked_posts")
     }
+
+    private fun <R, T : Any> List<R>.page(limit: Int, rowId: (R) -> Long, decode: (R) -> T?): SignaturePage<T> =
+        SignaturePage(mapNotNull(decode), lastOrNull()?.takeIf { size == limit }?.let(rowId))
 
     private fun List<PostEntity>.decoded(): List<Post> =
         mapNotNull { entity -> runCatching { LocalPostPayloadCodec.decode(entity) }.getOrNull() }

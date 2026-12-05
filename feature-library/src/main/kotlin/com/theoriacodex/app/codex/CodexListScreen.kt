@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import kotlinx.coroutines.flow.flowOf
 import com.theoriacodex.app.library.LibrarySectionHeader
 import com.theoriacodex.app.ui.undo.SurfaceLeaveEffect
 import com.theoriacodex.app.ui.undo.UndoLeaveEffect
@@ -103,11 +104,15 @@ private fun CodexCleaningOverlay(presentation: CodexListPresentation, state: Cod
         presentation.observeCleaningMatches(target.codexId, comparisonIds)
     }.collectAsStateWithLifecycle(emptyMap())
     val isLikesCodex = target.codexId == presentation.likesCodexId
+    val copies by remember(target.codexId, comparisonIds, presentation.observeCleaningCopies, isLikesCodex) {
+        if (isLikesCodex) flowOf(emptyMap()) else presentation.observeCleaningCopies(target.codexId, comparisonIds)
+    }.collectAsStateWithLifecycle(emptyMap())
     CodexCleaningSheet(
         target = target,
         codices = codices,
         isLikesCodex = isLikesCodex,
         matches = matches,
+        copies = copies,
         onDismiss = { state.cleaningTargetId = null },
         onClean = { comparisonIds ->
             state.cleaningTargetId = null

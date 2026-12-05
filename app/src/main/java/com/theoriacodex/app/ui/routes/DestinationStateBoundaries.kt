@@ -366,7 +366,7 @@ internal fun SaveToCodexDestinationStateBoundary(
     val relevanceLoader = LocalCodexSaveRelevanceLoader.current
     val relevance = if (relevanceLoader != null) {
         remember(relevanceLoader, posts, searchQuery) {
-            relevanceLoader.observe(posts, searchQuery)
+            relevanceLoader.observe(posts, searchQuery, analyse = true)
         }.collectAsStateWithLifecycle(remember(relevanceLoader, posts, searchQuery) { relevanceLoader.latest(posts, searchQuery) })
     } else {
         remember(data.codexRepository, codices, posts, searchQuery) {

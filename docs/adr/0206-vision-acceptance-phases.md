@@ -14,6 +14,7 @@ The tagger's jobs only run while the device charges, and frames only while it is
 - Frame sampling is run as the job does it, timed, with frames from different points told apart (each second of a fixture video shows another drawing); at least `MIN_DISTINCT_FRAMES` (4) of the six points must differ. The host counts the bytes each fetched.
 - The Library's predicted tags reach the For You profile, and lead a Danbooru lane with no provider tags at all. An untagged post is caught by a hidden tag only through what the tagger sees in its picture; the same picture on a post its provider tagged richly is left to its own tags.
 - Deleting the model empties the index, which the tagger sees a moment after the delete returns.
+- The `likeness` phase needs no model. It seeds its own throwaway database with `LIKENESS_POSTS` analysed signatures and times Similar in Library on a freshly opened database and on repeat calls. It reports p50 and p90 rather than asserting a budget, because emulator timings do not stand in for a phone ([0245](0245-library-likeness.md)).
 
 ## Consequences
 

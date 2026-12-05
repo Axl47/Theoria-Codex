@@ -39,7 +39,9 @@ import com.theoriacodex.app.creator.creatorProfileActions
 import com.theoriacodex.app.recommend.LocalTagAffinityInputs
 import com.theoriacodex.app.recommend.feedTagShare
 import com.theoriacodex.app.recommend.tagAffinities
+import com.theoriacodex.app.related.LocalLibraryLikenessReady
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
+import com.theoriacodex.app.related.similarTrailAvailable
 import com.theoriacodex.app.ui.components.TrailChip
 import com.theoriacodex.app.ui.components.TrailChipGap
 import com.theoriacodex.app.ui.components.TrailCrumb
@@ -66,7 +68,9 @@ internal fun ViewerTrailRow(
     modifier: Modifier = Modifier,
 ) {
     val opener = LocalTrailOpener.current
-    val similarSupported = LocalRelatedPostsSupport.current(post.id.source)
+    val similarSupported = similarTrailAvailable(post.id.source)
+    val onlineSimilar = LocalRelatedPostsSupport.current(post.id.source)
+    val librarySimilar = rememberLibrarySimilarFork(forks, post, onInteraction)?.takeIf { onlineSimilar }
     val affinity by LocalTagAffinityInputs.current.collectAsStateWithLifecycle()
     val feedShare = remember(levelPosts) { feedTagShare(levelPosts) }
     val chips = remember(post, affinity, feedShare, trail, similarSupported, creatorBrowsingSources, opener) {
@@ -98,7 +102,8 @@ internal fun ViewerTrailRow(
     ) {
         itemsIndexed(crumbs) { index, crumb -> ViewerTrailCrumb(crumb, index, crumbs, trail, forks) }
         items(shown, key = { it.key }) { chip ->
-            ViewerForkChip(chip, post.id.source, forks) { start(chip) }
+            val more = listOfNotNull(librarySimilar?.let { TagChipAction(LIBRARY_SIMILAR_ACTION, it) }.takeIf { chip == TrailFork.Similar })
+            ViewerForkChip(chip, post.id.source, forks, more) { start(chip) }
         }
         if (canAdd) item(key = "add") { ViewerAddTagChip(enabled = forks.busy == null) { onInteraction(); adding = true } }
     }
@@ -147,8 +152,9 @@ private fun ViewerTrailCrumb(crumb: ViewerCrumb, index: Int, crumbs: List<Viewer
 }
 
 @Composable
-private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrailForks, onClick: () -> Unit) {
+private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrailForks, more: List<TagChipAction>, onClick: () -> Unit) {
     val save = (chip as? TrailFork.Tag)?.let { rememberSavedTagAction(source, it.tag) }
+    val actions = listOfNotNull(save) + more
     val busy = forks.busy?.key == chip.key
     val failed = forks.failed?.key == chip.key
     var menuOpen by remember { mutableStateOf(false) }
@@ -163,10 +169,10 @@ private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrai
             onClick = onClick,
             modifier = Modifier.testTag("viewer-trail-chip-${chip.key}"),
             busy = busy,
-            onLongClick = { menuOpen = true }.takeIf { save != null },
+            onLongClick = { menuOpen = true }.takeIf { actions.isNotEmpty() },
             onLongClickLabel = "Manage ${chip.label}",
         )
-        TagActionMenu(menuOpen, listOfNotNull(save)) { menuOpen = false }
+        TagActionMenu(menuOpen, actions) { menuOpen = false }
     }
 }
 
@@ -216,6 +222,19 @@ internal fun rememberViewerTagFork(forks: ViewerTrailForks, post: Post, levelQue
         }
     }
 }
+
+@Composable
+internal fun rememberLibrarySimilarFork(forks: ViewerTrailForks, post: Post, onStarted: () -> Unit): (() -> Unit)? {
+    val opener = LocalTrailOpener.current
+    val ready = LocalLibraryLikenessReady.current
+    val latestOnStarted by rememberUpdatedState(onStarted)
+    return remember(forks, opener, post, ready) {
+        if (opener == TrailOpener.None || !ready) return@remember null
+        { if (forks.open(TrailFork.Similar, post.id) { opener.openTrail(TrailRequest.LibrarySimilar(post)) }) latestOnStarted() }
+    }
+}
+
+internal const val LIBRARY_SIMILAR_ACTION = "Similar in Library"
 
 @Composable
 internal fun rememberViewerTagTrailActions(trail: ViewerTrail, post: Post, fork: ((SearchTerm) -> Unit)?): (SearchTerm) -> List<TagChipAction> =
