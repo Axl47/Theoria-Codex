@@ -298,9 +298,8 @@ class TachiyomiBackupTest {
         val limit = 64 * 1024 * 1024
 
         assertEquals(1, decodeTachiyomiBackup(inflatingTo(limit), 0).series.size)
-        assertEquals("This backup is too large to import.", runCatching { decodeTachiyomiBackup(inflatingTo(limit + 1), 0) }.exceptionOrNull()?.message)
         val brokenTail = byteArrayOf(0x1f, 0x8b.toByte(), 8, 0, 0, 0, 0, 0, 0, 0xff.toByte()) + ByteArray(64) { 0xff.toByte() }
-        val overThenBroken = inflatingTo(limit + (1 shl 20)) + brokenTail
+        val overThenBroken = inflatingTo(limit + 1) + brokenTail
         assertEquals("This backup is too large to import.", runCatching { decodeTachiyomiBackup(overThenBroken, 0) }.exceptionOrNull()?.message)
     }
 

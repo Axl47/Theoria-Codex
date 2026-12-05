@@ -66,31 +66,6 @@ class TagSuggestionStoreTest {
     }
 
     @Test
-    fun `incoming metadata overrides weaker seeded entry`() = runTest {
-        val tempDir = tempDir("tag-store-test")
-        val store = FileBackedTagSuggestionStore(
-            storeFile = tempDir.resolve("tag_suggestions.json"),
-            seedData = mapOf(
-                SourceKey.PIXIV to listOf(
-                    TagSuggestion(text = "landscape", type = "seed", count = null),
-                )
-            ),
-        )
-
-        store.put(
-            source = SourceKey.PIXIV,
-            suggestions = listOf(
-                TagSuggestion(text = "landscape", type = "tag", count = 120),
-            ),
-        )
-
-        val saved = store.get(SourceKey.PIXIV, limit = 5)
-        assertEquals("tag", saved.first().type)
-        assertEquals(120, saved.first().count)
-        store.close()
-    }
-
-    @Test
     fun `prefix lookup filters the complete bounded lexicon before limiting`() = runTest {
         val seed = (0 until 200).map { index ->
             TagSuggestion(text = "seed_${index.toString().padStart(3, '0')}", type = "seed", count = null)
@@ -152,30 +127,13 @@ class TagSuggestionStoreTest {
     }
 
     @Test
-    fun `replacing trending membership preserves other cached knowledge`() = runTest {
-        val store = FileBackedTagSuggestionStore(
-            storeFile = tempDir("tag-store-trending-origin-test").resolve("tag_suggestions.json"),
-        )
-        val old = TagSuggestion("old_tag", "tag", null)
-        val fresh = TagSuggestion("fresh_tag", "trending", null)
-        store.put(SourceKey.PIXIV, listOf(old), TagSuggestionOrigin.AUTOCOMPLETE)
-        store.replaceTrending(SourceKey.PIXIV, listOf(old.copy(type = "trending")))
-        store.replaceTrending(SourceKey.PIXIV, listOf(fresh))
-
-        assertEquals(listOf("fresh_tag"), store.getTrending(SourceKey.PIXIV, 10).map(TagSuggestion::text))
-        assertTrue(store.get(SourceKey.PIXIV, 10).any { suggestion -> suggestion.text == "old_tag" })
-        store.close()
-    }
-
-    @Test
-    fun `store size respects max entries per source`() = runTest {
-        val tempDir = tempDir("tag-store-cap-test")
-        val store = FileBackedTagSuggestionStore(
-            storeFile = tempDir.resolve("tag_suggestions.json"),
+    fun `live put enforces per-source cap and keeps runtime facets separate from legacy reads`() = runTest {
+        val tempDir = tempDir("tag-store-live-put-test")
+        val capped = FileBackedTagSuggestionStore(
+            storeFile = tempDir.resolve("capped.json"),
             maxEntriesPerSource = 2,
         )
-
-        store.put(
+        capped.put(
             source = SourceKey.GELBOORU,
             suggestions = listOf(
                 TagSuggestion(text = "tag_one", type = "seen", count = null),
@@ -183,11 +141,26 @@ class TagSuggestionStoreTest {
                 TagSuggestion(text = "tag_three", type = "seen", count = null),
             ),
         )
-
-        val saved = store.get(SourceKey.GELBOORU, limit = 10)
+        val saved = capped.get(SourceKey.GELBOORU, limit = 10)
         assertEquals(2, saved.size)
         assertTrue(saved.map { it.text }.containsAll(listOf("tag_one", "tag_two")))
-        store.close()
+        capped.close()
+
+        val faceted = FileBackedTagSuggestionStore(storeFile = tempDir.resolve("faceted.json"))
+        faceted.put(
+            source = SourceKey.NHENTAI,
+            suggestions = listOf(
+                TagSuggestion("general", type = "tag", count = 10),
+                TagSuggestion("najar", type = "artist", count = 20),
+                TagSuggestion("idolmaster", type = "parody", count = 30),
+            ),
+        )
+        assertEquals(listOf("general"), faceted.get(SourceKey.NHENTAI, limit = 10).map(TagSuggestion::text))
+        assertEquals(
+            listOf(SearchFacet.TAG, SearchFacet.ARTIST, SearchFacet.SERIES),
+            faceted.getFaceted(SourceKey.NHENTAI, limit = 10, scope = FacetedSearchScope.All).map(FacetedTagSuggestion::facet),
+        )
+        faceted.close()
     }
 
     @Test
@@ -241,29 +214,6 @@ class TagSuggestionStoreTest {
 
         val legacyView = store.get(SourceKey.NHENTAI, limit = 10)
         assertEquals(listOf("Some Name"), legacyView.map(TagSuggestion::text))
-        store.close()
-    }
-
-    @Test
-    fun `legacy runtime metadata is cached with taxonomy while legacy reads stay tag only`() = runTest {
-        val tempDir = tempDir("tag-store-runtime-taxonomy-test")
-        val store = FileBackedTagSuggestionStore(
-            storeFile = tempDir.resolve("tag_suggestions.json"),
-        )
-        store.put(
-            source = SourceKey.NHENTAI,
-            suggestions = listOf(
-                TagSuggestion("general", type = "tag", count = 10),
-                TagSuggestion("najar", type = "artist", count = 20),
-                TagSuggestion("idolmaster", type = "parody", count = 30),
-            ),
-        )
-
-        assertEquals(listOf("general"), store.get(SourceKey.NHENTAI, limit = 10).map(TagSuggestion::text))
-        assertEquals(
-            listOf(SearchFacet.TAG, SearchFacet.ARTIST, SearchFacet.SERIES),
-            store.getFaceted(SourceKey.NHENTAI, limit = 10, scope = FacetedSearchScope.All).map(FacetedTagSuggestion::facet),
-        )
         store.close()
     }
 

@@ -1,7 +1,5 @@
 package com.theoriacodex.app.appshell
 
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.SavedStateHandle
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.viewer.ViewerSession
@@ -14,64 +12,10 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerSessionRetentionViewModelTest {
-    @Test
-    fun `same activity store retains viewer session for recreated shell`() {
-        val store = ViewModelStore()
-        try {
-            val provider = ViewModelProvider(store, ViewModelProvider.NewInstanceFactory())
-            val firstShellOwner = provider[ViewerSessionRetentionViewModel::class.java]
-            val retained = viewerSession(postId = "first")
-
-            firstShellOwner.retain(retained)
-
-            val recreatedShellOwner = provider[ViewerSessionRetentionViewModel::class.java]
-            assertSame(firstShellOwner, recreatedShellOwner)
-            assertEquals(retained, recreatedShellOwner.session.value)
-        } finally {
-            store.clear()
-        }
-    }
-
-    @Test
-    fun `update replaces retained session without changing holder identity`() {
-        val holder = ViewerSessionRetentionViewModel()
-        holder.retain(viewerSession(postId = "first"))
-        val replacementPost = post("resolved")
-
-        holder.update { current -> current.copy(posts = listOf(replacementPost)) }
-
-        assertEquals(listOf(replacementPost), holder.session.value?.posts)
-    }
-
-    @Test
-    fun `clear removes retained viewer session`() {
-        val holder = ViewerSessionRetentionViewModel()
-        holder.retain(viewerSession(postId = "first"))
-
-        holder.clear()
-
-        assertNull(holder.session.value)
-    }
-
-    @Test
-    fun `update is a no-op when no viewer session exists`() {
-        val holder = ViewerSessionRetentionViewModel()
-        var invoked = false
-
-        holder.update { current ->
-            invoked = true
-            current
-        }
-
-        assertEquals(false, invoked)
-        assertNull(holder.session.value)
-    }
-
     @Test
     fun `retained navigation payload transfers once into the route owner`() {
         val holder = ViewerSessionRetentionViewModel()
@@ -106,6 +50,25 @@ class ViewerSessionRetentionViewModelTest {
         assertTrue(holder.handoffTo(reentryOwner, reentrySession.sessionId))
         assertEquals(reentrySession, reentryOwner.session.value)
         assertNull(holder.session.value)
+    }
+
+    @Test
+    fun `update refreshes a retained payload before claim, clear discards it, and update ignores an empty slot`() {
+        val holder = ViewerSessionRetentionViewModel()
+        val initial = viewerSession(postId = "initial")
+        holder.update { error("update must not run when empty") }
+        assertNull(holder.session.value)
+
+        holder.retain(initial)
+        holder.update { it.copy(posts = it.posts + post("updated")) }
+        val refreshed = holder.session.value
+        assertEquals(listOf("initial", "updated"), refreshed?.posts?.map { it.id.sourcePostId })
+
+        holder.clear()
+        assertNull(holder.session.value)
+        val owner = testViewerOwner(SavedStateHandle())
+        assertEquals(false, holder.handoffTo(owner, initial.sessionId))
+        assertNull(owner.session.value)
     }
 
     private fun viewerSession(postId: String): ViewerSession {

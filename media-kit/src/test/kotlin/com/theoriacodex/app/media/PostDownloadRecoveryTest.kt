@@ -82,20 +82,6 @@ class PostDownloadRecoveryTest {
         assertTrue(queue.batches.value.isEmpty())
     }
 
-    @Test fun `origin metadata round trips while legacy jobs use a neutral origin`() = runTest {
-        val directory = Files.createTempDirectory("download-origins").toFile()
-        try {
-            val file = directory.resolve("queue.json")
-            val store = FileBackedPostDownloadJobStore(file)
-            store.save(listOf(PostDownloadBatch(1, "Save", listOf(PostDownloadItem(2,
-                PostDownloadRequest(testPost(), originLabel = "Codex · Favorites"), PostDownloadStatus.SAVED)))))
-            assertEquals("Codex · Favorites", store.load().single().items.single().request.originLabel)
-            file.writeText(file.readText().replace("\"version\":3", "\"version\":2")
-                .replace(",\"origin\":\"Codex · Favorites\"", ""))
-            assertFalse(file.readText().contains("origin"))
-            assertEquals("Downloads", store.load().single().items.single().request.originLabel)
-        } finally { directory.deleteRecursively() }
-    }
 
     @Test fun `retry keeps a completed export identity across a failed acknowledgement and process restart`() = runTest {
         val directory = Files.createTempDirectory("export-recovery").toFile()

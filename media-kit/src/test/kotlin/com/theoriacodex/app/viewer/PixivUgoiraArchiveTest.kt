@@ -36,72 +36,21 @@ class PixivUgoiraArchiveTest {
     }
 
     @Test
-    fun `archive rejects unsafe names metadata mismatch and duplicate frame specs (ADR 0112)`() {
-        val unsafe = zip("unsafe.zip", mapOf("../frame.jpg" to byteArrayOf(1)))
-        val valid = zip("mismatch.zip", mapOf("frame.jpg" to byteArrayOf(1)))
+    fun `the structure check rejects an archive whose declared total exceeds the limit from the central directory, before inflating anything (ADR 0230)`() {
+        val atLimitCount = (UGOIRA_MAX_TOTAL_EXPANDED_BYTES / UGOIRA_MAX_FRAME_EXPANDED_BYTES).toInt()
+        val atLimitNames = List(atLimitCount) { index -> "%04d.jpg".format(index + 1) }
+        val atLimitArchive = declaredSizeZip("at-limit.zip", atLimitNames, UGOIRA_MAX_FRAME_EXPANDED_BYTES)
+        checkUgoiraArchiveStructure(atLimitArchive, atLimitNames.map { UgoiraFrameSpec(it, 50) })
 
+        val overLimitNames = List(atLimitCount + 1) { index -> "%04d.jpg".format(index + 1) }
+        val overLimitArchive = declaredSizeZip("over-limit.zip", overLimitNames, UGOIRA_MAX_FRAME_EXPANDED_BYTES)
         assertThrows(IOException::class.java) {
-            validateUgoiraArchive(unsafe, listOf(UgoiraFrameSpec("../frame.jpg", 50)))
-        }
-        assertThrows(IOException::class.java) {
-            validateUgoiraArchive(valid, listOf(UgoiraFrameSpec("other.jpg", 50)))
-        }
-        assertThrows(IOException::class.java) {
-            validateUgoiraArchive(
-                valid,
-                listOf(UgoiraFrameSpec("frame.jpg", 50), UgoiraFrameSpec("frame.jpg", 50)),
-            )
+            checkUgoiraArchiveStructure(overLimitArchive, overLimitNames.map { UgoiraFrameSpec(it, 50) })
         }
     }
 
     @Test
-    fun `archive rejects compressed frame-count and per-frame expansion limits (ADR 0112)`() {
-        val oversized = temporaryFolder.newFile("oversized.zip")
-        RandomAccessFile(oversized, "rw").use { file ->
-            file.setLength(UGOIRA_MAX_COMPRESSED_BYTES + 1L)
-        }
-        val expanded = temporaryFolder.newFile("expanded.zip")
-        ZipOutputStream(FileOutputStream(expanded)).use { zip ->
-            zip.putNextEntry(ZipEntry("frame.jpg"))
-            val block = ByteArray(64 * 1024)
-            repeat((UGOIRA_MAX_FRAME_EXPANDED_BYTES / block.size).toInt() + 1) {
-                zip.write(block)
-            }
-            zip.closeEntry()
-        }
-
-        assertThrows(IOException::class.java) {
-            validateUgoiraArchive(oversized, listOf(UgoiraFrameSpec("frame.jpg", 50)))
-        }
-        assertThrows(IOException::class.java) {
-            validateUgoiraArchive(
-                zip("many.zip", List(UGOIRA_MAX_FRAME_COUNT + 1) { index -> "$index.jpg" to byteArrayOf(1) }.toMap()),
-                List(UGOIRA_MAX_FRAME_COUNT + 1) { index -> UgoiraFrameSpec("$index.jpg", 50) },
-            )
-        }
-        assertThrows(IOException::class.java) {
-            validateUgoiraArchive(expanded, listOf(UgoiraFrameSpec("frame.jpg", 50)))
-        }
-    }
-
-    @Test
-    fun `the structure check rejects oversized frames and archives from the central directory, before inflating anything (ADR 0230)`() {
-        val frame = UGOIRA_MAX_FRAME_EXPANDED_BYTES.toInt()
-        val oversizedFrame = zeros("frame.zip", listOf("0001.jpg" to frame + 1))
-        val frameCount = (UGOIRA_MAX_TOTAL_EXPANDED_BYTES / frame).toInt() + 1
-        val names = List(frameCount) { index -> "$index.jpg" }
-        val oversizedArchive = zeros("archive.zip", names.map { it to frame })
-
-        assertThrows(IOException::class.java) {
-            checkUgoiraArchiveStructure(oversizedFrame, listOf(UgoiraFrameSpec("0001.jpg", 50)))
-        }
-        assertThrows(IOException::class.java) {
-            checkUgoiraArchiveStructure(oversizedArchive, names.map { UgoiraFrameSpec(it, 50) })
-        }
-    }
-
-    @Test
-    fun `only defects that prove the archive's bytes are bad are reported as damage, never a limit or a bad frame list (ADR 0239)`() {
+    fun `only defects that prove the archive's bytes are bad are reported as damage, never a limit or a bad frame list (ADR 0112, 0239)`() {
         val frame = listOf(UgoiraFrameSpec("frame.jpg", 50))
         val valid = zip("listed.zip", mapOf("frame.jpg" to byteArrayOf(1)))
         val damaged = mapOf(
@@ -112,20 +61,26 @@ class PixivUgoiraArchiveTest {
             "missing entry" to (valid to frame + UgoiraFrameSpec("other.jpg", 50)),
         )
         val oversized = temporaryFolder.newFile("large.zip").also { file -> RandomAccessFile(file, "rw").use { it.setLength(UGOIRA_MAX_COMPRESSED_BYTES + 1L) } }
+        val manyNames = List(UGOIRA_MAX_FRAME_COUNT + 1) { index -> "$index.jpg" }
         val limited = mapOf(
             "compressed limit" to (oversized to frame),
             "expanded limit" to (zeros("wide.zip", listOf("frame.jpg" to UGOIRA_MAX_FRAME_EXPANDED_BYTES.toInt() + 1)) to frame),
             "frame list" to (valid to frame + frame),
+            "frame count" to (zip("many.zip", manyNames.associateWith { byteArrayOf(1) }) to manyNames.map { UgoiraFrameSpec(it, 50) }),
+        )
+        val checks = listOf<(File, List<UgoiraFrameSpec>) -> Unit>(
+            ::checkUgoiraArchiveStructure,
+            { archive, specs -> validateUgoiraArchive(archive, specs) },
         )
 
         damaged.forEach { (name, case) ->
-            listOf(::checkUgoiraArchiveStructure, ::validateArchive).forEach { check ->
+            checks.forEach { check ->
                 val failure = runCatching { check(case.first, case.second) }.exceptionOrNull()
                 assertTrue("$name: $failure", failure is UgoiraArchiveDamaged)
             }
         }
         limited.forEach { (name, case) ->
-            listOf(::checkUgoiraArchiveStructure, ::validateArchive).forEach { check ->
+            checks.forEach { check ->
                 val failure = runCatching { check(case.first, case.second) }.exceptionOrNull()
                 assertTrue("$name: $failure", failure is IOException && failure !is UgoiraArchiveDamaged)
             }
@@ -156,10 +111,6 @@ class PixivUgoiraArchiveTest {
         }
     }
 
-    private fun validateArchive(archive: File, specs: List<UgoiraFrameSpec>) {
-        validateUgoiraArchive(archive, specs)
-    }
-
     private fun zeros(name: String, entries: List<Pair<String, Int>>): File {
         val file = temporaryFolder.newFile(name)
         val block = ByteArray(1 shl 20)
@@ -178,6 +129,32 @@ class PixivUgoiraArchiveTest {
         return file
     }
 
+    private fun declaredSizeZip(name: String, entryNames: List<String>, declaredSize: Long): File {
+        val bytes = buildZip(entryNames.map { ZipPart(it, byteArrayOf(1)) }, ZipLayout.SIZED_STORED).copyOf()
+        var offset = (0..bytes.size - 4).first { pos ->
+            bytes[pos] == 0x50.toByte() &&
+                bytes[pos + 1] == 0x4b.toByte() &&
+                bytes[pos + 2] == 0x01.toByte() &&
+                bytes[pos + 3] == 0x02.toByte()
+        }
+        val sizeInt = declaredSize.toInt()
+        while (offset + 46 <= bytes.size &&
+            bytes[offset] == 0x50.toByte() &&
+            bytes[offset + 1] == 0x4b.toByte() &&
+            bytes[offset + 2] == 0x01.toByte() &&
+            bytes[offset + 3] == 0x02.toByte()
+        ) {
+            for (i in 0 until 4) {
+                bytes[offset + CENTRAL_UNCOMPRESSED_SIZE_OFFSET + i] = ((sizeInt ushr (8 * i)) and 0xff).toByte()
+            }
+            val nameLen = (bytes[offset + 28].toInt() and 0xff) or ((bytes[offset + 29].toInt() and 0xff) shl 8)
+            val extraLen = (bytes[offset + 30].toInt() and 0xff) or ((bytes[offset + 31].toInt() and 0xff) shl 8)
+            val commentLen = (bytes[offset + 32].toInt() and 0xff) or ((bytes[offset + 33].toInt() and 0xff) shl 8)
+            offset += 46 + nameLen + extraLen + commentLen
+        }
+        return temporaryFolder.newFile(name).apply { writeBytes(bytes) }
+    }
+
     private fun zip(name: String, entries: Map<String, ByteArray>): File {
         val file = temporaryFolder.newFile(name)
         ZipOutputStream(FileOutputStream(file)).use { zip ->
@@ -192,4 +169,5 @@ class PixivUgoiraArchiveTest {
 }
 
 private const val CENTRAL_COMPRESSED_SIZE_OFFSET = 20
+private const val CENTRAL_UNCOMPRESSED_SIZE_OFFSET = 24
 private const val EARLY_END_BYTES = 8

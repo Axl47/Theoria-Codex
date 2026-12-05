@@ -6,6 +6,9 @@ import com.theoriacodex.data.storage.AsynchronousStore
 import com.theoriacodex.data.storage.DurableStorePhase
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.sha256
+import com.theoriacodex.domain.source.SiteAddress
+import com.theoriacodex.domain.source.SiteAddressParse
+import com.theoriacodex.domain.source.SiteProfile
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -26,31 +29,41 @@ class DataStoreOpenFailureTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private class Opened(val store: AsynchronousStore, val values: Flow<*>)
+    private class Opened(val store: AsynchronousStore, val values: Flow<*>, val write: suspend () -> Unit)
 
     private val stores: Map<String, (File, CoroutineScope, FileStoreRecoveryRegistry) -> Opened> = mapOf(
         DATASTORE_SETTINGS_FILE_NAME to { directory, scope, recoveries ->
-            DataStoreSettingsRepository(directory, scope, recoveries).let { Opened(it, it.observeSettings()) }
+            DataStoreSettingsRepository(directory, scope, recoveries).let {
+                Opened(it, it.observeSettings()) { it.setCacheFullImageOnSave(true) }
+            }
         },
         DATASTORE_STATISTICS_FILE_NAME to { directory, scope, recoveries ->
-            DataStoreStatisticsRepository(directory, scope, recoveries).let { Opened(it, it.observeAllProfiles()) }
+            DataStoreStatisticsRepository(directory, scope, recoveries).let {
+                Opened(it, it.observeAllProfiles()) { it.recordAppOpen(DEFAULT_MAIN_PROFILE_ID) }
+            }
         },
         DATASTORE_UI_RESTORE_FILE_NAME to { directory, scope, recoveries ->
-            DataStoreUiRestoreRepository(directory, scope, recoveries).let { Opened(it, it.observeViewerLaunchContext()) }
+            DataStoreUiRestoreRepository(directory, scope, recoveries).let {
+                Opened(it, it.observeViewerLaunchContext()) { it.setLastTab("search") }
+            }
         },
         SITE_PROFILES_FILE_NAME to { directory, scope, recoveries ->
-            DataStoreSiteProfileRepository(directory, scope, recoveries).let { Opened(it, it.observeProfiles()) }
+            val address = (SiteAddress.parse("booru.example") as SiteAddressParse.Valid).address
+            val profile = SiteProfile(address.derivedSourceId, address, "Booru", "DANBOORU", addedAtEpochMs = 1L)
+            DataStoreSiteProfileRepository(directory, scope, recoveries).let {
+                Opened(it, it.observeProfiles()) { it.add(profile) }
+            }
         },
     )
 
     @Test
-    fun `a store a newer build wrote fails to open, keeps its file, and opens on retry once readable (ADR 0032)`() {
+    fun `a store a newer build wrote fails to open, keeps its file, and opens on retry once readable (ADR 0021, 0032, 0033)`() {
         stores.forEach { (fileName, open) ->
             val directory = tempFolder.newFolder()
             val file = directory.resolve(fileName).apply { writeText("""{"schemaVersion":99}""") }
             val original = file.readBytes()
 
-            assertRefusesThenRetries(fileName, directory, open, unblock = { file.delete() }) {
+            assertRefusesThenRetries(fileName, directory, open, unblock = { file.delete() }, attemptWrite = true) {
                 assertArrayEquals(fileName, original, file.readBytes())
                 assertTrue(fileName, directory.setAsideCopiesOf(fileName).isEmpty())
             }
@@ -102,6 +115,7 @@ class DataStoreOpenFailureTest {
         directory: File,
         open: (File, CoroutineScope, FileStoreRecoveryRegistry) -> Opened,
         unblock: () -> Unit,
+        attemptWrite: Boolean = false,
         unchanged: () -> Unit,
     ) {
         val scope = newDataStoreScope()
@@ -110,6 +124,9 @@ class DataStoreOpenFailureTest {
             val collector = scope.async { opened.values.first() }
 
             assertTrue(fileName, runCatching { runBlocking { opened.store.awaitReady() } }.isFailure)
+            if (attemptWrite) {
+                assertTrue(fileName, runCatching { runBlocking { opened.write() } }.isFailure)
+            }
             val status = opened.store.storageStatus.value
             assertEquals(fileName, DurableStorePhase.FAILED, status.phase)
             assertNotNull(fileName, status.failureReason)

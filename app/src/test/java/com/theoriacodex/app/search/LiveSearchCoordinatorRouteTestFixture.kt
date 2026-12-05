@@ -28,10 +28,8 @@ import com.theoriacodex.sources.http.DefaultSourceHttpClient
 import com.theoriacodex.sources.http.SourceByteRange
 import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpClient
-import com.theoriacodex.sources.http.SourceHttpResponse
 import java.io.File
 import java.net.URI
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -332,28 +330,4 @@ internal fun ByteArray.hasMp4FtypBox(): Boolean {
             this[index + 2] == 'y'.code.toByte() &&
             this[index + 3] == 'p'.code.toByte()
     }
-}
-
-internal object CancellingSourceHttpClient : SourceHttpClient {
-    override suspend fun get(
-        url: String,
-        query: Map<String, String>,
-        headers: Map<String, String>,
-    ): SourceHttpResponse = error("Text GET is not used by the cancellation probe")
-
-    override suspend fun getBytes(
-        url: String,
-        query: Map<String, String>,
-        headers: Map<String, String>,
-        range: SourceByteRange?,
-        maxBodyBytes: Int,
-    ): SourceByteResponse {
-        throw CancellationException("probe cancelled")
-    }
-
-    override suspend fun postForm(
-        url: String,
-        form: Map<String, String>,
-        headers: Map<String, String>,
-    ): SourceHttpResponse = error("Form POST is not used by the cancellation probe")
 }

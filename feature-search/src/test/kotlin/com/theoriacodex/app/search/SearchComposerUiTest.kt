@@ -14,11 +14,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInput
 import com.theoriacodex.app.search.omnibox.OmniboxEntry
 import com.theoriacodex.app.search.omnibox.OmniboxKind
 import com.theoriacodex.app.search.state.SearchAction
-import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.search.state.SearchSuggestionsUiState
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.search.state.emptySearchQuery
@@ -121,38 +119,6 @@ class SearchComposerUiTest {
         }
     }
 
-    @Test fun `Update waits for the edit to run and change the search, and names the saved search it would duplicate (ADR 0218)`() {
-        val state = SearchUiState().let { base ->
-            val draft = emptySearchQuery(QueryMode.Source(SourceKey.GELBOORU)).copy(includeTermGroups = groups)
-            val scope = SearchSourceScope.fromQuery(draft)
-            base.copy(query = base.query.copy(draft = draft, applied = draft, appliedQueryHash = "applied",
-                draftSourceScope = scope, appliedSourceScope = scope))
-        }
-        var onScreen: RecentSearchEntry? = null
-        val save = composerSavedSearches(state, emptyList(), { _, search -> onScreen = search }, { _, _ -> }, {}, {}).action
-        (save as ComposerSavedSearchAction.Save).onSave("x")
-        val shown = checkNotNull(onScreen)
-        val evening = SavedSearchEntry("evening", "Evening", RecentSearchEntry(emptySearchQuery(), "old", 1L), 1L)
-        val morning = SavedSearchEntry("morning", "Morning", shown.copy(queryHash = "older"), 1L)
-        fun update(state: SearchUiState, edited: SavedSearchEntry, entries: List<SavedSearchEntry>) =
-            composerSavedSearches(editing(state, edited.id), entries, { _, _ -> }, { _, _ -> }, {}, {}).action
-                as ComposerSavedSearchAction.Update
-
-        assertEquals(true, update(state, evening, listOf(evening)).onUpdate != null)
-        val unchanged = evening.copy(search = shown.copy(queryHash = "older"))
-        assertEquals(null, update(state, unchanged, listOf(unchanged)).onUpdate)
-        val pending = state.copy(query = state.query.copy(draft = state.query.draft.withIncludeTermsAsRequired(emptyList())))
-        assertEquals(null, update(pending, evening, listOf(evening)).onUpdate)
-        val untagged = state.copy(query = state.query.copy(
-            draft = state.query.draft.withIncludeTermsAsRequired(emptyList()),
-            applied = state.query.applied.withIncludeTermsAsRequired(emptyList()),
-        ))
-        assertEquals(true, update(untagged, evening, listOf(evening)).onUpdate != null)
-        val duplicate = update(state, evening, listOf(evening, morning))
-        assertEquals("Morning", duplicate.conflict)
-        assertEquals(null, duplicate.onUpdate)
-    }
-
     @Test fun `a duplicate shows why Update is off (ADR 0218)`() {
         open(SourceKey.GELBOORU, emptyList(), savedSearches = {
             ComposerSavedSearches(action = ComposerSavedSearchAction.Update("Evening", conflict = "Morning"))
@@ -167,18 +133,6 @@ class SearchComposerUiTest {
         })
         compose.onNodeWithText("Save").assertExists()
         compose.onNodeWithText("Update", substring = true).assertDoesNotExist()
-    }
-
-    @Test fun `closing the composer or applying its draft ends a saved-search edit first (ADR 0218)`() {
-        val chrome = SearchChromeState(androidx.compose.runtime.mutableStateOf(true), androidx.compose.runtime.mutableStateOf(false))
-        val sent = mutableListOf<SearchAction>()
-        chrome.closeComposer { sent += it }
-        assertEquals(SearchAction.EndSavedSearchEdit, sent.first())
-        sent.clear()
-        chrome.composerOpen = true
-        chrome.applyDraft(SearchInputFocus {}, { sent += it })
-        assertEquals(SearchAction.EndSavedSearchEdit, sent.first())
-        assertEquals(false, chrome.composerOpen)
     }
 
     @Test fun `the composer menu opens Filter and sort (ADR 0218)`() {
@@ -386,12 +340,5 @@ class SearchComposerUiTest {
             ),
         )
         compose.onNodeWithText("rivers").assertIsDisplayed()
-    }
-
-    @Test fun `less frequent actions wait in the overflow menu`() {
-        open(SourceKey.GELBOORU, emptyList())
-        compose.onNodeWithText("Undo last search").assertDoesNotExist()
-        compose.onNodeWithContentDescription("More search actions").performClick()
-        compose.onNodeWithText("Undo last search").assertIsNotEnabled()
     }
 }

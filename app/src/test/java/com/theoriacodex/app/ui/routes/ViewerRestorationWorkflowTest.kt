@@ -206,24 +206,31 @@ class ViewerRestorationWorkflowTest {
     }
 
     @Test
-    fun `Search FYP and Recents share last viewed media across entry points`() = runTest {
-        val gallery = testPost(SourceKey.PIXIV, "shared-gallery").copy(
-            media = (1..5).map { ImageRef("https://fixture.invalid/$it.jpg", null, "image/jpeg") },
-            mediaCount = 5,
+    fun `Search, For You and Recents share last viewed media across entry points`() = runTest {
+        val crossings = listOf(
+            ViewerStreamSource.SEARCH to ViewerStreamSource.FOR_YOU,
+            ViewerStreamSource.FOR_YOU to ViewerStreamSource.RECENTS,
+            ViewerStreamSource.RECENTS to ViewerStreamSource.SEARCH,
         )
-        withGraph(listOf(gallery)) { graph, workflow ->
-            val origins = listOf(ViewerStreamSource.SEARCH, ViewerStreamSource.FOR_YOU, ViewerStreamSource.RECENTS)
-            for (origin in origins) {
-                val launch = ViewerSession(listOf(gallery), context(origin, "shared"), liveSearchBinding = origin != ViewerStreamSource.RECENTS)
+        val galleries = crossings.indices.map { index ->
+            testPost(SourceKey.PIXIV, "shared-gallery-$index").copy(
+                media = (1..5).map { ImageRef("https://fixture.invalid/$index-$it.jpg", null, "image/jpeg") },
+                mediaCount = 5,
+            )
+        }
+        withGraph(galleries) { graph, workflow ->
+            val expectedIndices = mutableMapOf<com.theoriacodex.domain.model.PostId, Int>()
+            crossings.forEachIndexed { index, (origin, destination) ->
+                val gallery = galleries[index]
+                val launch = ViewerSession(listOf(gallery), context(origin, "shared-$index"), liveSearchBinding = origin != ViewerStreamSource.RECENTS)
                 workflow.recordVisiblePost(gallery, 5, launch)
                 workflow.recordVisibleMediaProgress(gallery, 2, launch)
-                for (destination in origins) {
-                    val target = launch.copy(context = context(destination, "target"))
-                    val resumed = workflow.prepareResumableSession(target)
-                    assertEquals(1, resumed.initialMediaIndices[gallery.id])
-                    assertEquals(target.copy(posts = resumed.posts, initialMediaIndices = mapOf(gallery.id to 1)), resumed)
-                }
-                val recent = graph.data.recentsRepository.observeWatchedPosts().first().single()
+                expectedIndices[gallery.id] = 1
+                val target = launch.copy(context = context(destination, "target-$index"))
+                val resumed = workflow.prepareResumableSession(target)
+                assertEquals(1, resumed.initialMediaIndices[gallery.id])
+                assertEquals(target.copy(posts = resumed.posts, initialMediaIndices = expectedIndices.toMap()), resumed)
+                val recent = graph.data.recentsRepository.observeWatchedPosts().first().first { it.post.id == gallery.id }
                 assertEquals(RecentPostSection.WATCHED, recent.section)
                 assertEquals(5, recent.maxViewedMediaNumber)
             }

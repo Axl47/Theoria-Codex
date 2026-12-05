@@ -72,7 +72,6 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         activate(compose.onNodeWithTag(FOR_YOU_ORIGIN_TAG))
         waitFor("crumb 1 reads $interest") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").fetchSemanticsNodes().singleOrNull()?.text() == interest }
         assertEquals(card, currentCard())
-        saveScreenshot("deck-focused-in-place")
 
         decide("Skip")
         activate(compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}0"))
@@ -95,7 +94,6 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         activate(compose.onNode(lane))
         waitFor("crumb 1 reads $label") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").fetchSemanticsNodes().singleOrNull()?.text() == label }
         assertEquals(card, currentCard())
-        saveScreenshot("deck-lane-focused")
     }
 
     @Test
@@ -107,7 +105,6 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         assertEquals("Mix", compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}0").fetchSemanticsNode().text())
         assertEquals(tag, compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").fetchSemanticsNode().text())
         assertEquals(card, currentCard())
-        saveScreenshot("deck-tag-trail")
 
         pressSystemBack()
         waitFor("trail crumbs are gone after Back") { compose.onAllNodesWithTag(FOR_YOU_CRUMBS_TAG).fetchSemanticsNodes().isEmpty() }
@@ -128,7 +125,6 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         assertEquals(listOf(tag), saved.query.includeTags.map { it.replace('_', ' ') })
         assertTrue(saved.sourceTags.isEmpty())
         waitFor("Saved indicator is displayed") { compose.onAllNodesWithContentDescription("Saved").fetchSemanticsNodes().isNotEmpty() }
-        saveScreenshot("deck-trail-saved")
     }
 
     @Test
@@ -138,7 +134,6 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         activate(compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG))
         waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
         compose.onNodeWithTag(card).assertIsDisplayed()
-        saveScreenshot("deck-as-grid")
 
         scenario.recreate()
         waitFor("grid view is displayed after recreating the activity", timeoutMillis = 15_000) { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
@@ -149,9 +144,7 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
     fun aLikeBringsACardLikeItWithinTheNextSixCards() {
         openDeck()
         decide("Like")
-        val brought = (0 until 6).any { (origin() == "Similar").also { found -> if (!found) decide("Skip") } }
-        assertTrue("No card like the liked one in the next six", brought)
-        saveScreenshot("deck-similar-origin")
+        assertTrue("No card like the liked one in the next six", bringsSimilarWithinSix())
         assertEquals(1, io { container.data.likesRepository.observeLikedPostIds("profile-main").first() }.size)
     }
 
@@ -160,8 +153,7 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         io { container.content.ensureCodex(profileScopedCodexId("profile-main", "journey-saves"), "Journey saves") }
         openDeck()
         decide { it.startsWith("Save to ") }
-        val brought = (0 until 6).any { (origin() == "Similar").also { found -> if (!found) decide("Skip") } }
-        assertTrue("No card like the saved one in the next six", brought)
+        assertTrue("No card like the saved one in the next six", bringsSimilarWithinSix())
     }
 
     @Test
@@ -252,7 +244,6 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         waitFor("deck advanced after swiping right") { currentCard() != second }
         assertNotEquals(first, currentCard())
         compose.onNodeWithTag(FOR_YOU_UNDO_TAG).assertIsDisplayed()
-        saveScreenshot("deck-after-swipes")
     }
 
     private fun openDeck() {
@@ -260,6 +251,8 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         tab("For You")
         waitFor("deck origin is displayed", timeoutMillis = 15_000) { compose.onAllNodesWithTag(FOR_YOU_ORIGIN_TAG).fetchSemanticsNodes().isNotEmpty() }
     }
+
+    private fun bringsSimilarWithinSix() = (0 until 6).any { (origin() == "Similar").also { found -> if (!found) decide("Skip") } }
 
     private fun decide(label: String) = decide { it == label }
 

@@ -25,11 +25,12 @@ import org.robolectric.annotation.Config
 class PostTagActionTypedCountsTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun `supplied counts display immediately by type and only missing terms are fetched`() {
+    @Test fun `supplied general and missing typed counts display distinctly for the same name`() {
         val artist = SearchTerm("shared", SearchFacet.ARTIST, "artist")
         val character = SearchTerm("shared", SearchFacet.CHARACTER, "character")
         val post = testPost().copy(taxonomy = listOf(
-            PostTaxonomyTerm("shared", sourceNamespace = "tag", count = 0),
+            PostTaxonomyTerm("plain", sourceNamespace = "tag", count = 0),
+            PostTaxonomyTerm("shared"),
             PostTaxonomyTerm("shared", SearchFacet.ARTIST, "artist", count = 12),
             PostTaxonomyTerm("shared", SearchFacet.CHARACTER, "character"),
         ))
@@ -42,8 +43,8 @@ class PostTagActionTypedCountsTest {
                     PostTagActionSection(
                         post = post,
                         draftQuery = emptySearchQuery(),
-                        tagVideoCountProvider = { _, _ -> 999 },
-                        fetchTagVideoCounts = { _, _ -> error("Supplied general count must avoid lookup") },
+                        tagVideoCountProvider = { _, tag -> if (tag == "shared") 7 else 999 },
+                        fetchTagVideoCounts = { _, _ -> error("Known general counts must avoid lookup") },
                         onAddIncludeTerm = { true },
                         onAddExcludeTerm = { true },
                         onRemoveIncludeTerm = {},
@@ -52,34 +53,8 @@ class PostTagActionTypedCountsTest {
                 }
             }
         }
-        assertCountsDisplayed("0", "12", "34")
-        assertEquals(mapOf(SearchTerm("shared", sourceNamespace = "tag") to 0, artist to 12), postActionSuppliedCounts(post))
-    }
-
-    @Test fun `hold menu displays distinct general artist and character counts for the same name`() {
-        val artist = SearchTerm("shared", SearchFacet.ARTIST, "artist")
-        val character = SearchTerm("shared", SearchFacet.CHARACTER, "character")
-        val terms = listOf(SearchTerm("shared"), artist, character)
-        val post = testPost().copy(taxonomy = terms.map { PostTaxonomyTerm(it.value, it.facet, it.sourceNamespace) })
-        compose.setContent {
-            MaterialTheme {
-                PostTagContextProvider(null, fetchSearchTermCounts = { _, requested ->
-                    assertEquals(listOf(artist, character), requested)
-                    mapOf(artist to 12, character to 34)
-                }) {
-                    PostTagActionSection(
-                        post = post,
-                        draftQuery = emptySearchQuery(),
-                        tagVideoCountProvider = { _, _ -> 7 },
-                        onAddIncludeTerm = { true },
-                        onAddExcludeTerm = { true },
-                        onRemoveIncludeTerm = {},
-                        onRemoveExcludeTerm = {},
-                    )
-                }
-            }
-        }
-        assertCountsDisplayed("7", "12", "34")
+        assertCountsDisplayed("0", "7", "12", "34")
+        assertEquals(mapOf(SearchTerm("plain", sourceNamespace = "tag") to 0, artist to 12), postActionSuppliedCounts(post))
     }
 
     private fun assertCountsDisplayed(vararg counts: String) {

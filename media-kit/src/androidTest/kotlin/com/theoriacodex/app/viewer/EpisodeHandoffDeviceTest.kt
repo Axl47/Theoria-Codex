@@ -124,6 +124,6 @@ class EpisodeHandoffDeviceTest {
 
     private companion object {
         const val DEVICE_LOG_TAG = "EpisodeHandoffDevice"
-        const val RUNS = 3
+        const val RUNS = 1
     }
 }

@@ -204,20 +204,6 @@ class SeriesTabScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("Nothing followed").assertIsDisplayed()
     }
-
-    @Test
-    fun seriesCardKeepsTitleInsideCoverBoundsAndShowsFollowingBadge() {
-        val series = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/one"), "Twin Reincarnation")
-        compose.setContent {
-            MaterialTheme {
-                SeriesCard(series, onClick = {}, followed = true)
-            }
-        }
-        compose.waitForIdle()
-        val cardBounds = compose.onNodeWithText("Twin Reincarnation").fetchSemanticsNode().boundsInRoot
-        assertTrue(cardBounds.width > 0f && cardBounds.height > 0f)
-        compose.onNodeWithText("Following").assertIsDisplayed()
-    }
 }
 
 internal class FakeSeriesSource(

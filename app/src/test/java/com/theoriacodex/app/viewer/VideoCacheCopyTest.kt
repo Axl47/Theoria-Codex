@@ -16,10 +16,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,13 +38,6 @@ class VideoCacheCopyTest {
     }
 
     @After fun release() = cache.release()
-
-    @Test fun `a video cached in full is copied byte for byte`() = runBlocking {
-        cacheVideo(length = null)
-        val destination = temporaryFolder.newFile()
-        assertTrue(copyFullyCachedVideo(cache, KEY, destination))
-        assertArrayEquals(payload, destination.readBytes())
-    }
 
     @Test fun `a video cached only from its start is left to the download`() = runBlocking {
         cacheVideo(length = 4_000L)

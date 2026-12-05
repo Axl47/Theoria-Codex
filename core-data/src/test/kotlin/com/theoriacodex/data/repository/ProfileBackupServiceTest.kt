@@ -22,6 +22,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.VideoVariant
 import com.theoriacodex.domain.source.SiteAddress
 import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteProfile
@@ -44,19 +45,6 @@ import org.junit.rules.TemporaryFolder
 class ProfileBackupServiceTest {
     @get:Rule val temporary = TemporaryFolder()
     private val codec = ProfileBackupCodec()
-
-    @Test fun `backup with retired expansion metadata still decodes and restores`() = runTest {
-        val expected = backup()
-        val root = encodedTree(expected)
-        val retired = "settingsSectionExpansion" to JsonObject(mapOf("UNIFIED_MODE" to JsonPrimitive(false)))
-        val settings = JsonObject(root.getValue("settings").jsonObject + retired)
-        val bytes = JsonObject(root + retired + ("settings" to settings)).toString().toByteArray(Charsets.UTF_8)
-        assertEquals(expected, codec.decode(bytes))
-        val harness = harness()
-        val result = harness.service.restore(bytes)
-        assertEquals(1, result.collectionsAdded)
-        assertEquals(1, harness.pins.observeSavedSearches().first().size)
-    }
 
     @Test fun `developer copy selects the imported active profile and repeats without duplicate identities (ADR 0025)`() = runTest {
         val harness = harness()
@@ -565,6 +553,43 @@ class ProfileBackupServiceTest {
             codec.encode(backup()).toString(Charsets.UTF_8).replace("\"PIXIV\"", "\"UNKNOWN\"").toByteArray(),
         )
         invalid.forEach { assertTrue(runCatching { codec.decode(it) }.isFailure) }
+    }
+
+    @Test fun `backups round trip video posts with variants and custom sources`() {
+        val address = (SiteAddress.parse("safebooru.org") as SiteAddressParse.Valid).address
+        val site = SiteProfile(address.derivedSourceId, address, "Safe & 'sound'", "GELBOORU_02", addedAtEpochMs = 1L)
+        val post = Post(
+            id = PostId(SourceKey.IWARA, "backup-contract"),
+            preview = ImageRef("https://example.test/preview.mp4", null, "video/mp4", isAnimated = true),
+            full = ImageRef(
+                "https://example.test/full.mp4",
+                null,
+                "video/mp4",
+                videoVariants = listOf(VideoVariant("https://example.test/480.mp4", height = 480, mime = "video/mp4")),
+            ),
+            pageUrl = "https://example.test/backup-contract",
+            width = 1920,
+            height = 1080,
+            canonicalTags = listOf("a&b"),
+            rawTags = listOf("a&b"),
+            authorName = null,
+            createdAtEpochMs = 1L,
+            isVideo = true,
+        )
+        val backup = ProfileBackup(
+            createdAtEpochMs = 1L,
+            settings = AppSettings(oldSearchBar = true),
+            library = BackupLibrary(emptyList(), emptyList(), listOf(post), emptyList()),
+            statistics = LifetimeStatistics(watchedPostCount = 2L),
+            customSources = listOf(site),
+        )
+
+        val bytes = codec.encode(backup)
+        val restored = codec.decode(bytes)
+        assertEquals(post, restored.library.posts.single())
+        assertEquals(true, restored.settings.oldSearchBar)
+        assertEquals(2L, restored.statistics?.watchedPostCount)
+        assertEquals(listOf(site), restored.customSources)
     }
 
     @Test fun `export can exclude history while retaining saved searches and checks stable settings`() = runTest {

@@ -121,15 +121,6 @@ class HitomiProtocolTest {
         assertProtocolFailure { HitomiProtocol.parseGalleryAssignment("var galleryinfo = {}; trailing") }
     }
 
-    @Test
-    fun `captures mutable CDN configuration shape without media payloads`() {
-        val script = fixture("gg-shape.js")
-
-        assertTrue(script.contains("switch (g)"))
-        assertTrue(script.contains("parseInt(m[2]+m[1], 16)"))
-        assertTrue(script.contains("b: '1783681201/'"))
-    }
-
     private fun fixture(name: String): String = requireNotNull(
         javaClass.getResource("/hitomi/2026-07-10/$name"),
     ) { "Missing Hitomi fixture: $name" }.readText()

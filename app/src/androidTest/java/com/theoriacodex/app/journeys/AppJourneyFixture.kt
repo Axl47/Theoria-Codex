@@ -280,13 +280,6 @@ abstract class AppJourneyFixture {
         }
     }
 
-    protected fun saveScreenshot(name: String) {
-        compose.waitForIdle()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val shots = checkNotNull(instrumentation.targetContext.getExternalFilesDir("journey-shots"))
-        check(UiDevice.getInstance(instrumentation).takeScreenshot(shots.resolve("$name.png"))) { "No screenshot for $name" }
-    }
-
     protected fun pressSystemBack() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val device = UiDevice.getInstance(instrumentation)

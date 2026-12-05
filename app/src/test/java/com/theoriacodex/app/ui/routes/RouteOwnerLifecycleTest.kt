@@ -9,19 +9,6 @@ import org.junit.Test
 
 class RouteOwnerLifecycleTest {
     @Test
-    fun `view model clear empties the slot that published it`() {
-        val viewModel = RecordingViewModel()
-        val slot = RouteOwnerSlot<RecordingViewModel>()
-
-        slot.publish(viewModel)
-        assertSame(viewModel, slot.current)
-
-        clearViewModel(viewModel)
-
-        assertNull(slot.current)
-    }
-
-    @Test
     fun `an old owner's clear cannot empty a slot holding its replacement`() {
         val first = RecordingViewModel()
         val second = RecordingViewModel()

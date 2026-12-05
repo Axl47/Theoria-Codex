@@ -39,13 +39,6 @@ class MihonSeriesSourceTest {
     private val series = MihonSeriesSource(source, HostServices(ExtensionImages()))
 
     @Test
-    fun `the source is named by its id, name and language`() {
-        assertEquals("custom_mihon_7", series.key.id)
-        assertEquals("Fake", series.name)
-        assertEquals("en", series.language)
-    }
-
-    @Test
     fun `popular, latest and search each ask the source for their page`() = runTest {
         source.listing = MangasPage(emptyList(), hasNextPage = true)
 

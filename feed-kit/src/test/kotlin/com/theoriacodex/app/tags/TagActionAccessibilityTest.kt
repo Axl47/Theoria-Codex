@@ -4,13 +4,18 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
@@ -35,12 +40,17 @@ class TagActionAccessibilityTest {
     @Test fun `a tag chip states its role, its state, what a tap does, and a direct action, at touch size`() {
         val removed = mutableListOf<SearchTerm>()
         val tag = SearchTerm("portrait")
+        var draft by mutableStateOf(emptySearchQuery().withIncludeTermsAsRequired(listOf(tag)))
         compose.setContent {
             MaterialTheme { Box(Modifier.width(320.dp)) {
                 PostTagActionSection(testPost().copy(canonicalTags = listOf("portrait", "second", "third"), taxonomy = emptyList()),
-                    draftQuery = emptySearchQuery().withIncludeTermsAsRequired(listOf(tag)),
+                    draftQuery = draft,
                     onAddIncludeTerm = { true }, onAddExcludeTerm = { true },
-                    onRemoveIncludeTerm = { removed += it }, onRemoveExcludeTerm = {})
+                    onRemoveIncludeTerm = {
+                        removed += it
+                        draft = draft.withIncludeTermsAsRequired(draft.includeTerms - it)
+                    },
+                    onRemoveExcludeTerm = {})
             } }
         }
         val chip = compose.tagChip("portrait")
@@ -52,6 +62,7 @@ class TagActionAccessibilityTest {
         )
         chip.assertTouchHeightIsEqualTo(48.dp)
         chip.performCustomAction("Remove portrait from Search")
+        chip.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Not in search"))
         assertEquals(listOf(tag), removed)
     }
 
@@ -62,6 +73,8 @@ class TagActionAccessibilityTest {
                 onAddTag = {}, onRemoveTag = { removed += it.tags })
         } } }
         compose.onNodeWithContentDescription("Remove portrait from saved tags")
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
             .performSemanticsAction(SemanticsActions.OnClick) { it() }
         assertEquals(listOf("portrait"), removed)
     }

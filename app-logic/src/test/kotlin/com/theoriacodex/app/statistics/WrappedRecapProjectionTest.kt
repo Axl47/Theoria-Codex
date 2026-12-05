@@ -422,7 +422,7 @@ class WrappedRecapProjectionTest {
     }
 
     @Test
-    fun `the seasonal card shows in december and in january only for a year with data`() {
+    fun `the seasonal card shows in december and in january only for a year with data (ADR 0242)`() {
         assertEquals(
             WrappedEntryPlacement.SeasonalTop(2026, listOf(2026, 2025)),
             wrappedEntryPlacement(LocalDate.of(2026, 12, 5), listOf(2026, 2025)),

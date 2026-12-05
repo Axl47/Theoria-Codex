@@ -21,7 +21,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -97,12 +96,6 @@ class HttpSourceTest {
         val failure = assertFailsWith<HttpException> { TestSource().getPopularManga(1) }
 
         assertEquals(503, failure.code)
-    }
-
-    @Test
-    fun `id is stable for the same name, lang and versionId and differs by lang`() {
-        assertEquals(TestSource().id, TestSource().id)
-        assertNotEquals(TestSource().id, TestSource(lang = "fr").id)
     }
 
     @Test

@@ -4,18 +4,14 @@ import com.theoriacodex.app.search.SearchInitialization
 import com.theoriacodex.app.search.UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
 import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.data.repository.ViewerStreamSource
-import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.SourceRunState
-import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.query.QueryHash
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -94,19 +90,6 @@ class SearchStateContractTest {
         assertSame(state, state.withResolvedPosts("active", emptyList()))
         assertSame(state, state.withResolvedPosts("active", listOf(post("absent"))))
         assertSame(state, state.withResolvedPosts("active", listOf(original.copy())))
-    }
-
-    @Test
-    fun `initial state is idle platform-free and ready for draft input`() {
-        val state = SearchUiState()
-
-        assertEquals(QueryMode.Unified, state.query.draft.mode)
-        assertEquals(state.query.applied, state.query.draft)
-        assertTrue(state.content.results.isEmpty())
-        assertFalse(state.loading)
-        assertFalse(state.loadingMore)
-        assertFalse(state.hasPendingChanges)
-        assertEquals(SearchRestorationUiState.NotStarted, state.restoration)
     }
 
     @Test

@@ -115,16 +115,6 @@ class PostDownloadServiceTest {
         org.junit.Assert.assertFalse(longName.contains('/'))
     }
 
-    @Test
-    fun `gallery requests preserve every resolved page and reject incomplete provider payloads`() {
-        val media = List(3) { ImageRef("https://example.test/$it.jpg", null, "image/jpeg") }
-        val post = samplePost("Gallery", SourceKey.PIXIV).copy(media = media, full = media.first(), mediaCount = 3)
-        val pages = galleryDownloadPages(post)
-        assertEquals(listOf(0, 1, 2), pages.map { it.selectedMedia?.pageIndex })
-        assertEquals(media, pages.map { it.selectedMedia?.media })
-        assertEquals(listOf(3, 3, 3), pages.map { it.selectedMedia?.totalPages })
-        org.junit.Assert.assertTrue(runCatching { galleryDownloadPages(post.copy(mediaCount = 4)) }.isFailure)
-    }
 
     private fun samplePost(title: String?, source: SourceKey): Post {
         return Post(

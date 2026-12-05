@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CanonicalQueryGroupsTest {
-    @Test fun `copies derive flat terms from groups and divergent legacy construction is rejected`() {
+    @Test fun `copies derive flat terms from groups and divergent legacy construction is rejected (ADR 0009)`() {
         val a = SearchTerm("a")
         val b = SearchTerm("b")
         val group = SearchTermGroup(listOf(a, b))

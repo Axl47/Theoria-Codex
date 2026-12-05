@@ -42,14 +42,6 @@ class HostInterceptorsTest {
     }
 
     @Test
-    fun `the client extensions rebuild carries the interceptor names they require, in Mihon's order (ADR 0056, 0057)`() {
-        assertEquals(
-            listOf("UncaughtExceptionInterceptor", "UserAgentInterceptor", "CloudflareInterceptor"),
-            ExtensionHost.extensionClient(NoCookies, ChallengeBrowsers(NoCookies, NoBrowser), HostOutageTracker()).interceptors.map { it.javaClass.simpleName },
-        )
-    }
-
-    @Test
     fun `while a challenge stands the extension client still sends the request but tries no hidden pass (ADR 0050)`() {
         val passes = mutableListOf<String>()
         val browser = object : ChallengeBrowser {

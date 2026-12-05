@@ -34,5 +34,6 @@ Surfaces share the save menu but differ at "no target". New targets must be wire
 
 ## Guarded by
 
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/triage/TriageDragOverlaysTest.kt`: `a release picks the hovered target, else the default once committed, else nothing (ADR 0122)`, `a committed release keeps the last armed target on the card, falling back to the default when it is gone (ADR 0122)`, `easing back off a hovered codex keeps it armed until the drag drops below the commit distance (ADR 0122)`, `a sideways turn lets go of the hovered codex, so returning up away from it arms the default (ADR 0122)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/triage/TriageDragReleasePolicyTest.kt`: `a release picks the hovered target, else the default once committed, else nothing (ADR 0122)`, `a committed release keeps the last armed target on the card, falling back to the default when it is gone (ADR 0122)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/triage/TriageDragOverlaysTest.kt`: `easing back off a hovered codex keeps it armed until the drag drops below the commit distance (ADR 0122)`, `a sideways turn lets go of the hovered codex, so returning up away from it arms the default (ADR 0122)`
 - Left to prose: the other release-time behaviours are gesture timing across several screens, covered by their own screens' tests rather than one guard.

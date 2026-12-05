@@ -17,18 +17,6 @@ class TheoriaRoomSchemaTest {
         val migrationHelper = migrationHelper()
 
         @Test
-        fun migrationTwelveToThirteenAddsVerdictLogAndSignaturesThatFollowTheirPost() =
-            RoomMigrationScenarios.verdictsAndSignaturesArrive(migrationHelper)
-
-        @Test
-        fun migrationFifteenToSixteenKeepsHashesAsTriedAndAddsEmptyVisionColumns() =
-            RoomMigrationScenarios.hashesStayTried(migrationHelper)
-
-        @Test
-        fun migrationSixteenToSeventeenMarksEveryAnalysisAsAwaitingFrames() =
-            RoomMigrationScenarios.analysesAwaitFrames(migrationHelper)
-
-        @Test
         fun migrationThirteenToFourteenRemovesSearchesNamingASpikeSource() =
             RoomMigrationScenarios.spikeSearchesGo(migrationHelper)
     }

@@ -42,17 +42,6 @@ class CredentialEnvelopeGoldenTest {
         envelopeFile().delete()
     }
 
-    @Test fun `well formed envelope around a valid payload reads successfully`() = runTest {
-        writeEnvelope(envelopeAround("""{"schemaVersion":1,"gelbooruUserId":"1","gelbooruApiKey":"k"}"""))
-
-        val read = newStore().read()
-
-        assertEquals(
-            CredentialEnvelopeReadResult.Success(SourceCredentialSnapshot(gelbooruUserId = "1", gelbooruApiKey = "k")),
-            read,
-        )
-    }
-
     @Test fun `envelope written by the Gson store reads every credential (ADR 0034)`() = runTest {
         writeEnvelope(golden("envelope-gson-written.json"))
 

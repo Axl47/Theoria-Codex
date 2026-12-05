@@ -1,6 +1,5 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -164,57 +163,7 @@ class RepositoryContractTest {
         assertFalse(repository.removeRecommendationProfile("missing"))
     }
 
-    @Test
-    fun `likes are profile-scoped normalized and toggling is reversible`() = runTest {
-        val repository = createLikesRepository(clock = { 123L })
-        val postId = repositoryTestPost(id = "post-1").id
-
-        assertTrue(repository.toggleLike(" profile-main ", postId, listOf(" Tag ", "tag", "Other")))
-        assertTrue(postId in repository.observeLikedPostIds("profile-main").first())
-        assertTrue(repository.observeLikedPostIds("profile-alt").first().isEmpty())
-        assertEquals(listOf("Tag", "Other"), repository.observeLikes("profile-main").first().single().tags)
-        assertEquals(123L, repository.observeLikes("profile-main").first().single().likedAtEpochMs)
-
-        assertFalse(repository.toggleLike("profile-main", postId, emptyList()))
-        assertTrue(repository.observeLikes("profile-main").first().isEmpty())
-        assertFalse(repository.toggleLike("  ", postId, listOf("ignored")))
-        assertTrue(repository.observeLikes("").first().isEmpty())
-
-        assertTrue(repository.toggleLike("profile-main", postId, listOf("Again")))
-        repository.clearLikes(" profile-main ")
-        assertTrue(repository.observeLikes("profile-main").first().isEmpty())
-    }
-
-    @Test
-    fun `ui restore starts without a tab and keeps the last one set`() = runTest {
-        val repository = createUiRestoreRepository()
-
-        assertEquals(null, repository.getLastTab())
-        repository.setLastTab("settings")
-        assertEquals("settings", repository.getLastTab())
-    }
-
-    @Test
-    fun `ui restore keeps feed FAB contexts independent`() = runTest {
-        val repository = createUiRestoreRepository()
-        val search = FeedFabRestoreState(animatedOnly = true, hideWatched = true)
-        val forYou = FeedFabRestoreState(sortMode = SortMode.RANDOM.name, durationMinBucket = 2)
-
-        repository.setFeedFabRestoreState("search", search)
-        repository.setFeedFabRestoreState("for-you", forYou)
-
-        assertEquals(mapOf("search" to search, "for-you" to forYou), repository.getFeedFabRestoreStates())
-    }
-
     private fun createSettingsRepository(): SettingsRepository {
         return InMemorySettingsRepository()
-    }
-
-    private fun createLikesRepository(clock: () -> Long): InMemoryLikesRepository {
-        return InMemoryLikesRepository(clock = clock)
-    }
-
-    private fun createUiRestoreRepository(): UiRestoreRepository {
-        return InMemoryUiRestoreRepository()
     }
 }

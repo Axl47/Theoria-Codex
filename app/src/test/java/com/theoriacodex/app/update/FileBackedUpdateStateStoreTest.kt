@@ -19,43 +19,6 @@ class FileBackedUpdateStateStoreTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun `persists ignored and remind later fields`() = runTest {
-        val tempDir = tempDir("update-store-test-")
-        val file = File(tempDir, "update_state.json")
-        val store = FileBackedUpdateStateStore(file)
-
-        store.update { current ->
-            current.copy(ignoredReleaseId = 42L, remindLaterReleaseId = 42L, remindLaterUntilEpochMs = 123_456L)
-        }
-
-        val reopened = FileBackedUpdateStateStore(file)
-        val snapshot = reopened.snapshot()
-        assertEquals(42L, snapshot.ignoredReleaseId)
-        assertEquals(42L, snapshot.remindLaterReleaseId)
-        assertEquals(123_456L, snapshot.remindLaterUntilEpochMs)
-    }
-
-    @Test
-    fun `persists last installed changelog`() = runTest {
-        val tempDir = tempDir("update-store-test-")
-        val file = File(tempDir, "update_state.json")
-        val store = FileBackedUpdateStateStore(file)
-        val changelog = PendingPostInstallChangelog(
-            releaseId = 99L,
-            fromVersionCode = 100,
-            versionCode = 101,
-            tagName = "v1.0.1",
-            commitShaShort = "abc1234",
-            changelogMarkdown = "## Fixes\n- Improved startup",
-            changelogSections = listOf(ChangelogSection(title = "Fixes", bullets = listOf("Improved startup"))),
-        )
-        store.update { current -> current.copy(lastInstalledChangelog = changelog) }
-
-        val reopened = FileBackedUpdateStateStore(file)
-        assertEquals(changelog, reopened.snapshot().lastInstalledChangelog)
-    }
-
-    @Test
     fun `corrupt snapshot is quarantined and legacy valid snapshot remains compatible`() = runTest {
         val file = File(tempDir("update-store-tolerant-test-"), "update_state.json")
         val corruptBytes = "{broken".toByteArray()

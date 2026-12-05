@@ -62,9 +62,15 @@ class SaveToCodexSheetTest {
                 SaveToCodexSheet(
                     profiles = listOf(RecommendationProfile("main", "Main")), initialProfileId = "main",
                     codicesByProfile = mapOf("main" to listOf(
-                        Codex("a", "Art first", 0), Codex("b", "Art relevant", 0), Codex("c", "Art tied", 0),
+                        Codex("a", "Art first", 0),
+                        Codex("b", "Art relevant", 0),
+                        Codex("c", "Art tied", 0),
+                        Codex("d", "Art saved", 0),
                     )),
-                    codexItemCounts = emptyMap(), codexCoverCandidates = emptyMap(),
+                    codexItemCounts = mapOf("a" to 10, "b" to 2, "c" to 5, "d" to 0),
+                    codexCoverCandidates = emptyMap(),
+                    librarySort = CodexLibrarySort.MOST_ITEMS,
+                    containingCodexIds = setOf("d"),
                     relevanceScores = mapOf("b" to 0.5, "c" to 0.5),
                     onCreateCodex = { _, _ -> }, onSelectCodex = {}, onDismiss = {},
                 )
@@ -75,58 +81,18 @@ class SaveToCodexSheetTest {
             val secondY = compose.onNodeWithText(second).fetchSemanticsNode().boundsInRoot.top
             org.junit.Assert.assertTrue("$first should precede $second", firstY < secondY)
         }
-        assertBefore("Art relevant", "Art tied")
-        assertBefore("Art tied", "Art first")
+        assertBefore("Art saved", "Art tied")
+        assertBefore("Art tied", "Art relevant")
+        assertBefore("Art relevant", "Art first")
         compose.onNodeWithText("Search Codices").performTextReplacement("Art")
         compose.onNodeWithContentDescription("Sort: tag relevance. Switch to library order").performClick()
-        assertBefore("Art first", "Art relevant")
+        assertBefore("Art saved", "Art first")
+        assertBefore("Art first", "Art tied")
+        assertBefore("Art tied", "Art relevant")
         compose.onNodeWithContentDescription("Sort: library order. Switch to tag relevance").performClick()
+        assertBefore("Art saved", "Art tied")
+        assertBefore("Art tied", "Art relevant")
         assertBefore("Art relevant", "Art first")
-    }
-
-    @Config(qualifiers = "w411dp-h1000dp")
-    @Test fun `library order applies the library sort and keeps it as the relevance tie break`() {
-        compose.setContent {
-            MaterialTheme {
-                SaveToCodexSheet(
-                    profiles = listOf(RecommendationProfile("main", "Main")), initialProfileId = "main",
-                    codicesByProfile = mapOf("main" to listOf(
-                        Codex("z", "Zoo", 0), Codex("a", "Art", 0), Codex("m", "Moss", 0),
-                    )),
-                    codexItemCounts = emptyMap(), codexCoverCandidates = emptyMap(),
-                    relevanceScores = mapOf("m" to 0.5),
-                    librarySort = CodexLibrarySort.NAME_ASCENDING,
-                    onCreateCodex = { _, _ -> }, onSelectCodex = {}, onDismiss = {},
-                )
-            }
-        }
-        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
-        org.junit.Assert.assertTrue(top("Moss") < top("Art") && top("Art") < top("Zoo"))
-        compose.onNodeWithContentDescription("Sort: tag relevance. Switch to library order").performClick()
-        org.junit.Assert.assertTrue(top("Art") < top("Moss") && top("Moss") < top("Zoo"))
-    }
-
-    @Config(qualifiers = "w411dp-h1000dp")
-    @Test fun `Codices already holding the post come first in either order`() {
-        compose.setContent {
-            MaterialTheme {
-                SaveToCodexSheet(
-                    profiles = listOf(RecommendationProfile("main", "Main")), initialProfileId = "main",
-                    codicesByProfile = mapOf("main" to listOf(
-                        Codex("a", "Art", 0), Codex("m", "Moss", 0), Codex("z", "Zoo", 0),
-                    )),
-                    codexItemCounts = emptyMap(), codexCoverCandidates = emptyMap(),
-                    relevanceScores = mapOf("m" to 0.5),
-                    librarySort = CodexLibrarySort.NAME_ASCENDING,
-                    containingCodexIds = setOf("z"),
-                    onCreateCodex = { _, _ -> }, onSelectCodex = {}, onDismiss = {},
-                )
-            }
-        }
-        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
-        org.junit.Assert.assertTrue(top("Zoo") < top("Moss") && top("Moss") < top("Art"))
-        compose.onNodeWithContentDescription("Sort: tag relevance. Switch to library order").performClick()
-        org.junit.Assert.assertTrue(top("Zoo") < top("Art") && top("Art") < top("Moss"))
     }
 
     @Test fun `Likes is never a save target, in any profile`() {

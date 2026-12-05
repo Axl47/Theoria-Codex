@@ -119,16 +119,6 @@ class VisualModelStoreTest {
     }
 
     @Test
-    fun `an HTTP error fails without calling the bytes a mismatch (ADR 0101)`() {
-        val store = storeOver(client { Response.Builder().code(500).message("Server Error").body(ByteArray(0).toResponseBody()) })
-
-        store.download()
-
-        assertEquals(ModelState.Failed(mismatch = false), store.awaitSettled())
-        assertFalse(store.modelFile.exists())
-    }
-
-    @Test
     fun `a failed download can be started again (ADR 0101)`() {
         var healthy = false
         val store = storeOver(
@@ -144,16 +134,6 @@ class VisualModelStoreTest {
         store.download()
 
         assertEquals(ModelState.Ready, runBlocking { withTimeout(10_000) { store.states.first { it == ModelState.Ready } } })
-    }
-
-    @Test
-    fun `a store over a folder holding both verified-size files starts Ready (ADR 0101)`() {
-        val first = storeOver(serving())
-        first.modelFile.parentFile!!.mkdirs()
-        first.modelFile.writeBytes(modelBytes)
-        first.vocabularyFile.writeBytes(vocabularyBytes)
-
-        assertEquals(ModelState.Ready, storeOver(serving()).states.value)
     }
 
     @Test

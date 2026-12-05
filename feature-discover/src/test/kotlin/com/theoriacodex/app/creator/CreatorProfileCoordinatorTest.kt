@@ -132,63 +132,6 @@ class CreatorProfileCoordinatorTest {
     }
 
     @Test
-    fun `coordinator results remain unfiltered and local visibility filtering is external`() = runTest {
-        val adapter = FakeCreatorAdapter(
-            adapterSourceKey = SourceKey.PIXIV,
-            pages = mapOf(
-                null to Page(
-                    items = listOf(
-                        testPost(sourcePostId = "1", creatorProfile = sampleCreator()),
-                        testPost(sourcePostId = "2", creatorProfile = sampleCreator()),
-                    ),
-                    nextPageToken = null,
-                ),
-            ),
-        )
-        val coordinator = CreatorProfileViewModel(engine(singleAdapterRegistry(adapter)), SavedStateHandle(), this)
-
-        coordinator.onAction(CreatorAction.OpenCreator(sampleCreator()))
-        advanceUntilIdle()
-        val filtered = com.theoriacodex.app.search.filterSearchResults(
-            results = coordinator.state.value.results,
-            filters = com.theoriacodex.app.search.SearchVisibilityFilters(hideLiked = true),
-            likedPostIds = setOf(coordinator.state.value.results.last().id),
-            savedPostIds = emptySet(),
-        )
-
-        assertEquals(2, coordinator.state.value.results.size)
-        assertEquals(1, filtered.size)
-    }
-
-    @Test
-    fun `iwara creator profile loads paged videos`() = runTest {
-        val creator = sampleCreator(source = SourceKey.IWARA, profileId = "iwara-user-id")
-        val adapter = FakeCreatorAdapter(
-            adapterSourceKey = SourceKey.IWARA,
-            pages = mapOf(
-                null to Page(
-                    items = listOf(testPost(source = creator.source, sourcePostId = "i1", creatorProfile = creator)),
-                    nextPageToken = "1",
-                ),
-                "1" to Page(
-                    items = listOf(testPost(source = creator.source, sourcePostId = "i2", creatorProfile = creator)),
-                    nextPageToken = null,
-                ),
-            ),
-        )
-        val coordinator = CreatorProfileViewModel(engine(singleAdapterRegistry(adapter)), SavedStateHandle(), this)
-
-        coordinator.onAction(CreatorAction.OpenCreator(creator))
-        advanceUntilIdle()
-        coordinator.onAction(CreatorAction.LoadNextPage)
-        advanceUntilIdle()
-
-        assertEquals(listOf("i1", "i2"), coordinator.state.value.results.map { it.id.sourcePostId })
-        assertEquals(listOf(null, "1"), adapter.requestedTokens)
-        assertEquals(SourceKey.IWARA, coordinator.state.value.creator?.source)
-    }
-
-    @Test
     fun `capability removal clears active creator and rejects late source result`() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -243,11 +186,7 @@ class CreatorProfileCoordinatorTest {
             source = source,
             displayName = "creator_name",
             profileId = profileId,
-            profileUrl = if (source == SourceKey.IWARA) {
-                "https://www.iwara.tv/profile/creator_name/videos"
-            } else {
-                "https://www.pixiv.net/en/users/$profileId"
-            },
+            profileUrl = "https://www.pixiv.net/en/users/$profileId",
             uploadsQuery = profileId,
         )
     }

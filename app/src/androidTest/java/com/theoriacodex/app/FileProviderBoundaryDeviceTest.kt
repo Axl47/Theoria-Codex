@@ -95,30 +95,6 @@ class FileProviderBoundaryDeviceTest {
     }
 
     @Test
-    fun codexImportIntakeReadsARealContentUriThroughContentResolver() {
-        val importBytes = """{"title":"Imported On Device","posts":[]}"""
-            .toByteArray(Charsets.UTF_8)
-        val importFile = writeFixture(
-            relativePath = "theoria_codex/exports/${uniqueName("codex-import-intake")}.json",
-            bytes = importBytes,
-        )
-        val incomingUri = FileProvider.getUriForFile(context, authority, importFile)
-        val importIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(incomingUri, "application/json")
-            clipData = ClipData.newRawUri("codex_import", incomingUri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-
-        assertEquals("content", importIntent.data?.scheme)
-        assertEquals("application/json", importIntent.type)
-        assertEquals(incomingUri, importIntent.clipData?.getItemAt(0)?.uri)
-        assertTrue(
-            importIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0,
-        )
-        assertArrayEquals(importBytes, readContent(requireNotNull(importIntent.data)))
-    }
-
-    @Test
     fun fileProviderRejectsFilesOutsideDeclaredUpdateAndExportRoots() {
         val privateFile = writeFixture(
             relativePath = "theoria_codex/private/${uniqueName("not-shared")}.json",

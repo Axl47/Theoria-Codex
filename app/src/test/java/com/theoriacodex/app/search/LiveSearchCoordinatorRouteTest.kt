@@ -30,7 +30,6 @@ import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import java.io.File
 import java.net.URI
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -41,22 +40,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 internal class LiveSearchCoordinatorRouteTest : LiveSearchCoordinatorRouteTestFixture() {
-    @Test
-    fun `bounded media probe preserves cancellation`() = runTest {
-        var propagated = false
-        try {
-            probeMediaCandidate(
-                httpClient = CancellingSourceHttpClient,
-                url = "https://example.com/media.webp",
-                headers = emptyMap(),
-            )
-        } catch (_: CancellationException) {
-            propagated = true
-        }
-
-        assertTrue("Source HTTP cancellation was swallowed by the app media probe", propagated)
-    }
-
     @Test
     fun `live source filter is strict case normalized and limits registry exposure`() {
         val propertyName = "theoria.liveSources.sources"

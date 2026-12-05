@@ -238,20 +238,6 @@ class StatsScreenTest {
     }
 
     @Test
-    fun `january features last year only when it has a recap (ADR 0242)`() {
-        var years by mutableStateOf(listOf(2026, 2025))
-        compose.setContent {
-            MaterialTheme { StatsScreen(StatisticsSummary(), {}, {}, StatsWrappedEntry(WrappedStatsEntryState(years)), today = LocalDate.of(2027, 1, 8)) }
-        }
-        compose.onNodeWithText("Your 2026 in Theoria").assertExists()
-
-        years = listOf(2025)
-        compose.onNodeWithText("Your 2026 in Theoria").assertDoesNotExist()
-        compose.onNodeWithText("Your 2025 in Theoria").assertDoesNotExist()
-        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Yearly recaps"))
-    }
-
-    @Test
     fun `jump chips land on their section with the recap card above them`() {
         val codices = (1..20).map { codex("c$it", "Codex $it", 1_000L) }
         compose.setContent {

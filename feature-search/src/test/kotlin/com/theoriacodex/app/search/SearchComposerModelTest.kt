@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search
 
+import androidx.compose.runtime.mutableStateOf
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchQueryUiState
 import com.theoriacodex.app.search.state.SearchSuggestionsUiState
@@ -8,6 +9,8 @@ import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.app.tags.TagChipState
 import com.theoriacodex.data.repository.FavoriteTagEntry
+import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
@@ -306,5 +309,49 @@ class SearchComposerModelTest {
             before.copy(excluded = emptyList()),
             composerRemovalUndo(before, listOf(sketch), excluded = true).after,
         )
+    }
+
+    @Test fun `Update waits for the edit to run and change the search, and names the saved search it would duplicate (ADR 0218)`() {
+        val state = SearchUiState().let { base ->
+            val draft = emptySearchQuery(QueryMode.Source(SourceKey.GELBOORU)).copy(includeTermGroups = listOf(artist))
+            val scope = SearchSourceScope.fromQuery(draft)
+            base.copy(query = base.query.copy(draft = draft, applied = draft, appliedQueryHash = "applied",
+                draftSourceScope = scope, appliedSourceScope = scope))
+        }
+        var onScreen: RecentSearchEntry? = null
+        val save = composerSavedSearches(state, emptyList(), { _, search -> onScreen = search }, { _, _ -> }, {}, {}).action
+        (save as ComposerSavedSearchAction.Save).onSave("x")
+        val shown = checkNotNull(onScreen)
+        val evening = SavedSearchEntry("evening", "Evening", RecentSearchEntry(emptySearchQuery(), "old", 1L), 1L)
+        val morning = SavedSearchEntry("morning", "Morning", shown.copy(queryHash = "older"), 1L)
+        fun update(state: SearchUiState, edited: SavedSearchEntry, entries: List<SavedSearchEntry>) =
+            composerSavedSearches(state.copy(editingSavedSearchId = edited.id), entries, { _, _ -> }, { _, _ -> }, {}, {}).action
+                as ComposerSavedSearchAction.Update
+
+        assertEquals(true, update(state, evening, listOf(evening)).onUpdate != null)
+        val unchanged = evening.copy(search = shown.copy(queryHash = "older"))
+        assertEquals(null, update(state, unchanged, listOf(unchanged)).onUpdate)
+        val pending = state.copy(query = state.query.copy(draft = state.query.draft.withIncludeTermsAsRequired(emptyList())))
+        assertEquals(null, update(pending, evening, listOf(evening)).onUpdate)
+        val untagged = state.copy(query = state.query.copy(
+            draft = state.query.draft.withIncludeTermsAsRequired(emptyList()),
+            applied = state.query.applied.withIncludeTermsAsRequired(emptyList()),
+        ))
+        assertEquals(true, update(untagged, evening, listOf(evening)).onUpdate != null)
+        val duplicate = update(state, evening, listOf(evening, morning))
+        assertEquals("Morning", duplicate.conflict)
+        assertEquals(null, duplicate.onUpdate)
+    }
+
+    @Test fun `closing the composer or applying its draft ends a saved-search edit first (ADR 0218)`() {
+        val chrome = SearchChromeState(mutableStateOf(true), mutableStateOf(false))
+        val sent = mutableListOf<SearchAction>()
+        chrome.closeComposer { sent += it }
+        assertEquals(SearchAction.EndSavedSearchEdit, sent.first())
+        sent.clear()
+        chrome.composerOpen = true
+        chrome.applyDraft(SearchInputFocus {}, { sent += it })
+        assertEquals(SearchAction.EndSavedSearchEdit, sent.first())
+        assertEquals(false, chrome.composerOpen)
     }
 }

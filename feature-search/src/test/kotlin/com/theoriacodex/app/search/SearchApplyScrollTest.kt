@@ -47,48 +47,8 @@ import com.theoriacodex.domain.model.MediaFilter
 class SearchApplyScrollTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun `running the draft resets overlapping results and repeated same-query results after acceptance`() = verifyReset(false)
-    @Test fun `running the draft resets animated-only results after acceptance`() = verifyReset(true)
-
-    @Test fun `animated-only scrolling updates the canonical anchor used on return`() {
-        val stills = resetPosts(false)
-        val posts = resetPosts(true).flatMapIndexed { index, animated ->
-            listOf(animated, stills[index].copy(id = animated.id.copy(sourcePostId = "still-$index")))
-        }
-        val state = mutableStateOf(SearchUiState(
-            query = SearchQueryUiState(appliedQueryHash = "query"),
-            content = SearchContentUiState(results = posts, hasExecutedSearch = true),
-            restoration = SearchRestorationUiState.Restored(false),
-        ))
-        var saved = SearchScrollState(0, 0)
-        setSearchContent(state, animatedOnly = true) { action ->
-            when (action) {
-                is SearchAction.ScrollChanged -> saved = SearchScrollState(
-                    action.firstVisibleItemIndex, action.firstVisibleItemOffsetPx,
-                )
-                is SearchAction.ScrollRestorationApplied -> state.value = SearchStateReducer.reduce(
-                    state.value, SearchStateChange.ScrollRestorationApplied(action.requestId),
-                ).state
-                else -> Unit
-            }
-        }
-        val grid = compose.onNode(
-            hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
-            useUnmergedTree = true,
-        )
-        grid.performScrollToIndex(12)
-        compose.runOnIdle {
-            assertEquals(24, saved.firstVisibleItemIndex)
-            state.value = SearchStateReducer.reduce(
-                state.value, SearchStateChange.RouteEntryScrollRestorationRequested(saved),
-            ).state
-        }
-        compose.onNodeWithTag(searchCardTestTag(posts[24].id)).assertIsDisplayed()
-        compose.onNodeWithTag(searchCardTestTag(posts[0].id)).assertDoesNotExist()
-    }
-
-    private fun verifyReset(animatedOnly: Boolean) {
-        val posts = resetPosts(animatedOnly)
+    @Test fun `running the draft resets overlapping results and repeated same-query results after acceptance`() {
+        val posts = resetPosts(false)
         val state = mutableStateOf(SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
             content = SearchContentUiState(results = posts, hasExecutedSearch = true),
@@ -99,7 +59,7 @@ class SearchApplyScrollTest {
         fun reduce(change: SearchStateChange) {
             state.value = SearchStateReducer.reduce(state.value, change).state
         }
-        setSearchContent(state, animatedOnly) { action ->
+        setSearchContent(state, animatedOnly = false) { action ->
             when (action) {
                 SearchAction.ApplyDraft -> reduce(SearchStateChange.BeginRequest(
                     SearchRequest(++request, SearchRequestKind.REPLACE, state.value.query.draft),
@@ -146,6 +106,74 @@ class SearchApplyScrollTest {
             compose.runOnIdle { assertEquals(it + 1, acknowledgements.size) }
         }
         verifyPagingAnchor(grid, replacements, state, acknowledgements, { ++request }, ::reduce)
+    }
+
+    @Test fun `animated-only scrolling updates the canonical anchor used on return`() {
+        val stills = resetPosts(false)
+        val posts = resetPosts(true).flatMapIndexed { index, animated ->
+            listOf(animated, stills[index].copy(id = animated.id.copy(sourcePostId = "still-$index")))
+        }
+        val state = mutableStateOf(SearchUiState(
+            query = SearchQueryUiState(appliedQueryHash = "query"),
+            content = SearchContentUiState(results = posts, hasExecutedSearch = true),
+            restoration = SearchRestorationUiState.Restored(false),
+        ))
+        var saved = SearchScrollState(0, 0)
+        var request = 0L
+        val acknowledgements = mutableListOf<Long>()
+        fun reduce(change: SearchStateChange) {
+            state.value = SearchStateReducer.reduce(state.value, change).state
+        }
+        setSearchContent(state, animatedOnly = true) { action ->
+            when (action) {
+                SearchAction.ApplyDraft -> reduce(SearchStateChange.BeginRequest(
+                    SearchRequest(++request, SearchRequestKind.REPLACE, state.value.query.draft),
+                ))
+                is SearchAction.ScrollChanged -> saved = SearchScrollState(
+                    action.firstVisibleItemIndex, action.firstVisibleItemOffsetPx,
+                )
+                is SearchAction.ScrollRestorationApplied -> {
+                    acknowledgements += action.requestId
+                    reduce(SearchStateChange.ScrollRestorationApplied(action.requestId))
+                }
+                else -> Unit
+            }
+        }
+        val grid = compose.onNode(
+            hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+            useUnmergedTree = true,
+        )
+        grid.performScrollToIndex(12)
+        compose.runOnIdle {
+            assertEquals(24, saved.firstVisibleItemIndex)
+            reduce(SearchStateChange.RouteEntryScrollRestorationRequested(saved))
+        }
+        compose.onNodeWithTag(searchCardTestTag(posts[24].id)).assertIsDisplayed()
+        compose.onNodeWithTag(searchCardTestTag(posts[0].id)).assertDoesNotExist()
+
+        val replacements = posts.reversed()
+        val ackBeforeAccept = acknowledgements.size
+        compose.onNode(hasContentDescription("Expand Search") or hasTestTag("Search bar")).performClick()
+        compose.onNodeWithTag("Search query input").performImeAction()
+        compose.runOnIdle {
+            assertEquals(1L, request)
+            val current = state.value
+            val active = checkNotNull(current.execution.request)
+            reduce(SearchStateChange.RootResult(
+                active.id,
+                SearchExecutionResult.Success(
+                    executionKey = active.executionKey,
+                    query = current.query.applied,
+                    sourceScope = current.query.appliedSourceScope,
+                    posts = replacements,
+                    statuses = emptyList(),
+                    continuation = current.lastPage(),
+                ),
+            ))
+            reduce(SearchStateChange.ScrollResetRequested)
+        }
+        compose.onNodeWithTag(searchCardTestTag(replacements.first { it.preview.mime == "image/gif" }.id)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(ackBeforeAccept + 1, acknowledgements.size) }
     }
 
     private fun setSearchContent(

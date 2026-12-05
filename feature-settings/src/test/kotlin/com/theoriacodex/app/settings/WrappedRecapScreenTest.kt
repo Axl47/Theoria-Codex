@@ -1,7 +1,6 @@
 package com.theoriacodex.app.settings
 
 import android.app.Application
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -56,15 +55,6 @@ class WrappedRecapScreenTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun `the cover shows the year, profile and archived count`() {
-        show(recap())
-        compose.onNodeWithText("2026").assertExists()
-        compose.onNodeWithText("Your year in Theoria").assertExists()
-        compose.onNodeWithText("Main").assertExists()
-        compose.onNodeWithText("1,248 posts archived").assertExists()
-    }
-
-    @Test
     fun `next, back and progress segments move through every slide`() {
         val recap = recap()
         show(recap)
@@ -96,19 +86,6 @@ class WrappedRecapScreenTest {
         compose.onNodeWithText("1 / 10").assertExists()
         deck.performTouchInput { swipeLeft(startX = right - 2f, endX = left) }
         compose.onNodeWithText("2 / 10").assertExists()
-    }
-
-    @Test
-    fun `absent conditional slides are left out of the deck`() {
-        val full = recap()
-        show(full.copy(slides = full.slides.filterNot { it is WrappedSlide.Time || it is WrappedSlide.SeriesHistory }))
-        compose.onNodeWithText("1 / 8").assertExists()
-        repeat(7) { compose.onNodeWithText("Next").performClick() }
-        compose.onNodeWithText("8 / 8").assertExists()
-        compose.onNodeWithText("Compare 2026").assertExists()
-        compose.onNodeWithTag("wrapped-progress-1").performClick()
-        compose.onNodeWithText("Saving rhythm & archive").assertExists()
-        compose.onNodeWithText("Time in Theoria").assertDoesNotExist()
     }
 
     @Test
@@ -197,23 +174,6 @@ class WrappedRecapScreenTest {
         show(WrappedRecap("p", "Main", 2026, listOf(slide)))
         compose.onNodeWithText("~1h 36m").assertExists()
         compose.onNodeWithText("Est. watch time").assertExists()
-    }
-
-    @Test
-    fun `seasonal banner and quiet row open their years`() {
-        val opened = mutableListOf<Int>()
-        compose.setContent {
-            MaterialTheme {
-                Column {
-                    SeasonalWrappedBannerCard(2026, "Ready to look back", listOf(post("a"), post("b")), onOpen = { opened += 2026 })
-                    QuietWrappedRow(listOf(2025, 2024), onOpenYear = { opened += it })
-                }
-            }
-        }
-        compose.onNodeWithText("Your 2026 in Theoria").performClick()
-        compose.onNodeWithText("Yearly recaps").assertExists()
-        compose.onNodeWithText("2024").performClick()
-        assertEquals(listOf(2026, 2024), opened)
     }
 
     private fun show(

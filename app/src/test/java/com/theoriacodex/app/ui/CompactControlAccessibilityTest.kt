@@ -1,8 +1,7 @@
 package com.theoriacodex.app.ui
 
-import androidx.compose.foundation.layout.Column
+import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,9 +9,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher.Companion.expectValue
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -21,39 +21,40 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import com.theoriacodex.app.ui.components.SourceSelector
 import com.theoriacodex.app.search.SearchResultCard
 import com.theoriacodex.app.settings.SettingsAction
-import com.theoriacodex.app.settings.SettingsScreen
 import com.theoriacodex.app.settings.SettingsPage
+import com.theoriacodex.app.settings.SettingsScreen
 import com.theoriacodex.app.settings.SettingsUiState
-import com.theoriacodex.domain.model.ImageRef
-import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.ui.components.SourceSelector
 import com.theoriacodex.data.storage.CorruptionRecovery
-import org.junit.Assert.assertFalse
+import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
-class CompactControlAccessibilityDeviceTest {
-    @get:Rule
-    val composeRule = createComposeRule()
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class CompactControlAccessibilityTest {
+    @get:Rule val compose = createComposeRule()
 
     @Test
-    fun searchLikeKeepsCompactVisualInsideExplicitCheckboxTarget() {
+    fun `search like is a checkbox with a full touch target and toggles its state`() {
         var liked by mutableStateOf(false)
-        composeRule.setContent {
+        compose.setContent {
             MaterialTheme {
                 SearchResultCard(
-                    post = samplePost(),
+                    post = testPost(SourceKey.GELBOORU, "accessibility-card"),
                     pixivUgoiraClient = null,
                     liked = liked,
                     onToggleLike = { liked = !liked },
@@ -62,13 +63,12 @@ class CompactControlAccessibilityDeviceTest {
             }
         }
 
-        val like = composeRule.onNodeWithContentDescription("Like post")
+        val like = compose.onNodeWithContentDescription("Like post")
         like.assertRole(Role.Checkbox)
-        like.assertIsOff()
-        like.assertStateDescription("Not liked")
+        like.assertIsOff().assertStateDescription("Not liked")
         like.assertTouchWidthIsEqualTo(48.dp)
         like.assertTouchHeightIsEqualTo(48.dp)
-        composeRule.onNodeWithTag("Search like visual", useUnmergedTree = true)
+        compose.onNodeWithTag("Search like visual", useUnmergedTree = true)
             .assertWidthIsEqualTo(30.dp)
             .assertHeightIsAtLeast(30.dp)
 
@@ -78,9 +78,9 @@ class CompactControlAccessibilityDeviceTest {
     }
 
     @Test
-    fun forYouSourceSelectorExposesSelectedSourceAndExpandedState() {
+    fun `source selector exposes its selection and expanded state`() {
         var expanded by mutableStateOf(false)
-        composeRule.setContent {
+        compose.setContent {
             MaterialTheme {
                 SourceSelector(
                     selectedSource = SourceKey.PIXIV,
@@ -97,7 +97,7 @@ class CompactControlAccessibilityDeviceTest {
             }
         }
 
-        val selector = composeRule.onNodeWithContentDescription("Select For You source")
+        val selector = compose.onNodeWithContentDescription("Select For You source")
         selector.assertRole(Role.DropdownList)
         selector.assertStateDescription("Collapsed; Pixiv selected")
         selector.assertTouchHeightIsEqualTo(48.dp)
@@ -105,37 +105,33 @@ class CompactControlAccessibilityDeviceTest {
 
         selector.performClick()
 
-        composeRule.onNodeWithContentDescription("Select For You source")
-            .assertStateDescription("Expanded; Pixiv selected")
-        assertTrue(
-            composeRule.onNodeWithContentDescription("Select For You source")
-                .fetchSemanticsNode().config.contains(SemanticsActions.Collapse),
-        )
+        selector.assertStateDescription("Expanded; Pixiv selected")
+        assertTrue(selector.fetchSemanticsNode().config.contains(SemanticsActions.Collapse))
     }
 
     @Test
-    fun settingsRowsRouteThroughTheirOwnerContract() {
+    fun `settings rows expose button semantics, 48dp height, and route through owner actions`() {
         var received: SettingsAction? = null
-        composeRule.setContent {
+        compose.setContent {
             MaterialTheme {
                 SettingsScreen(state = SettingsUiState(), onAction = { received = it })
             }
         }
 
-        val row = composeRule.onNode(hasText("Storage & caching") and hasClickAction()).performScrollTo()
+        val row = compose.onNode(hasText("Storage & caching") and hasClickAction()).performScrollTo()
         row.assertRole(Role.Button)
         row.assertHeightIsAtLeast(48.dp)
         row.performClick()
 
-        composeRule.runOnIdle {
+        compose.runOnIdle {
             assertTrue(received == SettingsAction.OpenPage(SettingsPage.STORAGE))
         }
     }
 
     @Test
-    fun settingsShowsConciseRecoveryReasonWithoutDiagnosticPathOrResetAction() {
+    fun `a recovered store shows preserved summary and checksum without path or reset action`() {
         val fullPath = "/private/app/data/query_store.json.corrupt-7-${"a".repeat(64)}"
-        composeRule.setContent {
+        compose.setContent {
             MaterialTheme {
                 SettingsScreen(
                     state = SettingsUiState(
@@ -148,42 +144,26 @@ class CompactControlAccessibilityDeviceTest {
                                 logicalFile = "query_store.json",
                                 sha256 = "a".repeat(64),
                                 byteCount = 7L,
-                            )
-                        )
+                            ),
+                        ),
                     ),
                     onAction = {},
                 )
             }
         }
 
-        composeRule.onNode(hasText("Saved searches was reset", substring = true))
+        compose.onNode(hasText("Saved searches was reset", substring = true))
             .performScrollTo()
             .assert(hasText("unreadable local data was preserved", substring = true))
             .assert(hasText("checksum aaaaaaaa", substring = true))
-        composeRule.onAllNodesWithText("Recovered storage (1)").assertCountEquals(1)
-        composeRule.onAllNodesWithText(fullPath).assertCountEquals(0)
-        composeRule.onAllNodesWithText("Reset recovered storage").assertCountEquals(0)
+        compose.onAllNodesWithText("Recovered storage (1)").assertCountEquals(1)
+        compose.onAllNodesWithText(fullPath, substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Reset recovered storage").assertCountEquals(0)
     }
 
-    private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertRole(expected: Role) =
+    private fun SemanticsNodeInteraction.assertRole(expected: Role) =
         assert(expectValue(SemanticsProperties.Role, expected))
 
-    private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertStateDescription(
-        expected: String,
-    ) = assert(expectValue(SemanticsProperties.StateDescription, expected))
-
-    private fun samplePost(): Post {
-        return Post(
-            id = PostId(SourceKey.GELBOORU, "accessibility-card"),
-            preview = ImageRef(url = null, localPath = null, mime = "image/jpeg"),
-            full = null,
-            pageUrl = null,
-            width = 800,
-            height = 1_000,
-            canonicalTags = emptyList(),
-            rawTags = emptyList(),
-            authorName = null,
-            createdAtEpochMs = null,
-        )
-    }
+    private fun SemanticsNodeInteraction.assertStateDescription(expected: String) =
+        assert(expectValue(SemanticsProperties.StateDescription, expected))
 }

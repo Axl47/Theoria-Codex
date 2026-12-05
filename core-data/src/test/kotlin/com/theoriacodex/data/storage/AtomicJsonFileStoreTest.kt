@@ -71,24 +71,6 @@ class AtomicJsonFileStoreTest {
     }
 
     @Test
-    fun `empty and null targets are recovery events`() = runTest {
-        listOf("", "  \n", "null").forEachIndexed { index, body ->
-            val file = tempFolder.root.resolve("state-$index.json")
-            file.writeText(body)
-            val recoveries = mutableListOf<CorruptionRecovery>()
-
-            assertEquals(
-                Payload("fallback"),
-                AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer(), onRecovery = recoveries::add),
-            )
-
-            assertFalse(file.exists())
-            assertEquals(1, recoveries.size)
-            assertArrayEquals(body.toByteArray(), File(recoveries.single().backupPath!!).readBytes())
-        }
-    }
-
-    @Test
     fun `malformed, wrong-shaped, null, blank, and non-UTF-8 files are quarantined (ADR 0032)`() = runTest {
         val store = AtomicJsonFileStore()
         val cases = mapOf(
@@ -96,6 +78,7 @@ class AtomicJsonFileStoreTest {
             "[]".toByteArray() to "contains malformed JSON",
             """{"value":null}""".toByteArray() to "contains malformed JSON",
             " null ".toByteArray() to "contains a null JSON value",
+            "".toByteArray() to "is empty",
             "  \n".toByteArray() to "is empty",
             byteArrayOf(0xC3.toByte(), 0x28) to "is not valid UTF-8 JSON",
         )

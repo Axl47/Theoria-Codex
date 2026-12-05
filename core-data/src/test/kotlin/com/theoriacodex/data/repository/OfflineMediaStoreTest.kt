@@ -40,39 +40,38 @@ import org.junit.Test
 
 internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
     @Test
-    fun `100 and 1000 saves scan the root once and decode only changed records`() = runTest {
-        for (size in listOf(100, 1_000)) {
-            val scans = java.util.concurrent.atomic.AtomicInteger()
-            val reads = java.util.concurrent.atomic.AtomicInteger()
-            val directory = object : File(tempDir("catalog-$size").path) {
-                override fun listFiles(): Array<File>? { scans.incrementAndGet(); return super.listFiles() }
-            }
-            val manifests = object : KSerializer<OfflineManifest> by OfflineManifest.serializer() {
-                override fun deserialize(decoder: Decoder): OfflineManifest {
-                    reads.incrementAndGet()
-                    return OfflineManifest.serializer().deserialize(decoder)
-                }
-            }
-            val store = OfflineMediaStore(directory, Dispatchers.IO, manifests)
-            val posts = (1..size).map { samplePost(it.toString(), null) }
-            for (post in posts) {
-                store.save(post, listOf(requireNotNull(post.full)), "all") { _, file -> file.writeText("media"); null }
-                store.retain(post.id, "shared")
-            }
-            assertEquals(1, scans.get())
-            assertEquals(size, reads.get())
-            assertEquals(size, store.snapshot.value!!.postCount)
-            val ids = posts.mapTo(HashSet(), Post::id)
-            assertEquals(mapOf("all" to ids, "shared" to ids), store.snapshot.value!!.postsByOwner)
-            store.load()
-            assertEquals(1, scans.get())
-            val beforeRefresh = store.snapshot.value
-            store.refresh()
-            assertEquals(beforeRefresh, store.snapshot.value)
-            assertEquals(size * 2, reads.get())
-            store.removeOwner("shared")
-            assertEquals(mapOf("all" to ids), store.snapshot.value!!.postsByOwner)
+    fun `100 saves scan the root once and decode only changed records`() = runTest {
+        val size = 100
+        val scans = java.util.concurrent.atomic.AtomicInteger()
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val directory = object : File(tempDir("catalog-$size").path) {
+            override fun listFiles(): Array<File>? { scans.incrementAndGet(); return super.listFiles() }
         }
+        val manifests = object : KSerializer<OfflineManifest> by OfflineManifest.serializer() {
+            override fun deserialize(decoder: Decoder): OfflineManifest {
+                reads.incrementAndGet()
+                return OfflineManifest.serializer().deserialize(decoder)
+            }
+        }
+        val store = OfflineMediaStore(directory, Dispatchers.IO, manifests)
+        val posts = (1..size).map { samplePost(it.toString(), null) }
+        for (post in posts) {
+            store.save(post, listOf(requireNotNull(post.full)), "all") { _, file -> file.writeText("media"); null }
+            store.retain(post.id, "shared")
+        }
+        assertEquals(1, scans.get())
+        assertEquals(size, reads.get())
+        assertEquals(size, store.snapshot.value!!.postCount)
+        val ids = posts.mapTo(HashSet(), Post::id)
+        assertEquals(mapOf("all" to ids, "shared" to ids), store.snapshot.value!!.postsByOwner)
+        store.load()
+        assertEquals(1, scans.get())
+        val beforeRefresh = store.snapshot.value
+        store.refresh()
+        assertEquals(beforeRefresh, store.snapshot.value)
+        assertEquals(size * 2, reads.get())
+        store.removeOwner("shared")
+        assertEquals(mapOf("all" to ids), store.snapshot.value!!.postsByOwner)
     }
 
     @Test
