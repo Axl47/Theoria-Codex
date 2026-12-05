@@ -170,6 +170,21 @@ class MediaSpoolRetentionTest {
     }
 
     @Test
+    fun `a clear that is a fresh spool's first operation lists the directory once and deletes an earlier run's files (ADR 0236)`() = spoolTest {
+        val listings = AtomicInteger()
+        val directory = object : File(temporary.newFolder().path) {
+            override fun listFiles(): Array<File>? = super.listFiles().also { listings.incrementAndGet() }
+        }
+        listOf(request.key, "${request.key}.7.final", "${request.key}.7.3.part").forEach { name -> File(directory, name).writeBytes(gif(SMALL)) }
+        val spool = spool(ScriptedMediaHost(gif(SMALL)), budget = SpoolBudget(), directory = directory)
+        listings.set(0)
+        spool.clear()
+        spool.awaitQuiescent()
+        assertEquals("a cold clear listed the directory more than once", 1, listings.get())
+        assertEquals(emptyList<String>(), File(directory.path).list().orEmpty().toList())
+    }
+
+    @Test
     fun `a clear deletes the files that appear after its listing in a key that was busy then (ADR 0236)`() = spoolTest {
         val bytes = gif(SMALL)
         val listed = CompletableDeferred<Unit>()
