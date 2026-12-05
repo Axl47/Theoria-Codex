@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 
 class CustomSitesViewModel(
@@ -140,7 +141,7 @@ class CustomSitesViewModel(
     private var ownCheck: OpenSiteCheck? = null
     private var openingCheck: Job? = null
 
-    @Volatile private var formGeneration = 0L
+    private var formGeneration = 0L
 
     private fun startVerification(sourceId: String) {
         val source = state.value.sites.firstOrNull { it.sourceId == sourceId }?.let { SourceKey.parse(it.sourceId) }
@@ -164,10 +165,10 @@ class CustomSitesViewModel(
                 url = (SiteAddress.parse(origin.address) as? SiteAddressParse.Valid)?.address?.baseUrl ?: "https://$host/",
                 passes = { userAgent -> probeAddTarget(origin, userAgent).also { probe = it }?.clearedChallenge == true },
                 complete = { userAgent ->
-                    mutableState.update { current ->
-                        val form = current.form as? SiteForm.Add
-                        val verifying = form?.takeIf { formGeneration == generation && it.address == origin.address && it.fields == origin.fields }
-                        if (verifying == null) current else current.copy(form = verifying.verified(userAgent, probe))
+                    withContext(scope.coroutineContext.minusKey(Job)) {
+                        val form = (state.value.form as? SiteForm.Add)
+                            ?.takeIf { formGeneration == generation && it.address == origin.address && it.fields == origin.fields }
+                        if (form != null) mutableState.update { it.copy(form = form.verified(userAgent, probe)) }
                     }
                 },
                 dismissed = {
