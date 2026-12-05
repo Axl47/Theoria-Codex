@@ -27,7 +27,7 @@ class EpisodeClipService : Service() {
     private var watching: Job? = null
     private var latestStartId = 0
     private val watch = EpisodeClipWatch(SUBMIT_GRACE_MS)
-    private var shown: Pair<Long, Int?>? = null
+    private var shown: Triple<Long, Int?, Boolean>? = null
 
     override fun onBind(intent: Intent?) = null
 
@@ -61,8 +61,9 @@ class EpisodeClipService : Service() {
         val locked = appLockEnabled(this)
         watch.finished(batches, SystemClock.uptimeMillis()).forEach { notifyClipOutcome(downloads, it, locked) }
         val clip = batches.activeClips().firstOrNull() ?: return
-        if (shown == clip.id to clip.encodedPercent) return
-        shown = clip.id to clip.encodedPercent
+        val showing = Triple(clip.id, clip.encodedPercent, locked)
+        if (shown == showing) return
+        shown = showing
         getSystemService(NotificationManager::class.java)
             .notify(CLIP_NOTIFICATION_ID, clipNotification(this, clip.request.post.title.takeUnless { locked }, clip.encodedPercent))
     }

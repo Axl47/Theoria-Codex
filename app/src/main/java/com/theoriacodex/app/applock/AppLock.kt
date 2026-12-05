@@ -55,8 +55,9 @@ private const val KEY_ENABLED = "enabled"
 private fun appLockPreferences(context: Context): SharedPreferences =
     context.getSharedPreferences(APP_LOCK_PREFERENCES, Context.MODE_PRIVATE)
 
-internal suspend fun appLockEnabled(context: Context): Boolean =
-    withContext(Dispatchers.IO) { appLockPreferences(context).getBoolean(KEY_ENABLED, false) }
+internal fun appLockEnabledOffMain(context: Context): Boolean = appLockPreferences(context).getBoolean(KEY_ENABLED, false)
+
+internal suspend fun appLockEnabled(context: Context): Boolean = withContext(Dispatchers.IO) { appLockEnabledOffMain(context) }
 
 internal class AppLockSession {
     var unlocked by mutableStateOf(false)
