@@ -31,6 +31,13 @@
 - The Viewer no longer hands oversized or damaged GIFs, whether downloaded, saved offline, or opened from another app, to its unbounded GIF decoder; the standard image player tries them instead.
 - A GIF the Viewer cannot play no longer gives its post a wrong length; the length now comes from the version that plays.
 - Opening and swiping to GIFs in the Viewer no longer stutters while their cache is opened or warmed.
+- With App Lock on, download, update and clip notifications no longer show series, episode or clip titles.
+- The Add Repo dialog now shows the whole address, wrapping long ones, with the site it really points to on its own Host line.
+- Extension repos and their downloads are refused unless every address they lead to is https, including redirects.
+- Iwara videos open again when Iwara's file list has to come through the mirror.
+- An anime episode whose servers are dead no longer leaves later episodes stuck on "No server answered in time".
+- An extension that stops answering while browsing, searching, or opening a series or chapter now fails with a timeout after two minutes instead of loading forever.
+- Covers from removed or unknown extensions no longer make every installed extension load, and covers scrolled away stop waiting for their extension.
 
 ## [2.2.0] - 2026-12-03
 
