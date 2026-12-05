@@ -43,8 +43,9 @@ class ViewerGifSharedLengthTest {
 
     private val reports = CopyOnWriteArrayList<Long>()
     private var playing by mutableStateOf(false)
+    private var rate = 1f
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-        val bodies = mapOf(DAMAGED to damagedGif(), HEALTHY to gif(HEALTHY_FRAMES))
+        val bodies = mapOf(DAMAGED to damagedGif(), HEALTHY to gif(HEALTHY_FRAMES), SHORT_END to shortEndGif())
         createContext("/") { exchange ->
             exchange.use {
                 val body = bodies.getValue(exchange.requestURI.path)
@@ -89,6 +90,18 @@ class ViewerGifSharedLengthTest {
     }
 
     @Test
+    fun `a looping GIF whose last frame is shorter than a screen frame still draws it once and shares its length (ADR 0238)`() {
+        rate = 2f
+        host(SHORT_END)
+        playing = true
+
+        stepUntil("the looping GIF never drew its short last frame") { reports.isNotEmpty() }
+        repeat(PAUSED_STEPS) { step() }
+
+        assertEquals(listOf(SHORT_END_LENGTH_MS), reports.toList())
+    }
+
+    @Test
     fun `a finished GIF that both decoders then reject never shares its length, and the next candidate shares its own (ADR 0238)`() {
         host(DAMAGED, HEALTHY)
         playing = true
@@ -117,7 +130,7 @@ class ViewerGifSharedLengthTest {
                     SourceKey.PIXIV, paths.map { "http://127.0.0.1:${server.address.port}$it" }, Modifier.fillMaxSize(),
                     controls = ViewerRendererControls(
                         isActive = true, isPlaying = playing, showControls = false, loopPlayback = true,
-                        playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
+                        playbackRate = rate, restartRequest = 0L, loadGeneration = 0L,
                     ),
                     events = events,
                 )
@@ -148,6 +161,12 @@ class ViewerGifSharedLengthTest {
     private fun gif(count: Int, trailer: Boolean = true) =
         FixtureGif(SIDE, SIDE, frames(count), intArrayOf(0xFF0000, 0x00FF00), loopCount = 0, trailer = trailer).encode()
 
+    private fun shortEndGif() = FixtureGif(
+        SIDE, SIDE,
+        List(2) { index -> FixtureFrame(0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { index.toByte() }, delayCentiseconds = if (index == 0) LONG_CS else SHORT_CS) },
+        intArrayOf(0xFF0000, 0x00FF00), loopCount = 0,
+    ).encode()
+
     private fun damagedGif(): ByteArray {
         val lzwStart = gif(DAMAGED_FRAME, trailer = false).size + FRAME_HEADER_BYTES
         return gif(DAMAGED_FRAMES).also { it[lzwStart] = ALL_BITS; it[lzwStart + 1] = ALL_BITS }
@@ -156,6 +175,10 @@ class ViewerGifSharedLengthTest {
     private companion object {
         const val DAMAGED = "/damaged.gif"
         const val HEALTHY = "/healthy.gif"
+        const val SHORT_END = "/short-end.gif"
+        const val LONG_CS = 14
+        const val SHORT_CS = 2
+        const val SHORT_END_LENGTH_MS = (LONG_CS + SHORT_CS) * 10L
         const val SIDE = 8
         const val CANVAS_DP = 40
         const val DAMAGED_FRAMES = 4

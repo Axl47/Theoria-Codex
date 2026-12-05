@@ -251,12 +251,13 @@ private fun ViewerGifStreamed(
     val painted = renderer.painted
     SideEffect { if (painted) onPainted() }
     val endDrawn = viewerGifEndDrawn(renderer, timeline)
-    val playableUntilMs = viewerGifPlayableUntilMs(timeline, controls.loopPlayback, endDrawn)
+    val finalDrawn = viewerGifFinalDrawn(renderer, timeline, endDrawn)
+    val playableUntilMs = viewerGifPlayableUntilMs(timeline, controls.loopPlayback, endDrawn, finalDrawn)
     val frames = rememberAnimatedFrames(
         gif, durationMs = timeline.durationMs, controls = controls, events = events,
         availableUntilMs = if (painted) playableUntilMs else 1L,
         durationFinal = timeline.settled && painted, lengthKnown = timeline.complete && painted,
-        lengthFinal = timeline.settled && painted && endDrawn,
+        lengthFinal = timeline.settled && painted && finalDrawn,
     )
     ViewerGifStallEffect(frames, timeline, start, controls)
     AnimatedFramesPlayer(
@@ -275,8 +276,17 @@ private fun viewerGifEndDrawn(renderer: ViewerGifFrameRenderer, timeline: Viewer
     return endDrawn
 }
 
-private fun viewerGifPlayableUntilMs(timeline: ViewerGifTimeline, loop: Boolean, endDrawn: Boolean): Long =
-    if (loop || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
+@Composable
+private fun viewerGifFinalDrawn(renderer: ViewerGifFrameRenderer, timeline: ViewerGifTimeline, endDrawn: Boolean): Boolean {
+    var finalDrawn by remember(renderer, timeline.lastFrame) { mutableStateOf(false) }
+    LaunchedEffect(finalDrawn, endDrawn) { if (endDrawn) finalDrawn = true }
+    return finalDrawn || endDrawn
+}
+
+private fun viewerGifPlayableUntilMs(timeline: ViewerGifTimeline, loop: Boolean, endDrawn: Boolean, finalDrawn: Boolean): Long {
+    val wraps = loop && (finalDrawn || !timeline.settled)
+    return if (wraps || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
+}
 
 @Composable
 private fun ViewerGifMoviePreview(movie: Movie, positionMs: Long) =
