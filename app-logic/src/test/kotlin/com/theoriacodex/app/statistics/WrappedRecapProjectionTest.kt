@@ -140,8 +140,7 @@ class WrappedRecapProjectionTest {
         assertEquals(rule34Video, mix.formats.single { it.format == PostFormat.VIDEO }.topPost.post)
         assertEquals(second, mix.formats.single { it.format == PostFormat.STILL }.topPost.post)
         assertEquals(listOf(second, first), recap.slide<WrappedSlide.Cover>()!!.stillCoverPosts)
-        assertEquals(listOf(second, first, rule34Video), recap.slide<WrappedSlide.Summary>()!!.artPosts.take(3))
-        assertEquals(4, recap.slide<WrappedSlide.Summary>()!!.artPosts.size)
+        assertEquals(listOf(second, first), recap.slide<WrappedSlide.Summary>()!!.artPosts)
     }
 
     @Test

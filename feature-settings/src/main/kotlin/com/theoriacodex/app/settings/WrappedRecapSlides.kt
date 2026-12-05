@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,7 +40,6 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateTextStyle
-import java.util.Locale
 
 @Composable
 internal fun WrappedCoverSlide(slide: WrappedSlide.Cover) {
@@ -127,10 +127,11 @@ internal fun WrappedRhythmSlide(slide: WrappedSlide.Rhythm) {
     WrappedSlideColumn {
         WrappedSlideTitle("Saving rhythm")
         slide.busiestMonth?.let { month ->
+            val locale = LocalConfiguration.current.locales[0]
             val saves = slide.monthlySaves.getOrElse(month.value - 1) { 0 }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Busiest in ${month.fullName()}",
+                    "Busiest in ${month.getDisplayName(DateTextStyle.FULL, locale)}",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -154,6 +155,7 @@ internal fun WrappedRhythmSlide(slide: WrappedSlide.Rhythm) {
 
 @Composable
 private fun WrappedMonthChart(monthlySaves: List<Int>, peak: Month?) {
+    val locale = LocalConfiguration.current.locales[0]
     val max = monthlySaves.maxOrNull()?.coerceAtLeast(1) ?: 1
     Row(Modifier.fillMaxWidth().height(MONTH_CHART_HEIGHT), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Month.entries.forEach { month ->
@@ -167,7 +169,7 @@ private fun WrappedMonthChart(monthlySaves: List<Int>, peak: Month?) {
                     )
                 }
                 Text(
-                    month.getDisplayName(DateTextStyle.NARROW, Locale.getDefault()),
+                    month.getDisplayName(DateTextStyle.NARROW, locale),
                     Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (month == peak) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -176,8 +178,6 @@ private fun WrappedMonthChart(monthlySaves: List<Int>, peak: Month?) {
         }
     }
 }
-
-private fun Month.fullName(): String = getDisplayName(DateTextStyle.FULL, Locale.getDefault())
 
 @Composable
 internal fun WrappedArchivingSlide(slide: WrappedSlide.Archiving, environment: FeedCardEnvironment, onOpenPost: (PostId) -> Unit) {

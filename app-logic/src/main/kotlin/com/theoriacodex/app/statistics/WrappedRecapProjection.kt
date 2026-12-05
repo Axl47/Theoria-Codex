@@ -403,11 +403,11 @@ private fun summarySlide(
     topCodex: WrappedSlide.TopCodex?,
     tags: WrappedSlide.Tags?,
 ): WrappedSlide.Summary {
-    val (stills, others) = library.rankedSavedPosts.mapNotNull(library.postsById::get).partition { postFormat(it) == PostFormat.STILL }
+    val stills = library.rankedSavedPosts.mapNotNull(library.postsById::get).filter { postFormat(it) == PostFormat.STILL }
     return WrappedSlide.Summary(
         year = library.year,
         profileName = profileName,
-        artPosts = (stills + others).take(SUMMARY_ART_POSTS),
+        artPosts = stills.take(SUMMARY_ART_POSTS),
         savedPostCount = library.savedAt.size,
         likedPostCount = library.likedIds.size,
         totalForegroundMs = statistics.totalForegroundMs,

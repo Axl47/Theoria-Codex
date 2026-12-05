@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.media.PostFormat
+import com.theoriacodex.app.media.postFormat
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.statistics.WrappedSlide
 
@@ -58,7 +60,7 @@ private fun WrappedSummaryCard(slide: WrappedSlide.Summary, hideArtwork: Boolean
             )
             WrappedCaption("Theoria, ${slide.profileName}")
         }
-        val art = slide.artPosts.take(SUMMARY_ART_TILES)
+        val art = slide.artPosts.filter { postFormat(it) == PostFormat.STILL }.take(SUMMARY_ART_TILES)
         if (!hideArtwork && art.isNotEmpty()) {
             Row(Modifier.testTag(SUMMARY_ART_TAG), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 art.forEach { post -> WrappedStillImage(post, Modifier.weight(1f).aspectRatio(1f)) }
