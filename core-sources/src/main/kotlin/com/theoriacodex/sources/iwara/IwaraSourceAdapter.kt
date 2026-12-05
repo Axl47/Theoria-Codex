@@ -252,14 +252,14 @@ class IwaraSourceAdapter(
 
     private fun extractJsonBody(body: String): String {
         val trimmed = body.trim()
-        if (trimmed.startsWith("{")) return trimmed
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed
         val markdownIndex = trimmed.indexOf("Markdown Content:")
         val candidate = if (markdownIndex >= 0) {
             trimmed.substring(markdownIndex + "Markdown Content:".length).trim()
         } else {
             trimmed
         }
-        val jsonIndex = candidate.indexOf('{')
+        val jsonIndex = candidate.indexOfFirst { it == '{' || it == '[' }
         if (jsonIndex >= 0) {
             return candidate.substring(jsonIndex).trim()
         }

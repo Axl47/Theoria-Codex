@@ -568,6 +568,49 @@ class IwaraSourceAdapterTest {
     }
 
     @Test
+    fun `a challenged video file list is read from the mirror as a JSON array`() = runTest {
+        val fileUrl = "https://filesq.iwara.tv/file/08ce55ca?expires=123"
+        val httpClient = object : com.theoriacodex.sources.http.SourceHttpClient {
+            override suspend fun get(
+                url: String,
+                query: Map<String, String>,
+                headers: Map<String, String>,
+            ): SourceHttpResponse = when {
+                url.startsWith("https://r.jina.ai/") -> SourceHttpResponse(
+                    statusCode = 200,
+                    body = """
+                        Title:
+
+                        URL Source: $fileUrl
+
+                        Markdown Content:
+                        [{"name":"720","type":"video/mp4","src":{"view":"//mikoto.iwara.tv/view?filename=video_720.mp4"}}]
+                    """.trimIndent(),
+                )
+                url == fileUrl -> SourceHttpResponse(
+                    statusCode = 403,
+                    body = "<html>cloudflare challenge</html>",
+                    headers = mapOf("cf-mitigated" to listOf("challenge")),
+                )
+                else -> SourceHttpResponse(
+                    statusCode = 200,
+                    body = """{"id":"KH2","title":"Wuwa","fileUrl":"$fileUrl","file":{"id":"08ce55ca","mime":"video/mp4"},"tags":[],"user":{"username":"fearess"}}""",
+                )
+            }
+
+            override suspend fun postForm(
+                url: String,
+                form: Map<String, String>,
+                headers: Map<String, String>,
+            ): SourceHttpResponse = error("unused")
+        }
+
+        val post = IwaraSourceAdapter(httpClient = httpClient).resolvePost(PostId(source = SourceKey.IWARA, sourcePostId = "KH2"))
+
+        assertEquals("https://mikoto.iwara.tv/view?filename=video_720.mp4", post?.full?.url)
+    }
+
+    @Test
     fun `a challenge the http client turned into an outage still falls back to the mirror`() = runBlocking {
         ChallengingHost(
             mirrorPrefix = "https://r.jina.ai/",
