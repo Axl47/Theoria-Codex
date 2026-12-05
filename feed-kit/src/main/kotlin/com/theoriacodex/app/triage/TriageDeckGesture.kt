@@ -60,7 +60,7 @@ internal class TriageDrag {
     }
 }
 
-internal class SwipeThresholds(val commitPx: Float, val flingPx: Float, val cuePx: Float)
+internal data class SwipeThresholds(val commitPx: Float, val flingPx: Float, val cuePx: Float)
 
 internal suspend fun TriageDrag.release(
     velocity: Velocity?,

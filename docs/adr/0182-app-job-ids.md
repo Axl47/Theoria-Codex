@@ -19,3 +19,8 @@ Updating the app cannot orphan or collide with a persisted job. Removing a job l
 ## Applies to
 
 - `app/src/main/java/com/theoriacodex/app/AppJob.kt`: `AppJob`, `builder`
+
+## Guarded by
+
+- `scripts/tests/test_check_architecture.py`: `test_reports_a_job_built_outside_app_job_adr_0182`
+- Left to prose: that an ID is never renumbered or reused is a rule for whoever edits `AppJob`; no check can see the numbers earlier releases shipped.

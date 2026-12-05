@@ -2,7 +2,6 @@ package com.theoriacodex.app.search
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -11,8 +10,10 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
@@ -37,7 +38,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -101,7 +101,7 @@ fun BoxScope.SearchCardBadges(
 @Composable
 private fun SearchCardCountMarks(comments: CommentCount?, mediaCount: Int, viewedMediaNumber: Int?, isNew: Boolean, modifier: Modifier) {
     if (comments == null && mediaCount <= 1 && !isNew) return
-    Row(modifier.height(OVERLAY_ROW_HEIGHT), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.heightIn(min = OVERLAY_ROW_HEIGHT), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (isNew) NewPostDot()
         if (comments != null) {
             OverlayMark(
@@ -141,8 +141,11 @@ private fun SearchCardLikeButton(liked: Boolean, onToggleLike: () -> Unit, modif
     Box(
         modifier = modifier
             .size(48.dp)
-            .likeSemantics(liked)
-            .clickable(interactions, indication = null, role = Role.Checkbox) {
+            .semantics {
+                contentDescription = "Like post"
+                stateDescription = if (liked) "Liked" else "Not liked"
+            }
+            .toggleable(liked, interactions, indication = null, role = Role.Checkbox) {
                 feedback.tapped(liked)
                 onToggleLike()
             },
@@ -166,12 +169,6 @@ private fun SearchCardLikeButton(liked: Boolean, onToggleLike: () -> Unit, modif
     }
 }
 
-private fun Modifier.likeSemantics(liked: Boolean): Modifier = semantics {
-    contentDescription = if (liked) "Unlike post" else "Like post"
-    selected = liked
-    stateDescription = if (liked) "Liked" else "Not liked"
-}
-
 @Composable
 private fun SearchCardPreviewContext(
     metadataLabel: String?,
@@ -181,7 +178,7 @@ private fun SearchCardPreviewContext(
     modifier: Modifier,
 ) {
     Row(
-        modifier = modifier.height(OVERLAY_ROW_HEIGHT),
+        modifier = modifier.heightIn(min = OVERLAY_ROW_HEIGHT),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -202,7 +199,7 @@ private fun SearchCardPreviewContext(
 
 @Composable
 private fun OverlayMark(text: String?, icon: @Composable (Modifier) -> Unit, modifier: Modifier) {
-    Row(modifier.height(OVERLAY_ROW_HEIGHT), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.heightIn(min = OVERLAY_ROW_HEIGHT), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         icon(Modifier.size(13.dp))
         if (text != null) Text(text, style = overlayTextStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

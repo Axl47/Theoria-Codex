@@ -8,7 +8,10 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.theoriacodex.app.testing.countCompositions
+import com.theoriacodex.data.repository.CheckProgress
 import com.theoriacodex.data.repository.DownloadChoice
+import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.domain.series.Series
@@ -16,6 +19,7 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.extensionSourceKey
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -52,9 +56,40 @@ class SeriesHoldMenuTest {
         assertEquals(listOf(followed.series.id to DownloadChoice.ALL_UNREAD), downloads)
     }
 
+    @Test
+    fun checkProgressRecomposesNoFollowedCoverOnceTheCheckHasStarted_adr_0216() {
+        countCompositions { counter ->
+            val shelf = List(4) { FollowedSeries(Series(SeriesId(own.key, "/s$it"), "Series $it"), unreadCount = 1) }
+            var progress: (CheckProgress) -> Unit = {}
+            val finish = CompletableDeferred<FollowedCheck>()
+            val viewModel = SeriesTabViewModel(StubSeriesRepository(shelf), { listOf(own, other) }) { _, onProgress ->
+                progress = onProgress
+                finish.await()
+            }
+            compose.setContent { MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}) } }
+            compose.onNodeWithText("Series 3").assertIsDisplayed()
+
+            counter.reset()
+            compose.runOnIdle { viewModel.refresh() }
+            compose.waitForIdle()
+            assertEquals("covers whose Refresh the check disabled", shelf.size, counter.count(HELD_SERIES_CARD))
+
+            counter.reset()
+            (1..3).forEach { done ->
+                compose.runOnIdle { progress(CheckProgress(done, shelf.size)) }
+                compose.waitForIdle()
+            }
+            compose.onNodeWithText("3 of 4 series checked").assertIsDisplayed()
+            assertEquals("covers recomposed by progress ticks", 0, counter.count(HELD_SERIES_CARD))
+            finish.complete(NOTHING_CHECKED)
+        }
+    }
+
     private fun entry(address: String, read: Boolean) =
         StoredSeriesEntry(SeriesEntry(address, address), sourceOrder = 0, firstSeenAtEpochMs = 0, read = read)
 }
+
+private const val HELD_SERIES_CARD = "com.theoriacodex.app.series.HeldSeriesCard"
 
 internal val NO_HOLD = SeriesHold(
     actions = { it.actions(null, checking = false) },

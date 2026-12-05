@@ -6,6 +6,8 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -66,15 +68,15 @@ class CreatorRelatedPostsScreenTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription("Like post").performClick()
-        compose.onNodeWithContentDescription("Unlike post").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Like post").assertIsOff().performClick()
+        compose.onNodeWithContentDescription("Like post").assertIsOn()
         compose.runOnIdle {
             val loading = RelatedPostsUiState.Idle.begin(seed, 0, 1)
             related.value = loading.complete(loading.request, emptyList(), setOf(seed.id))
             pending.value = false
         }
         compose.onNodeWithText("No new related posts").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Unlike post").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Like post").assertIsOn()
         compose.onNodeWithText("Dismiss").performClick()
         val emptyMessage = "No uploads match the current filters."
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText(emptyMessage).fetchSemanticsNodes().isNotEmpty() }
