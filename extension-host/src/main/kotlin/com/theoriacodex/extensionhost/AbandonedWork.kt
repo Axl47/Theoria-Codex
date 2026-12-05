@@ -30,11 +30,12 @@ internal suspend fun <T : Any> abandonAfter(runMs: Long, waitMs: Long, scope: Co
     try {
         val startedAt = withTimeoutOrNull(waitMs) { started.await() } ?: return null
         val limitNanos = TimeUnit.MILLISECONDS.toNanos(runMs)
+        if (finished.isCompleted && finished.await() - startedAt <= limitNanos) return work.await()
         val remainingNanos = limitNanos - (System.nanoTime() - startedAt)
-        val result = when {
-            remainingNanos > 0 -> withTimeoutOrNull((remainingNanos + 999_999L) / 1_000_000L) { work.await() }
-            work.isCompleted && !work.isCancelled -> work.await()
-            else -> null
+        val result = if (remainingNanos > 0) {
+            withTimeoutOrNull((remainingNanos + 999_999L) / 1_000_000L) { work.await() }
+        } else {
+            null
         } ?: return null
         return result.takeIf { finished.await() - startedAt <= limitNanos }
     } finally {

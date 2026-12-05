@@ -247,15 +247,10 @@ class ExtensionRegistry(
                 on[listing.id] = activeSources
                 listing.copy(problem = code.problem, languages = languages.map { ExtensionLanguage(it, it in chosen) })
             }
-            if (all) disabledLearned.forEach { (id, owner) -> learned.putIfAbsent(id, owner) }
+            if (all) addDisabledFallbacks(learned, disabledLearned, on)
             mapped
         } finally {
-            if (learned.isNotEmpty()) {
-                withContext(NonCancellable) {
-                    runCatchingPreservingCancellation { this@ExtensionRegistry.choices.update { it.copy(owners = it.owners + learned) } }
-                        .onFailure { Diagnostics.report(LOG_AREA, "Which extension offers each source could not be kept", it) }
-                }
-            }
+            persistLearnedOwners(learned)
         }
         active = on
         val sources = on.values.flatten()
@@ -263,6 +258,23 @@ class ExtensionRegistry(
         val series = sources.map { it.series }
         offer = Offer(offer?.sources?.takeIf { it == series } ?: series, onDevice, complete = all)
         return listed
+    }
+
+    private fun addDisabledFallbacks(
+        learned: MutableMap<String, String>,
+        disabledLearned: Map<String, String>,
+        activeByExtension: Map<String, List<HostedSource>>,
+    ) {
+        val activeIds = activeByExtension.values.flatten().mapTo(HashSet()) { it.key.id }
+        disabledLearned.forEach { (id, owner) -> if (id !in activeIds) learned.putIfAbsent(id, owner) }
+    }
+
+    private suspend fun persistLearnedOwners(learned: Map<String, String>) {
+        if (learned.isEmpty()) return
+        withContext(NonCancellable) {
+            runCatchingPreservingCancellation { choices.update { it.copy(owners = it.owners + learned) } }
+                .onFailure { Diagnostics.report(LOG_AREA, "Which extension offers each source could not be kept", it) }
+        }
     }
 
     private suspend fun load(extension: ExtensionPackage): Loaded = limited(extension.name) { load.invoke(extension, services) }.fold(

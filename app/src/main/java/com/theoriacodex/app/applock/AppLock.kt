@@ -13,6 +13,7 @@ import com.theoriacodex.app.media.CLIPS_CHANNEL
 import com.theoriacodex.app.media.appLockPreferences
 import com.theoriacodex.app.series.DOWNLOADS_CHANNEL
 import com.theoriacodex.app.series.NEW_CHAPTERS_CHANNEL
+import com.theoriacodex.app.series.SeriesDownloadJobService
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
@@ -86,6 +87,7 @@ internal fun hidePrivateNotices(context: Context) {
     manager.activeNotifications
         .filter { it.notification.channelId in PRIVATE_NOTICE_CHANNELS && it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE == 0 }
         .forEach { manager.cancel(it.tag, it.id) }
+    SeriesDownloadJobService.redactActiveProgress()
 }
 
 internal class AppLockSession {

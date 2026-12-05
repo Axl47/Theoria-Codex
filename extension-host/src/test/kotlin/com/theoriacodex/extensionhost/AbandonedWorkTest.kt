@@ -127,4 +127,37 @@ class AbandonedWorkTest {
             caller.shutdownNow()
         }
     }
+
+    @Test(timeout = 10_000)
+    fun `an on-time failure still propagates when the caller resumes past the run limit (ADR 0060)`() = runBlocking {
+        val workers = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        val busy = CountDownLatch(1)
+        val failed = CountDownLatch(1)
+        workers.launch { busy.await() }
+        val caller = Executors.newSingleThreadExecutor()
+        try {
+            val result = async(caller.asCoroutineDispatcher()) {
+                runCatching {
+                    abandonAfter(runMs = 150, waitMs = 5_000, workers) {
+                        try {
+                            throw IllegalStateException("boom")
+                        } finally {
+                            failed.countDown()
+                        }
+                    }
+                }
+            }
+            delay(50)
+            caller.execute {
+                busy.countDown()
+                check(failed.await(5, TimeUnit.SECONDS))
+                Thread.sleep(250)
+            }
+
+            assertEquals("boom", result.await().exceptionOrNull()?.message)
+        } finally {
+            busy.countDown()
+            caller.shutdownNow()
+        }
+    }
 }
