@@ -26,6 +26,7 @@
 - A GIF or Pixiv animation download that hits a brief server error or rate limit now retries instead of failing.
 - A GIF or animation downloaded again while still on screen stays cached after the app restarts instead of downloading once more.
 - A Pixiv animation cached just before the app closed now plays offline after a restart instead of needing a sign-in and network.
+- A sudden power loss while saving no longer leaves saved searches, reading positions, or offline download details empty on the next launch.
 - A Viewer post whose lookup failed now shows its error instead of hiding it behind the post's thumbnail.
 - The Viewer no longer hands oversized or damaged GIFs, whether downloaded, saved offline, or opened from another app, to its unbounded GIF decoder; the standard image player tries them instead.
 - A GIF the Viewer cannot play no longer gives its post a wrong length; the length now comes from the version that plays.

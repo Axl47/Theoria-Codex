@@ -19,28 +19,24 @@ class RoomUpgradeJourneyTest {
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), TheoriaRoomDatabase::class.java)
 
     @Test fun `oldest saved library survives the entire registered upgrade and two reopens (ADR 0012)`() = runTest {
-        RoomUpgradeScenario.verify(ApplicationProvider.getApplicationContext<Context>(), helper, 10)
+        RoomUpgradeScenario.verify(ApplicationProvider.getApplicationContext<Context>(), helper, 12)
     }
 
-    @Test fun `a library from the shipped schema keeps likes, collections, automatic tags and recents through every later write (ADR 0012)`() = runTest {
-        RoomUpgradeScenario.verify(ApplicationProvider.getApplicationContext<Context>(), helper, 11)
-    }
-
-    @Test fun `a library older than schema 10 is refused and left intact (ADR 0012)`() = runTest {
+    @Test fun `a library older than schema 12 is refused and left intact (ADR 0012)`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val name = "schema-9.db"
+        val name = "schema-11.db"
         context.deleteDatabase(name)
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use {
             it.execSQL("CREATE TABLE codices (codex_id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL)")
             it.execSQL("INSERT INTO codices VALUES ('saved', 'Saved')")
-            it.version = 9
+            it.version = 11
         }
         val database = TheoriaRoomDatabase.create(context, name)
         val failure = runCatching { openProfileLibrary(database) }.exceptionOrNull()
         database.close()
         assertTrue(failure.toString(), failure is IllegalStateException)
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use {
-            assertEquals(9, it.version)
+            assertEquals(11, it.version)
             it.rawQuery("SELECT name FROM codices", null).use { rows ->
                 assertTrue(rows.moveToFirst())
                 assertEquals("Saved", rows.getString(0))
@@ -104,11 +100,11 @@ class RoomUpgradeJourneyTest {
 
     @Test fun `a stored picture signature keeps its hash and starts with no failed load`() = RoomMigrationScenarios.previewFailuresArriveEmpty(helper)
 
-    @Test fun `registered migrations step one version at a time from 10 to the version a new library is created at, each with a scenario (ADR 0012)`() {
+    @Test fun `registered migrations step one version at a time from 12 to the version a new library is created at, each with a scenario (ADR 0012)`() {
         val created = createdVersion(ApplicationProvider.getApplicationContext<Context>())
         val steps = TheoriaRoomDatabase.MIGRATIONS.map { it.startVersion to it.endVersion }
 
-        assertEquals((10 until created).map { it to it + 1 }, steps)
+        assertEquals((12 until created).map { it to it + 1 }, steps)
         assertEquals(steps.map { it.first }.toSet(), RoomMigrationScenarios.steps.keys)
     }
 

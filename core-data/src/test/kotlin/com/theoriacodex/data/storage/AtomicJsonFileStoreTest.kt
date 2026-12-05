@@ -337,6 +337,30 @@ class AtomicJsonFileStoreTest {
     }
 
     @Test
+    fun `ordinary writes sync the temporary file before replacing the live one (ADR 0032)`() = runTest {
+        val events = mutableListOf<String>()
+        val operations = object : RecordingAtomicFileOperations() {
+            override fun writeAndSync(file: File, bytes: ByteArray) {
+                super.writeAndSync(file, bytes)
+                events += "file sync"
+            }
+            override fun moveAtomically(tempFile: File, target: File) {
+                events += "move"
+                super.moveAtomically(tempFile, target)
+            }
+            override fun syncDirectory(directory: File) {
+                super.syncDirectory(directory)
+                events += "directory sync"
+            }
+        }
+        val file = tempFolder.root.resolve("state.json")
+        val store = AtomicJsonFileStore(Dispatchers.Unconfined, operations)
+        store.write(file, Payload("saved"), Payload.serializer())
+        assertEquals(listOf("file sync", "move", "directory sync"), events)
+        assertEquals(Payload("saved"), store.read(file, Payload("fallback"), Payload.serializer()))
+    }
+
+    @Test
     fun `first intent also commits each newly created directory entry (ADR 0032)`() = runTest {
         val synced = mutableListOf<File>()
         val operations = object : RecordingAtomicFileOperations() {

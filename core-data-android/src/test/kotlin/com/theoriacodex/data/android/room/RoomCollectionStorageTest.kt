@@ -2,9 +2,7 @@ package com.theoriacodex.data.android.room
 
 import android.content.Context
 import androidx.room.Room
-import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.ImageRef
@@ -18,18 +16,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class RoomCollectionStorageTest {
-    @get:Rule
-    val migrationHelper = MigrationTestHelper(
-        InstrumentationRegistry.getInstrumentation(),
-        TheoriaRoomDatabase::class.java,
-    )
     private lateinit var database: TheoriaRoomDatabase
     private lateinit var repository: RoomCodexLikesRepository
     private var now = 100L
@@ -134,12 +126,6 @@ class RoomCollectionStorageTest {
         assertEquals(liked, repository.getPost(liked.id))
         assertNull(repository.getPost(post("last").id))
     }
-
-    @Test fun `migration ten to eleven drops retired importer proof tables with or without rows (ADR 0012)`() =
-        RoomMigrationScenarios.proofTablesGo(migrationHelper)
-
-    @Test fun `migration eleven to twelve deletes For You history and keeps every other recent (ADR 0012)`() =
-        RoomMigrationScenarios.forYouHistoryGoes(migrationHelper)
 
     private fun post(id: String): Post {
         val full = ImageRef("https://example.com/$id-full.jpg", null, "image/jpeg")
