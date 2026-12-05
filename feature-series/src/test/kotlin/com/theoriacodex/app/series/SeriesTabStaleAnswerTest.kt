@@ -50,6 +50,24 @@ class SeriesTabStaleAnswerTest {
     }
 
     @Test
+    fun aGenreSearchWhoseFiltersAnswerInPlaceIsStillReplacedByTheNextSearch() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val source = Answering()
+        val viewModel = SeriesTabViewModel(NothingStored, { listOf(source) }) { _, _ -> NOTHING_CHECKED }
+        advanceUntilIdle()
+        val genre = source.hold("Fantasy")
+
+        viewModel.openGenreSearch(source.key, "Fantasy")
+        viewModel.searchDedicated("four")
+        genre.complete(Unit)
+        advanceUntilIdle()
+
+        val dedicated = viewModel.state.value.dedicated!!
+        assertEquals(BrowseKind.Filtered("four", emptyList(), changed = 0), dedicated.kind)
+        assertEquals(listOf("four"), (dedicated.source.listing as SeriesListing.Loaded).series.map { it.title })
+    }
+
+    @Test
     fun aGenreSearchWhoseSourceIsTurnedOffWhileItsFiltersLoadStaysClosed() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val filters = CompletableDeferred<List<SeriesFilter>>()

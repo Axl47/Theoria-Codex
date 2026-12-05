@@ -100,6 +100,7 @@ class RoomPayloadGoldenTest {
             golden("post-payload-full.json") to PostStorageCodec.encode(goldenFullPost),
             golden("post-payload-offline.json") to offline,
             golden("post-payload-gallery.json") to PostStorageCodec.encode(goldenGalleryPost),
+            golden("post-payload-video.json") to PostStorageCodec.encode(goldenVideoPost),
         )
     }
 
@@ -191,4 +192,12 @@ private val goldenGalleryPost = Post(
     full = null, media = emptyList(), pageUrl = "https://example.com/g/1", width = null, height = null,
     canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     title = "Gallery", galleryLengthUnknown = true,
+)
+
+private val goldenVideoPost = Post(
+    id = PostId(SourceKey.RULE34VIDEO, "gold-video"),
+    preview = ImageRef("https://example.com/320x180/1.jpg", null, "image/jpeg"),
+    full = null, media = emptyList(), pageUrl = "https://example.com/video/1/", width = 320, height = 180,
+    canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    title = "Video", isVideo = true,
 )

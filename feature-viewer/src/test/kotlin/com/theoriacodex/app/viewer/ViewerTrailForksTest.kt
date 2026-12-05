@@ -4,6 +4,9 @@ import com.theoriacodex.app.ui.navigation.TrailFork
 import com.theoriacodex.app.ui.navigation.TrailOutcome
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -93,5 +96,26 @@ class ViewerTrailForksTest {
         assertFalse(opened)
         assertNull(forks.busy)
         assertTrue(forks.open(dog, art) { TrailOutcome.Opened })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a fork opened from inside a fork that runs in place owns the chip, and the replaced one leaves it alone (ADR 0241)`() = runTest {
+        val forks = ViewerTrailForks(CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)))
+        val similar = CompletableDeferred<TrailOutcome>()
+
+        assertTrue(
+            forks.open(dog, art) {
+                forks.follow(other)
+                forks.open(TrailFork.Similar, other) { similar.await() }
+                TrailOutcome.Failed
+            },
+        )
+        assertEquals(TrailFork.Similar, forks.busy)
+        assertNull(forks.failed)
+
+        similar.complete(TrailOutcome.Opened)
+        assertNull(forks.busy)
+        assertNull(forks.failed)
     }
 }

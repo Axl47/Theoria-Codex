@@ -103,6 +103,23 @@ class PostStorageRecordsTest {
     }
 
     @Test
+    fun `iwara and kvs listings saved before the video flag read as videos, and other records stay as they were (ADR 0009)`() {
+        fun saved(source: String) = requireNotNull(
+            PostStorageCodec.decode(
+                DurableJson.decodeFromString<PostStorageRecord>(
+                    """{"source":"$source","sourcePostId":"1","previewUrl":"https://example.com/t.jpg","media":[],"schemaVersion":1}""",
+                ),
+            ),
+        )
+
+        listOf("IWARA", "RULE34VIDEO", "RULE34GEN").forEach { source -> assertTrue(source, saved(source).isVideo) }
+        assertTrue(!saved("GELBOORU").isVideo)
+        val video = samplePost().copy(isVideo = true)
+        assertEquals(video, PostStorageCodec.decode(DurableJson.decodeFromString(DurableJson.encodeToString(PostStorageCodec.encode(video)))))
+        assertTrue("isVideo" !in DurableJson.encodeToString(PostStorageCodec.encode(samplePost())))
+    }
+
+    @Test
     fun `nhentai and hitomi records saved before fallback urls keep their copies as fallbacks (ADR 0038)`() {
         fun legacyRecord(source: String) = DurableJson.decodeFromString<PostStorageRecord>(
             """
@@ -149,6 +166,16 @@ class PostStorageRecordsTest {
         val decoded = PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(DurableJson.encodeToString(PostStorageCodec.encode(post))))
 
         assertEquals(post.media, decoded?.media)
+    }
+
+    @Test
+    fun `a refreshed page's animation flag replaces the stored one unless the page names no file (ADR 0023)`() {
+        val stored = samplePost().let { post -> post.copy(media = post.media.map { it.copy(isAnimated = true) }) }
+        val refreshed = stored.copy(media = stored.media.map { it.copy(isAnimated = false) })
+
+        assertTrue(!mergeSparsePost(existing = stored, incoming = refreshed).media.single().isAnimated)
+        val unnamed = refreshed.copy(media = refreshed.media.map { it.copy(url = null, localPath = null) })
+        assertTrue(mergeSparsePost(existing = stored, incoming = unnamed).media.single().isAnimated)
     }
 
     @Test

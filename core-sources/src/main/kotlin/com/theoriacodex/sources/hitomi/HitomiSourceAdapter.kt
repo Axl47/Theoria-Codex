@@ -220,6 +220,8 @@ class HitomiSourceAdapter(
         hitomiCall("post") { fetchGallery(galleryId, sparse = false) }
     }
 
+    override fun supportsCreator(creator: CreatorProfile): Boolean = creator.canonicalHitomiArtistIdentity() != null
+
     override suspend fun searchCreatorPosts(
         creator: CreatorProfile,
         pageToken: String?,

@@ -87,9 +87,9 @@ class CodexPostSortingTest {
 
     @Test fun `length sorts put known lengths first, then unresolved animations, then stills`() {
         val still = testPost(sourcePostId = "still")
-        val unresolved = testPost(source = SourceKey.RULE34VIDEO, sourcePostId = "unresolved")
-        val short = testPost(source = SourceKey.RULE34VIDEO, sourcePostId = "short")
-        val long = testPost(source = SourceKey.RULE34VIDEO, sourcePostId = "long")
+        val unresolved = testPost(source = SourceKey.RULE34VIDEO, sourcePostId = "unresolved", isVideo = true)
+        val short = testPost(source = SourceKey.RULE34VIDEO, sourcePostId = "short", isVideo = true)
+        val long = testPost(source = SourceKey.RULE34VIDEO, sourcePostId = "long", isVideo = true)
         val durations = mapOf(short.id to 5_000L, long.id to 90_000L)
         fun lengthIds(sort: CodexSortMode) =
             sortCodexPosts(listOf(still, unresolved, short, long), sort, emptyMap(), durations).map { it.id.sourcePostId }
@@ -102,7 +102,7 @@ class CodexPostSortingTest {
         val posts = List(240) { index ->
             val video = ImageRef("https://example.com/$index.mp4", null, "video/mp4")
             when (index % 4) {
-                0 -> testPost(source = SourceKey.RULE34VIDEO, sourcePostId = "s$index")
+                0 -> testPost(source = SourceKey.RULE34VIDEO, sourcePostId = "s$index", isVideo = true)
                 1 -> testPost(sourcePostId = "m$index").copy(full = video, media = listOf(video))
                 else -> testPost(sourcePostId = "p$index")
             }.copy(createdAtEpochMs = random.nextLong(40))

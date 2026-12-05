@@ -66,7 +66,7 @@ internal class FeedAutoplayStallTrace(private val label: String, private val sta
     fun close(): String? = reported?.let { "$label left while stalled" }
 }
 
-internal fun Post.expectsFeedVideo(): Boolean = awaitsVideoStream || id.source.videoUrlComesFromPostDetails()
+internal fun Post.expectsFeedVideo(): Boolean = awaitsVideoStream
 
 @Composable
 internal fun rememberFeedAutoplayProbe(postId: PostId): FeedAutoplayProbe? {

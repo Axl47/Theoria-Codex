@@ -30,6 +30,8 @@ interface SearchMetadataSourceAdapter {
 }
 
 interface CreatorPostsSourceAdapter {
+    fun supportsCreator(creator: CreatorProfile): Boolean = true
+
     suspend fun searchCreatorPosts(
         creator: CreatorProfile,
         pageToken: String?,

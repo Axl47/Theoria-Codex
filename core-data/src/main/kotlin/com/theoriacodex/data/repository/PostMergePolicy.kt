@@ -30,6 +30,7 @@ fun mergeSparsePost(existing: Post, incoming: Post): Post {
         creatorProfile = mergeOptionalCreatorProfile(existing.creatorProfile, incoming.creatorProfile),
         durationMs = incoming.durationMs ?: existing.durationMs,
         mediaCount = incoming.mediaCount ?: existing.mediaCount,
+        isVideo = incoming.isVideo || existing.isVideo,
         taxonomy = mergeTaxonomy(existing.taxonomy, incoming.taxonomy),
         creatorProfiles = mergeCreatorProfiles(existing.creatorProfiles, incoming.creatorProfiles),
         contentHash = incoming.contentHash ?: existing.contentHash.takeIf {
@@ -48,7 +49,11 @@ private fun mergeImageRef(existing: ImageRef, incoming: ImageRef): ImageRef = in
     videoVariants = incoming.videoVariants.ifEmpty {
         existing.videoVariants.takeIf { incoming.url.isNullOrBlank() || incoming.url == existing.url }.orEmpty()
     },
-    isAnimated = incoming.isAnimated || existing.isAnimated,
+    isAnimated = if (incoming.url.isNullOrBlank() && incoming.localPath.isNullOrBlank()) {
+        existing.isAnimated
+    } else {
+        incoming.isAnimated
+    },
     thumbnailUrl = incoming.thumbnailUrl.presentOr(existing.thumbnailUrl),
 )
 

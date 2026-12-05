@@ -412,6 +412,7 @@ private fun videoPostFixture() = Post(
     rawTags = emptyList(),
     authorName = null,
     createdAtEpochMs = null,
+    isVideo = true,
 )
 
 private const val LEGACY_VIDEO_POST = """{

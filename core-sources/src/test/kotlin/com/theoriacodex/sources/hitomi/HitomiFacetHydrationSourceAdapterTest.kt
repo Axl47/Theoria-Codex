@@ -188,6 +188,30 @@ internal class HitomiFacetHydrationSourceAdapterTest : HitomiSourceAdapterTestFi
     }
 
     @Test
+    fun `an animated gallery flags only its animated files, and a still cover keeps a thumbnail card (ADR 0043)`() = runTest {
+        val http = RoutingHitomiHttpClient().apply {
+            textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = fixture("gg-shape.js")
+            binaryIndexes[HitomiNozomi.urlFor(HitomiNozomiRequest())] = listOf(4_042_375)
+            galleryBodies[4_042_375] = fixture("gallery-4042375.js")
+                .replace("\"name\":\"01.webp\"", "\"name\":\"01.jpg\"")
+                .replace("\"name\":\"02.webp\"", "\"name\":\"02.GIF\"")
+        }
+        val adapter = adapter(http)
+
+        val card = adapter.search(query(), null).items.single()
+        val post = requireNotNull(adapter.resolvePost(PostId(SourceKey.HITOMI, "4042375")))
+
+        listOf(card.preview, post.preview).forEach { preview ->
+            assertFalse(preview.isAnimated)
+            assertTrue(preview.url.orEmpty().contains("tn.gold-usergeneratedcontent.net/webpbigtn/"))
+        }
+        assertEquals(listOf(false, true, true), post.media.take(3).map(ImageRef::isAnimated))
+        assertTrue(post.media[0].thumbnailUrl.orEmpty().contains("/webpsmalltn/"))
+        assertNull(post.media[1].thumbnailUrl)
+        assertTrue(post.media[1].url.orEmpty().contains("/webp/"))
+    }
+
+    @Test
     fun `smallest typed include drives popular range intersection and exclusions`() = runTest {
         val artistAutocomplete = HitomiProtocol.autocompleteUrl("artist", "najar")
         val typeAutocomplete = HitomiProtocol.autocompleteUrl("type", "artistcg")

@@ -5,21 +5,22 @@ import com.theoriacodex.app.recommend.affinity
 import com.theoriacodex.app.recommend.isFileTag
 import com.theoriacodex.app.recommend.isImageTextTag
 import com.theoriacodex.app.recommend.trainingTagsFor
-import com.theoriacodex.data.repository.LifetimeStatistics
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.CreatorRole
+import com.theoriacodex.domain.model.HITOMI_ARTIST_QUERY_PREFIX
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.canonicalHitomiArtistIdentity
+import com.theoriacodex.domain.model.canonicalNhentaiArtistIdentity
+import com.theoriacodex.domain.model.nhentaiArtistCreatorProfile
 import com.theoriacodex.domain.tags.normalizeMatchToken
 
-internal fun wrappedTagsSlide(library: YearLibrary, statistics: LifetimeStatistics, affinity: TagAffinityInputs): WrappedSlide.Tags? {
+internal fun wrappedTagsSlide(library: YearLibrary, affinity: TagAffinityInputs): WrappedSlide.Tags? {
     val posts = library.rankedSavedPosts.mapNotNull(library.postsById::get)
     val tagsByPost = distinctiveTagsByPost(posts, affinity)
     val distinctive = rankTags(posts, tagsByPost, affinity, MIN_TAG_POSTS).take(TOP_TAGS)
-    val watched = topWatchedSource(statistics)
-    val saved = topSavedSource(library)
-    val contrast = if (watched != null && saved != null && watched != saved) WrappedSourceContrast(watched, saved) else null
     val quarters = posts.groupBy { post -> (library.date(library.savedAt.getValue(post.id)).monthValue - 1) / MONTHS_PER_QUARTER + 1 }
         .toSortedMap()
         .mapNotNull { (quarter, inQuarter) ->
@@ -27,8 +28,8 @@ internal fun wrappedTagsSlide(library: YearLibrary, statistics: LifetimeStatisti
             rankTags(inQuarter, tagsByPost, affinity, MIN_QUARTER_TAG_POSTS).firstOrNull()?.let { WrappedQuarterTag(quarter, it.tag, it.postCount) }
         }
     val creator = wrappedTopCreator(posts)
-    if (distinctive.isEmpty() && creator == null && contrast == null && quarters.isEmpty()) return null
-    return WrappedSlide.Tags(distinctive, creator, contrast, quarters)
+    if (distinctive.isEmpty() && creator == null && quarters.isEmpty()) return null
+    return WrappedSlide.Tags(distinctive, creator, quarters)
 }
 
 internal fun wrappedTopTags(posts: List<Post>, affinity: TagAffinityInputs): List<WrappedTag> =
@@ -91,16 +92,66 @@ private fun rankTags(
 
 private data class RankedTag(val tag: WrappedTag, val weight: Double, val token: String)
 
+private data class CreatorMention(
+    val key: String,
+    val name: String,
+    val source: SourceKey,
+    val profile: CreatorProfile,
+    val realProfile: Boolean,
+)
+
 internal fun wrappedTopCreator(posts: List<Post>): WrappedCreator? {
-    val names = posts.flatMap { post ->
-        val artists = post.creatorProfiles.filter { it.role == CreatorRole.ARTIST }.map { it.displayName } +
-            post.taxonomy.filter { it.facet == SearchFacet.ARTIST }.map { it.value }
-        artists.map(String::trim).filter(String::isNotBlank).distinctBy(::normalizeMatchToken)
-    }
-    return names.groupBy(::normalizeMatchToken).entries
+    val mentions = posts.flatMap(::postCreatorMentions)
+    val winner = mentions.groupBy(CreatorMention::key).entries
         .filter { it.value.size >= MIN_CREATOR_POSTS }
-        .sortedWith(compareByDescending<Map.Entry<String, List<String>>> { it.value.size }.thenBy { it.key })
-        .firstOrNull()?.let { WrappedCreator(it.value.mostCommon(), it.value.size) }
+        .sortedWith(compareByDescending<Map.Entry<String, List<CreatorMention>>> { it.value.size }.thenBy { it.key })
+        .firstOrNull() ?: return null
+    val bySource = winner.value.groupBy(CreatorMention::source).entries
+        .sortedWith(compareByDescending<Map.Entry<SourceKey, List<CreatorMention>>> { it.value.size }.thenBy { it.key.id })
+        .first()
+    val chosenProfile = bySource.value.firstOrNull(CreatorMention::realProfile)?.profile
+        ?: winner.value.firstOrNull(CreatorMention::realProfile)?.profile
+        ?: bySource.value.first().profile
+    return WrappedCreator(
+        name = winner.value.map(CreatorMention::name).mostCommon(),
+        postCount = winner.value.size,
+        source = chosenProfile.source,
+        profile = chosenProfile,
+    )
+}
+
+private fun postCreatorMentions(post: Post): List<CreatorMention> {
+    val real = post.creatorProfiles.filter { it.role == CreatorRole.ARTIST }.mapNotNull { profile ->
+        val name = profile.displayName.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val nameToken = normalizedArtistToken(profile.source, name)
+        val distinctAccountId = profile.profileId?.trim()?.takeIf {
+            it.isNotBlank() && normalizedArtistToken(profile.source, it) != nameToken
+        }
+        val key = if (distinctAccountId != null) "id:${profile.source.id}:${distinctAccountId.lowercase()}" else "name:$nameToken"
+        CreatorMention(key, name, profile.source, profile, realProfile = true)
+    }
+    val realNameTokens = real.mapTo(HashSet()) { normalizedArtistToken(it.source, it.name) }
+    val terms = post.taxonomy.filter { it.facet == SearchFacet.ARTIST }.mapNotNull { term ->
+        val name = term.value.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val token = normalizedArtistToken(post.id.source, name)
+        if (token in realNameTokens) return@mapNotNull null
+        CreatorMention("name:$token", name, post.id.source, artistTermCreatorProfile(post.id.source, name), realProfile = false)
+    }
+    return (real + terms).distinctBy(CreatorMention::key)
+}
+
+private fun normalizedArtistToken(source: SourceKey, value: String): String = when (source) {
+    SourceKey.NHENTAI -> canonicalNhentaiArtistIdentity(value) ?: normalizeMatchToken(value)
+    SourceKey.HITOMI -> canonicalHitomiArtistIdentity(value) ?: normalizeMatchToken(value)
+    else -> normalizeMatchToken(value)
+}
+
+private fun artistTermCreatorProfile(source: SourceKey, name: String): CreatorProfile = when (source) {
+    SourceKey.HITOMI -> canonicalHitomiArtistIdentity(name)?.let { identity ->
+        CreatorProfile(source, name, profileId = identity, uploadsQuery = "$HITOMI_ARTIST_QUERY_PREFIX$identity")
+    } ?: CreatorProfile(source, name)
+    SourceKey.NHENTAI -> nhentaiArtistCreatorProfile(name) ?: CreatorProfile(source, name)
+    else -> CreatorProfile(source, name, uploadsQuery = name)
 }
 
 private fun List<String>.mostCommon(): String =

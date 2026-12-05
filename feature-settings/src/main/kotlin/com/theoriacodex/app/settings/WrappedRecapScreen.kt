@@ -56,6 +56,9 @@ import com.theoriacodex.app.search.preloadPostPreviews
 import com.theoriacodex.app.statistics.WrappedRecap
 import com.theoriacodex.app.statistics.WrappedSlide
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
+import com.theoriacodex.app.ui.components.ProvideFeedViewport
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.launch
@@ -64,8 +67,11 @@ import kotlinx.coroutines.launch
 fun WrappedRecapScreen(
     recap: WrappedRecap,
     feedEnvironment: FeedCardEnvironment,
-    onOpenPost: (PostId) -> Unit,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    onOpenCreator: (CreatorProfile) -> Unit = {},
     onCompareYear: (Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
+    canOpenCreator: (CreatorProfile) -> Boolean = { true },
     initialPage: Int = 0,
     onPageChanged: (Int) -> Unit = {},
     onBack: () -> Unit,
@@ -80,7 +86,7 @@ fun WrappedRecapScreen(
     val goTo: (Int) -> Unit = { page -> scope.launch { pagerState.animateScrollToPage(page.coerceIn(0, slides.lastIndex)) } }
     WrappedPreloadEffect(slides, pagerState)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        WrappedDeck(recap, pagerState, feedEnvironment, onOpenPost, onCompareYear, onBack, goTo)
+        WrappedDeck(recap, pagerState, feedEnvironment, onOpenPosts, onOpenCreator, canOpenCreator, onCompareYear, recoverPostMedia, onBack, goTo)
     }
 }
 
@@ -89,8 +95,11 @@ private fun WrappedDeck(
     recap: WrappedRecap,
     pagerState: PagerState,
     feedEnvironment: FeedCardEnvironment,
-    onOpenPost: (PostId) -> Unit,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    onOpenCreator: (CreatorProfile) -> Unit,
+    canOpenCreator: (CreatorProfile) -> Boolean,
     onCompareYear: (Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
     onBack: () -> Unit,
     goTo: (Int) -> Unit,
 ) {
@@ -103,13 +112,15 @@ private fun WrappedDeck(
             detectEdgeTaps { forward -> latestGoTo(pagerState.currentPage + if (forward) 1 else -1) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().testTag(WRAPPED_DECK_TAG).then(edgeTaps)) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 0,
-                key = { page -> wrappedSlideKey(slides[page]) },
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                WrappedSlideContent(slides[page], feedEnvironment, onOpenPost, onCompareYear)
+            ProvideFeedViewport {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 0,
+                    key = { page -> wrappedSlideKey(slides[page]) },
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    WrappedSlideContent(slides[page], feedEnvironment, onOpenPosts, onOpenCreator, canOpenCreator, onCompareYear, recoverPostMedia)
+                }
             }
         }
         WrappedBottomBar(pagerState.currentPage, slides.size, goTo)
@@ -120,18 +131,21 @@ private fun WrappedDeck(
 private fun WrappedSlideContent(
     slide: WrappedSlide,
     environment: FeedCardEnvironment,
-    onOpenPost: (PostId) -> Unit,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    onOpenCreator: (CreatorProfile) -> Unit,
+    canOpenCreator: (CreatorProfile) -> Boolean,
     onCompareYear: (Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
 ) {
     when (slide) {
         is WrappedSlide.Cover -> WrappedCoverSlide(slide)
         is WrappedSlide.Time -> WrappedTimeSlide(slide)
-        is WrappedSlide.Rhythm -> WrappedRhythmSlide(slide)
-        is WrappedSlide.Archiving -> WrappedArchivingSlide(slide, environment, onOpenPost)
-        is WrappedSlide.MediaMix -> WrappedMediaMixSlide(slide, environment, onOpenPost)
-        is WrappedSlide.TopCodex -> WrappedTopCodexSlide(slide, environment, onOpenPost)
-        is WrappedSlide.MostRevisited -> WrappedMostRevisitedSlide(slide, environment, onOpenPost)
-        is WrappedSlide.Tags -> WrappedTagsSlide(slide)
+        is WrappedSlide.ArchivingRhythm -> WrappedArchivingRhythmSlide(slide, environment, onOpenPosts, recoverPostMedia)
+        is WrappedSlide.MediaMix -> WrappedMediaMixSlide(slide, environment, onOpenPosts, recoverPostMedia)
+        is WrappedSlide.TopCodex -> WrappedTopCodexSlide(slide, environment, onOpenPosts, recoverPostMedia)
+        is WrappedSlide.MostRevisited -> WrappedMostRevisitedSlide(slide, environment, onOpenPosts, recoverPostMedia)
+        is WrappedSlide.Sources -> WrappedSourcesSlide(slide, environment, onOpenPosts, recoverPostMedia)
+        is WrappedSlide.Tags -> WrappedTagsSlide(slide, onOpenCreator, canOpenCreator)
         is WrappedSlide.SeriesHistory -> WrappedSeriesSlide(slide)
         is WrappedSlide.Summary -> WrappedSummarySlide(slide, onCompareYear)
     }
@@ -230,11 +244,12 @@ private fun WrappedPreloadEffect(slides: List<WrappedSlide>, pagerState: PagerSt
 }
 
 internal fun wrappedLivePosts(slide: WrappedSlide): List<Post> = when (slide) {
-    is WrappedSlide.Archiving -> listOfNotNull(slide.bookends?.first?.post, slide.bookends?.latest?.post)
+    is WrappedSlide.ArchivingRhythm -> listOfNotNull(slide.bookends?.first?.post, slide.bookends?.latest?.post)
     is WrappedSlide.MediaMix -> slide.formats.mapNotNull { it.topPost.post }
     is WrappedSlide.TopCodex -> slide.top.coverPosts.take(TOP_CODEX_COVERS)
     is WrappedSlide.MostRevisited -> slide.posts.mapNotNull { it.featured.post }
-    is WrappedSlide.Cover, is WrappedSlide.Time, is WrappedSlide.Rhythm, is WrappedSlide.Tags,
+    is WrappedSlide.Sources -> slide.topPostsBySource.mapNotNull { it.topPost.post }
+    is WrappedSlide.Cover, is WrappedSlide.Time, is WrappedSlide.Tags,
     is WrappedSlide.SeriesHistory, is WrappedSlide.Summary -> emptyList()
 }
 

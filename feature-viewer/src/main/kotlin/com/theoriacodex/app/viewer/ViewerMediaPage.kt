@@ -49,7 +49,6 @@ import kotlinx.coroutines.launch
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.media.awaitsVideoStream
-import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
@@ -185,12 +184,9 @@ private class ViewerMediaInteractions {
 private const val VIEWER_HOLD_PLAYBACK_RATE = 2f
 
 private fun viewerMediaTopGap(post: Post, mediaIndex: Int, animated: Boolean, layout: ViewerMediaLayout): Dp {
-    val playsMotion = animated || (mediaIndex == 0 && post.awaitsMotion)
+    val playsMotion = animated || (mediaIndex == 0 && post.awaitsVideoStream)
     return if (playsMotion && !layout.edgeToEdge) 40.dp else 0.dp
 }
-
-internal val Post.awaitsMotion: Boolean
-    get() = awaitsVideoStream || (full == null && media.isEmpty() && isAnimatedPost(this))
 
 @Composable
 private fun ViewerHoldSpeedLabel(visible: Boolean, modifier: Modifier) {

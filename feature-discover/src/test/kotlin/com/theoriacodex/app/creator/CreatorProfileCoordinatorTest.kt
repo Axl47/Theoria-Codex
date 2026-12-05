@@ -119,6 +119,19 @@ class CreatorProfileCoordinatorTest {
     }
 
     @Test
+    fun `supports delegates creator-specific eligibility to the source adapter`() {
+        val adapter = FakeCreatorAdapter(
+            adapterSourceKey = SourceKey.HITOMI,
+            pages = emptyMap(),
+            supported = { !it.profileId.isNullOrBlank() },
+        )
+        val coordinator = engine(singleAdapterRegistry(adapter))
+
+        assertFalse(coordinator.supports(CreatorProfile(SourceKey.HITOMI, "artist", uploadsQuery = "artist")))
+        assertTrue(coordinator.supports(CreatorProfile(SourceKey.HITOMI, "artist", profileId = "artist", uploadsQuery = "artist:artist")))
+    }
+
+    @Test
     fun `coordinator results remain unfiltered and local visibility filtering is external`() = runTest {
         val adapter = FakeCreatorAdapter(
             adapterSourceKey = SourceKey.PIXIV,
@@ -298,8 +311,11 @@ private class FakeCreatorAdapter(
     val pages: Map<String?, Page<Post>>,
     private val searchStarted: CompletableDeferred<Unit>? = null,
     private val searchRelease: CompletableDeferred<Unit>? = null,
+    private val supported: (CreatorProfile) -> Boolean = { true },
 ) : SourceAdapter, CreatorPostsSourceAdapter {
     val requestedTokens = mutableListOf<String?>()
+
+    override fun supportsCreator(creator: CreatorProfile): Boolean = supported(creator)
 
     override val sourceKey: SourceKey = adapterSourceKey
     override val capabilities: SourceCapabilities = SourceCapabilities(

@@ -67,6 +67,11 @@ internal class NhentaiResolutionSourceAdapterTest : NhentaiSourceAdapterTestFixt
         assertEquals("https://i.nhentai.net/galleries/3821534/1.webp", post?.media?.get(0)?.url)
         assertEquals("https://i.nhentai.net/galleries/3821534/2.jpg", post?.media?.get(1)?.url)
         assertEquals("https://t.nhentai.net/galleries/3821534/2t.jpg.webp", post?.media?.get(1)?.thumbnailUrl)
+        assertEquals(1280 to 1807, post?.let { it.width to it.height })
+        assertEquals(
+            listOf("https://t.nhentai.net/galleries/3821534/cover.webp.webp"),
+            post?.media?.get(0)?.progressiveUrls,
+        )
         assertEquals(2, post?.mediaCount)
         assertEquals(listOf("english", "kyaradain"), post?.canonicalTags)
         assertEquals("kyaradain", post?.authorName)

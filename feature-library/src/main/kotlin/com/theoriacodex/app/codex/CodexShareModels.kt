@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.withInferredGalleryLength
+import com.theoriacodex.domain.model.withInferredVideo
 import com.theoriacodex.domain.tags.withRecoveredPixivTranslations
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -78,6 +79,8 @@ data class CodexSharePostSnapshot(
     val durationMs: Long? = null,
     @SerialName("mediaCount")
     val mediaCount: Int? = null,
+    @SerialName("isVideo")
+    val isVideo: Boolean? = null,
 )
 
 @Serializable
@@ -211,7 +214,8 @@ fun codexSharePostSnapshot(post: CodexSharePost): Post? {
         creatorProfiles = creatorProfiles,
         durationMs = snapshot.durationMs?.takeIf { it >= 0L },
         mediaCount = snapshot.mediaCount?.takeIf { it > 0 },
-    ).withRecoveredPixivTranslations().withInferredGalleryLength())
+        isVideo = snapshot.isVideo == true,
+    ).withRecoveredPixivTranslations().withInferredGalleryLength().withInferredVideo())
 }
 
 internal fun selectCodexShareEntries(
@@ -269,6 +273,7 @@ private fun Post.toCodexShareSnapshot(): CodexSharePostSnapshot {
         creatorProfiles = creatorProfiles.map(CreatorProfile::toCodexShareCreatorProfile),
         durationMs = durationMs,
         mediaCount = mediaCount,
+        isVideo = isVideo.takeIf { it },
     )
 }
 
@@ -387,6 +392,7 @@ private fun JsonObject.toCodexSharePostSnapshot(): CodexSharePostSnapshot {
         },
         durationMs = longOrNull("durationMs"),
         mediaCount = intOrNull("mediaCount"),
+        isVideo = booleanOrNull("isVideo"),
     )
 }
 

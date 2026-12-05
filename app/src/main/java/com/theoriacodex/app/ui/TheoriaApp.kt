@@ -396,7 +396,7 @@ internal fun rememberSourceHealth(shell: TheoriaShell): SourceHealth {
         outages.passes.transform { host ->
             val extensionSites = shell.container.extensionSites?.sites()?.mapValues { it.value.hosts }.orEmpty()
             sourcesOwning(host, shell.sources.availableSources.value, extensionSites).forEach { emit(it) }
-        }
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default)
     }
     var dismissedNotices by remember { mutableStateOf(emptySet<SourceKey>()) }
     LaunchedEffect(issues) { dismissedNotices = dismissedNotices intersect issues.keys }
@@ -405,7 +405,7 @@ internal fun rememberSourceHealth(shell: TheoriaShell): SourceHealth {
             issues = issues,
             passes = passes,
             recheck = outages::clearSource,
-            verify = { source -> shell.owners.siteChecks.open(source) },
+            verify = { source -> shell.scope.launch { shell.owners.siteChecks.open(source) } },
             addKey = { source ->
                 shell.container.customSites.requestKeyEntry(source.id)
                 shell.owners.settings.onAction(SettingsAction.OpenCustomSites)

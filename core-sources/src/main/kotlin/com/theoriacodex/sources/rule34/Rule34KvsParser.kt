@@ -160,8 +160,12 @@ private val RULE34_KVS_OBJECT_REGEX =
 private val RULE34_KVS_PAIR_REGEX = Regex("""([A-Za-z0-9_]+)\s*:\s*'((?:\\.|[^'])*)'""")
 private val RULE34_ALT_VIDEO_KEY_REGEX = Regex("""video_alt_url\d*""")
 private val RULE34_QUALITY_REGEX = Regex("""(\d{3,4})p?""")
+private val KVS_THUMBNAIL_SIZE_REGEX = Regex("""/(\d{2,4})x(\d{2,4})/""")
 private val RULE34_DURATION_WORD_REGEX = Regex("""(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b""")
 
 internal fun Element.kvsThumbnailUrl(): String? = sequenceOf("data-original", "data-rd-src", "src")
     .map(::attr)
     .firstOrNull { it.isNotBlank() && !it.startsWith("data:") }
+
+internal fun kvsThumbnailSize(url: String?): Pair<Int, Int>? =
+    url?.let(KVS_THUMBNAIL_SIZE_REGEX::find)?.destructured?.let { (width, height) -> width.toInt() to height.toInt() }

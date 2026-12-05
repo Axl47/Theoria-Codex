@@ -509,6 +509,7 @@ class CustomSitesViewModelTest {
 
     private fun TestScope.passCheck(owner: CustomSitesViewModel, host: String, userAgent: String = "WebView/1") {
         owner.onAction(CustomSitesAction.StartVerification(host))
+        runCurrent()
         checks.pageLoaded(requireNotNull(checks.opened), userAgent, letThrough = true)
         runCurrent()
     }
