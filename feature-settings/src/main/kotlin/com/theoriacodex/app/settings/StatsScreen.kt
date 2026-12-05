@@ -101,8 +101,9 @@ fun StatsScreen(
     onAction: (SettingsAction) -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
+    val open = openWrapped?.takeIf { it.recap.profileId == statistics.profileId }
     var selectedCodexId by rememberSaveable(statistics.profileId) { mutableStateOf<String?>(null) }
-    var comparingYear by rememberSaveable(statistics.profileId) { mutableStateOf<Int?>(null) }
+    var comparingYear by rememberSaveable(statistics.profileId, open != null, open?.recap?.year) { mutableStateOf<Int?>(null) }
     var loadingWrapped by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openYear: (Int) -> Unit = { year ->
@@ -118,7 +119,6 @@ fun StatsScreen(
         }
     }
     val selected = statistics.codices.firstOrNull { it.codexId == selectedCodexId }
-    val open = openWrapped?.takeIf { it.recap.profileId == statistics.profileId }
     val entry = wrapped.state.takeIf { it.profileId == statistics.profileId } ?: WrappedStatsEntryState(profileId = statistics.profileId)
     when {
         open != null -> {
@@ -130,7 +130,10 @@ fun StatsScreen(
                 onCompareYear = { comparingYear = it },
                 initialPage = open.page,
                 onPageChanged = { onAction(SettingsAction.SetWrappedPage(it)) },
-            ) { onAction(SettingsAction.SetOpenWrapped(null)) }
+            ) {
+                comparingYear = null
+                onAction(SettingsAction.SetOpenWrapped(null))
+            }
         }
         selected != null -> {
             BackHandler { selectedCodexId = null }

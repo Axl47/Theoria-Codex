@@ -386,6 +386,31 @@ class StatsScreenTest {
         profileId = "alt"
         open = null
         compose.onNodeWithText("Share your 2026 file").assertDoesNotExist()
+
+        profileId = "main"
+        open = OpenWrappedRecap(WrappedRecap("main", "Main", 2026, listOf(summary)))
+        compose.onNodeWithText("Share your 2026 file").assertDoesNotExist()
+    }
+
+    @Test
+    fun `switching profiles while the share preview is open switches the exported selection to the new profile`() {
+        val shared = mutableListOf<StatsShareFile>()
+        val profiles = listOf(
+            ProfileStatistics("main", "Main", listOf(codex("a", "Main Codex", 60_000L))),
+            ProfileStatistics("alt", "Alt", listOf(codex("b", "Alt Codex", 60_000L))),
+        )
+        var activeProfileId by mutableStateOf("main")
+        compose.setContent {
+            MaterialTheme { StatsSharePreview(profiles, activeProfileId, StatsActions(share = { shared += it }), {}, {}, 2026) }
+        }
+        compose.onNodeWithText("Main Codex").performScrollTo().assertExists()
+
+        activeProfileId = "alt"
+        compose.onNodeWithText("Alt Codex").performScrollTo().assertExists()
+        compose.onNodeWithText("Share file").performScrollTo().performClick()
+        compose.waitUntilSettled(5_000) { shared.isNotEmpty() }
+
+        assertEquals(listOf("Alt Codex"), shared.single().codices.orEmpty().map { it?.name })
     }
 
     private fun codex(id: String, name: String, watchingMs: Long, posts: Map<String, CodexPostStatistics> = emptyMap()) =

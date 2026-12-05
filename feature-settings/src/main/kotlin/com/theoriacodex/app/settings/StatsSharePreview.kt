@@ -96,13 +96,13 @@ fun StatsSharePreview(
     recapInputs: Map<String, StatsShareRecapInputs> = emptyMap(),
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    var includeRecap by rememberSaveable { mutableStateOf(year != null) }
-    var includedProfiles by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(setOf(activeProfileId)) }
+    var includeRecap by rememberSaveable(year) { mutableStateOf(year != null) }
+    var includedProfiles by rememberSaveable(activeProfileId, year, stateSaver = StringSetSaver) { mutableStateOf(setOf(activeProfileId)) }
     var includeOverall by rememberSaveable { mutableStateOf(true) }
-    var excludedCodices by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
-    var excludedPosts by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
-    var openCodexKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedProfileId by rememberSaveable { mutableStateOf(activeProfileId) }
+    var excludedCodices by rememberSaveable(activeProfileId, year, stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
+    var excludedPosts by rememberSaveable(activeProfileId, year, stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
+    var openCodexKey by rememberSaveable(activeProfileId, year) { mutableStateOf<String?>(null) }
+    var selectedProfileId by rememberSaveable(activeProfileId, year) { mutableStateOf(activeProfileId) }
     val openCodex = remember(profiles, openCodexKey) {
         profiles.firstNotNullOfOrNull { profile ->
             profile.codices.firstOrNull { profileCodexShareKey(profile.profileId, it.codexId) == openCodexKey }?.let { profile.profileId to it }
@@ -361,11 +361,14 @@ private fun ShareCodexPosts(
     onIncludedChange: (String, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
+    val initialRanked = remember(codex, builtInPostsOnly) {
+        shareCodex(codex, emptySet(), builtInPostsOnly).posts.orEmpty().filterNotNull().mapNotNull { it.key }
+    }
     val shared = remember(codex, excludedPosts, builtInPostsOnly) { shareCodex(codex, excludedPosts, builtInPostsOnly) }
     val savedLabels = remember(codex, recapInputs) { recapSavedPostLabels(codex.codexId, recapInputs) }
     val sharedStats = remember(codex, builtInPostsOnly) { codex.posts.filterKeys { !builtInPostsOnly || isBuiltInSourcePostKey(it) } }
-    val rows = remember(shared, sharedStats, excludedPosts, savedLabels) {
-        (shared.posts.orEmpty().filterNotNull().mapNotNull { it.key } + sharedStats.keys.filter(excludedPosts::contains) + savedLabels.keys)
+    val rows = remember(initialRanked, shared, sharedStats, excludedPosts, savedLabels) {
+        (initialRanked + shared.posts.orEmpty().filterNotNull().mapNotNull { it.key } + sharedStats.keys.filter(excludedPosts::contains) + savedLabels.keys)
             .distinct()
     }
     val totalOpens = remember(codex) { codex.posts.values.sumOf { it.opens }.coerceAtLeast(1L) }
