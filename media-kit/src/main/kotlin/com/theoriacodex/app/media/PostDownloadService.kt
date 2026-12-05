@@ -17,7 +17,7 @@ object PostDownloadService {
         selected: SelectedDownloadMedia?,
         settings: com.theoriacodex.data.repository.CacheSettings,
         marker: String? = null,
-        private: Boolean = false,
+        privateTitle: () -> Boolean = { false },
     ): Long? {
         val candidate = if (selected == null) postDownloadMediaCandidate(post) ?: return null else null
         val media = (selected?.media ?: requireNotNull(candidate).ref)
@@ -42,7 +42,7 @@ object PostDownloadService {
             description = post.pageUrl ?: DOWNLOAD_DESCRIPTION,
             settings = settings,
             marker = marker,
-            private = private,
+            privateTitle = privateTitle,
         )
     }
 
@@ -77,7 +77,7 @@ object PostDownloadService {
         description: String,
         settings: com.theoriacodex.data.repository.CacheSettings,
         marker: String? = null,
-        private: Boolean = false,
+        privateTitle: () -> Boolean = { false },
     ): Long? {
         val tracked = if (marker == null) url.toUri() else url.toUri().buildUpon().fragment(downloadRequestMarker(marker)).build()
         val request = DownloadManager.Request(tracked)
@@ -90,8 +90,6 @@ object PostDownloadService {
         headers.forEach { (name, value) ->
             request.addRequestHeader(name, value)
         }
-        request.setTitle(if (private) PRIVATE_DOWNLOAD_TITLE else fileName)
-        request.setDescription(if (private) DOWNLOAD_DESCRIPTION else description)
         runCatching {
             request.setDestinationInExternalPublicDir(
                 Environment.DIRECTORY_DOWNLOADS,
@@ -106,6 +104,9 @@ object PostDownloadService {
         }
 
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return null
+        val private = privateTitle()
+        request.setTitle(if (private) PRIVATE_DOWNLOAD_TITLE else fileName)
+        request.setDescription(if (private) DOWNLOAD_DESCRIPTION else description)
         return runCatching {
             manager.enqueue(request)
         }.getOrNull()

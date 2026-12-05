@@ -192,6 +192,25 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `a cancelled full load does not let a disabled source hide an enabled one in a later extension (ADR 0062)`() = runBlocking {
+        twoExtensionsOn()
+        store.choices = store.choices.copy(languages = mapOf("a" to setOf("fr")))
+        val loadingB = CountDownLatch(1)
+        sourcesOf = {
+            if (it.packageName == "b") loadingB.countDown().also { Thread.sleep(30_000) }
+            listOf(StubSource(1, "en"))
+        }
+
+        val full = launch(Dispatchers.Default) { registry.sources() }
+        check(loadingB.await(5, TimeUnit.SECONDS))
+        full.cancelAndJoin()
+
+        assertEquals(emptyMap<String, String>(), store.choices.owners)
+        sourcesOf = { listOf(StubSource(1, "en")) }
+        assertEquals("custom_mihon_1", registry { error("unused") }.source(MihonKind.sourceKey(1))?.key?.id)
+    }
+
+    @Test
     fun `a source whose recorded extension has its language off is not found, and the others do not load for it (ADR 0062)`() = runBlocking {
         twoExtensionsOn()
         store.choices = store.choices.copy(owners = mapOf("custom_mihon_2" to "b"), languages = mapOf("b" to setOf("fr")))

@@ -8,6 +8,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.app.media.CLIP_OUTCOME_TAG
 import com.theoriacodex.app.media.DownloadedPostFile
 import com.theoriacodex.app.media.PostDownloadItem
 import com.theoriacodex.app.media.PostDownloadRequest
@@ -26,6 +27,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -78,9 +80,25 @@ class AppLockNotificationsTest {
         val item = PostDownloadItem(7, PostDownloadRequest(testPost(title = "Private Post")))
         lock(false)
 
-        postPrivately(context) { locked ->
+        postPrivately(context, CLIP_OUTCOME_TAG, item.id.toInt()) { locked ->
             lock(true)
             notifyClipSaved(context, item, DownloadedPostFile(Uri.parse("content://clips/7"), "video/mp4"), locked)
+        }
+
+        assertEquals(emptyList<Int>(), manager.activeNotifications.map { it.id })
+    }
+
+    @Test
+    fun `cancelling right after a titled notice posts still clears it when the app lock turned on`() = runBlocking {
+        val item = PostDownloadItem(8, PostDownloadRequest(testPost(title = "Private Post")))
+        lock(false)
+
+        runCatching {
+            postPrivately(context, CLIP_OUTCOME_TAG, item.id.toInt()) { locked ->
+                notifyClipSaved(context, item, DownloadedPostFile(Uri.parse("content://clips/8"), "video/mp4"), locked)
+                lock(true)
+                throw CancellationException("stopped")
+            }
         }
 
         assertEquals(emptyList<Int>(), manager.activeNotifications.map { it.id })

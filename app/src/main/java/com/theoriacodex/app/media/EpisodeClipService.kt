@@ -70,8 +70,10 @@ class EpisodeClipService : Service() {
 
     private suspend fun notifyClipOutcome(downloads: PostDownloads, item: PostDownloadItem) {
         when (item.status) {
-            PostDownloadStatus.SAVED -> downloads.localFile(item)?.let { file -> postPrivately(this) { notifyClipSaved(this, item, file, it) } }
-            PostDownloadStatus.FAILED -> postPrivately(this) { notifyClipFailed(this, item, it) }
+            PostDownloadStatus.SAVED -> downloads.localFile(item)?.let { file ->
+                postPrivately(this, CLIP_OUTCOME_TAG, item.id.toInt()) { notifyClipSaved(this, item, file, it) }
+            }
+            PostDownloadStatus.FAILED -> postPrivately(this, CLIP_OUTCOME_TAG, item.id.toInt()) { notifyClipFailed(this, item, it) }
             else -> Unit
         }
     }
@@ -142,6 +144,6 @@ private const val EXTRA_MARKERS = "markers"
 private const val EXTRA_RETRIED = "retried"
 internal const val CLIPS_CHANNEL = "episode-clips"
 private const val CLIP_NOTIFICATION_ID = 5_800
-private const val CLIP_OUTCOME_TAG = "episode-clip"
+internal const val CLIP_OUTCOME_TAG = "episode-clip"
 private const val PERCENT = 100
 private const val SUBMIT_GRACE_MS = 10_000L

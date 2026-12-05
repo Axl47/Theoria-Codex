@@ -52,6 +52,7 @@ import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.ui.theme.TheoriaNightTheme
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,9 +60,25 @@ internal const val APP_LOCK_GRACE_MS = 60_000L
 
 private val PRIVATE_NOTICE_CHANNELS = setOf(NEW_CHAPTERS_CHANNEL, DOWNLOADS_CHANNEL, CLIPS_CHANNEL)
 
-internal suspend fun <T> postPrivately(context: Context, post: suspend (locked: Boolean) -> T): T {
+internal suspend fun <T> postPrivately(
+    context: Context,
+    tag: String?,
+    id: Int,
+    post: suspend (locked: Boolean) -> T,
+): T {
     val locked = appLockEnabled(context)
-    return post(locked).also { if (!locked && appLockEnabled(context)) hidePrivateNotices(context) }
+    return try {
+        post(locked)
+    } finally {
+        if (!locked) {
+            withContext(NonCancellable) {
+                if (appLockEnabled(context)) {
+                    context.getSystemService(NotificationManager::class.java).cancel(tag, id)
+                    hidePrivateNotices(context)
+                }
+            }
+        }
+    }
 }
 
 internal fun hidePrivateNotices(context: Context) {

@@ -18,6 +18,7 @@ import com.theoriacodex.app.media.downloadMediaFile
 import com.theoriacodex.data.repository.CacheSettings
 import com.theoriacodex.data.repository.ChapterUnavailable
 import com.theoriacodex.data.repository.DownloadScheduler
+import com.theoriacodex.data.repository.DrainProgress
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.File
@@ -26,10 +27,12 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 internal suspend fun downloadChapterPage(url: String, file: File, client: OkHttpClient): String {
@@ -103,10 +106,14 @@ class SeriesDownloadJobService : JobService() {
         val automatic = params.automatic
         if (automatic && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return true
         val series = (application as TheoriaAppContainerOwner).awaitAppContainer().series ?: return false
-        val result = series.downloads.drain(automatic) { showProgress(params, downloadProgressNotification(this, it, appLockEnabled(this))) }
-        if (result.failed.isNotEmpty()) postPrivately(this) { notifyDownloadsFailed(this, result.failed, it) }
+        val result = series.downloads.drain(automatic) { progress -> showProgress(params, progress) }
+        if (result.failed.isNotEmpty()) {
+            postPrivately(this, null, DOWNLOADS_FAILED_NOTIFICATION_ID) { notifyDownloadsFailed(this, result.failed, it) }
+        }
         val shared = result.waiting.map { it.series }.distinct().singleOrNull()?.let { series.repository.series(it)?.series }
-        postPrivately(this) { showDownloadsWaiting(this, automatic, result.waiting.size, shared, it) }
+        postPrivately(this, laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID) {
+            showDownloadsWaiting(this, automatic, result.waiting.size, shared, it)
+        }
         return result.retry
     }
 
@@ -128,6 +135,32 @@ class SeriesDownloadJobService : JobService() {
             setNotification(params, DOWNLOAD_PROGRESS_NOTIFICATION_ID, notification, JOB_END_NOTIFICATION_POLICY_REMOVE)
         } else {
             postDownloadProgress(this, notification)
+        }
+    }
+
+    private suspend fun showProgress(params: JobParameters, progress: DrainProgress) {
+        if (params.isUserInitiatedJob) {
+            val locked = appLockEnabled(this)
+            try {
+                setNotification(params, DOWNLOAD_PROGRESS_NOTIFICATION_ID, downloadProgressNotification(this, progress, locked), JOB_END_NOTIFICATION_POLICY_REMOVE)
+            } finally {
+                if (!locked) {
+                    withContext(NonCancellable) {
+                        if (appLockEnabled(this@SeriesDownloadJobService)) {
+                            setNotification(
+                                params,
+                                DOWNLOAD_PROGRESS_NOTIFICATION_ID,
+                                downloadProgressNotification(this@SeriesDownloadJobService, progress, true),
+                                JOB_END_NOTIFICATION_POLICY_REMOVE,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            postPrivately(this, null, DOWNLOAD_PROGRESS_NOTIFICATION_ID) { locked ->
+                postDownloadProgress(this, downloadProgressNotification(this, progress, locked))
+            }
         }
     }
 }

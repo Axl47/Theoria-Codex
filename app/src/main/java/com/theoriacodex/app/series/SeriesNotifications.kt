@@ -31,7 +31,7 @@ private const val SUMMARY_NOTIFICATION_ID = 2
 internal suspend fun notifySeriesUpdate(context: Context, update: SeriesUpdate) {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
-    postPrivately(context) { locked -> postSeriesUpdate(context, manager, update, locked) }
+    postPrivately(context, update.series.id.toString(), SERIES_NOTIFICATION_ID) { locked -> postSeriesUpdate(context, manager, update, locked) }
 }
 
 private fun postSeriesUpdate(context: Context, manager: NotificationManager, update: SeriesUpdate, locked: Boolean) {
@@ -67,9 +67,9 @@ private fun postSeriesUpdate(context: Context, manager: NotificationManager, upd
 internal const val DOWNLOADS_CHANNEL = "chapter_downloads"
 
 internal const val DOWNLOAD_PROGRESS_NOTIFICATION_ID = 3
-private const val DOWNLOADS_FAILED_NOTIFICATION_ID = 4
+internal const val DOWNLOADS_FAILED_NOTIFICATION_ID = 4
 
-private const val DOWNLOADS_WAITING_NOTIFICATION_ID = 5
+internal const val DOWNLOADS_WAITING_NOTIFICATION_ID = 5
 
 internal fun downloadStartingNotification(context: Context): Notification =
     downloadProgressBuilder(context).setContentTitle(DOWNLOADING_CHAPTERS).setProgress(0, 0, true).build()
@@ -117,7 +117,7 @@ internal fun clearIdleWaitingNotices(context: Context, queuedLanes: Set<Boolean>
     listOf(false, true).filter { it !in queuedLanes }.forEach { manager.cancel(laneTag(it), DOWNLOADS_WAITING_NOTIFICATION_ID) }
 }
 
-private fun laneTag(automatic: Boolean) = if (automatic) "automatic" else "user"
+internal fun laneTag(automatic: Boolean) = if (automatic) "automatic" else "user"
 
 internal data class ChaptersNotice(val title: String, val text: String?, val series: SeriesId?)
 

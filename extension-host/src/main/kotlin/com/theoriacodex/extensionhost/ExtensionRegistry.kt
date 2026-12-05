@@ -214,9 +214,10 @@ class ExtensionRegistry(
         val taken = HashSet<SourceKey>()
         val on = LinkedHashMap<String, List<HostedSource>>()
         val learned = HashMap<String, String>()
+        val disabledLearned = HashMap<String, String>()
         loaded.keys.retainAll(onDevice.toSet())
         val listed = try {
-            onDevice.map { extension ->
+            val mapped = onDevice.map { extension ->
                 val trusted = choices.trusts(extension.identity, extension.signer)
                 val listing = InstalledExtension(
                     id = extension.id,
@@ -230,19 +231,24 @@ class ExtensionRegistry(
                     icon = ApkIcon(extension.packageName, extension.versionCode, extension.apk.path, extension.modified, extension.size),
                 )
                 if (!trusted || extension.unsupported != null) return@map listing
+                val freshlyLoaded = extension !in loaded
                 val code = loaded[extension] ?: if (all || extension.identity in wanted) {
-                    load(extension).also { code ->
-                        loaded[extension] = code
-                        code.sources.forEach { learned.putIfAbsent(it.key.id, extension.identity) }
-                    }
+                    load(extension).also { loaded[extension] = it }
                 } else {
                     return@map listing
                 }
                 val languages = code.sources.map { it.language }.distinct()
                 val chosen = choices.languages[extension.packageName] ?: defaultLanguages(languages, device)
-                on[listing.id] = code.sources.filter { it.language in chosen && taken.add(it.key) }
+                val activeSources = code.sources.filter { it.language in chosen && taken.add(it.key) }
+                if (freshlyLoaded) {
+                    activeSources.forEach { learned.putIfAbsent(it.key.id, extension.identity) }
+                    code.sources.filter { it.language !in chosen }.forEach { disabledLearned.putIfAbsent(it.key.id, extension.identity) }
+                }
+                on[listing.id] = activeSources
                 listing.copy(problem = code.problem, languages = languages.map { ExtensionLanguage(it, it in chosen) })
             }
+            if (all) disabledLearned.forEach { (id, owner) -> learned.putIfAbsent(id, owner) }
+            mapped
         } finally {
             if (learned.isNotEmpty()) {
                 withContext(NonCancellable) {

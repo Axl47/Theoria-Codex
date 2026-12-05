@@ -13,15 +13,30 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal suspend fun <T : Any> abandonAfter(runMs: Long, waitMs: Long, scope: CoroutineScope, block: suspend () -> T): T? {
     val interrupter = Interrupter(scope.coroutineContext[ContinuationInterceptor])
     val started = CompletableDeferred<Long>()
+    val finished = CompletableDeferred<Long>()
     val work = scope.async(interrupter) {
         started.complete(System.nanoTime())
-        block()
+        try {
+            block()
+        } finally {
+            finished.complete(System.nanoTime())
+        }
     }
-    work.invokeOnCompletion { started.complete(System.nanoTime()) }
+    work.invokeOnCompletion {
+        val now = System.nanoTime()
+        started.complete(now)
+        finished.complete(now)
+    }
     try {
         val startedAt = withTimeoutOrNull(waitMs) { started.await() } ?: return null
-        val left = runMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
-        return withTimeoutOrNull(left.coerceAtLeast(1)) { work.await() }
+        val limitNanos = TimeUnit.MILLISECONDS.toNanos(runMs)
+        val remainingNanos = limitNanos - (System.nanoTime() - startedAt)
+        val result = when {
+            remainingNanos > 0 -> withTimeoutOrNull((remainingNanos + 999_999L) / 1_000_000L) { work.await() }
+            work.isCompleted && !work.isCancelled -> work.await()
+            else -> null
+        } ?: return null
+        return result.takeIf { finished.await() - startedAt <= limitNanos }
     } finally {
         if (!work.isCompleted) {
             interrupter.stop()

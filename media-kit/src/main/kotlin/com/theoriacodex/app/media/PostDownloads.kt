@@ -113,7 +113,7 @@ internal class AndroidPostDownloadBackend(
             val pages = galleryDownloadPages(post)
             if (pages.isNotEmpty()) return PreparedPostDownload.Gallery(pages)
         }
-        return PreparedPostDownload.Transfer { enqueueResolved(request, post, settings, appLockOn(context)) }
+        return PreparedPostDownload.Transfer { enqueueResolved(request, post, settings) }
     }
 
     private suspend fun prepareClip(request: PostDownloadRequest, clip: EpisodeClipRequest): PreparedPostDownload {
@@ -148,13 +148,13 @@ internal class AndroidPostDownloadBackend(
         }
     }
 
-    private fun enqueueResolved(request: PostDownloadRequest, post: Post, settings: CacheSettings, private: Boolean): Long? {
+    private fun enqueueResolved(request: PostDownloadRequest, post: Post, settings: CacheSettings): Long? {
         val selected = request.selectedMedia?.let { page ->
             if (!request.restored) return@let page
             page.copy(media = post.downloadablePages.getOrNull(page.pageIndex)
                 ?: throw DownloadPreparationException("This gallery page is no longer available."))
         }
-        return PostDownloadService.enqueuePostDownloadId(context, post, selected, settings, request.marker, private)
+        return PostDownloadService.enqueuePostDownloadId(context, post, selected, settings, request.marker) { appLockOn(context) }
     }
 
     override suspend fun findTransfer(marker: String): Long? = withContext(Dispatchers.IO) {

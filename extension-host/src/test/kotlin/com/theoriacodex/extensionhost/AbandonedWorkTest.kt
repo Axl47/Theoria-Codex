@@ -98,4 +98,33 @@ class AbandonedWorkTest {
             caller.shutdownNow()
         }
     }
+
+    @Test(timeout = 10_000)
+    fun `a late result that finished past the run limit while the caller stalled still times out (ADR 0060)`() = runBlocking {
+        val workers = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        val busy = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        workers.launch { busy.await() }
+        val caller = Executors.newSingleThreadExecutor()
+        try {
+            val result = async(caller.asCoroutineDispatcher()) {
+                abandonAfter(runMs = 150, waitMs = 5_000, workers) {
+                    Thread.sleep(300)
+                    finished.countDown()
+                    "late"
+                }
+            }
+            delay(50)
+            caller.execute {
+                busy.countDown()
+                check(finished.await(5, TimeUnit.SECONDS))
+                Thread.sleep(50)
+            }
+
+            assertNull(result.await())
+        } finally {
+            busy.countDown()
+            caller.shutdownNow()
+        }
+    }
 }
