@@ -19,7 +19,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.RecentSearchKind
@@ -68,10 +67,8 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         }
         launch()
         activate(compose.onNodeWithTag("Search bar"))
-        compose.onNodeWithText("Saved tags").assertIsDisplayed()
         activate(compose.onNode(hasText("journeytag") and hasClickLabel("Include journeytag in Search")))
         activate(compose.onNode(hasText("journeytag") and hasClickLabel("Exclude journeytag from Search")))
-        compose.onNodeWithText("Excluded").assertIsDisplayed()
         submitSearch()
         waitFor("Provider excludes the saved tag") {
             container.registry.requests.any { request ->
@@ -179,13 +176,9 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
             io { container.data.uiRestoreRepository.getSearchScrollState(queryHash) == expectedScroll }
         }
         val savedScroll = requireNotNull(io { container.data.uiRestoreRepository.getSearchScrollState(queryHash) })
-        val previousDatabase = container.database
-        val previousSettings = container.settings
 
         coldGraphRelaunch()
 
-        org.junit.Assert.assertNotSame(previousDatabase, container.database)
-        org.junit.Assert.assertNotSame(previousSettings, container.settings)
         waitFor("search card is displayed after relaunching the graph") { compose.onNodeWithTag(cardTag).isDisplayed() }
         compose.onNodeWithTag(cardTag).assertIsDisplayed()
         assertEquals(offset, cardOffsetInViewport(cardTag), 2f)

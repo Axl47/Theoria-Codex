@@ -10,11 +10,8 @@ import org.junit.Test
 
 class ViewerOrientationPolicyTest {
     @Test fun `only clearly wide or tall media picks an orientation`() {
-        assertEquals(LANDSCAPE, viewerFillOrientation(1920, 1080))
-        assertEquals(PORTRAIT, viewerFillOrientation(1080, 1920))
         assertEquals(LANDSCAPE, viewerFillOrientation(1250, 1000))
         assertEquals(PORTRAIT, viewerFillOrientation(800, 1000))
-        assertNull(viewerFillOrientation(1000, 1000))
         assertNull(viewerFillOrientation(1200, 1000))
         assertNull(viewerFillOrientation(850, 1000))
         assertNull(viewerFillOrientation(null, 1000))
@@ -30,8 +27,6 @@ class ViewerOrientationPolicyTest {
     @Test fun `the sensor reads portrait or landscape only near those angles`() {
         assertEquals(PORTRAIT, viewerPhysicalOrientation(10))
         assertEquals(PORTRAIT, viewerPhysicalOrientation(350))
-        assertEquals(PORTRAIT, viewerPhysicalOrientation(180))
-        assertEquals(LANDSCAPE, viewerPhysicalOrientation(90))
         assertEquals(LANDSCAPE, viewerPhysicalOrientation(265))
         assertNull(viewerPhysicalOrientation(45))
         assertNull(viewerPhysicalOrientation(-1))

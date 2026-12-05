@@ -25,55 +25,31 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class MediaDurationCoordinatorTest {
     @Test
-    fun `background demand waits for started idle environment`() = runTest {
-        var acquisitions = 0
-        val coordinator = coordinator(
-            scope = this,
-            acquirer = MediaDurationAcquirer {
-                acquisitions += 1
-                known(4_000L)
-            },
-        )
-        val post = post("background")
-        val key = key(post)
+    fun `background and visible demand wait while scrolling and run once idle`() = runTest {
+        listOf(DurationDemandPriority.BACKGROUND_IDLE, DurationDemandPriority.VISIBLE).forEach { priority ->
+            var acquisitions = 0
+            val coordinator = coordinator(
+                scope = this,
+                acquirer = MediaDurationAcquirer {
+                    acquisitions += 1
+                    known(4_000L)
+                },
+            )
+            val post = post(priority.name)
+            val key = key(post)
 
-        coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = false)
-        coordinator.submit(post, demand("search", key, DurationDemandPriority.BACKGROUND_IDLE))
-        runCurrent()
-        assertEquals(0, acquisitions)
-        assertEquals(MediaDurationState.Pending, coordinator.states.value[key])
+            coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = false)
+            coordinator.submit(post, demand("search", key, priority))
+            runCurrent()
+            assertEquals(priority.name, 0, acquisitions)
+            assertEquals(priority.name, MediaDurationState.Pending, coordinator.states.value[key])
 
-        coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = true)
-        runCurrent()
-        assertEquals(1, acquisitions)
-        assertEquals(known(4_000L), coordinator.states.value[key])
-        coordinator.close()
-    }
-
-    @Test
-    fun `active scrolling pauses visible work and idle resumes it`() = runTest {
-        var acquisitions = 0
-        val coordinator = coordinator(
-            scope = this,
-            acquirer = MediaDurationAcquirer {
-                acquisitions += 1
-                known(4_000L)
-            },
-        )
-        val post = post("visible-scroll")
-        val key = key(post)
-        coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = false)
-
-        coordinator.submit(post, demand("search", key, DurationDemandPriority.VISIBLE))
-        runCurrent()
-        assertEquals(0, acquisitions)
-        assertEquals(MediaDurationState.Pending, coordinator.states.value[key])
-
-        coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = true)
-        runCurrent()
-        assertEquals(1, acquisitions)
-        assertEquals(known(4_000L), coordinator.states.value[key])
-        coordinator.close()
+            coordinator.updateEnvironment("environment", lifecycleStarted = true, scrollIdle = true)
+            runCurrent()
+            assertEquals(priority.name, 1, acquisitions)
+            assertEquals(priority.name, known(4_000L), coordinator.states.value[key])
+            coordinator.close()
+        }
     }
 
     @Test

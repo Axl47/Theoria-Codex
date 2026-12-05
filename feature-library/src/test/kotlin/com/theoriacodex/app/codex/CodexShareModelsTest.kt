@@ -36,25 +36,6 @@ class CodexShareModelsTest {
     }
 
     @Test
-    fun `builds v2 share file with stable source ids and embedded snapshots`() {
-        val export = buildCodexShareFile(
-            title = "Favorites",
-            posts = listOf(samplePost(SourceKey.PIXIV, "42"), samplePost(SourceKey.GELBOORU, "99")),
-        )
-
-        assertEquals("Favorites", export.title)
-        assertEquals(2, export.version)
-        assertEquals(
-            listOf(
-                PostId(source = SourceKey.PIXIV, sourcePostId = "42"),
-                PostId(source = SourceKey.GELBOORU, sourcePostId = "99"),
-            ),
-            export.posts.orEmpty().mapNotNull(::codexSharePostId),
-        )
-        assertTrue(export.posts.orEmpty().all { post -> post.snapshot != null })
-    }
-
-    @Test
     fun `v1 share JSON keeps source id compatibility without a snapshot`() {
         val parsed = parseCodexShareFile(
             """
@@ -85,10 +66,14 @@ class CodexShareModelsTest {
     @Test
     fun `v2 share JSON round trips complete ordered post snapshots`() {
         val original = detailedPost()
-        val encoded = encodeCodexShareFile(title = "Offline", posts = listOf(original))
+        val other = samplePost(SourceKey.GELBOORU, "99")
+        val encoded = encodeCodexShareFile(title = "Offline", posts = listOf(original, other))
         val parsed = parseCodexShareFile(encoded)!!
 
-        val restored = codexSharePostSnapshot(parsed.posts.orEmpty().single())
+        assertEquals("Offline", parsed.title)
+        assertEquals(listOf(original.id, other.id), parsed.posts.orEmpty().mapNotNull(::codexSharePostId))
+        assertTrue(parsed.posts.orEmpty().all { post -> post.snapshot != null })
+        val restored = codexSharePostSnapshot(parsed.posts.orEmpty().first())
         val expected = original.copy(
             preview = original.preview.copy(localPath = null),
             full = original.full?.copy(localPath = null),

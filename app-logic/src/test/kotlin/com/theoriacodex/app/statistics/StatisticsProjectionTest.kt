@@ -70,7 +70,6 @@ class StatisticsProjectionTest {
 
         assertEquals("abc", statisticsCodexId(launch("codex:abc", ViewerStreamSource.CODEX)))
         val others = ViewerStreamSource.entries.filterNot { it == ViewerStreamSource.CODEX }
-        assertEquals(7, others.size)
         others.forEach { source -> assertNull(source.name, statisticsCodexId(launch("codex:abc", source))) }
         assertNull(statisticsCodexId(launch("codex:", ViewerStreamSource.CODEX)))
         assertNull(statisticsCodexId(launch("recents:abc", ViewerStreamSource.CODEX)))

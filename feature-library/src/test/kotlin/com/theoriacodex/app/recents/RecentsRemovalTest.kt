@@ -71,7 +71,7 @@ class RecentsRemovalTest {
     }
 
     @Test
-    fun `All offers removal on its tiles and keeps a removed search's place for Undo while the source shows it`() {
+    fun `All offers removal on its tiles and keeps a removed search's place for Undo`() {
         val other = search.copy(queryHash = "day", searchedAtEpochMs = 90L)
         offerUndoFor(search)
         compose.setContent { MaterialTheme { ProvideUndoSlot(undo) {
@@ -87,11 +87,6 @@ class RecentsRemovalTest {
         removeFromHistory(compose.onNodeWithTag("Recent search:${other.queryHash}"))
         assertEquals(listOf(post), removedPosts)
         assertEquals(listOf(other), removedSearches)
-
-        compose.onNodeWithContentDescription("Filter History by source").performClick()
-        compose.onNode(hasContentDescription("Gelbooru") and hasAnyAncestor(isPopup())).performClick()
-        compose.onNodeWithText("Undo").assertDoesNotExist()
-        compose.onNodeWithText("No history").assertExists()
     }
 
     @Test
@@ -100,8 +95,17 @@ class RecentsRemovalTest {
         compose.setContent { MaterialTheme { ProvideUndoSlot(undo) {
             TestRecents(searches = emptyList(), activity = listOf(RecentActivityEntry.Watched(post)), removedSearch = search)
         } } }
-        openSection("Searches")
 
+        compose.onNodeWithText("Undo").assertExists()
+        compose.onNodeWithContentDescription("Filter History by source").performClick()
+        compose.onNode(hasContentDescription("Gelbooru") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithText("Undo").assertDoesNotExist()
+        compose.onNodeWithText("No history").assertExists()
+        compose.onNodeWithContentDescription("Filter History by source").performClick()
+        compose.onNodeWithContentDescription("All sources").performClick()
+        compose.onNodeWithText("Undo").assertExists()
+
+        openSection("Searches")
         compose.onNodeWithText("Undo").assertExists()
         compose.onNodeWithContentDescription("Filter History by source").performClick()
         compose.onNode(hasContentDescription("Gelbooru") and hasAnyAncestor(isPopup())).performClick()

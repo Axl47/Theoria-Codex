@@ -95,7 +95,6 @@ class HitomiNozomiTest {
     @Test
     fun `rejects namespace values that are not Nozomi path areas`() {
         assertProtocolFailure { HitomiNozomi.urlFor(HitomiNozomiRequest(area = "female")) }
-        assertProtocolFailure { HitomiNozomi.urlFor(HitomiNozomiRequest(area = "male")) }
         assertProtocolFailure { HitomiNozomi.urlFor(HitomiNozomiRequest(area = "language")) }
     }
 

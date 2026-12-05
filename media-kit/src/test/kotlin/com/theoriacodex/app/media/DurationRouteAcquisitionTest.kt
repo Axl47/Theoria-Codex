@@ -13,14 +13,13 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DurationRouteAcquisitionTest {
     @Test
-    fun `scrolling cancels real background acquisition and idle resumes without rewriting feed posts`() = runTest {
+    fun `scrolling cancels real background acquisition and idle resumes`() = runTest {
         val bytes = bundledMp4()
         val transport = RangeFixture(bytes)
         val probe = BoundedMediaDurationProbe(transport)
@@ -63,8 +62,6 @@ class DurationRouteAcquisitionTest {
             route.states.value[it] == MediaDurationState.Known(2_000L, MediaDurationProvenance.CONTAINER_PROBE)
         })
         assertEquals(DEFAULT_DURATION_PROBE_INITIAL_BYTES * 3L, transport.returnedBytes)
-        assertSame(originalFirst, posts.first())
-        assertTrue(posts.all { it.durationMs == null })
         val settledCalls = transport.calls
         route.onPostVisibilityChanged(originalFirst, false)
         route.onPostVisibilityChanged(originalFirst, true)

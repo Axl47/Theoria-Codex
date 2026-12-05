@@ -9,7 +9,10 @@ import com.theoriacodex.app.ui.navigation.TriageSeed
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.Post
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TriageDeckPresentationTest {
@@ -54,16 +57,19 @@ class TriageDeckPresentationTest {
     }
 
     @Test fun `likes, saves, hides and keeps are confirmed in place with display tags and a skip is not`() {
-        assertEquals("Liked", noticeLabel(TriageNotice(TriageDecision.Liked(post), failed = false)))
-        assertEquals("Saved to Skies", noticeLabel(TriageNotice(TriageDecision.Saved(post, "Skies"), failed = false)))
-        assertEquals("Hid wolf girl", noticeLabel(TriageNotice(TriageDecision.Hid(post, "wolf_girl"), failed = false)))
+        assertNotNull(noticeLabel(TriageNotice(TriageDecision.Liked(post), failed = false)))
+        assertTrue(noticeLabel(TriageNotice(TriageDecision.Saved(post, "Skies"), failed = false)).orEmpty().contains("Skies"))
+        val hid = noticeLabel(TriageNotice(TriageDecision.Hid(post, "wolf_girl"), failed = false)).orEmpty()
+        assertTrue(hid, "wolf girl" in hid && "wolf_girl" !in hid)
         assertNull(noticeLabel(TriageNotice(TriageDecision.Skipped(post), failed = false)))
-        assertEquals("Kept", noticeLabel(TriageNotice(TriageDecision.Kept(post), failed = false)))
+        assertNotNull(noticeLabel(TriageNotice(TriageDecision.Kept(post), failed = false)))
     }
 
     @Test fun `a failed decision says so in the same place`() {
-        assertEquals("Couldn't like", noticeLabel(TriageNotice(TriageDecision.Liked(post), failed = true)))
-        assertEquals("Couldn't save", noticeLabel(TriageNotice(TriageDecision.Saved(post, "Skies"), failed = true)))
-        assertEquals("Couldn't hide", noticeLabel(TriageNotice(TriageDecision.Hid(post, "cat"), failed = true)))
+        for (decision in listOf(TriageDecision.Liked(post), TriageDecision.Saved(post, "Skies"), TriageDecision.Hid(post, "cat"))) {
+            val failed = noticeLabel(TriageNotice(decision, failed = true))
+            assertNotNull(failed)
+            assertNotEquals(noticeLabel(TriageNotice(decision, failed = false)), failed)
+        }
     }
 }

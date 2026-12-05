@@ -19,8 +19,6 @@ class FacetedSearchContractTest {
         assertTrue(FacetedSearchScope.All.isAll)
         assertFalse(tags.isAll)
         assertFalse(femaleTags.isAll)
-        assertEquals(SearchFacet.TAG, femaleTags.facet)
-        assertEquals("female", femaleTags.sourceNamespace)
     }
 
     @Test

@@ -76,57 +76,27 @@ class Rule34VideoSourceAdapterTest {
     }
 
     @Test
-    fun `trending cancellation is not degraded to an empty list`() = runTest {
-        val expected = CancellationException("source changed")
-        val adapter = KvsVideoSourceAdapter(
-            KvsVideoSite.RULE34VIDEO,
-            httpClient = CancellationHttpClient(expected),
-        )
-
-        var thrown: CancellationException? = null
-        try {
-            adapter.trendingTags(limit = 2)
-        } catch (error: CancellationException) {
-            thrown = error
-        }
-
-        assertTrue(thrown === expected)
+    fun `tag lookup cancellation is not degraded to an empty list`() = runTest {
+        assertCancellationEscapes(successfulResponses = 0) { trendingTags(limit = 2) }
+        assertCancellationEscapes(successfulResponses = 1) { trendingTags(limit = 2) }
+        assertCancellationEscapes(successfulResponses = 0) { autocompleteTags(prefix = "anim", limit = 2) }
     }
 
-    @Test
-    fun `fallback trending cancellation is not degraded to an empty list`() = runTest {
+    private suspend fun assertCancellationEscapes(
+        successfulResponses: Int,
+        lookup: suspend KvsVideoSourceAdapter.() -> Unit,
+    ) {
         val expected = CancellationException("source changed")
         val adapter = KvsVideoSourceAdapter(
             KvsVideoSite.RULE34VIDEO,
-            httpClient = CancellationHttpClient(
-                cancellation = expected,
-                successfulResponsesBeforeCancellation = 1,
-            ),
+            httpClient = CancellationHttpClient(expected, successfulResponses),
         )
 
-        var thrown: CancellationException? = null
-        try {
-            adapter.trendingTags(limit = 2)
+        val thrown = try {
+            adapter.lookup()
+            null
         } catch (error: CancellationException) {
-            thrown = error
-        }
-
-        assertTrue(thrown === expected)
-    }
-
-    @Test
-    fun `autocomplete cancellation is not degraded to an empty list`() = runTest {
-        val expected = CancellationException("source changed")
-        val adapter = KvsVideoSourceAdapter(
-            KvsVideoSite.RULE34VIDEO,
-            httpClient = CancellationHttpClient(expected),
-        )
-
-        var thrown: CancellationException? = null
-        try {
-            adapter.autocompleteTags(prefix = "anim", limit = 2)
-        } catch (error: CancellationException) {
-            thrown = error
+            error
         }
 
         assertTrue(thrown === expected)

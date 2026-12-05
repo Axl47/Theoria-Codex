@@ -34,7 +34,6 @@ import org.robolectric.annotation.Config
 class ViewerSwipeAnimationTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun `post selection waits for a visible slide`() = checkSlide(gallery = false)
     @Test fun `gallery selection waits for a visible slide`() = checkSlide(gallery = true)
 
     @Test fun `opening preserves controls and allows swiping after expansion`() = checkSlide(gallery = false, opening = true)

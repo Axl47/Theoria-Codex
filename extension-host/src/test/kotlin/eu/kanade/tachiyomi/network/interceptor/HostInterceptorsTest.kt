@@ -171,12 +171,8 @@ class HostInterceptorsTest {
     }
 
     @Test
-    fun `the default agent is added when the request names none`() {
+    fun `the default agent is added only when the request names none`() {
         assertEquals("test-agent", agentSeenFor(request))
-    }
-
-    @Test
-    fun `the agent a request names is kept`() {
         assertEquals("custom/1", agentSeenFor(request.newBuilder().header("User-Agent", "custom/1").build()))
     }
 

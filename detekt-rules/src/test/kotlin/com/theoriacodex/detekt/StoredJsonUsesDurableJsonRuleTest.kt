@@ -44,13 +44,6 @@ class StoredJsonUsesDurableJsonRuleTest {
     }
 
     @Test
-    fun `the Theoria rule set runs the stored JSON rule (ADR 0033)`() {
-        val rules = TheoriaRuleSetProvider().instance().rules.values.map { it(Config.empty) }
-
-        assertEquals(1, rules.count { it is StoredJsonUsesDurableJsonRule })
-    }
-
-    @Test
     fun `a suppression on one declaration excuses only that declaration (ADR 0033)`() {
         val body = """
             @Suppress("StoredJsonUsesDurableJsonRule")

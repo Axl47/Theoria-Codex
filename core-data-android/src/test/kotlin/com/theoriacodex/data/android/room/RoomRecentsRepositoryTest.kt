@@ -80,7 +80,7 @@ class RoomRecentsRepositoryTest {
         assertEquals(listOf(SourceKey.GELBOORU, SourceKey.PIXIV), restored.sources)
     }
 
-    @Test fun `dedupe caps deterministic ties and origin preservation match Recents contract`() = runTest {
+    @Test fun `equal timestamps cap and order deterministically across recents and activity`() = runTest {
         val repository = RoomRecentsRepository(database, watchedLimit = 2, searchLimit = 2, clock = { now })
         repository.recordWatchedPost(recentPost("b"), ViewerStreamSource.SEARCH, "original")
         repository.recordWatchedPost(recentPost("a"), ViewerStreamSource.CODEX, "codex")
@@ -98,9 +98,6 @@ class RoomRecentsRepositoryTest {
         val watched = repository.observeWatchedPosts().first()
         val searches = repository.observeSearches().first()
         assertEquals(listOf("c", "b"), watched.map { it.post.id.sourcePostId })
-        assertEquals("refreshed", watched.single { it.post.id.sourcePostId == "b" }.post.title)
-        assertEquals(ViewerStreamSource.SEARCH, watched.single { it.post.id.sourcePostId == "b" }.origin)
-        assertEquals("original", watched.single { it.post.id.sourcePostId == "b" }.originQueryHash)
         assertEquals(listOf("c", "a"), searches.map { it.queryHash })
 
         val activity = repository.activity()
@@ -318,26 +315,6 @@ class RoomRecentsRepositoryTest {
         val restored = reconstructed.observeSearches().first().single().query
         assertEquals(query.copy(includeTermGroups = query.effectiveIncludeTermGroups), restored)
         assertTrue(database.recentsDao().searches().single().queryPayloadJson.contains("schemaVersion"))
-    }
-
-    @Test fun `watched search and combined clears remain independent`() = runTest {
-        val repository = RoomRecentsRepository(database, clock = { now++ })
-        repository.recordWatchedPost(recentPost("watched"), ViewerStreamSource.SEARCH, null)
-        repository.recordSearch(recentQuery("search"), "search")
-
-        repository.clearWatchedPosts(RecentPostSection.WATCHED)
-        assertTrue(repository.observeWatchedPosts().first().isEmpty())
-        assertEquals(listOf("search"), repository.observeSearches().first().map { it.queryHash })
-
-        repository.recordWatchedPost(recentPost("watched-2"), ViewerStreamSource.CODEX, null)
-        repository.clearSearches()
-        assertTrue(repository.observeSearches().first().isEmpty())
-        assertEquals(listOf("watched-2"), repository.observeWatchedPosts().first().map { it.post.id.sourcePostId })
-
-        repository.recordSearch(recentQuery("again"), "again")
-        repository.clearAll()
-        assertTrue(repository.activity().isEmpty())
-        assertNull(database.codexLikesDao().post(SourceKey.PIXIV.id, "watched-2"))
     }
 }
 

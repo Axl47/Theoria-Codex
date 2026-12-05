@@ -3,13 +3,13 @@ package com.theoriacodex.app.search
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.CommentHint
-import com.theoriacodex.domain.model.Post
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,36 +19,30 @@ import org.robolectric.RobolectricTestRunner
 class SearchCardCommentMarkTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun show(hint: CommentHint?) {
-        val post: Post = testPost().copy(commentHint = hint)
+    @Test
+    fun `a count reads as that many comments, a bare hint as the icon alone, and none or no hint adds no mark`() {
+        val hint = mutableStateOf<CommentHint?>(CommentHint(12))
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.size(200.dp)) {
                     SearchCardBadges(
-                        post, viewedMediaNumber = null, watchedDescription = null, liked = false, onToggleLike = null,
-                        metadataLabel = null, showSourceBadge = false, showPreviewContext = false, durationLabel = null,
+                        testPost().copy(commentHint = hint.value), viewedMediaNumber = null, watchedDescription = null,
+                        liked = false, onToggleLike = null, metadataLabel = null, showSourceBadge = false,
+                        showPreviewContext = false, durationLabel = null,
                     )
                 }
             }
         }
-    }
+        val anyMark = hasContentDescription("comments", substring = true, ignoreCase = true)
 
-    @Test
-    fun `a listing count reads as that many comments`() {
-        show(CommentHint(12))
         compose.onNode(hasContentDescription("12 comments")).assertExists()
-    }
 
-    @Test
-    fun `a listing that only says there are some gets the icon alone`() {
-        show(CommentHint.Some)
+        hint.value = CommentHint.Some
         compose.onNode(hasContentDescription("Has comments")).assertExists()
-    }
 
-    @Test
-    fun `no comments or no hint adds no mark`() {
-        show(CommentHint.None)
-        compose.onNode(hasContentDescription("Has comments")).assertDoesNotExist()
-        compose.onNode(hasContentDescription("0 comments")).assertDoesNotExist()
+        listOf(CommentHint.None, null).forEach { absent ->
+            hint.value = absent
+            compose.onNode(anyMark).assertDoesNotExist()
+        }
     }
 }

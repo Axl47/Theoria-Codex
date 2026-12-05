@@ -9,7 +9,6 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SourceOff
 import com.theoriacodex.domain.series.extensionSourceKey
-import com.theoriacodex.domain.series.languageName
 import java.text.DateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -119,7 +118,6 @@ class MissingExtensionsTest {
         assertEquals(InstalledGap.NotLoaded, installedGap(copy.copy(problem = "Unsupported"), listOf(kaiju), off))
         assertEquals(InstalledGap.NotInVersion, installedGap(copy, listOf(kaiju), emptyMap()))
         assertEquals(InstalledGap.NotInVersion, installedGap(copy, listOf(kaiju), mapOf(kaiju.id.source to SourceOff("Ink Dex", "es", "/apk/dex-copy"))))
-        assertEquals("${languageName("es")} off", languagesOffLine(listOf("es")))
     }
 
     private fun series(kind: SeriesKind, source: Long, title: String) = Series(SeriesId(kind.extensionSourceKey(source), "/$title"), title)

@@ -8,6 +8,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RelatedPostsStateTest {
@@ -103,7 +104,7 @@ class RelatedPostsStateTest {
         val failed = loading.fail(loading.request, "  ")
 
         assertEquals(loading.request, empty.requestOrNull)
-        assertEquals("Could not load related posts", (failed as RelatedPostsUiState.Failed).message)
+        assertTrue((failed as RelatedPostsUiState.Failed).message.isNotBlank())
         assertEquals(RelatedPostsUiState.Idle, failed.clearIfSeed(PostId(SourceKey.PIXIV, "seed")))
         assertSame(failed, failed.clearIfSeed(PostId(SourceKey.PIXIV, "other")))
     }

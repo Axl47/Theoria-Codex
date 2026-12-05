@@ -390,20 +390,16 @@ class ForYouDeckScreenTest {
     }
 
     @Test fun `the profile chip shows only with several profiles and selects another`() {
-        settings = AppSettings().copy(
-            recommendationProfiles = listOf(RecommendationProfile("main", "Main"), RecommendationProfile("alt", "Night")),
-            activeProfileId = "main",
-        )
-        render()
+        val main = RecommendationProfile("main", "Main")
+        settings = AppSettings().copy(recommendationProfiles = listOf(main), activeProfileId = "main")
+        val owner = render()
+        compose.onNodeWithText("Main").assertDoesNotExist()
+
+        settings = settings.copy(recommendationProfiles = listOf(main, RecommendationProfile("alt", "Night")))
+        compose.runOnIdle { owner.synchronize(environment()) }
         compose.onNodeWithText("Main").performClick()
         compose.onNodeWithText("Night").performClick()
         compose.runOnIdle { assertEquals(listOf("alt"), selectedProfiles) }
-    }
-
-    @Test fun `a single profile draws no chip`() {
-        settings = AppSettings().copy(recommendationProfiles = listOf(RecommendationProfile("main", "Main")), activeProfileId = "main")
-        render()
-        compose.onNodeWithText("Main").assertDoesNotExist()
     }
 
     @Test fun `the Filters button shows when a filter is on, and Reset restores the sort and the media choice`() {

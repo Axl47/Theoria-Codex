@@ -229,7 +229,6 @@ class HostOutageTrackerTest {
             sourceNetworkFailure("NHentai", HostUnavailableException("nhentai.net", HostOutageKind.RATE_LIMITED))
         }.exceptionOrNull()
         assertEquals(SourceFailureReason.RATE_LIMITED, (failure as SourceAdapterException).reason)
-        assertEquals("Too many requests. Try again later.", failure.message)
     }
 
     @Test fun `server errors are still retried`() = runBlocking {

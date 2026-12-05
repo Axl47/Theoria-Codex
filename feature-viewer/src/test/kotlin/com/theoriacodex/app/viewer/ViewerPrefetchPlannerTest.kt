@@ -70,25 +70,19 @@ class ViewerPrefetchPlannerTest {
     }
 
     @Test
-    fun `videos are warmed only next to the current media while images keep the full window`() {
-        val pages = pages(mediaCounts = listOf(1, 1, 1, 1, 1, 1, 1), videoPosts = setOf(0, 2, 4, 6))
-        val flattened = pages.flatMap { page -> page.media.map { media -> media.key } }
+    fun `videos and ugoira archives are warmed only next to the current media while images keep the full window`() {
+        val heavy = setOf(0, 2, 4, 6)
+        listOf(
+            pages(mediaCounts = List(7) { 1 }, videoPosts = heavy),
+            pages(mediaCounts = List(7) { 1 }, ugoiraPosts = heavy),
+        ).forEach { pages ->
+            val flattened = pages.flatMap { page -> page.media.map { media -> media.key } }
 
-        assertEquals(
-            listOf(flattened[4], flattened[5], flattened[2], flattened[1]),
-            planAdjacentViewerPrefetch(pages, current = flattened[3]),
-        )
-    }
-
-    @Test
-    fun `ugoira archives are warmed only next to the current media`() {
-        val pages = pages(mediaCounts = listOf(1, 1, 1, 1, 1, 1, 1), ugoiraPosts = setOf(0, 2, 4, 6))
-        val flattened = pages.flatMap { page -> page.media.map { media -> media.key } }
-
-        assertEquals(
-            listOf(flattened[4], flattened[5], flattened[2], flattened[1]),
-            planAdjacentViewerPrefetch(pages, current = flattened[3]),
-        )
+            assertEquals(
+                listOf(flattened[4], flattened[5], flattened[2], flattened[1]),
+                planAdjacentViewerPrefetch(pages, current = flattened[3]),
+            )
+        }
     }
 
     @Test

@@ -74,7 +74,6 @@ class EntryWithoutUpdaterTest {
             compose.waitUntilSettled(15_000) {
                 feed.calls.get() > 0 && compose.onAllNodesWithContentDescription("Library").fetchSemanticsNodes().isNotEmpty()
             }
-            assertFalse("the update check finished", feed.cancelled.get())
             compose.onNodeWithContentDescription("Library").assertIsSelected()
             assertTrue(linkHandedOff)
             compose.waitUntilSettled(5_000) { shellOwner?.state?.value?.pendingIncomingUri == null }

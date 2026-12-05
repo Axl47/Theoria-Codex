@@ -76,78 +76,35 @@ class SearchVisibilityFiltersTest {
     }
 
     @Test
-    fun `filterSearchResults keeps all results when filters are disabled`() {
-        val animated = samplePost(id = "animated", source = SourceKey.PIXIV, fullMime = "video/mp4", fullUrl = "https://cdn.test/animated.mp4")
+    fun `filterSearchResults hides animated-only misses and each marked kind only while its toggle is on`() {
+        val video = samplePost(id = "video", source = SourceKey.RULE34VIDEO, fullMime = "video/mp4", fullUrl = "https://cdn.test/video.mp4")
+        val savedVideo = samplePost(id = "saved-video", source = SourceKey.PIXIV, fullMime = "video/mp4", fullUrl = "https://cdn.test/saved-video.mp4")
+        val still = samplePost(id = "still", source = SourceKey.NHENTAI)
         val liked = samplePost(id = "liked", source = SourceKey.GELBOORU)
         val saved = samplePost(id = "saved", source = SourceKey.AIBOORU)
-
-        val visible = filterSearchResults(
-            results = listOf(animated, liked, saved),
-            filters = SearchVisibilityFilters(),
-            likedPostIds = setOf(liked.id),
-            savedPostIds = setOf(saved.id),
-        )
-
-        assertEquals(listOf(animated.id, liked.id, saved.id), visible.map { it.id })
-    }
-
-    @Test
-    fun `filterSearchResults hides liked and saved posts independently`() {
-        val keep = samplePost(id = "keep", source = SourceKey.PIXIV)
-        val liked = samplePost(id = "liked", source = SourceKey.GELBOORU)
-        val saved = samplePost(id = "saved", source = SourceKey.AIBOORU)
-
-        val visible = filterSearchResults(
-            results = listOf(keep, liked, saved),
-            filters = SearchVisibilityFilters(hideLiked = true, hideSaved = true),
-            likedPostIds = setOf(liked.id),
-            savedPostIds = setOf(saved.id),
-        )
-
-        assertEquals(listOf(keep.id), visible.map { it.id })
-    }
-
-    @Test
-    fun `filterSearchResults hides only posts in watched recents`() {
-        val keep = samplePost(id = "keep", source = SourceKey.PIXIV)
         val watched = samplePost(id = "watched", source = SourceKey.GELBOORU)
-
-        val visible = filterSearchResults(
-            results = listOf(keep, watched),
-            filters = SearchVisibilityFilters(hideWatched = true),
-            likedPostIds = emptySet(),
-            savedPostIds = emptySet(),
-            watchedPostIds = setOf(watched.id),
+        val all = listOf(video, savedVideo, still, liked, saved, watched)
+        val expected = mapOf(
+            SearchVisibilityFilters() to all,
+            SearchVisibilityFilters(hideLiked = true) to all - liked,
+            SearchVisibilityFilters(hideSaved = true) to all - savedVideo - saved,
+            SearchVisibilityFilters(hideWatched = true) to all - watched,
+            SearchVisibilityFilters(hideLiked = true, hideSaved = true) to listOf(video, still, watched),
+            SearchVisibilityFilters(animatedOnly = true, hideLiked = true, hideSaved = true) to listOf(video),
         )
 
-        assertEquals(listOf(keep.id), visible.map { it.id })
-    }
-
-    @Test
-    fun `filterSearchResults combines animated liked and saved visibility rules`() {
-        val animatedSaved = samplePost(
-            id = "animated-saved",
-            source = SourceKey.PIXIV,
-            fullMime = "video/mp4",
-            fullUrl = "https://cdn.test/animated-saved.mp4",
+        assertEquals(
+            expected.mapValues { (_, posts) -> posts.map { it.id } },
+            expected.mapValues { (filters, _) ->
+                filterSearchResults(
+                    results = all,
+                    filters = filters,
+                    likedPostIds = setOf(liked.id),
+                    savedPostIds = setOf(savedVideo.id, saved.id),
+                    watchedPostIds = setOf(watched.id),
+                ).map { it.id }
+            },
         )
-        val animatedVisible = samplePost(
-            id = "animated-visible",
-            source = SourceKey.RULE34VIDEO,
-            fullMime = "video/mp4",
-            fullUrl = "https://cdn.test/animated-visible.mp4",
-        )
-        val staticVisible = samplePost(id = "static-visible", source = SourceKey.NHENTAI)
-        val likedStatic = samplePost(id = "liked-static", source = SourceKey.GELBOORU)
-
-        val visible = filterSearchResults(
-            results = listOf(animatedSaved, animatedVisible, staticVisible, likedStatic),
-            filters = SearchVisibilityFilters(animatedOnly = true, hideLiked = true, hideSaved = true),
-            likedPostIds = setOf(likedStatic.id),
-            savedPostIds = setOf(animatedSaved.id),
-        )
-
-        assertEquals(listOf(animatedVisible.id), visible.map { it.id })
     }
 
     @Test
@@ -185,104 +142,26 @@ class SearchVisibilityFiltersTest {
     }
 
     @Test
-    fun `filterSearchResults excludes static posts from an active duration range (ADR 0084)`() {
+    fun `a duration range keeps animated posts whose own or acquired length fits and hides stills and unknown lengths unless it is full (ADR 0084)`() {
+        fun video(id: String, durationMs: Long? = null) =
+            samplePost(id = id, source = SourceKey.RULE34VIDEO, fullMime = "video/mp4", fullUrl = "https://cdn.test/$id.mp4", durationMs = durationMs)
         val static = samplePost(id = "static", source = SourceKey.GELBOORU)
-        val shortAnimated = samplePost(
-            id = "short",
-            source = SourceKey.PIXIV,
-            fullMime = "video/mp4",
-            fullUrl = "https://cdn.test/short.mp4",
-            durationMs = 7_000L,
-        )
-        val longAnimated = samplePost(
-            id = "long",
-            source = SourceKey.PIXIV,
-            fullMime = "video/mp4",
-            fullUrl = "https://cdn.test/long.mp4",
-            durationMs = 90_000L,
-        )
-
-        val visible = filterSearchResults(
-            results = listOf(static, shortAnimated, longAnimated),
-            filters = SearchVisibilityFilters(
-                animatedDurationRange = AnimatedDurationRange(minBucket = 1, maxBucket = 2),
-            ),
+        val short = video("short", durationMs = 7_000L)
+        val long = video("long", durationMs = 90_000L)
+        val unknown = video("unknown")
+        val acquired = video("acquired")
+        val results = listOf(static, short, long, unknown, acquired)
+        fun visible(range: AnimatedDurationRange) = filterSearchResults(
+            results = results,
+            filters = SearchVisibilityFilters(animatedDurationRange = range),
             likedPostIds = emptySet(),
             savedPostIds = emptySet(),
-            knownDurationMsByPostId = mapOf(static.id to 7_000L),
-        )
+            knownDurationMsByPostId = mapOf(static.id to 7_000L, acquired.id to 15_000L),
+        ).map { it.id }
 
-        assertEquals(listOf(shortAnimated.id), visible.map { it.id })
-    }
-
-    @Test
-    fun `filterSearchResults hides animated posts whose length is unknown (ADR 0084)`() {
-        val unknownAnimated = samplePost(
-            id = "unknown",
-            source = SourceKey.RULE34VIDEO,
-            fullMime = "video/mp4",
-            fullUrl = "https://cdn.test/unknown.mp4",
-        )
-        val knownAnimated = samplePost(
-            id = "known",
-            source = SourceKey.RULE34VIDEO,
-            fullMime = "video/mp4",
-            fullUrl = "https://cdn.test/known.mp4",
-            durationMs = 15_000L,
-        )
-
-        val visible = filterSearchResults(
-            results = listOf(unknownAnimated, knownAnimated),
-            filters = SearchVisibilityFilters(
-                animatedDurationRange = AnimatedDurationRange(minBucket = 2, maxBucket = 4),
-            ),
-            likedPostIds = emptySet(),
-            savedPostIds = emptySet(),
-        )
-
-        assertEquals(listOf(knownAnimated.id), visible.map { it.id })
-    }
-
-    @Test
-    fun `filterSearchResults uses separate acquired metadata without rewriting posts (ADR 0084)`() {
-        val acquiredMatch = samplePost(
-            id = "acquired",
-            source = SourceKey.HITOMI,
-            fullMime = "video/mp4",
-            fullUrl = "https://cdn.test/acquired.mp4",
-        )
-
-        val visible = filterSearchResults(
-            results = listOf(acquiredMatch),
-            filters = SearchVisibilityFilters(
-                animatedDurationRange = AnimatedDurationRange(minBucket = 2, maxBucket = 4),
-            ),
-            likedPostIds = emptySet(),
-            savedPostIds = emptySet(),
-            knownDurationMsByPostId = mapOf(acquiredMatch.id to 15_000L),
-        )
-
-        assertEquals(listOf(acquiredMatch.id), visible.map { it.id })
-        assertEquals(null, acquiredMatch.durationMs)
-    }
-
-    @Test
-    fun `filterSearchResults keeps unknown animated durations when range is full`() {
-        val unknownAnimated = samplePost(
-            id = "unknown",
-            source = SourceKey.RULE34VIDEO,
-            fullMime = "video/mp4",
-            fullUrl = "https://cdn.test/unknown.mp4",
-        )
-
-        val visible = filterSearchResults(
-            results = listOf(unknownAnimated),
-            filters = SearchVisibilityFilters(animatedDurationRange = AnimatedDurationRange.Full),
-            likedPostIds = emptySet(),
-            savedPostIds = emptySet(),
-        )
-
-        assertEquals(listOf(unknownAnimated.id), visible.map { it.id })
+        assertEquals(listOf(short.id, acquired.id), visible(AnimatedDurationRange(minBucket = 1, maxBucket = 4)))
+        assertEquals(null, acquired.durationMs)
+        assertEquals(results.map { it.id }, visible(AnimatedDurationRange.Full))
     }
 
     @Test

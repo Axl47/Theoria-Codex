@@ -39,12 +39,9 @@ class VideoCacheCopyTest {
 
     @After fun release() = cache.release()
 
-    @Test fun `a video cached only from its start is left to the download`() = runBlocking {
-        cacheVideo(length = 4_000L)
+    @Test fun `an uncached video or one cached only from its start is left to the download`() = runBlocking {
         assertFalse(copyFullyCachedVideo(cache, KEY, temporaryFolder.newFile()))
-    }
-
-    @Test fun `an uncached video is left to the download`() = runBlocking {
+        cacheVideo(length = 4_000L)
         assertFalse(copyFullyCachedVideo(cache, KEY, temporaryFolder.newFile()))
     }
 

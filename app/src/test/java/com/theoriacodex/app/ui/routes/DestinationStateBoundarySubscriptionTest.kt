@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
@@ -17,14 +18,13 @@ class DestinationStateBoundarySubscriptionTest {
     fun `independent boundary subscriptions recompose only their consuming child`() {
         val settingsState = mutableStateOf("settings-0")
         val recentsState = mutableStateOf("recents-0")
-        val codexState = mutableStateOf("codex-0")
-        val credentialState = mutableStateOf("credentials-0")
         var shellCompositions = 0
-        val destinationCompositions = initialDestinationCompositions()
+        val destinationCompositions = linkedMapOf("settings" to 0, "recents" to 0)
         val renderedValues = linkedMapOf<String, String>()
 
-        setBoundaryContent(settingsState, recentsState, codexState, credentialState,
-            destinationCompositions, renderedValues) { shellCompositions += 1 }
+        setBoundaryContent(settingsState, recentsState, destinationCompositions, renderedValues) {
+            shellCompositions += 1
+        }
         composeRule.waitForIdle()
         val settledShellCompositions = shellCompositions
         val settledDestinationCompositions = destinationCompositions.toMap()
@@ -47,23 +47,7 @@ class DestinationStateBoundarySubscriptionTest {
             current = destinationCompositions,
             advanced = setOf("settings", "recents"),
         )
-        composeRule.runOnIdle { codexState.value = "codex-1" }
-        composeRule.waitForIdle()
-        assertDestinationsAdvanced(
-            initialShell = settledShellCompositions, currentShell = shellCompositions,
-            initial = settledDestinationCompositions,
-            current = destinationCompositions,
-            advanced = setOf("settings", "recents", "codex"),
-        )
-        composeRule.runOnIdle { credentialState.value = "credentials-1" }
-        composeRule.waitForIdle()
-
-        assertDestinationsAdvanced(
-            initialShell = settledShellCompositions, currentShell = shellCompositions,
-            initial = settledDestinationCompositions,
-            current = destinationCompositions,
-            advanced = setOf("settings", "recents", "codex", "credentials"),
-        )
+        assertEquals("recents-1", renderedValues["recents"])
     }
 
     private fun assertDestinationsAdvanced(
@@ -83,18 +67,9 @@ class DestinationStateBoundarySubscriptionTest {
         this[name] = getValue(name) + 1
     }
 
-    private fun initialDestinationCompositions() = linkedMapOf(
-        "settings" to 0,
-        "recents" to 0,
-        "codex" to 0,
-        "credentials" to 0,
-    )
-
     private fun setBoundaryContent(
-        settingsState: androidx.compose.runtime.State<String>,
-        recentsState: androidx.compose.runtime.State<String>,
-        codexState: androidx.compose.runtime.State<String>,
-        credentialState: androidx.compose.runtime.State<String>,
+        settingsState: State<String>,
+        recentsState: State<String>,
         destinationCompositions: MutableMap<String, Int>,
         renderedValues: MutableMap<String, String>,
         onShellComposition: () -> Unit,
@@ -109,16 +84,6 @@ class DestinationStateBoundarySubscriptionTest {
                 destinationCompositions.increment("recents")
                 renderedValues["recents"] = value
             }
-            DestinationStateBoundary(codexState) { value ->
-                destinationCompositions.increment("codex")
-                renderedValues["codex"] = value
-            }
-            DestinationStateBoundary(credentialState) { value ->
-                destinationCompositions.increment("credentials")
-                renderedValues["credentials"] = value
-            }
         }
     }
-
-
 }

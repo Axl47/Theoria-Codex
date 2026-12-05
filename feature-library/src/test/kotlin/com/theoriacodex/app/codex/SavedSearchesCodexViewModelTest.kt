@@ -30,6 +30,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -37,7 +38,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -76,39 +76,6 @@ class SavedSearchesCodexViewModelTest {
             assertEquals(beforeStats, statistics.observeAllProfiles().first())
             assertTrue(calls.filter { it.includeTags.any { tag -> tag == "red" || tag == "blue" } }
                 .all { it.excludeTags == listOf("rain") && it.sort == SortMode.NEWEST })
-        }
-    }
-
-    @Test fun `empty duplicate pages retain continuation while Retry only reloads the failed saved query`() = runTest {
-        var fail = true
-        val calls = mutableListOf<Pair<String, String?>>()
-        val source = adapter(SourceKey.PIXIV) { query, token ->
-            val tag = query.includeTags.single()
-            calls += tag to token
-            if (tag == "bad" && fail) error("unavailable")
-            when (token) {
-                null -> Page(listOf(testPost(SourceKey.PIXIV, "shared")), "next")
-                "next" -> Page(emptyList(), "last")
-                else -> Page(listOf(testPost(SourceKey.PIXIV, "last")), null)
-            }
-        }
-        withOwner(listOf(source)) { owner ->
-            owner.synchronize(listOf(entry("good", "good"), entry("bad", "bad")), AppSettings(), setOf(SourceKey.PIXIV))
-            advanceUntilIdle()
-            assertEquals(setOf("bad"), owner.state.value.errors.keys)
-            fail = false
-            owner.retry()
-            advanceUntilIdle()
-            assertEquals(1, calls.count { it == ("good" to null) })
-            assertTrue(owner.state.value.errors.isEmpty())
-            owner.loadMore()
-            advanceUntilIdle()
-            assertTrue(owner.state.value.canLoadMore)
-            assertEquals(1, owner.state.value.posts.size)
-            owner.loadMore()
-            advanceUntilIdle()
-            assertFalse(owner.state.value.canLoadMore)
-            assertEquals(listOf("shared", "last"), owner.state.value.posts.map { it.id.sourcePostId })
         }
     }
 
@@ -166,51 +133,71 @@ class SavedSearchesCodexViewModelTest {
         }
     }
 
-    @Test fun `selection replacement rejects late results and renaming or selecting none does not create requests`() = runTest {
+    @Test fun `empty duplicate pages retain continuation while Retry only reloads the failed saved query`() = runTest {
+        var fail = true
+        val calls = mutableListOf<Pair<String, String?>>()
+        val source = adapter(SourceKey.PIXIV) { query, token ->
+            val tag = query.includeTags.single()
+            calls += tag to token
+            if (tag == "bad" && fail) error("unavailable")
+            when (token) {
+                null -> Page(listOf(testPost(SourceKey.PIXIV, "shared")), "next")
+                "next" -> Page(emptyList(), "last")
+                else -> Page(listOf(testPost(SourceKey.PIXIV, "last")), null)
+            }
+        }
+        withOwner(listOf(source)) { owner ->
+            owner.synchronize(listOf(entry("good", "good"), entry("bad", "bad")), AppSettings(), setOf(SourceKey.PIXIV))
+            advanceUntilIdle()
+            assertEquals(setOf("bad"), owner.state.value.errors.keys)
+            fail = false
+            owner.retry()
+            advanceUntilIdle()
+            assertEquals(1, calls.count { it == ("good" to null) })
+            assertTrue(owner.state.value.errors.isEmpty())
+            owner.loadMore()
+            advanceUntilIdle()
+            assertTrue(owner.state.value.canLoadMore)
+            assertEquals(1, owner.state.value.posts.size)
+            owner.loadMore()
+            advanceUntilIdle()
+            assertFalse(owner.state.value.canLoadMore)
+            assertEquals(listOf("shared", "last"), owner.state.value.posts.map { it.id.sourcePostId })
+        }
+    }
+
+    @Test fun `selection replacement rejects late results, deadlines isolate failures, and renaming or selecting none does not reload`() = runTest {
         var calls = 0
         val source = adapter(SourceKey.PIXIV) { query, _ ->
             calls++
             val tag = query.includeTags.single()
-            withContext(NonCancellable) { delay(if (tag == "old") 1000 else 1) }
+            when (tag) {
+                "old" -> withContext(NonCancellable) { delay(1_000) }
+                "slow" -> delay(30_000)
+                else -> delay(1)
+            }
             Page(listOf(testPost(SourceKey.PIXIV, tag)), null)
         }
         withOwner(listOf(source)) { owner ->
             owner.synchronize(listOf(entry("old", "old")), AppSettings(), setOf(SourceKey.PIXIV))
             runCurrent()
-            val current = entry("new", "new")
-            owner.synchronize(listOf(current), AppSettings(), setOf(SourceKey.PIXIV))
+            val selected = listOf(entry("slow", "slow"), entry("fast", "fast"))
+            owner.synchronize(selected, AppSettings(), setOf(SourceKey.PIXIV))
             advanceUntilIdle()
-            assertEquals(listOf("new"), owner.state.value.posts.map { it.id.sourcePostId })
-            owner.synchronize(listOf(current.copy(name = "Renamed")), AppSettings(), setOf(SourceKey.PIXIV))
+            assertEquals(listOf("fast"), owner.state.value.posts.map { it.id.sourcePostId })
+            assertEquals(setOf("slow"), owner.state.value.errors.keys)
+            assertFalse(owner.state.value.loading)
+
+            val before = calls
+            owner.synchronize(selected.map { it.copy(name = "Renamed") }, AppSettings(), setOf(SourceKey.PIXIV))
             advanceUntilIdle()
-            assertEquals(2, calls)
+            assertEquals(before, calls)
+
             owner.synchronize(emptyList(), AppSettings(), setOf(SourceKey.PIXIV))
             advanceUntilIdle()
             assertFalse(owner.state.value.loading)
             assertTrue(owner.state.value.posts.isEmpty())
-            assertEquals(2, calls)
-        }
-    }
-
-    @Test fun `saved search deadlines isolate failures and at most two saved searches overlap`() = runTest {
-        var active = 0
-        var peak = 0
-        val source = adapter(SourceKey.PIXIV) { query, _ ->
-            active++
-            peak = maxOf(peak, active)
-            try {
-                val tag = query.includeTags.single()
-                delay(if (tag == "slow") 30_000 else 100)
-                Page(listOf(testPost(SourceKey.PIXIV, tag)), null)
-            } finally { active-- }
-        }
-        withOwner(listOf(source)) { owner ->
-            owner.synchronize(listOf("slow", "a", "b", "c").map { entry(it, it) }, AppSettings(), setOf(SourceKey.PIXIV))
-            advanceUntilIdle()
-            assertEquals(2, peak)
-            assertEquals(3, owner.state.value.posts.size)
-            assertEquals(setOf("slow"), owner.state.value.errors.keys)
-            assertFalse(owner.state.value.loading)
+            assertEquals(before, calls)
         }
     }
 

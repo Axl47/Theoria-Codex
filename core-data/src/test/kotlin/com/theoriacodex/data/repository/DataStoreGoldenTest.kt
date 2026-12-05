@@ -32,10 +32,6 @@ class DataStoreGoldenTest {
         assertEquals(SettingsDataStoreFile().toDomain().copy(oldSearchBar = true), loadSettings("settings-null-list"))
     }
 
-    @Test fun `settings null on a retired string loads`() = runTest {
-        assertTrue(loadSettings("settings-null-string").oldSearchBar)
-    }
-
     @Test fun `settings missing schema version and fields load with defaults`() = runTest {
         val settings = loadSettings("settings-missing-values")
 
@@ -88,22 +84,19 @@ class DataStoreGoldenTest {
         }
     }
 
-    @Test fun `ui restore missing state loads empty without quarantine`() = runTest {
-        withUiRestore("ui-restore-missing-state") { assertNull(it.getLastTab()) }
-    }
-
-    @Test fun `ui restore unknown and retired keys are ignored`() = runTest {
+    @Test fun `ui restore ignores retired keys and reads quoted numbers without quarantine`() = runTest {
         withUiRestore("ui-restore-retired-keys") { repository ->
             assertEquals("codex", repository.getLastTab())
             assertEquals(SearchScrollState(7, 0), repository.getSearchScrollState("h"))
         }
-    }
-
-    @Test fun `ui restore quoted numbers are read as their values`() = runTest {
         withUiRestore("ui-restore-quoted-numbers") { repository ->
             assertEquals(SearchScrollState(7, 12), repository.getSearchScrollState("h"))
             assertEquals(3, repository.observeViewerLaunchContext().first()?.startIndex)
         }
+    }
+
+    @Test fun `ui restore missing state loads empty without quarantine`() = runTest {
+        withUiRestore("ui-restore-missing-state") { assertNull(it.getLastTab()) }
     }
 
     @Test fun `ui restore null inside a nested record repairs that field`() = runTest {
@@ -123,19 +116,15 @@ class DataStoreGoldenTest {
         assertEquals(LifetimeStatistics(watchedPostCount = 4L), loadStatistics("statistics-null-map"))
     }
 
-    @Test fun `statistics missing statistics object loads zeroed`() = runTest {
-        assertEquals(LifetimeStatistics(), loadStatistics("statistics-missing-statistics"))
-    }
-
-    @Test fun `statistics unknown and retired keys are ignored`() = runTest {
+    @Test fun `statistics ignores retired keys and reads quoted counters without quarantine`() = runTest {
         assertEquals(4L, loadStatistics("statistics-retired-keys").watchedPostCount)
-    }
-
-    @Test fun `statistics quoted numbers are read as their values`() = runTest {
         val statistics = loadStatistics("statistics-quoted-numbers")
-
         assertEquals(5L, statistics.appOpenCount)
         assertEquals(mapOf(SourceKey.PIXIV to 3L), statistics.watchedBySource)
+    }
+
+    @Test fun `statistics missing statistics object loads zeroed`() = runTest {
+        assertEquals(LifetimeStatistics(), loadStatistics("statistics-missing-statistics"))
     }
 
     @Test fun `statistics null inside a nested record repairs that field (ADR 0034)`() = runTest {
@@ -171,13 +160,9 @@ class DataStoreGoldenTest {
         assertFalse(directory.setAsideCopiesOf(SITE_PROFILES_FILE_NAME).isNotEmpty())
     }
 
-    @Test fun `site unknown and retired keys are ignored`() = runTest {
+    @Test fun `sites ignore retired keys and read quoted numbers without quarantine`() = runTest {
         assertEquals(listOf(safebooru), loadSites("sites-retired-keys").map { it.sourceId })
-    }
-
-    @Test fun `site quoted numbers are read as their values`() = runTest {
         val site = loadSites("sites-quoted-numbers").single()
-
         assertEquals(5, site.searchTermLimit)
         assertEquals(1L, site.addedAtEpochMs)
     }

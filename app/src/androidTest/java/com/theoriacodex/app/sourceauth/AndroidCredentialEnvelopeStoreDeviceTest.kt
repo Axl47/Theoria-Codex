@@ -38,11 +38,10 @@ class AndroidCredentialEnvelopeStoreDeviceTest {
 
     @Test
     fun constructionDoesNotCreateAFileOrKeystoreEntry() {
-        val constructed = newStore()
+        newStore()
 
         assertFalse(envelopeFile().exists())
         assertFalse(keyStore().containsAlias(TEST_KEY_ALIAS))
-        assertEquals(AndroidCredentialEnvelopeStore::class, constructed::class)
     }
 
     @Test

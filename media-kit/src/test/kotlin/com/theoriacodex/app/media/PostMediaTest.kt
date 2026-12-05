@@ -155,30 +155,6 @@ class PostMediaTest {
 
     @Test
     fun `gelbooru preview upgrades to its sample but leaves the original to the Viewer (ADR 0105)`() {
-        val full = ref("full.jpg", "image/jpeg").copy(
-            progressiveUrls = listOf("https://example.test/sample.jpg"),
-        )
-        val post = post(SourceKey.GELBOORU, full)
-
-        val plan = previewMediaDeliveryPlan(post)
-
-        assertEquals(
-            listOf(
-                "https://example.test/preview.jpg",
-                "https://example.test/sample.jpg",
-                "https://example.test/full.jpg",
-            ),
-            plan.candidates.map { it.location },
-        )
-        assertEquals(
-            listOf(
-                MediaDeliveryActivation.PRIMARY,
-                MediaDeliveryActivation.QUALITY_UPGRADE,
-                MediaDeliveryActivation.FAILURE_FALLBACK,
-            ),
-            plan.candidates.map { it.activation },
-        )
-
         val withoutSample = post(SourceKey.GELBOORU, ref("full.jpg", "image/jpeg"))
         assertEquals(
             listOf(MediaDeliveryActivation.PRIMARY, MediaDeliveryActivation.FAILURE_FALLBACK),

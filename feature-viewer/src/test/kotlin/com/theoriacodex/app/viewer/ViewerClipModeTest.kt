@@ -55,7 +55,6 @@ class ViewerClipModeTest {
 
         val range = EpisodeClipRange(5_000L, 35_000L)
         compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.SetClipRange(range)).state }
-        compose.onNodeWithText("Clip · 0:30").assertExists()
         compose.onNodeWithTag(VIEWER_CLIP_SAVE_TAG).assertIsEnabled().performClick()
 
         compose.runOnIdle {

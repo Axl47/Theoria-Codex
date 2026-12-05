@@ -269,10 +269,16 @@ class PixivUgoiraClientTest {
 
     @Test
     fun `a load that shows no frame by the deadline fails without caching (ADR 0112)`() = runIo {
-        val client = temporaryFolder.fixtureClient(timeoutMs = 300L, decode = { _, _, _, _ -> awaitCancellation() })
+        var decodeStarted = false
+        val client = temporaryFolder.fixtureClient(timeoutMs = 300L, decode = { _, _, _, _ ->
+            decodeStarted = true
+            awaitCancellation()
+        })
 
         val result = client.load("timeout", UgoiraSizeBucket.CARD)
 
+        assertTrue(decodeStarted)
+        assertTrue(result.exceptionOrNull() is IOException)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("timed out"))
         assertNull(client.cached("timeout", UgoiraSizeBucket.CARD))
     }

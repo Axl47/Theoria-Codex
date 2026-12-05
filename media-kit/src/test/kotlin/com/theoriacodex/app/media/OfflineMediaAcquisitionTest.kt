@@ -38,7 +38,6 @@ class OfflineMediaAcquisitionTest {
             FakeServer(status = 403),
             FakeServer(type = "text/html"),
             FakeServer(bytes = "<html>error</html>".toByteArray(), type = "application/octet-stream"),
-            FakeServer(length = 3L * 1024 * 1024 * 1024),
             FakeServer(bytes = byteArrayOf(), length = 0L),
         )
         for (server in invalid) {

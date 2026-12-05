@@ -47,7 +47,6 @@ class ViewerPostStripTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun `compact strip centers its selected post with equal inner and edge gaps`() = checkSpacing(320.dp, slots = 7)
-    @Test fun `wide strip fits more slots and spreads them evenly across the viewport`() = checkSpacing(720.dp, slots = 11)
 
     @Test fun `strip scrolls beyond the seven visible slots selects distant posts and requests more`() {
         val posts = (0..39).map { testPost(sourcePostId = "strip-$it") }

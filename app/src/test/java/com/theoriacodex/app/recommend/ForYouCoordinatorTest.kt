@@ -6,7 +6,6 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.data.repository.InMemoryLikesRepository
-import com.theoriacodex.data.repository.LikesRepository
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
@@ -60,38 +59,25 @@ class ForYouCoordinatorTest {
         assertTrue(only.isNotEmpty() && only.all { it.source == SourceKey.PIXIV })
     }
 
-    @Test fun `pixiv likes seed tag-compatible sources through learned translations`() = runTest {
+    @Test fun `pixiv-spelled likes and saved tags seed tag-compatible sources through learned translations`() = runTest {
+        val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
+            override fun get(source: SourceKey, limit: Int) = listOf(
+                TagSuggestion("初音ミク", "tag", null, alternateText = "Hatsune Miku"),
+            ).takeIf { source == SourceKey.PIXIV }.orEmpty()
+        }
         val likes = InMemoryLikesRepository().apply { toggleLike(PROFILE, PostId(SourceKey.PIXIV, "liked"), listOf("初音ミク")) }
-        val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
-            override fun get(source: SourceKey, limit: Int) = listOf(
-                TagSuggestion("初音ミク", "tag", null, alternateText = "Hatsune Miku"),
-            ).takeIf { source == SourceKey.PIXIV }.orEmpty()
-        }
-        val service = testForYouCoordinator(
-            registryOf(FakeAdapter(SourceKey.PIXIV), FakeAdapter(SourceKey.GELBOORU)), likesRepository = likes, tagSuggestionStore = store,
-        )
-
-        val tagsBySource = service.lanes(request(service)).associate { it.source to it.tags }
-
-        assertEquals(listOf("初音ミク"), tagsBySource[SourceKey.PIXIV])
-        assertEquals(listOf("hatsune_miku"), tagsBySource[SourceKey.GELBOORU])
-    }
-
-    @Test fun `a tag saved in pixiv's spelling seeds the boorus in theirs`() = runTest {
-        val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
-            override fun get(source: SourceKey, limit: Int) = listOf(
-                TagSuggestion("初音ミク", "tag", null, alternateText = "Hatsune Miku"),
-            ).takeIf { source == SourceKey.PIXIV }.orEmpty()
-        }
         val saved = TagAffinityInputs(interest = mapOf("初音ミク" to EXPLICIT_WEIGHT), explicit = setOf("初音ミク"))
-        val service = testForYouCoordinator(
-            registryOf(FakeAdapter(SourceKey.PIXIV), FakeAdapter(SourceKey.GELBOORU)), tagSuggestionStore = store, tagAffinity = saved,
-        )
+        fun registry() = registryOf(FakeAdapter(SourceKey.PIXIV), FakeAdapter(SourceKey.GELBOORU))
 
-        val tagsBySource = service.lanes(request(service)).associate { it.source to it.tags }
+        mapOf(
+            "liked" to testForYouCoordinator(registry(), likesRepository = likes, tagSuggestionStore = store),
+            "saved" to testForYouCoordinator(registry(), tagSuggestionStore = store, tagAffinity = saved),
+        ).forEach { (input, service) ->
+            val tagsBySource = service.lanes(request(service)).associate { it.source to it.tags }
 
-        assertEquals(listOf("初音ミク"), tagsBySource[SourceKey.PIXIV])
-        assertEquals(listOf("hatsune_miku"), tagsBySource[SourceKey.GELBOORU])
+            assertEquals(input, listOf("初音ミク"), tagsBySource[SourceKey.PIXIV])
+            assertEquals(input, listOf("hatsune_miku"), tagsBySource[SourceKey.GELBOORU])
+        }
     }
 
     @Test fun `a profile with no likes gets trending lanes and likes never fetch trending`() = runTest {

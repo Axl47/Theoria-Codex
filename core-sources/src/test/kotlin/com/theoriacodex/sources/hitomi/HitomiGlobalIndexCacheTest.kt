@@ -82,40 +82,21 @@ class HitomiGlobalIndexCacheTest {
                 intArrayOf(9)
             }
         }
-        runCurrent()
-        assertEquals(1, loadCount.get())
-
-        releaseLoad.complete(Unit)
-
-        assertArrayEquals(intArrayOf(7, 8), first.await())
-        assertArrayEquals(intArrayOf(7, 8), second.await())
-        assertEquals(1, loadCount.get())
-        assertEquals(0, cache.snapshot().inFlightLoads)
-    }
-
-    @Test
-    fun `a waiter keeps the shared load alive after the first caller is cancelled`() = runTest {
-        val cache = HitomiGlobalIndexCache(maxBytes = 64L)
-        val loadStarted = CompletableDeferred<Unit>()
-        val releaseLoad = CompletableDeferred<Unit>()
-        val loadCount = AtomicInteger(0)
-        val owner = async {
+        val third = async {
             cache.getOrLoad("v1", "shared") {
                 loadCount.incrementAndGet()
-                loadStarted.complete(Unit)
-                releaseLoad.await()
-                intArrayOf(7)
+                intArrayOf(10)
             }
         }
-        loadStarted.await()
-        val waiter = async { cache.getOrLoad("v1", "shared") { error("must share the in-flight load") } }
         runCurrent()
+        assertEquals(1, loadCount.get())
 
-        owner.cancelAndJoin()
+        first.cancelAndJoin()
         releaseLoad.complete(Unit)
 
-        assertArrayEquals(intArrayOf(7), waiter.await())
-        assertArrayEquals(intArrayOf(7), cache.get("shared"))
+        assertArrayEquals(intArrayOf(7, 8), second.await())
+        assertArrayEquals(intArrayOf(7, 8), third.await())
+        assertArrayEquals(intArrayOf(7, 8), cache.get("shared"))
         assertEquals(1, loadCount.get())
         assertEquals(0, cache.snapshot().inFlightLoads)
     }

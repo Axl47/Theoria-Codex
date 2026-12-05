@@ -36,13 +36,15 @@ class TagSuggestionStoreSemanticsTest {
     @Test
     fun `flush writes only when something changed since the last write`() = runTest {
         var writes = 0
+        val file = storeFile()
         val store = FileBackedTagSuggestionStore(
-            storeFile(), writeBehind = WriteBehind(backgroundScope, timed = false), onWriteCompleted = { writes++ },
+            file, writeBehind = WriteBehind(backgroundScope, timed = false), onWriteCompleted = { writes++ },
         )
         store.flush()
         assertEquals(0, writes)
         store.put(SourceKey.GELBOORU, listOf(TagSuggestion("a", "seen", null)))
         store.flush()
+        assertEquals(listOf("a"), reopen(file).get(SourceKey.GELBOORU, 10).map { it.text })
         store.flush()
         store.put(SourceKey.GELBOORU, emptyList())
         store.flush()
@@ -90,9 +92,11 @@ class TagSuggestionStoreSemanticsTest {
         store.put(SourceKey.PIXIV, listOf(TagSuggestion("Blue_Sky", "tag", null), TagSuggestion("初音ミク", "tag", null, alternateText = "Hatsune Miku")))
         store.putFaceted(SourceKey.PIXIV, listOf(FacetedTagSuggestion("Blue_Sky", SearchFacet.TAG, sourceNamespace = "extra"),
             FacetedTagSuggestion("初音ミク", SearchFacet.TAG, alternateText = "Hatsune Miku")))
+        store.putFaceted(SourceKey.PIXIV, listOf(FacetedTagSuggestion("鏡音リン", SearchFacet.TAG, alternateText = "Kagamine Rin")), TagSuggestionOrigin.SEEN)
 
         assertEquals(listOf("Blue_Sky"), store.find(SourceKey.PIXIV, "BLUE sky", 10).map { it.text })
         assertEquals(listOf("初音ミク"), store.find(SourceKey.PIXIV, "hatsune", 10).map { it.text })
+        assertEquals("Kagamine Rin", store.find(SourceKey.PIXIV, "kagamine", 10).single().alternateText)
         assertEquals(emptyList<String>(), store.findFaceted(SourceKey.PIXIV, "hatsune", 10, FacetedSearchScope()).map { it.text })
         assertEquals(2, store.findFaceted(SourceKey.PIXIV, "blue sky", 10, FacetedSearchScope()).size)
         store.close()
@@ -262,6 +266,7 @@ class TagSuggestionStoreSemanticsTest {
             store.getFaceted(SourceKey.GELBOORU, 50, FacetedSearchScope()).map { it.text to it.facet },
         )
         assertEquals("artist", store.getFaceted(SourceKey.GELBOORU, 1, FacetedSearchScope()).single().sourceNamespace)
+        assertNull(store.getFaceted(SourceKey.GELBOORU, 50, FacetedSearchScope()).single { it.text == "trended" }.sourceNamespace)
         assertEquals(listOf("trended"), store.getTrending(SourceKey.GELBOORU, 10).map { it.text })
         assertEquals(4, store.getCount(SourceKey.GELBOORU, "plain"))
         assertEquals(emptyList<TagSuggestion>(), store.get(SourceKey.PIXIV, 10))

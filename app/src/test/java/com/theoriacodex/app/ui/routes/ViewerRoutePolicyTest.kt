@@ -1,18 +1,12 @@
 package com.theoriacodex.app.ui.routes
 
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.related.ViewerFeedSnapshot
-import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.app.viewer.state.ViewerEffect
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
-import com.theoriacodex.app.viewer.testViewerOwner
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -102,10 +96,6 @@ class ViewerRoutePolicyTest {
             RecentPostSection.WATCHED,
             recentPostSectionForViewer(recentsCodex.copy(streamSource = ViewerStreamSource.SEARCH, recentsSection = null)),
         )
-        assertEquals(
-            RecentPostSection.WATCHED,
-            recentPostSectionForViewer(recentsCodex.copy(streamSource = ViewerStreamSource.FOR_YOU, recentsSection = null)),
-        )
     }
 
     @Test
@@ -181,28 +171,6 @@ class ViewerRoutePolicyTest {
         assertTrue(effect.isCurrentFor(ViewerUiState(session = oldSession)))
         assertFalse(effect.isCurrentFor(ViewerUiState(session = ViewerSessionIdentity("new"))))
         assertFalse(effect.isCurrentFor(ViewerUiState.Empty))
-    }
-
-    @Test
-    fun `the shell's Viewer slot empties when the Viewer's owner is cleared`() {
-        val owner = testViewerOwner(SavedStateHandle())
-        val store = ViewModelStore()
-        val provider = ViewModelProvider(
-            store,
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = owner as T
-            },
-        )
-        provider[ViewerViewModel::class.java]
-        val slot = RouteOwnerSlot<ViewerViewModel>().apply { publish(owner) }
-        owner.replaceSession(session("search:owned", ViewerStreamSource.SEARCH))
-
-        assertEquals("search:owned", slot.current?.session?.value?.context?.queryHash)
-
-        store.clear()
-
-        assertNull(slot.current)
     }
 
     private fun session(

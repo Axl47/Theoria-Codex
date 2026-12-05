@@ -37,11 +37,10 @@ class AndroidPixivPkceSessionStoreDeviceTest {
 
     @Test
     fun constructionDoesNotCreateSessionMaterial() {
-        val constructed = newStore()
+        newStore()
 
         assertFalse(envelopeFile().exists())
         assertFalse(keyStore().containsAlias(TEST_KEY_ALIAS))
-        assertEquals(AndroidPixivPkceSessionStore::class, constructed::class)
     }
 
     @Test

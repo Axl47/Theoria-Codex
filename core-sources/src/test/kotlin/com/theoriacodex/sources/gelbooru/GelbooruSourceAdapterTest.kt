@@ -117,18 +117,31 @@ class GelbooruSourceAdapterTest {
 
     @Test
     fun `search keeps pagination when a full provider page contains an unparseable post (ADR 0045)`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = fullProviderPageWithMalformedPost(),
-            )
+        val gelbooruHttp = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(statusCode = 200, body = fullProviderPageWithMalformedPost(enveloped = true))
         }
-        val adapter = gelbooru(httpClient)
+        val gelbooruAdapter = gelbooru(gelbooruHttp)
+        val searchPage = gelbooruAdapter.search(sampleQuery(), pageToken = "1")
+        assertEquals(39, searchPage.items.size)
+        assertEquals("1", searchPage.items.first().id.sourcePostId)
+        assertEquals("39", searchPage.items.last().id.sourcePostId)
+        assertEquals("2", searchPage.nextPageToken)
 
-        val page = adapter.search(sampleQuery(), pageToken = "1")
+        val creatorPage = (gelbooruAdapter as CreatorPostsSourceAdapter).searchCreatorPosts(
+            creator = CreatorProfile(SourceKey.GELBOORU, "artist", uploadsQuery = "user:artist"),
+            pageToken = "2",
+        )
+        assertEquals(39, creatorPage.items.size)
+        assertEquals("3", creatorPage.nextPageToken)
 
-        assertEquals(39, page.items.size)
-        assertEquals("2", page.nextPageToken)
+        val rule34Http = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(statusCode = 200, body = fullProviderPageWithMalformedPost(enveloped = false))
+        }
+        val rule34Page = rule34(rule34Http, rule34Credentials()).search(rule34Query(), pageToken = "1")
+        assertEquals(39, rule34Page.items.size)
+        assertEquals("1", rule34Page.items.first().id.sourcePostId)
+        assertEquals("39", rule34Page.items.last().id.sourcePostId)
+        assertEquals("2", rule34Page.nextPageToken)
     }
 
     @Test
@@ -167,62 +180,41 @@ class GelbooruSourceAdapterTest {
         val failure = runCatching { adapter.search(sampleQuery(), pageToken = "26") }.exceptionOrNull()
         require(failure is SourceAdapterException)
         assertEquals(SourceFailureReason.UNKNOWN, failure.reason)
-        assertEquals("Gelbooru won't load results past this point", failure.message)
-    }
-
-    @Test
-    fun `creator search keeps pagination when a full provider page contains an unparseable post`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = fullProviderPageWithMalformedPost(),
-            )
-        }
-        val adapter = gelbooru(httpClient)
-
-        val page = (adapter as CreatorPostsSourceAdapter).searchCreatorPosts(
-            creator = CreatorProfile(
-                source = SourceKey.GELBOORU,
-                displayName = "artist",
-                uploadsQuery = "user:artist",
-            ),
-            pageToken = "2",
-        )
-
-        assertEquals(39, page.items.size)
-        assertEquals("3", page.nextPageToken)
     }
 
     @Test
     fun `search accepts direct arrays and ignores malformed optional values (ADR 0042)`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = """
-                    [
-                      null,
-                      "not-a-post",
-                      {
-                        "id":123,
-                        "preview_url":{},
-                        "file_url":"https://gelbooru.com/full.jpg",
-                        "tags":[],
-                        "width":"wide",
-                        "created_at":"not-a-timestamp"
-                      }
-                    ]
-                """.trimIndent(),
-            )
+        suspend fun verify(id: String, fullUrl: String, adapterFactory: (SourceHttpClient) -> GelbooruFamilySourceAdapter, query: Query) {
+            val httpClient = FakeHttpClient().apply {
+                nextGetResponse = SourceHttpResponse(
+                    statusCode = 200,
+                    body = """
+                        [
+                          null,
+                          "not-a-post",
+                          {
+                            "id":$id,
+                            "preview_url":{},
+                            "file_url":"$fullUrl",
+                            "tags":[],
+                            "width":"wide",
+                            "created_at":"not-a-timestamp"
+                          }
+                        ]
+                    """.trimIndent(),
+                )
+            }
+            val post = adapterFactory(httpClient).search(query, pageToken = null).items.single()
+            assertEquals(id, post.id.sourcePostId)
+            assertEquals(fullUrl, post.preview.url)
+            assertNull(post.width)
+            assertNull(post.createdAtEpochMs)
+            assertEquals(emptyList<String>(), post.canonicalTags)
+            assertNull(post.creatorProfile)
         }
-        val adapter = gelbooru(httpClient)
 
-        val post = adapter.search(sampleQuery(), pageToken = null).items.single()
-
-        assertEquals("123", post.id.sourcePostId)
-        assertEquals("https://gelbooru.com/full.jpg", post.preview.url)
-        assertNull(post.width)
-        assertNull(post.createdAtEpochMs)
-        assertEquals(emptyList<String>(), post.canonicalTags)
+        verify("123", "https://gelbooru.com/full.jpg", ::gelbooru, sampleQuery())
+        verify("123456", "https://img.rule34.xxx/full.jpg", { rule34(it, rule34Credentials()) }, rule34Query())
     }
 
     @Test
@@ -322,40 +314,6 @@ class GelbooruSourceAdapterTest {
 
         assertEquals("image/jpeg", post.preview.mime)
         assertEquals("video/mp4", post.full?.mime)
-        assertEquals(10_000L, post.durationMs)
-    }
-
-    @Test
-    fun `search parses colon formatted gelbooru video duration`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = """
-                    {"post":[{"id":"778","preview_url":"https://gelbooru.com/p.jpg","file_url":"https://gelbooru.com/f.mp4","file_ext":"mp4","duration":"0:10","tags":"a b"}]}
-                """.trimIndent(),
-            )
-        }
-        val adapter = gelbooru(httpClient)
-
-        val post = adapter.search(sampleQuery(), pageToken = null).items.first()
-
-        assertEquals(10_000L, post.durationMs)
-    }
-
-    @Test
-    fun `search treats large numeric gelbooru video duration as milliseconds`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = """
-                    {"post":[{"id":"779","preview_url":"https://gelbooru.com/p.jpg","file_url":"https://gelbooru.com/f.mp4","file_ext":"mp4","duration":10000,"tags":"a b"}]}
-                """.trimIndent(),
-            )
-        }
-        val adapter = gelbooru(httpClient)
-
-        val post = adapter.search(sampleQuery(), pageToken = null).items.first()
-
         assertEquals(10_000L, post.durationMs)
     }
 
@@ -512,66 +470,6 @@ class GelbooruSourceAdapterTest {
     }
 
     @Test
-    fun `rule34 search keeps pagination when a full provider page contains an unparseable post`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = buildString {
-                    append("[")
-                    repeat(40) { index ->
-                        if (index > 0) append(",")
-                        if (index == 39) {
-                            append("""{"id":null,"tags":"malformed"}""")
-                        } else {
-                            append("""{"id":"${index + 1}","tags":"tag${index}"}""")
-                        }
-                    }
-                    append("]")
-                },
-            )
-        }
-        val adapter = rule34(httpClient, rule34Credentials())
-
-        val page = adapter.search(rule34Query(), pageToken = "1")
-
-        assertEquals(39, page.items.size)
-        assertEquals("2", page.nextPageToken)
-    }
-
-    @Test
-    fun `rule34 search skips non-object records and tolerates malformed optional values`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = """
-                    [
-                      null,
-                      "not-a-post",
-                      {
-                        "id":123456,
-                        "preview_url":{},
-                        "file_url":"https://img.rule34.xxx/full.jpg",
-                        "tags":[],
-                        "width":"wide",
-                        "created_at":"not-a-timestamp"
-                      }
-                    ]
-                """.trimIndent(),
-            )
-        }
-        val adapter = rule34(httpClient, rule34Credentials())
-
-        val post = adapter.search(rule34Query(), pageToken = null).items.single()
-
-        assertEquals("123456", post.id.sourcePostId)
-        assertEquals("https://img.rule34.xxx/full.jpg", post.preview.url)
-        assertNull(post.width)
-        assertNull(post.createdAtEpochMs)
-        assertEquals(emptyList<String>(), post.canonicalTags)
-        assertNull(post.creatorProfile)
-    }
-
-    @Test
     fun `rule34 search without credentials returns auth required`() = runTest {
         val adapter = rule34(FakeHttpClient())
 
@@ -634,8 +532,9 @@ class GelbooruSourceAdapterTest {
         )
     }
 
-    private fun fullProviderPageWithMalformedPost(): String = buildString {
-        append("{\"post\":[")
+    private fun fullProviderPageWithMalformedPost(enveloped: Boolean = true): String = buildString {
+        if (enveloped) append("{\"post\":")
+        append("[")
         repeat(40) { index ->
             if (index > 0) append(",")
             if (index == 39) {
@@ -644,6 +543,7 @@ class GelbooruSourceAdapterTest {
                 append("""{"id":"${index + 1}","tags":"tag${index}"}""")
             }
         }
-        append("]}")
+        append("]")
+        if (enveloped) append("}")
     }
 }

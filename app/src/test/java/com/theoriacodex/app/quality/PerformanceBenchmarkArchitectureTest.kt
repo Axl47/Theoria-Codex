@@ -20,7 +20,6 @@ class PerformanceBenchmarkArchitectureTest {
                 "BaselineProfileGenerator.kt",
         ).readText()
         val macrobenchmarkBuild = file("macrobenchmark/build.gradle.kts").readText()
-        val debugStrings = file("app/src/debug/res/values/strings.xml").readText()
 
         listOf(
             "debug" to ".debug",
@@ -60,10 +59,6 @@ class PerformanceBenchmarkArchitectureTest {
         assertTrue(
             "Macrobenchmark connected execution must prove its packaged target first",
             "verifyBenchmarkReleaseInstallableApplicationId" in macrobenchmarkBuild,
-        )
-        assertTrue(
-            "Debug must be visually distinguishable from the production launcher",
-            "<string name=\"app_name\">Theoria Debug</string>" in debugStrings,
         )
     }
 

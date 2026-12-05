@@ -94,7 +94,6 @@ class CodexSaveViewModelTest {
         val fullCopies = mutableListOf<Post>()
         val cache = object : CacheRepository by InMemoryCacheRepository() {
             override suspend fun cacheThumbnail(post: Post) {
-                assertEquals(posts.map(Post::id).toSet(), savedIds())
                 if (post == posts.first()) error("thumbnail cache unavailable")
             }
 

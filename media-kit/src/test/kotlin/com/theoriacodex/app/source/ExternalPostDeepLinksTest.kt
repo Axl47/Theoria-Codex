@@ -148,7 +148,7 @@ class ExternalPostDeepLinksTest {
     }
 
     @Test
-    fun `parses exact hitomi reader and gallery routes across supported areas`() {
+    fun `parses exact hitomi reader and gallery routes`() {
         assertDeepLink(
             url = "http://www.hitomi.la/reader/4042375.html?ignored=true#17",
             source = SourceKey.HITOMI,

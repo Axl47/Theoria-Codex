@@ -85,9 +85,11 @@ class TrailSpecsTest {
         val fork = trailTagQuery("dog", SourceKey.DANBOORU, level)
         assertEquals(listOf("dog", "cat"), fork.includeTags)
         assertEquals(listOf("comic"), fork.excludeTags)
+        assertEquals(QueryMode.Source(SourceKey.DANBOORU), fork.mode)
         assertEquals(Triple(MediaFilter.ANIMATED, dates, SortMode.TOP), Triple(fork.media, fork.dateRange, fork.sort))
 
-        assertEquals(emptyList<String>(), trailTagQuery("fox", SourceKey.GELBOORU, level).excludeTags)
+        val elsewhere = trailTagQuery("fox", SourceKey.GELBOORU, level)
+        assertEquals(listOf("fox") to emptyList<String>(), elsewhere.includeTags to elsewhere.excludeTags)
     }
 
     @Test
@@ -97,17 +99,6 @@ class TrailSpecsTest {
         val fork = trailTagQuery("dog", SourceKey.DANBOORU, level, termLimit = SearchTermLimit(maxTerms = 2, rankedSortUsesTerm = true))
 
         assertEquals(listOf("dog") to emptyList<String>(), fork.includeTags to fork.excludeTags)
-    }
-
-    @Test
-    fun `a tag trail narrows its level's search, keeping its mode, media and sort`() {
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("genshin_impact"), emptyList(), SortMode.TOP, null, null)
-            .copy(media = MediaFilter.ANIMATED)
-
-        val fork = trailTagQuery("blush", SourceKey.DANBOORU, level)
-
-        assertEquals(listOf("blush", "genshin_impact"), fork.includeTags)
-        assertEquals(Triple(QueryMode.Source(SourceKey.DANBOORU), MediaFilter.ANIMATED, SortMode.TOP), Triple(fork.mode, fork.media, fork.sort))
     }
 
     @Test
@@ -132,13 +123,6 @@ class TrailSpecsTest {
 
         assertEquals(listOf(SearchTermGroup.single(SearchTerm("foo")), SearchTermGroup.single(artist)), fork.includeTermGroups)
         assertEquals(level.excludeTerms, fork.excludeTerms)
-    }
-
-    @Test
-    fun `a tag trail from another source's level searches the tag alone`() {
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat"), emptyList(), SortMode.NEWEST, null, null)
-
-        assertEquals(listOf("fox"), trailTagQuery("fox", SourceKey.GELBOORU, level).includeTags)
     }
 
     @Test

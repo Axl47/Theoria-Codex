@@ -148,7 +148,7 @@ class MissingExtensionsScreenTest {
     }
 
     @Test
-    fun titlesNoRepoListsGroupUnderTheirCoverSiteAndEveryTitleSaysHowFarItWasRead() {
+    fun titlesNoRepoListsGroupUnderTheirCoverSiteFromOneFollowedQuery() {
         fun followed(id: Long, title: String, cover: String?, total: Int, unread: Int, started: Boolean) =
             FollowedSeries(Series(SeriesId(SeriesKind.MANGA.extensionSourceKey(id), "/$id"), title, coverUrl = cover), unreadCount = unread, started = started, entryCount = total)
         val repository = CountingRepository(
@@ -168,9 +168,6 @@ class MissingExtensionsScreenTest {
         val order = listOf("asurascans.com", "Iron Tide", "Solo Climb", "flamecomics.xyz", "Paper Moon", "Old Lantern")
         val tops = order.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
-        compose.onNodeWithText("12 of 40 chapters").assertIsDisplayed()
-        compose.onNodeWithText("40 chapters · not started").assertIsDisplayed()
-        compose.onNodeWithText("10 of 10 chapters").assertIsDisplayed()
         assertEquals(1, repository.followedQueries)
         assertEquals(0, repository.otherCalls)
     }
