@@ -59,11 +59,18 @@ internal class RetainedPostPayloadCache(
 internal fun Flow<List<PostEntity>>.decodePostSnapshots(
     payloads: RetainedPostPayloadCache,
     key: String,
-): Flow<List<Post>> = flow {
+): Flow<List<Post>> = decodePostRows(payloads, key, { it }) { _, post -> post }
+
+internal fun <R, T> Flow<List<R>>.decodePostRows(
+    payloads: RetainedPostPayloadCache,
+    key: String,
+    entity: (R) -> PostEntity,
+    result: (R, Post) -> T,
+): Flow<List<T>> = flow {
     val projection = payloads.projection(key)
     collect { rows ->
-        val posts = projection.project(rows)
+        val posts = projection.project(rows.map(entity))
         payloads.trim()
-        emit(posts)
+        emit(rows.mapIndexed { index, row -> result(row, posts[index]) })
     }
 }.distinctUntilChanged().flowOn(Dispatchers.Default)

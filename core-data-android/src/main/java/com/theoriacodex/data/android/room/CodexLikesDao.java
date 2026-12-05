@@ -1,6 +1,9 @@
 package com.theoriacodex.data.android.room;
 
+import androidx.annotation.NonNull;
+import androidx.room.ColumnInfo;
 import androidx.room.Dao;
+import androidx.room.Embedded;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
@@ -89,6 +92,15 @@ public interface CodexLikesDao {
             + "(SELECT source, source_post_id FROM codex_items WHERE codex_id IN (:codexIds)) "
             + "ORDER BY posts.source ASC, posts.source_post_id ASC")
     Flow<List<PostEntity>> observeLibraryPosts(List<String> codexIds);
+
+    @Query("SELECT posts.source, posts.source_post_id, posts.payload_json, "
+            + "MIN(codex_items.saved_at_epoch_ms) AS first_saved_at_epoch_ms, "
+            + "MAX(codex_items.saved_at_epoch_ms) AS last_saved_at_epoch_ms "
+            + "FROM codex_items INNER JOIN posts "
+            + "ON posts.source = codex_items.source AND posts.source_post_id = codex_items.source_post_id "
+            + "WHERE codex_items.codex_id IN (:codexIds) "
+            + "GROUP BY posts.source, posts.source_post_id")
+    Flow<List<LibraryRow>> observeLibrary(List<String> codexIds);
 
     @Query("SELECT codices.codex_id, "
             + "(SELECT COUNT(*) FROM codex_items WHERE codex_id = codices.codex_id) AS item_count, "
@@ -184,4 +196,16 @@ public interface CodexLikesDao {
 
     @Query("DELETE FROM liked_posts WHERE profile_id = :profileId")
     int deleteLikes(String profileId);
+
+    final class LibraryRow {
+        @NonNull @Embedded public final PostEntity post;
+        @ColumnInfo(name = "first_saved_at_epoch_ms") public final long firstSavedAtEpochMs;
+        @ColumnInfo(name = "last_saved_at_epoch_ms") public final long lastSavedAtEpochMs;
+
+        public LibraryRow(@NonNull PostEntity post, long firstSavedAtEpochMs, long lastSavedAtEpochMs) {
+            this.post = post;
+            this.firstSavedAtEpochMs = firstSavedAtEpochMs;
+            this.lastSavedAtEpochMs = lastSavedAtEpochMs;
+        }
+    }
 }
