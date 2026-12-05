@@ -1,6 +1,8 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import java.io.File
 import java.io.FileOutputStream
@@ -11,6 +13,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -303,20 +306,48 @@ class PixivUgoiraArchiveCacheTest {
         )
         assertTrue(client.warmArchive("kept"))
         val lists = File(directory, "metadata")
-        assertTrue(File(lists, "kept.json").setLastModified(HOUR_MS))
         val uncached = File(lists, "uncached.json").apply { writeText("{}") }
-        assertTrue(uncached.setLastModified(2 * HOUR_MS))
         repeat(UGOIRA_METADATA_MAX_FILES - 1) { File(lists, "newer-$it.json").writeText("{}") }
 
         assertTrue(client.warmArchive("newest"))
 
-        assertFalse("pruning ran over both of the oldest lists", uncached.exists())
+        assertFalse("pruning ran", uncached.exists())
         val fresh = temporaryFolder.fixtureClient(
             directory,
             host = host,
             credentials = CancellingCredentialsProvider(CancellationException("no credentials")),
         )
         assertTrue(fresh.load("kept", UgoiraSizeBucket.CARD).isSuccess)
+    }
+
+    @Test
+    fun `an archive open before its first byte keeps its frame list while 256 other lists are written, so a fresh client plays it without credentials (ADR 0239)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(
+            directory, host = host, admission = admission, metadataFetcher = perPostMetadata(), metadataCache = heldMetadata("queued"),
+        )
+        val gate = occupySpeculativeTurn(admission)
+        val warming = async { client.warmArchive("queued", MutableStateFlow(AdmissionRole.NEXT_SWIPE)) }
+        awaitUntil { admission.waitingSteps == 1 }
+        val lists = File(directory, "metadata")
+        assertTrue(File(lists, "queued.json").setLastModified(OLDEST_LIST_MS))
+        val others = (1..UGOIRA_METADATA_MAX_FILES).map { File(lists, "other-$it.json").apply { writeText("{}") } }
+
+        assertTrue(client.load("newest", UgoiraSizeBucket.CARD).isSuccess)
+        assertTrue(others.none(File::exists))
+        gate.complete(Unit)
+        assertTrue(warming.await())
+
+        val fresh = temporaryFolder.fixtureClient(
+            directory,
+            host = host,
+            credentials = CancellingCredentialsProvider(CancellationException("no credentials")),
+            metadataFetcher = { _, _ -> error("no frame-list request expected") },
+        )
+        assertTrue(fresh.load("queued", UgoiraSizeBucket.CARD).isSuccess)
+        assertEquals(1, host.requestsFor("queued").size)
     }
 
     @Test
@@ -332,6 +363,6 @@ class PixivUgoiraArchiveCacheTest {
 
     private companion object {
         const val CLOCK_STEP_MS = 5L
-        const val HOUR_MS = 3_600_000L
+        const val OLDEST_LIST_MS = 1_000L
     }
 }

@@ -174,7 +174,11 @@ internal class MediaSpool(
 
     suspend fun byteCount(): Long = withContext(Dispatchers.IO) { files.byteCount() }
 
-    fun keysOnDisk(): Set<String> = files.onDisk().mapTo(HashSet(), files::keyOf)
+    fun knownKeys(): Set<String> = locked(SpoolLockSite.KNOWN) { knownKeysLocked(onDiskByKeyLocked()) }
+
+    private fun onDiskByKeyLocked(): Map<String, List<File>> = files.onDisk(::doomedOwnsLocked).groupBy(files::keyOf)
+
+    private fun knownKeysLocked(byKey: Map<String, List<File>>): Set<String> = entries.keys + ops.keys + byKey.keys
 
     private fun join(key: String, role: AdmissionRole): Pair<AdmissionTransfer, AdmissionConsumer> = synchronized(transfers) {
         transfers.getOrPut(key, admission::transfer).let { transfer -> transfer to transfer.join(role) }
@@ -255,8 +259,8 @@ internal class MediaSpool(
     private fun startClear(callerJob: Job?): Job? = locked(SpoolLockSite.CLEAR) {
         if (callerJob?.isActive == false) return@locked null
         val published = entries.filterValues { it.finalFile.value != null }.keys
-        val byKey = files.onDisk(::doomedOwnsLocked).groupBy(files::keyOf)
-        val known = entries.keys + byKey.keys + ops.keys
+        val byKey = onDiskByKeyLocked()
+        val known = knownKeysLocked(byKey)
         val deletions = ArrayList<Job>(burials)
         val busy = ArrayList<Pair<String, KeyOp>>()
         known.forEach { key ->
@@ -708,7 +712,7 @@ internal class SpoolAudit(
     val activeClears: Int,
 )
 
-internal enum class SpoolLockSite { ATTACH, DETACH, DISCARD, RETAIN, CURRENT, CLEAR, KEY, SEED, DRAIN, FENCE, DROP, AUDIT }
+internal enum class SpoolLockSite { ATTACH, DETACH, DISCARD, RETAIN, CURRENT, CLEAR, KEY, SEED, DRAIN, FENCE, DROP, AUDIT, KNOWN }
 
 internal fun interface SpoolLockObserver {
     fun locked(site: SpoolLockSite, waitNanos: Long, holdNanos: Long)
