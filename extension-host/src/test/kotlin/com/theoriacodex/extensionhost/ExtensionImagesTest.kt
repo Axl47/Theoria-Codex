@@ -16,6 +16,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -188,6 +189,34 @@ class ExtensionImagesTest {
 
         repeat(3) { assertEquals("source-token https://covers.test/1.jpg", fetch(address, loading)) }
         assertEquals(listOf(server.key), asked)
+    }
+
+    @Test
+    fun `a cover request cancelled while its extension loads lets go at once and leaves the source to be asked again (ADR 0059)`() {
+        val loadStarted = CountDownLatch(1)
+        var hang = true
+        lateinit var loading: ExtensionImages
+        loading = ExtensionImages(key) {
+            loadStarted.countDown()
+            if (hang) awaitCancellation()
+            loading.publish(listOf(server))
+        }
+        val address = images.cover(server.key, "https://covers.test/1.jpg")
+        val call = appClient(loading).newCall(Request.Builder().url(address).build())
+        val fetching = Executors.newSingleThreadExecutor()
+        try {
+            val fetch = fetching.submit<Result<Response>> { runCatching { call.execute() } }
+            check(loadStarted.await(5, TimeUnit.SECONDS))
+
+            call.cancel()
+
+            assertTrue(fetch.get(5, TimeUnit.SECONDS).exceptionOrNull() is IOException)
+        } finally {
+            call.cancel()
+            fetching.shutdownNow()
+        }
+        hang = false
+        assertEquals("source-token https://covers.test/1.jpg", fetch(address, loading))
     }
 
     @Test

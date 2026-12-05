@@ -129,6 +129,18 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `a cover lookup loads only its source's recorded extension and never every extension (ADR 0059, 0062)`() = runBlocking {
+        twoExtensionsOn()
+        store.choices = store.choices.copy(owners = mapOf("custom_mihon_2" to "b", "custom_mihon_3" to "uninstalled"))
+
+        assertNull(registry.source(MihonKind.sourceKey(9), searchAll = false))
+        assertNull(registry.source(MihonKind.sourceKey(3), searchAll = false))
+        assertTrue(loads.isEmpty())
+        assertEquals("custom_mihon_2", registry.source(MihonKind.sourceKey(2), searchAll = false)?.key?.id)
+        assertEquals(listOf("/b.apk"), loads)
+    }
+
+    @Test
     fun `a source whose recorded extension left the device is found under the one that offers it now (ADR 0062)`() = runBlocking {
         twoExtensionsOn()
         store.choices = store.choices.copy(owners = mapOf("custom_mihon_2" to "renamed-away"))

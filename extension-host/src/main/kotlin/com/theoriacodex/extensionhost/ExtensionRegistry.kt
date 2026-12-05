@@ -105,7 +105,7 @@ class ExtensionRegistry(
         SourceAvailability(on, off)
     }
 
-    suspend fun source(key: SourceKey): SeriesSource? {
+    suspend fun source(key: SourceKey, searchAll: Boolean = true): SeriesSource? {
         offer?.let { current ->
             current.find(key)?.let { return it }
             if (current.complete) return null
@@ -114,7 +114,8 @@ class ExtensionRegistry(
             offer?.find(key)?.let { return@locked it }
             listed = true
             val owner = choices.choices().owners[key.id]
-            if (owner == null || !ownerSettles(key, owner)) loadEverything()
+            val settled = owner != null && ownerSettles(key, owner)
+            if (!settled && searchAll) loadEverything()
             offer?.find(key)
         }
     }
