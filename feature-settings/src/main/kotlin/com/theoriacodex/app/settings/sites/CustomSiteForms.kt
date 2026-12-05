@@ -39,11 +39,8 @@ import com.theoriacodex.app.source.VERIFY_IN_BROWSER_LABEL
 import com.theoriacodex.app.ui.components.AnnouncedText
 import com.theoriacodex.app.ui.components.SwitchRow
 import com.theoriacodex.app.ui.components.sharePostLink
-import com.theoriacodex.domain.links.TheoriaShareLink
 import com.theoriacodex.domain.links.TheoriaShareLinks
 import com.theoriacodex.domain.source.ProtocolFamily
-import com.theoriacodex.domain.source.SiteAddress
-import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.app.ui.components.SettingsHeader
 import com.theoriacodex.app.ui.components.SettingsGroup
@@ -132,9 +129,7 @@ private fun ConfirmSection(
 @Composable
 private fun ShareSiteButton(site: CustomSiteSummary) {
     val context = LocalContext.current
-    val url = remember(site.baseUrl) {
-        (SiteAddress.parse(site.baseUrl) as? SiteAddressParse.Valid)?.let { TheoriaShareLinks.encode(TheoriaShareLink.CustomSite(it.address)) }
-    } ?: return
+    val url = remember(site.baseUrl) { TheoriaShareLinks.customSiteShareUrl(site.baseUrl) } ?: return
     IconButton(onClick = { sharePostLink(context, url, site.label) }) { Icon(Icons.Default.Share, "Share site") }
 }
 

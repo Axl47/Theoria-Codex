@@ -80,6 +80,8 @@ object TheoriaShareLinks {
         return "https://$THEORIA_SHARE_LINK_HOST$THEORIA_SHARE_LINK_PATH/#$fragment"
     }
 
+    fun customSiteShareUrl(baseUrl: String): String? = siteAddressOrNull(baseUrl)?.let { encode(TheoriaShareLink.CustomSite(it)) }
+
     fun normalizeSeriesForShare(link: TheoriaShareLink.Series): TheoriaShareLink.Series = link.copy(
         title = shareTitle(link.title),
         entryAddress = link.entryAddress?.takeIf { isBoundedText(it, MAX_ADDRESS_LENGTH) },

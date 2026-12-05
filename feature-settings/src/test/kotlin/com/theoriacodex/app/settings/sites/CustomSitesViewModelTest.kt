@@ -600,5 +600,25 @@ class CustomSitesViewModelTest {
         assertEquals(SourceKey.IWARA.id, checks.opened?.target?.title)
     }
 
+    @Test fun `a shared site replacing the add form closes its open check before anything probes the new site (ADR 0243)`() = runTest {
+        controller.onProbe = { blocked }
+        val owner = owner()
+        probeAddress(owner)
+        owner.onAction(CustomSitesAction.StartVerification("safebooru.org"))
+        runCurrent()
+        val opened = requireNotNull(checks.opened)
+        val probes = controller.probes.size
+
+        controller.requestSetup("https://other.example", probe = false)
+        runCurrent()
+        checks.pageLoaded(opened, "WebView/1", letThrough = true)
+        runCurrent()
+
+        assertNull(checks.opened)
+        assertEquals(probes, controller.probes.size)
+        assertEquals("https://other.example", owner.add.address)
+        assertEquals(AddStage.Address(), owner.add.stage)
+    }
+
     private val blocked = SiteProbeResult.Unreachable(address("safebooru.org"), ProbeFailure.BLOCKED)
 }

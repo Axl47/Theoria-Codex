@@ -246,6 +246,8 @@ class TheoriaShareLinkTest {
             "",
         ).forEach { assertEquals(it, TheoriaShareLinkParse.Invalid, parseParams("v=1&t=site&url=$it")) }
         assertEquals(TheoriaShareLinkParse.UnsupportedVersion, parseParams("v=2&t=site&url=https%3A%2F%2Fbooru.example.org"))
+        assertEquals(vector, TheoriaShareLinks.customSiteShareUrl("https://booru.example.org:8443/sub"))
+        assertNull(TheoriaShareLinks.customSiteShareUrl("https://booru.example.org/a\u0085b"))
     }
 
     @Test

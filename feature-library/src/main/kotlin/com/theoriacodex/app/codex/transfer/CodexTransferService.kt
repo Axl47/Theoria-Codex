@@ -158,7 +158,7 @@ class CodexTransferService constructor(
             name = title,
             posts = resolvedPosts,
         )
-        cacheCommittedPosts(resolvedPosts, cacheFullImage = false)
+        cacheCommittedPosts(resolvedPosts.filter { it.id in committed.newPosts }, cacheFullImage = false)
         return CodexImportResult.Success(
             codexId = committed.codex.codexId,
             imported = committed.acceptedPosts,

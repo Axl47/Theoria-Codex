@@ -48,16 +48,18 @@ class CodexImportWorkflowTest {
     }
 
     @Test
-    fun `importing never rewrites a post another Codex already holds (ADR 0243)`() = runTest {
+    fun `importing never rewrites a post another Codex already holds, nor its cached thumbnail (ADR 0243)`() = runTest {
         val repository = InMemoryCodexRepository()
+        val cache = InMemoryCacheRepository()
         val mine = testPost(sourcePostId = "42").copy(title = "Mine")
         repository.ensureCodex("existing", "Existing")
         repository.addItems("existing", listOf(mine))
-        val service = service(repository, StandardTestDispatcher(testScheduler)) { null }
-        val raw = encodeCodexShareFile("Theirs", listOf(mine.copy(title = "Theirs")))
+        val service = service(repository, StandardTestDispatcher(testScheduler), cache) { null }
+        val raw = encodeCodexShareFile("Theirs", listOf(mine.copy(title = "Theirs"), testPost(sourcePostId = "43")))
 
-        assertEquals(CodexImportResult.Success("shared", 1, 0), service.import(ready(service, raw), "shared"))
+        assertEquals(CodexImportResult.Success("shared", 2, 0), service.import(ready(service, raw), "shared"))
         assertEquals("Mine", repository.getPost(mine.id)?.title)
+        assertEquals(1, cache.observeSnapshot().first().thumbnailCount)
     }
 
     @Test
@@ -223,6 +225,7 @@ class CodexImportWorkflowTest {
     private fun service(
         repository: InMemoryCodexRepository,
         dispatcher: kotlinx.coroutines.CoroutineDispatcher,
+        cache: InMemoryCacheRepository = InMemoryCacheRepository(),
         resolve: suspend (PostId) -> Post?,
     ): CodexTransferService {
         val stub = StubAdapterRegistry()
@@ -233,6 +236,6 @@ class CodexImportWorkflowTest {
             override fun adapterFor(sourceKey: SourceKey) = adapter
         }
         return CodexTransferService(repository, InMemoryCodexLikesTransactions(codices = repository),
-            InMemoryCacheRepository(), registry, workerDispatcher = dispatcher)
+            cache, registry, workerDispatcher = dispatcher)
     }
 }

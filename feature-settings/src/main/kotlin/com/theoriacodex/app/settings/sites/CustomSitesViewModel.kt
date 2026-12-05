@@ -145,15 +145,15 @@ class CustomSitesViewModel(
             }
             return
         }
-        if (state.value.form !is SiteForm.Add) return
+        val origin = state.value.form as? SiteForm.Add ?: return
         controller.setSetupHost(host)
         var probe: SiteProbeResult? = null
         ownCheck = checks.open(
             SiteCheckTarget(
                 title = host,
                 url = "https://$host/",
-                passes = { userAgent -> probeAddTarget(userAgent).also { probe = it }?.clearedChallenge == true },
-                complete = { userAgent -> updateAdd { verified(userAgent, probe) } },
+                passes = { userAgent -> probeAddTarget(origin, userAgent).also { probe = it }?.clearedChallenge == true },
+                complete = { userAgent -> updateAdd { if (address == origin.address) verified(userAgent, probe) else this } },
                 dismissed = { controller.setSetupHost(null) },
             ),
         )
@@ -170,21 +170,26 @@ class CustomSitesViewModel(
     private fun SiteForm.Add.verified(userAgent: String, probe: SiteProbeResult?): SiteForm.Add =
         copy(fields = fields.copy(userAgent = userAgent), showCredentials = true).applyProbe(probe)
 
-    private suspend fun probeAddTarget(userAgent: String): SiteProbeResult? {
-        val form = state.value.form as? SiteForm.Add ?: return null
+    private suspend fun probeAddTarget(form: SiteForm.Add, userAgent: String): SiteProbeResult? {
         val credentials = form.fields.credentials() as? FormInput.Ok ?: return null
         val headers = form.fields.headers() as? FormInput.Ok ?: return null
         return controller.probe(form.address, credentials.value, headers.value.copy(userAgent = userAgent))
     }
 
-    override fun onCleared() {
+    private fun closeOwnCheck() {
         if (ownCheck != null && checks.opened === ownCheck) checks.close()
+        ownCheck = null
+    }
+
+    override fun onCleared() {
+        closeOwnCheck()
         liveEdits.close()
         removals.commitAll()
         controller.setSetupHost(null)
     }
 
     private fun openForm(form: SiteForm) {
+        closeOwnCheck()
         liveEdits.flush()
         controller.setSetupHost(null)
         formJob?.cancel()
