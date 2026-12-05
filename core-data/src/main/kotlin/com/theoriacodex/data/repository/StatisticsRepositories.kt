@@ -492,6 +492,15 @@ internal class CellStatisticsRepository(
     override suspend fun mergeRestoredLegacy(imported: LifetimeStatistics, allowedProfileIds: Set<String>?) =
         mergeRestored(migrateLegacyStatistics(imported, allowedProfileIds))
 
+    override suspend fun claimOrphanedMainLegacyStatistics(primaryProfileId: String, existingProfileIds: Set<String>) {
+        if (writeGuard?.isRetired(DEFAULT_MAIN_PROFILE_ID) == true || writeGuard?.isRetired(primaryProfileId) == true) return
+        var changed = false
+        cell.update { profiles ->
+            claimOrphanedMainProfile(profiles, primaryProfileId, existingProfileIds)?.also { changed = true } ?: profiles
+        }
+        if (changed) flush()
+    }
+
     override suspend fun flush() = cell.flush()
 
     private suspend fun record(profileId: String, transform: (LifetimeStatistics, LocalDate, Int) -> LifetimeStatistics) =

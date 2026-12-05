@@ -13,49 +13,149 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.theoriacodex.app.series.rememberSeriesCoverRequest
+import com.theoriacodex.app.source.SourceLogo
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.statistics.WrappedCodexHighlight
+import com.theoriacodex.app.statistics.WrappedCreator
 import com.theoriacodex.app.statistics.WrappedRevisitedPost
 import com.theoriacodex.app.statistics.WrappedSeriesHighlight
 import com.theoriacodex.app.statistics.WrappedSlide
+import com.theoriacodex.app.statistics.WrappedSourceCount
+import com.theoriacodex.app.statistics.WrappedSourceHighlight
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.series.SeriesKind
 
 @Composable
-internal fun WrappedTopCodexSlide(slide: WrappedSlide.TopCodex, environment: FeedCardEnvironment, onOpenPost: (PostId) -> Unit) {
-    val top = slide.top
+internal fun WrappedTopCodexSlide(
+    slide: WrappedSlide.TopCodex,
+    environment: FeedCardEnvironment,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
+) {
+    val codices = listOf(slide.top) + slide.runnersUp
+    var expandedId by rememberSaveable(slide.top.codexId) { mutableStateOf(slide.top.codexId) }
+    val byTime = slide.top.watchingMs > 0L
+    val max = (if (byTime) slide.top.watchingMs else slide.top.savedInYear.toLong()).coerceAtLeast(1L)
     WrappedSlideColumn {
         WrappedSlideTitle("Most-visited Codex")
-        Text(top.name, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-        WrappedCaption(codexSummary(top))
-        val covers = top.coverPosts.take(TOP_CODEX_COVERS)
-        if (covers.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                covers.forEach { post ->
-                    WrappedLivePost(post, environment, { onOpenPost(post.id) }, Modifier.weight(1f).aspectRatio(COLLAGE_ASPECT))
-                }
-                repeat(TOP_CODEX_COVERS - covers.size) { Spacer(Modifier.weight(1f)) }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            codices.forEachIndexed { index, codex ->
+                WrappedCodexAccordionItem(
+                    rank = index + 1,
+                    codex = codex,
+                    byTime = byTime,
+                    max = max,
+                    expanded = codex.codexId == expandedId,
+                    environment = environment,
+                    onExpand = { expandedId = codex.codexId },
+                    onOpenPosts = onOpenPosts,
+                    recoverPostMedia = recoverPostMedia,
+                )
             }
         }
-        if (slide.runnersUp.isNotEmpty()) WrappedCodexRunnersUp(top, slide.runnersUp)
+    }
+}
+
+@Composable
+private fun WrappedCodexAccordionItem(
+    rank: Int,
+    codex: WrappedCodexHighlight,
+    byTime: Boolean,
+    max: Long,
+    expanded: Boolean,
+    environment: FeedCardEnvironment,
+    onExpand: () -> Unit,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
+) {
+    val metric = codexMetricValue(codex, byTime)
+    val container = if (expanded) MaterialTheme.colorScheme.surface else Color.Transparent
+    val pad = if (expanded) 12.dp else 4.dp
+    Column(
+        Modifier.fillMaxWidth().clip(WrappedTileShape).background(container)
+            .clickable(enabled = !expanded, role = Role.Tab, onClick = onExpand).padding(pad),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WrappedCodexAccordionHeader(rank, codex.name, codexMetricLabel(metric, byTime), metric.toFloat() / max, expanded)
+        if (expanded) WrappedCodexExpandedBody(codex, environment, onOpenPosts, recoverPostMedia)
+    }
+}
+
+@Composable
+private fun WrappedCodexAccordionHeader(rank: Int, name: String, metricLabel: String, fraction: Float, expanded: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            WrappedRank(rank)
+            Text(
+                name,
+                Modifier.weight(1f),
+                style = if (expanded) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            WrappedCaption(metricLabel)
+        }
+        WrappedMeter(fraction, StatsPalette.Codex)
+    }
+}
+
+private fun codexMetricValue(codex: WrappedCodexHighlight, byTime: Boolean): Long =
+    if (byTime) codex.watchingMs else codex.savedInYear.toLong()
+
+@Composable
+private fun codexMetricLabel(metric: Long, byTime: Boolean): String =
+    if (byTime) formatStatsDuration(metric) else "${formatCount(metric)} added"
+
+@Composable
+private fun WrappedCodexExpandedBody(
+    codex: WrappedCodexHighlight,
+    environment: FeedCardEnvironment,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
+) {
+    val summary = codexSummary(codex)
+    if (summary.isNotEmpty()) WrappedCaption(summary)
+    val covers = codex.coverPosts.take(TOP_CODEX_COVERS)
+    if (covers.isNotEmpty()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            covers.forEachIndexed { index, post ->
+                WrappedLivePost(
+                    post, environment,
+                    wrappedOpenPostsAction(covers, index, onOpenPosts),
+                    Modifier.weight(1f).aspectRatio(COLLAGE_ASPECT),
+                    recoverPostMedia = recoverPostMedia,
+                )
+            }
+            repeat(TOP_CODEX_COVERS - covers.size) { Spacer(Modifier.weight(1f)) }
+        }
     }
 }
 
@@ -65,31 +165,6 @@ private fun codexSummary(codex: WrappedCodexHighlight): String = listOfNotNull(
     codex.opens.takeIf { it > 0L }?.let { "${formatCount(it)} ${plural(it, "open")}" },
     codex.savedInYear.takeIf { it > 0 }?.let { "${formatCount(it)} added" },
 ).joinToString(" · ")
-
-@Composable
-private fun WrappedCodexRunnersUp(top: WrappedCodexHighlight, runnersUp: List<WrappedCodexHighlight>) {
-    val byTime = top.watchingMs > 0L
-    val max = (if (byTime) top.watchingMs else top.savedInYear.toLong()).coerceAtLeast(1L)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        runnersUp.forEachIndexed { index, codex ->
-            val metric = if (byTime) codex.watchingMs else codex.savedInYear.toLong()
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    WrappedRank(index + 2)
-                    Text(
-                        codex.name,
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    WrappedCaption(if (byTime) formatStatsDuration(metric) else "${formatCount(metric)} added")
-                }
-                WrappedMeter(metric.toFloat() / max, StatsPalette.Codex)
-            }
-        }
-    }
-}
 
 @Composable
 private fun WrappedRank(rank: Int) {
@@ -102,32 +177,63 @@ private fun WrappedRank(rank: Int) {
 }
 
 @Composable
-internal fun WrappedMostRevisitedSlide(slide: WrappedSlide.MostRevisited, environment: FeedCardEnvironment, onOpenPost: (PostId) -> Unit) {
+internal fun WrappedMostRevisitedSlide(
+    slide: WrappedSlide.MostRevisited,
+    environment: FeedCardEnvironment,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
+) {
+    val featuredPosts = slide.posts.map(WrappedRevisitedPost::featured)
+    val columns = if (slide.posts.size == 1) 1 else 2
     WrappedSlideColumn {
         WrappedSlideTitle("Most revisited")
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            slide.posts.forEachIndexed { index, revisited -> WrappedRevisitedRow(index + 1, revisited, environment, onOpenPost) }
+            slide.posts.withIndex().toList().chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { (index, revisited) ->
+                        WrappedRevisitedCard(
+                            rank = index + 1,
+                            revisited = revisited,
+                            environment = environment,
+                            onOpen = wrappedOpenAction(featuredPosts, index, onOpenPosts),
+                            recoverPostMedia = recoverPostMedia,
+                            wide = columns == 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (row.size < columns) Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun WrappedRevisitedRow(rank: Int, revisited: WrappedRevisitedPost, environment: FeedCardEnvironment, onOpenPost: (PostId) -> Unit) {
+private fun WrappedRevisitedCard(
+    rank: Int,
+    revisited: WrappedRevisitedPost,
+    environment: FeedCardEnvironment,
+    onOpen: (() -> Unit)?,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
+    wide: Boolean,
+    modifier: Modifier,
+) {
     val featured = revisited.featured
-    val postId = wrappedPostId(featured)
-    val open = postId?.let { { onOpenPost(it) } }
-    val source = postId?.source?.displayName()
-    Row(
-        Modifier.fillMaxWidth().then(if (open != null) Modifier.clickable(onClick = open) else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WrappedRank(rank)
-        WrappedPostMedia(featured, environment, null, Modifier.size(56.dp).clearAndSetSemantics {})
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val source = wrappedPostId(featured)?.source?.displayName()
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        WrappedPostMedia(
+            featured, environment, onOpen,
+            Modifier.fillMaxWidth().aspectRatio(if (wide) REVISITED_WIDE_ASPECT else REVISITED_ASPECT),
+            recoverPostMedia = recoverPostMedia,
+        )
+        Column(
+            Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
-                featured.label ?: source.orEmpty(),
-                style = MaterialTheme.typography.bodyLarge,
+                "#$rank  ${featured.label ?: source.orEmpty()}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -142,9 +248,104 @@ private fun WrappedRevisitedRow(rank: Int, revisited: WrappedRevisitedPost, envi
     }
 }
 
+private enum class WrappedSourceTab(val label: String) { WATCHED("Watched"), SAVED("Saved") }
+
+@Composable
+internal fun WrappedSourcesSlide(
+    slide: WrappedSlide.Sources,
+    environment: FeedCardEnvironment,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
+) {
+    val defaultTab = if (slide.watchedSources.isNotEmpty()) WrappedSourceTab.WATCHED else WrappedSourceTab.SAVED
+    var tab by rememberSaveable(defaultTab) { mutableStateOf(defaultTab) }
+    val rows = if (tab == WrappedSourceTab.WATCHED) slide.watchedSources else slide.savedSources
+    WrappedSlideColumn {
+        WrappedSlideTitle("Top sources")
+        if (slide.watchedSources.isNotEmpty() && slide.savedSources.isNotEmpty()) {
+            StatsSegments(WrappedSourceTab.entries, tab, WrappedSourceTab::label) { tab = it }
+        }
+        WrappedSourceBars(rows, if (tab == WrappedSourceTab.WATCHED) StatsPalette.Watching else StatsPalette.Browsing)
+        if (slide.topPostsBySource.isNotEmpty()) {
+            WrappedSourceHighlightsGrid(slide.topPostsBySource, environment, onOpenPosts, recoverPostMedia)
+        }
+    }
+}
+
+@Composable
+private fun WrappedSourceBars(rows: List<WrappedSourceCount>, accent: Color) {
+    val max = rows.maxOfOrNull(WrappedSourceCount::count)?.coerceAtLeast(1L) ?: 1L
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.forEach { row ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SourceLogo(row.source, size = 18.dp)
+                    Text(
+                        row.source.displayName(),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    WrappedCaption("${row.percentage}% · ${formatCount(row.count)}")
+                }
+                WrappedMeter(row.count.toFloat() / max, accent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WrappedSourceHighlightsGrid(
+    highlights: List<WrappedSourceHighlight>,
+    environment: FeedCardEnvironment,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
+) {
+    val posts = highlights.map(WrappedSourceHighlight::topPost)
+    val columns = if (highlights.size == 1) 1 else 2
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        highlights.withIndex().toList().chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { (index, item) ->
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WrappedPostMedia(
+                            item.topPost, environment, wrappedOpenAction(posts, index, onOpenPosts),
+                            Modifier.fillMaxWidth().aspectRatio(if (columns == 1) REVISITED_WIDE_ASPECT else 1f),
+                            recoverPostMedia = recoverPostMedia,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SourceLogo(item.source, size = 15.dp)
+                            Text(
+                                item.source.displayName(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        WrappedCaption(sourceHighlightCaption(item))
+                    }
+                }
+                if (row.size < columns) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun sourceHighlightCaption(item: WrappedSourceHighlight): String = listOfNotNull(
+    item.watchedCount.takeIf { it > 0L }?.let { "${formatCount(it)} watched" },
+    item.savedCount.takeIf { it > 0 }?.let { "${formatCount(it)} saved" },
+).joinToString(" · ")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WrappedTagsSlide(slide: WrappedSlide.Tags) {
+internal fun WrappedTagsSlide(
+    slide: WrappedSlide.Tags,
+    onOpenCreator: (CreatorProfile) -> Unit,
+    canOpenCreator: (CreatorProfile) -> Boolean = { true },
+) {
     WrappedSlideColumn {
         WrappedSlideTitle("Tags & creators")
         if (slide.distinctiveTags.isNotEmpty()) {
@@ -161,12 +362,17 @@ internal fun WrappedTagsSlide(slide: WrappedSlide.Tags) {
                 }
             }
         }
-        WrappedCreatorContrast(slide)
+        slide.topCreator?.let { WrappedTopCreatorCard(it, onOpenCreator, canOpenCreator) }
         if (slide.quarters.isNotEmpty()) {
-            WrappedSlideTitle("Top tag each quarter")
+            WrappedSlideTitle("Top tag by season")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2) {
                 slide.quarters.forEach { quarter ->
-                    WrappedNoteCard("Q${quarter.quarter}", quarter.tag, "${formatCount(quarter.postCount)} ${plural(quarter.postCount, "save")}", Modifier.weight(1f))
+                    WrappedNoteCard(
+                        quarterMonthRange(quarter.quarter),
+                        quarter.tag,
+                        "${formatCount(quarter.postCount)} ${plural(quarter.postCount, "save")}",
+                        Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -174,18 +380,40 @@ internal fun WrappedTagsSlide(slide: WrappedSlide.Tags) {
 }
 
 @Composable
-private fun WrappedCreatorContrast(slide: WrappedSlide.Tags) {
-    val creator = slide.topCreator
-    val contrast = slide.sourceContrast
-    if (creator == null && contrast == null) return
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        creator?.let {
-            WrappedNoteCard("Top saved creator", it.name, "${formatCount(it.postCount)} ${plural(it.postCount, "post")}", Modifier.weight(1f))
+private fun WrappedTopCreatorCard(
+    creator: WrappedCreator,
+    onOpenCreator: (CreatorProfile) -> Unit,
+    canOpenCreator: (CreatorProfile) -> Boolean,
+) {
+    val openable = creator.profile?.takeIf(canOpenCreator)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(WrappedTileShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .then(if (openable != null) Modifier.clickable(role = Role.Button) { onOpenCreator(openable) } else Modifier)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        creator.source?.let { SourceLogo(it, size = 22.dp) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Top saved creator", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(creator.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            WrappedCaption("${formatCount(creator.postCount)} ${plural(creator.postCount, "post")}")
         }
-        contrast?.let {
-            WrappedNoteCard("Watched vs. saved", "${it.watched.displayName()} watched", "${it.saved.displayName()} saved", Modifier.weight(1f))
+        if (openable != null) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+internal fun quarterMonthRange(quarter: Int): String = when (quarter) {
+    1 -> "Jan–Mar"
+    2 -> "Apr–Jun"
+    3 -> "Jul–Sep"
+    4 -> "Oct–Dec"
+    else -> "Q$quarter"
 }
 
 @Composable
@@ -204,21 +432,31 @@ private fun WrappedNoteCard(label: String, value: String, detail: String?, modif
 @Composable
 internal fun WrappedSeriesSlide(slide: WrappedSlide.SeriesHistory) {
     val words = SeriesWords.of(slide.kind)
+    val maxEntries = slide.hero.entriesRead.coerceAtLeast(1)
     WrappedSlideColumn {
         WrappedSlideTitle(words.title, words.accent)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WrappedStatTile(formatCount(slide.entriesRead), words.entriesLabel, Modifier.weight(1f), words.accent)
             WrappedStatTile(formatCount(slide.seriesCount), words.seriesLabel, Modifier.weight(1f))
-            slide.timeMs?.let { WrappedStatTile(formatStatsDuration(it), "Time in Theoria", Modifier.weight(1f)) }
+            seriesTimeTile(slide)?.let { (value, label) -> WrappedStatTile(value, label, Modifier.weight(1f)) }
         }
         WrappedSeriesHero(slide.hero, words)
         if (slide.runnersUp.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 slide.runnersUp.forEachIndexed { index, highlight ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WrappedRank(index + 2)
-                        Text(highlight.series.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        WrappedCaption(formatCount(highlight.entriesRead))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            WrappedRank(index + 2)
+                            Text(
+                                highlight.series.title,
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            WrappedCaption(formatCount(highlight.entriesRead))
+                        }
+                        WrappedMeter(highlight.entriesRead.toFloat() / maxEntries, words.accent)
                     }
                 }
             }
@@ -229,6 +467,16 @@ internal fun WrappedSeriesSlide(slide: WrappedSlide.SeriesHistory) {
             }
         }
         if (slide.sharedAcrossProfiles) WrappedCaption("Shared across profiles")
+    }
+}
+
+private fun seriesTimeTile(slide: WrappedSlide.SeriesHistory): Pair<String, String>? {
+    val tracked = slide.timeMs
+    val estimated = slide.estimatedTimeMs
+    return when {
+        tracked != null -> formatStatsDuration(tracked) to "Time in Theoria"
+        estimated != null -> "~${formatStatsDuration(estimated)}" to "Est. watch time"
+        else -> null
     }
 }
 
@@ -278,5 +526,7 @@ private data class SeriesWords(
 }
 
 private const val COLLAGE_ASPECT = 3f / 4f
+private const val REVISITED_ASPECT = 3f / 4f
+private const val REVISITED_WIDE_ASPECT = 4f / 3f
 private const val SERIES_COVER_ASPECT = 2f / 3f
 private const val CHIP_ALPHA = 0.22f

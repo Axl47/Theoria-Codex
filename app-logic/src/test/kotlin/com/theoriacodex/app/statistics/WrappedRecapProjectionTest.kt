@@ -48,8 +48,9 @@ class WrappedRecapProjectionTest {
 
         assertEquals(
             listOf(
-                WrappedSlide.Cover::class, WrappedSlide.Time::class, WrappedSlide.Rhythm::class, WrappedSlide.Archiving::class,
-                WrappedSlide.MediaMix::class, WrappedSlide.TopCodex::class, WrappedSlide.MostRevisited::class, WrappedSlide.Tags::class,
+                WrappedSlide.Cover::class, WrappedSlide.Time::class, WrappedSlide.ArchivingRhythm::class,
+                WrappedSlide.MediaMix::class, WrappedSlide.TopCodex::class, WrappedSlide.MostRevisited::class,
+                WrappedSlide.Sources::class, WrappedSlide.Tags::class,
                 WrappedSlide.SeriesHistory::class, WrappedSlide.SeriesHistory::class, WrappedSlide.Summary::class,
             ),
             recap.slides.map { it::class },
@@ -72,14 +73,15 @@ class WrappedRecapProjectionTest {
         inputs.save("foreign", still("foreign") to at(4, 2))
         inputs.likes = listOf(like(liked, at(4, 1)))
 
-        val archiving = inputs.build().slide<WrappedSlide.Archiving>()!!
+        val archiving = inputs.build().slide<WrappedSlide.ArchivingRhythm>()!!
 
         assertEquals(2, archiving.savedPostCount)
         assertEquals(1, archiving.likedPostCount)
         assertEquals(1, archiving.codicesCreated)
-        assertEquals(statisticsPostKey(saved.id), archiving.bookends!!.first.key)
-        assertEquals(statisticsPostKey(liked.id), archiving.bookends!!.latest.key)
-        assertEquals(LocalDate.of(YEAR, 5, 1), archiving.bookends!!.latestSavedOn)
+        val bookends = requireNotNull(archiving.bookends)
+        assertEquals(statisticsPostKey(saved.id), bookends.first.key)
+        assertEquals(statisticsPostKey(liked.id), bookends.latest.key)
+        assertEquals(LocalDate.of(YEAR, 5, 1), bookends.latestSavedOn)
     }
 
     @Test
@@ -88,18 +90,20 @@ class WrappedRecapProjectionTest {
         val imported = (0 until 25).map { still("bulk$it") to at(1, 3, seconds = it.toLong()) }
         inputs.save("c1", *imported.toTypedArray())
 
-        assertNull(inputs.build().slide<WrappedSlide.Archiving>()!!.bookends)
-        assertNull(inputs.build().slide<WrappedSlide.Rhythm>())
+        val bulkOnly = inputs.build().slide<WrappedSlide.ArchivingRhythm>()!!
+        assertNull(bulkOnly.bookends)
+        assertNull(bulkOnly.busiestMonth)
+        assertNull(bulkOnly.busiestDay)
 
         val march = still("march")
         val june = still("june")
         inputs.save("c1", march to at(3, 1), june to at(6, 1))
-        val bookends = inputs.build().slide<WrappedSlide.Archiving>()!!.bookends!!
+        val rhythm = inputs.build().slide<WrappedSlide.ArchivingRhythm>()!!
+        val bookends = requireNotNull(rhythm.bookends)
 
         assertEquals(statisticsPostKey(march.id), bookends.first.key)
         assertEquals(LocalDate.of(YEAR, 3, 1), bookends.firstSavedOn)
         assertEquals(statisticsPostKey(june.id), bookends.latest.key)
-        val rhythm = inputs.build().slide<WrappedSlide.Rhythm>()!!
         assertEquals(listOf(0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0), rhythm.monthlySaves)
         assertEquals(WrappedDayCount(LocalDate.of(YEAR, 3, 1), 1), rhythm.busiestDay)
     }
@@ -176,7 +180,7 @@ class WrappedRecapProjectionTest {
         ).associateWith { day } + (LocalDate.of(YEAR, 11, 5) to DailyActivity())
         inputs.statistics = LifetimeStatistics(history = history)
 
-        val rhythm = inputs.build().slide<WrappedSlide.Rhythm>()!!
+        val rhythm = inputs.build().slide<WrappedSlide.ArchivingRhythm>()!!
 
         assertEquals(listOf(1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0), rhythm.monthlySaves)
         assertEquals(Month.MARCH, rhythm.busiestMonth)
@@ -190,7 +194,7 @@ class WrappedRecapProjectionTest {
         val day = DailyActivity(totalForegroundMs = 5L)
         val inputs = WrappedInputs(statistics = LifetimeStatistics(history = mapOf(LocalDate.of(YEAR, 1, 1) to day, LocalDate.of(YEAR, 1, 2) to day)))
 
-        assertNull(inputs.build().slide<WrappedSlide.Rhythm>())
+        assertNull(inputs.build().slide<WrappedSlide.ArchivingRhythm>())
     }
 
     @Test
@@ -308,7 +312,7 @@ class WrappedRecapProjectionTest {
             series = listOf(
                 seriesActivity("custom_mihon_1", "/m/a", "Alpha", listOf("Action", "Drama"), listOf(at(1, 1), at(1, 2), at(1, 3))),
                 seriesActivity("custom_mihon_1", "/m/b", "Beta", listOf("action", "Comedy"), listOf(at(2, 1))),
-                seriesActivity("custom_aniyomi_2", "/a/x", "Xeno", listOf("Action"), listOf(at(3, 1), at(3, 2))),
+                seriesActivity("custom_aniyomi_2", "/a/x", "Xeno", listOf("Action"), listOf(at(3, 1), at(3, 2)), lengthMs = 1_440_000L),
             ),
         )
 
@@ -321,10 +325,64 @@ class WrappedRecapProjectionTest {
         assertEquals(listOf("Beta"), manga.runnersUp.map { it.series.title })
         assertEquals(listOf("Action", "Comedy", "Drama"), manga.topGenres)
         assertNull(manga.timeMs)
+        assertNull(manga.estimatedTimeMs)
         assertEquals(false, manga.sharedAcrossProfiles)
         assertEquals(SeriesKind.ANIME, anime.kind)
         assertEquals(2, anime.entriesRead)
+        assertEquals(2_880_000L, anime.estimatedTimeMs)
         assertEquals(4 to 2, recap.slide<WrappedSlide.Summary>()!!.let { it.chaptersRead to it.episodesWatched })
+    }
+
+    @Test
+    fun `anime estimated watch time ignores oversized corrupted episode lengths without overflowing`() {
+        val inputs = WrappedInputs(
+            series = listOf(
+                seriesActivity("custom_aniyomi_2", "/a/valid", "Valid", emptyList(), listOf(at(3, 1)), lengthMs = 1_440_000L),
+                seriesActivity("custom_aniyomi_2", "/a/bad", "Corrupt", emptyList(), listOf(at(3, 2)), lengthMs = Long.MAX_VALUE),
+            ),
+        )
+
+        val anime = inputs.build().slides.filterIsInstance<WrappedSlide.SeriesHistory>().single()
+
+        assertEquals(1_440_000L, anime.estimatedTimeMs)
+    }
+
+    @Test
+    fun `series history keeps up to ten entries and sources slide ranks providers with top posts`() {
+        val inputs = WrappedInputs(
+            statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.PIXIV to 50L, SourceKey.GELBOORU to 10L)),
+            series = (1..12).map { index ->
+                seriesActivity("custom_mihon_1", "/m/$index", "Series $index", emptyList(), (1..(13 - index)).map { at(1, it) })
+            },
+        )
+        val pixivTop = still("p1", SourceKey.PIXIV)
+        val gelTop = still("g1", SourceKey.GELBOORU)
+        inputs.save("c1", pixivTop to at(3, 1), gelTop to at(3, 2))
+
+        val recap = inputs.build()
+        val manga = recap.slides.filterIsInstance<WrappedSlide.SeriesHistory>().single()
+        val sources = recap.slide<WrappedSlide.Sources>()!!
+
+        assertEquals(9, manga.runnersUp.size)
+        assertEquals(listOf(SourceKey.PIXIV, SourceKey.GELBOORU), sources.watchedSources.map(WrappedSourceCount::source))
+        assertEquals(listOf(SourceKey.PIXIV, SourceKey.GELBOORU), sources.topPostsBySource.map(WrappedSourceHighlight::source))
+        assertEquals(pixivTop, sources.topPostsBySource.first().topPost.post)
+    }
+
+    @Test
+    fun `saturated watched counts never overflow source rankings or hide watched rows`() {
+        val inputs = WrappedInputs(
+            statistics = LifetimeStatistics(
+                watchedBySource = mapOf(SourceKey.PIXIV to Long.MAX_VALUE, SourceKey.GELBOORU to Long.MAX_VALUE),
+            ),
+        )
+        inputs.save("c1", still("p1", SourceKey.PIXIV) to at(3, 1), still("g1", SourceKey.GELBOORU) to at(3, 2), still("g2", SourceKey.GELBOORU) to at(3, 3))
+
+        val sources = inputs.build().slide<WrappedSlide.Sources>()!!
+
+        assertEquals(listOf(SourceKey.GELBOORU, SourceKey.PIXIV), sources.watchedSources.map(WrappedSourceCount::source))
+        assertEquals(listOf(50, 50), sources.watchedSources.map(WrappedSourceCount::percentage))
+        assertEquals(listOf(SourceKey.GELBOORU, SourceKey.PIXIV), sources.topPostsBySource.map(WrappedSourceHighlight::source))
     }
 
     @Test

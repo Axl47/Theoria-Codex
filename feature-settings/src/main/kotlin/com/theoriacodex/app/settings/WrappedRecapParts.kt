@@ -40,6 +40,7 @@ import com.theoriacodex.app.statistics.WrappedFeaturedPost
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
 import com.theoriacodex.app.ui.components.FeedPostCard
 import com.theoriacodex.app.viewer.decodeViewerPostId
+import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.io.File
@@ -78,6 +79,28 @@ internal fun percentOf(part: Long, total: Long): Int = if (total <= 0L) 0 else (
 internal fun plural(count: Number, one: String, many: String = "${one}s"): String = if (count.toLong() == 1L) one else many
 
 internal fun wrappedPostId(featured: WrappedFeaturedPost): PostId? = featured.post?.id ?: decodeViewerPostId(featured.key)
+
+internal fun wrappedOpenAction(
+    posts: List<WrappedFeaturedPost>,
+    index: Int,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+): (() -> Unit)? {
+    val target = posts.getOrNull(index)?.let(::wrappedPostId) ?: return null
+    val ids = posts.mapNotNull(::wrappedPostId).distinct()
+    val targetIndex = ids.indexOf(target).takeIf { it >= 0 } ?: return null
+    return { onOpenPosts(ids, targetIndex) }
+}
+
+internal fun wrappedOpenPostsAction(
+    posts: List<Post>,
+    index: Int,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+): (() -> Unit)? {
+    val target = posts.getOrNull(index)?.id ?: return null
+    val ids = posts.map(Post::id).distinct()
+    val targetIndex = ids.indexOf(target).takeIf { it >= 0 } ?: return null
+    return { onOpenPosts(ids, targetIndex) }
+}
 
 internal fun LocalDate.wrappedShortDate(): String = format(DateTimeFormatter.ofPattern("MMM d"))
 
@@ -205,10 +228,11 @@ internal fun WrappedPostMedia(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     shape: Shape = WrappedMediaShape,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
 ) {
     val post = featured.post
     if (post != null) {
-        WrappedLivePost(post, environment, onClick, modifier, shape)
+        WrappedLivePost(post, environment, onClick, modifier, shape, recoverPostMedia)
         return
     }
     val fallback = featured.fallbackThumbnailPath?.let(::File)
@@ -229,6 +253,7 @@ internal fun WrappedLivePost(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     shape: Shape = WrappedMediaShape,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
 ) {
     Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)) {
         FeedPostCard(
@@ -238,6 +263,8 @@ internal fun WrappedLivePost(
             onLongPress = null,
             showTitle = false,
             likeEnabled = false,
+            refreshOnPreviewError = true,
+            recoverPostMedia = recoverPostMedia,
             bareMedia = true,
             modifier = Modifier.fillMaxSize(),
         )

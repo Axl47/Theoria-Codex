@@ -55,12 +55,19 @@ internal fun item(codexId: String, post: Post, savedAt: Long): CodexItem = Codex
 
 internal fun like(post: Post, at: Long): LikedPost = LikedPost(PROFILE, post.id, at, emptyList())
 
-internal fun seriesActivity(source: String, address: String, title: String, genres: List<String>, readAt: List<Long>): SeriesYearActivity {
+internal fun seriesActivity(
+    source: String,
+    address: String,
+    title: String,
+    genres: List<String>,
+    readAt: List<Long>,
+    lengthMs: Long? = null,
+): SeriesYearActivity {
     val id = SeriesId(SourceKey.parseOrThrow(source), address)
     return SeriesYearActivity(
         StoredSeries(Series(id, title, coverUrl = "https://cover.test$address.jpg", genres = genres)),
         readAt.mapIndexed { index, time ->
-            StoredSeriesEntry(SeriesEntry("$address/$index", "Entry $index"), index, 0L, read = true, lastReadAtEpochMs = time)
+            StoredSeriesEntry(SeriesEntry("$address/$index", "Entry $index"), index, 0L, read = true, length = lengthMs, lastReadAtEpochMs = time)
         },
     )
 }
