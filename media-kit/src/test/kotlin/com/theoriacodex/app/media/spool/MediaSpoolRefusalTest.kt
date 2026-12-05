@@ -170,11 +170,38 @@ class MediaSpoolRefusalTest {
     }
 
     @Test
-    fun `a whole GET answered with a 429 fails the entry once as that status (ADR 0226, 0233)`() = spoolTest {
-        val host = ScriptedMediaHost(gif(MIB)).apply { status = HTTP_TOO_MANY_REQUESTS }
-        val failure = spool(host).open(request, AdmissionRole.ACTIVE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
-        assertEquals(HTTP_TOO_MANY_REQUESTS, (failure as SpoolFailure.Http).code)
-        assertEquals(1, host.requests.size)
+    fun `a whole GET answered with a 5xx retries at once and one answered with a 429 retries after the backoff, and both complete once the host answers (ADR 0226, 0233)`() = spoolTest {
+        for (code in listOf(HTTP_UNAVAILABLE, HTTP_TOO_MANY_REQUESTS)) {
+            val bytes = gif(MIB)
+            val host = ScriptedMediaHost(bytes)
+            val sentAt = Collections.synchronizedList(mutableListOf<Long>())
+            host.onRequest = { sent, _ ->
+                if (sent.header("Range") == null) sentAt += System.nanoTime()
+                host.status = code.takeIf { host.requests.size == 1 }
+            }
+            val completed = spool(host, SpoolPolicy(backoffMs = BACKOFF_MS)).open(request, AdmissionRole.ACTIVE) { lease ->
+                lease.awaitComplete().readBytes()
+            }
+            assertArrayEquals("$code", bytes, completed)
+            assertEquals("$code", 2, host.wholeRequests)
+            val waited = sentAt[1] - sentAt[0] >= TimeUnit.MILLISECONDS.toNanos(BACKOFF_MS)
+            assertEquals("$code", code == HTTP_TOO_MANY_REQUESTS, waited)
+        }
+    }
+
+    @Test
+    fun `a whole GET that keeps answering a 5xx or a 429 fails as that status after four tries, a 429 marking the site rate limited, and any other refusal fails at once (ADR 0226, 0233)`() = spoolTest {
+        val tries = SpoolPolicy().maxFailures + 1
+        val rows = listOf(HTTP_UNAVAILABLE to tries, HTTP_SERVER_ERROR to tries, HTTP_TOO_MANY_REQUESTS to tries, HTTP_FORBIDDEN to 1, HTTP_NOT_FOUND to 1)
+        for ((code, requests) in rows) {
+            val host = ScriptedMediaHost(gif(MIB)).apply { status = code }
+            val failure = spool(host, SpoolPolicy(backoffMs = SHORT_BACKOFF_MS)).open(request, AdmissionRole.ACTIVE) { lease ->
+                runCatching { lease.awaitComplete() }.exceptionOrNull()
+            }
+            assertEquals("$code", code, (failure as SpoolFailure.Http).code)
+            assertEquals("$code", requests, host.requests.size)
+            assertEquals("$code", code == HTTP_TOO_MANY_REQUESTS, host.outages.isSiteRateLimited(URL))
+        }
     }
 
     private fun awaitStreamEnded(entry: SpoolEntry) {
@@ -192,7 +219,8 @@ class MediaSpoolRefusalTest {
         while (host.heldBodies.get() == 0 && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
     }
 
-    private fun spool(host: ScriptedMediaHost) = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS)
+    private fun spool(host: ScriptedMediaHost, policy: SpoolPolicy = SpoolPolicy()) =
+        MediaSpool(temporary.newFolder(), host.client, policy, scope = scope, stallMs = STALL_MS)
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
@@ -203,7 +231,13 @@ class MediaSpoolRefusalTest {
     private companion object {
         const val MIB = 1024 * 1024
         const val HELD = 100_000
+        const val HTTP_FORBIDDEN = 403
+        const val HTTP_NOT_FOUND = 404
         const val HTTP_TOO_MANY_REQUESTS = 429
+        const val HTTP_SERVER_ERROR = 500
+        const val HTTP_UNAVAILABLE = 503
+        const val BACKOFF_MS = 1_000L
+        const val SHORT_BACKOFF_MS = 20L
         const val STALL_MS = 200L
         const val REFUSAL_MS = 5_000L
         const val LIVE_STREAM_MS = 1_500L

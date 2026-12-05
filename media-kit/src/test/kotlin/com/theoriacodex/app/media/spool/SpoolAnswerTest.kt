@@ -35,6 +35,21 @@ class SpoolAnswerTest {
     }
 
     @Test
+    fun `a whole GET and a range classify a 429 as throttled and a 5xx as unavailable through one refusal, and no other status (ADR 0233)`() {
+        val rows = listOf(
+            OK to null,
+            PARTIAL to null,
+            FOUND to null,
+            NOT_FOUND to null,
+            NOT_SATISFIABLE to null,
+            TOO_MANY_REQUESTS to RangeAnswer.Throttled,
+            SERVER_ERROR to RangeAnswer.Unavailable,
+            UNAVAILABLE to RangeAnswer.Unavailable,
+        )
+        rows.forEach { (code, expected) -> assertEquals("$code", expected, answer(code).refusal()) }
+    }
+
+    @Test
     fun `a range answered from another redirect target than the head's, a changed query included, is not used and refuses ranges, whatever it carries (ADR 0233)`() {
         val rows = listOf(
             answer(PARTIAL, "ETag" to ETAG, url = "https://media.test/b.gif") to RangeAnswer.Ignored,
@@ -120,8 +135,10 @@ class SpoolAnswerTest {
         const val OK = 200
         const val PARTIAL = 206
         const val FOUND = 302
+        const val NOT_FOUND = 404
         const val NOT_SATISFIABLE = 416
         const val TOO_MANY_REQUESTS = 429
+        const val SERVER_ERROR = 500
         const val UNAVAILABLE = 503
     }
 }

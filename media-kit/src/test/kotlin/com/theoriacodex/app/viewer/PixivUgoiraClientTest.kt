@@ -378,11 +378,12 @@ class PixivUgoiraClientTest {
         })
 
         assertTrue(client.load("retried", UgoiraSizeBucket.CARD).isSuccess)
-        listOf(metadataAt, zipAt).forEach { times ->
-            assertEquals(3, times.size)
-            val waits = times.zipWithNext { earlier, later -> (later - earlier) / 1_000_000 }
-            assertTrue("Each retry waits, and longer than the last: $waits", waits[0] >= 50 && waits[1] > waits[0])
-        }
+        assertEquals(3, metadataAt.size)
+        val metadataWaits = metadataAt.zipWithNext { earlier, later -> (later - earlier) / 1_000_000 }
+        assertTrue("Each retry waits, and longer than the last: $metadataWaits", metadataWaits[0] >= 50 && metadataWaits[1] > metadataWaits[0])
+        assertEquals(3, zipAt.size)
+        val zipWaits = zipAt.zipWithNext { earlier, later -> (later - earlier) / 1_000_000 }
+        assertTrue("The spool waits out a 429 before its next try: $zipWaits", zipWaits[0] >= 50)
 
         val failing = ScriptedMediaHost(ByteArray(0)).apply { status = 500 }
         assertTrue(temporaryFolder.fixtureClient(host = failing).load("down", UgoiraSizeBucket.CARD).isFailure)
