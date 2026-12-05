@@ -153,13 +153,15 @@ def git(*arguments: str) -> str:
 
 
 def affects_checks(path: str) -> bool:
-    """False only for files no build or check reads: prose outside source trees, release notes, the
-    `site/` web pages, and workflows other than Verify. No check reads Markdown (jscpd scans only Kotlin)."""
+    """False only for files no build or check reads: Markdown outside source trees and the ADRs, release notes,
+    the agent skills in `.codex/`, and GitHub settings outside `.github/workflows/`, every file of which the
+    Python tests or the ADRs may read. The only Markdown a check reads is the ADRs (check_adrs.py); jscpd
+    scans only Kotlin."""
     if path.startswith(".github/"):
-        return path == ".github/workflows/verify.yml"
-    if path.startswith(("release-notes/", "site/")):
+        return path.startswith(".github/workflows/")
+    if path.startswith(("release-notes/", ".codex/")):
         return False
-    return not path.endswith(".md") or "/src/" in f"/{path}"
+    return not path.endswith(".md") or "/src/" in f"/{path}" or path.startswith("docs/adr/")
 
 
 def input_key(listing: str) -> str:
@@ -187,7 +189,7 @@ def is_verified(kind: str, commit: str = "HEAD") -> bool:
     if is_recorded(kind, commit):
         return True
     try:
-        changed = git("diff", "--name-only", f"{commit}^", commit).splitlines()
+        changed = git("diff", "--name-only", "--no-renames", f"{commit}^", commit).splitlines()
         build_diff = git("diff", "--unified=0", f"{commit}^", commit, "--", APP_BUILD)
     except subprocess.CalledProcessError:  # A root commit, or a shallow clone without the parent.
         return False

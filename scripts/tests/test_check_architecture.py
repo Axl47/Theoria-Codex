@@ -435,7 +435,7 @@ class CoverageBoundariesTest(unittest.TestCase):
             "settings.gradle.kts": 'include(":app-logic")\n',
             "build.gradle.kts": 'kover(project(":app-logic"))\n',
             "scripts/check.sh": ":app-logic:detektMain --boundaries config/quality/coverage-boundaries.json\n",
-            ".github/workflows/verify.yml": "app-logic/build/reports/detekt/\n",
+            ".github/workflows/verify.yml": "*/build/reports/detekt/\n",
         }
         message = "config/quality/coverage-boundaries.json must include app-logic"
         with main_sources({**gates, "config/quality/coverage-boundaries.json": '{"includeModules":["core-data","app-logic"]}'}):

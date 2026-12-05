@@ -62,13 +62,13 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
                 "connected-tests",
                 connected,
                 "run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :core-data-android:assembleDebugAndroidTest :media-kit:assembleDebugAndroidTest",
-                "uses: reactivecircus/android-emulator-runner@v2",
+                "uses: reactivecircus/android-emulator-runner@",
             ),
             (
                 "release-acceptance",
                 acceptance,
                 "run: ./gradlew :app:assembleReleaseAcceptance",
-                "uses: reactivecircus/android-emulator-runner@v2",
+                "uses: reactivecircus/android-emulator-runner@",
             ),
         ):
             with self.subTest(job=name):
