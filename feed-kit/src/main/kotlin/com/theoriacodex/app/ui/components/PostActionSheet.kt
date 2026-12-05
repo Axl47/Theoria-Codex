@@ -63,7 +63,7 @@ fun PostActionSheet(
     shownCreator: CreatorProfile? = null,
     tagContent: @Composable () -> Unit,
 ) {
-    PreloadCodexSaveRelevance(post, saveToCodexQuery)
+    PreloadCodexSaveRelevance(post, saveToCodexQuery, analyse = onSaveToCodex != null)
 
     var showingTerms by rememberSaveable { mutableStateOf(false) }
     if (showingTerms) {

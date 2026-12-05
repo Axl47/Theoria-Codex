@@ -143,8 +143,33 @@ class CodexSaveRelevanceLoaderTest {
         assertTrue(scores.last().getValue("target") > 0.0)
     }
 
-    private fun likeness(answer: (Boolean) -> Map<String, List<Float>>) = object : PictureLikeness {
-        override val ready = MutableStateFlow(true)
+    @Test fun `the look follows Library changes and only analyses while a Save entry is open (ADR 0243)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex("target", "Target")
+        val ready = MutableStateFlow(false)
+        val asked = mutableListOf<Boolean>()
+        val library = MutableStateFlow(mapOf("target" to saved("cat")))
+        val loader = CodexSaveRelevanceLoader(
+            repository, backgroundScope, StandardTestDispatcher(testScheduler), likeness = likeness(ready) { asked += it; emptyMap() },
+        ) { library }
+        val posts = listOf(post("one", "cat"))
+
+        val entry = backgroundScope.launch { loader.observe(posts, null, analyse = true).collect() }
+        backgroundScope.launch { loader.observe(posts, null).collect() }
+        runCurrent()
+        entry.cancel()
+        runCurrent()
+        ready.value = true
+        runCurrent()
+        assertEquals(listOf(false), asked)
+
+        library.value = mapOf("target" to saved("cat") + post("new", "cat"))
+        runCurrent()
+        assertEquals(listOf(false, false), asked)
+    }
+
+    private fun likeness(ready: MutableStateFlow<Boolean> = MutableStateFlow(true), answer: (Boolean) -> Map<String, List<Float>>) = object : PictureLikeness {
+        override val ready = ready
         override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
         override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
         override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()

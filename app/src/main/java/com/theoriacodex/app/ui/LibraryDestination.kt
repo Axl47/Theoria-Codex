@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -233,7 +234,7 @@ internal fun CodexLibraryDestination(
             librarySort = state.librarySort,
             libraryUsage = state.libraryUsage,
             observeCleaningMatches = state.observeCleaningMatches,
-            observeCleaningCopies = shell.cleaningCopies(),
+            observeCleaningCopies = remember(shell) { shell.cleaningCopies() },
             onLibrarySortChange = { sort ->
                 shell.scope.launch { shell.data.settingsRepository.updateSettings { it.copy(codexLibrarySort = sort) } }
             },

@@ -67,7 +67,7 @@ class CodexSaveRelevanceLoader(
             try {
                 emitAll(lookup.scores.filterNotNull())
             } finally {
-                release(request, lookup)
+                release(request, lookup, analyse)
             }
         }
     }
@@ -78,14 +78,15 @@ class CodexSaveRelevanceLoader(
 
     private fun acquire(request: Request, analyse: Boolean): Lookup = synchronized(requests) {
         requests.getOrPut(request) { start(request) }.apply {
-            if (analyse) analysing.value = true
+            if (analyse && explicit++ == 0) analysing.value = true
             collectors++
             expiry?.cancel()
             expiry = null
         }
     }
 
-    private fun release(request: Request, lookup: Lookup) = synchronized(requests) {
+    private fun release(request: Request, lookup: Lookup, analyse: Boolean) = synchronized(requests) {
+        if (analyse && --lookup.explicit == 0) lookup.analysing.value = false
         if (--lookup.collectors > 0) return@synchronized
         lookup.expiry = scope.launch {
             delay(RETAIN_MS)
@@ -113,10 +114,9 @@ class CodexSaveRelevanceLoader(
     private fun looks(posts: List<Post>, analysing: StateFlow<Boolean>): Flow<Look> {
         fun look(visual: Map<String, Double>?) = Look(visual, posts.mapNotNull { post -> incoming(post.id)?.let { post.id to it } }.toMap())
         val engine = likeness ?: return flow { emit(look(null)) }
-        val codexIds = library.map { it.codexIds }.distinctUntilChanged()
-        return combine(engine.ready, analysing, codexIds, ::Triple).transformLatest { (ready, analyse, ids) ->
+        return combine(engine.ready, analysing, library, ::Triple).transformLatest { (ready, analyse, saved) ->
             if (!ready) return@transformLatest emit(look(null))
-            emit(look(runCatchingPreservingCancellation { engine.saveLikeness(posts, analyse, ids) }.getOrNull()?.let(::codexVisualEvidence)))
+            emit(look(runCatchingPreservingCancellation { engine.saveLikeness(posts, analyse, saved.codexIds) }.getOrNull()?.let(::codexVisualEvidence)))
         }.onStart { emit(look(null)) }.distinctUntilChanged()
     }
 
@@ -126,14 +126,15 @@ class CodexSaveRelevanceLoader(
 
     private class Lookup(val scope: CoroutineScope, val scores: StateFlow<Map<String, Double>?>, val analysing: MutableStateFlow<Boolean>) {
         var collectors = 0
+        var explicit = 0
         var expiry: Job? = null
     }
 }
 
 @Composable
-fun PreloadCodexSaveRelevance(post: Post, query: Query? = null) {
+fun PreloadCodexSaveRelevance(post: Post, query: Query? = null, analyse: Boolean = true) {
     val loader = LocalCodexSaveRelevanceLoader.current ?: return
-    remember(loader, post, query) { loader.observe(listOf(post), query, analyse = true) }
+    remember(loader, post, query, analyse) { loader.observe(listOf(post), query, analyse) }
         .collectAsStateWithLifecycle(emptyMap())
 }
 

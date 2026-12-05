@@ -123,14 +123,14 @@ internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post): TrailPa
 internal fun librarySimilarTrailPager(
     likeness: PictureLikeness,
     seed: Post,
-    exclude: Set<PostId>,
     filters: SearchVisibilityFilters,
     saved: suspend (PostId) -> Post?,
+    isCopy: (Post) -> Boolean,
 ): TrailPager = TrailPager {
-    val found = likeness.similar(seed, LIBRARY_CANDIDATES, analyse = true, exclude) as? LikenessSearch.Found ?: error("Library likeness unavailable")
+    val found = likeness.similar(seed, LIBRARY_CANDIDATES, analyse = true) as? LikenessSearch.Found ?: error("Library likeness unavailable")
     val shown = ArrayList<Post>(LIBRARY_LEVEL_SIZE)
     for (match in found.matches) {
-        val post = saved(match.postId) ?: continue
+        val post = saved(match.postId)?.takeUnless(isCopy) ?: continue
         if (filterSearchResults(listOf(post), filters, emptySet(), emptySet()).isNotEmpty()) shown += post
         if (shown.size == LIBRARY_LEVEL_SIZE) break
     }

@@ -38,12 +38,12 @@ class CodexSaveRelevance(posts: List<Post>, searchQuery: Query? = null, private 
             tagWeight += weighted
         }
         val tagDensity = if (tagWeight == 0.0) 0.0 else tagMatches / (codex.size + SMALL_CODEX_POSTS) / tagWeight
-        val looks = visual?.let { tagDensity + VISUAL_WEIGHT * it }
-        if (groupQueries.isEmpty()) return looks?.coerceAtMost(MAX_UNSEARCHED_SCORE) ?: tagDensity
+        val looks = visual?.let { (tagDensity + VISUAL_WEIGHT * it).coerceAtMost(maxOf(tagDensity, MAX_UNSEARCHED_SCORE)) } ?: tagDensity
+        if (groupQueries.isEmpty()) return looks
         val matches = codex.matches(groupQueries)
         return WHOLE_QUERY_WEIGHT * matches.wholeQuery / codex.size +
             SEARCH_GROUP_WEIGHT * matches.groups / codex.size / groupQueries.size +
-            INCIDENTAL_TAG_WEIGHT * (looks?.coerceAtMost(1.0) ?: tagDensity)
+            INCIDENTAL_TAG_WEIGHT * looks
     }
 }
 

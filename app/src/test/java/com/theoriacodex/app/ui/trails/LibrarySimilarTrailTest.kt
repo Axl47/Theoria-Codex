@@ -63,25 +63,25 @@ class LibrarySimilarTrailTest {
         assertEquals(listOf<TrailRequest>(similar), opened)
     }
 
-    @Test fun `the Library level lists saved look-alikes in order, skips posts no longer saved, honours Animated only and stops at thirty (ADR 0243)`() =
+    @Test fun `the Library level lists saved look-alikes in order, skips posts no longer saved and the seed's file mirrors, honours Animated only and stops at thirty (ADR 0243)`() =
         runTest {
             val saved = (0 until 40).associate { index ->
                 val id = PostId(SourceKey.PIXIV, "p$index")
                 id to post(id.sourcePostId).copy(canonicalTags = if (index % 2 == 0) listOf("animated") else emptyList())
             }
             val likeness = FakeLikeness(LikenessSearch.Found(saved.keys.map { LibraryMatch(it, 0.9f) } + LibraryMatch(PostId(SourceKey.PIXIV, "gone"), 0.8f)))
-            val mirror = PostId(SourceKey.DANBOORU, "mirror")
+            val mirror: (Post) -> Boolean = { it.id.sourcePostId == "p1" }
 
-            val all = librarySimilarTrailPager(likeness, seed, setOf(mirror), libraryTrailFilters(SearchVisibilityFilters()), saved::get).next()
-            val animated = librarySimilarTrailPager(likeness, seed, emptySet(), SearchVisibilityFilters(animatedOnly = true), saved::get).next().posts
+            val all = librarySimilarTrailPager(likeness, seed, libraryTrailFilters(SearchVisibilityFilters()), saved::get, mirror).next()
+            val animated = librarySimilarTrailPager(likeness, seed, SearchVisibilityFilters(animatedOnly = true), saved::get) { false }.next().posts
 
-            assertEquals((0 until 30).map { "p$it" }, all.posts.map { it.id.sourcePostId })
+            assertEquals((0..30).map { "p$it" } - "p1", all.posts.map { it.id.sourcePostId })
             assertEquals(false, all.canLoadMore)
-            assertEquals(Triple(seed, setOf(mirror), true), likeness.asked.first())
+            assertEquals(seed to true, likeness.asked.first().let { it.first to it.third })
             assertEquals((0 until 40 step 2).map { "p$it" }, animated.map { it.id.sourcePostId })
             likeness.answer = LikenessSearch.Failed
             assertThrows(IllegalStateException::class.java) {
-                kotlinx.coroutines.runBlocking { librarySimilarTrailPager(likeness, seed, emptySet(), SearchVisibilityFilters(), saved::get).next() }
+                kotlinx.coroutines.runBlocking { librarySimilarTrailPager(likeness, seed, SearchVisibilityFilters(), saved::get) { false }.next() }
             }
         }
 

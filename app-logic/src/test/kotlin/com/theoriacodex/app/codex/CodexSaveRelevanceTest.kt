@@ -171,7 +171,7 @@ class CodexSaveRelevanceTest {
         assertTrue(CodexSaveRelevance(incoming).scoreEach(library, mapOf("copies" to 1.0)).values.all { it < SEARCH_SAVE_TIER })
     }
 
-    @Test fun `visual evidence rises from a same-kind picture to a copy, and none means today's scores exactly (ADR 0243)`() {
+    @Test fun `visual evidence rises from a same-kind picture to a copy, none means today's scores exactly, and a look elsewhere never lowers a Codex (ADR 0243)`() {
         assertEquals(0.0, saveVisualEvidence(listOf(0.8f, 0.7f)), 1e-6)
         assertEquals(0.5, saveVisualEvidence(listOf(0.875f)), 1e-6)
         assertEquals(1.0, saveVisualEvidence(listOf(0.99f, 0.95f)), 1e-6)
@@ -182,6 +182,10 @@ class CodexSaveRelevanceTest {
             val relevance = CodexSaveRelevance(incoming, search)
             assertEquals(library.codexIds.associateWith { relevance.score(if (it == "a") collection(2, listOf("yellow")) else collection(5, listOf("cat", "dog"), "b"), library.rarity) }, relevance.scoreEach(library, null))
         }
+        val big = SavedLibrary(mapOf("big" to collection(400, listOf("yellow")), "a" to collection(2, listOf("dog"), "a")))
+        val tagsOnly = CodexSaveRelevance(listOf(post("incoming", listOf("yellow")))).scoreEach(big).getValue("big")
+        assertTrue(tagsOnly > 0.99)
+        assertEquals(tagsOnly, CodexSaveRelevance(listOf(post("incoming", listOf("yellow")))).scoreEach(big, mapOf("a" to 1.0)).getValue("big"), 0.0)
     }
 
     private fun query(vararg tags: String) = emptySearchQuery().withIncludeTermsAsRequired(tags.map(::SearchTerm))

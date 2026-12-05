@@ -135,10 +135,12 @@ private suspend fun TheoriaShell.openLevel(
             ),
         )
         if (session != null) {
-            if (!stillOver(origin.entry, request.from)) throw CancellationException("The screen or post this trail was opened from is gone")
-            if (activeProfileId() != origin.profile) throw CancellationException("The profile changed while the trail opened")
-            handoff.hand(session.sessionId, TrailLevel(spec.label, request.trailKey(), feed, request.crumbTag(), origin.replay))
-            launchViewer(session, saveContext = false, singleTop = false)
+            val launched = launchViewer(session, saveContext = false, singleTop = false) {
+                (stillOver(origin.entry, request.from) && activeProfileId() == origin.profile).also { current ->
+                    if (current) handoff.hand(session.sessionId, TrailLevel(spec.label, request.trailKey(), feed, request.crumbTag(), origin.replay))
+                }
+            }
+            if (!launched) throw CancellationException("The screen, post or profile this trail was opened from changed")
             opened = true
         }
     } finally {
@@ -163,7 +165,7 @@ private fun TheoriaShell.stillOver(origin: NavBackStackEntry?, from: Post): Bool
     return routes.viewer.current?.state?.value?.currentPage?.post?.id == from.id
 }
 
-private suspend fun TheoriaShell.activeProfileId(): String = data.settingsRepository.observeSettings().first().activeProfileId
+private fun TheoriaShell.activeProfileId(): String = owners.settings.state.value.activeProfile.profileId
 
 internal suspend fun TheoriaShell.shellTrailSources(): TrailSources {
     val available = sources.availableSources.value
@@ -178,7 +180,7 @@ internal suspend fun TheoriaShell.shellTrailSources(): TrailSources {
             ?.let { adapter -> creatorTrailPager(adapter, creator, data.fileMirrors::learn) }
         override fun similar(seed: Post) = similarTrailPager(features.relatedPosts, seed)
         override fun librarySimilar(seed: Post, filters: SearchVisibilityFilters) = container.pictures?.likeness?.takeIf { it.ready.value }
-            ?.let { likeness -> librarySimilarTrailPager(likeness, seed, data.fileMirrors.copiesOf(seed), filters, data.codexRepository::getPost) }
+            ?.let { likeness -> librarySimilarTrailPager(likeness, seed, filters, data.codexRepository::getPost) { data.fileMirrors.isCopy(it, seed) } }
         override fun termLimit(source: SourceKey) = sources.registry.adapterFor(source)?.capabilities?.searchTermLimit
     }
 }
