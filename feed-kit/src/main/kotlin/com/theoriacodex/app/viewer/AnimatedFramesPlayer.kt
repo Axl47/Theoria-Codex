@@ -33,13 +33,14 @@ fun rememberAnimatedFrames(
     availableUntilMs: Long = Long.MAX_VALUE,
     durationFinal: Boolean = true,
     lengthKnown: Boolean = durationFinal,
+    lengthFinal: Boolean = durationFinal,
 ): AnimatedFrames {
     val frames = remember(*keys) { AnimatedFrames(durationMs) }
     SideEffect {
         frames.playback.durationMs = durationMs
         frames.durationMs = durationMs
     }
-    LaunchedEffect(frames, durationFinal) { if (durationFinal) events.onDurationKnown(durationMs) }
+    LaunchedEffect(frames, lengthFinal) { if (lengthFinal) events.onDurationKnown(durationMs) }
     LaunchedEffect(frames, controls.isActive, durationFinal) { if (durationFinal) events.onReady() }
     AnimatePlayback(
         frames.playback, controls.isActive && controls.isPlaying, controls.playbackRate,

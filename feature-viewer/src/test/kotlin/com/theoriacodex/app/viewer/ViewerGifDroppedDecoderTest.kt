@@ -34,6 +34,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = Application::class, shadows = [RefusingMovie::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ViewerGifDroppedDecoderTest {
     @get:Rule val compose = createComposeRule()
@@ -102,6 +103,9 @@ class ViewerGifDroppedDecoderTest {
     private var locations by mutableStateOf(emptyList<String>())
     private var playing by mutableStateOf(true)
 
+    @Before
+    fun refuseEveryMovie() = RefusingMovie.reset()
+
     @After
     fun stop() {
         renderGate.countDown()
@@ -124,6 +128,7 @@ class ViewerGifDroppedDecoderTest {
         assertEquals(emptyList<String>(), loadEndings(attempt = 1))
         finish.countDown()
         awaitFirstLoadEnding("Movie decoder rejected the GIF")
+        assertEquals("the stand-in Movie was not the decoder that refused the file", 1, RefusingMovie.offered.size)
 
         assertDroppedAndUnreachable()
     }
@@ -287,7 +292,7 @@ class ViewerGifDroppedDecoderTest {
     }
 
     private fun loadEndings(attempt: Int) = ShadowLog.getLogs().map { it.msg }
-        .filter { it.startsWith("GIF movie load failed") && "attempt=$attempt " in it }
+        .filter { it.startsWith("GIF movie load failed") && "attempt=$attempt " in it && " at http://127.0.0.1:${server.address.port}: " in it }
 
     private fun awaitFirstLoadEnding(reason: String) =
         stepUntil("the first load never ended with: $reason") { loadEndings(attempt = 1).any { it.endsWith(": $reason") } }

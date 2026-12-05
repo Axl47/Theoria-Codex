@@ -66,7 +66,7 @@ class SpoolGifFetcher private constructor(
     }
 
     class Factory internal constructor(
-        private val spool: () -> MediaSpool,
+        private val spool: suspend () -> MediaSpool,
         private val holdTimeoutMs: Long = SPOOL_GIF_HOLD_TIMEOUT_MS,
         private val newStart: (MediaSurface) -> MediaStart? = ::feedGifStart,
     ) : Fetcher.Factory<Uri> {

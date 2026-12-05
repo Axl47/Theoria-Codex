@@ -214,7 +214,7 @@ class ViewerGifStreamLoadTest {
     }
 
     @Test
-    fun `a player rejected after it painted frame 1 is dropped at once while the download continues, records a rejection after frame 1, and the complete file takes over (ADR 0231, 0238)`() = runBlocking(Dispatchers.IO) {
+    fun `a player rejected after it painted frame 1 is dropped at once while the download continues, records a rejection after frame 1, and a broken block skips Movie (ADR 0231, 0238)`() = runBlocking(Dispatchers.IO) {
         val stages = serveInStages(REJECTED)
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, log = MediaTimingLog(), trace = SilentTrace)
         val players = CopyOnWriteArrayList<StreamedViewerGif?>()
@@ -233,8 +233,8 @@ class ViewerGifStreamLoadTest {
         paint(display, playing, 1)
         assertEquals(0, display.shownFrame(playing.source))
         stages.rest.countDown()
-        assertEquals(REJECTED.size, checkNotNull(withTimeout(TIMEOUT_MS) { load.await() }).value.size)
-        assertEquals(MediaDecoder.MOVIE, start.decoder)
+        assertNull(withTimeout(TIMEOUT_MS) { load.await() })
+        assertEquals(MediaDecoder.STREAMING, start.decoder)
     }
 
     @Test
@@ -309,7 +309,7 @@ class ViewerGifStreamLoadTest {
         assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
         stages.rest.countDown()
 
-        assertEquals(UNDRAWN.size, checkNotNull(withTimeout(TIMEOUT_MS) { load.await() }).value.size)
+        assertNull(withTimeout(TIMEOUT_MS) { load.await() })
     }
 
     private class Stages {

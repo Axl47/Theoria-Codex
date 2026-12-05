@@ -7,6 +7,7 @@ import com.theoriacodex.app.media.isAnimatedImageMediaRef
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isPixivUgoiraMedia
 import com.theoriacodex.app.media.mediaKind
+import com.theoriacodex.app.media.postMediaIsPreviewStandIn
 import com.theoriacodex.app.media.postMediaItems
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -365,7 +366,7 @@ private fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady): Vie
                 updated[pageIndex] = page.copy(media = page.media.toMutableList().also { it[mediaIndex] = it[mediaIndex].copy(ready = action.ready) })
             },
         )
-        if (action.ready && currentMedia?.key == action.key) readied.copy(mediaError = null) else readied
+        if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup) readied.copy(mediaError = null) else readied
     }
 
 private fun ViewerUiState.reduceIncludeTag(session: ViewerSessionIdentity, action: ViewerAction.IncludeTag): ViewerReduction =
@@ -623,7 +624,7 @@ private fun ViewerUiState.resolutionFailed(action: ViewerAction.ResolutionFailed
 
     val failedPage = updated.pages.firstOrNull { page -> page.post.id == action.postId }
     val mediaKey = failedPage?.selectedMedia?.key
-    if (action.recoverable && failedPage?.selectedMedia?.ready == true) return updated
+    if (action.recoverable && failedPage?.selectedMedia?.ready == true && !failedPage.standsInForFailedLookup) return updated
     val error = if (action.recoverable && mediaKey != null) {
         ViewerMediaError.Recoverable(
             mediaKey = mediaKey,
@@ -642,6 +643,9 @@ private fun ViewerUiState.resolutionFailed(action: ViewerAction.ResolutionFailed
         ),
     )
 }
+
+private val ViewerPageState.standsInForFailedLookup: Boolean
+    get() = resolution.status == ViewerResolutionStatus.FAILED && postMediaIsPreviewStandIn(post)
 
 private fun ViewerUiState.updateResolution(
     postId: PostId,

@@ -120,12 +120,16 @@ fun postDownloadMediaCandidate(post: Post): PostMediaCandidate? {
 val Post.downloadablePages: List<ImageRef>
     get() = media.ifEmpty { listOfNotNull(full) }
 
-fun postMediaItems(post: Post): List<ImageRef> {
+fun postMediaItems(post: Post): List<ImageRef> =
+    postOwnMediaItems(post).ifEmpty { listOf(normalizedMediaRef(post, post.preview)) }
+
+fun postMediaIsPreviewStandIn(post: Post): Boolean = postOwnMediaItems(post).isEmpty()
+
+private fun postOwnMediaItems(post: Post): List<ImageRef> {
     val explicitMedia = post.media.map { ref -> normalizedMediaRef(post, ref) }
         .filter(ImageRef::hasAnyLocation)
     if (explicitMedia.isNotEmpty()) return explicitMedia
     return listOfNotNull(post.full?.let { normalizedMediaRef(post, it) })
-        .ifEmpty { listOf(normalizedMediaRef(post, post.preview)) }
 }
 
 fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
