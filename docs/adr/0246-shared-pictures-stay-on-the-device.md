@@ -26,7 +26,7 @@ under way), and withdraws a Codex file still being read or awaiting confirmation
 withdrawn. A link or Codex file replaces a waiting image and closes an open lookup sheet (`ImageLookupRequest.Close`),
 and a link also withdraws a Codex file awaiting confirmation. Nothing is queued, and the shell opens a link it has
 accepted without checking for a waiting image. Handing a link to the shell clears the activity's slot only if the slot
-still holds that link, so a newer one is never cleared by an older hand-off. An intent with no delivery, such as a launcher tap, changes nothing, and a rebuilt
+still holds that link's address, so a newer link with a different address is never cleared by an older hand-off. An intent with no delivery, such as a launcher tap, changes nothing, and a rebuilt
 activity restores its waiting link from saved state instead of reading its intent again. Each offer is its own delivery,
 claimed once, and an offer still waiting when the activity finishes is dropped with the grant. The shell reads it
 after App Lock opens, inside the activity that holds the grant; a profile change looks the open picture up again
@@ -83,7 +83,6 @@ it was not needed for this feature.
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `whatever order images, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `the review's orders end on the latest delivery alone (ADR 0246)`
-- `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `a link already accepted before App Lock opens under an image that waits for unlock, a known limit (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `handing off one link never clears a newer one that arrived meanwhile (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `the latest delivery wins across images, site links, Codex files and other links, whatever arrives in between (ADR 0246)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/transfer/CodexImportWorkflowTest.kt`: `another delivery withdraws a file still being read or awaiting confirmation, never a running import (ADR 0246)`
