@@ -33,6 +33,7 @@ import com.theoriacodex.app.appshell.IncomingUriKind
 import com.theoriacodex.app.series.SeriesNotificationActivity
 import com.theoriacodex.app.codex.CodexCommandHost
 import com.theoriacodex.app.codex.transfer.CodexImportHost
+import com.theoriacodex.app.codex.transfer.CodexImportState
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.settings.SettingsEffect
 import com.theoriacodex.app.ui.components.MutationFeedbackHost
@@ -94,20 +95,24 @@ internal fun ShellIncomingUriEffects(
     shell: TheoriaShell,
     appShellState: AppShellUiState,
     incomingUri: Uri?,
-    onIncomingUriConsumed: () -> Unit,
+    onIncomingUriConsumed: (Uri) -> Unit,
 ) {
     val appContext = shell.appContext
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(incomingUri) {
         val uri = incomingUri ?: return@LaunchedEffect
-        appShellOwner.onAction(
-            AppShellAction.AcceptIncomingUri(
-                uri = uri.toString(),
-                isPixivAuthorizationCallback = shell.sources.pixivAuthController.isAuthorizationCallback(uri),
-                isCodexImport = isCodexImportUri(appContext, uri),
+        val importing = shell.owners.codexImports.state.value is CodexImportState.Importing
+        val isCodexImport = isCodexImportUri(appContext, uri)
+        if (!(isCodexImport && importing)) {
+            appShellOwner.onAction(
+                AppShellAction.AcceptIncomingUri(
+                    uri = uri.toString(),
+                    isPixivAuthorizationCallback = shell.sources.pixivAuthController.isAuthorizationCallback(uri),
+                    isCodexImport = isCodexImport,
+                )
             )
-        )
-        onIncomingUriConsumed()
+        }
+        onIncomingUriConsumed(uri)
     }
     val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
     PixivAuthorizationCallbackEffect(

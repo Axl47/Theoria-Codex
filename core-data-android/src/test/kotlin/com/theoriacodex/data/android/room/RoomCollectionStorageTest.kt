@@ -61,8 +61,8 @@ class RoomCollectionStorageTest {
         val mine = post("mine").copy(title = "Mine")
         repository.ensureCodex("existing", "Existing")
         repository.addItems("existing", listOf(mine))
-        repository.importCodex("imported", "Imported", listOf(mine.copy(title = "Theirs")))
-        assertEquals("Mine", repository.getPost(mine.id)?.title)
+        repository.importCodex("imported", "Imported", listOf(mine.copy(title = "Theirs", isVideo = true, media = listOf(mine.preview))))
+        assertEquals(mine, repository.getPost(mine.id))
         assertEquals(listOf(mine.id), repository.observeCodexItems("imported").first().map { it.postId })
     }
 

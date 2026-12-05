@@ -331,7 +331,7 @@ class RoomCodexLikesRepository(
         return database.withTransaction {
             val codex = ensureCodexInside(codexId, name)
             val uniquePosts = posts.distinctBy(Post::id)
-            val newPosts = uniquePosts.filter { post -> sharedPosts.restore(post).also { if (it) rememberPicture(post) } }
+            val newPosts = uniquePosts.filter { post -> sharedPosts.insertIfMissing(post).also { if (it) rememberPicture(post) } }
             CodexBulkImportResult(
                 codex = codex,
                 acceptedPosts = uniquePosts.size,
