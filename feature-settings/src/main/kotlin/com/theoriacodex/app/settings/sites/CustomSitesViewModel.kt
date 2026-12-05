@@ -18,6 +18,8 @@ import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.source.ProbeFailure
+import com.theoriacodex.domain.source.SiteAddress
+import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteCredentials
 import com.theoriacodex.domain.source.SiteHeaders
 import com.theoriacodex.domain.source.SiteProbeResult
@@ -130,7 +132,7 @@ class CustomSitesViewModel(
             is CustomSitesAction.ActOnRemoval -> removals.act(action.sourceId)
             CustomSitesAction.CommitRemovals -> removals.commitAll()
             CustomSitesAction.DismissNotice -> mutableState.update { it.copy(notice = null) }
-            is CustomSitesAction.StartVerification -> startVerification(action.host)
+            is CustomSitesAction.StartVerification -> startVerification(action.sourceId)
             CustomSitesAction.VerifyNewSite -> verifyNewSite()
         }
     }
@@ -140,9 +142,9 @@ class CustomSitesViewModel(
 
     @Volatile private var formGeneration = 0L
 
-    private fun startVerification(host: String) {
-        val source = state.value.sites.firstOrNull { it.host == host }?.let { SourceKey.parse(it.sourceId) }
-            ?: state.value.builtInSites.firstOrNull { it.host == host }?.source
+    private fun startVerification(sourceId: String) {
+        val source = state.value.sites.firstOrNull { it.sourceId == sourceId }?.let { SourceKey.parse(it.sourceId) }
+            ?: state.value.builtInSites.firstOrNull { it.source.id == sourceId }?.source
             ?: return
         openingCheck?.cancel()
         openingCheck = scope.launch {
@@ -159,15 +161,19 @@ class CustomSitesViewModel(
         ownCheck = checks.open(
             SiteCheckTarget(
                 title = host,
-                url = "https://$host/",
+                url = (SiteAddress.parse(origin.address) as? SiteAddressParse.Valid)?.address?.baseUrl ?: "https://$host/",
                 passes = { userAgent -> probeAddTarget(origin, userAgent).also { probe = it }?.clearedChallenge == true },
                 complete = { userAgent ->
                     mutableState.update { current ->
                         val form = current.form as? SiteForm.Add
-                        if (form == null || formGeneration != generation) current else current.copy(form = form.verified(userAgent, probe))
+                        val verifying = form?.takeIf { formGeneration == generation && it.address == origin.address && it.fields == origin.fields }
+                        if (verifying == null) current else current.copy(form = verifying.verified(userAgent, probe))
                     }
                 },
-                dismissed = { controller.setSetupHost(null) },
+                dismissed = {
+                    formGeneration++
+                    controller.setSetupHost(null)
+                },
             ),
         )
     }
@@ -230,6 +236,8 @@ class CustomSitesViewModel(
     }
 
     private fun closeForm() {
+        formGeneration++
+        closeOwnCheck()
         liveEdits.flush()
         controller.setSetupHost(null)
         formJob?.cancel()
@@ -239,6 +247,8 @@ class CustomSitesViewModel(
     private fun setAddress(value: String) {
         val form = state.value.form as? SiteForm.Add ?: return
         if (form.stage.busy) return
+        formGeneration++
+        closeOwnCheck()
         controller.setSetupHost(null)
         updateAdd { copy(address = value, stage = AddStage.Address(), linkAfterSetup = null) }
     }
@@ -310,6 +320,7 @@ class CustomSitesViewModel(
             updateAdd { copy(stage = AddStage.Address(invalid)) }
             return
         }
+        formGeneration++
         updateAdd { copy(stage = AddStage.Probing) }
         formJob = scope.launch {
             val result = runCatchingPreservingCancellation {

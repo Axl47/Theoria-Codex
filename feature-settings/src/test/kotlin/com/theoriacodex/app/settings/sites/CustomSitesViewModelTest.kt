@@ -528,8 +528,8 @@ class CustomSitesViewModelTest {
         assertEquals(RetestStatus.Done("Working", ok = true), owner.state.value.retests[SourceKey.IWARA.id])
     }
 
-    private fun TestScope.passCheck(owner: CustomSitesViewModel, host: String?, userAgent: String = "WebView/1") {
-        owner.onAction(host?.let(CustomSitesAction::StartVerification) ?: CustomSitesAction.VerifyNewSite)
+    private fun TestScope.passCheck(owner: CustomSitesViewModel, sourceId: String?, userAgent: String = "WebView/1") {
+        owner.onAction(sourceId?.let(CustomSitesAction::StartVerification) ?: CustomSitesAction.VerifyNewSite)
         runCurrent()
         checks.pageLoaded(requireNotNull(checks.opened), userAgent, letThrough = true)
         runCurrent()
@@ -542,8 +542,8 @@ class CustomSitesViewModelTest {
         val owner = owner()
         owner.onAction(CustomSitesAction.StartEdit("custom_safebooru_org"))
 
-        passCheck(owner, "safebooru.org", userAgent = "WebView/2")
-        passCheck(owner, "www.iwara.tv")
+        passCheck(owner, "custom_safebooru_org", userAgent = "WebView/2")
+        passCheck(owner, SourceKey.IWARA.id)
 
         assertNull(checks.opened)
         assertEquals(listOf(SourceKey.parseOrThrow("custom_safebooru_org") to "WebView/2", SourceKey.IWARA to "WebView/1"), controller.completions)
@@ -638,17 +638,35 @@ class CustomSitesViewModelTest {
         assertEquals(AddStage.Address(), owner.add.stage)
     }
 
-    @Test fun `verifying a blocked new site checks that site, not a stored one on the same host`() = runTest {
+    @Test fun `verifying a blocked new site opens its own address, not a stored site on the same host (ADR 0243)`() = runTest {
         controller.sites.value = listOf(site())
         controller.onProbe = { blocked }
         controller.onCheckVerification = { _, _ -> true }
         val owner = owner()
-        probeAddress(owner, "safebooru.org/other")
+        probeAddress(owner, "safebooru.org:8443/other")
 
-        passCheck(owner, null)
+        owner.onAction(CustomSitesAction.VerifyNewSite)
+        assertEquals("https://safebooru.org:8443/other", checks.opened?.target?.url)
+        checks.pageLoaded(requireNotNull(checks.opened), "WebView/1", letThrough = true)
+        runCurrent()
 
         assertTrue(controller.completions.isEmpty())
         assertEquals("safebooru.org", controller.setupHosts.last())
+    }
+
+    @Test fun `a check finishing after its address was edited leaves the edited form unchecked (ADR 0243)`() = runTest {
+        controller.onProbe = { blocked }
+        val owner = owner()
+        probeAddress(owner)
+        owner.onAction(CustomSitesAction.VerifyNewSite)
+        val stale = requireNotNull(checks.opened).target
+
+        owner.onAction(CustomSitesAction.SetAddress("gelbooru.com"))
+        stale.complete("WebView/1")
+
+        assertNull(checks.opened)
+        assertEquals("", owner.add.fields.userAgent)
+        assertEquals(AddStage.Address(), owner.add.stage)
     }
 
     private val blocked = SiteProbeResult.Unreachable(address("safebooru.org"), ProbeFailure.BLOCKED)

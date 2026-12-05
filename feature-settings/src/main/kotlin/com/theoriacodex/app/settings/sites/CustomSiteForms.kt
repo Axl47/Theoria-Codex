@@ -163,7 +163,7 @@ internal fun EditSitePage(
                 SettingsRow(
                     title = VERIFY_IN_BROWSER_LABEL,
                     enabled = editable,
-                    onClick = { onAction(CustomSitesAction.StartVerification(site.host)) },
+                    onClick = { onAction(CustomSitesAction.StartVerification(site.sourceId)) },
                 )
                 (retest as? RetestStatus.Done)?.takeUnless { it.ok }?.let {
                     AnnouncedText(it.message, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), error = true)
