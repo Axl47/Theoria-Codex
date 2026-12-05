@@ -171,9 +171,9 @@ class ViewerGifTransferLifecycleTest {
         var rejected = WeakReference<StreamedViewerGif>(null)
         var releasedWhenReading: Boolean? = null
         val observed = object : File(file.path) {
-            override fun length(): Long {
+            override fun getPath(): String {
                 if (releasedWhenReading == null) releasedWhenReading = isCollected(rejected)
-                return super.length()
+                return super.getPath()
             }
         }
         val stream = ViewerGifStream(

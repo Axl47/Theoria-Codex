@@ -8,7 +8,9 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoVariant
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PostMediaTest {
@@ -64,6 +66,8 @@ class PostMediaTest {
         val withFull = post(SourceKey.AIBOORU, full).copy(media = emptyList())
         assertEquals(listOf(full), postMediaItems(withFull))
         assertEquals(listOf(withFull.preview), postMediaItems(withFull.copy(full = null)))
+        assertFalse(postMediaIsPreviewStandIn(withFull))
+        assertTrue(postMediaIsPreviewStandIn(withFull.copy(full = null)))
     }
 
     @Test

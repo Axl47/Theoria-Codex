@@ -7,12 +7,10 @@ import androidx.core.net.toUri
 import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.IOException
-import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -64,7 +62,7 @@ private suspend fun loadGifMovie(
     }
     val bytesResult = loadGifBytes(context, location)
     val bytes = bytesResult.bytes
-        ?: return@withContext GifMovieLoadResult(failure = bytesResult.failure ?: "media unavailable")
+        ?: return@withContext GifMovieLoadResult(failure = bytesResult.failure ?: "media unavailable", rejected = bytesResult.rejected)
     val decoded = Movie.decodeByteArray(bytes, 0, bytes.size)
     if (decoded != null) start?.apply { attempt(MediaStartPath.CACHE); decoder = MediaDecoder.MOVIE }
     GifMovieLoadResult(
@@ -77,42 +75,26 @@ private suspend fun loadGifMovie(
 private fun String.isRemoteGifLocation(): Boolean =
     startsWith("http://", ignoreCase = true) || startsWith("https://", ignoreCase = true)
 
-private fun loadGifBytes(context: Context, location: String): GifBytesLoadResult = when {
-    location.startsWith("content://", ignoreCase = true) -> {
-        val bytes = context.contentResolver.openInputStream(location.toUri())?.use(InputStream::readBoundedGifBytes)
-        GifBytesLoadResult(bytes = bytes, failure = if (bytes == null) "content unavailable" else null)
-    }
-    else -> loadLocalGifBytes(location)
-}
-
-private fun loadLocalGifBytes(location: String): GifBytesLoadResult {
-    val file = File(location)
-    return if (file.exists()) {
-        GifBytesLoadResult(bytes = file.inputStream().use(InputStream::readBoundedGifBytes))
-    } else {
-        GifBytesLoadResult(failure = "local file unavailable")
-    }
-}
-
-private fun InputStream.readBoundedGifBytes(): ByteArray {
-    val output = ByteArrayOutputStream()
-    val chunk = ByteArray(GIF_READ_CHUNK_BYTES)
-    var totalBytes = 0L
-    while (true) {
-        val read = read(chunk)
-        if (read == -1) return output.toByteArray()
-        totalBytes += read
-        if (totalBytes > MAX_VIEWER_GIF_BYTES) {
-            throw IOException("GIF exceeded the $MAX_VIEWER_GIF_BYTES-byte playback limit")
+private fun loadGifBytes(context: Context, location: String): GifBytesLoadResult {
+    val isContent = location.startsWith("content://", ignoreCase = true)
+    return try {
+        val bytes = if (isContent) {
+            context.contentResolver.openAssetFileDescriptor(location.toUri(), "r")?.use { file ->
+                file.createInputStream().use { readViewerGifWithinLimits(it, file.length) }
+            }
+        } else {
+            File(location).takeIf(File::isFile)?.let(::readViewerGifWithinLimits)
         }
-        output.write(chunk, 0, read)
+        bytes?.let { GifBytesLoadResult(bytes = it) } ?: GifBytesLoadResult(failure = if (isContent) "content unavailable" else "local file unavailable")
+    } catch (failure: GifDecodeException) {
+        GifBytesLoadResult(failure = failure.message, rejected = true)
     }
 }
 
 internal fun gifLocationLabel(location: String): String {
     val uri = location.toUri()
     return if (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) {
-        "${uri.scheme}://${uri.host ?: "unknown-host"}"
+        "${uri.scheme}://${uri.host ?: "unknown-host"}${if (uri.port == -1) "" else ":${uri.port}"}"
     } else {
         uri.scheme ?: "local-file"
     }
@@ -121,10 +103,9 @@ internal fun gifLocationLabel(location: String): String {
 @Suppress("DEPRECATION")
 internal data class GifMovieLoadResult(val movie: ViewerGifDecoded<Movie>? = null, val failure: String? = null, val rejected: Boolean = false)
 
-private data class GifBytesLoadResult(val bytes: ByteArray? = null, val failure: String? = null)
+private class GifBytesLoadResult(val bytes: ByteArray? = null, val failure: String? = null, val rejected: Boolean = false)
 
 internal const val GIF_FALLBACK_DURATION_MS = 1000L
 internal const val GIF_MOVIE_LOAD_ATTEMPTS = 2
 internal const val GIF_MOVIE_RETRY_DELAY_MS = 750L
 internal const val GIF_LOG_TAG = "TheoriaGifPlayer"
-private const val GIF_READ_CHUNK_BYTES = 8 * 1024

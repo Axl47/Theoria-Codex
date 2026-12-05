@@ -51,6 +51,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,7 +61,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = Application::class, shadows = [RefusingMovie::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ViewerGifPlayedThroughTest {
     @get:Rule val compose = createComposeRule()
@@ -93,6 +94,9 @@ class ViewerGifPlayedThroughTest {
     private val completions = mutableListOf<ViewerAction.PlaybackCompleted>()
     private var seekJumps by mutableIntStateOf(0)
     private var clockRuns by mutableStateOf(true)
+
+    @Before
+    fun refuseEveryMovie() = RefusingMovie.reset()
 
     @After
     fun stop() {
@@ -203,6 +207,7 @@ class ViewerGifPlayedThroughTest {
     private fun awaitHeldFallback(owner: ViewerViewModel) {
         val path = URI(location).path
         stepUntil("the damaged GIF was never dropped for its fallback") { (requests[path]?.get() ?: 0) >= 2 }
+        assertTrue("the stand-in Movie never refused the damaged file", RefusingMovie.offered.any { it.contentEquals(body) })
         assertFalse("the dropped player must have taken its readiness back", owner.ready())
     }
 

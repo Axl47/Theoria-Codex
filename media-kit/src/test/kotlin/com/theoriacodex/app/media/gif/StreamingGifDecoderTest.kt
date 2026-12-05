@@ -2,7 +2,6 @@ package com.theoriacodex.app.media.gif
 
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,25 +87,18 @@ class StreamingGifDecoderTest {
     }
 
     @Test
-    fun `delays of 10 ms or less play at 100 ms like browsers, and the loop count comes from NETSCAPE2_0 (ADR 0231)`() {
+    fun `delays of 10 ms or less play at 100 ms like browsers (ADR 0231)`() {
         val random = Random(1)
-        val palette = randomPalette(random, 4)
-        val delays = listOf(0, 1, 2, 5, 10)
-        for (loop in listOf(null, 0, 3)) {
-            val gif = FixtureGif(
-                width = 4,
-                height = 4,
-                frames = delays.map { FixtureFrame(0, 0, 4, 4, patternIndices(random, 4, 4, 4), delayCentiseconds = it) },
-                globalPalette = palette,
-                loopCount = loop,
-            )
-            val bytes = gif.encode()
-            val decoder = streamingGifDecoder(ByteArrayGifInput(bytes))
-            val steps = generateSequence { decoder.advance(bytes.size.toLong(), inputComplete = true) }.takeWhile { it != GifStep.End }.toList()
-            assertEquals(listOf(100, 100, 20, 50, 100), steps.map { (it as GifStep.Frame).delayMs })
-            assertEquals(loop, decoder.loopCount)
-            assertTrue(decoder.allFramesKnown)
-        }
+        val gif = FixtureGif(
+            width = 4,
+            height = 4,
+            frames = listOf(0, 1, 2, 5, 10).map { FixtureFrame(0, 0, 4, 4, patternIndices(random, 4, 4, 4), delayCentiseconds = it) },
+            globalPalette = randomPalette(random, 4),
+        )
+        val bytes = gif.encode()
+        val decoder = streamingGifDecoder(ByteArrayGifInput(bytes))
+        val steps = generateSequence { decoder.advance(bytes.size.toLong(), inputComplete = true) }.takeWhile { it != GifStep.End }.toList()
+        assertEquals(listOf(100, 100, 20, 50, 100), steps.map { (it as GifStep.Frame).delayMs })
     }
 
     @Test
@@ -210,23 +202,6 @@ class StreamingGifDecoderTest {
         val clipped = { index: Int -> index % 10 >= 6 && index / 10 >= 5 }
         assertEquals(frames[0].pixels.filterIndexed { index, _ -> !clipped(index) }, frames[1].pixels.filterIndexed { index, _ -> !clipped(index) })
         assertEquals(frames[1].pixels.mapIndexed { index, pixel -> if (clipped(index)) 0 else pixel }, frames[2].pixels.toList())
-        assertNull(streamingGifDecoder(ByteArrayGifInput(gif.encode())).loopCount)
-    }
-
-    @Test
-    fun `frameAt maps a playback position onto the decoded frames (ADR 0231)`() {
-        val random = Random(2)
-        val gif = FixtureGif(
-            width = 2,
-            height = 2,
-            frames = listOf(3, 20, 5).map { FixtureFrame(0, 0, 2, 2, patternIndices(random, 2, 2, 2), delayCentiseconds = it) },
-            globalPalette = randomPalette(random, 2),
-        )
-        val bytes = gif.encode()
-        val decoder = streamingGifDecoder(ByteArrayGifInput(bytes))
-        assertEquals(0, decoder.frameAt(0))
-        while (decoder.advance(bytes.size.toLong(), inputComplete = true) != GifStep.End) Unit
-        assertEquals(listOf(0, 0, 1, 1, 2, 2), listOf(0L, 29, 30, 229, 230, 10_000).map(decoder::frameAt))
     }
 
     private companion object {

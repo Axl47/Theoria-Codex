@@ -30,6 +30,10 @@
 - Rule34Video and Rule34Gen cards take their video's shape instead of a square.
 - nhentai cards load a lighter cover image first instead of the full first page.
 - A sudden power loss while saving no longer leaves saved searches, reading positions, or offline download details empty on the next launch.
+- A Viewer post whose lookup failed now shows its error instead of hiding it behind the post's thumbnail.
+- The Viewer no longer hands oversized or damaged GIFs, whether downloaded, saved offline, or opened from another app, to its unbounded GIF decoder; the standard image player tries them instead.
+- A GIF the Viewer cannot play no longer gives its post a wrong length; the length now comes from the version that plays.
+- Opening and swiping to GIFs in the Viewer no longer stutters while their cache is opened or warmed.
 
 ## [2.2.0] - 2026-12-03
 
