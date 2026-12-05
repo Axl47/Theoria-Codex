@@ -137,3 +137,30 @@ internal fun mergeRestoredProfiles(
     val tags = StatisticsPolicies.mergeRestored(existing.lifetime, incoming.lifetime)
     profiles + (profileId to profileSnapshotFromYears(profileId, years, tags))
 }
+
+internal fun claimOrphanedMainProfile(
+    profiles: Map<String, ProfileStatisticsSnapshot>,
+    primaryProfileId: String,
+    existingProfileIds: Set<String>,
+): Map<String, ProfileStatisticsSnapshot>? {
+    if (primaryProfileId.isBlank() || primaryProfileId == DEFAULT_MAIN_PROFILE_ID) return null
+    if (DEFAULT_MAIN_PROFILE_ID in existingProfileIds || primaryProfileId !in existingProfileIds) return null
+    val orphaned = profiles[DEFAULT_MAIN_PROFILE_ID] ?: return null
+    val current = profiles[primaryProfileId] ?: ProfileStatisticsSnapshot()
+    val years = (current.years.keys + orphaned.years.keys).associateWith { year ->
+        val mine = current.years[year]?.statistics
+        val theirs = orphaned.years[year]?.statistics?.remapLegacyLikesCodex(primaryProfileId)
+        if (mine != null && theirs != null) StatisticsPolicies.sum(mine, theirs) else mine ?: requireNotNull(theirs)
+    }
+    val tags = StatisticsPolicies.sum(current.lifetime, orphaned.lifetime)
+    return (profiles - DEFAULT_MAIN_PROFILE_ID) + (primaryProfileId to profileSnapshotFromYears(primaryProfileId, years, tags))
+}
+
+private fun LifetimeStatistics.remapLegacyLikesCodex(primaryProfileId: String): LifetimeStatistics {
+    val likesId = ProfileLibraryIds.likes(primaryProfileId)
+    fun remap(id: String) = if (id == ProfileLibraryIds.LIKES_PREFIX) likesId else id
+    return copy(
+        codexStatistics = codexStatistics.mapKeys { (id, _) -> remap(id) },
+        codexEntryCounts = codexEntryCounts.mapKeys { (id, _) -> remap(id) },
+    )
+}

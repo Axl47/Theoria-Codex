@@ -209,6 +209,25 @@ class ProfileStatisticsBackupTest {
         assertEquals(restored, codec.decode(codec.encode(remapped)).profileStatistics)
     }
 
+    @Test fun `v5 legacy backup without profile-main keeps app-wide statistics on the first profile`() {
+        val importedMain = "restored-old-0"
+        val backup = ProfileBackup(
+            createdAtEpochMs = 1L,
+            settings = RepositoryPolicies.normalizeSettings(
+                AppSettings(recommendationProfiles = listOf(RecommendationProfile(importedMain, "Main")), activeProfileId = importedMain),
+            ),
+            library = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
+            statistics = LifetimeStatistics(appOpenCount = 12L, totalForegroundMs = 5_000L),
+        )
+
+        val remapped = backup.forLegacyRestore("op-no-main")
+        val targetId = remapped.settings.recommendationProfiles.single().profileId
+        val restored = requireNotNull(remapped.profileStatistics).getValue(targetId)
+
+        assertEquals(12L, restored.lifetime.appOpenCount)
+        assertEquals(5_000L, restored.lifetime.totalForegroundMs)
+    }
+
     private fun agedYear(profile: String, year: Int) = LifetimeStatistics(
         history = (0L until 365L).associate { day ->
             LocalDate.of(year, 1, 1).plusDays(day) to DailyActivity(2L, 3_600_000L, 1_800_000L, 900_000L, 600_000L, 200_000L, 100_000L, 120L, 6L)

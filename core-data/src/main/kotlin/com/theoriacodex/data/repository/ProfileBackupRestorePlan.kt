@@ -15,7 +15,8 @@ internal fun ProfileBackup.forLegacyRestore(operationId: String): ProfileBackup 
         }
         codex.codexId to restoredId
     }.toMap()
-    val sourceStatistics = profileStatistics ?: statistics?.let { migrateLegacyStatistics(it, profileMap.keys) }
+    val primary = settings.recommendationProfiles.firstOrNull()?.profileId ?: DEFAULT_MAIN_PROFILE_ID
+    val sourceStatistics = profileStatistics ?: statistics?.let { migrateLegacyStatistics(it, profileMap.keys, primary) }
     return copy(
         settings = settings.copy(
             followedCreators = settings.followedCreators.mapIndexed { index, follow ->
