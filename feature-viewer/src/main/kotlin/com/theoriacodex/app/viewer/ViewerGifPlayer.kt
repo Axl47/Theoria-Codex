@@ -89,17 +89,19 @@ private fun ViewerGifContent(
         streamed != null -> key(streamed) {
             ViewerGifStreamed(
                 streamed, state.start, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
-                events.copy(
-                    onReady = { if (state.streamed === streamed) state.readyBy = streamed.owner },
-                    onDurationKnown = { durationMs ->
-                        if (state.streamed === streamed) { state.reportedLength = streamed.owner to durationMs; events.onDurationKnown(durationMs) }
-                    },
-                ),
+                state.streamedEvents(streamed, events),
             ) { if (state.streamed === streamed) state.paintedBy = streamed.owner }
         }
         else -> ViewerGifFallback(state, sourceKey, Modifier.fillMaxSize(), mediaModifier, controls, events)
     }
 }
+
+private fun ViewerGifState.streamedEvents(streamed: StreamedViewerGif, events: ViewerRendererEvents): ViewerRendererEvents = events.copy(
+    onReady = { if (this.streamed === streamed) readyBy = streamed.owner },
+    onDurationKnown = { durationMs ->
+        if (this.streamed === streamed) { reportedLength = streamed.owner to durationMs; events.onDurationKnown(durationMs) }
+    },
+)
 
 @Composable
 internal fun ViewerGifLoadingSlot(
