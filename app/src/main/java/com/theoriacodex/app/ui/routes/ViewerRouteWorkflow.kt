@@ -246,15 +246,15 @@ internal class ViewerRouteWorkflow(
         viewedMediaNumber: Int,
         session: ViewerSession?,
     ) = withContext(NonCancellable) {
-        val activeProfileId = runCatchingPreservingCancellation {
-            data.settingsRepository.observeSettings().first().activeProfileId
-        }.getOrDefault(DEFAULT_MAIN_PROFILE_ID)
-        val openedCodexId = statisticsCodexId(session?.context)
-        val codexName = openedCodexId?.let { codexId ->
-            runCatchingPreservingCancellation { data.codexRepository.observeCodex(codexId).first()?.name }.getOrNull()
-        }
         recordings.withLock {
             if (recordSeriesPage(post, viewedMediaNumber, session)) return@withLock
+            val activeProfileId = runCatchingPreservingCancellation {
+                data.settingsRepository.observeSettings().first().activeProfileId
+            }.getOrDefault(DEFAULT_MAIN_PROFILE_ID)
+            val openedCodexId = statisticsCodexId(session?.context)
+            val codexName = openedCodexId?.let { codexId ->
+                runCatchingPreservingCancellation { data.codexRepository.observeCodex(codexId).first()?.name }.getOrNull()
+            }
             val origin = historyOrigin(session?.context)
             recordReadingPosition(post, viewedMediaNumber, session)
             runCatchingPreservingCancellation { data.statisticsRepository.recordPostAvailable(post) }
