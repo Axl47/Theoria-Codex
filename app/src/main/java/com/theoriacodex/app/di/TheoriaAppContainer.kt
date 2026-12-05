@@ -95,6 +95,7 @@ import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.VisualSignatureRepository
 import com.theoriacodex.app.media.LibraryPictureBackfill
 import com.theoriacodex.app.vision.AppPictures
+import com.theoriacodex.app.vision.activeLibraryScope
 import com.theoriacodex.app.vision.appPictures
 import com.theoriacodex.app.vision.keepLibraryPicturesScheduled
 import com.theoriacodex.domain.vision.PictureTags
@@ -362,7 +363,7 @@ internal class DefaultTheoriaAppContainer(
     override val pictures = appPictures(
         appContext, httpClients.shared, visualSignatures, LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
         pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable,
-        durableStoreScope,
+        { activeLibraryScope(settingsRepository, codexRepository) }, durableStoreScope,
     )
     private val codexRepository: CodexRepository = contentRepository
     private val likesRepository: LikesRepository = contentRepository
