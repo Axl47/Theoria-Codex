@@ -14,7 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class LocalViewerGifTest {
+class ViewerGifWithinLimitsTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private val valid = FixtureGif(
@@ -31,7 +31,7 @@ class LocalViewerGifTest {
     private fun refusal(read: () -> ByteArray): Reason = assertThrows(GifDecodeException::class.java) { read() }.reason
 
     @Test
-    fun `a local GIF past the playback size, canvas or frame ceiling is refused (ADR 0231)`() {
+    fun `a GIF past the playback size, canvas or frame ceiling is refused (ADR 0231)`() {
         val oversized = temporary.newFile().also { file -> RandomAccessFile(file, "rw").use { it.setLength(MAX_VIEWER_GIF_BYTES + 1) } }
         val hugeCanvas = valid.copyOf().also { bytes -> (6..9).forEach { bytes[it] = 0xFF.toByte() } }
 
@@ -41,7 +41,7 @@ class LocalViewerGifTest {
     }
 
     @Test
-    fun `a valid local GIF, and one only Movie's leniency may play, is read whole (ADR 0231)`() {
+    fun `a valid GIF, and one only Movie's leniency may play, is read whole (ADR 0231)`() {
         val truncated = valid.copyOf(valid.size - 3)
 
         assertArrayEquals(valid, read(valid))

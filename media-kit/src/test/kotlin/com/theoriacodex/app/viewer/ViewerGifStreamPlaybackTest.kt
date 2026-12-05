@@ -182,7 +182,7 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a 4K canvas streams, and a canvas over the decoder's 8 MP limit shows no player, records a rejection before frame 1 and takes the complete-file decoder (ADR 0238)`() {
+    fun `a 4K canvas streams, and a canvas over the decoder's 8 MP limit shows no player, records a rejection before frame 1 and is kept from the complete-file decoder (ADR 0231, 0238)`() {
         val uhd = withCanvas(gif, UHD_WIDTH, UHD_HEIGHT)
         playback(uhd, holdAt = Long.MAX_VALUE) { _, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
@@ -196,12 +196,14 @@ class ViewerGifStreamPlaybackTest {
         shown.clear()
         val oversize = withCanvas(gif, UHD_WIDTH, OVERSIZE_HEIGHT)
         playback(oversize, holdAt = Long.MAX_VALUE) { _, lease ->
-            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
+            var completeFileDecodes = 0
+            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes.also { completeFileDecodes++ } }
 
-            assertEquals(oversize.size, checkNotNull(decoded).value.size)
+            assertNull(decoded)
+            assertEquals(0, completeFileDecodes)
             assertTrue(shown.none { it != null })
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
-            assertEquals(MediaDecoder.MOVIE, start.decoder)
+            assertEquals(MediaDecoder.STREAMING, start.decoder)
         }
     }
 
