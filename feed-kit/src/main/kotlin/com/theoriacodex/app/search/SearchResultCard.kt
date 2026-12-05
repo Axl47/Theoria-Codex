@@ -561,7 +561,7 @@ private fun SearchCardMedia(
             modifier = Modifier.fillMaxSize(),
             onPlaybackError = {
                 videoPlaybackFailed = true
-                if (resolution.resolvedPost == null && (refreshOnPreviewError || post.fileComesFromDetails)) {
+                if (resolution.resolvedPost == null && (refreshOnPreviewError || post.isVideo)) {
                     resolution.requestPreview(scope, resolvePostById)
                 }
             },

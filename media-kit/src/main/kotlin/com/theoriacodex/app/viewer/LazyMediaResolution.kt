@@ -7,9 +7,6 @@ import com.theoriacodex.domain.model.SourceKey
 private val LAZY_MEDIA_RESOLUTION_SOURCES = setOf(
     SourceKey.NHENTAI,
     SourceKey.HITOMI,
-    SourceKey.RULE34VIDEO,
-    SourceKey.RULE34GEN,
-    SourceKey.IWARA,
 )
 
 private val REFRESHABLE_REMOTE_MEDIA_SOURCES = setOf(
@@ -39,7 +36,7 @@ fun requiresLazyMediaResolution(post: Post): Boolean {
         return true
     }
     if (post.galleryLengthUnknown && mediaRefs.none { ref -> !ref.url.isNullOrBlank() }) return true
-    if (post.id.source !in LAZY_MEDIA_RESOLUTION_SOURCES) return false
+    if (post.id.source !in LAZY_MEDIA_RESOLUTION_SOURCES && !post.isVideo) return false
     if (post.id.source == SourceKey.NHENTAI &&
         (post.mediaCount ?: 0) > post.media.size.coerceAtLeast(if (post.full != null) 1 else 0)
     ) return true

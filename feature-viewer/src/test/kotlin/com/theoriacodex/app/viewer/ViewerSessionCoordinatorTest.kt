@@ -24,9 +24,9 @@ class ViewerSessionCoordinatorTest {
     fun `requires lazy media resolution for unresolved gallery and video source posts`() {
         assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.NHENTAI, full = null, media = emptyList())))
         assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.HITOMI, full = null, media = emptyList())))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.IWARA, full = null, media = emptyList())))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34VIDEO, full = null, media = emptyList())))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34GEN, full = null, media = emptyList())))
+        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.IWARA, full = null, media = emptyList()).copy(isVideo = true)))
+        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34VIDEO, full = null, media = emptyList()).copy(isVideo = true)))
+        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34GEN, full = null, media = emptyList()).copy(isVideo = true)))
     }
 
     @Test

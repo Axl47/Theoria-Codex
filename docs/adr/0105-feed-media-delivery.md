@@ -12,7 +12,7 @@ Feed cards render at most half the screen wide, many cards autoplay at once, and
 - `animatedImageLocations` offers only the animated URL and its animated mirrors: a static sample must never replace a playing animation.
 - Sources can opt out of the step-up with `cardsStayOnPreview` (a sample on every card would download far more than the previews the feed was tuned around). The Viewer still steps up. Media requests use the source's own User-Agent (Danbooru's CDN challenges generic browser agents).
 - `postMotion` offers the picture tagger a post's video at the lightest listed rendition (the model reads 448 px squares, as metered feeds pick), or its Pixiv animation. Animated GIF, WebP, APNG and AVIF images give null and keep their still: they are short loops whose first frame the preview shows, and the platform cannot step through WebP, APNG or AVIF frames.
-- `requiresLazyMediaResolution` refreshes media links for built-in boorus and for custom sources. An episode's streams are fetched as it opens; their expiring links come back through the Viewer's media recovery. A gallery whose listing named no pages gets them from its lookup, whatever its source.
+- `requiresLazyMediaResolution` refreshes media links for built-in boorus and for custom sources. An episode's streams are fetched as it opens; their expiring links come back through the Viewer's media recovery. A gallery whose listing named no pages gets them from its lookup, whatever its source, and so does a post its source declared a video (`Post.isVideo`) whose listing named no file.
 
 ## Consequences
 
