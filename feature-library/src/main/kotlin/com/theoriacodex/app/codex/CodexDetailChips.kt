@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.tags.TagCount
 import com.theoriacodex.app.ui.navigation.TriageMode
 import com.theoriacodex.app.ui.navigation.TriageRequest
@@ -48,6 +50,10 @@ import com.theoriacodex.data.repository.CodexPostSortKey
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.domain.model.next
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.vision.PredictedTagIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 internal class CodexDetailChips(
     val sortMode: CodexSortMode,
@@ -58,39 +64,53 @@ internal class CodexDetailChips(
 )
 
 internal class CodexTagFilter(
-    val tags: List<TagCount>,
+    val index: CodexTagIndex?,
     val selected: List<String>,
     val onSelectedChange: (List<String>) -> Unit,
     val sheet: CodexTagSheet?,
     val onSheetChange: (CodexTagSheet?) -> Unit,
-    val known: Boolean = true,
+    val focusOnOpen: Boolean = false,
 ) {
-    val selectedTags: List<String> get() = selected.mapNotNull { key -> tags.firstOrNull { it.key == key }?.tag }
+    val known: Boolean get() = index != null
+    val ready: Boolean get() = known || selected.isEmpty()
+    val tags: List<TagCount> get() = index?.tags.orEmpty()
+    val chipTags: List<TagCount> get() = index?.chipTags.orEmpty()
+    val selectedTags: List<String> get() = selected.map { key -> index?.label(key) ?: key }
 
     fun toggle(key: String) = onSelectedChange(if (key in selected) selected - key else selected + key)
 }
 
 @Composable
 internal fun rememberCodexTagFilter(
-    codexId: String,
+    stateKey: String,
     posts: List<Post>,
-    settled: Boolean,
+    predicted: StateFlow<PredictedTagIndex>,
     sheetRequested: Boolean,
     onSheetRequestHandled: () -> Unit,
 ): CodexTagFilter {
-    val tags by rememberCodexTags(posts)
-    var keys by rememberSaveable(codexId, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
+    val index = rememberCodexTagIndex(posts, predicted)
+    var keys by rememberSaveable(stateKey, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
     var sheet by rememberSaveable { mutableStateOf<CodexTagSheet?>(null) }
-    LaunchedEffect(tags, settled) {
-        tags?.takeIf { settled }?.let { known -> keys = keys.filter { key -> known.any { it.key == key } } }
-    }
+    var focusOnOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(sheetRequested) {
         if (sheetRequested) {
             sheet = CodexTagSheet.Filter
+            focusOnOpen = true
             onSheetRequestHandled()
         }
     }
-    return CodexTagFilter(tags.orEmpty(), keys, { keys = it }, sheet, { sheet = it }, known = tags != null)
+    return CodexTagFilter(index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen)
+}
+
+@Composable
+internal fun rememberCodexTagIndex(posts: List<Post>, predicted: StateFlow<PredictedTagIndex>): CodexTagIndex? {
+    val predictions by predicted.collectAsStateWithLifecycle()
+    val source by produceState<CodexSourceTags?>(null, posts) { value = withContext(Dispatchers.Default) { CodexSourceTags(posts) } }
+    val index by produceState<CodexTagIndex?>(null, source, predictions) {
+        val built = source ?: return@produceState
+        value = withContext(Dispatchers.Default) { CodexTagIndex(built, predictions) }
+    }
+    return index
 }
 
 private val TagKeysSaver = Saver<MutableState<List<String>>, ArrayList<String>>(
@@ -105,8 +125,15 @@ internal fun rememberCodexTriageAction(codexId: String, real: Boolean, seed: Tri
     return rememberTriageAction(request.source, request.feedKey.takeIf { real }, seed, request.mode)
 }
 
-internal fun codexSortOptions(hasAnimatedPosts: Boolean, current: CodexSortMode): List<SortOption<CodexPostSortKey>> =
-    CodexPostSortOptions.filter { hasAnimatedPosts || it.key != CodexPostSortKey.LENGTH || it.key == current.choice.key }
+internal fun codexSortOptions(
+    hasAnimatedPosts: Boolean,
+    current: CodexSortMode,
+    usageSorts: Boolean = true,
+): List<SortOption<CodexPostSortKey>> = CodexPostSortOptions.filter { option ->
+    val shown = (hasAnimatedPosts || option.key != CodexPostSortKey.LENGTH) &&
+        (usageSorts || option.key != CodexPostSortKey.WATCH_TIME && option.key != CodexPostSortKey.OPENS)
+    shown || option.key == current.choice.key
+}
 
 @Composable
 internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Modifier) {
@@ -128,7 +155,7 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
                 )
             }
         }
-        items(filter.tags.take(CODEX_TAG_CHIP_LIMIT), key = { "tag:${it.key}" }) { tag ->
+        items(filter.chipTags.take(CODEX_TAG_CHIP_LIMIT), key = { "tag:${it.key}" }) { tag ->
             FilterChip(
                 selected = tag.key in filter.selected,
                 onClick = { filter.toggle(tag.key) },

@@ -24,15 +24,18 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, qualifiers = "w411dp-h915dp")
 class CodexTagFilterSheetTest {
     @get:Rule val compose = createComposeRule()
-    private val tags = codexTags(
-        listOf(
-            testPost(sourcePostId = "1", canonicalTags = listOf("fog", "boats")),
-            testPost(sourcePostId = "2", canonicalTags = listOf("boats", "snow")),
-            testPost(sourcePostId = "3", canonicalTags = listOf("sea")),
+    private val index = CodexTagIndex(
+        CodexSourceTags(
+            listOf(
+                testPost(sourcePostId = "1", canonicalTags = listOf("fog", "boats")),
+                testPost(sourcePostId = "2", canonicalTags = listOf("boats", "snow")),
+                testPost(sourcePostId = "3", canonicalTags = listOf("sea")),
+            ),
         ),
     )
+    private val tags = index.tags
     private var selected by mutableStateOf(emptyList<String>())
-    private val filter get() = CodexTagFilter(tags, selected, { selected = it }, sheet = null, onSheetChange = {})
+    private val filter get() = CodexTagFilter(index, selected, { selected = it }, sheet = null, onSheetChange = {})
 
     @Test fun `typing narrows the tags and choosing one filters at once`() {
         compose.setContent { MaterialTheme { CodexTagFilterSheet(filter, onSearchSites = {}, onDismiss = {}) } }
