@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.trails
 
+import com.theoriacodex.app.post.FileMirrorIndex
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.trails.TrailPager
 import com.theoriacodex.app.ui.navigation.TrailOutcome
@@ -70,18 +71,19 @@ class LibrarySimilarTrailTest {
                 id to post(id.sourcePostId).copy(canonicalTags = if (index % 2 == 0) listOf("animated") else emptyList())
             }
             val likeness = FakeLikeness(LikenessSearch.Found(saved.keys.map { LibraryMatch(it, 0.9f) } + LibraryMatch(PostId(SourceKey.PIXIV, "gone"), 0.8f)))
-            val mirror: (Post) -> Boolean = { it.id.sourcePostId == "p1" }
+            val mirrors = FileMirrorIndex().apply { learnPictures(mapOf(seed.id to 7L, PostId(SourceKey.PIXIV, "p1") to 7L)) }
 
-            val all = librarySimilarTrailPager(likeness, seed, libraryTrailFilters(SearchVisibilityFilters()), saved::get, mirror).next()
-            val animated = librarySimilarTrailPager(likeness, seed, SearchVisibilityFilters(animatedOnly = true), saved::get) { false }.next().posts
+            val all = librarySimilarTrailPager(likeness, seed, libraryTrailFilters(SearchVisibilityFilters()), saved::get, mirrors).next()
+            val animated = librarySimilarTrailPager(likeness, seed, SearchVisibilityFilters(animatedOnly = true), saved::get, FileMirrorIndex()).next().posts
 
             assertEquals((0..30).map { "p$it" } - "p1", all.posts.map { it.id.sourcePostId })
             assertEquals(false, all.canLoadMore)
-            assertEquals(seed to true, likeness.asked.first().let { it.first to it.third })
+            assertEquals(Triple(seed, mirrors.copiesOf(seed), true), likeness.asked.first())
+            assertTrue(PostId(SourceKey.PIXIV, "p1") in likeness.asked.first().second)
             assertEquals((0 until 40 step 2).map { "p$it" }, animated.map { it.id.sourcePostId })
             likeness.answer = LikenessSearch.Failed
             assertThrows(IllegalStateException::class.java) {
-                kotlinx.coroutines.runBlocking { librarySimilarTrailPager(likeness, seed, SearchVisibilityFilters(), saved::get) { false }.next() }
+                kotlinx.coroutines.runBlocking { librarySimilarTrailPager(likeness, seed, SearchVisibilityFilters(), saved::get, FileMirrorIndex()).next() }
             }
         }
 
@@ -122,6 +124,8 @@ class LibrarySimilarTrailTest {
 
         override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
 
-        override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) = emptySet<PostId>()
+        override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) = emptyMap<String, Set<PostId>>()
+
+        override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>) = emptyMap<String, List<Float>>()
     }
 }

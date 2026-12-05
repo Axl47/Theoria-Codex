@@ -48,9 +48,9 @@ interface VisualSignatureRepository {
 }
 
 interface LibrarySignatures {
-    suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): SignaturePage<SignatureRow>
+    suspend fun librarySignatures(scope: LibraryScope, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<SignatureRow>
 
-    suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow>
+    suspend fun codexSignatures(codexIds: Set<String>, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow>
 
     suspend fun signature(postId: PostId, modelId: String): StoredSignature?
 }

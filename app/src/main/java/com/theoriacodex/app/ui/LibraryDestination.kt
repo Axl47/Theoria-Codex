@@ -3,7 +3,6 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
 import com.theoriacodex.app.codex.observeCodexCleaningCopies
-import kotlinx.coroutines.flow.flowOf
 import com.theoriacodex.app.ui.components.ScrollChromeBox
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -247,6 +246,4 @@ internal fun CodexLibraryDestination(
 }
 
 private fun TheoriaShell.cleaningCopies(): (String, List<String>) -> Flow<Map<String, Set<PostId>>> =
-    container.pictures?.likeness?.let { likeness ->
-        { targetId, comparisonIds -> observeCodexCleaningCopies(data.codexRepository, likeness, targetId, comparisonIds) }
-    } ?: { _, _ -> flowOf(emptyMap()) }
+    { targetId, comparisonIds -> observeCodexCleaningCopies(data.codexRepository, features.pictureLikeness, targetId, comparisonIds) }

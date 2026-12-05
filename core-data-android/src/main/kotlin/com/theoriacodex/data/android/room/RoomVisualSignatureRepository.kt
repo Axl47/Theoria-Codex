@@ -130,15 +130,15 @@ class RoomVisualSignatureRepository(
         }
     }
 
-    override suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): SignaturePage<SignatureRow> =
+    override suspend fun librarySignatures(scope: LibraryScope, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<SignatureRow> =
         withContext(Dispatchers.IO) {
             dao.librarySignatures(scope.profileId, scope.codexIds.toList(), modelId, afterRowId, limit).page(limit, { it.rowId }) { row ->
                 SourceKey.parse(row.source)?.let { source -> SignatureRow(row.rowId, PostId(source, row.sourcePostId), row.phash, row.embedding) }
             }
         }
 
-    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow> =
-        withContext(Dispatchers.IO) {
+    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow> =
+        if (codexIds.isEmpty()) SignaturePage(emptyList(), null) else withContext(Dispatchers.IO) {
             dao.codexSignatures(codexIds.toList(), modelId, afterRowId, limit).page(limit, { it.rowId }) { row ->
                 SourceKey.parse(row.source)?.let { source ->
                     CodexSignatureRow(row.rowId, row.codexId, PostId(source, row.sourcePostId), row.phash, row.embedding)

@@ -172,6 +172,14 @@ private class VisionPhases(
 
     private suspend fun likeness(): String {
         context.deleteDatabase(LIKENESS_DATABASE)
+        return try {
+            measureLikeness()
+        } finally {
+            context.deleteDatabase(LIKENESS_DATABASE)
+        }
+    }
+
+    private suspend fun measureLikeness(): String {
         val random = java.util.Random(LIKENESS_POSTS.toLong())
         val posts = List(LIKENESS_POSTS) { fixturePost("likeness-$it", it % FIXTURES) }
         TheoriaRoomDatabase.create(context, LIKENESS_DATABASE).closing { database ->
@@ -199,7 +207,6 @@ private class VisionPhases(
                 }
             }
         }
-        context.deleteDatabase(LIKENESS_DATABASE)
         return "posts=$LIKENESS_POSTS cold=${cold.percentiles()} warm=${warm.percentiles()}"
     }
 
@@ -231,7 +238,7 @@ private class VisionPhases(
         val found = likeness.similar(seed, LIKENESS_SHOWN, analyse = false)
         val matches = (found as? LikenessSearch.Found)?.matches ?: error("similar $found")
         check(matches.isNotEmpty() && matches.none { it.postId == seed.id || it.postId == twin.id }) { "similar $matches" }
-        val candidates = likeness.copyCandidates(activeProfile(), twinCodexId(), setOf(codexId()))
+        val candidates = likeness.copyCandidates(activeProfile(), twinCodexId(), setOf(codexId()))[codexId()].orEmpty()
         check(twin.id in candidates) { "candidates $candidates" }
         val save = likeness.saveLikeness(listOf(seed), analyse = false, setOf(codexId(), twinCodexId()))
         check((save[twinCodexId()]?.firstOrNull() ?: 0f) >= NEAR_COPY_LIKENESS) { "save $save" }
@@ -293,13 +300,14 @@ private fun storeVectors(database: TheoriaRoomDatabase, posts: List<Post>, rando
     val writable = database.openHelper.writableDatabase
     writable.beginTransaction()
     try {
-        val update = writable.compileStatement("UPDATE post_visual_signatures SET model_id = ?, embedding = ? WHERE source = ? AND source_post_id = ?")
-        posts.forEach { post ->
-            update.bindString(1, LIKENESS_MODEL)
-            update.bindBlob(2, PictureEmbedding.encode(FloatArray(EMBEDDING_SIZE) { random.nextGaussian().toFloat() }))
-            update.bindString(3, post.id.source.id)
-            update.bindString(4, post.id.sourcePostId)
-            update.executeUpdateDelete()
+        writable.compileStatement("UPDATE post_visual_signatures SET model_id = ?, embedding = ? WHERE source = ? AND source_post_id = ?").use { update ->
+            posts.forEach { post ->
+                update.bindString(1, LIKENESS_MODEL)
+                update.bindBlob(2, PictureEmbedding.encode(FloatArray(EMBEDDING_SIZE) { random.nextGaussian().toFloat() }))
+                update.bindString(3, post.id.source.id)
+                update.bindString(4, post.id.sourcePostId)
+                update.executeUpdateDelete()
+            }
         }
         writable.setTransactionSuccessful()
     } finally {

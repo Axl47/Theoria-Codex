@@ -9,6 +9,7 @@ import com.theoriacodex.domain.vision.LibraryCopy
 import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PredictedTag
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -168,12 +169,34 @@ class CodexSaveRelevanceLoaderTest {
         assertEquals(listOf(false, false), asked)
     }
 
-    private fun likeness(ready: MutableStateFlow<Boolean> = MutableStateFlow(true), answer: (Boolean) -> Map<String, List<Float>>) = object : PictureLikeness {
+    @Test fun `a Save entry handing over to the picker never restarts the picture's analysis (ADR 0243)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex("target", "Target")
+        val analysed = CompletableDeferred<Unit>()
+        val asked = mutableListOf<Boolean>()
+        val loader = CodexSaveRelevanceLoader(
+            repository, backgroundScope, StandardTestDispatcher(testScheduler),
+            likeness = likeness { analyse -> asked += analyse; if (analyse) analysed.await(); emptyMap() },
+        ) { MutableStateFlow(mapOf("target" to saved("cat"))) }
+        val posts = listOf(post("one", "cat"))
+
+        val sheet = backgroundScope.launch { loader.observe(posts, null, analyse = true).collect() }
+        runCurrent()
+        sheet.cancel()
+        backgroundScope.launch { loader.observe(posts, null, analyse = true).collect() }
+        runCurrent()
+        analysed.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(true), asked)
+    }
+
+    private fun likeness(ready: MutableStateFlow<Boolean> = MutableStateFlow(true), answer: suspend (Boolean) -> Map<String, List<Float>>) = object : PictureLikeness {
         override val ready = ready
         override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
         override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
         override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
-        override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) = emptySet<PostId>()
+        override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) = emptyMap<String, Set<PostId>>()
         override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>) = answer(analyse)
     }
 

@@ -54,7 +54,7 @@ class LibraryLikeness(
         val seed = embedding?.takeIf { ready.value && embeddingModelId == model }?.let(PictureVector::of)
         if (hash == null && seed == null) return@withContext emptyList()
         val found = ArrayList<RankedCopy>()
-        library(scope(), model) { row -> copyOf(row, hash, seed)?.let(found::add) }
+        library(scope(), model.takeIf { seed != null }) { row -> copyOf(row, hash, seed)?.let(found::add) }
         val trusted = if (seed == null || isCurrent(model)) found else found.mapNotNull { it.withoutLikeness() }
         trusted.sortedWith(COPIES_FIRST).map { it.copy }
     }
@@ -66,22 +66,23 @@ class LibraryLikeness(
 
     override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> =
         withContext(dispatcher) {
-            if (!ready.value || posts.isEmpty()) return@withContext emptyMap()
+            if (!ready.value || posts.isEmpty() || codexIds.isEmpty()) return@withContext emptyMap()
             val model = modelId()
             val seed = posts.singleOrNull()?.let { post -> (seed(post, signatures.signature(post.id, model), analyse) as? SeedLook.Found)?.vector }
                 ?: meanOfKnown(posts.takeIf { it.size > 1 }.orEmpty(), model)
             seed?.let { codexScores(it, model, codexIds, SAVE_LIKENESS_PER_CODEX) }.orEmpty()
         }
 
-    override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Set<PostId> =
+    override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Map<String, Set<PostId>> =
         withContext(dispatcher) {
             require((comparisonCodexIds + targetCodexId).all { ProfileLibraryIds.belongsTo(it, profileId) }) { "Codices outside the profile" }
-            if (comparisonCodexIds.isEmpty()) return@withContext emptySet()
+            if (comparisonCodexIds.isEmpty()) return@withContext emptyMap()
             val model = modelId()
             val vectors = isCurrent(model)
-            val (targets, comparisons) = hashedMembers(targetCodexId, comparisonCodexIds, model)
-            val found = copiesAmong(targets, comparisons, vectors)
-            if (!vectors || isCurrent(model)) found else copiesAmong(targets, comparisons, useVectors = false)
+            val (targets, comparisons) = hashedMembers(targetCodexId, comparisonCodexIds, model.takeIf { vectors })
+            suspend fun found(useVectors: Boolean) = comparisonCodexIds.associateWith { copiesAmong(targets, comparisons[it].orEmpty(), useVectors) }
+            val found = found(vectors)
+            if (!vectors || isCurrent(model)) found else found(useVectors = false)
         }
 
     private suspend fun copiesAmong(targets: List<Candidate>, comparisons: List<Candidate>, useVectors: Boolean): Set<PostId> {
@@ -123,15 +124,18 @@ class LibraryLikeness(
         return if (isCurrent(model)) scored.sortedWith(BEST_FIRST) else null
     }
 
-    private suspend fun hashedMembers(targetCodexId: String, comparisonCodexIds: Set<String>, model: String): Pair<List<Candidate>, List<Candidate>> {
-        val targets = LinkedHashMap<PostId, Candidate>()
-        val others = LinkedHashMap<PostId, Candidate>()
+    private suspend fun hashedMembers(
+        targetCodexId: String,
+        comparisonCodexIds: Set<String>,
+        model: String?,
+    ): Pair<List<Candidate>, Map<String, List<Candidate>>> {
+        val known = HashMap<PostId, Candidate>()
+        val members = HashMap<String, LinkedHashSet<Candidate>>()
         codices(comparisonCodexIds + targetCodexId, model) { row ->
-            val into = if (row.codexId == targetCodexId) targets else others
             val hash = row.hash ?: return@codices
-            into.getOrPut(row.postId) { Candidate(row.postId, hash, row.embedding) }
+            members.getOrPut(row.codexId, ::LinkedHashSet) += known.getOrPut(row.postId) { Candidate(row.postId, hash, row.embedding) }
         }
-        return targets.values.toList() to others.values.toList()
+        return members[targetCodexId].orEmpty().toList() to (members - targetCodexId).mapValues { it.value.toList() }
     }
 
     private suspend fun seed(post: Post, stored: StoredSignature?, analyse: Boolean): SeedLook {
@@ -150,10 +154,10 @@ class LibraryLikeness(
         }
     }
 
-    private suspend fun library(scope: LibraryScope, model: String, each: (SignatureRow) -> Unit) =
+    private suspend fun library(scope: LibraryScope, model: String?, each: (SignatureRow) -> Unit) =
         pages({ after -> signatures.librarySignatures(scope, model, after, pageSize) }, each)
 
-    private suspend fun codices(codexIds: Set<String>, model: String, each: (CodexSignatureRow) -> Unit) =
+    private suspend fun codices(codexIds: Set<String>, model: String?, each: (CodexSignatureRow) -> Unit) =
         pages({ after -> signatures.codexSignatures(codexIds, model, after, pageSize) }, each)
 
     private suspend fun <T> pages(read: suspend (Long) -> SignaturePage<T>, each: (T) -> Unit) {

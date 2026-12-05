@@ -5,6 +5,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds.LIKES_PREFIX
+import com.theoriacodex.data.repository.ProfileLibraryIds.VIRTUAL_CODEX_PREFIX
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -48,7 +50,7 @@ class CodexSaveRelevanceLoader(
     private val scoringDispatcher: CoroutineDispatcher = Dispatchers.Default,
     predicted: Flow<PredictedTagIndex> = flowOf(PredictedTagIndex.Empty),
     private val incoming: (PostId) -> List<PredictedTag>? = { null },
-    private val likeness: PictureLikeness? = null,
+    private val likeness: PictureLikeness = PictureLikeness.None,
     observeLibrary: (Set<String>) -> Flow<Map<String, List<Post>>>,
 ) {
     private val library: SharedFlow<SavedLibrary> = repository.observeCodices()
@@ -77,8 +79,9 @@ class CodexSaveRelevanceLoader(
     }
 
     private fun acquire(request: Request, analyse: Boolean): Lookup = synchronized(requests) {
-        requests.getOrPut(request) { start(request) }.apply {
-            if (analyse && explicit++ == 0) analysing.value = true
+        val existing = requests[request]
+        (existing ?: start(request, analyse).also { requests[request] = it }).apply {
+            if (analyse && existing != null) analysis.open()
             collectors++
             expiry?.cancel()
             expiry = null
@@ -86,7 +89,7 @@ class CodexSaveRelevanceLoader(
     }
 
     private fun release(request: Request, lookup: Lookup, analyse: Boolean) = synchronized(requests) {
-        if (analyse && --lookup.explicit == 0) lookup.analysing.value = false
+        if (analyse) lookup.analysis.close()
         if (--lookup.collectors > 0) return@synchronized
         lookup.expiry = scope.launch {
             delay(RETAIN_MS)
@@ -99,42 +102,54 @@ class CodexSaveRelevanceLoader(
         }
     }
 
-    private fun start(request: Request): Lookup {
+    private fun start(request: Request, analyse: Boolean): Lookup {
         val lookupScope = CoroutineScope(scope.coroutineContext + Job(scope.coroutineContext[Job]))
-        val analysing = MutableStateFlow(false)
-        val scored = library.combine(looks(request.posts, analysing)) { saved, look ->
+        val analysis = Analysis(analyse)
+        val scored = library.combine(looks(request.posts, analysis)) { saved, look ->
             val incomingTags = request.posts.mapNotNull { post -> (look.tags[post.id] ?: saved.predicted[post.id])?.let { post.id to it } }
             val predicted = saved.predicted.copy(byPost = incomingTags.toMap())
             CodexSaveRelevance(request.posts, request.query, predicted).takeIf { it.hasSignals || look.visual != null }
                 ?.scoreEach(saved, look.visual).orEmpty()
         }.flowOn(scoringDispatcher)
-        return Lookup(lookupScope, scored.stateIn(lookupScope, SharingStarted.Eagerly, null), analysing)
+        return Lookup(lookupScope, scored.stateIn(lookupScope, SharingStarted.Eagerly, null), analysis)
     }
 
-    private fun looks(posts: List<Post>, analysing: StateFlow<Boolean>): Flow<Look> {
+    private fun looks(posts: List<Post>, analysis: Analysis): Flow<Look> {
         fun look(visual: Map<String, Double>?) = Look(visual, posts.mapNotNull { post -> incoming(post.id)?.let { post.id to it } }.toMap())
-        val engine = likeness ?: return flow { emit(look(null)) }
-        return combine(engine.ready, analysing, library, ::Triple).transformLatest { (ready, analyse, saved) ->
-            if (!ready) return@transformLatest emit(look(null))
-            emit(look(runCatchingPreservingCancellation { engine.saveLikeness(posts, analyse, saved.codexIds) }.getOrNull()?.let(::codexVisualEvidence)))
+        return combine(likeness.ready, analysis.upgrades, library) { ready, _, saved -> saved.takeIf { ready } }.transformLatest { saved ->
+            saved ?: return@transformLatest emit(look(null))
+            val targets = saved.codexIds.filterNotTo(HashSet()) { it.startsWith(LIKES_PREFIX) || it.startsWith(VIRTUAL_CODEX_PREFIX) }
+            val best = runCatchingPreservingCancellation { likeness.saveLikeness(posts, analysis.pass(), targets) }.getOrNull()
+            emit(look(best?.let(::codexVisualEvidence)))
         }.onStart { emit(look(null)) }.distinctUntilChanged()
+    }
+
+    private class Analysis(open: Boolean) {
+        private var entries = if (open) 1 else 0
+        private var analysed = false
+        val upgrades = MutableStateFlow(0)
+
+        fun open() = synchronized(this) { if (entries++ == 0 && !analysed) upgrades.value++ }
+
+        fun close() = synchronized(this) { entries-- }
+
+        fun pass(): Boolean = synchronized(this) { (entries > 0).also { analysed = it } }
     }
 
     private data class Look(val visual: Map<String, Double>?, val tags: Map<PostId, List<PredictedTag>>)
 
     private data class Request(val posts: List<Post>, val query: Query?)
 
-    private class Lookup(val scope: CoroutineScope, val scores: StateFlow<Map<String, Double>?>, val analysing: MutableStateFlow<Boolean>) {
+    private class Lookup(val scope: CoroutineScope, val scores: StateFlow<Map<String, Double>?>, val analysis: Analysis) {
         var collectors = 0
-        var explicit = 0
         var expiry: Job? = null
     }
 }
 
 @Composable
-fun PreloadCodexSaveRelevance(post: Post, query: Query? = null, analyse: Boolean = true) {
+fun PreloadCodexSaveRelevance(post: Post, query: Query? = null) {
     val loader = LocalCodexSaveRelevanceLoader.current ?: return
-    remember(loader, post, query, analyse) { loader.observe(listOf(post), query, analyse) }
+    remember(loader, post, query) { loader.observe(listOf(post), query, analyse = true) }
         .collectAsStateWithLifecycle(emptyMap())
 }
 

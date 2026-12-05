@@ -111,7 +111,7 @@ private fun TheoriaShell.cleaningReviewSnapshots(codexId: String, alsoIn: Set<St
     val codices = data.codexRepository
     val posts = codices.observeCodexPosts(codexId, CodexSortMode.NEWEST_SAVED).first()
     val comparisons = alsoIn.map { codices.observeCodexItems(it).first() }
-    val copies = container.pictures?.likeness?.let { codexCleaningCopies(it, codexId, alsoIn).values.flatten().toSet() }.orEmpty()
+    val copies = codexCleaningCopies(features.pictureLikeness, codexId, alsoIn).values.flatten().toSet()
     emit(TriageFeedSnapshot(codexCleaningReviewPosts(posts, comparisons, copies), canLoadMore = false))
 }
 

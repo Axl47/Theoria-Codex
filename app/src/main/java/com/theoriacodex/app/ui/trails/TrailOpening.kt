@@ -82,7 +82,7 @@ private suspend fun TheoriaShell.openTrail(
     val opened = if (request is TrailRequest.Similar) {
         openSimilar(
             request, online = features.relatedPosts.supports(request.from.id.source),
-            library = { container.pictures?.likeness?.ready?.value == true }, open = open,
+            library = { features.pictureLikeness.ready.value }, open = open,
         )
     } else {
         open(request)
@@ -179,8 +179,8 @@ internal suspend fun TheoriaShell.shellTrailSources(): TrailSources {
             ?.takeIf { creator.source in available }
             ?.let { adapter -> creatorTrailPager(adapter, creator, data.fileMirrors::learn) }
         override fun similar(seed: Post) = similarTrailPager(features.relatedPosts, seed)
-        override fun librarySimilar(seed: Post, filters: SearchVisibilityFilters) = container.pictures?.likeness?.takeIf { it.ready.value }
-            ?.let { likeness -> librarySimilarTrailPager(likeness, seed, filters, data.codexRepository::getPost) { data.fileMirrors.isCopy(it, seed) } }
+        override fun librarySimilar(seed: Post, filters: SearchVisibilityFilters) = features.pictureLikeness.takeIf { it.ready.value }
+            ?.let { likeness -> librarySimilarTrailPager(likeness, seed, filters, data.codexRepository::getPost, data.fileMirrors) }
         override fun termLimit(source: SourceKey) = sources.registry.adapterFor(source)?.capabilities?.searchTermLimit
     }
 }

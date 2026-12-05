@@ -38,8 +38,6 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.series.SeriesCovers
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -48,7 +46,7 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
     val saveRelevanceLoader = rememberCodexSaveRelevanceLoader(shell)
     val watchPresentation = rememberPostWatchPresentation(shell.data.readingPositions, shell.data.recentsRepository)
     val relatedPostsSupport = remember(shell) { shell.features.relatedPosts::supports }
-    val libraryLikenessReady = (shell.container.pictures?.likeness?.ready ?: NotReady).collectAsStateWithLifecycle().value
+    val libraryLikenessReady = shell.features.pictureLikeness.ready.collectAsStateWithLifecycle().value
     CompositionLocalProvider(
         LocalTrailOpener provides rememberTrailOpener(shell),
         LocalCodexPostIds provides rememberCodexPostIds(shell),
@@ -81,7 +79,7 @@ private fun rememberCodexSaveRelevanceLoader(shell: TheoriaShell): CodexSaveRele
     val source = CodexCollectionSource(shell.data.codexRepository, shell.data.storageDirectory, shell.data.cacheRepository)
     CodexSaveRelevanceLoader(
         shell.data.codexRepository, shell.scope, predicted = shell.features.pictureTags.library,
-        incoming = shell.features.pictureTags::known, likeness = shell.container.pictures?.likeness, observeLibrary = source::observeSavedLibrary,
+        incoming = shell.features.pictureTags::known, likeness = shell.features.pictureLikeness, observeLibrary = source::observeSavedLibrary,
     )
 }
 
@@ -101,4 +99,3 @@ private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remembe
     )::onPress
 }
 
-private val NotReady: StateFlow<Boolean> = MutableStateFlow(false)

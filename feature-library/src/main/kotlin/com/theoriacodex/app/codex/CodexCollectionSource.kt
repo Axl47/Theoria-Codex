@@ -114,12 +114,10 @@ fun observeCodexCleaningCopies(
         .catch { emit(emptyMap()) }
 }
 
-suspend fun codexCleaningCopies(likeness: PictureLikeness, targetId: String, comparisonIds: Collection<String>): Map<String, Set<PostId>> {
-    val owner = ProfileLibraryIds.ownerOf(targetId)
-    return comparisonIds.associateWith { codexId ->
-        runCatchingPreservingCancellation { likeness.copyCandidates(owner, targetId, setOf(codexId)) }.getOrDefault(emptySet())
-    }
-}
+suspend fun codexCleaningCopies(likeness: PictureLikeness, targetId: String, comparisonIds: Collection<String>): Map<String, Set<PostId>> =
+    runCatchingPreservingCancellation {
+        likeness.copyCandidates(ProfileLibraryIds.ownerOf(targetId), targetId, comparisonIds.toSet())
+    }.getOrDefault(emptyMap())
 
 internal fun codexCleaningMatches(target: List<CodexItem>, comparisons: Map<String, List<CodexItem>>): Map<String, Set<PostId>> {
     val targetIds = target.mapTo(hashSetOf(), CodexItem::postId)

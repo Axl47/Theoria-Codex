@@ -129,7 +129,7 @@ class LibraryLikenessTest {
         assertTrue(engine().codexLikeness(vector(1f, 0f), "older", setOf("a"), perCodex = 2).isEmpty())
     }
 
-    @Test fun `cleaning candidates are target posts with the same picture or a hash-close look-alike elsewhere, never just the identical post (ADR 0243)`() =
+    @Test fun `cleaning candidates are target posts with the same picture or a hash-close look-alike in each comparison, never just the identical post (ADR 0243)`() =
         runTest {
             val groups = mapOf(
                 "identical" to hash("97b750923ceb3ffd"), "same" to hash("216363698b529b4a"), "look-alike" to hash("ea7b5bf55eb561a4"),
@@ -144,12 +144,15 @@ class LibraryLikenessTest {
             signatures.codex("other", "copy-of-far", groups.getValue("far") xor 0x1FFFFL, vector(1f, 0f))
             signatures.codex("other", "copy-of-unhashed", null, vector(1f, 0f))
             repeat(32) { signatures.codex("other", "unread-$it", groups.getValue("look-alike") xor 0x1FL, null) }
+            repeat(32) { signatures.codex("crowd", "unlike-$it", groups.getValue("look-alike") xor 0x1FL, vector(0f, 1f)) }
+            suspend fun found(vararg comparisons: String) =
+                engine().copyCandidates(MAIN, "target", comparisons.toSet()).mapValues { (_, posts) -> posts.map { it.sourcePostId }.toSet() }
 
-            assertEquals(setOf("same", "look-alike"), engine().copyCandidates(MAIN, "target", setOf("other")).map { it.sourcePostId }.toSet())
+            assertEquals(mapOf("other" to setOf("same", "look-alike"), "crowd" to emptySet()), found("other", "crowd"))
             signatures.onRead = { ready.value = false }
-            assertEquals(setOf("same"), engine().copyCandidates(MAIN, "target", setOf("other")).map { it.sourcePostId }.toSet())
+            assertEquals(mapOf("other" to setOf("same")), found("other"))
             signatures.onRead = {}
-            assertEquals(setOf("same"), engine().copyCandidates(MAIN, "target", setOf("other")).map { it.sourcePostId }.toSet())
+            assertEquals(mapOf("other" to setOf("same")), found("other"))
             assertThrows(IllegalArgumentException::class.java) {
                 kotlinx.coroutines.runBlocking { engine().copyCandidates(MAIN, "target", setOf("profile_codex_someone_1")) }
             }
@@ -233,13 +236,13 @@ internal class FakeLibrarySignatures : LibrarySignatures {
         codexRows += CodexSignatureRow(codexRows.size + 1L, codexId, id(name), hash, embedding)
     }
 
-    override suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): SignaturePage<SignatureRow> {
+    override suspend fun librarySignatures(scope: LibraryScope, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<SignatureRow> {
         reads++
         onRead()
         return page(libraryRows.filter { it.rowId > afterRowId }, limit, SignatureRow::rowId)
     }
 
-    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow> {
+    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow> {
         reads++
         onRead()
         return page(codexRows.filter { it.codexId in codexIds && it.rowId > afterRowId }, limit, CodexSignatureRow::rowId)
