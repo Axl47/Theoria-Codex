@@ -17,9 +17,10 @@ def workflows() -> list[tuple[str, str]]:
     return [(path.name, path.read_text(encoding="utf-8")) for path in paths]
 
 
-def gradle_steps(text: str) -> list[str]:
-    """Each gradle/actions step from its `uses` line to the blank line that ends it."""
-    return [text[match.start():].split("\n\n", 1)[0] for match in re.finditer(r"uses: gradle/actions/", text)]
+def gradle_steps(text: str) -> list[list[str]]:
+    """The active lines of each gradle/actions step, from its `uses` line to the blank line that ends it."""
+    blocks = (text[match.start():].split("\n\n", 1)[0] for match in re.finditer(r"""uses["']?\s*:\s*["']?gradle/actions/""", text))
+    return [[line.strip() for line in block.splitlines() if not line.strip().startswith("#")] for block in blocks]
 
 
 class WorkflowPolicyTest(unittest.TestCase):
