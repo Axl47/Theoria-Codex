@@ -174,7 +174,7 @@ internal class AniyomiStreams(
     }
 
     private suspend fun <T : Any> abandoning(what: String, limitMs: Long, block: suspend () -> T): T? =
-        abandonAfter(limitMs, host.detached, block).also { if (it == null) host.log("${source.name}: $what took longer than $limitMs ms") }
+        abandonAfter(limitMs, limits.listMs, host.detached, block).also { if (it == null) host.log("${source.name}: $what took longer than $limitMs ms") }
 
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {

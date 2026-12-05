@@ -17,6 +17,7 @@ object PostDownloadService {
         selected: SelectedDownloadMedia?,
         settings: com.theoriacodex.data.repository.CacheSettings,
         marker: String? = null,
+        private: Boolean = false,
     ): Long? {
         val candidate = if (selected == null) postDownloadMediaCandidate(post) ?: return null else null
         val media = (selected?.media ?: requireNotNull(candidate).ref)
@@ -41,6 +42,7 @@ object PostDownloadService {
             description = post.pageUrl ?: DOWNLOAD_DESCRIPTION,
             settings = settings,
             marker = marker,
+            private = private,
         )
     }
 
@@ -75,6 +77,7 @@ object PostDownloadService {
         description: String,
         settings: com.theoriacodex.data.repository.CacheSettings,
         marker: String? = null,
+        private: Boolean = false,
     ): Long? {
         val tracked = if (marker == null) url.toUri() else url.toUri().buildUpon().fragment(downloadRequestMarker(marker)).build()
         val request = DownloadManager.Request(tracked)
@@ -87,8 +90,8 @@ object PostDownloadService {
         headers.forEach { (name, value) ->
             request.addRequestHeader(name, value)
         }
-        request.setTitle(fileName)
-        request.setDescription(description)
+        request.setTitle(if (private) PRIVATE_DOWNLOAD_TITLE else fileName)
+        request.setDescription(if (private) DOWNLOAD_DESCRIPTION else description)
         runCatching {
             request.setDestinationInExternalPublicDir(
                 Environment.DIRECTORY_DOWNLOADS,
@@ -111,6 +114,7 @@ object PostDownloadService {
 
 private const val DOWNLOAD_DIRECTORY = "TheoriaCodex"
 private const val DOWNLOAD_DESCRIPTION = "Saved from Theoria Codex"
+private const val PRIVATE_DOWNLOAD_TITLE = "Download"
 
 private fun fileExtension(location: String, mime: String?): String {
     val pathExtension = location

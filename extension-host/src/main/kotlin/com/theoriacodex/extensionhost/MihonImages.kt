@@ -19,6 +19,7 @@ internal class MihonImages(
     private val key: SourceKey,
     private val images: ExtensionImages,
     private val chapter: (String) -> SChapter? = { null },
+    private val limitMs: Long = ExtensionCalls.CALL_LIMIT_MS,
 ) : SourceImages {
     private val pages = Collections.synchronizedMap(
         object : LinkedHashMap<String, Page>() {
@@ -55,20 +56,19 @@ internal class MihonImages(
             name = ""
         }
         val listed = blockingFor(caller) {
-            withContext(Dispatchers.IO) {
-                listings.share(chapterUrl) {
-                    boundedExtensionCall { source.getPageList(chapter).onEach { pageAddress(chapter, it) } }
-                        ?: throw IOException(tookLongerThan(ExtensionCalls.CALL_LIMIT_MS))
-                }
+            withContext(Dispatchers.Default) {
+                listings.share(chapterUrl) { bounded { source.getPageList(chapter).onEach { pageAddress(chapter, it) } } }
             }
         }
         pages[address] ?: listed.firstOrNull { it.index == index } ?: throw IOException("The chapter no longer has this page")
     }
 
     private fun Page.imageCall(caller: Call): Pair<Call, String?> = synchronized(this) {
-        if (imageUrl == null) imageUrl = blockingFor(caller) { source.getImageUrl(this@imageCall) }
+        if (imageUrl == null) imageUrl = blockingFor(caller) { bounded { source.getImageUrl(this@imageCall) } }
         source.imageCall(this) to imageUrl
     }
+
+    private suspend fun <T : Any> bounded(block: suspend () -> T): T = boundedExtensionCall(limitMs, block) ?: throw IOException(tookLongerThan(limitMs))
 
     private inline fun fetched(call: Call, caller: Call, forget: () -> Unit): Response {
         val response = try {

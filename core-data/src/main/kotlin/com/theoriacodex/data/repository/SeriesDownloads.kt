@@ -250,7 +250,7 @@ class SeriesDownloads(
 
     suspend fun cancelAll() = withContext(NonCancellable) { remove { true } }
 
-    suspend fun drain(automatic: Boolean, onProgress: (DrainProgress) -> Unit = {}): DrainResult {
+    suspend fun drain(automatic: Boolean, onProgress: suspend (DrainProgress) -> Unit = {}): DrainResult {
         val token = Any()
         val held = lock.withLock {
             load()
@@ -286,7 +286,7 @@ class SeriesDownloads(
         token: Any,
         held: Held,
         number: Int,
-        onProgress: (DrainProgress) -> Unit,
+        onProgress: suspend (DrainProgress) -> Unit,
     ): Pair<ChapterName, Outcome>? {
         val (next, remaining) = lock.withLock {
             if (held.changes != sourceChanges) held.releaseOff(sourceChanges)
@@ -302,7 +302,7 @@ class SeriesDownloads(
         return name to outcome
     }
 
-    private suspend fun fetchQueued(chapter: QueuedChapter, onPage: (pages: Int, of: Int) -> Unit): Outcome = coroutineScope {
+    private suspend fun fetchQueued(chapter: QueuedChapter, onPage: suspend (pages: Int, of: Int) -> Unit): Outcome = coroutineScope {
         var outcome = Outcome.REMOVED
         val job = launch(start = CoroutineStart.LAZY) { outcome = fetched(chapter, onPage) }
         lock.withLock { if (chapter in queue.value) active = chapter to job else job.cancel() }
@@ -321,7 +321,7 @@ class SeriesDownloads(
         outcome
     }
 
-    private suspend fun fetched(chapter: QueuedChapter, onPage: (pages: Int, of: Int) -> Unit): Outcome = try {
+    private suspend fun fetched(chapter: QueuedChapter, onPage: suspend (pages: Int, of: Int) -> Unit): Outcome = try {
         fetchChapter(chapter, onPage)
         Outcome.DOWNLOADED
     } catch (error: CancellationException) {
@@ -334,7 +334,7 @@ class SeriesDownloads(
         Outcome.LATER
     }
 
-    private suspend fun fetchChapter(chapter: QueuedChapter, onPage: (pages: Int, of: Int) -> Unit) {
+    private suspend fun fetchChapter(chapter: QueuedChapter, onPage: suspend (pages: Int, of: Int) -> Unit) {
         val series = repository.series(chapter.series)?.series ?: throw ChapterUnavailable("The series is not stored")
         val entry = repository.listedEntry(chapter.series, chapter.entry)?.entry
             ?: throw ChapterUnavailable("The source no longer lists this chapter")

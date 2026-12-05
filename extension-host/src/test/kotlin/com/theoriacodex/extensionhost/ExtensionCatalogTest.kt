@@ -222,10 +222,11 @@ class ExtensionCatalogTest {
             ExtensionRepo("https://unnamed.example/anime", " ", otherKey),
             ExtensionRepo("http://plain.example/anime", "Plain", key),
             ExtensionRepo("https://nokey.example/anime", "No key", "abc"),
+            ExtensionRepo("https:///index.min.json", "No host", key),
         ))
 
         assertEquals(1, updates)
-        assertEquals(setOf("http://plain.example/anime", "https://nokey.example/anime"), refused.keys)
+        assertEquals(setOf("http://plain.example/anime", "https://nokey.example/anime", "https:///index.min.json"), refused.keys)
         assertEquals(
             listOf(
                 ExtensionRepo(repoUrl, "Held", key),

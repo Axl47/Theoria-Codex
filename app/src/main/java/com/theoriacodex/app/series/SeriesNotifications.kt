@@ -11,7 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.R
-import com.theoriacodex.app.applock.appLockEnabled
+import com.theoriacodex.app.media.appLockEnabled
 import com.theoriacodex.data.repository.ChapterName
 import com.theoriacodex.data.repository.DrainProgress
 import com.theoriacodex.data.repository.QueuedChapter
@@ -22,7 +22,7 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.seriesKind
 import kotlinx.coroutines.flow.MutableStateFlow
 
-private const val NEW_CHAPTERS_CHANNEL = "new_chapters"
+internal const val NEW_CHAPTERS_CHANNEL = "new_chapters"
 private const val NEW_CHAPTERS_GROUP = "new_chapters"
 
 internal const val SERIES_NOTIFICATION_ID = 1
@@ -61,7 +61,7 @@ internal suspend fun notifySeriesUpdate(context: Context, update: SeriesUpdate) 
     }
 }
 
-private const val DOWNLOADS_CHANNEL = "chapter_downloads"
+internal const val DOWNLOADS_CHANNEL = "chapter_downloads"
 
 internal const val DOWNLOAD_PROGRESS_NOTIFICATION_ID = 3
 private const val DOWNLOADS_FAILED_NOTIFICATION_ID = 4

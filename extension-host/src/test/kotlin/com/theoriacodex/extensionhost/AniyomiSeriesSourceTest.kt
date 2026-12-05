@@ -312,7 +312,7 @@ class AniyomiSeriesSourceTest {
         )
         val live = ServerSource(servers = listOf(Hoster(hosterName = "Live")), videos = mapOf("Live" to { listOf(Video("https://live.example/v.mp4", "720p")) }))
         val oneThread = HostServices(ExtensionImages(), detached = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1)))
-        val limits = AniyomiStreams.Limits(serverMs = 300, listMs = 300)
+        val limits = AniyomiStreams.Limits(serverMs = 300, listMs = 5_000)
         try {
             val first = async(Dispatchers.Default) { runCatching { AniyomiSeriesSource(dead, oneThread, limits).media(SeriesEntry("/episode/1", "Episode 1")) } }
             check(deadStarted.await(5, TimeUnit.SECONDS))

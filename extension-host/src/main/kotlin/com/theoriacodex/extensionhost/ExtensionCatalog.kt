@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -77,7 +78,7 @@ class ExtensionCatalog(
             val url = storedRepoAddress(repo.url)
             val key = repo.signingKey.lowercase()
             when {
-                !url.startsWith("https://") -> problems[repo.url] = NOT_HTTPS
+                !isHttps(url) -> problems[repo.url] = NOT_HTTPS
                 !key.matches(FINGERPRINT) -> problems[repo.url] = "Names no signing key"
                 else -> accepted.putIfAbsent(url, ExtensionRepo(url, repo.name.ifBlank { url }, key))
             }
@@ -91,7 +92,7 @@ class ExtensionCatalog(
     }
 
     private suspend fun addOne(url: String, knownKey: String?) {
-        if (!url.startsWith("https://")) throw RepoProblem(NOT_HTTPS)
+        if (!isHttps(url)) throw RepoProblem(NOT_HTTPS)
         val index = RepoReader.read(url, ::get)
         if (!index.signingKey.matches(FINGERPRINT)) throw RepoProblem("Names no signing key")
         if (knownKey != null && !knownKey.equals(index.signingKey, ignoreCase = true)) throw RepoProblem("Now signed with another key")
@@ -209,6 +210,8 @@ class ExtensionCatalog(
         if (!request.url.isHttps) throw RepoProblem(NOT_HTTPS)
         return request
     }
+
+    private fun isHttps(url: String) = url.toHttpUrlOrNull()?.isHttps == true
 
     private fun describe(error: Throwable): String = when (error) {
         is RepoProblem -> error.message.orEmpty()

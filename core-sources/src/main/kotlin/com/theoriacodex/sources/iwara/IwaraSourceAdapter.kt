@@ -3,6 +3,7 @@ package com.theoriacodex.sources.iwara
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.theoriacodex.domain.adapter.AccountProfileSourceAdapter
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.Page
@@ -259,10 +260,10 @@ class IwaraSourceAdapter(
         } else {
             trimmed
         }
-        val jsonIndex = candidate.indexOfFirst { it == '{' || it == '[' }
-        if (jsonIndex >= 0) {
-            return candidate.substring(jsonIndex).trim()
-        }
+        candidate.indices
+            .filter { candidate[it] == '{' || candidate[it] == '[' }
+            .firstNotNullOfOrNull { start -> candidate.substring(start).trim().takeIf { runCatching { JsonParser.parseString(it) }.isSuccess } }
+            ?.let { return it }
         throw SourceAdapterException(
             reason = SourceFailureReason.PARSE,
             message = "Iwara mirror returned non-JSON content",

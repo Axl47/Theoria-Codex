@@ -326,7 +326,7 @@ class ExtensionImagesTest {
     fun `pages missing together list their chapter once, and a failed listing is not kept (ADR 0059)`() {
         val waiting = 4
         val reader = GatedPagesSource()
-        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), images) { reader.arrived.countDown(); null }
+        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), images, chapter = { reader.arrived.countDown(); null })
         val pageUrl = "https://reader.test/p/x".toHttpUrl()
         val callers = Executors.newFixedThreadPool(waiting)
         fun loadAll() = (0 until waiting).also { reader.arrived = CountDownLatch(waiting) }.map { index ->
@@ -397,6 +397,22 @@ class ExtensionImagesTest {
         assertEquals(emptyList<String>(), reader.listed)
         assertEquals(emptyList<String>(), reader.asked)
         assertEquals(0, reader.requests.get())
+    }
+
+    @Test(timeout = 10_000)
+    fun `an image address the source never names fails at the call limit instead of holding the request (ADR 0059)`() {
+        val reader = PagePerImageSource()
+        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), images, limitMs = 200)
+        val chapter = SChapter.create().apply { url = "/c/1" }
+        val address = checkNotNull(pages.pageAddress(chapter, Page(0, "${reader.baseUrl}/p/1")))
+        val url = address.toHttpUrl().newBuilder().fragment(null).build()
+        val data = address.toHttpUrl().fragment!!.substringAfter('/')
+        val gate = CountDownLatch(1).also { reader.urlGate = it }
+        try {
+            assertFailsWith<IOException> { pages.fetch(address, url, data, caller.newCall(Request.Builder().url(url).build())) }
+        } finally {
+            gate.countDown()
+        }
     }
 
     @Test
@@ -497,7 +513,10 @@ class ExtensionImagesTest {
             return pages.mapIndexed { index, page -> Page(index, "$baseUrl/p/$page") }
         }
 
+        var urlGate: CountDownLatch? = null
+
         override suspend fun getImageUrl(page: Page): String {
+            urlGate?.await()
             val path = page.url.removePrefix(baseUrl)
             asked += path
             check(!path.endsWith("broken")) { "No image on this page" }

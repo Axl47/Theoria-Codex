@@ -47,7 +47,7 @@ internal class ExtensionCalls(
         throw failure(extensionFailure(error))
     }
 
-    fun <T> flowing(block: () -> Flow<T>): Flow<T> = flow { emitAll(block()) }.flowOn(Dispatchers.IO).catch { throw failure(extensionFailure(it)) }
+    fun <T> flowing(block: () -> Flow<T>): Flow<T> = flow { emitAll(block()) }.flowOn(Dispatchers.Default).catch { throw failure(extensionFailure(it)) }
 
     fun failure(error: Throwable): SourceAdapterException {
         if (error is SourceAdapterException) return error
@@ -86,13 +86,15 @@ internal class ExtensionCalls(
 }
 
 internal suspend fun <T : Any> boundedExtensionCall(limitMs: Long = ExtensionCalls.CALL_LIMIT_MS, block: suspend () -> T): T? =
-    withContext(Dispatchers.Default) { abandonAfter(limitMs, callScope, block) }
+    withContext(Dispatchers.Default) { abandonAfter(limitMs, limitMs, callScope, block) }
 
 internal fun tookLongerThan(limitMs: Long) = "Took longer than ${limitMs / MILLIS_PER_SECOND} s"
 
 private const val MILLIS_PER_SECOND = 1_000L
 
-private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(CALL_THREADS))
+
+private const val CALL_THREADS = 32
 
 internal fun Throwable.endsTheProcess(): Boolean = this is VirtualMachineError
 

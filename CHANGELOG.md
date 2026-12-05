@@ -31,7 +31,7 @@
 - The Viewer no longer hands oversized or damaged GIFs, whether downloaded, saved offline, or opened from another app, to its unbounded GIF decoder; the standard image player tries them instead.
 - A GIF the Viewer cannot play no longer gives its post a wrong length; the length now comes from the version that plays.
 - Opening and swiping to GIFs in the Viewer no longer stutters while their cache is opened or warmed.
-- With App Lock on, download, update and clip notifications no longer show series, episode or clip titles.
+- With App Lock on, download, update and clip notifications, and post downloads in the system download list, no longer show series, episode, clip or file titles, and turning App Lock on clears titled notifications already showing.
 - The Add Repo dialog now shows the whole address, wrapping long ones, with the site it really points to on its own Host line.
 - Extension repos and their downloads are refused unless every address they lead to is https, including redirects.
 - Iwara videos open again when Iwara's file list has to come through the mirror.

@@ -535,7 +535,7 @@ class IwaraSourceAdapterTest {
                             URL Source: https://api.iwara.tv/search?type=videos&page=0&query=wuthering_waves&sort=views
 
                             Markdown Content:
-                            {"page":0,"count":0,"limit":32,"results":[],"type":"videos"}
+                            [Iwara](https://www.iwara.tv) {"page":0,"count":0,"limit":32,"results":[],"type":"videos"}
                         """.trimIndent(),
                     )
                 }

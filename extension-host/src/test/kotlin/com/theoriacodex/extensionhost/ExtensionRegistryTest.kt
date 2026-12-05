@@ -467,6 +467,36 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `a cover cancelled while its extension loads lets go, and the extension still loads when asked again (ADR 0059, 0062)`() {
+        val cover = StubHttpSource(1, "en")
+        sourcesOf = { listOf(cover) }
+        store.choices = store.choices.copy(trusted = mapOf("a" to "key-1"), owners = mapOf("custom_mihon_1" to "a"))
+        val loading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        lateinit var registry: ExtensionRegistry
+        val covers = ExtensionImages(lazyOf(ByteArray(ExtensionImages.KEY_BYTES))) { registry.source(it, searchAll = false) }
+        val load = { extension: ExtensionPackage, host: HostServices ->
+            if (loading.count > 0) loading.countDown().also { release.await() }
+            hosted(extension, host)
+        }
+        registry = ExtensionRegistry({ onDevice.toList() }, load, store, covers, { error("No settings") }, { deviceLanguages }, limitMs = 30_000)
+        val client = OkHttpClient.Builder().addInterceptor(covers).addInterceptor(answering { cannedResponse(it, body = "app") }).build()
+        val address = checkNotNull(covers.address(Series(SeriesId(MihonKind.sourceKey(1), "/s"), "Series", coverUrl = "https://covers.test/1.jpg")))
+        val call = client.newCall(Request.Builder().url(address).build())
+        val fetching = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val fetch = fetching.submit<Result<String>> { runCatching { call.execute().body.string() } }
+            check(loading.await(5, TimeUnit.SECONDS))
+            call.cancel()
+            assertTrue(fetch.get(5, TimeUnit.SECONDS).isFailure)
+        } finally {
+            release.countDown()
+            fetching.shutdownNow()
+        }
+        assertEquals("source", client.newCall(Request.Builder().url(address).build()).execute().body.string())
+    }
+
+    @Test
     fun `a source fetches images only while its extension and language are on (ADR 0059, 0062)`() = runBlocking {
         val english = StubHttpSource(1, "en")
         val spanish = StubHttpSource(2, "es")

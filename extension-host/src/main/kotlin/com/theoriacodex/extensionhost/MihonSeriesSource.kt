@@ -24,7 +24,7 @@ class MihonSeriesSource(private val source: Source, host: HostServices) : Series
     private val listedSeries = recentlyListed<SManga>()
     private val listedChapters = recentlyListed<SChapter>()
 
-    internal val sourceImages: MihonImages? = (source as? HttpSource)?.let { MihonImages(it, key, host.images) { url -> listedChapters[url] } }
+    internal val sourceImages: MihonImages? = (source as? HttpSource)?.let { MihonImages(it, key, host.images, chapter = { url -> listedChapters[url] }) }
     override val name: String get() = source.name
     override val language: String get() = source.lang
     private val searches = FilterSearch(source::getFilterList) { it.nodes() }

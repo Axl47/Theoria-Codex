@@ -2,6 +2,7 @@ package com.theoriacodex.app.applock
 
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
@@ -58,6 +59,18 @@ class AppLockNotificationsTest {
         lock(true)
         notifySeriesUpdate(context, update)
         assertEquals("1 new chapter" to null, posted().shown())
+    }
+
+    @Test
+    fun `turning the app lock on clears titled notices already showing and leaves other channels`() = runBlocking {
+        lock(false)
+        notifySeriesUpdate(context, SeriesUpdate(series, listOf(SeriesEntry("/c/5", "Chapter 5"))))
+        manager.createNotificationChannel(NotificationChannel("other", "Other", NotificationManager.IMPORTANCE_LOW))
+        manager.notify(99, Notification.Builder(context, "other").setSmallIcon(android.R.drawable.ic_dialog_info).build())
+
+        hidePrivateNotices(context)
+
+        assertEquals(listOf(99), manager.activeNotifications.map { it.id })
     }
 
     @Test

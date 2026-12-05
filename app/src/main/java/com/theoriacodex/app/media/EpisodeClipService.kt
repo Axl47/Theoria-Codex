@@ -12,7 +12,6 @@ import android.content.pm.ServiceInfo
 import android.os.SystemClock
 import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.R
-import com.theoriacodex.app.applock.appLockEnabled
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -58,9 +57,9 @@ class EpisodeClipService : Service() {
     }
 
     private suspend fun showClips(downloads: PostDownloads, batches: List<PostDownloadBatch>) {
-        val locked = appLockEnabled(this)
-        watch.finished(batches, SystemClock.uptimeMillis()).forEach { notifyClipOutcome(downloads, it, locked) }
+        watch.finished(batches, SystemClock.uptimeMillis()).forEach { notifyClipOutcome(downloads, it) }
         val clip = batches.activeClips().firstOrNull() ?: return
+        val locked = appLockEnabled(this)
         val showing = Triple(clip.id, clip.encodedPercent, locked)
         if (shown == showing) return
         shown = showing
@@ -68,10 +67,10 @@ class EpisodeClipService : Service() {
             .notify(CLIP_NOTIFICATION_ID, clipNotification(this, clip.request.post.title.takeUnless { locked }, clip.encodedPercent))
     }
 
-    private suspend fun notifyClipOutcome(downloads: PostDownloads, item: PostDownloadItem, locked: Boolean) {
+    private suspend fun notifyClipOutcome(downloads: PostDownloads, item: PostDownloadItem) {
         when (item.status) {
-            PostDownloadStatus.SAVED -> downloads.localFile(item)?.let { file -> notifyClipSaved(this, item, file, locked) }
-            PostDownloadStatus.FAILED -> notifyClipFailed(this, item, locked)
+            PostDownloadStatus.SAVED -> downloads.localFile(item)?.let { file -> notifyClipSaved(this, item, file, appLockEnabled(this)) }
+            PostDownloadStatus.FAILED -> notifyClipFailed(this, item, appLockEnabled(this))
             else -> Unit
         }
     }
@@ -140,7 +139,7 @@ internal fun notifyClipFailed(context: Context, item: PostDownloadItem, locked: 
 
 private const val EXTRA_MARKERS = "markers"
 private const val EXTRA_RETRIED = "retried"
-private const val CLIPS_CHANNEL = "episode-clips"
+internal const val CLIPS_CHANNEL = "episode-clips"
 private const val CLIP_NOTIFICATION_ID = 5_800
 private const val CLIP_OUTCOME_TAG = "episode-clip"
 private const val PERCENT = 100
