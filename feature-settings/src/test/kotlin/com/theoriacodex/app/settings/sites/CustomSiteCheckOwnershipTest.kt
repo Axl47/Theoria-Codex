@@ -29,6 +29,7 @@ class CustomSiteCheckOwnershipTest {
     private fun TestScope.interleave(random: Random) {
         lateinit var checks: SiteChecks
         val owner = CustomSitesViewModel(controller, siteChecks(controller, backgroundScope).also { checks = it }, backgroundScope)
+        backgroundScope.launch { owner.acceptSetupRequests() }
         runCurrent()
         val started = mutableListOf<StartedCheck>()
         repeat(STEPS) {

@@ -89,18 +89,16 @@ class CustomSitesViewModel(
         }
     }
 
-    init {
-        scope.launch {
-            controller.setupRequest.filterNotNull().collect { request ->
-                controller.clearSetupRequest()
-                if (state.value.form.isSaving()) return@collect
-                when (request) {
-                    is SitesRequest.Add -> {
-                        openForm(SiteForm.Add(address = request.address, linkAfterSetup = request.linkAfterSetup))
-                        if (request.probe) probe()
-                    }
-                    is SitesRequest.EnterKey -> startEdit(request.sourceId, expandKeys = true)
+    suspend fun acceptSetupRequests() {
+        controller.setupRequest.filterNotNull().collect { request ->
+            controller.clearSetupRequest()
+            if (state.value.form.isSaving()) return@collect
+            when (request) {
+                is SitesRequest.Add -> {
+                    openForm(SiteForm.Add(address = request.address, linkAfterSetup = request.linkAfterSetup))
+                    if (request.probe) probe()
                 }
+                is SitesRequest.EnterKey -> startEdit(request.sourceId, expandKeys = true)
             }
         }
     }

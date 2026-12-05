@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -38,6 +39,9 @@ class CustomSitesViewModelTest {
     private val controller = FakeCustomSitesController()
     private lateinit var checks: SiteChecks
     private fun TestScope.owner() =
+        unshown().also { owner -> backgroundScope.launch { owner.acceptSetupRequests() }; runCurrent() }
+
+    private fun TestScope.unshown() =
         CustomSitesViewModel(controller, siteChecks(controller, backgroundScope).also { checks = it }, backgroundScope).also { runCurrent() }
 
     private fun TestScope.probeAddress(owner: CustomSitesViewModel, input: String = "safebooru.org") {
@@ -462,6 +466,17 @@ class CustomSitesViewModelTest {
         runCurrent()
         assertEquals(1, controller.drafts.size)
         assertNull(owner.state.value.form)
+    }
+
+    @Test fun `a shared site reaches the shown Sites page, not an older one hidden lower in the back stack (ADR 0243)`() = runTest {
+        val hidden = unshown()
+        val shown = owner()
+
+        controller.requestSetup("https://safebooru.org", probe = false)
+        runCurrent()
+
+        assertNull(hidden.state.value.form)
+        assertEquals("https://safebooru.org", shown.add.address)
     }
 
     @Test fun `a key request opens that site's page with its key section open`() = runTest {
