@@ -298,13 +298,11 @@ class ExtensionRegistry(
                 } catch (error: ExecutionException) {
                     Result.failure(error.cause ?: error)
                 } catch (_: TimeoutException) {
-                    task.cancel(true)
                     Result.failure(TimeoutException(tookLongerThan(limitMs)))
                 }
             }
-        } catch (stopped: CancellationException) {
+        } finally {
             task.cancel(true)
-            throw stopped
         }
         outcome.exceptionOrNull()?.let { Diagnostics.report(LOG_AREA, "Skipped $what", it) }
         return outcome
