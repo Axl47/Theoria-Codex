@@ -70,7 +70,45 @@ class AtomicJsonTempCleanupTest {
         val written = CountDownLatch(1)
         val release = CountDownLatch(1)
         val tempFiles = mutableListOf<File>()
-        val operations = object : AtomicFileOperations {
+        val operations = pausingOperations(tempFiles, written, release)
+        val writing = async(Dispatchers.IO) {
+            AtomicJsonFileStore(Dispatchers.IO, operations).writeIntent(file, Payload("new"), Payload.serializer(), maxBytes = 100)
+        }
+        assertTrue(written.await(5, TimeUnit.SECONDS))
+
+        assertTrue(tempFiles.single().delete())
+        assertEquals(Payload("old"), AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer()))
+
+        release.countDown()
+        writing.await()
+        assertEquals(2, tempFiles.size)
+        assertEquals(Payload("new"), AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer()))
+    }
+
+    @Test
+    fun `a write in flight in this process keeps its temp file through the first read of its store (ADR 0032)`() = runBlocking {
+        val file = tempFolder.root.resolve("state.json")
+        file.writeText("""{"value":"old"}""")
+        val written = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val tempFiles = mutableListOf<File>()
+        val operations = pausingOperations(tempFiles, written, release)
+        val writing = async(Dispatchers.IO) {
+            AtomicJsonFileStore(Dispatchers.IO, operations).write(file, Payload("new"), Payload.serializer())
+        }
+        assertTrue(written.await(5, TimeUnit.SECONDS))
+
+        assertEquals(Payload("old"), AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer()))
+        assertTrue(tempFiles.single().exists())
+
+        release.countDown()
+        writing.await()
+        assertEquals(1, tempFiles.size)
+        assertEquals(Payload("new"), AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer()))
+    }
+
+    private fun pausingOperations(tempFiles: MutableList<File>, written: CountDownLatch, release: CountDownLatch) =
+        object : AtomicFileOperations {
             override fun createTempFile(target: File): File =
                 File.createTempFile("${target.name}.", ".tmp", target.parentFile).also { tempFiles += it }
 
@@ -86,19 +124,6 @@ class AtomicJsonTempCleanupTest {
 
             override fun replace(tempFile: File, target: File) = moveAtomically(tempFile, target)
         }
-        val writing = async(Dispatchers.IO) {
-            AtomicJsonFileStore(Dispatchers.IO, operations).writeIntent(file, Payload("new"), Payload.serializer(), maxBytes = 100)
-        }
-        assertTrue(written.await(5, TimeUnit.SECONDS))
-
-        assertTrue(tempFiles.single().delete())
-        assertEquals(Payload("old"), AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer()))
-
-        release.countDown()
-        writing.await()
-        assertEquals(2, tempFiles.size)
-        assertEquals(Payload("new"), AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer()))
-    }
 
     private fun sibling(name: String): File = tempFolder.root.resolve(name).apply { writeText("") }
 
