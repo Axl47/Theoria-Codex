@@ -25,7 +25,7 @@ Likes and creator follows are local actions with no remote bookmarks. New-post b
 
 ## Consequences
 
-Never add server-side follows or notifications.
+Never add server-side follows or notifications. Only the source HTTP transports build request bodies, and only Pixiv login and nhentai's lookups post (`likes_and_follows_send_nothing` in `scripts/check_architecture.py`).
 
 ## Applies to
 
@@ -45,4 +45,5 @@ Never add server-side follows or notifications.
 - `feature-search/src/test/kotlin/com/theoriacodex/app/search/SearchSeenPostsTest.kt`: `search results report only the new posts they showed (ADR 0019)`
 - `app/src/test/java/com/theoriacodex/app/ui/NewPostsCollectionTest.kt`: `only a Viewer opened from Followed or Searches hides the posts it shows from an open collection's markers (ADR 0019)`
 - `app/src/test/java/com/theoriacodex/app/ui/NewPostMarkersTest.kt`: `a visit clears only the new posts it showed mostly on screen, keeps every marker until it ends, and the Viewer clears what it opens wherever it was opened (ADR 0019, 0152)`, `a Viewer opened from Search clears the marks of the posts it shows without touching collection markers (ADR 0019)`
+- `scripts/tests/test_check_architecture.py`: `test_reports_a_request_body_or_post_outside_the_named_senders_adr_0019`
 - Left to prose: `NewPostsCheckEffect`'s lifecycle timing lives inside a composable with no host test seam (a test would need the app shell faked), so it is unguarded; where marks are kept and that follows stay local are placement rules with nothing to call.

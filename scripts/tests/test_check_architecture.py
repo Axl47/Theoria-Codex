@@ -35,6 +35,23 @@ class BareComposeWaitTest(unittest.TestCase):
                     check_architecture.host_tests_wait_settled(),
                 )
 
+    def test_flags_bare_waits_in_debug_and_fixture_test_sources_adr_0210(self) -> None:
+        with main_sources({
+            "app/src/testDebug/java/com/theoriacodex/app/DebugScreenTest.kt": "compose.waitUntil { ready }\n",
+            "feed-kit/src/testFixtures/kotlin/com/theoriacodex/app/FeedFixture.kt": "compose.waitUntil { ready }\n",
+            "media-kit/src/testFixtures/kotlin/com/theoriacodex/app/Parked.kt": "compose.waitUntilWithoutIdling(5_000) { parked }\n",
+            check_architecture.WAIT_HELPERS: "fun ComposeTestRule.waitUntilSettled() {\n    waitUntil(timeoutMillis = 1) { true }\n}\n",
+            "app/src/androidTest/java/com/theoriacodex/app/DeviceTest.kt": "compose.waitUntil { ready }\n",
+        }):
+            self.assertEqual(
+                [
+                    "app/src/testDebug/java/com/theoriacodex/app/DebugScreenTest.kt:1",
+                    "feed-kit/src/testFixtures/kotlin/com/theoriacodex/app/FeedFixture.kt:1",
+                    "media-kit/src/testFixtures/kotlin/com/theoriacodex/app/Parked.kt:1",
+                ],
+                [failure.split(" ", 1)[0] for failure in check_architecture.host_tests_wait_settled()],
+            )
+
     def test_allows_the_settled_helpers_and_declarations(self) -> None:
         for line in [
             "compose.waitUntilSettled { ready }",
@@ -95,6 +112,38 @@ class DeliveryPlanTest(unittest.TestCase):
             "private fun ImageRef.hasLighterRenditions() = true\n"
         )}):
             self.assertEqual([], check_architecture.delivery_plans_ignore_source_names())
+
+
+    def test_reports_a_source_decision_anywhere_in_post_media_adr_0074(self) -> None:
+        with main_sources({"media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt": (
+            "private fun mediaDeliveryPlan() = hasLighterRenditions()\n"
+            "private fun ImageRef.hasLighterRenditions() = true\n"
+            "private fun Post.retryRefs() = if (id.source == SourceKey.DANBOORU) media else emptyList()\n"
+        )}):
+            self.assertEqual(
+                [
+                    "PostMedia.kt's delivery plans must decide from the media, not from SourceKey",
+                    "PostMedia.kt's delivery plans must not decide from a source id or isCustom",
+                ],
+                check_architecture.delivery_plans_ignore_source_names(),
+            )
+
+    def test_allows_only_the_named_gelbooru_url_rewrite_adr_0048(self) -> None:
+        rewrite = (
+            "private fun mediaDeliveryPlan() = hasLighterRenditions()\n"
+            "fun normalizeMediaUrl(source: SourceKey, location: String?): String? =\n"
+            "    if (source == SourceKey.GELBOORU) normalizeGelbooruMediaUrl(location) else location\n"
+            "private fun normalizedMediaRef(post: Post, ref: ImageRef): ImageRef {\n"
+            "    if (post.id.source != SourceKey.GELBOORU) return ref\n"
+            "}\n"
+        )
+        with main_sources({"media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt": rewrite}):
+            self.assertEqual([], check_architecture.delivery_plans_ignore_source_names())
+        with main_sources({"media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt": rewrite + "fun cardRef(post: Post, ref: ImageRef) {\n    if (post.id.source != SourceKey.GELBOORU) return ref\n}\n"}):
+            self.assertIn(
+                "PostMedia.kt's delivery plans must decide from the media, not from SourceKey",
+                check_architecture.delivery_plans_ignore_source_names(),
+            )
 
 
 class CleartextTest(unittest.TestCase):
@@ -225,6 +274,24 @@ class HttpClientRuleTest(unittest.TestCase):
                      "feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/Thumbnails.kt",
                      "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoCache.kt",
                  ]],
+                check_architecture.http_clients_derive_from_the_shared_client(),
+            )
+
+
+    def test_an_owner_builds_exactly_its_counted_clients_adr_0102(self) -> None:
+        owners = list(check_architecture.OKHTTP_CLIENT_OWNERS)
+        with main_sources({
+            owners[0]: "val a = OkHttpClient()\nval b = OkHttpClient.Builder().build()\n",
+            owners[1]: "val shared = parent.newBuilder().build()\n",
+            owners[2]: "val shared = OkHttpClient.Builder().build()\n",
+        }):
+            self.assertEqual(
+                [
+                    f"{owners[0]} builds its own OkHttpClient; derive it from AppHttpClients' shared client with newBuilder() "
+                    "(docs/adr/0102-app-http-clients.md) (2 found where its owner entry says 1)",
+                    f"{owners[1]} builds its own OkHttpClient; derive it from AppHttpClients' shared client with newBuilder() "
+                    "(docs/adr/0102-app-http-clients.md) (0 found where its owner entry says 1)",
+                ],
                 check_architecture.http_clients_derive_from_the_shared_client(),
             )
 
@@ -410,6 +477,217 @@ class ScreenExitRulesTest(unittest.TestCase):
                      (owner, 7),
                  ]],
                 check_architecture.viewers_launch_through_launch_viewer(),
+            )
+
+
+def flagged(failures: list[str]) -> list[str]:
+    return [failure.split(" ", 1)[0] for failure in failures]
+
+
+class ShippedSourcesTest(unittest.TestCase):
+    def test_every_test_source_set_is_left_out_of_shipped_code(self) -> None:
+        files = {
+            f"app/src/{source_set}/java/Probe.kt": "val a = 1\n"
+            for source_set in ("main", "debug", "fixtures", "benchmarkRelease", "test", "testDebug", "androidTest",
+                               "androidTestDebug", "sharedTest", "testFixtures")
+        }
+        files["app/src/sharedTest/AndroidManifest.xml"] = '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:usesCleartextTraffic="true" /></manifest>'
+        with main_sources(files):
+            self.assertEqual(
+                ["app/src/benchmarkRelease/java/Probe.kt", "app/src/debug/java/Probe.kt", "app/src/fixtures/java/Probe.kt",
+                 "app/src/main/java/Probe.kt"],
+                [relative for relative, _ in check_architecture.shipped_sources()],
+            )
+            self.assertEqual([], check_architecture.shipped_files("*/src/*/AndroidManifest.xml"))
+
+
+class CoverageBoundariesTest(unittest.TestCase):
+    def test_reads_the_included_modules_as_json(self) -> None:
+        gates = {
+            "settings.gradle.kts": 'include(":app-logic")\n',
+            "build.gradle.kts": 'kover(project(":app-logic"))\n',
+            "scripts/check.sh": ":app-logic:detektMain --boundaries config/quality/coverage-boundaries.json\n",
+            ".github/workflows/verify.yml": "app-logic/build/reports/detekt/\n",
+        }
+        message = "config/quality/coverage-boundaries.json must include app-logic"
+        with main_sources({**gates, "config/quality/coverage-boundaries.json": '{"includeModules":["core-data","app-logic"]}'}):
+            self.assertEqual([], check_architecture.quality_gates_cover_app_logic())
+        with main_sources({**gates, "config/quality/coverage-boundaries.json": '{"includeModules": ["core-data"], "includePaths": ["app-logic"]}'}):
+            self.assertEqual([message], check_architecture.quality_gates_cover_app_logic())
+
+
+class LocalActionsRuleTest(unittest.TestCase):
+    def test_reports_a_request_body_or_post_outside_the_named_senders_adr_0019(self) -> None:
+        self.assertIn(check_architecture.likes_and_follows_send_nothing, check_architecture.RULES)
+        transport = "core-sources/src/main/kotlin/com/theoriacodex/sources/http/DefaultSourceHttpClient.kt"
+        pixiv = "core-sources/src/main/kotlin/com/theoriacodex/sources/pixiv/PixivAuthApi.kt"
+        with main_sources({
+            transport: "builder.method(method, body?.toRequestBody()).build()\n",
+            pixiv: "httpClient.postForm(url, form)\n",
+            "core-data-android/src/main/kotlin/com/theoriacodex/data/LikeSync.kt": "val body = json.toRequestBody(JSON)\n",
+            "feature-discover/src/main/kotlin/com/theoriacodex/app/creator/FollowSync.kt": "httpClient.postJson(url = followUrl, body = \"{}\")\n",
+            "app/src/debug/java/com/theoriacodex/app/Probe.java": "Request r = new Request.Builder().post(new FormBody.Builder().build()).build();\n",
+            "feature-library/src/main/kotlin/com/theoriacodex/app/codex/Upload.kt": "val upload = MultipartBody.Builder().build()\n",
+            "feature-settings/src/main/kotlin/com/theoriacodex/app/settings/About.kt": 'val label = "toRequestBody .postForm("\n',
+            "core-sources/src/test/kotlin/com/theoriacodex/sources/FakeClient.kt": "delegate.postForm(url, form)\nval b = \"\".toRequestBody()\n",
+        }):
+            self.assertEqual(
+                [
+                    "app/src/debug/java/com/theoriacodex/app/Probe.java",
+                    "core-data-android/src/main/kotlin/com/theoriacodex/data/LikeSync.kt",
+                    "feature-library/src/main/kotlin/com/theoriacodex/app/codex/Upload.kt",
+                    "feature-discover/src/main/kotlin/com/theoriacodex/app/creator/FollowSync.kt",
+                ],
+                flagged(check_architecture.likes_and_follows_send_nothing()),
+            )
+
+
+class KeepScreenOnRuleTest(unittest.TestCase):
+    def test_reports_keep_screen_on_outside_the_viewer_adr_0211(self) -> None:
+        self.assertIn(check_architecture.viewer_owns_keep_screen_on, check_architecture.RULES)
+        with main_sources({
+            "feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreen.kt": "Modifier.keepScreenOn()\n",
+            "app/src/debug/java/com/theoriacodex/app/fixtures/JourneyTestActivity.kt": "window.addFlags(FLAG_KEEP_SCREEN_ON)\n",
+            "feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/FeedCard.kt": "Box(Modifier.keepScreenOn())\n",
+            "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PlayerViews.kt": "playerView.keepScreenOn = true\n",
+            "app/src/main/java/com/theoriacodex/app/Shell.java": "view.setKeepScreenOn(true);\n",
+            "media-kit/src/main/res/layout/player_view_texture.xml": '<PlayerView android:keepScreenOn="true" />\n',
+            "media-kit/src/main/res/layout/player_view_surface.xml": "<!-- android:keepScreenOn stays off --><PlayerView />\n",
+            "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerKeepScreenOnTest.kt": "assertTrue(view.keepScreenOn)\n",
+        }):
+            self.assertEqual(
+                [
+                    "app/src/main/java/com/theoriacodex/app/Shell.java",
+                    "feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/FeedCard.kt",
+                    "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PlayerViews.kt",
+                    "media-kit/src/main/res/layout/player_view_texture.xml",
+                ],
+                flagged(check_architecture.viewer_owns_keep_screen_on()),
+            )
+
+
+class WebViewRuleTest(unittest.TestCase):
+    def test_reports_a_webview_that_is_not_locked_down_adr_0093(self) -> None:
+        self.assertIn(check_architecture.webviews_stay_locked_down, check_architecture.RULES)
+        browser, challenge = check_architecture.WEBVIEW_OWNERS
+        locked = "WebView(context).apply {\n    settings.allowContentAccess = false\n    settings.allowFileAccess = false\n}\n"
+        with main_sources({
+            browser: "private fun createBrowserWebView(): WebView = " + locked,
+            challenge: "WebView(context).apply {\n    settings.allowFileAccess = false\n}\n",
+            "feature-settings/src/main/kotlin/com/theoriacodex/app/settings/Help.kt": "val help = android.webkit.WebView(context)\n",
+            "media-kit/src/main/kotlin/com/theoriacodex/app/network/Bridge.kt": "view.addJavascriptInterface(bridge, \"app\")\n",
+            "ui-kit/src/main/kotlin/com/theoriacodex/app/ui/Files.kt": "settings.allowFileAccessFromFileURLs = false\nsettings.setAllowUniversalAccessFromFileURLs(true)\n",
+            "ui-kit/src/main/kotlin/com/theoriacodex/app/ui/Content.kt": "settings.allowFileAccess = false\nsettings.allowContentAccess = true\n",
+            "app/src/release/java/com/theoriacodex/app/Debugging.kt": "WebView.setWebContentsDebuggingEnabled(true)\n",
+            "app/src/debug/java/com/theoriacodex/app/Debugging.kt": "WebView.setWebContentsDebuggingEnabled(true)\n",
+            "ui-kit/src/test/kotlin/com/theoriacodex/app/ui/BrowserTest.kt": "val view = WebView(context)\nview.addJavascriptInterface(probe, \"t\")\n",
+        }):
+            self.assertEqual(
+                [
+                    ["feature-settings/src/main/kotlin/com/theoriacodex/app/settings/Help.kt", "creates"],
+                    ["app/src/release/java/com/theoriacodex/app/Debugging.kt", "enables"],
+                    ["media-kit/src/main/kotlin/com/theoriacodex/app/network/Bridge.kt", "opens"],
+                    [challenge, "must"],
+                    ["ui-kit/src/main/kotlin/com/theoriacodex/app/ui/Content.kt", "opens"],
+                    ["ui-kit/src/main/kotlin/com/theoriacodex/app/ui/Files.kt", "opens"],
+                ],
+                [failure.split(" ", 2)[:2] for failure in check_architecture.webviews_stay_locked_down()],
+            )
+
+
+class SingleOwnerBuilderTest(unittest.TestCase):
+    def builders_flagged(self, files: dict[str, str]) -> list[str]:
+        self.assertIn(check_architecture.players_image_loaders_and_jobs_have_one_builder, check_architecture.RULES)
+        with main_sources(files):
+            return flagged(check_architecture.players_image_loaders_and_jobs_have_one_builder())
+
+    def test_reports_an_exoplayer_built_outside_the_pool_and_scrub_preview_adr_0119_adr_0176(self) -> None:
+        pool = "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt"
+        scrub = "feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ScrubPreviewPlayer.kt"
+        self.assertEqual(
+            [
+                "feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/EpisodePlayer.kt",
+                scrub,
+            ],
+            self.builders_flagged({
+                pool: "return ExoPlayer.Builder(appContext, renderers)\n",
+                scrub: "val a = ExoPlayer.Builder(context)\nval b = ExoPlayer.Builder(context)\n",
+                "feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/EpisodePlayer.kt": "val player = ExoPlayer.Builder(context).build()\n",
+                "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ScrubTest.kt": "ExoPlayer.Builder(context).build()\n",
+            }),
+        )
+
+    def test_reports_an_image_loader_built_outside_the_application_adr_0183(self) -> None:
+        self.assertEqual(
+            ["feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/Thumbs.kt"],
+            self.builders_flagged({
+                "app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt": "return ImageLoader.Builder(this)\n",
+                "feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/Thumbs.kt": "val loader = ImageLoader.Builder(context).build()\n",
+                "feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ThumbsTest.kt": "ImageLoader.Builder(context).build()\n",
+            }),
+        )
+
+    def test_reports_a_job_built_outside_app_job_adr_0182(self) -> None:
+        self.assertEqual(
+            ["feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesJobs.kt"],
+            self.builders_flagged({
+                "app/src/main/java/com/theoriacodex/app/AppJob.kt": "fun builder(context: Context) = JobInfo.Builder(id, ComponentName(context, service))\n",
+                "feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesJobs.kt": "val job = JobInfo.Builder(7, component).build()\n",
+            }),
+        )
+
+
+class FeedComputationContextRuleTest(unittest.TestCase):
+    def test_reports_production_code_providing_the_feed_computation_context_adr_0106(self) -> None:
+        self.assertIn(check_architecture.only_tests_replace_the_feed_computation_context, check_architecture.RULES)
+        with main_sources({
+            "media-kit/src/main/kotlin/com/theoriacodex/app/ui/components/OffMainComputation.kt":
+                "val LocalFeedComputationContext = staticCompositionLocalOf<CoroutineContext> { Dispatchers.Default }\n"
+                "val background = LocalFeedComputationContext.current\n",
+            "feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFeed.kt":
+                "CompositionLocalProvider(LocalFeedComputationContext provides Dispatchers.IO) {}\n",
+            "feature-search/src/test/kotlin/com/theoriacodex/app/search/FramesTest.kt":
+                "CompositionLocalProvider(LocalFeedComputationContext provides background) {}\n",
+        }):
+            self.assertEqual(
+                ["feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFeed.kt"],
+                flagged(check_architecture.only_tests_replace_the_feed_computation_context()),
+            )
+
+
+class BuildSettingsRuleTest(unittest.TestCase):
+    def test_reports_kotlin_backend_threads_in_build_files(self) -> None:
+        self.assertIn(check_architecture.kotlin_backend_threads_stay_unset, check_architecture.RULES)
+        with main_sources({
+            "gradle.properties": "kotlin.compiler.execution.strategy=daemon\n",
+            "app/build.gradle.kts": 'kotlin { compilerOptions { freeCompilerArgs.add("-Xbackend-threads=0") } }\n',
+            "media-kit/gradle.properties": "kotlin.daemon.jvmargs=-Xmx2g\n",
+            "feed-kit/gradle.properties": "kotlin.compiler.args=-Xbackend-threads=4\n",
+            "app/build/tmp/gradle.properties": "-Xbackend-threads=4\n",
+        }):
+            self.assertEqual(
+                ["app/build.gradle.kts", "feed-kit/gradle.properties"],
+                flagged(check_architecture.kotlin_backend_threads_stay_unset()),
+            )
+
+    def test_reports_a_robolectric_sdk_the_pinned_runtime_cannot_serve(self) -> None:
+        self.assertIn(check_architecture.robolectric_runtime_matches_its_sdk, check_architecture.RULES)
+        catalog = 'robolectric = "4.17"\nrobolectricAndroidAll = "16-robolectric-13921718-i7"\n'
+        with main_sources({
+            "gradle/libs.versions.toml": catalog,
+            "app/src/test/resources/robolectric.properties": "sdk=36\n",
+            "media-kit/src/test/resources/robolectric.properties": "sdk=37\n",
+            "feed-kit/src/test/resources/robolectric.properties": "sdk=36, 35\n",
+            "vision-kit/src/test/resources/robolectric.properties": "graphicsMode=NATIVE\n",
+        }):
+            self.assertEqual(
+                ["feed-kit/src/test/resources/robolectric.properties", "media-kit/src/test/resources/robolectric.properties"],
+                flagged(check_architecture.robolectric_runtime_matches_its_sdk()),
+            )
+            (check_architecture.ROOT / "gradle/libs.versions.toml").write_text('robolectric = "4.17"\n', encoding="utf-8")
+            self.assertEqual(
+                ["gradle/libs.versions.toml must pin robolectricAndroidAll to an Android release (AGENTS.md)"],
+                check_architecture.robolectric_runtime_matches_its_sdk(),
             )
 
 

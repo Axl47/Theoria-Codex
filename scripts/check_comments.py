@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Comment ban: tracked Kotlin and Java sources carry no comments; decisions live in docs/adr/.
 
-Any comment fails, KDoc and TODOs included, except the directives a tool or a licence requires
-(ALLOWED_DIRECTIVE).
+Any comment fails, KDoc and TODOs included, except the notices a licence requires (ALLOWED_DIRECTIVE).
 """
 
 from __future__ import annotations
@@ -17,19 +16,13 @@ from dataclasses import dataclass
 SOURCE_SUFFIXES = (".kt", ".java")
 
 # TODO and FIXME comments are banned like any other: open an issue instead.
-# Comments a tool or a licence requires, so they are allowed anywhere:
-# - `noinspection`: Android lint's only in-source suppression for a single statement.
-# - `@formatter:off` / `@formatter:on`: IDE formatter fences around hand-aligned code.
-# - `// Derived from Mihon|Aniyomi (<url>), Apache License 2.0; ...`: the notice Apache 2.0 requires on
-#   extension-host files adapted from those projects, matched in full.
-# Detekt suppressions are `@Suppress` annotations, not comments. Generated code lives under build/, which
-# git does not track, so it needs no exception.
+# The only comment allowed anywhere: `// Derived from Mihon|Aniyomi (<url>), Apache License 2.0; ...`, the
+# notice Apache 2.0 requires on extension-host files adapted from those projects, matched in full.
+# Lint and Detekt suppressions are `@Suppress`/`@SuppressLint` annotations, not comments. Generated code lives
+# under build/, which git does not track, so it needs no exception.
 ALLOWED_DIRECTIVE = re.compile(
-    r"//\s*noinspection\s+\w+(\s*,\s*\w+)*"
-    r"|// Derived from (Mihon|Aniyomi) \(https://github\.com/\w+/\w+\), Apache License 2\.0;"
+    r"// Derived from (Mihon|Aniyomi) \(https://github\.com/\w+/\w+\), Apache License 2\.0;"
     r" see LICENSE-APACHE-2\.0\.txt in this module\."
-    r"|//\s*@formatter:(on|off)"
-    r"|/\*\s*@formatter:(on|off)\s*\*/"
 )
 
 
