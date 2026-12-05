@@ -80,10 +80,10 @@ private fun loadGifBytes(context: Context, location: String): GifBytesLoadResult
     return try {
         val bytes = if (isContent) {
             context.contentResolver.openAssetFileDescriptor(location.toUri(), "r")?.use { file ->
-                file.createInputStream().use { readViewerGifWithinLimits(it, file.length.takeIf { size -> size >= 0 }) }
+                file.createInputStream().use { readViewerGifWithinLimits(it, file.length) }
             }
         } else {
-            File(location).takeIf(File::isFile)?.let { file -> file.inputStream().use { readViewerGifWithinLimits(it, file.length()) } }
+            File(location).takeIf(File::isFile)?.let(::readViewerGifWithinLimits)
         }
         bytes?.let { GifBytesLoadResult(bytes = it) } ?: GifBytesLoadResult(failure = if (isContent) "content unavailable" else "local file unavailable")
     } catch (failure: GifDecodeException) {

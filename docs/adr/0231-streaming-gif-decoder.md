@@ -32,7 +32,7 @@ The decoder can sit in front of `Movie` without changing what users see: anythin
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/GifBlockWalker.kt`: `GifBlockWalker`, `GifBlockWalker.next`, `GifBlockWalker.ensure`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/GifLzwRasterizer.kt`: `GifLzwRasterizer`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/GifFirstFramePrefix.kt`: `extractFirstGifFramePrefix`, `GifFirstFrameFinder`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifWithinLimits.kt`: `readViewerGifWithinLimits`, `readViewerGifWithinLimitsOrNull`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`: `readViewerGifWithinLimits`, `readViewerGifWithinLimitsOrNull`
 
 ## Guarded by
 

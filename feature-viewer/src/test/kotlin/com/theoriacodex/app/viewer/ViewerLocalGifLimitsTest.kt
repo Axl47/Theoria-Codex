@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -25,9 +27,12 @@ class ViewerLocalGifLimitsTest {
 
     private val context = ApplicationProvider.getApplicationContext<Application>()
 
+    @Before
+    @After
+    fun releaseMovie() = RefusingMovie.reset()
+
     @Test
     fun `local GIFs past the size or canvas ceiling are rejected before Movie sees them, and a valid one still reaches it (ADR 0231)`() {
-        RefusingMovie.offered.clear()
         val valid = FixtureGif(4, 2, listOf(FixtureFrame(0, 0, 4, 2, ByteArray(8))), globalPalette = intArrayOf(0xFF0000, 0x0000FF)).encode()
         val oversized = temporary.newFile("oversized.gif").also { file -> RandomAccessFile(file, "rw").use { it.setLength(MAX_VIEWER_GIF_BYTES + 1) } }
         val hugeCanvas = temporary.newFile("canvas.gif").apply { writeBytes(valid.copyOf().also { bytes -> (6..9).forEach { bytes[it] = 0xFF.toByte() } }) }

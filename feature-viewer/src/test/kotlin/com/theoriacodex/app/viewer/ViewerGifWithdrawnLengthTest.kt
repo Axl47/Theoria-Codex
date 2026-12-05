@@ -61,6 +61,7 @@ class ViewerGifWithdrawnLengthTest {
 
     @Before
     fun refuseTheLastResort() {
+        RefusingMovie.reset()
         val context = ApplicationProvider.getApplicationContext<Application>()
         Coil.setImageLoader(
             ImageLoader.Builder(context)
@@ -71,6 +72,7 @@ class ViewerGifWithdrawnLengthTest {
 
     @After
     fun stop() {
+        RefusingMovie.reset()
         Coil.reset()
         server.stopAndAwaitHandlers()
     }
