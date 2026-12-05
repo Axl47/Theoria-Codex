@@ -189,7 +189,7 @@ def is_verified(kind: str, commit: str = "HEAD") -> bool:
     if is_recorded(kind, commit):
         return True
     try:
-        changed = git("diff", "--name-only", f"{commit}^", commit).splitlines()
+        changed = git("diff", "--name-only", "--no-renames", f"{commit}^", commit).splitlines()
         build_diff = git("diff", "--unified=0", f"{commit}^", commit, "--", APP_BUILD)
     except subprocess.CalledProcessError:  # A root commit, or a shallow clone without the parent.
         return False

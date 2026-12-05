@@ -131,14 +131,18 @@ class InputKeyTest(unittest.TestCase):
 
     def test_every_path_a_live_adr_names_changes_the_key(self) -> None:
         root = SCRIPTS_DIR.parent
+        tracked = gate.git("-C", str(root), "ls-files", "-z").split("\0")
         for record in check_adrs.records(root):
             if record.superseded:
                 continue
             for heading in ("Applies to", "Guarded by"):
-                for path in (path for bullet in check_adrs.bullets(record.text, heading) for path in bullet.paths):
-                    probe = f"{path.rstrip('/')}/file" if (root / path).is_dir() else path
-                    with self.subTest(adr=record.name, path=path):
-                        self.assertTrue(gate.affects_checks(probe))
+                for bullet in check_adrs.bullets(record.text, heading):
+                    for place in check_adrs.resolve(bullet, record.name, root, {}, set())[0]:
+                        named = place.relative_to(root).as_posix()
+                        files = [path for path in tracked if path == named or path.startswith(f"{named}/")]
+                        with self.subTest(adr=record.name, path=named):
+                            self.assertNotEqual([], files)
+                            self.assertEqual([], [path for path in files if not gate.affects_checks(path)])
 
     def test_content_changes_the_key(self) -> None:
         self.assertNotEqual(gate.input_key(listing(*self.code)), gate.input_key(listing(*self.code, blob="b" * 40)))
@@ -191,6 +195,13 @@ class ResultRefTest(unittest.TestCase):
         self.gate("record", "release")
         self.commit({gate.APP_BUILD: 'versionCode = 2\nversionName = "1.0.1"\n', "release-notes/v1.0.1.md": "n"})
         self.assertEqual(0, self.gate("has", "release"))
+
+    def test_moving_a_checked_file_into_the_release_notes_needs_a_new_result(self) -> None:
+        self.commit({"docs/adr/0001-rule.md": "rule"})
+        self.gate("record", "check")
+        (self.repo / "docs/adr/0001-rule.md").unlink()
+        self.commit({"release-notes/v1.0.1.md": "rule"})
+        self.assertEqual(1, self.gate("has", "check"))
 
 
 if __name__ == "__main__":
