@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import java.security.MessageDigest
+
 internal fun ProfileBackup.forLegacyRestore(operationId: String): ProfileBackup {
     val profileMap = settings.recommendationProfiles.mapIndexed { index, profile ->
         profile.profileId to "restored-$operationId-$index"
@@ -68,7 +70,10 @@ private fun remapCodexId(
         codexId == ProfileLibraryIds.likes(owner) -> ProfileLibraryIds.likes(newOwner)
         codexId.startsWith("${ProfileLibraryIds.CODEX_PREFIX}_") && '_' in codexId.removePrefix("${ProfileLibraryIds.CODEX_PREFIX}_") ->
             ProfileLibraryIds.codex(newOwner, codexId.substringAfterLast('_'))
-        else -> codexId
+        else -> ProfileLibraryIds.codex(
+            newOwner,
+            "legacy-" + MessageDigest.getInstance("SHA-256").digest(codexId.toByteArray(Charsets.UTF_8)).toHexString().take(16),
+        )
     }
 }
 

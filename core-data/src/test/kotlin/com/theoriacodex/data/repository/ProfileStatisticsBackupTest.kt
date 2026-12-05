@@ -187,9 +187,10 @@ class ProfileStatisticsBackupTest {
                 appOpenCount = 7L,
                 codexStatistics = mapOf(
                     mainCodex to CodexStatistics(browsingMs = 4L, name = "Home"),
+                    "deleted-unprefixed" to CodexStatistics(browsingMs = 3L, name = "Deleted"),
                     altCodex to CodexStatistics(browsingMs = 9L, name = "Fav"),
                 ),
-                codexEntryCounts = mapOf(altCodex to 2L),
+                codexEntryCounts = mapOf(altCodex to 2L, "deleted-unprefixed" to 1L),
             ),
         )
         val remapped = legacy.forLegacyRestore("op1")
@@ -201,8 +202,11 @@ class ProfileStatisticsBackupTest {
         assertEquals(null, remapped.statistics)
         assertEquals(7L, restored.getValue(newMainId).lifetime.appOpenCount)
         assertEquals(4L, restored.getValue(newMainId).lifetime.codexStatistics.getValue(newMainCodex).browsingMs)
+        assertEquals(2, restored.getValue(newMainId).lifetime.codexStatistics.size)
+        assertTrue(restored.getValue(newMainId).lifetime.codexStatistics.keys.all { ProfileLibraryIds.belongsTo(it, newMainId) })
         assertEquals(9L, restored.getValue(newAltId).lifetime.codexStatistics.getValue(newAltCodex).browsingMs)
         assertEquals(2L, restored.getValue(newAltId).lifetime.codexEntryCounts.getValue(newAltCodex))
+        assertEquals(restored, codec.decode(codec.encode(remapped)).profileStatistics)
     }
 
     private fun agedYear(profile: String, year: Int) = LifetimeStatistics(

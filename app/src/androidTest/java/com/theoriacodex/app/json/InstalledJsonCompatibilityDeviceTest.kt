@@ -180,8 +180,9 @@ class InstalledJsonCompatibilityDeviceTest {
                 assertEquals(setOf("schemaVersion", "profiles"), statistics.keySetCompat())
                 assertEquals(STATISTICS_SCHEMA_VERSION, statistics.getInt("schemaVersion"))
                 val profile = statistics.getJSONObject("profiles").getJSONObject(DEFAULT_MAIN_PROFILE_ID)
-                assertEquals(setOf("lifetime", "years"), profile.keySetCompat())
-                assertEquals(1L, profile.getJSONObject("lifetime").getLong("appOpenCount"))
+                assertEquals(setOf("years", "lifetimeWatchedByTag", "lifetimeWatchedTagFloors"), profile.keySetCompat())
+                val years = profile.getJSONObject("years")
+                assertEquals(1L, years.getJSONObject(years.keys().next()).getLong("appOpenCount"))
             }
         } finally {
             directory.deleteRecursively()

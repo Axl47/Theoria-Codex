@@ -71,7 +71,7 @@ class ProfileStatisticsTest {
     }
 
     @Test fun `an invalid profile store is rejected so the store resets and keeps the original aside`() {
-        val valid = """{"lifetime":{},"years":{"2026":{"history":{"2026-01-01":{"appOpenCount":1}},"appOpenCount":1}}}"""
+        val valid = """{"years":{"2026":{"history":{"2026-01-01":{"appOpenCount":1}},"appOpenCount":1}}}"""
         assertEquals(1L, decode("""{"schemaVersion":4,"profiles":{"$MAIN":$valid}}""").getValue(MAIN).years.getValue(2026).statistics.appOpenCount)
         listOf(
             """{" ":$valid}""",
@@ -80,7 +80,9 @@ class ProfileStatisticsTest {
             """{"$MAIN":{"years":{"2026":{"history":{"2025-12-31":{"appOpenCount":1}}}}}}""",
             """{"$MAIN":{"years":{"2026":{"history":{"2026-01-01":{"appOpenCount":-1}}}}}}""",
             """{"$MAIN":{"years":{"2026":{"codexStatistics":{"c":{"posts":{"p":{"opens":-1}}}}}}}}""",
-            """{"$MAIN":{"lifetime":{"codexStatistics":{"c":{"browsingMs":-1}}}}}""",
+            """{"$MAIN":{"lifetimeWatchedByTag":[{"source":"PIXIV","tag":"cat","count":-1}]}}""",
+            """{"$MAIN":{"lifetimeWatchedTagFloors":{"PIXIV":-1}}}""",
+            """{"$MAIN":{"undatedLegacyYears":["1969"]}}""",
         ).forEach { profiles ->
             assertTrue(profiles, runCatching { decode("""{"schemaVersion":4,"profiles":$profiles}""") }.isFailure)
         }
@@ -189,17 +191,17 @@ class ProfileStatisticsTest {
         }
     }
 
-    @Test fun `out of range dates update lifetime without poisoning v4 writes`() = runTest {
+    @Test fun `out of range dates do not poison v4 writes`() = runTest {
         val directory = temporary.newFolder()
         val oldClock = clockAt(LocalDate.of(1969, 12, 31))
         withDataStoreScope { scope ->
             val repository = DataStoreStatisticsRepository(directory, scope, clock = oldClock)
             repository.recordAppOpen(MAIN)
+            assertEquals(1L, repository.observeLifetime(MAIN).first().appOpenCount)
             repository.flush()
         }
         withDataStoreScope { scope ->
             val reopened = DataStoreStatisticsRepository(directory, scope, clock = oldClock)
-            assertEquals(1L, reopened.observeLifetime(MAIN).first().appOpenCount)
             assertEquals(emptyList<Int>(), reopened.observeAvailableYears(MAIN).first())
         }
     }

@@ -20,7 +20,7 @@ const val PROFILE_BACKUP_MAX_BYTES = 32 * 1024 * 1024
 
 private const val PROFILE_BACKUP_VERSION = 6
 
-private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), PortableProfileStatisticsRecord.serializer())
+private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), ProfileStatisticsStoreRecord.serializer())
 
 private fun ProfileBackup.version(statistics: StatisticsStoreRecord?) = when {
     profileStatistics != null -> PROFILE_BACKUP_VERSION
@@ -67,7 +67,7 @@ class ProfileBackupCodec {
             statistics?.let { put("statistics", DurableJson.encodeToJsonElement(StatisticsStoreRecord.serializer(), it)) }
             backup.profileStatistics?.let { profiles ->
                 put("profileStatistics", DurableJson.encodeToJsonElement(PROFILE_STATISTICS_SERIALIZER,
-                    profiles.toSortedMap().mapValues { (_, snapshot) -> PortableProfileStatisticsRecord.fromDomain(snapshot) }))
+                    profiles.toSortedMap().mapValues { (_, snapshot) -> ProfileStatisticsStoreRecord.fromDomain(snapshot) }))
             }
             if (backup.customSources.isNotEmpty()) {
                 put("customSources", backupArray(backup.customSources) {

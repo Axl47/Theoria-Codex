@@ -147,8 +147,9 @@ class DataStoreFormatTest {
             golden("statistics-profiles.json") to StatisticsDataStoreFile(
                 profiles = mapOf(
                     DEFAULT_MAIN_PROFILE_ID to ProfileStatisticsStoreRecord(
-                        fullStatistics(),
-                        mapOf("2026" to fullStatistics()),
+                        years = mapOf("2026" to fullStatistics()),
+                        lifetimeWatchedByTag = listOf(StatisticsTagCountRecord("PIXIV", "cat", 2L)),
+                        lifetimeWatchedTagFloors = mapOf("PIXIV" to 1L),
                         undatedLegacyYears = listOf("2026"),
                     ),
                 ),

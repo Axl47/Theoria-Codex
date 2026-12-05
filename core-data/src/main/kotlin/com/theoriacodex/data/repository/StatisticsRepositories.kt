@@ -538,7 +538,7 @@ private fun CodexStatistics.normalizeNonNegative(): CodexStatistics = copy(
     },
 )
 
-private fun parseHistoryDay(day: String): LocalDate = try {
+internal fun parseHistoryDay(day: String): LocalDate = try {
     LocalDate.parse(day)
 } catch (invalid: DateTimeParseException) {
     throw IllegalArgumentException("Statistics history key is not a date", invalid)

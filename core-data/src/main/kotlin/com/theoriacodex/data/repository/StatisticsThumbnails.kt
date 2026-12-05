@@ -1,8 +1,8 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.File
 import java.security.MessageDigest
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -61,8 +61,15 @@ class StatisticsThumbnailStore(private val directory: File) {
             for ((key, fetch) in pending) {
                 if (key !in currentPromoted()) continue
                 val temporary = reservePendingFile()
-                val ok = fetchIntoPending(temporary, fetch)
-                if (ok) fetched[key] = temporary else releasePendingFile(temporary)
+                var kept = false
+                try {
+                    if (runCatchingPreservingCancellation { fetch(temporary) && temporary.length() > 0L }.getOrDefault(false)) {
+                        fetched[key] = temporary
+                        kept = true
+                    }
+                } finally {
+                    if (!kept) releasePendingFile(temporary)
+                }
             }
             return mutex.withLock {
                 val active = currentPromoted()
@@ -99,15 +106,6 @@ class StatisticsThumbnailStore(private val directory: File) {
             activePending.remove(temporary.name)
             temporary.delete()
         }
-    }
-
-    private suspend fun fetchIntoPending(temporary: File, fetch: suspend (File) -> Boolean): Boolean = try {
-        fetch(temporary) && temporary.length() > 0L
-    } catch (cancellation: CancellationException) {
-        releasePendingFile(temporary)
-        throw cancellation
-    } catch (_: Exception) {
-        false
     }
 
     private fun promoteLocked(key: String, temporary: File) {

@@ -138,7 +138,8 @@ private fun CodexDetailEntry(
 ) {
     BackHandler { shell.navController.popBackStack() }
     val codexId = requireNotNull(entry.arguments?.getString("codexId"))
-    val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, shell.owners.settings.state.value.activeProfile.profileId)
+    val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
+    val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, activeProfileId)
     RecordCodexEntryEffect(entry, statisticsProfileId, codexId, shell.data.statisticsRepository, shell.data.codexRepository)
     val codexMorph = remember { CodexMorphScope(sharedScope, entryScope) }
     Box(

@@ -108,8 +108,11 @@ private fun verifyCurrentKeys(current: File) {
     val profiles = statistics.getValue("profiles").jsonObject
     check(profiles.keys == setOf(PROFILE)) { "statistics profiles were ${profiles.keys}" }
     val profile = profiles.getValue(PROFILE).jsonObject
-    check(profile.keys == setOf("lifetime", "years")) { "profile statistics keys were ${profile.keys}" }
-    val post = profile.getValue("lifetime").jsonObject.getValue("codexStatistics").jsonObject.getValue("codex").jsonObject
+    check(profile.keys == setOf("years", "lifetimeWatchedByTag", "lifetimeWatchedTagFloors")) {
+        "profile statistics keys were ${profile.keys}"
+    }
+    val year = profile.getValue("years").jsonObject.values.single().jsonObject
+    val post = year.getValue("codexStatistics").jsonObject.getValue("codex").jsonObject
         .getValue("posts").jsonObject.getValue("PIXIV:1").jsonObject
     check(post.keys == setOf("label", "opens", "videoMs", "imageMs")) { "post stats keys were ${post.keys}" }
 }

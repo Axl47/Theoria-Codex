@@ -84,7 +84,7 @@ class DailyStatisticsTest {
             assertEquals(145, earlier.statistics.history.size)
             val stored = Json.parseToJsonElement(directory.resolve(DATASTORE_STATISTICS_FILE_NAME).readText()).jsonObject
                 .getValue("profiles").jsonObject.getValue(DEFAULT_MAIN_PROFILE_ID).jsonObject
-            assertEquals(0, stored.getValue("lifetime").jsonObject.getValue("history").jsonObject.size)
+            assertTrue("lifetime" !in stored)
             assertEquals(451, stored.getValue("years").jsonObject.values.sumOf { it.jsonObject.getValue("history").jsonObject.size })
         } finally {
             scope.closeDataStores()
