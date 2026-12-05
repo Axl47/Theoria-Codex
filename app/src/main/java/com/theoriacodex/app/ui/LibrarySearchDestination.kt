@@ -50,7 +50,7 @@ internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEn
 @Composable
 private fun LeaveWhenOnTop(shell: TheoriaShell, entry: NavBackStackEntry) {
     val top by shell.navController.currentBackStackEntryAsState()
-    LaunchedEffect(top?.id) { if (top?.id == entry.id) shell.navController.popBackStack() }
+    LaunchedEffect(top?.id) { if (shell.navController.currentBackStackEntry?.id == entry.id) shell.navController.popBackStack() }
 }
 
 @Composable
