@@ -18,6 +18,8 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -58,7 +60,7 @@ class WrappedRecapSourceTest {
         seed()
         val tracker = tracker(MAIN.profileId)
 
-        val bundle = source(tracker).loadYearShareBundle(2026, listOf(MAIN, ALT), MAIN.profileId, ZoneOffset.UTC)
+        val bundle = source(tracker).loadYearShareBundle(2026, listOf(MAIN, ALT), ZoneOffset.UTC)
 
         val main = bundle.profiles.single { it.profileId == MAIN.profileId }
         val alt = bundle.profiles.single { it.profileId == ALT.profileId }
@@ -84,6 +86,28 @@ class WrappedRecapSourceTest {
         assertEquals(2026, state.preview?.year)
         assertEquals("1m in app · 1 saved", state.preview?.subtitle)
         assertEquals(listOf(thisYear), state.preview?.coverPosts)
+        tracker.close()
+    }
+
+    @Test
+    fun `saving an already saved post into a second Codex refreshes the entry years`() = runTest {
+        seed()
+        val second = ProfileLibraryIds.codex(MAIN.profileId, "more")
+        codices.ensureCodex(second, "More")
+        val tracker = tracker(MAIN.profileId)
+        val seen = mutableListOf<WrappedStatsEntryState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            source(tracker).observeEntryState(flowOf(MAIN), flowOf(MAIN.profileId), ZoneOffset.UTC) { LocalDate.of(2026, 6, 10) }
+                .collect { seen += it }
+        }
+        runCurrent()
+        assertEquals(listOf(2026, 2025), seen.last().availableYears)
+
+        codices.restoreItems(listOf(CodexItem(second, lastYear.id, at(2024, 3))), listOf(lastYear))
+        runCurrent()
+
+        assertEquals(listOf(2026, 2025, 2024), seen.last().availableYears)
+        assertEquals(MAIN.profileId, seen.last().profileId)
         tracker.close()
     }
 

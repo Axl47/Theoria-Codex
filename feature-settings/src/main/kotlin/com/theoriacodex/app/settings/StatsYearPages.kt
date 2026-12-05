@@ -72,6 +72,7 @@ internal fun YearStatsSharePage(
     onBack: () -> Unit,
 ) {
     val bundle by produceState<YearShareBundle?>(null, year) {
+        value = null
         value = runCatchingPreservingCancellation { loadYearShare(year) }.getOrNull()
     }
     val loaded = bundle
@@ -94,6 +95,7 @@ internal fun YearStatsComparisonPage(
     onBack: () -> Unit,
 ) {
     val yours by produceState<YearComparisonSide?>(null, year, activeProfileId) {
+        value = null
         value = runCatchingPreservingCancellation {
             val bundle = loadYearShare(year)
             withContext(Dispatchers.Default) { bundle?.let { yearComparisonSide(it, activeProfileId) } }
@@ -117,7 +119,8 @@ private class YearComparisonSide(
     val recap: StatsShareRecap?,
 ) {
     val hasActivity: Boolean
-        get() = overall.timeInAppMs > 0L || overall.postsSaved > 0L || profile?.codices.orEmpty().any { it.hasShareableActivity }
+        get() = with(overall) { appOpens > 0L || postsWatched > 0L || searches > 0L || postsSaved > 0L || timeInAppMs > 0L } ||
+            recap != null || profile?.codices.orEmpty().any { it.hasShareableActivity }
 }
 
 private fun yearComparisonSide(bundle: YearShareBundle, activeProfileId: String): YearComparisonSide {

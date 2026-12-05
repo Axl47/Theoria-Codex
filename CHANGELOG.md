@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Revisit your year in Stats with a profile-scoped Yearly Recap covering time in app, saving rhythm, media mix with autoplaying top posts per format, top Codices and revisited posts, distinctive tags and quarterly shifts, top creators, separate manga and anime highlights, and a screenshot-ready summary card with a Hide artwork toggle.
+- Yearly Recap appears as a prominent card at the top of Stats in December and January and tucks quietly into a Yearly recaps row at the bottom of Stats the rest of the year.
+- Share and compare year-scoped stats files (with an optional recap highlights toggle that recalculates from the Codices and posts you leave in) side by side with a friend for the same year.
+
 ### Changed
 
 - Usage statistics (time in app, opens, watches, searches, tags, and Codex activity) are now tracked separately per profile and per calendar year, preserving existing 2026 stats cleanly before 2027 begins.

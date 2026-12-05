@@ -289,6 +289,21 @@ class WrappedRecapProjectionTest {
     }
 
     @Test
+    fun `a deleted codex known only by its open count still competes for top codex`() {
+        val inputs = WrappedInputs(codices = listOf(codex("c1", "Alive")))
+        inputs.statistics = LifetimeStatistics(
+            codexStatistics = mapOf("c1" to CodexStatistics(watchingMs = 0L)),
+            codexEntryCounts = mapOf("c1" to 1L, "profile_codex_profile-main_old" to 5L, LIKES_CODEX to 50L, "system:saved" to 40L),
+        )
+
+        val top = inputs.build().slide<WrappedSlide.TopCodex>()!!
+
+        assertEquals("profile_codex_profile-main_old", top.top.codexId)
+        assertEquals("Deleted Codex", top.top.name)
+        assertEquals(listOf("Alive"), top.runnersUp.map { it.name })
+    }
+
+    @Test
     fun `manga and anime are separate slides on the primary profile`() {
         val inputs = WrappedInputs(
             series = listOf(

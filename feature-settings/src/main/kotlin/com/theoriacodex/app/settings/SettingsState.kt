@@ -85,11 +85,52 @@ data class SettingsUiState(
     val recoveredStores: List<CorruptionRecovery> = emptyList(),
     val statsComparison: StatsShareFile? = null,
     val statsShareYear: Int? = null,
+    val openWrapped: OpenWrappedRecap? = null,
 )
 
+data class OpenWrappedRecap(val recap: WrappedRecap, val page: Int = 0, val returnFromHandoff: Boolean = false)
+
+private val WRAPPED_HANDOFF_PAGES = setOf(SettingsPage.STATS_SHARE, SettingsPage.STATS_COMPARE)
+private val WRAPPED_PAGES = WRAPPED_HANDOFF_PAGES + SettingsPage.STATS
+
+internal fun SettingsUiState.openingPage(action: SettingsAction.OpenPage): SettingsUiState {
+    val handingBack = openWrapped?.returnFromHandoff == true && page in WRAPPED_HANDOFF_PAGES && action.page == SettingsPage.HOME
+    val target = if (handingBack) SettingsPage.STATS else action.page
+    val handingOff = target in WRAPPED_HANDOFF_PAGES && (action.fromWrapped || openWrapped?.returnFromHandoff == true)
+    return copy(
+        page = target,
+        sheet = action.sheet.takeIf { target == SettingsPage.HOME },
+        statsShareYear = action.statsShareYear.takeIf { target == SettingsPage.STATS_SHARE },
+        openWrapped = openWrapped?.takeIf { handingOff || target == SettingsPage.STATS && page in WRAPPED_PAGES }
+            ?.copy(returnFromHandoff = handingOff),
+    )
+}
+
+internal fun SettingsUiState.settingComparison(file: StatsShareFile?): SettingsUiState {
+    val handoff = openWrapped?.takeIf { it.returnFromHandoff }
+    return copy(
+        statsComparison = file,
+        page = when {
+            file != null -> SettingsPage.STATS_COMPARE
+            handoff != null -> SettingsPage.STATS
+            else -> SettingsPage.HOME
+        },
+        sheet = null,
+        statsShareYear = null,
+        openWrapped = if (file != null) handoff else handoff?.copy(returnFromHandoff = false),
+    )
+}
+
 sealed interface SettingsAction {
-    data class OpenPage(val page: SettingsPage, val sheet: SettingsSheet? = null, val statsShareYear: Int? = null) : SettingsAction
+    data class OpenPage(
+        val page: SettingsPage,
+        val sheet: SettingsSheet? = null,
+        val statsShareYear: Int? = null,
+        val fromWrapped: Boolean = false,
+    ) : SettingsAction
     data class SetStatsComparison(val file: StatsShareFile?) : SettingsAction
+    data class SetOpenWrapped(val recap: WrappedRecap?) : SettingsAction
+    data class SetWrappedPage(val page: Int) : SettingsAction
     data class SetActiveProfile(val profileId: String) : SettingsAction
     data class AddProfile(val name: String) : SettingsAction
     data class RenameProfile(val profileId: String, val name: String) : SettingsAction

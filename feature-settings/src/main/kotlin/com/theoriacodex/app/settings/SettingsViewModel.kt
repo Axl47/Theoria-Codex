@@ -204,7 +204,7 @@ class SettingsViewModel(
 
     suspend fun loadYearShareBundle(year: Int): YearShareBundle {
         val settings = dependencies.settingsRepository.observeSettings().first()
-        return wrappedSource.loadYearShareBundle(year, settings.recommendationProfiles, activeProfileOf(settings).profileId)
+        return wrappedSource.loadYearShareBundle(year, settings.recommendationProfiles)
     }
 
     init {
@@ -220,6 +220,7 @@ class SettingsViewModel(
                     copy(
                         settings = settings,
                         activeProfile = activeProfile,
+                        openWrapped = openWrapped?.takeIf { it.recap.profileId == activeProfile.profileId },
                         activeProfileBlacklist = settings.forYouBlacklistByProfile[activeProfile.profileId]
                             .orEmpty()
                             .sortedWith(
@@ -261,21 +262,12 @@ class SettingsViewModel(
 
     private fun handleProfileAction(action: SettingsAction): Boolean {
         when (action) {
-            is SettingsAction.OpenPage -> updateState {
-                copy(
-                    page = action.page,
-                    sheet = action.sheet.takeIf { action.page == SettingsPage.HOME },
-                    statsShareYear = action.statsShareYear.takeIf { action.page == SettingsPage.STATS_SHARE },
-                )
+            is SettingsAction.OpenPage -> updateState { openingPage(action) }
+            is SettingsAction.SetStatsComparison -> updateState { settingComparison(action.file) }
+            is SettingsAction.SetOpenWrapped -> updateState {
+                copy(openWrapped = action.recap?.takeIf { it.profileId == activeProfile.profileId }?.let(::OpenWrappedRecap))
             }
-            is SettingsAction.SetStatsComparison -> updateState {
-                copy(
-                    statsComparison = action.file,
-                    page = if (action.file != null) SettingsPage.STATS_COMPARE else SettingsPage.HOME,
-                    sheet = null,
-                    statsShareYear = null,
-                )
-            }
+            is SettingsAction.SetWrappedPage -> updateState { copy(openWrapped = openWrapped?.copy(page = action.page)) }
             is SettingsAction.SetActiveProfile -> launchMutation {
                 profileMutationMutex.withLock {
                     check(!dependencies.profileMutations.isRemoving(action.profileId)) { "This profile is being removed" }

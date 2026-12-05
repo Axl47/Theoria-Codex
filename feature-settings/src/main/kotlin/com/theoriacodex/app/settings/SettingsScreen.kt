@@ -112,11 +112,7 @@ fun SettingsScreen(
             )
             SettingsPage.STORAGE -> StoragePage(state, onAction, storageTools, openHome)
             SettingsPage.BACKUP -> backup?.let { BackupPage(it, openHome) }
-            SettingsPage.STATS -> StatsScreen(
-                activeStatistics, openPost, openHome, wrapped, statsActions.pixivUgoiraClient,
-                onShareYear = { onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = it)) },
-                onCompareFile = { onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE)) },
-            )
+            SettingsPage.STATS -> StatsScreen(activeStatistics, openPost, openHome, wrapped, statsActions, state.openWrapped, onAction)
             SettingsPage.STATS_SHARE -> StatsSharePage(state, statistics.profiles, wrapped, statsActions, openPost, openHome)
             SettingsPage.STATS_COMPARE -> state.statsComparison?.let { theirs ->
                 StatsComparePage(theirs, state, activeStatistics, wrapped, statsActions, openPost) {

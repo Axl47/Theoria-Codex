@@ -42,6 +42,8 @@ import com.theoriacodex.app.statistics.StatsShareOverall
 import com.theoriacodex.app.statistics.StatsShareRecap
 import com.theoriacodex.app.statistics.StatsShareRecapInputs
 import com.theoriacodex.app.statistics.buildStatsShareRecap
+import com.theoriacodex.app.statistics.isBuiltInSourcePostKey
+import com.theoriacodex.app.statistics.recapSavedPostLabels
 import com.theoriacodex.app.statistics.recapSaveCounts
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.domain.model.SourceKey
@@ -92,20 +94,21 @@ fun StatsSharePreview(
     var selectedProfileId by rememberSaveable { mutableStateOf(activeProfileId) }
     val openCodex = remember(profiles, openCodexKey) {
         profiles.firstNotNullOfOrNull { profile ->
-            profile.codices.firstOrNull { profileCodexShareKey(profile.profileId, it.codexId) == openCodexKey }
+            profile.codices.firstOrNull { profileCodexShareKey(profile.profileId, it.codexId) == openCodexKey }?.let { profile.profileId to it }
         }
     }
+    val recapYear = year?.takeIf { includeRecap }
     if (openCodex != null) {
+        val (profileId, codex) = openCodex
         BackHandler { openCodexKey = null }
         ShareCodexPosts(
-            openCodex, excludedPosts, actions.previewPost, onOpenPost,
+            codex, excludedPosts, year != null, recapInputs[profileId].takeIf { recapYear != null }, actions.previewPost, onOpenPost,
             onIncludedChange = { key, included -> excludedPosts = excludedPosts.withMember(key, !included) },
             onBack = { openCodexKey = null },
         )
         return
     }
     val overall = remember(profiles, includedProfiles) { shareOverallForProfiles(profiles, includedProfiles) }
-    val recapYear = year?.takeIf { includeRecap }
     val buildFile = {
         val recap = recapYear?.let { buildStatsShareRecap(it, recapInputs, includedProfiles, excludedCodices, excludedPosts) }
         buildStatsShareForProfiles(profiles, includedProfiles, excludedCodices, excludedPosts, name, includeOverall, year, recap)
@@ -131,7 +134,7 @@ fun StatsSharePreview(
         StatTiles("Codex opens" to totals.entries, "Post opens" to totals.postOpens)
         if (selected != null) {
             ShareCodices(
-                selected, selected.profileId in includedProfiles, excludedCodices, excludedPosts,
+                selected, selected.profileId in includedProfiles, excludedCodices, excludedPosts, builtInPostsOnly = year != null,
                 recapInputs[selected.profileId].takeIf { recapYear != null },
                 onIncludedChange = { key, included -> excludedCodices = excludedCodices.withMember(key, !included) },
                 onOpen = { openCodexKey = it },
@@ -267,12 +270,10 @@ private fun ShareRecapToggle(recap: StatsShareRecap?, included: Boolean, onInclu
 
 internal fun recapSummary(recap: StatsShareRecap, locale: Locale): String = listOfNotNull(
     recap.peakMonth?.let { Month.of(it).getDisplayName(TextStyle.FULL, locale) },
-    recap.topTags?.take(RECAP_SUMMARY_TAGS)?.joinToString(),
+    recap.topTags?.joinToString(),
     recap.topCreator,
     recap.topSource?.let(SourceKey::parse)?.displayName(),
 ).joinToString(" · ")
-
-private const val RECAP_SUMMARY_TAGS = 3
 
 @Composable
 private fun ShareTotalsCard(totals: StatsShareTotals, codexCount: Int, profileCount: Int) {
@@ -296,6 +297,7 @@ private fun ShareCodices(
     available: Boolean,
     excludedCodices: Set<String>,
     excludedPosts: Set<String>,
+    builtInPostsOnly: Boolean,
     recapInputs: StatsShareRecapInputs?,
     onIncludedChange: (String, Boolean) -> Unit,
     onOpen: (String) -> Unit,
@@ -312,7 +314,7 @@ private fun ShareCodices(
             if (index > 0) SettingsRowDivider()
             val key = profileCodexShareKey(profile.profileId, codex.codexId)
             val included = available && key !in excludedCodices
-            val shared = remember(codex, excludedPosts) { shareCodex(codex, excludedPosts) }
+            val shared = remember(codex, excludedPosts, builtInPostsOnly) { shareCodex(codex, excludedPosts, builtInPostsOnly) }
             val activity = if (codex.hasShareableActivity) {
                 "${shared.entries} opens · ${formatStatsDuration(shared.watchingMs)} watched"
             } else {
@@ -340,14 +342,18 @@ private fun ShareCodices(
 private fun ShareCodexPosts(
     codex: CodexStatisticsSummary,
     excludedPosts: Set<String>,
+    builtInPostsOnly: Boolean,
+    recapInputs: StatsShareRecapInputs?,
     previewPost: suspend (PostId) -> Post?,
     onOpenPost: (PostId) -> Unit,
     onIncludedChange: (String, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    val shared = remember(codex, excludedPosts) { shareCodex(codex, excludedPosts) }
-    val rows = shared.posts.orEmpty().filterNotNull().mapNotNull { it.key } +
-        codex.posts.keys.filter(excludedPosts::contains)
+    val shared = remember(codex, excludedPosts, builtInPostsOnly) { shareCodex(codex, excludedPosts, builtInPostsOnly) }
+    val savedLabels = remember(codex, recapInputs) { recapSavedPostLabels(codex.codexId, recapInputs) }
+    val sharedStats = codex.posts.filterKeys { !builtInPostsOnly || isBuiltInSourcePostKey(it) }
+    val rows = (shared.posts.orEmpty().filterNotNull().mapNotNull { it.key } + sharedStats.keys.filter(excludedPosts::contains) + savedLabels.keys)
+        .distinct()
     val totalOpens = codex.posts.values.sumOf { it.opens }.coerceAtLeast(1L)
     SettingsPageColumn {
         SettingsHeader(codex.name, onBack, SETTINGS_PATH + SettingDestinations.ShareStats.title)
@@ -355,13 +361,17 @@ private fun ShareCodexPosts(
         StatsCard {
             if (rows.isEmpty()) StatsCaption("No posts recorded here.")
             rows.forEach { key ->
-                val post = codex.posts.getValue(key)
-                val label = post.label.ifBlank { key }
-                val percentage = (post.opens * 100 / totalOpens).toInt()
+                val post = sharedStats[key]
+                val label = post?.label?.takeIf(String::isNotBlank) ?: savedLabels[key] ?: key
+                val percentage = post?.let { (it.opens * 100 / totalOpens).toInt() } ?: 0
                 StatsPostRow(
                     postKey = key,
                     label = label,
-                    value = if (post.opens > 0L) "$percentage% · ${post.opens}" else formatStatsDuration(post.videoMs + post.imageMs),
+                    value = when {
+                        post == null -> "Saved"
+                        post.opens > 0L -> "$percentage% · ${post.opens}"
+                        else -> formatStatsDuration(post.videoMs + post.imageMs)
+                    },
                     percentage = percentage,
                     thumbnail = rememberStatsPostThumbnail(key, codex.thumbnails[key], previewPost),
                     reserveThumbnail = true,

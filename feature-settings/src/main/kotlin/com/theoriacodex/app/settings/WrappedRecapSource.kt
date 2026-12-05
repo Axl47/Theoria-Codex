@@ -18,6 +18,7 @@ import com.theoriacodex.app.statistics.withLiveUsage
 import com.theoriacodex.app.statistics.wrappedAvailableYears
 import com.theoriacodex.app.statistics.wrappedEntryPlacement
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
 import com.theoriacodex.data.repository.RecommendationProfile
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -47,7 +49,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 data class WrappedYearPreview(val year: Int, val coverPosts: List<Post>, val subtitle: String)
 
-data class WrappedStatsEntryState(val availableYears: List<Int> = emptyList(), val preview: WrappedYearPreview? = null)
+data class WrappedStatsEntryState(
+    val availableYears: List<Int> = emptyList(),
+    val preview: WrappedYearPreview? = null,
+    val profileId: String = DEFAULT_MAIN_PROFILE_ID,
+)
 
 data class YearShareBundle(
     val year: Int,
@@ -73,12 +79,14 @@ class WrappedRecapSource(
     ): Flow<WrappedStatsEntryState> {
         val owners = combine(activeProfile.map { it.profileId }, primaryProfileId) { active, primary -> active to (active == primary) }
         return owners.distinctUntilChanged().flatMapLatest { (profileId, primary) ->
+            val series = seriesRepository?.takeIf { primary }?.observeFollowed() ?: flowOf(emptyList())
             profileCodexIds(profileId).flatMapLatest { codexIds ->
                 combine(
                     statisticsRepository.observeAvailableYears(profileId),
                     likesRepository.observeLikes(profileId),
-                    codexRepository.observeSavedPostIds(codexIds),
-                ) { statsYears, likes, _ -> statsYears to likes }
+                    codexRepository.observeCodexSummaries(codexIds, coverLimit = 1),
+                    series,
+                ) { statsYears, likes, _, _ -> statsYears to likes }
                     .mapLatest { (statsYears, likes) -> entryState(profileId, primary, codexIds, statsYears, likes, zoneId, today()) }
             }
         }.distinctUntilChanged().flowOn(computationDispatcher)
@@ -116,17 +124,15 @@ class WrappedRecapSource(
     suspend fun loadYearShareBundle(
         year: Int,
         profiles: List<RecommendationProfile>,
-        activeProfileId: String,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): YearShareBundle = withContext(computationDispatcher) {
-        val loaded = profiles.map { profile -> yearShare(profile, year, profile.profileId == activeProfileId, zoneId) }
+        val loaded = profiles.map { profile -> yearShare(profile, year, zoneId) }
         YearShareBundle(year, loaded.map { it.first }, loaded.associate { it.first.profileId to it.second })
     }
 
     private suspend fun yearShare(
         profile: RecommendationProfile,
         year: Int,
-        active: Boolean,
         zoneId: ZoneId,
     ): Pair<ProfileStatistics, StatsShareRecapInputs> {
         val yearly = yearStatistics(profile.profileId, year)
@@ -153,7 +159,6 @@ class WrappedRecapSource(
         val inputs = StatsShareRecapInputs(
             codexItems = savedInYear,
             postsById = library.postsById.filterKeys { it in savedIds },
-            tagAffinity = if (active) tagAffinity(profile.profileId) else TagAffinityInputs.Empty,
         )
         val codices = withActivity + codexStatistics(statistics, savedOnly)
         return ProfileStatistics(profile.profileId, profile.name, codices, overall) to inputs
@@ -174,7 +179,7 @@ class WrappedRecapSource(
             statsYears, items.map(CodexItem::savedAtEpochMs), likes.map(LikedPost::likedAtEpochMs), seriesReads, primary, zoneId,
         )
         val featured = (wrappedEntryPlacement(today, years) as? WrappedEntryPlacement.SeasonalTop)?.featuredYear
-        return WrappedStatsEntryState(years, featured?.let { preview(profileId, it, items, likes, zoneId) })
+        return WrappedStatsEntryState(years, featured?.let { preview(profileId, it, items, likes, zoneId) }, profileId)
     }
 
     private suspend fun preview(profileId: String, year: Int, items: List<CodexItem>, likes: List<LikedPost>, zoneId: ZoneId): WrappedYearPreview {

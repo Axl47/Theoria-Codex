@@ -103,14 +103,13 @@ fun wrappedSavedHighlights(
     year: Int,
     codexItems: List<CodexItem>,
     postsById: Map<PostId, Post>,
-    tagAffinity: TagAffinityInputs,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): WrappedSavedHighlights {
     val library = YearLibrary.fromItems(year, zoneId, codexItems, emptyList(), postsById, LifetimeStatistics())
     val posts = library.rankedSavedPosts.mapNotNull(library.postsById::get)
     return WrappedSavedHighlights(
         peakMonth = busiestMonth(monthlySaves(organicSaveDates(library))),
-        topTags = wrappedTopTags(posts, tagAffinity).map(WrappedTag::tag),
+        topTags = wrappedTopTags(posts, TagAffinityInputs.Empty).take(SUMMARY_TAGS).map(WrappedTag::tag),
         topCreator = wrappedTopCreator(posts)?.name,
         topSource = topSavedSource(library),
     )
@@ -317,8 +316,9 @@ private fun mediaMixSlide(library: YearLibrary): WrappedSlide.MediaMix? {
 private fun topCodexSlide(library: YearLibrary, codices: List<Codex>, statistics: LifetimeStatistics): WrappedSlide.TopCodex? {
     val liveIds = codices.mapTo(HashSet(), Codex::codexId)
     val live = codices.filter { isCuratedCodex(it.codexId) }.map { it.codexId to it.name }
-    val deleted = statistics.codexStatistics.filter { (codexId, _) -> codexId !in liveIds && isCuratedCodex(codexId) }
-        .map { (codexId, stats) -> codexId to (stats.name?.takeIf(String::isNotBlank) ?: DELETED_CODEX_NAME) }
+    val deleted = (statistics.codexStatistics.keys + statistics.codexEntryCounts.keys)
+        .filter { codexId -> codexId !in liveIds && isCuratedCodex(codexId) }
+        .map { codexId -> codexId to (statistics.codexStatistics[codexId]?.name?.takeIf(String::isNotBlank) ?: DELETED_CODEX_NAME) }
     val ranked = (live + deleted)
         .map { (codexId, name) -> codexHighlight(library, codexId, name, statistics) }
         .filter { it.watchingMs > 0L || it.opens > 0L || it.entries > 0L || it.savedInYear > 0 }

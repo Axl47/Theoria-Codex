@@ -5,6 +5,7 @@ import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.data.repository.checkDocumentDepth
 import com.theoriacodex.data.repository.rankedStatisticsPosts
 import com.theoriacodex.data.storage.DurableJson
+import com.theoriacodex.domain.model.SourceKey
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -108,8 +109,12 @@ fun shareOverallForProfiles(profiles: List<ProfileStatistics>, includedProfileId
 internal val CodexStatisticsSummary.hasShareableActivity: Boolean
     get() = entries > 0L || browsingMs > 0L || watchingMs > 0L || posts.isNotEmpty()
 
-internal fun shareCodex(codex: CodexStatisticsSummary, excludedPostKeys: Set<String>): StatsShareCodex {
-    val (removed, kept) = codex.posts.entries.partition { it.key in excludedPostKeys }
+internal fun isBuiltInSourcePostKey(key: String): Boolean = decodeViewerPostId(key)?.source in SourceKey.builtIns
+
+internal fun shareCodex(codex: CodexStatisticsSummary, excludedPostKeys: Set<String>, builtInPostsOnly: Boolean = false): StatsShareCodex {
+    val (removed, kept) = codex.posts.entries.partition { (key, _) ->
+        key in excludedPostKeys || (builtInPostsOnly && !isBuiltInSourcePostKey(key))
+    }
     val keptPosts = kept.associate { it.toPair() }
     val top = listOf<(CodexPostStatistics) -> Long>({ it.opens }, { it.videoMs }, { it.imageMs })
         .flatMap { value -> rankedStatisticsPosts(keptPosts, value) }
@@ -154,7 +159,7 @@ internal fun buildStatsShareForProfiles(
     codices = profiles.filter { it.profileId in includedProfileIds }.flatMap { profile ->
         profile.codices.filter { codex ->
             codex.hasShareableActivity && profileCodexShareKey(profile.profileId, codex.codexId) !in excludedCodexKeys
-        }.map { shareCodex(it, excludedPostKeys) }
+        }.map { shareCodex(it, excludedPostKeys, builtInPostsOnly = year != null) }
     },
     overall = if (includeOverall) shareOverallForProfiles(profiles, includedProfileIds) else null,
     year = year,

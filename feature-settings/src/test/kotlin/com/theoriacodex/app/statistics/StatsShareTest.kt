@@ -221,6 +221,56 @@ class StatsShareTest {
     }
 
     @Test
+    fun `a year file never carries a Custom Site post key, even without a recap (ADR 0242)`() {
+        val customKey = "custom_review-example_invalid:42"
+        val codex = summary(
+            "mixed", "Mixed",
+            mapOf(customKey to CodexPostStatistics("Custom", opens = 50L, videoMs = 700L), "GELBOORU:1" to CodexPostStatistics("Kept", opens = 2L, videoMs = 300L)),
+            watchingMs = 1_000L,
+        )
+        val profile = ProfileStatistics("main", "Main", listOf(codex), ProfileOverallStatistics())
+
+        val yearFile = buildStatsShareForProfiles(listOf(profile), setOf("main"), year = YEAR, recap = null)
+        val shared = yearFile.codices.orEmpty().single()!!
+
+        assertFalse("review-example" in encodeStatsShare(yearFile))
+        assertEquals(listOf("GELBOORU:1"), shared.posts.orEmpty().map { it?.key })
+        assertEquals(300L, shared.watchingMs)
+        assertEquals(2L, shared.postOpens)
+    }
+
+    @Test
+    fun `saves left out of the selection never change the exported top tags (ADR 0242)`() {
+        val dogs = (1..40).map { testPost(SourceKey.GELBOORU, "d$it", canonicalTags = listOf("dogs", "extra_dogs")) }
+        val main = recapInputs.getValue("main")
+        val flooded = mapOf(
+            "main" to main.copy(
+                codexItems = main.codexItems + dogs.map { CodexItem("flood", it.id, savedAt(9)) },
+                postsById = main.postsById + dogs.associateBy(Post::id),
+            ),
+        )
+        val withoutFlood = mapOf("main" to main)
+        val leftOut = setOf(profileCodexShareKey("main", "private"))
+
+        val excluded = buildStatsShareRecap(YEAR, flooded, setOf("main"), leftOut + profileCodexShareKey("main", "flood"), zoneId = ZoneOffset.UTC)!!
+        val absent = buildStatsShareRecap(YEAR, withoutFlood, setOf("main"), leftOut, zoneId = ZoneOffset.UTC)!!
+
+        assertEquals(absent.topTags, excluded.topTags)
+        assertTrue(excluded.topTags.orEmpty().size <= 3)
+    }
+
+    @Test
+    fun `a save-only post is listed in its Codex and unticking it drops its creator and tags (ADR 0242)`() {
+        val main = recapInputs.getValue("main")
+        val listed = recapSavedPostLabels("private", main).keys
+
+        assertEquals(secrets.map { statisticsPostKey(it.id) }.toSet(), listed)
+        val recap = buildStatsShareRecap(YEAR, recapInputs, setOf("main"), excludedPostKeys = listed, zoneId = ZoneOffset.UTC)!!
+        assertEquals("Cat Artist", recap.topCreator)
+        assertFalse(recap.topTags.orEmpty().any { "secret" in it })
+    }
+
+    @Test
     fun `comparison finds the recap tags both sides share`() {
         val yours = StatsShareFile(recap = StatsShareRecap(peakMonth = 3, topTags = listOf("Blue Sky", "cats")))
         val theirs = StatsShareFile(year = 2026, recap = StatsShareRecap(peakMonth = 6, topTags = listOf("blue_sky", "dogs"), topSource = "PIXIV"))

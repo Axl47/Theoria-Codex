@@ -177,22 +177,62 @@ class StatsScreenTest {
 
     @Test
     fun `a recap opens over Stats, offers sharing its year and Back returns to Stats`() {
-        val shared = mutableListOf<Int>()
+        val actions = mutableListOf<SettingsAction>()
         val summary = WrappedSlide.Summary(2026, "Main", emptyList(), 1, 0, 0L, 0L, 0, 0, null, emptyList(), null, null)
-        val wrapped = StatsWrappedEntry(WrappedStatsEntryState(listOf(2026)), loadRecap = { WrappedRecap("p", "Main", it, listOf(summary)) })
+        val wrapped = StatsWrappedEntry(
+            WrappedStatsEntryState(listOf(2026), profileId = "p"), loadRecap = { WrappedRecap("p", "Main", it, listOf(summary)) },
+        )
+        var open by mutableStateOf<OpenWrappedRecap?>(null)
         var dispatcher: OnBackPressedDispatcher? = null
         compose.setContent {
             dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-            MaterialTheme { StatsScreen(StatisticsSummary(), {}, {}, wrapped, onShareYear = { shared += it }, today = LocalDate.of(2026, 12, 5)) }
+            MaterialTheme {
+                StatsScreen(StatisticsSummary(profileId = "p"), {}, {}, wrapped, openWrapped = open, today = LocalDate.of(2026, 12, 5), onAction = {
+                    actions += it
+                    if (it is SettingsAction.SetOpenWrapped) open = it.recap?.let(::OpenWrappedRecap)
+                })
+            }
         }
 
         compose.onNodeWithText("Your 2026 in Theoria").performClick()
         compose.onNodeWithText("Compare 2026").performScrollTo().performClick()
         compose.onNodeWithText("Share your 2026 file").performClick()
-        assertEquals(listOf(2026), shared)
+        assertEquals(
+            SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026, fromWrapped = true),
+            actions.filterIsInstance<SettingsAction.OpenPage>().single(),
+        )
 
         compose.runOnIdle { checkNotNull(dispatcher).onBackPressed() }
         compose.onNodeWithText("Your 2026 in Theoria").assertExists()
+    }
+
+    @Test
+    fun `december keeps earlier years in the quiet row below the featured card (ADR 0242)`() {
+        val opened = mutableListOf<Int>()
+        val wrapped = StatsWrappedEntry(WrappedStatsEntryState(listOf(2026, 2025)), loadRecap = { opened += it; null })
+        compose.setContent { MaterialTheme { StatsScreen(StatisticsSummary(), {}, {}, wrapped, today = LocalDate.of(2026, 12, 5)) } }
+
+        compose.onNodeWithText("Your 2026 in Theoria").assertExists()
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Yearly recaps"))
+        compose.onNodeWithText("2026").assertDoesNotExist()
+        compose.onNodeWithText("2025").performClick()
+        compose.waitUntilSettled(5_000) { opened.isNotEmpty() }
+
+        assertEquals(listOf(2025), opened)
+    }
+
+    @Test
+    fun `another profile's recap entry and open deck never show`() {
+        val summary = WrappedSlide.Summary(2026, "Alt", emptyList(), 1, 0, 0L, 0L, 0, 0, null, emptyList(), null, null)
+        val stale = OpenWrappedRecap(WrappedRecap("alt", "Alt", 2026, listOf(summary)))
+        val wrapped = StatsWrappedEntry(WrappedStatsEntryState(listOf(2026), profileId = "alt"))
+        compose.setContent {
+            MaterialTheme { StatsScreen(StatisticsSummary(profileId = "main"), {}, {}, wrapped, openWrapped = stale, today = LocalDate.of(2026, 12, 5)) }
+        }
+
+        compose.onAllNodesWithText("Searches").onFirst().assertExists()
+        compose.onNodeWithText("Your 2026 in Theoria").assertDoesNotExist()
+        compose.onNodeWithText("Compare 2026").assertDoesNotExist()
     }
 
     @Test

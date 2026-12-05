@@ -68,11 +68,9 @@ import com.theoriacodex.app.statistics.StatsShareOverall
 import com.theoriacodex.app.statistics.shareOverall
 import com.theoriacodex.app.statistics.TagStatistic
 import com.theoriacodex.app.statistics.WrappedEntryPlacement
-import com.theoriacodex.app.statistics.WrappedRecap
 import com.theoriacodex.app.statistics.wrappedEntryPlacement
 import com.theoriacodex.app.ui.components.FeedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
-import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
@@ -98,13 +96,12 @@ fun StatsScreen(
     onOpenPost: (PostId) -> Unit,
     onBack: () -> Unit,
     wrapped: StatsWrappedEntry = StatsWrappedEntry(),
-    pixivUgoiraClient: PixivUgoiraClient? = null,
-    onShareYear: (Int) -> Unit = {},
-    onCompareFile: () -> Unit = {},
+    actions: StatsActions = StatsActions(),
+    openWrapped: OpenWrappedRecap? = null,
+    onAction: (SettingsAction) -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
     var selectedCodexId by rememberSaveable { mutableStateOf<String?>(null) }
-    var openWrapped by remember { mutableStateOf<WrappedRecap?>(null) }
     var comparingYear by rememberSaveable { mutableStateOf<Int?>(null) }
     var loadingWrapped by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -113,7 +110,7 @@ fun StatsScreen(
             loadingWrapped = true
             scope.launch {
                 try {
-                    openWrapped = runCatchingPreservingCancellation { wrapped.loadRecap(year) }.getOrNull()
+                    runCatchingPreservingCancellation { wrapped.loadRecap(year) }.getOrNull()?.let { onAction(SettingsAction.SetOpenWrapped(it)) }
                 } finally {
                     loadingWrapped = false
                 }
@@ -121,25 +118,39 @@ fun StatsScreen(
         }
     }
     val selected = statistics.codices.firstOrNull { it.codexId == selectedCodexId }
-    val recap = openWrapped
+    val open = openWrapped?.takeIf { it.recap.profileId == statistics.profileId }
+    val entry = wrapped.state.takeIf { it.profileId == statistics.profileId } ?: WrappedStatsEntryState(profileId = statistics.profileId)
     when {
-        recap != null -> {
-            val environment = rememberFeedCardEnvironment(pixivUgoiraClient, emptySet(), emptyMap(), FeedDurations.NONE, null)
-            WrappedRecapScreen(recap, environment, onOpenPost, onCompareYear = { comparingYear = it }) { openWrapped = null }
+        open != null -> {
+            val environment = rememberFeedCardEnvironment(
+                actions.pixivUgoiraClient, emptySet(), emptyMap(), FeedDurations.NONE, null, resolvePostById = actions.previewPost,
+            )
+            WrappedRecapScreen(
+                open.recap, environment, onOpenPost,
+                onCompareYear = { comparingYear = it },
+                initialPage = open.page,
+                onPageChanged = { onAction(SettingsAction.SetWrappedPage(it)) },
+            ) { onAction(SettingsAction.SetOpenWrapped(null)) }
         }
         selected != null -> {
             BackHandler { selectedCodexId = null }
             CodexStatsDetail(selected, onOpenPost) { selectedCodexId = null }
         }
-        else -> StatsOverview(statistics, onBack, wrappedEntryPlacement(today, wrapped.state.availableYears), wrapped.state, today, openYear) {
+        else -> StatsOverview(statistics, onBack, wrappedEntryPlacement(today, entry.availableYears), entry, today, openYear) {
             selectedCodexId = it
         }
     }
     comparingYear?.let { year ->
         CompareYearDialog(
             year,
-            onShare = { comparingYear = null; onShareYear(year) },
-            onCompare = { comparingYear = null; onCompareFile() },
+            onShare = {
+                comparingYear = null
+                onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = year, fromWrapped = true))
+            },
+            onCompare = {
+                comparingYear = null
+                onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromWrapped = true))
+            },
             onDismiss = { comparingYear = null },
         )
     }
@@ -191,12 +202,17 @@ private fun StatsOverview(
         "Tags" to { TagsSection(statistics) },
         "Codices" to { CodicesSection(statistics.codices, onOpenCodex) },
     )
+    val quietYears = when (placement) {
+        is WrappedEntryPlacement.SeasonalTop -> placement.availableYears.filterNot { it == placement.featuredYear }
+        is WrappedEntryPlacement.QuietBottom -> placement.availableYears
+        WrappedEntryPlacement.Hidden -> emptyList()
+    }
     val keys = buildList {
         add(HEADER_KEY)
         add(CHIPS_KEY)
         if (placement is WrappedEntryPlacement.SeasonalTop) add(SEASONAL_KEY)
         addAll(sections.map { it.first })
-        if (placement is WrappedEntryPlacement.QuietBottom) add(QUIET_KEY)
+        if (quietYears.isNotEmpty()) add(QUIET_KEY)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -225,8 +241,8 @@ private fun StatsOverview(
                 }
             }
             sections.forEach { (label, content) -> item(key = label) { Column { content() } } }
-            if (placement is WrappedEntryPlacement.QuietBottom) {
-                item(key = QUIET_KEY) { QuietWrappedRow(placement.availableYears, onOpenYear) }
+            if (quietYears.isNotEmpty()) {
+                item(key = QUIET_KEY) { QuietWrappedRow(quietYears, onOpenYear) }
             }
         }
     }

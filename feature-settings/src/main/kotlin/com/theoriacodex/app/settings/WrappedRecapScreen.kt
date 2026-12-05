@@ -66,12 +66,16 @@ fun WrappedRecapScreen(
     feedEnvironment: FeedCardEnvironment,
     onOpenPost: (PostId) -> Unit,
     onCompareYear: (Int) -> Unit,
+    initialPage: Int = 0,
+    onPageChanged: (Int) -> Unit = {},
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
     val slides = recap.slides
     if (slides.isEmpty()) return
-    val pagerState = rememberPagerState { slides.size }
+    val pagerState = rememberPagerState(initialPage.coerceIn(0, slides.lastIndex)) { slides.size }
+    val currentOnPageChanged by rememberUpdatedState(onPageChanged)
+    LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { currentOnPageChanged(it) } }
     val scope = rememberCoroutineScope()
     val goTo: (Int) -> Unit = { page -> scope.launch { pagerState.animateScrollToPage(page.coerceIn(0, slides.lastIndex)) } }
     WrappedPreloadEffect(slides, pagerState)

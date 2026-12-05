@@ -1,6 +1,5 @@
 package com.theoriacodex.app.statistics
 
-import com.theoriacodex.app.recommend.TagAffinityInputs
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -26,7 +25,6 @@ data class StatsShareRecap(
 data class StatsShareRecapInputs(
     val codexItems: List<CodexItem> = emptyList(),
     val postsById: Map<PostId, Post> = emptyMap(),
-    val tagAffinity: TagAffinityInputs = TagAffinityInputs.Empty,
 )
 
 internal fun buildStatsShareRecap(
@@ -45,8 +43,7 @@ internal fun buildStatsShareRecap(
     }
     val surviving = items.mapTo(HashSet(), CodexItem::postId)
     val posts = included.values.flatMap { it.postsById.entries }.filter { it.key in surviving }.associate { it.toPair() }
-    val affinity = included.values.singleOrNull()?.tagAffinity ?: TagAffinityInputs.Empty
-    val highlights = wrappedSavedHighlights(year, items, posts, affinity, zoneId)
+    val highlights = wrappedSavedHighlights(year, items, posts, zoneId)
     return sanitizedRecap(
         StatsShareRecap(
             peakMonth = highlights.peakMonth?.value,
@@ -60,6 +57,14 @@ internal fun buildStatsShareRecap(
 internal fun recapSaveCounts(inputs: StatsShareRecapInputs?, excludedPostKeys: Set<String>): Map<String, Int> =
     inputs?.codexItems.orEmpty().filter { statisticsPostKey(it.postId) !in excludedPostKeys }
         .distinctBy { it.codexId to it.postId }.groupingBy(CodexItem::codexId).eachCount()
+
+internal fun recapSavedPostLabels(codexId: String, inputs: StatsShareRecapInputs?): Map<String, String> {
+    if (inputs == null) return emptyMap()
+    return inputs.codexItems.filter { it.codexId == codexId }.sortedByDescending(CodexItem::savedAtEpochMs).associate { item ->
+        val key = statisticsPostKey(item.postId)
+        key to (inputs.postsById[item.postId]?.title?.takeIf(String::isNotBlank) ?: key)
+    }
+}
 
 internal fun sanitizedRecap(recap: StatsShareRecap): StatsShareRecap? = StatsShareRecap(
     peakMonth = recap.peakMonth?.takeIf { it in RECAP_MONTHS },
