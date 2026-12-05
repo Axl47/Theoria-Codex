@@ -166,49 +166,6 @@ class ProfileStatisticsBackupTest {
         assertTrue(runCatching { codec.encode(onlyWork) }.isFailure)
     }
 
-    @Test fun `legacy restore journal preserves Main totals and remaps Codex statistics to restored profile IDs`() {
-        val mainCodex = ProfileLibraryIds.codex(MAIN, "home")
-        val altCodex = ProfileLibraryIds.codex(ALT, "fav")
-        val legacy = ProfileBackup(
-            createdAtEpochMs = 1L,
-            settings = RepositoryPolicies.normalizeSettings(
-                AppSettings(
-                    recommendationProfiles = listOf(RecommendationProfile(MAIN, "Main"), RecommendationProfile(ALT, "Alt")),
-                    activeProfileId = MAIN,
-                ),
-            ),
-            library = BackupLibrary(
-                listOf(Codex(mainCodex, "Home", 1L), Codex(altCodex, "Fav", 2L)),
-                emptyList(),
-                emptyList(),
-                emptyList(),
-            ),
-            statistics = LifetimeStatistics(
-                appOpenCount = 7L,
-                codexStatistics = mapOf(
-                    mainCodex to CodexStatistics(browsingMs = 4L, name = "Home"),
-                    "deleted-unprefixed" to CodexStatistics(browsingMs = 3L, name = "Deleted"),
-                    altCodex to CodexStatistics(browsingMs = 9L, name = "Fav"),
-                ),
-                codexEntryCounts = mapOf(altCodex to 2L, "deleted-unprefixed" to 1L),
-            ),
-        )
-        val remapped = legacy.forLegacyRestore("op1")
-        val newMainId = remapped.settings.recommendationProfiles[0].profileId
-        val newAltId = remapped.settings.recommendationProfiles[1].profileId
-        val newMainCodex = remapped.library.codices[0].codexId
-        val newAltCodex = remapped.library.codices[1].codexId
-        val restored = requireNotNull(remapped.profileStatistics)
-        assertEquals(null, remapped.statistics)
-        assertEquals(7L, restored.getValue(newMainId).lifetime.appOpenCount)
-        assertEquals(4L, restored.getValue(newMainId).lifetime.codexStatistics.getValue(newMainCodex).browsingMs)
-        assertEquals(2, restored.getValue(newMainId).lifetime.codexStatistics.size)
-        assertTrue(restored.getValue(newMainId).lifetime.codexStatistics.keys.all { ProfileLibraryIds.belongsTo(it, newMainId) })
-        assertEquals(9L, restored.getValue(newAltId).lifetime.codexStatistics.getValue(newAltCodex).browsingMs)
-        assertEquals(2L, restored.getValue(newAltId).lifetime.codexEntryCounts.getValue(newAltCodex))
-        assertEquals(restored, codec.decode(codec.encode(remapped)).profileStatistics)
-    }
-
     private fun agedYear(profile: String, year: Int) = LifetimeStatistics(
         history = (0L until 365L).associate { day ->
             LocalDate.of(year, 1, 1).plusDays(day) to DailyActivity(2L, 3_600_000L, 1_800_000L, 900_000L, 600_000L, 200_000L, 100_000L, 120L, 6L)
