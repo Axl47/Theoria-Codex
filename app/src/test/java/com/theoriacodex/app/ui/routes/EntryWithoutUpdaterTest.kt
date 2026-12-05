@@ -67,7 +67,7 @@ class EntryWithoutUpdaterTest {
                     TheoriaAppContent(
                         graph, viewModel<ViewerSessionRetentionViewModel>(), appShell,
                         incomingUri = Uri.parse("https://example.test/post/1"),
-                        onIncomingUriConsumed = { _ -> linkHandedOff = true },
+                        onIncomingUriConsumed = { linkHandedOff = true },
                     )
                 }
             }

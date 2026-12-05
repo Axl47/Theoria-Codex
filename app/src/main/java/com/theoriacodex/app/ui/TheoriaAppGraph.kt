@@ -29,7 +29,7 @@ internal fun rememberTheoriaAppContainerOwner(appContext: Context): TheoriaAppCo
 @Composable
 fun TheoriaApp(
     incomingUri: Uri? = null,
-    onIncomingUriConsumed: (Uri) -> Unit = {},
+    onIncomingUriConsumed: () -> Unit = {},
 ) {
     val appContext = LocalContext.current.applicationContext
     val viewerSessionOwner = viewModel<ViewerSessionRetentionViewModel>()

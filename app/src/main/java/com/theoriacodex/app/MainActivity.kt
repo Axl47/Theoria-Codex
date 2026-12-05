@@ -46,11 +46,9 @@ class MainActivity : ViewerHostActivity() {
         setContent {
             TheoriaApp(
                 incomingUri = incomingUri,
-                onIncomingUriConsumed = { consumed ->
-                    if (incomingUri == consumed) {
-                        incomingUri = null
-                        intent?.clearConsumedIncomingPayload()
-                    }
+                onIncomingUriConsumed = {
+                    incomingUri = null
+                    intent?.clearConsumedIncomingPayload()
                 },
             )
         }

@@ -91,7 +91,7 @@ internal fun TheoriaAppContent(
     viewerSessionOwner: ViewerSessionRetentionViewModel,
     appShellOwner: AppShellViewModel,
     incomingUri: Uri? = null,
-    onIncomingUriConsumed: (Uri) -> Unit = {},
+    onIncomingUriConsumed: () -> Unit = {},
 ) {
     val undo = viewModel(key = "undo-slot") { UndoSlotOwner() }.slot
     ProvideUndoSlot(undo) {
@@ -109,7 +109,7 @@ private fun TheoriaAppShellContent(
     viewerSessionOwner: ViewerSessionRetentionViewModel,
     appShellOwner: AppShellViewModel,
     incomingUri: Uri?,
-    onIncomingUriConsumed: (Uri) -> Unit,
+    onIncomingUriConsumed: () -> Unit,
 ) {
     val shell = rememberTheoriaShell(appContainer, viewerSessionOwner, appShellOwner)
     ShellOwnerHosts(shell)
