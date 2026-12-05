@@ -10,6 +10,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -33,7 +34,7 @@ class RoomLibraryReadTest {
     @After fun tearDown() = database.close()
 
     @Test
-    fun `library search rereads on membership, not on payload writes, with each post's first and last save (ADR 0243)`() = runBlocking {
+    fun `library search rereads on membership and on each visit, not on payload writes, with each post's first and last save (ADR 0243)`() = runBlocking {
         val repository = repository()
         val first = repository.createCodex("First")
         val second = repository.createCodex("Second")
@@ -60,6 +61,8 @@ class RoomLibraryReadTest {
         assertTrue(saved.getValue(x.id).lastSavedAtEpochMs > saved.getValue(otherX.id).lastSavedAtEpochMs)
         repository.updatePost(y.copy(title = "edited"))
         assertNull(withTimeoutOrNull(QUIET_MS) { updates.receive() })
+        val revisit = repository.observeLibrary(setOf(first.codexId, second.codexId)).first()
+        assertEquals("edited", revisit.single { it.post.id == y.id }.post.title)
         repository.removeItems(first.codexId, setOf(x.id))
         val moved = next()
         assertEquals("edited", moved.getValue(y.id).post.title)
