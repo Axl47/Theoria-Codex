@@ -41,6 +41,10 @@ class RoomMediaDurationRepository(
         }
     }
 
+    override suspend fun delete(key: StoredMediaDurationKey) {
+        withContext(Dispatchers.IO) { dao.delete(key.postId.source.id, key.postId.sourcePostId, key.mediaFingerprint) }
+    }
+
     private fun StoredMediaDurationState.isExpiredRetry() =
         this is StoredMediaDurationState.RetryableFailure && retryAtEpochMs <= clock()
 }

@@ -277,6 +277,7 @@ private fun ViewerScreenHost.rememberPageEvents(
             onAction = onAction, onPlaybackProgress = episodeProgress(series, post, session).takeUnless { clipping },
             onTimelineInteractionActiveChanged = { controls.onTimelineInteractionChanged(it) },
             onDurationKnown = { duration -> if (carriesPostDuration(post, media)) durations.onPlayerDuration(post, duration) },
+            onDurationWithdrawn = { duration -> if (carriesPostDuration(post, media)) durations.onPlayerDurationWithdrawn(post, duration) },
         )
     }
 }

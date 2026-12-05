@@ -53,6 +53,7 @@ import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
 internal fun ViewerGifPlayer(
@@ -68,6 +69,7 @@ internal fun ViewerGifPlayer(
     ViewerGifLoadEffect(state, sourceKey, locations, controls.isActive)
     val activeOwner = state.activeOwner(controls.restartRequest)
     ViewerGifReadinessEffect(state, controls.restartRequest, controls.isActive, events)
+    ViewerGifLengthEffect(state, events)
     ViewerGifLoadingSlot(activeOwner != null && state.paintedBy == activeOwner, modifier, loadingPreview) {
         ViewerGifContent(state, sourceKey, mediaModifier, controls, events)
     }
@@ -87,7 +89,12 @@ private fun ViewerGifContent(
         streamed != null -> key(streamed) {
             ViewerGifStreamed(
                 streamed, state.start, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
-                events.copy(onReady = { if (state.streamed === streamed) state.readyBy = streamed.owner }),
+                events.copy(
+                    onReady = { if (state.streamed === streamed) state.readyBy = streamed.owner },
+                    onDurationKnown = { durationMs ->
+                        if (state.streamed === streamed) { state.reportedLength = streamed.owner to durationMs; events.onDurationKnown(durationMs) }
+                    },
+                ),
             ) { if (state.streamed === streamed) state.paintedBy = streamed.owner }
         }
         else -> ViewerGifFallback(state, sourceKey, Modifier.fillMaxSize(), mediaModifier, controls, events)
@@ -118,6 +125,17 @@ private fun ViewerGifReadinessEffect(state: ViewerGifState, restartRequest: Long
     }
 }
 
+@Composable
+private fun ViewerGifLengthEffect(state: ViewerGifState, events: ViewerRendererEvents) {
+    val latestEvents by rememberUpdatedState(events)
+    LaunchedEffect(state) {
+        snapshotFlow { state.reportedLength?.takeIf { (owner) -> owner != state.streamed?.owner } }.filterNotNull().collect { (_, durationMs) ->
+            state.reportedLength = null
+            latestEvents.onDurationWithdrawn(durationMs)
+        }
+    }
+}
+
 private class ViewerGifState(locations: List<String>) {
     var movie by mutableStateOf<ViewerGifDecoded<Movie>?>(null)
     var streamed by mutableStateOf<StreamedViewerGif?>(null)
@@ -127,6 +145,7 @@ private class ViewerGifState(locations: List<String>) {
     var failed by mutableStateOf(false)
     var paintedBy by mutableStateOf<ViewerGifOwner?>(null)
     var readyBy by mutableStateOf<ViewerGifOwner?>(null)
+    var reportedLength by mutableStateOf<Pair<ViewerGifOwner, Long>?>(null)
     var start: MediaStart? = null
     var display: ViewerGifRecord? = null
 

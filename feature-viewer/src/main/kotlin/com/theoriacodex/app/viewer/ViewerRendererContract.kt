@@ -19,6 +19,7 @@ internal fun viewerRendererEvents(
     onTimelineInteractionActiveChanged: (Boolean) -> Unit,
     onDurationKnown: (Long) -> Unit,
     onPlaybackProgress: ((ViewerPlaybackProgress) -> Unit)? = null,
+    onDurationWithdrawn: (Long) -> Unit = {},
     nowMs: () -> Long = SystemClock::uptimeMillis,
 ): ViewerRendererEvents = ViewerRendererEvents(
     onPlaybackCompleted = { session?.let { onAction(ViewerAction.PlaybackCompleted(it, key, generation, nowMs())) } },
@@ -35,6 +36,7 @@ internal fun viewerRendererEvents(
     onTimelineInteractionActiveChanged = onTimelineInteractionActiveChanged,
     onPlaybackProgress = onPlaybackProgress,
     onClipRangeChanged = { range -> onAction(ViewerAction.SetClipRange(range)) },
+    onDurationWithdrawn = onDurationWithdrawn,
 )
 
 @Composable

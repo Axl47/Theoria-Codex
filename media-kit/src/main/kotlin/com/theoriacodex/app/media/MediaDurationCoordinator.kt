@@ -235,6 +235,18 @@ class MediaDurationCoordinator(
         if (changed) persistState(key, state)
     }
 
+    suspend fun withdrawKnown(
+        key: MediaDurationKey,
+        durationMs: Long,
+        provenance: MediaDurationProvenance,
+    ) = withContext(coordinationContext) {
+        val state = MediaDurationState.Known(durationMs, provenance)
+        val withdrawn = lock.withLock {
+            (retainedStates[key] == state).also { matches -> if (matches) removeStateLocked(key) }
+        }
+        if (withdrawn) forgetStoredState(key)
+    }
+
     override fun close() {
         coordinatorJob.cancel(CancellationException("Media duration coordinator closed"))
     }
@@ -375,6 +387,13 @@ class MediaDurationCoordinator(
         runCatchingExceptionsPreservingCancellation {
             repository.put(key.toStoredKey(), storedState)
         }.onFailure {
+        }
+    }
+
+    private suspend fun forgetStoredState(key: MediaDurationKey) {
+        val repository = durationRepository ?: return
+        runCatchingExceptionsPreservingCancellation {
+            repository.delete(key.toStoredKey())
         }
     }
 

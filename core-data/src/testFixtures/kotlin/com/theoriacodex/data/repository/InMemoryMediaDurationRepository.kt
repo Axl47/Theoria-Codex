@@ -33,6 +33,10 @@ class InMemoryMediaDurationRepository(
         }
     }
 
+    override suspend fun delete(key: StoredMediaDurationKey) {
+        lock.withLock { records.remove(key) }
+    }
+
     private fun pruneLocked() {
         if (records.size <= maxEntries) return
         val retainedKeys = records.entries

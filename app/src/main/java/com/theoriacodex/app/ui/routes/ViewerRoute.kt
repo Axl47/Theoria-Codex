@@ -332,6 +332,9 @@ private fun rememberViewerScreenHost(
                 onPlayerDuration = { post, durationMs ->
                     owner.publishPlayerDuration(latestDependencies.value.canonicalizePost(post), durationMs)
                 },
+                onPlayerDurationWithdrawn = { post, durationMs ->
+                    owner.withdrawPlayerDuration(latestDependencies.value.canonicalizePost(post), durationMs)
+                },
             )
         } ?: ViewerPostDurations.None,
         onShareSeriesEntry = callbacks.onShareSeriesEntry?.let { share ->

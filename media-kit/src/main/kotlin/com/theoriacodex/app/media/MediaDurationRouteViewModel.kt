@@ -42,6 +42,7 @@ class MediaDurationRouteViewModel(
     }
     private val environmentIdentity = "$routeIdentity:environment"
     private val demandLock = Mutex()
+    private val playerDurationLock = Mutex()
     private var requestedContentIdentity: String? = null
     private var requestedPostsReference: List<Post>? = null
     private var requestedSnapshot = MediaDurationPostSnapshot.EMPTY
@@ -215,21 +216,24 @@ class MediaDurationRouteViewModel(
         }
     }
 
-    fun publishPlayerDuration(post: Post, durationMs: Long) {
+    fun publishPlayerDuration(post: Post, durationMs: Long) = withPlayerDuration(post, durationMs) { key ->
+        if (coordinator.states.value[key] !is MediaDurationState.Known) {
+            coordinator.publishKnown(key, durationMs, MediaDurationProvenance.ACTIVE_PLAYER)
+        }
+    }
+
+    fun withdrawPlayerDuration(post: Post, durationMs: Long) = withPlayerDuration(post, durationMs) { key ->
+        coordinator.withdrawKnown(key, durationMs, MediaDurationProvenance.ACTIVE_PLAYER)
+    }
+
+    private fun withPlayerDuration(post: Post, durationMs: Long, change: suspend (MediaDurationKey) -> Unit) {
         if (durationMs <= 0L || animatedDurationMs(post) != null) return
         val key = requestedSnapshot
             .takeIf { requestedSnapshotIdentity == requestedContentIdentity }
             ?.keysByPostId
             ?.get(post.id)
             ?: keyFactory(post)
-        if (coordinator.states.value[key] is MediaDurationState.Known) return
-        ownerScope.launch {
-            coordinator.publishKnown(
-                key = key,
-                durationMs = durationMs,
-                provenance = MediaDurationProvenance.ACTIVE_PLAYER,
-            )
-        }
+        ownerScope.launch { playerDurationLock.withLock { change(key) } }
     }
 
     override fun onCleared() {

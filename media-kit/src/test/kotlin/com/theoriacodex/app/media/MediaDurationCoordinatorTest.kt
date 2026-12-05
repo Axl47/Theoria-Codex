@@ -519,6 +519,8 @@ class MediaDurationCoordinatorTest {
                 throw IOException("disk unreadable")
             override suspend fun put(key: StoredMediaDurationKey, state: StoredMediaDurationState) =
                 throw IOException("disk full")
+            override suspend fun delete(key: StoredMediaDurationKey) =
+                throw IOException("disk full")
         }
         val coordinator = coordinator(scope = this, acquirer = MediaDurationAcquirer { known(7_000L) }, durationRepository = refusing)
         val post = post("unstored")

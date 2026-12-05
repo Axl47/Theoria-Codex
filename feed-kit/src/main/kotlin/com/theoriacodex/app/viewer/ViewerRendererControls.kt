@@ -45,6 +45,7 @@ data class ViewerRendererEvents(
     val onPlaybackProgress: ((ViewerPlaybackProgress) -> Unit)? = null,
     val onPlaybackLooped: () -> Unit = {},
     val onClipRangeChanged: (EpisodeClipRange) -> Unit = {},
+    val onDurationWithdrawn: (Long) -> Unit = {},
 ) {
     companion object {
         fun feedCard(onDurationKnown: (Long) -> Unit) = ViewerRendererEvents(
