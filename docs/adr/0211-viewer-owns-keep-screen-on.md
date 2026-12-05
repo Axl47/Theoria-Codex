@@ -30,3 +30,8 @@ A feed left open now sleeps on the system timeout while its cards keep playing. 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreen.kt`: `ViewerBackdrop`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerUiState.kt`: `loopsPlayback`
 - `media-kit/src/main/res/layout/player_view_texture.xml`
+
+## Guarded by
+
+- `scripts/tests/test_check_architecture.py`: `test_reports_keep_screen_on_outside_the_viewer_adr_0211`
+- Left to prose: when `viewerKeepsScreenOn` holds is covered by `ViewerKeepScreenOnTest`, whose tests are not yet tagged for this record.

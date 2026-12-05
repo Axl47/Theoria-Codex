@@ -19,3 +19,8 @@ Thumbnails and Viewer originals coexist on disk and cached images are never reva
 ## Applies to
 
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `newImageLoader`, `IMAGE_DISK_CACHE_MAX_BYTES`, `onTrimMemory`, `onLowMemory`, `releaseMemoryCaches`
+
+## Guarded by
+
+- `scripts/tests/test_check_architecture.py`: `test_reports_an_image_loader_built_outside_the_application_adr_0183`
+- Left to prose: the cache directory and size, `respectCacheHeaders(false)` and what a memory trim releases are not yet guarded, testable in app's host tests.

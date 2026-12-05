@@ -43,4 +43,5 @@ The first request of a drag no longer pays the 0:00 prepare. Upgrading Media3 ma
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoStreamPlaybackTest.kt`: `scrub previews come only from single-file videos that read ahead freely (ADR 0176)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayerPoolTest.kt`: `scrub previews land near the finger, like Instant Seek, while the whole clip decodes within budget, else on keyframes (ADR 0176)`
 - `feature-viewer/src/androidTest/kotlin/com/theoriacodex/app/viewer/ScrubPreviewPlayerDeviceTest.kt`: `aDragOnAClipWithOneKeyframePreviewsNearTheFingerAndAnswersEverySeek_adr_0176`
+- `scripts/tests/test_check_architecture.py`: `test_reports_an_exoplayer_built_outside_the_pool_and_scrub_preview_adr_0119_adr_0176`
 - Left to prose: HDR, rotation, the seek that reaches the player before the stream is prepared, and the budget's speed on phones need hardware or timing a test cannot pin.

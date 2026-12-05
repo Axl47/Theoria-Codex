@@ -33,4 +33,5 @@ Simultaneous autoplay keeps working; release cost stays off interactive paths.
 ## Guarded by
 
 - `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/StreamPlaybackDeviceTest.kt`: `aHeldInstantSeekInASingleKeyframeClipShowsFramesNearTheTarget_adr_0119`
+- `scripts/tests/test_check_architecture.py`: `test_reports_an_exoplayer_built_outside_the_pool_and_scrub_preview_adr_0119_adr_0176`
 - Left to prose: the pool, buffering and codec tuning are measured on devices and in benchmarks rather than held by one test.

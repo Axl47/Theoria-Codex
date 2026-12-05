@@ -31,10 +31,10 @@ project_dependencies() {
 
 # Module layering that Gradle cannot see: a feature never depends on another feature, a kit never on a
 # feature, a kit only on kits to its left in ui-kit, media-kit, vision-kit, feed-kit, and nothing below the kits
-# (app-logic, core-*) on a kit or a feature. Only :app may depend on :core-data-android in main code.
+# (app-logic, extension-host, core-*) on a kit or a feature. Only :app may depend on :core-data-android in main code.
 module_layering() {
   local kits=(ui-kit media-kit vision-kit feed-kit) build module name index failed=0
-  for build in feature-*/build.gradle.kts *-kit/build.gradle.kts app-logic/build.gradle.kts core-*/build.gradle.kts; do
+  for build in feature-*/build.gradle.kts *-kit/build.gradle.kts app-logic/build.gradle.kts extension-host/build.gradle.kts core-*/build.gradle.kts; do
     [[ -f "$build" ]] || continue
     module="${build%%/*}"
     for name in $(project_dependencies "$build"); do
@@ -42,7 +42,7 @@ module_layering() {
         echo "$build depends on :$name; only :app may depend on a feature." >&2; failed=1
       fi
       if [[ "$module" != feature-* && "$module" != *-kit && "$name" == *-kit ]]; then
-        echo "$build depends on :$name; app-logic and core modules must not depend on a kit." >&2; failed=1
+        echo "$build depends on :$name; app-logic, extension-host and core modules must not depend on a kit." >&2; failed=1
       fi
       for (( index = 0; index < ${#kits[@]}; index++ )); do
         [[ "$module" == "${kits[index]}" ]] || continue

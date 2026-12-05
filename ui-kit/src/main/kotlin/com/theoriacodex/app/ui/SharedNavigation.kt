@@ -10,7 +10,11 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,6 +57,18 @@ val LocalNetworkOnline = staticCompositionLocalOf<StateFlow<Boolean>> { MutableS
 val LocalTabReselects = staticCompositionLocalOf<SharedFlow<TopLevelDestination>> { MutableSharedFlow() }
 
 val LocalTabShown = staticCompositionLocalOf<() -> Boolean> { { true } }
+
+@Composable
+fun rememberTabShown(): State<Boolean> {
+    val tabShown = LocalTabShown.current
+    return remember(tabShown) { derivedStateOf(tabShown) }
+}
+
+@Composable
+fun TabBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
+    val shown by rememberTabShown()
+    BackHandler(enabled = enabled && shown, onBack = onBack)
+}
 
 @Composable
 fun ScrollToTopOnTabReselect(destination: TopLevelDestination, scrollable: ScrollableState, onReselect: () -> Unit = {}) {

@@ -3,6 +3,8 @@ package com.theoriacodex.app.codex
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -39,8 +41,8 @@ class CodexLikeControlsTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription("Like post").performClick()
-        compose.onNodeWithContentDescription("Unlike post").performClick()
+        compose.onNodeWithContentDescription("Like post").assertIsOff().performClick()
+        compose.onNodeWithContentDescription("Like post").assertIsOn().performClick()
         compose.runOnIdle { assertEquals(2, toggles) }
     }
 }

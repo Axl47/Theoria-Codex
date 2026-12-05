@@ -1,6 +1,5 @@
 package com.theoriacodex.app.series
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
+import com.theoriacodex.app.ui.TabBackHandler
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.SecondaryScreenAppBar
@@ -58,7 +58,7 @@ internal fun DedicatedSourceSearchView(
         grid.animateScrollToItem(0)
         searchBarDismissed = false
     }
-    BackHandler(onBack = onBack)
+    TabBackHandler(onBack = onBack)
 
     Column(modifier.fillMaxSize()) {
         DedicatedSourceHeader(dedicated.source, onBack = onBack)

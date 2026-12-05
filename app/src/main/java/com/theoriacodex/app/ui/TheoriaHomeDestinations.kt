@@ -6,7 +6,6 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -141,8 +140,7 @@ private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewe
 private fun ForYouDestination(shell: TheoriaShell) {
     val quickSave = LocalQuickSave.current
     val writes = rememberTriageHandOff()
-    val tabShown = LocalTabShown.current
-    val shown by remember(tabShown) { derivedStateOf(tabShown) }
+    val shown by rememberTabShown()
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
         val fabRestoreState = shell.feedFabRestoreRegistry.state(FOR_YOU_FEED_FAB_CONTEXT) ?: return@BrowsingDestinationStateBoundary
         ForYouRoute(

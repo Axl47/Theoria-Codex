@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Comment ban: tracked Kotlin and Java sources carry no comments; decisions live in docs/adr/.
 
-Any comment fails, KDoc and TODOs included, except the directives a tool or a licence requires
-(ALLOWED_DIRECTIVE).
+Any comment fails, KDoc and TODOs included, except the notices a licence requires (ALLOWED_DIRECTIVE).
 """
 
 from __future__ import annotations
@@ -17,19 +16,13 @@ from dataclasses import dataclass
 SOURCE_SUFFIXES = (".kt", ".java")
 
 # TODO and FIXME comments are banned like any other: open an issue instead.
-# Comments a tool or a licence requires, so they are allowed anywhere:
-# - `noinspection`: Android lint's only in-source suppression for a single statement.
-# - `@formatter:off` / `@formatter:on`: IDE formatter fences around hand-aligned code.
-# - `// Derived from Mihon|Aniyomi (<url>), Apache License 2.0; ...`: the notice Apache 2.0 requires on
-#   extension-host files adapted from those projects, matched in full.
-# Detekt suppressions are `@Suppress` annotations, not comments. Generated code lives under build/, which
-# git does not track, so it needs no exception.
+# The only comment allowed anywhere: `// Derived from Mihon|Aniyomi (<url>), Apache License 2.0; ...`, the
+# notice Apache 2.0 requires on extension-host files adapted from those projects, matched in full.
+# Lint and Detekt suppressions are `@Suppress`/`@SuppressLint` annotations, not comments. Generated code lives
+# under build/, which git does not track, so it needs no exception.
 ALLOWED_DIRECTIVE = re.compile(
-    r"//\s*noinspection\s+\w+(\s*,\s*\w+)*"
-    r"|// Derived from (Mihon|Aniyomi) \(https://github\.com/\w+/\w+\), Apache License 2\.0;"
+    r"// Derived from (Mihon|Aniyomi) \(https://github\.com/\w+/\w+\), Apache License 2\.0;"
     r" see LICENSE-APACHE-2\.0\.txt in this module\."
-    r"|//\s*@formatter:(on|off)"
-    r"|/\*\s*@formatter:(on|off)\s*\*/"
 )
 
 
@@ -47,6 +40,8 @@ class _Lexer:
         self.kotlin = kotlin
         self.index = 0
         self.comments: list[Comment] = []
+        self.spans: list[tuple[int, int]] = []
+        self.literal_spans: list[tuple[int, int]] = []
 
     def line(self, index: int) -> int:
         return self.source.count("\n", 0, index) + 1
@@ -60,20 +55,26 @@ class _Lexer:
         while self.index < len(source):
             char = source[self.index]
             if self.peek("//"):
-                end = source.find("\n", self.index)
+                start = self.index
+                end = source.find("\n", start)
                 end = len(source) if end == -1 else end
-                self.comments.append(Comment(self.line(self.index), source[self.index:end]))
+                self.comments.append(Comment(self.line(start), source[start:end]))
+                self.spans.append((start, end))
                 self.index = end
             elif self.peek("/*"):
                 self.block_comment()
             elif self.peek('"""'):
+                start = self.index
                 self.index += 3
-                self.string(raw=True)
+                self.string(raw=True, start=start)
             elif char == '"':
+                start = self.index
                 self.index += 1
-                self.string(raw=False)
+                self.string(raw=False, start=start)
             elif char == "'":
+                start = self.index
                 self.char_literal()
+                self.literal_spans.append((start, self.index))
             elif self.kotlin and char == "`":
                 end = source.find("`", self.index + 1)
                 self.index = len(source) if end == -1 else end + 1
@@ -102,10 +103,12 @@ class _Lexer:
             else:
                 self.index += 1
         self.comments.append(Comment(self.line(start), self.source[start:self.index]))
+        self.spans.append((start, self.index))
 
-    def string(self, raw: bool) -> None:
+    def string(self, raw: bool, start: int) -> None:
         source = self.source
         escapes = not raw or not self.kotlin
+        piece_start = start
         while self.index < len(source):
             if escapes and source[self.index] == "\\":
                 self.index += 2
@@ -114,16 +117,21 @@ class _Lexer:
                 self.index += 3
                 while self.peek('"'):
                     self.index += 1
+                self.literal_spans.append((piece_start, self.index))
                 return
             char = source[self.index]
             if not raw and char == '"':
                 self.index += 1
+                self.literal_spans.append((piece_start, self.index))
                 return
             if self.kotlin and self.peek("${"):
+                self.literal_spans.append((piece_start, self.index))
                 self.index += 2
                 self.code(until_brace=True)
+                piece_start = self.index
             else:
                 self.index += 1
+        self.literal_spans.append((piece_start, self.index))
 
     def char_literal(self) -> None:
         self.index += 1
@@ -138,6 +146,41 @@ def find_comments(source: str, kotlin: bool = True) -> list[Comment]:
     lexer = _Lexer(source, kotlin)
     lexer.code()
     return lexer.comments
+
+
+def mask_source(source: str, kotlin: bool = True, mask_literals: bool = False) -> str:
+    """Replace comments (and optionally literals) while keeping line breaks and columns."""
+    lexer = _Lexer(source, kotlin)
+    lexer.code()
+    edits: list[tuple[int, int, bool]] = [(start, end, False) for start, end in lexer.spans]
+    if mask_literals:
+        edits.extend((start, end, True) for start, end in lexer.literal_spans)
+    if not edits:
+        return source
+    edits.sort()
+    parts: list[str] = []
+    cursor = 0
+    for start, end, is_literal in edits:
+        if start < cursor:
+            continue
+        parts.append(source[cursor:start])
+        chunk = source[start:end]
+        if is_literal:
+            lines = chunk.split("\n")
+            if len(lines) == 1:
+                parts.append('""')
+            else:
+                parts.append("\n".join('""' if index == 0 else " " * len(line) for index, line in enumerate(lines)))
+        else:
+            parts.append("".join("\n" if ch == "\n" else " " for ch in chunk))
+        cursor = end
+    parts.append(source[cursor:])
+    return "".join(parts)
+
+
+def strip_comments(source: str, kotlin: bool = True) -> str:
+    """Replace comments with spaces while keeping line breaks, columns, and string contents."""
+    return mask_source(source, kotlin=kotlin, mask_literals=False)
 
 
 def banned_comments(path: pathlib.Path) -> list[Comment]:

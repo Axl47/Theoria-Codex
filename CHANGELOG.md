@@ -19,6 +19,12 @@
 - For You tag recommendations and Search tag suggestions no longer mix watched or searched tags from another profile.
 - Upgrading or restoring legacy statistics when the original main profile was deleted and replaced by an imported profile now preserves and recovers app-wide usage totals onto the primary profile.
 - Animated WebP previews (such as animated Hitomi galleries) no longer get replaced by a static AVIF fallback after starting to play.
+- Voice Access and Switch Access no longer target tab header controls that have scrolled out of view.
+- TalkBack reads the like button on feed cards as an on/off toggle.
+- Overlay labels on feed cards and trail chips no longer clip at large font sizes.
+- Back on a tab no longer triggers actions belonging to another, hidden tab.
+- Followed series covers stay still while Series checks for updates.
+- Swiping cards in triage and dragging to save targets stays smoother during the drag.
 
 ## [2.2.0] - 2026-12-03
 

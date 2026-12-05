@@ -8,7 +8,7 @@ Under Robolectric, `ComposeTestRule.waitUntil` advances Compose frames but does 
 
 ## Decision
 
-- Host tests (`*/src/test`) wait with `waitUntilSettled`, which calls `waitForIdle` on every poll. A bare `waitUntil` fails `scripts/check_architecture.py`.
+- Host tests (`*/src/test`, `*/src/testDebug` and shared fixtures under `*/src/testFixtures`) wait with `waitUntilSettled`, which calls `waitForIdle` on every poll. A bare `waitUntil` fails `scripts/check_architecture.py`.
 - `waitUntilWithoutIdling` exists for screens where idling must not happen, and only the files in `NON_IDLING_WAIT_FILES` may use it:
   - `ViewerUgoiraReadyTest`: a playing ugoira loops forever, so Compose never goes idle.
   - `OffMainComputationTest`: the wait observes a worker thread parked on purpose; idling would wait on that worker.
@@ -21,8 +21,8 @@ New host tests are correct by default when they use the helper, and the check na
 ## Applies to
 
 - `ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/ComposeWaitTestSupport.kt`: `waitUntilSettled`, `waitUntilWithoutIdling`
-- `scripts/check_architecture.py`: `host_tests_wait_settled`, `NON_IDLING_WAIT_FILES`
+- `scripts/check_architecture.py`: `host_tests_wait_settled`, `NON_IDLING_WAIT_FILES`, `WAIT_HELPERS`
 
 ## Guarded by
 
-- `scripts/tests/test_check_architecture.py`: `test_flags_every_spelling_of_a_bare_wait_adr_0210`
+- `scripts/tests/test_check_architecture.py`: `test_flags_every_spelling_of_a_bare_wait_adr_0210`, `test_flags_bare_waits_in_debug_and_fixture_test_sources_adr_0210`
