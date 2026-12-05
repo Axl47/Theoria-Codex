@@ -11,6 +11,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -86,7 +87,14 @@ class RoomYearlyHistoryQueriesTest {
         assertEquals(listOf("/e/1"), activity.getValue(anime.id).readEntriesInYear.map { it.entry.address })
         assertEquals(
             listOf(START - 50, START - 1, START, START + 20, END - 1, END),
-            series.readActivityTimestamps().sorted(),
+            series.observeReadActivityTimestamps().first(),
+        )
+
+        series.setEntriesRead(idle.id, listOf("/c/1"), read = false)
+
+        assertEquals(
+            listOf(START - 1, START, START + 20, END - 1, END),
+            series.observeReadActivityTimestamps().first(),
         )
     }
 

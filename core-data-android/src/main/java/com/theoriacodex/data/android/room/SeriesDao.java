@@ -76,8 +76,9 @@ public interface SeriesDao {
             + "AND " + READ_IN_RANGE + ") ORDER BY source ASC, address ASC")
     List<SeriesEntity> seriesReadInRange(long startEpochMs, long endEpochMs);
 
-    @Query("SELECT last_read_at_epoch_ms FROM series_entries WHERE read = 1 AND last_read_at_epoch_ms IS NOT NULL")
-    List<Long> readActivityTimestamps();
+    @Query("SELECT DISTINCT last_read_at_epoch_ms FROM series_entries WHERE read = 1 AND last_read_at_epoch_ms IS NOT NULL "
+            + "ORDER BY last_read_at_epoch_ms ASC")
+    Flow<List<Long>> observeReadActivityTimestamps();
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) long insertSeries(SeriesEntity entity);
 

@@ -9,13 +9,22 @@ import com.theoriacodex.data.repository.InMemoryLikesRepository
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecommendationProfile
+import com.theoriacodex.data.repository.SeriesRepository
+import com.theoriacodex.data.repository.StoredSeries
+import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.UsageDurationDelta
 import com.theoriacodex.domain.model.CodexItem
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.Series
+import com.theoriacodex.domain.series.SeriesEntry
+import com.theoriacodex.domain.series.SeriesId
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -111,6 +120,27 @@ class WrappedRecapSourceTest {
         tracker.close()
     }
 
+    @Test
+    fun `series read timestamp changes add and remove a series-only year on the primary profile`() = runTest {
+        seed()
+        val seriesReads = MutableStateFlow(listOf(at(2023, 8)))
+        val tracker = tracker(MAIN.profileId)
+        val seen = mutableListOf<WrappedStatsEntryState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            source(tracker, ReadTimestampsSeriesRepository(seriesReads))
+                .observeEntryState(flowOf(MAIN), flowOf(MAIN.profileId), ZoneOffset.UTC) { LocalDate.of(2026, 6, 10) }
+                .collect { seen += it }
+        }
+        runCurrent()
+        assertEquals(listOf(2026, 2025, 2023), seen.last().availableYears)
+
+        seriesReads.value = emptyList()
+        runCurrent()
+
+        assertEquals(listOf(2026, 2025), seen.last().availableYears)
+        tracker.close()
+    }
+
     private suspend fun seed() {
         codices.ensureCodex(mainCodex, "Art")
         codices.ensureCodex(altCodex, "Alt")
@@ -138,8 +168,8 @@ class WrappedRecapSourceTest {
         return tracker
     }
 
-    private fun TestScope.source(tracker: AppUsageTracker) =
-        WrappedRecapSource(statistics, codices, likes, tracker, computationDispatcher = UnconfinedTestDispatcher(testScheduler))
+    private fun TestScope.source(tracker: AppUsageTracker, series: SeriesRepository? = null) =
+        WrappedRecapSource(statistics, codices, likes, tracker, seriesRepository = series, computationDispatcher = UnconfinedTestDispatcher(testScheduler))
 
     private fun com.theoriacodex.app.statistics.WrappedRecap.time() = slides.filterIsInstance<WrappedSlide.Time>().singleOrNull()
 
@@ -151,4 +181,25 @@ class WrappedRecapSourceTest {
         val MAIN = RecommendationProfile("profile-main", "Main")
         val ALT = RecommendationProfile("profile-alt", "Alt")
     }
+}
+
+private class ReadTimestampsSeriesRepository(private val timestamps: Flow<List<Long>>) : SeriesRepository {
+    override fun observeFollowed() = flowOf(emptyList<com.theoriacodex.data.repository.FollowedSeries>())
+    override fun observeSeries(id: SeriesId): Flow<StoredSeries?> = flowOf(null)
+    override fun observeEntries(id: SeriesId): Flow<List<StoredSeriesEntry>> = flowOf(emptyList())
+    override fun observeReadActivityTimestamps(): Flow<List<Long>> = timestamps
+    override suspend fun series(id: SeriesId): StoredSeries? = null
+    override suspend fun entries(id: SeriesId): List<StoredSeriesEntry> = emptyList()
+    override suspend fun store(series: Series, entries: List<SeriesEntry>?) = emptyList<SeriesEntry>()
+    override suspend fun storeEntries(id: SeriesId, entries: List<SeriesEntry>, seriesMemo: String?) = emptyList<SeriesEntry>()
+    override suspend fun setFollowed(id: SeriesId, followed: Boolean) = Unit
+    override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+    override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
+    override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit
+    override suspend fun setAllRead(id: SeriesId, read: Boolean) = com.theoriacodex.data.repository.EntryProgressRestore()
+    override suspend fun setEntriesRead(id: SeriesId, entryAddresses: List<String>, read: Boolean) =
+        com.theoriacodex.data.repository.EntryProgressRestore()
+    override suspend fun restoreProgress(id: SeriesId, restore: com.theoriacodex.data.repository.EntryProgressRestore) = Unit
+    override suspend fun recordProgress(id: SeriesId, entryAddress: String, position: Long, length: Long?, pageOffset: Float?) = Unit
+    override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>) = false
 }

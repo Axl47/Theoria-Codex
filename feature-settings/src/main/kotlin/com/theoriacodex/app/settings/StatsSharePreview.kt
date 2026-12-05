@@ -1,25 +1,35 @@
 package com.theoriacodex.app.settings
 
+import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.data.repository.SettingDestinations
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
@@ -302,8 +313,9 @@ private fun ShareCodices(
     onIncludedChange: (String, Boolean) -> Unit,
     onOpen: (String) -> Unit,
 ) {
+    val allRecapSaves = remember(recapInputs) { recapSaveCounts(recapInputs, emptySet()) }
     val recapSaves = remember(recapInputs, excludedPosts) { recapSaveCounts(recapInputs, excludedPosts) }
-    val shareable = remember(profile, recapSaves) { profile.codices.filter { it.hasShareableActivity || it.codexId in recapSaves } }
+    val shareable = remember(profile, allRecapSaves) { profile.codices.filter { it.hasShareableActivity || it.codexId in allRecapSaves } }
     StatsSectionTitle("Codices")
     if (shareable.isEmpty()) {
         StatsCaption("No Codex activity to share yet.")
@@ -351,39 +363,95 @@ private fun ShareCodexPosts(
 ) {
     val shared = remember(codex, excludedPosts, builtInPostsOnly) { shareCodex(codex, excludedPosts, builtInPostsOnly) }
     val savedLabels = remember(codex, recapInputs) { recapSavedPostLabels(codex.codexId, recapInputs) }
-    val sharedStats = codex.posts.filterKeys { !builtInPostsOnly || isBuiltInSourcePostKey(it) }
-    val rows = (shared.posts.orEmpty().filterNotNull().mapNotNull { it.key } + sharedStats.keys.filter(excludedPosts::contains) + savedLabels.keys)
-        .distinct()
-    val totalOpens = codex.posts.values.sumOf { it.opens }.coerceAtLeast(1L)
-    SettingsPageColumn {
-        SettingsHeader(codex.name, onBack, SETTINGS_PATH + SettingDestinations.ShareStats.title)
-        StatsCaption("Tap a post to look at it. Uncheck it to leave it out.")
-        StatsCard {
-            if (rows.isEmpty()) StatsCaption("No posts recorded here.")
-            rows.forEach { key ->
-                val post = sharedStats[key]
-                val label = post?.label?.takeIf(String::isNotBlank) ?: savedLabels[key] ?: key
-                val percentage = post?.let { (it.opens * 100 / totalOpens).toInt() } ?: 0
-                StatsPostRow(
-                    postKey = key,
-                    label = label,
-                    value = when {
-                        post == null -> "Saved"
-                        post.opens > 0L -> "$percentage% · ${post.opens}"
-                        else -> formatStatsDuration(post.videoMs + post.imageMs)
-                    },
-                    percentage = percentage,
-                    thumbnail = rememberStatsPostThumbnail(key, codex.thumbnails[key], previewPost),
-                    reserveThumbnail = true,
-                    onOpen = onOpenPost,
-                ) {
-                    Checkbox(
-                        checked = key !in excludedPosts,
-                        onCheckedChange = { onIncludedChange(key, it) },
-                        modifier = Modifier.padding(start = 2.dp).semantics { contentDescription = "Include $label" },
+    val sharedStats = remember(codex, builtInPostsOnly) { codex.posts.filterKeys { !builtInPostsOnly || isBuiltInSourcePostKey(it) } }
+    val rows = remember(shared, sharedStats, excludedPosts, savedLabels) {
+        (shared.posts.orEmpty().filterNotNull().mapNotNull { it.key } + sharedStats.keys.filter(excludedPosts::contains) + savedLabels.keys)
+            .distinct()
+    }
+    val totalOpens = remember(codex) { codex.posts.values.sumOf { it.opens }.coerceAtLeast(1L) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 800.dp).fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            item(key = "header") {
+                Box(Modifier.padding(bottom = 8.dp)) {
+                    SettingsHeader(codex.name, onBack, SETTINGS_PATH + SettingDestinations.ShareStats.title)
+                }
+            }
+            item(key = "caption") {
+                Box(Modifier.padding(bottom = 8.dp)) { StatsCaption("Tap a post to look at it. Uncheck it to leave it out.") }
+            }
+            if (rows.isEmpty()) {
+                item(key = "empty") { StatsCard { StatsCaption("No posts recorded here.") } }
+            } else {
+                itemsIndexed(rows, key = { _, key -> key }) { index, key ->
+                    ShareCodexPostItem(
+                        key = key,
+                        first = index == 0,
+                        last = index == rows.lastIndex,
+                        codex = codex,
+                        post = sharedStats[key],
+                        savedLabel = savedLabels[key],
+                        totalOpens = totalOpens,
+                        excluded = key in excludedPosts,
+                        previewPost = previewPost,
+                        onOpenPost = onOpenPost,
+                        onIncludedChange = { onIncludedChange(key, it) },
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ShareCodexPostItem(
+    key: String,
+    first: Boolean,
+    last: Boolean,
+    codex: CodexStatisticsSummary,
+    post: CodexPostStatistics?,
+    savedLabel: String?,
+    totalOpens: Long,
+    excluded: Boolean,
+    previewPost: suspend (PostId) -> Post?,
+    onOpenPost: (PostId) -> Unit,
+    onIncludedChange: (Boolean) -> Unit,
+) {
+    val label = post?.label?.takeIf(String::isNotBlank) ?: savedLabel ?: key
+    val percentage = post?.let { (it.opens * 100 / totalOpens).toInt() } ?: 0
+    val topPadding = if (first) 12.dp else 4.dp
+    val bottomPadding = if (last) 12.dp else 4.dp
+    Surface(Modifier.fillMaxWidth(), shape = cardRowShape(first, last), color = CardDefaults.cardColors().containerColor) {
+        Box(Modifier.padding(start = 12.dp, end = 12.dp, top = topPadding, bottom = bottomPadding)) {
+            StatsPostRow(
+                postKey = key,
+                label = label,
+                value = sharePostValue(post, percentage),
+                percentage = percentage,
+                thumbnail = rememberStatsPostThumbnail(key, codex.thumbnails[key], previewPost),
+                reserveThumbnail = true,
+                onOpen = onOpenPost,
+            ) {
+                Checkbox(
+                    checked = !excluded,
+                    onCheckedChange = onIncludedChange,
+                    modifier = Modifier.padding(start = 2.dp).semantics { contentDescription = "Include $label" },
+                )
+            }
+        }
+    }
+}
+
+private fun cardRowShape(first: Boolean, last: Boolean): RoundedCornerShape {
+    val top = if (first) 16.dp else 0.dp
+    val bottom = if (last) 16.dp else 0.dp
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+private fun sharePostValue(post: CodexPostStatistics?, percentage: Int): String = when {
+    post == null -> "Saved"
+    post.opens > 0L -> "$percentage% · ${post.opens}"
+    else -> formatStatsDuration(post.videoMs + post.imageMs)
 }

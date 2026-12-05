@@ -101,8 +101,8 @@ fun StatsScreen(
     onAction: (SettingsAction) -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
-    var selectedCodexId by rememberSaveable { mutableStateOf<String?>(null) }
-    var comparingYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var selectedCodexId by rememberSaveable(statistics.profileId) { mutableStateOf<String?>(null) }
+    var comparingYear by rememberSaveable(statistics.profileId) { mutableStateOf<Int?>(null) }
     var loadingWrapped by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val openYear: (Int) -> Unit = { year ->
@@ -140,7 +140,7 @@ fun StatsScreen(
             selectedCodexId = it
         }
     }
-    comparingYear?.let { year ->
+    comparingYear?.takeIf { open != null && it == open.recap.year }?.let { year ->
         CompareYearDialog(
             year,
             onShare = {

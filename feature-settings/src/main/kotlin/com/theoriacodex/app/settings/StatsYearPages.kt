@@ -75,7 +75,7 @@ internal fun YearStatsSharePage(
         value = null
         value = runCatchingPreservingCancellation { loadYearShare(year) }.getOrNull()
     }
-    val loaded = bundle
+    val loaded = bundle?.takeIf { it.year == year }
     if (loaded == null) {
         SettingsPageColumn { SettingsHeader("Share $year stats", onBack, SETTINGS_PATH) }
         return
@@ -101,7 +101,7 @@ internal fun YearStatsComparisonPage(
             withContext(Dispatchers.Default) { bundle?.let { yearComparisonSide(it, activeProfileId) } }
         }.getOrNull()
     }
-    val side = yours
+    val side = yours?.takeIf { it.profileId == activeProfileId && it.year == year }
     if (side == null) {
         SettingsPageColumn { SettingsHeader("$year: You vs ${theirs.name ?: "Them"}", onBack, SETTINGS_PATH) }
         return
@@ -114,6 +114,8 @@ internal fun YearStatsComparisonPage(
 }
 
 private class YearComparisonSide(
+    val profileId: String,
+    val year: Int,
     val profile: ProfileStatistics?,
     val overall: StatsShareOverall,
     val recap: StatsShareRecap?,
@@ -127,6 +129,8 @@ private fun yearComparisonSide(bundle: YearShareBundle, activeProfileId: String)
     val profile = bundle.profiles.firstOrNull { it.profileId == activeProfileId }
     val only = setOf(activeProfileId)
     return YearComparisonSide(
+        profileId = activeProfileId,
+        year = bundle.year,
         profile = profile,
         overall = shareOverallForProfiles(bundle.profiles, only) ?: StatsShareOverall(),
         recap = buildStatsShareRecap(bundle.year, bundle.recapInputs, only),

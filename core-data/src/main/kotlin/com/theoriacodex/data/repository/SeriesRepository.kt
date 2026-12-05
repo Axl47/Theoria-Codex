@@ -8,6 +8,7 @@ import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.seriesKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 data class StoredSeries(
@@ -115,7 +116,7 @@ interface SeriesRepository {
 
     suspend fun seriesActivityInRange(startEpochMs: Long, endEpochMs: Long): List<SeriesYearActivity> = emptyList()
 
-    suspend fun readActivityTimestamps(): List<Long> = emptyList()
+    fun observeReadActivityTimestamps(): Flow<List<Long>> = flowOf(emptyList())
 }
 
 fun StoredSeriesEntry.withProgress(position: Long, length: Long, kind: SeriesKind, pageOffset: Float? = null): StoredSeriesEntry = when (kind) {

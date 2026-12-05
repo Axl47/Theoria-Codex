@@ -230,7 +230,8 @@ class RoomSeriesRepository(
             }
         }
 
-    override suspend fun readActivityTimestamps(): List<Long> = withContext(Dispatchers.IO) { dao.readActivityTimestamps() }
+    override fun observeReadActivityTimestamps(): Flow<List<Long>> =
+        dao.observeReadActivityTimestamps().distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private suspend fun update(id: SeriesId, change: (StoredSeries) -> StoredSeries) {
         database.withTransaction {

@@ -27,7 +27,9 @@ import com.theoriacodex.app.statistics.WrappedSlide
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import com.theoriacodex.app.statistics.StatsShareRecapInputs
+import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
+import kotlinx.coroutines.CompletableDeferred
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -311,6 +313,79 @@ class StatsScreenTest {
 
         assertEquals(2026, shared.single().year)
         assertEquals(null, shared.single().recap)
+    }
+
+    @Test
+    fun `unchecking every save in a save-only Codex leaves it reopenable`() {
+        val post = testPost(SourceKey.GELBOORU, "1", title = "Harbor")
+        val saveOnly = CodexStatisticsSummary("s", "Saved only", 0L, 0L, 0L, 0L, emptyList(), emptyList(), emptyList())
+        val profiles = listOf(ProfileStatistics("p", "Main", listOf(saveOnly)))
+        val recap = StatsShareRecapInputs(
+            codexItems = listOf(CodexItem("s", post.id, LocalDate.of(2026, 4, 2).toEpochDay() * 86_400_000L)),
+            postsById = mapOf(post.id to post),
+        )
+        compose.setContent {
+            MaterialTheme { StatsSharePreview(profiles, "p", StatsActions(), {}, {}, 2026, mapOf("p" to recap)) }
+        }
+        compose.onNodeWithText("Saved only").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Include Harbor").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithText("Saved only").performScrollTo().assertExists()
+        compose.onNodeWithText("0 saved").assertExists()
+        compose.onNodeWithText("Saved only").performClick()
+        compose.onNodeWithContentDescription("Include Harbor").assertIsOff()
+    }
+
+    @Test
+    fun `switching profiles drops stale comparison content and dismisses the compare dialog`() {
+        val theirs = StatsShareFile(name = "Sam", year = 2026, codices = emptyList())
+        val mainBundle = YearShareBundle(
+            year = 2026,
+            profiles = listOf(ProfileStatistics("main", "Main", listOf(codex("a", "Main Codex", 60_000L)))),
+            recapInputs = emptyMap(),
+        )
+        val pendingAlt = CompletableDeferred<YearShareBundle?>()
+        var activeProfileId by mutableStateOf("main")
+        var calls = 0
+        compose.setContent {
+            MaterialTheme {
+                YearStatsComparisonPage(
+                    theirs, 2026,
+                    loadYearShare = { if (calls++ == 0) mainBundle else pendingAlt.await() },
+                    activeProfileId = activeProfileId,
+                    availableSources = emptySet(),
+                    previewPost = { null },
+                    onOpenPost = {},
+                    onBack = {},
+                )
+            }
+        }
+        compose.waitUntilSettled(5_000) {
+            compose.onAllNodesWithText("Main Codex").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        activeProfileId = "alt"
+        compose.onNodeWithText("Main Codex").assertDoesNotExist()
+        pendingAlt.complete(null)
+    }
+
+    @Test
+    fun `switching profiles closes the compare year dialog after the deck closes`() {
+        val summary = WrappedSlide.Summary(2026, "Main", emptyList(), 1, 0, 0L, 0L, 0, 0, null, emptyList(), null, null)
+        var profileId by mutableStateOf("main")
+        var open by mutableStateOf<OpenWrappedRecap?>(OpenWrappedRecap(WrappedRecap("main", "Main", 2026, listOf(summary))))
+        compose.setContent {
+            MaterialTheme {
+                StatsScreen(StatisticsSummary(profileId = profileId), {}, {}, openWrapped = open, today = LocalDate.of(2026, 12, 5))
+            }
+        }
+        compose.onNodeWithText("Compare 2026").performScrollTo().performClick()
+        compose.onNodeWithText("Share your 2026 file").assertExists()
+
+        profileId = "alt"
+        open = null
+        compose.onNodeWithText("Share your 2026 file").assertDoesNotExist()
     }
 
     private fun codex(id: String, name: String, watchingMs: Long, posts: Map<String, CodexPostStatistics> = emptyMap()) =

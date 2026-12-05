@@ -79,15 +79,17 @@ class WrappedRecapSource(
     ): Flow<WrappedStatsEntryState> {
         val owners = combine(activeProfile.map { it.profileId }, primaryProfileId) { active, primary -> active to (active == primary) }
         return owners.distinctUntilChanged().flatMapLatest { (profileId, primary) ->
-            val series = seriesRepository?.takeIf { primary }?.observeFollowed() ?: flowOf(emptyList())
+            val seriesReads = seriesRepository?.takeIf { primary }?.observeReadActivityTimestamps() ?: flowOf(emptyList())
             profileCodexIds(profileId).flatMapLatest { codexIds ->
                 combine(
                     statisticsRepository.observeAvailableYears(profileId),
                     likesRepository.observeLikes(profileId),
                     codexRepository.observeCodexSummaries(codexIds, coverLimit = 1),
-                    series,
-                ) { statsYears, likes, _, _ -> statsYears to likes }
-                    .mapLatest { (statsYears, likes) -> entryState(profileId, primary, codexIds, statsYears, likes, zoneId, today()) }
+                    seriesReads,
+                ) { statsYears, likes, _, reads -> EntryInputs(statsYears, likes, reads) }
+                    .mapLatest { inputs ->
+                        entryState(profileId, primary, codexIds, inputs.statsYears, inputs.likes, inputs.seriesReads, zoneId, today())
+                    }
             }
         }.distinctUntilChanged().flowOn(computationDispatcher)
     }
@@ -170,11 +172,11 @@ class WrappedRecapSource(
         codexIds: Set<String>,
         statsYears: List<Int>,
         likes: List<LikedPost>,
+        seriesReads: List<Long>,
         zoneId: ZoneId,
         today: LocalDate,
     ): WrappedStatsEntryState {
         val items = codexRepository.codexItems(codexIds)
-        val seriesReads = if (primary) seriesRepository?.readActivityTimestamps().orEmpty() else emptyList()
         val years = wrappedAvailableYears(
             statsYears, items.map(CodexItem::savedAtEpochMs), likes.map(LikedPost::likedAtEpochMs), seriesReads, primary, zoneId,
         )
@@ -217,6 +219,8 @@ class WrappedRecapSource(
 
     private fun yearOf(epochMs: Long, zoneId: ZoneId): Int = Instant.ofEpochMilli(epochMs).atZone(zoneId).year
 }
+
+private data class EntryInputs(val statsYears: List<Int>, val likes: List<LikedPost>, val seriesReads: List<Long>)
 
 private data class ProfileLibrary(val codices: List<Codex>, val items: List<CodexItem>, val postsById: Map<PostId, Post>)
 
