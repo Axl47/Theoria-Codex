@@ -194,11 +194,7 @@ internal fun CodexLibraryDestination(
     CodexDestinationStateBoundary(
         data = shell.data,
         sources = shell.sources,
-        savedSortFor = { codexId ->
-            shell.feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
-                ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
-                ?: CodexSortMode.NEWEST_SAVED
-        },
+        savedSortFor = shell::savedCodexSort,
     ) { state ->
         ReportLaunchContent(TopLevelDestination.Library)
         CodexListScreen(
@@ -249,3 +245,8 @@ internal fun CodexLibraryDestination(
 
 private fun TheoriaShell.cleaningCopies(): (String, List<String>) -> Flow<Map<String, Set<PostId>>> =
     { targetId, comparisonIds -> observeCodexCleaningCopies(data.codexRepository, features.pictureLikeness, targetId, comparisonIds) }
+
+private fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
+    feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
+        ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
+        ?: CodexSortMode.NEWEST_SAVED
