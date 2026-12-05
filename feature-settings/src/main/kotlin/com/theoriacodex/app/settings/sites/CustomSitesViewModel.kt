@@ -140,15 +140,14 @@ class CustomSitesViewModel(
             ?: state.value.builtInSites.firstOrNull { it.host == host }?.source
         if (source != null) {
             scope.launch {
-                checks.open(source) { userAgent -> verified(source.id, userAgent) }
-                ownCheck = checks.opened
+                checks.open(source) { userAgent -> verified(source.id, userAgent) }?.let { ownCheck = it }
             }
             return
         }
         if (state.value.form !is SiteForm.Add) return
         controller.setSetupHost(host)
         var probe: SiteProbeResult? = null
-        checks.open(
+        ownCheck = checks.open(
             SiteCheckTarget(
                 title = host,
                 url = "https://$host/",
@@ -157,7 +156,6 @@ class CustomSitesViewModel(
                 dismissed = { controller.setSetupHost(null) },
             ),
         )
-        ownCheck = checks.opened
     }
 
     private fun verified(sourceId: String, userAgent: String) = mutableState.update { current ->

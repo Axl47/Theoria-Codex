@@ -2,6 +2,8 @@ package com.theoriacodex.app.source
 
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.BrowserCookieStore
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -9,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -94,6 +97,23 @@ class SiteChecksTest {
         advanceUntilIdle()
         assertEquals(2, tested.size)
         assertNull(checks.opened)
+    }
+
+    @Test
+    fun `a lookup that resolves after a newer check or a close never opens its check`() = scope.runTest {
+        val lookups = SiteChecks(cookies, {}, targetFor = { target }, coroutineScope = scope, io = StandardTestDispatcher(testScheduler))
+
+        val replaced = async(start = CoroutineStart.UNDISPATCHED) { lookups.open(SourceKey.IWARA) }
+        val direct = lookups.open(target.copy(title = "Direct"))
+        advanceUntilIdle()
+        assertNull(replaced.await())
+        assertSame(direct, lookups.opened)
+
+        val dismissed = async(start = CoroutineStart.UNDISPATCHED) { lookups.open(SourceKey.IWARA) }
+        lookups.close()
+        advanceUntilIdle()
+        assertNull(dismissed.await())
+        assertNull(lookups.opened)
     }
 
     @Test
