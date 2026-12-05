@@ -5,29 +5,35 @@ import com.theoriacodex.app.media.gif.GifDecodeException.Reason
 import com.theoriacodex.app.media.gif.GifFrameIndex
 import com.theoriacodex.app.media.gif.GifInput
 import com.theoriacodex.app.media.gif.GifLimits
-import com.theoriacodex.app.media.gif.readFully
+import java.io.EOFException
 import java.io.File
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
+import java.io.InputStream
 
-fun readViewerGifWithinLimits(channel: FileChannel, limits: GifLimits = GifLimits()): ByteArray {
-    val size = channel.size()
-    if (size > MAX_VIEWER_GIF_BYTES) {
-        throw GifDecodeException(Reason.LIMIT_EXCEEDED, "GIF of $size bytes exceeds $MAX_VIEWER_GIF_BYTES bytes")
+fun readViewerGifWithinLimits(input: InputStream, size: Long?, limits: GifLimits = GifLimits()): ByteArray {
+    if (size != null && size > MAX_VIEWER_GIF_BYTES) throw tooLarge(size)
+    val bytes = if (size == null) {
+        input.readNBytes(MAX_VIEWER_GIF_BYTES.toInt() + 1).also { if (it.size > MAX_VIEWER_GIF_BYTES) throw tooLarge(it.size.toLong()) }
+    } else {
+        ByteArray(size.toInt()).also { if (input.readNBytes(it, 0, it.size) < it.size) throw EOFException("GIF ended before its $size bytes") }
     }
-    val input = GifInput { position, buffer, offset, length -> channel.read(ByteBuffer.wrap(buffer, offset, length), position) }
+    val walk = GifInput { position, buffer, offset, length ->
+        val count = minOf(length, bytes.size - position.toInt())
+        bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
+        count
+    }
     try {
-        GifFrameIndex(input, limits).advance(size, inputComplete = true)
+        GifFrameIndex(walk, limits).advance(bytes.size.toLong(), inputComplete = true)
     } catch (failure: GifDecodeException) {
-        if (failure.reason == Reason.LIMIT_EXCEEDED) throw failure
+        if (failure.reason != Reason.TRUNCATED) throw failure
     }
-    return ByteArray(size.toInt()).also { bytes -> input.readFully(0, bytes, 0, bytes.size) }
+    return bytes
 }
 
 internal fun readViewerGifWithinLimitsOrNull(file: File): ByteArray? =
     try {
-        RandomAccessFile(file, "r").channel.use { readViewerGifWithinLimits(it) }
+        file.inputStream().use { readViewerGifWithinLimits(it, file.length()) }
     } catch (_: GifDecodeException) {
         null
     }
+
+private fun tooLarge(size: Long) = GifDecodeException(Reason.LIMIT_EXCEEDED, "GIF of $size bytes exceeds $MAX_VIEWER_GIF_BYTES bytes")

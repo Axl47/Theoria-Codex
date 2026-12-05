@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.content.Context
 import android.graphics.Movie
-import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.net.toUri
 import com.theoriacodex.app.diagnostics.MediaDecoder
@@ -12,7 +11,6 @@ import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
-import java.io.RandomAccessFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -79,13 +77,16 @@ private fun String.isRemoteGifLocation(): Boolean =
 
 private fun loadGifBytes(context: Context, location: String): GifBytesLoadResult {
     val isContent = location.startsWith("content://", ignoreCase = true)
-    val channel = if (isContent) {
-        context.contentResolver.openFileDescriptor(location.toUri(), "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it).channel }
-    } else {
-        File(location).takeIf(File::isFile)?.let { RandomAccessFile(it, "r").channel }
-    } ?: return GifBytesLoadResult(failure = if (isContent) "content unavailable" else "local file unavailable")
     return try {
-        GifBytesLoadResult(bytes = channel.use { readViewerGifWithinLimits(it) })
+        val bytes = if (isContent) {
+            context.contentResolver.openAssetFileDescriptor(location.toUri(), "r")?.use { file ->
+                val size = file.length.takeIf { it >= 0 } ?: file.parcelFileDescriptor.statSize.takeIf { it >= 0 }
+                file.createInputStream().use { readViewerGifWithinLimits(it, size) }
+            }
+        } else {
+            File(location).takeIf(File::isFile)?.let { file -> file.inputStream().use { readViewerGifWithinLimits(it, file.length()) } }
+        }
+        bytes?.let { GifBytesLoadResult(bytes = it) } ?: GifBytesLoadResult(failure = if (isContent) "content unavailable" else "local file unavailable")
     } catch (failure: GifDecodeException) {
         GifBytesLoadResult(failure = failure.message, rejected = true)
     }

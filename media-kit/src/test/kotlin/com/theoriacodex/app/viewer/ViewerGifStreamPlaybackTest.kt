@@ -208,14 +208,16 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a GIF whose structure the block walker rejects before frame 1 had no early frame from the old first-frame finder and gets none from streaming (ADR 0235, 0238)`() {
+    fun `a GIF whose structure the block walker rejects before frame 1 had no early frame from the old first-frame finder and gets none from streaming or the complete-file decoder (ADR 0231, 0235, 0238)`() {
         val broken = gif.copyOf().also { it[firstBlockOffset(it)] = UNKNOWN_BLOCK }
         val finder = runCatching { extractFirstGifFramePrefix(GifInput { position, buffer, offset, length -> broken.copyInto(buffer, offset, position.toInt(), position.toInt() + length); length }, broken.size.toLong()) }
         assertTrue("${finder.exceptionOrNull()}", finder.exceptionOrNull() is GifDecodeException)
         playback(broken, holdAt = Long.MAX_VALUE) { _, lease ->
-            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes }
+            var completeFileDecodes = 0
+            val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes.also { completeFileDecodes++ } }
 
-            assertEquals(broken.size, checkNotNull(decoded).value.size)
+            assertNull(decoded)
+            assertEquals(0, completeFileDecodes)
             assertTrue(shown.none { it != null })
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
         }
@@ -258,8 +260,8 @@ class ViewerGifStreamPlaybackTest {
 
                 views.value = views.value.copy(contiguousPrefix = corrupt.size.toLong(), outcome = SpoolOutcome.Complete)
                 ready.complete(PreparedGifFile(completeFile, playsFromFile = false))
-                assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
-                assertEquals(MediaDecoder.MOVIE, start.decoder)
+                assertNull(load.await())
+                assertEquals(MediaDecoder.STREAMING, start.decoder)
             }
         }
 
