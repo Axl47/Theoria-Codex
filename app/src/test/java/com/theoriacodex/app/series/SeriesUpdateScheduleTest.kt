@@ -19,6 +19,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -89,7 +90,7 @@ class SeriesUpdateScheduleTest {
     }
 
     @Test
-    fun `one announced entry gets an action that opens it, by its kind's verb, unless several are new or one is replaced`() {
+    fun `one announced entry gets an action that opens it, by its kind's verb, unless several are new or one is replaced`() = runBlocking {
         val manager = context.getSystemService(NotificationManager::class.java)
         val anime = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_1"), "/anime/a"), "Anime")
         fun posted(series: Series) = manager.activeNotifications.single { it.tag == series.id.toString() }.notification
@@ -111,7 +112,7 @@ class SeriesUpdateScheduleTest {
     }
 
     @Test
-    fun `series announced by separate checks are grouped under one summary`() {
+    fun `series announced by separate checks are grouped under one summary`() = runBlocking {
         val manager = context.getSystemService(NotificationManager::class.java)
         val other = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/b"), "Other")
         fun summaries() = manager.activeNotifications.count { it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 }
@@ -127,15 +128,15 @@ class SeriesUpdateScheduleTest {
     fun `a failed download names its one chapter and opens its series, and across series counts them`() {
         val id = series.id
         val other = SeriesId(SourceKey.parseOrThrow("custom_mihon_2"), "/series/b")
-        notifyDownloadsFailed(context, listOf(ChapterName(id, "Title", "Chapter 5")))
+        notifyDownloadsFailed(context, listOf(ChapterName(id, "Title", "Chapter 5")), locked = false)
 
         val posted = context.getSystemService(NotificationManager::class.java).activeNotifications.single().notification
         assertEquals("Title", posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("Chapter 5 could not be downloaded", posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(SeriesLink(id), seriesLinkOfUri(checkNotNull(shadowOf(posted.contentIntent).savedIntent.data)))
         val across = listOf(ChapterName(id, "Title", "Chapter 5"), ChapterName(other, "Other", "Chapter 2"))
-        assertEquals(ChaptersNotice("2 chapters could not be downloaded", null, null), failedNotice(across))
-        assertEquals(ChaptersNotice("Title", "2 chapters waiting · Extension unavailable", id), waitingNotice(2, Series(id, "Title")))
+        assertEquals(ChaptersNotice("2 chapters could not be downloaded", null, null), failedNotice(across, locked = false))
+        assertEquals(ChaptersNotice("Title", "2 chapters waiting · Extension unavailable", id), waitingNotice(2, Series(id, "Title"), locked = false))
     }
 
     @Test

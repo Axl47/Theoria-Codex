@@ -33,18 +33,21 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 class ExtensionCatalog(
     private val choices: ExtensionChoiceStore,
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val kinds: List<ExtensionKind>,
     private val packages: () -> List<ExtensionPackage>,
     private val read: (File) -> ExtensionPackage?,
     private val folder: File,
     private val onChanged: suspend () -> Unit = {},
 ) : ExtensionRepos {
+    private val client = client.newBuilder().followSslRedirects(false).build()
+
     private val indexes = ConcurrentHashMap<String, RepoIndex>()
 
     private val installing = Mutex()
@@ -75,7 +78,7 @@ class ExtensionCatalog(
             val url = storedRepoAddress(repo.url)
             val key = repo.signingKey.lowercase()
             when {
-                !url.startsWith("https://") -> problems[repo.url] = "Not an https address"
+                !isHttps(url) -> problems[repo.url] = NOT_HTTPS
                 !key.matches(FINGERPRINT) -> problems[repo.url] = "Names no signing key"
                 else -> accepted.putIfAbsent(url, ExtensionRepo(url, repo.name.ifBlank { url }, key))
             }
@@ -89,7 +92,7 @@ class ExtensionCatalog(
     }
 
     private suspend fun addOne(url: String, knownKey: String?) {
-        if (!url.startsWith("https://")) throw RepoProblem("Not an https address")
+        if (!isHttps(url)) throw RepoProblem(NOT_HTTPS)
         val index = RepoReader.read(url, ::get)
         if (!index.signingKey.matches(FINGERPRINT)) throw RepoProblem("Names no signing key")
         if (knownKey != null && !knownKey.equals(index.signingKey, ignoreCase = true)) throw RepoProblem("Now signed with another key")
@@ -186,23 +189,29 @@ class ExtensionCatalog(
             RepoExtension(repo.url, entry.packageName, entry.name, entry.languages, entry.versionName, entry.kind, status, entry.iconUrl, entry.sources)
         }
 
-    private suspend fun get(url: String): ByteArray = client.newCall(request(url)).awaitSuccess().use { response ->
-        if (response.body.contentLength() > MAX_INDEX_BYTES) throw RepoProblem(TOO_LARGE)
-        response.body.byteStream().use { readAtMost(it, MAX_INDEX_BYTES) }
-    }
+    private suspend fun get(url: String): ByteArray = fetch(url, MAX_INDEX_BYTES) { readAtMost(it, MAX_INDEX_BYTES) }
 
     private suspend fun download(url: String, file: File) {
-        client.newCall(request(url)).awaitSuccess().use { response ->
-            if (response.body.contentLength() > MAX_APK_BYTES) throw RepoProblem(TOO_LARGE)
-            response.body.byteStream().use { input -> file.outputStream().use { output -> copyAtMost(input, output, MAX_APK_BYTES) } }
-        }
+        fetch(url, MAX_APK_BYTES) { input -> file.outputStream().use { output -> copyAtMost(input, output, MAX_APK_BYTES) } }
     }
 
-    private fun request(url: String): Request = try {
-        Request.Builder().url(url).build()
-    } catch (_: IllegalArgumentException) {
-        throw RepoProblem("Not a web address")
+    private suspend fun <T> fetch(url: String, limit: Long, read: (InputStream) -> T): T = client.newCall(request(url)).awaitSuccess().use { response ->
+        if (!response.request.url.isHttps) throw RepoProblem(NOT_HTTPS)
+        if (response.body.contentLength() > limit) throw RepoProblem(TOO_LARGE)
+        response.body.byteStream().use(read)
     }
+
+    private fun request(url: String): Request {
+        val request = try {
+            Request.Builder().url(url).build()
+        } catch (_: IllegalArgumentException) {
+            throw RepoProblem("Not a web address")
+        }
+        if (!request.url.isHttps) throw RepoProblem(NOT_HTTPS)
+        return request
+    }
+
+    private fun isHttps(url: String) = url.toHttpUrlOrNull()?.isHttps == true
 
     private fun describe(error: Throwable): String = when (error) {
         is RepoProblem -> error.message.orEmpty()
@@ -216,6 +225,7 @@ class ExtensionCatalog(
         val FINGERPRINT = Regex("[0-9a-f]{64}")
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*")
         const val MAX_APK_BYTES = 64L * 1024 * 1024
+        const val NOT_HTTPS = "Not an https address"
     }
 }
 

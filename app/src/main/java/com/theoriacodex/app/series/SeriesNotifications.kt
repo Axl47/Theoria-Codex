@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.R
+import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.data.repository.ChapterName
 import com.theoriacodex.data.repository.DrainProgress
 import com.theoriacodex.data.repository.QueuedChapter
@@ -21,15 +22,19 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.seriesKind
 import kotlinx.coroutines.flow.MutableStateFlow
 
-private const val NEW_CHAPTERS_CHANNEL = "new_chapters"
+internal const val NEW_CHAPTERS_CHANNEL = "new_chapters"
 private const val NEW_CHAPTERS_GROUP = "new_chapters"
 
 internal const val SERIES_NOTIFICATION_ID = 1
 private const val SUMMARY_NOTIFICATION_ID = 2
 
-internal fun notifySeriesUpdate(context: Context, update: SeriesUpdate) {
+internal suspend fun notifySeriesUpdate(context: Context, update: SeriesUpdate) {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
+    postPrivately(context, update.series.id.toString(), SERIES_NOTIFICATION_ID) { locked -> postSeriesUpdate(context, manager, update, locked) }
+}
+
+private fun postSeriesUpdate(context: Context, manager: NotificationManager, update: SeriesUpdate, locked: Boolean) {
     manager.createNotificationChannel(NotificationChannel(NEW_CHAPTERS_CHANNEL, "New chapters and episodes", NotificationManager.IMPORTANCE_DEFAULT))
     fun notification() = Notification.Builder(context, NEW_CHAPTERS_CHANNEL)
         .setSmallIcon(R.drawable.ic_notification_series)
@@ -43,8 +48,8 @@ internal fun notifySeriesUpdate(context: Context, update: SeriesUpdate) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val builder = notification()
-        .setContentTitle(update.series.title)
-        .setContentText(newEntriesText(update))
+        .setContentTitle(if (locked) update.series.id.source.seriesKind.words.new(update.newEntries.size) else update.series.title)
+        .setContentText(newEntriesText(update).takeUnless { locked })
         .setContentIntent(opening(entry = null))
     val replacing = manager.activeNotifications.any { it.id == SERIES_NOTIFICATION_ID && it.tag == tag }
     update.newEntries.singleOrNull()?.takeUnless { replacing }?.let { entry ->
@@ -59,27 +64,32 @@ internal fun notifySeriesUpdate(context: Context, update: SeriesUpdate) {
     }
 }
 
-private const val DOWNLOADS_CHANNEL = "chapter_downloads"
+internal const val DOWNLOADS_CHANNEL = "chapter_downloads"
 
 internal const val DOWNLOAD_PROGRESS_NOTIFICATION_ID = 3
-private const val DOWNLOADS_FAILED_NOTIFICATION_ID = 4
+internal const val DOWNLOADS_FAILED_NOTIFICATION_ID = 4
 
-private const val DOWNLOADS_WAITING_NOTIFICATION_ID = 5
+internal const val DOWNLOADS_WAITING_NOTIFICATION_ID = 5
 
-internal fun downloadProgressNotification(context: Context, progress: DrainProgress?): Notification {
-    val builder = downloadNotification(context).setOngoing(true).setOnlyAlertOnce(true)
-    if (progress == null) return builder.setContentTitle("Downloading chapters").setProgress(0, 0, true).build()
+internal fun downloadStartingNotification(context: Context): Notification =
+    downloadProgressBuilder(context).setContentTitle(DOWNLOADING_CHAPTERS).setProgress(0, 0, true).build()
+
+internal fun downloadProgressNotification(context: Context, progress: DrainProgress, locked: Boolean): Notification {
     val open = Intent(Intent.ACTION_VIEW, seriesUri(progress.seriesId), context, SeriesNotificationActivity::class.java)
-    return builder
-        .setContentTitle(progress.series)
-        .setContentText(downloadProgressText(progress))
+    return downloadProgressBuilder(context)
+        .setContentTitle(if (locked) DOWNLOADING_CHAPTERS else progress.series)
+        .setContentText(downloadProgressText(progress, locked))
         .setProgress(progress.pageCount, progress.pages, progress.pageCount == 0)
         .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         .build()
 }
 
-internal fun downloadProgressText(progress: DrainProgress): String =
-    listOf(progress.chapter, "${progress.number} of ${progress.of}").filter(String::isNotBlank).joinToString(" · ")
+private fun downloadProgressBuilder(context: Context): Notification.Builder =
+    downloadNotification(context).setOngoing(true).setOnlyAlertOnce(true)
+
+private fun downloadProgressText(progress: DrainProgress, locked: Boolean): String =
+    listOfNotNull(progress.chapter.takeUnless { locked }, "${progress.number} of ${progress.of}")
+        .filter(String::isNotBlank).joinToString(" · ")
 
 internal fun postDownloadProgress(context: Context, notification: Notification) {
     context.getSystemService(NotificationManager::class.java).notify(DOWNLOAD_PROGRESS_NOTIFICATION_ID, notification)
@@ -89,17 +99,17 @@ internal fun cancelDownloadProgress(context: Context) {
     context.getSystemService(NotificationManager::class.java).cancel(DOWNLOAD_PROGRESS_NOTIFICATION_ID)
 }
 
-internal fun notifyDownloadsFailed(context: Context, failed: List<ChapterName>) {
-    postChaptersNotice(context, null, DOWNLOADS_FAILED_NOTIFICATION_ID, failedNotice(failed))
+internal fun notifyDownloadsFailed(context: Context, failed: List<ChapterName>, locked: Boolean) {
+    postChaptersNotice(context, null, DOWNLOADS_FAILED_NOTIFICATION_ID, failedNotice(failed, locked))
 }
 
-internal fun showDownloadsWaiting(context: Context, automatic: Boolean, waiting: Int, series: Series?) {
-    val tag = laneTag(automatic)
-    if (waiting == 0) {
-        context.getSystemService(NotificationManager::class.java).cancel(tag, DOWNLOADS_WAITING_NOTIFICATION_ID)
-    } else {
-        postChaptersNotice(context, tag, DOWNLOADS_WAITING_NOTIFICATION_ID, waitingNotice(waiting, series))
-    }
+internal fun showDownloadsWaiting(context: Context, automatic: Boolean, waiting: Int, series: Series?, locked: Boolean) {
+    if (waiting == 0) return clearDownloadsWaiting(context, automatic)
+    postChaptersNotice(context, laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID, waitingNotice(waiting, series, locked))
+}
+
+internal fun clearDownloadsWaiting(context: Context, automatic: Boolean) {
+    context.getSystemService(NotificationManager::class.java).cancel(laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID)
 }
 
 internal fun clearIdleWaitingNotices(context: Context, queuedLanes: Set<Boolean>) {
@@ -107,20 +117,22 @@ internal fun clearIdleWaitingNotices(context: Context, queuedLanes: Set<Boolean>
     listOf(false, true).filter { it !in queuedLanes }.forEach { manager.cancel(laneTag(it), DOWNLOADS_WAITING_NOTIFICATION_ID) }
 }
 
-private fun laneTag(automatic: Boolean) = if (automatic) "automatic" else "user"
+internal fun laneTag(automatic: Boolean) = if (automatic) "automatic" else "user"
 
 internal data class ChaptersNotice(val title: String, val text: String?, val series: SeriesId?)
 
-internal fun failedNotice(failed: List<ChapterName>): ChaptersNotice {
+internal fun failedNotice(failed: List<ChapterName>, locked: Boolean): ChaptersNotice {
     val counted = if (failed.size == 1) "1 chapter could not be downloaded" else "${failed.size} chapters could not be downloaded"
     val series = failed.sharedSeries() ?: return ChaptersNotice(counted, null, null)
+    if (locked) return ChaptersNotice(counted, null, series.seriesId)
     val one = failed.singleOrNull()?.chapter?.takeIf(String::isNotBlank)
     return ChaptersNotice(series.series, one?.let { "$it could not be downloaded" } ?: counted, series.seriesId)
 }
 
-internal fun waitingNotice(waiting: Int, series: Series?): ChaptersNotice {
+internal fun waitingNotice(waiting: Int, series: Series?, locked: Boolean): ChaptersNotice {
     val counted = if (waiting == 1) "1 chapter waiting" else "$waiting chapters waiting"
     if (series == null) return ChaptersNotice(counted, "Extensions unavailable", null)
+    if (locked) return ChaptersNotice(counted, "Extension unavailable", series.id)
     return ChaptersNotice(series.title, "$counted · Extension unavailable", series.id)
 }
 
@@ -138,6 +150,8 @@ private fun postChaptersNotice(context: Context, tag: String?, id: Int, notice: 
     notice.text?.let(builder::setContentText)
     manager.notify(tag, id, builder.build())
 }
+
+private const val DOWNLOADING_CHAPTERS = "Downloading chapters"
 
 private fun downloadNotification(context: Context): Notification.Builder {
     context.getSystemService(NotificationManager::class.java)

@@ -1,6 +1,5 @@
 package com.theoriacodex.extensionhost
 
-import androidx.preference.PreferenceScreen
 import com.theoriacodex.domain.series.ExtensionChoiceStore
 import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionLanguage
@@ -11,17 +10,8 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SourceOff
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
-import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
-import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.source.online.HttpSource
-import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -31,6 +21,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -129,6 +120,33 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `a cover lookup loads only its source's recorded extension and never every extension (ADR 0059, 0062)`() = runBlocking {
+        twoExtensionsOn()
+        store.choices = store.choices.copy(owners = mapOf("custom_mihon_2" to "b", "custom_mihon_3" to "uninstalled"))
+
+        assertNull(registry.source(MihonKind.sourceKey(9), searchAll = false))
+        assertNull(registry.source(MihonKind.sourceKey(3), searchAll = false))
+        assertTrue(loads.isEmpty())
+        assertEquals("custom_mihon_2", registry.source(MihonKind.sourceKey(2), searchAll = false)?.key?.id)
+        assertEquals(listOf("/b.apk"), loads)
+    }
+
+    @Test
+    fun `a lookup stopped while its recorded extension loads finds the source when asked again (ADR 0062)`() = runBlocking {
+        twoExtensionsOn()
+        store.choices = store.choices.copy(owners = mapOf("custom_mihon_1" to "a", "custom_mihon_2" to "b"))
+        var reads = 0
+        val stopping = object : ExtensionChoiceStore by store {
+            override suspend fun choices(): ExtensionChoices = if (++reads == 4) throw CancellationException("stopped") else store.choices()
+        }
+        val registry = ExtensionRegistry({ onDevice.toList() }, { extension, host -> hosted(extension, host) }, stopping, images, { error("No settings") }, { deviceLanguages }, limitMs = 500)
+
+        assertEquals("custom_mihon_1", registry.source(MihonKind.sourceKey(1), searchAll = false)?.key?.id)
+        assertTrue(runCatching { registry.source(MihonKind.sourceKey(2), searchAll = false) }.exceptionOrNull() is CancellationException)
+        assertEquals("custom_mihon_2", registry.source(MihonKind.sourceKey(2), searchAll = false)?.key?.id)
+    }
+
+    @Test
     fun `a source whose recorded extension left the device is found under the one that offers it now (ADR 0062)`() = runBlocking {
         twoExtensionsOn()
         store.choices = store.choices.copy(owners = mapOf("custom_mihon_2" to "renamed-away"))
@@ -155,6 +173,42 @@ class ExtensionRegistryTest {
         assertEquals("b", store.choices.owners["custom_mihon_2"])
         assertEquals(listOf("custom_mihon_1", "custom_mihon_2"), registry.loadedSources().map { it.key.id })
         assertEquals("custom_mihon_2", registry.source(MihonKind.sourceKey(2))?.key?.id)
+    }
+
+    @Test
+    fun `a full load stopped midway keeps which extension offers what it already loaded (ADR 0062)`() = runBlocking {
+        twoExtensionsOn()
+        val loadingB = CountDownLatch(1)
+        sourcesOf = { if (it.packageName == "b") loadingB.countDown().also { Thread.sleep(30_000) }; listOf(StubSource(if (it.packageName == "a") 1 else 2, "en")) }
+        val full = launch(Dispatchers.Default) { registry.sources() }
+        check(loadingB.await(5, TimeUnit.SECONDS))
+        full.cancelAndJoin()
+        assertEquals(mapOf("custom_mihon_1" to "a"), store.choices.owners)
+    }
+
+    @Test
+    fun `a cancelled full load does not let a disabled source hide an enabled one in a later extension (ADR 0062)`() = runBlocking {
+        twoExtensionsOn()
+        store.choices = store.choices.copy(languages = mapOf("a" to setOf("fr")))
+        val loadingB = CountDownLatch(1)
+        sourcesOf = { if (it.packageName == "b") loadingB.countDown().also { Thread.sleep(30_000) }; listOf(StubSource(1, "en")) }
+        val full = launch(Dispatchers.Default) { registry.sources() }
+        check(loadingB.await(5, TimeUnit.SECONDS))
+        full.cancelAndJoin()
+        assertEquals(emptyMap<String, String>(), store.choices.owners)
+        sourcesOf = { listOf(StubSource(1, "en")) }
+        assertEquals("custom_mihon_1", registry { error("unused") }.source(MihonKind.sourceKey(1))?.key?.id)
+    }
+
+    @Test
+    fun `enabling another language on an already-loaded extension records its owner for later cover lookups (ADR 0062)`() = runBlocking {
+        twoExtensionsOn()
+        store.choices = store.choices.copy(owners = mapOf("custom_mihon_1" to "a"), languages = mapOf("a" to setOf("en")))
+        sourcesOf = { if (it.packageName == "a") listOf(StubSource(1, "en"), StubSource(10, "fr")) else listOf(StubSource(2, "en")) }
+        assertEquals("custom_mihon_1", registry.source(MihonKind.sourceKey(1), searchAll = false)?.key?.id)
+        assertNull(store.choices.owners["custom_mihon_10"])
+        registry.setLanguage("file:a", "fr", on = true)
+        assertEquals("a", store.choices.owners["custom_mihon_10"])
     }
 
     @Test
@@ -440,6 +494,36 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `a cover cancelled while its extension loads lets go, and the extension still loads when asked again (ADR 0059, 0062)`() {
+        val cover = StubHttpSource(1, "en")
+        sourcesOf = { listOf(cover) }
+        store.choices = store.choices.copy(trusted = mapOf("a" to "key-1"), owners = mapOf("custom_mihon_1" to "a"))
+        val loading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        lateinit var registry: ExtensionRegistry
+        val covers = ExtensionImages(lazyOf(ByteArray(ExtensionImages.KEY_BYTES))) { registry.source(it, searchAll = false) }
+        val load = { extension: ExtensionPackage, host: HostServices ->
+            if (loading.count > 0) loading.countDown().also { release.await() }
+            hosted(extension, host)
+        }
+        registry = ExtensionRegistry({ onDevice.toList() }, load, store, covers, { error("No settings") }, { deviceLanguages }, limitMs = 30_000)
+        val client = OkHttpClient.Builder().addInterceptor(covers).addInterceptor(answering { cannedResponse(it, body = "app") }).build()
+        val address = checkNotNull(covers.address(Series(SeriesId(MihonKind.sourceKey(1), "/s"), "Series", coverUrl = "https://covers.test/1.jpg")))
+        val call = client.newCall(Request.Builder().url(address).build())
+        val fetching = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val fetch = fetching.submit<Result<String>> { runCatching { call.execute().body.string() } }
+            check(loading.await(5, TimeUnit.SECONDS))
+            call.cancel()
+            assertTrue(fetch.get(5, TimeUnit.SECONDS).isFailure)
+        } finally {
+            release.countDown()
+            fetching.shutdownNow()
+        }
+        assertEquals("source", client.newCall(Request.Builder().url(address).build()).execute().body.string())
+    }
+
+    @Test
     fun `a source fetches images only while its extension and language are on (ADR 0059, 0062)`() = runBlocking {
         val english = StubHttpSource(1, "en")
         val spanish = StubHttpSource(2, "es")
@@ -605,39 +689,4 @@ class ExtensionRegistryTest {
         packageName = name, name = name, versionName = "1.0", versionCode = 1, signer = signer, apk = File(apk), origin = origin,
         kind = MihonKind, sourceClasses = listOf(".Source"),
     )
-}
-
-internal open class StubSource(override val id: Long, override val lang: String) : Source {
-    override val name = "Stub"
-    override val supportsLatest = false
-
-    override suspend fun getPopularManga(page: Int): MangasPage = error("Not asked in these tests")
-
-    override suspend fun getLatestUpdates(page: Int): MangasPage = error("Not asked in these tests")
-
-    override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage = error("Not asked in these tests")
-
-    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate =
-        error("Not asked in these tests")
-
-    override suspend fun getPageList(chapter: SChapter): List<Page> = error("Not asked in these tests")
-}
-
-internal class StubAnimeSource(override val id: Long, override val lang: String) : AnimeHttpSource() {
-    override val name = "Stub"
-    override val baseUrl = "https://anime.example"
-    override val supportsLatest = false
-}
-
-internal class StubHttpSource(override val id: Long, override val lang: String) : HttpSource() {
-    override val name = "Stub"
-    override val baseUrl = "https://stub.test"
-    override val supportsLatest = false
-    override val client: OkHttpClient = OkHttpClient.Builder().addInterceptor(answering { cannedResponse(it, body = "source") }).build()
-
-    override fun headersBuilder() = Headers.Builder()
-}
-
-internal class ConfigurableStub(private val setup: (PreferenceScreen) -> Unit) : StubSource(7, "en"), ConfigurableSource {
-    override fun setupPreferenceScreen(screen: PreferenceScreen) = setup(screen)
 }

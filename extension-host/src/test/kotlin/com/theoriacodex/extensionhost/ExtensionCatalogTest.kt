@@ -123,6 +123,29 @@ class ExtensionCatalogTest {
     }
 
     @Test
+    fun `every address a repo leads to must be https, and an answer that ended on plain http is refused (ADR 0063)`() = runTest {
+        serve(Triple("new", 2, "16"))
+        apk("new", key, 2)
+        site["https://moved.example/anime/repo.json"] = """{"index_v2":"http://moved.example/anime/index.pb","meta":{"name":"Moved","website":"w","signingKeyFingerprint":"$key"}}""".encodeToByteArray()
+        assertEquals("Not an https address", catalog.add(listOf(NewExtensionRepo("https://moved.example/anime")))["https://moved.example/anime"])
+
+        var downgraded = "$repoUrl/repo.json"
+        val downgrading = catalog(
+            OkHttpClient.Builder().addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                val ended = if (url == downgraded) chain.request().newBuilder().url(url.replace("https://", "http://")).build() else chain.request()
+                Response.Builder().request(ended).protocol(Protocol.HTTP_1_1).code(200).message("")
+                    .body(Buffer().write(site.getValue(url)).asResponseBody("application/octet-stream".toMediaType(), contentLength = -1)).build()
+            }.build(),
+        )
+        assertEquals("Not an https address", downgrading.add(listOf(NewExtensionRepo(repoUrl)))[repoUrl])
+        downgraded = "$repoUrl/apk/new.apk"
+        assertEquals(emptyMap<String, String>(), downgrading.add(listOf(NewExtensionRepo(repoUrl))))
+        assertEquals("Not an https address", downgrading.install(repoUrl, "new"))
+        assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
+    }
+
+    @Test
     fun `adding, restoring or removing a repo and re-reading the indexes each signal that the listing changed (ADR 0221)`() = runTest {
         serve()
         val signals = mutableListOf<Unit>()
@@ -199,10 +222,11 @@ class ExtensionCatalogTest {
             ExtensionRepo("https://unnamed.example/anime", " ", otherKey),
             ExtensionRepo("http://plain.example/anime", "Plain", key),
             ExtensionRepo("https://nokey.example/anime", "No key", "abc"),
+            ExtensionRepo("https:///index.min.json", "No host", key),
         ))
 
         assertEquals(1, updates)
-        assertEquals(setOf("http://plain.example/anime", "https://nokey.example/anime"), refused.keys)
+        assertEquals(setOf("http://plain.example/anime", "https://nokey.example/anime", "https:///index.min.json"), refused.keys)
         assertEquals(
             listOf(
                 ExtensionRepo(repoUrl, "Held", key),

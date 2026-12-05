@@ -5,6 +5,15 @@ import android.app.KeyguardManager
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.app.Notification
+import android.app.NotificationManager
+import com.theoriacodex.app.media.APP_LOCK_ENABLED_KEY
+import com.theoriacodex.app.media.appLockEnabled
+import com.theoriacodex.app.media.CLIPS_CHANNEL
+import com.theoriacodex.app.media.appLockPreferences
+import com.theoriacodex.app.series.DOWNLOADS_CHANNEL
+import com.theoriacodex.app.series.NEW_CHAPTERS_CHANNEL
+import com.theoriacodex.app.series.SeriesDownloadJobService
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
@@ -44,10 +53,42 @@ import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.ui.theme.TheoriaNightTheme
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val APP_LOCK_GRACE_MS = 60_000L
+
+private val PRIVATE_NOTICE_CHANNELS = setOf(NEW_CHAPTERS_CHANNEL, DOWNLOADS_CHANNEL, CLIPS_CHANNEL)
+
+internal suspend fun <T> postPrivately(
+    context: Context,
+    tag: String?,
+    id: Int,
+    post: suspend (locked: Boolean) -> T,
+): T {
+    val locked = appLockEnabled(context)
+    return try {
+        post(locked)
+    } finally {
+        if (!locked) {
+            withContext(NonCancellable) {
+                if (appLockEnabled(context)) {
+                    context.getSystemService(NotificationManager::class.java).cancel(tag, id)
+                    hidePrivateNotices(context)
+                }
+            }
+        }
+    }
+}
+
+internal fun hidePrivateNotices(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.activeNotifications
+        .filter { it.notification.channelId in PRIVATE_NOTICE_CHANNELS && it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE == 0 }
+        .forEach { manager.cancel(it.tag, it.id) }
+    SeriesDownloadJobService.redactActiveProgress()
+}
 
 internal class AppLockSession {
     var unlocked by mutableStateOf(false)
@@ -83,8 +124,8 @@ internal class AppLockViewModel @JvmOverloads constructor(
     init {
         viewModelScope.launch {
             val (loaded, stored) = withContext(io) {
-                val loaded = application.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
-                loaded to loaded.getBoolean(KEY_ENABLED, false)
+                val loaded = appLockPreferences(application)
+                loaded to loaded.getBoolean(APP_LOCK_ENABLED_KEY, false)
             }
             preferences = loaded
             enabled = stored
@@ -95,11 +136,8 @@ internal class AppLockViewModel @JvmOverloads constructor(
         val loaded = preferences ?: return
         enabled = value
         session.unlock()
-        loaded.edit { putBoolean(KEY_ENABLED, value) }
-    }
-
-    private companion object {
-        const val KEY_ENABLED = "enabled"
+        loaded.edit { putBoolean(APP_LOCK_ENABLED_KEY, value) }
+        if (value) hidePrivateNotices(getApplication())
     }
 }
 

@@ -18,7 +18,10 @@ import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -32,15 +35,19 @@ import kotlinx.coroutines.flow.flowOn
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal class ExtensionCalls(private val name: String, private val onChallenged: (host: String) -> Unit) {
+internal class ExtensionCalls(
+    private val name: String,
+    private val limitMs: Long = CALL_LIMIT_MS,
+    private val onChallenged: (host: String) -> Unit,
+) {
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
-    suspend fun <T> calling(block: suspend () -> T): T = try {
-        withContext(Dispatchers.IO) { block() }
+    suspend fun <T : Any> calling(block: suspend () -> T): T = try {
+        boundedExtensionCall(limitMs, block) ?: throw SourceAdapterException(SourceFailureReason.TIMED_OUT, tookLongerThan(limitMs))
     } catch (error: Throwable) {
         throw failure(extensionFailure(error))
     }
 
-    fun <T> flowing(block: () -> Flow<T>): Flow<T> = flow { emitAll(block()) }.flowOn(Dispatchers.IO).catch { throw failure(extensionFailure(it)) }
+    fun <T> flowing(block: () -> Flow<T>): Flow<T> = flow { emitAll(block()) }.flowOn(Dispatchers.Default).catch { throw failure(extensionFailure(it)) }
 
     fun failure(error: Throwable): SourceAdapterException {
         if (error is SourceAdapterException) return error
@@ -53,7 +60,8 @@ internal class ExtensionCalls(private val name: String, private val onChallenged
             }
             error.isBrowserCheck() -> SourceFailureReason.BLOCKED
             error is HostUnavailableException && error.kind == HostOutageKind.RATE_LIMITED -> SourceFailureReason.RATE_LIMITED
-            error is SocketTimeoutException || error is InterruptedIOException && error.message == OKHTTP_CALL_TIMEOUT -> SourceFailureReason.TIMED_OUT
+            error is SocketTimeoutException || error is TimeoutCancellationException ||
+                error is InterruptedIOException && error.message == OKHTTP_CALL_TIMEOUT -> SourceFailureReason.TIMED_OUT
             error is IOException -> SourceFailureReason.NETWORK
             error is LinkageError -> {
                 Diagnostics.report(LOG_AREA, "$name needs host API this module lacks", error)
@@ -68,13 +76,25 @@ internal class ExtensionCalls(private val name: String, private val onChallenged
         return SourceAdapterException(reason, error.message, error)
     }
 
-    private companion object {
-        const val HTTP_TOO_MANY_REQUESTS = 429
-        const val HTTP_FORBIDDEN = 403
-        const val OKHTTP_CALL_TIMEOUT = "timeout"
-        const val LOG_AREA = "extensions"
+    companion object {
+        const val CALL_LIMIT_MS = 120_000L
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+        private const val HTTP_FORBIDDEN = 403
+        private const val OKHTTP_CALL_TIMEOUT = "timeout"
+        private const val LOG_AREA = "extensions"
     }
 }
+
+internal suspend fun <T : Any> boundedExtensionCall(limitMs: Long = ExtensionCalls.CALL_LIMIT_MS, block: suspend () -> T): T? =
+    withContext(Dispatchers.Default) { abandonAfter(limitMs, limitMs, callScope, block = block) }
+
+internal fun tookLongerThan(limitMs: Long) = "Took longer than ${limitMs / MILLIS_PER_SECOND} s"
+
+private const val MILLIS_PER_SECOND = 1_000L
+
+private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(CALL_THREADS))
+
+private const val CALL_THREADS = 32
 
 internal fun Throwable.endsTheProcess(): Boolean = this is VirtualMachineError
 

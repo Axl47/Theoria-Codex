@@ -15,6 +15,7 @@ The lock protects an app that can show private content. It must not lock its own
 - `AppLockGate` composes its content only while unlocked, so nothing plays or can be read behind the lock; saved UI state is kept in a saveable state holder and restored on unlock. While `enabled` is null it shows nothing: neither the content nor a prompt its owner may have switched off. While the lock is on or not yet known, the app is left out of the recent-apps preview (`setRecentsScreenshotEnabled`).
 - `AppLockScreen` asks once each time the app comes to the front (on resume after start, and not while in picture-in-picture); after a cancel the Unlock button asks again.
 - `confirmDeviceOwner` accepts a weak biometric or the screen lock. Only a device with no screen lock reports `NO_SCREEN_LOCK`, and `AppLockScreen` treats that as passed so the device cannot shut its owner out. A missing activity or keyguard, or a prompt that cannot be shown right now, counts as cancelled, so the lock holds and can be tried again.
+- Notifications live outside the gate, so while the lock is on they name no series, chapter, episode or post: new-chapter, download and clip notices fall back to counts and generic titles. Each notice reads the stored choice through `appLockEnabled`, which reads on `Dispatchers.IO` so a notice posted from the main thread never reads disk there. A chapter download reads it for each notice it posts, and a clip reads it after any lookup, so turning the lock on mid-download takes effect at the next notice. Notices post through `postPrivately`, which reads the choice again after posting and clears a titled notice if the lock turned on meanwhile. Turning the lock on also clears the new-chapter, download and clip notices already showing (`hidePrivateNotices`); a foreground progress notice cannot be cleared and is replaced redacted at its next update. An ordinary post download reads the choice as it hands the file to Android's download manager and asks for a generic title and description while the lock is on; a notice Android already shows keeps its text. The stored choice lives in media-kit (`appLockPreferences`) so post downloads can read it.
 - `AppLockRow` asks for the same proof when the lock is switched on or off. With no screen lock the app lock already does nothing, so it may still be switched off but cannot be switched on. The row is inside the gate, so it shows only once the stored choice is known.
 
 ## Consequences
@@ -23,5 +24,9 @@ An owner without a screen lock gets no protection and no lockout. A cancelled pr
 
 ## Applies to
 
-- `app/src/main/java/com/theoriacodex/app/applock/AppLock.kt`: `APP_LOCK_GRACE_MS`, `AppLockSession`, `AppLockViewModel`, `appLockViewModel`, `AppLockGate`, `AppLockScreen`, `confirmDeviceOwner`
+- `app/src/main/java/com/theoriacodex/app/applock/AppLock.kt`: `APP_LOCK_GRACE_MS`, `postPrivately`, `hidePrivateNotices`, `AppLockSession`, `AppLockViewModel`, `appLockViewModel`, `AppLockGate`, `AppLockScreen`, `confirmDeviceOwner`
 - `app/src/main/java/com/theoriacodex/app/settings/AppLockRow.kt`: `AppLockRow`
+- `app/src/main/java/com/theoriacodex/app/series/SeriesNotifications.kt`: `notifySeriesUpdate`, `downloadProgressNotification`, `failedNotice`, `waitingNotice`
+- `app/src/main/java/com/theoriacodex/app/media/EpisodeClipService.kt`: `notifyClipSaved`, `notifyClipFailed`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/AppLockSetting.kt`: `appLockPreferences`, `appLockOn`, `appLockEnabled`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostDownloadService.kt`: `enqueuePostDownloadId`

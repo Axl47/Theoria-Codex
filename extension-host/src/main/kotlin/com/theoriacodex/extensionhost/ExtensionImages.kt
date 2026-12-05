@@ -57,7 +57,7 @@ private const val CANCELED = "Canceled"
 
 class ExtensionImages(
     private val key: Lazy<ByteArray> = lazy { ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes) },
-    private val load: (SourceKey) -> Unit = {},
+    private val load: suspend (SourceKey) -> Unit = {},
 ) : Interceptor, SeriesCovers {
     @Volatile
     private var sources: Map<SourceKey, SourceImages> = emptyMap()
@@ -73,11 +73,12 @@ class ExtensionImages(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun published(source: SourceKey): SourceImages? = sources[source] ?: run {
+    private fun published(source: SourceKey, caller: Call): SourceImages? = sources[source] ?: run {
         if (source in unanswered) return null
         try {
-            load(source)
+            blockingFor(caller) { load(source) }
         } catch (failure: Exception) {
+            if (caller.isCanceled()) throw IOException(CANCELED)
             reportOnce("extensions failed to load for an image: ${failure.javaClass.simpleName}")
         }
         sources[source] ?: null.also { unanswered += source }
@@ -102,13 +103,13 @@ class ExtensionImages(
         val untagged = url.newBuilder().fragment(null).build()
         if (chain.request().cacheControl.onlyIfCached) return chain.proceed(chain.request().newBuilder().url(untagged).build())
         if (chain.call().isCanceled()) throw IOException(CANCELED)
-        val issued = issued(untagged, fragment) ?: return chain.proceed(chain.request().newBuilder().url(untagged).build())
+        val issued = issued(untagged, fragment, chain.call()) ?: return chain.proceed(chain.request().newBuilder().url(untagged).build())
         return failingAsIo { issued.images.fetch(url.toString(), issued.url, issued.data, chain.call()) }
     }
 
     private class Issued(val images: SourceImages, val url: HttpUrl, val data: String?)
 
-    private fun issued(url: HttpUrl, fragment: String): Issued? {
+    private fun issued(url: HttpUrl, fragment: String, caller: Call): Issued? {
         val parts = fragment.removePrefix(TAG).split('/', limit = 2)
         val head = parts[0].split(OWN, limit = 2)
         val source = SourceKey.parse(head[0].substringBeforeLast('.')) ?: return null
@@ -118,7 +119,7 @@ class ExtensionImages(
             reportOnce("${url.host} image sent without its source: tag not issued here")
             return null
         }
-        val images = published(source)
+        val images = published(source, caller)
         if (images == null) reportOnce("${url.host} image of source ${source.id} sent without its source: source not on")
         val named = own?.let { url.newBuilder().encodedFragment(String(Base64.getUrlDecoder().decode(it))).build() } ?: url
         return images?.let { Issued(it, named, data) }

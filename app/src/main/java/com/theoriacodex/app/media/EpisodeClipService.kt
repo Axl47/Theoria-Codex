@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.os.SystemClock
 import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.R
+import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -26,7 +27,7 @@ class EpisodeClipService : Service() {
     private var watching: Job? = null
     private var latestStartId = 0
     private val watch = EpisodeClipWatch(SUBMIT_GRACE_MS)
-    private var shown: Pair<Long, Int?>? = null
+    private var shown: Triple<Long, Int?, Boolean>? = null
 
     override fun onBind(intent: Intent?) = null
 
@@ -59,16 +60,20 @@ class EpisodeClipService : Service() {
     private suspend fun showClips(downloads: PostDownloads, batches: List<PostDownloadBatch>) {
         watch.finished(batches, SystemClock.uptimeMillis()).forEach { notifyClipOutcome(downloads, it) }
         val clip = batches.activeClips().firstOrNull() ?: return
-        if (shown == clip.id to clip.encodedPercent) return
-        shown = clip.id to clip.encodedPercent
+        val locked = appLockEnabled(this)
+        val showing = Triple(clip.id, clip.encodedPercent, locked)
+        if (shown == showing) return
+        shown = showing
         getSystemService(NotificationManager::class.java)
-            .notify(CLIP_NOTIFICATION_ID, clipNotification(this, clip.request.post.title, clip.encodedPercent))
+            .notify(CLIP_NOTIFICATION_ID, clipNotification(this, clip.request.post.title.takeUnless { locked }, clip.encodedPercent))
     }
 
     private suspend fun notifyClipOutcome(downloads: PostDownloads, item: PostDownloadItem) {
         when (item.status) {
-            PostDownloadStatus.SAVED -> downloads.localFile(item)?.let { file -> notifyClipSaved(this, item, file) }
-            PostDownloadStatus.FAILED -> notifyClipFailed(this, item)
+            PostDownloadStatus.SAVED -> downloads.localFile(item)?.let { file ->
+                postPrivately(this, CLIP_OUTCOME_TAG, item.id.toInt()) { notifyClipSaved(this, item, file, it) }
+            }
+            PostDownloadStatus.FAILED -> postPrivately(this, CLIP_OUTCOME_TAG, item.id.toInt()) { notifyClipFailed(this, item, it) }
             else -> Unit
         }
     }
@@ -111,25 +116,25 @@ private fun clipNotification(context: Context, title: String?, percent: Int?): N
         .setProgress(PERCENT, percent ?: 0, percent == null)
         .build()
 
-private fun notifyClipSaved(context: Context, item: PostDownloadItem, file: DownloadedPostFile) {
+internal fun notifyClipSaved(context: Context, item: PostDownloadItem, file: DownloadedPostFile, locked: Boolean) {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
     val share = PendingIntent.getActivity(context, item.id.toInt(), shareDownloadedPostFileIntent(file),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     manager.notify(CLIP_OUTCOME_TAG, item.id.toInt(), clipNotificationBuilder(context)
         .setContentTitle("Clip saved")
-        .setContentText(item.request.post.title)
+        .setContentText(item.request.post.title.takeUnless { locked })
         .setContentIntent(share)
         .setAutoCancel(true)
         .build())
 }
 
-private fun notifyClipFailed(context: Context, item: PostDownloadItem) {
+internal fun notifyClipFailed(context: Context, item: PostDownloadItem, locked: Boolean) {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
     manager.notify(CLIP_OUTCOME_TAG, item.id.toInt(), clipNotificationBuilder(context)
         .setContentTitle("Clip failed")
-        .setContentText(item.message ?: item.request.post.title)
+        .setContentText(if (locked) null else item.message ?: item.request.post.title)
         .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         .setAutoCancel(true)
         .build())
@@ -137,8 +142,8 @@ private fun notifyClipFailed(context: Context, item: PostDownloadItem) {
 
 private const val EXTRA_MARKERS = "markers"
 private const val EXTRA_RETRIED = "retried"
-private const val CLIPS_CHANNEL = "episode-clips"
+internal const val CLIPS_CHANNEL = "episode-clips"
 private const val CLIP_NOTIFICATION_ID = 5_800
-private const val CLIP_OUTCOME_TAG = "episode-clip"
+internal const val CLIP_OUTCOME_TAG = "episode-clip"
 private const val PERCENT = 100
 private const val SUBMIT_GRACE_MS = 10_000L

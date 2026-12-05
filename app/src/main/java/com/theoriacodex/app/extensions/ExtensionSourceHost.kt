@@ -37,7 +37,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import okhttp3.CookieJar
@@ -82,7 +81,7 @@ internal class ExtensionSourceHost : ExtensionSites {
 
     fun attach(application: Application, browsers: ChallengeBrowsers, outages: () -> HostOutageTracker) {
         imageKey = lazy { ExtensionHost.imageKey(application) }
-        images = ExtensionImages(imageKey) { key -> runBlocking { source(key) } }
+        images = ExtensionImages(imageKey) { key -> source(key, searchAll = false) }
         installedFolder = lazy { File(application.noBackupFilesDir, INSTALLED_DIRECTORY) }
         packages = ExtensionPackages(application, KINDS, installedFolder::value) { if (BuildConfig.DEBUG) application.getExternalFilesDir(DIRECTORY) else null }
         val loader = lazy {
@@ -159,9 +158,9 @@ internal class ExtensionSourceHost : ExtensionSites {
         return registry.availability()
     }
 
-    suspend fun source(key: SourceKey): SeriesSource? {
+    suspend fun source(key: SourceKey, searchAll: Boolean = true): SeriesSource? {
         watching.value
-        return registry.source(key)
+        return registry.source(key, searchAll)
     }
 
     private companion object {

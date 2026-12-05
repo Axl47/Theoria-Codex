@@ -1,6 +1,9 @@
 package com.theoriacodex.app.media
 
 import android.app.Application
+import android.app.DownloadManager
+import android.content.Context
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CacheSettings
@@ -10,10 +13,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,5 +42,28 @@ class PostDownloadsTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test fun `enqueuing a post download hides the title and page address when app lock is on`() = runBlocking {
+        val prefs = context.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
+        val post = testPost(title = "Private Title").copy(pageUrl = "https://example.test/posts/private")
+        val backend = AndroidPostDownloadBackend(context, { CacheSettings() }, { it }, { _, _ -> Result.success(Unit) })
+        val manager = context.getSystemService(DownloadManager::class.java)
+
+        prefs.edit(commit = true) { putBoolean("enabled", false) }
+        val openTransfer = backend.prepare(PostDownloadRequest(post)) as PreparedPostDownload.Transfer
+        val openId = openTransfer.enqueue()
+        assertNotNull(openId)
+        val openRequest = shadowOf(shadowOf(manager).getRequest(requireNotNull(openId)))
+        assertTrue(openRequest.title.toString().contains("Private_Title"))
+        assertEquals("https://example.test/posts/private", openRequest.description.toString())
+
+        prefs.edit(commit = true) { putBoolean("enabled", true) }
+        val lockedTransfer = backend.prepare(PostDownloadRequest(post)) as PreparedPostDownload.Transfer
+        val lockedId = lockedTransfer.enqueue()
+        assertNotNull(lockedId)
+        val lockedRequest = shadowOf(shadowOf(manager).getRequest(requireNotNull(lockedId)))
+        assertEquals("Download", lockedRequest.title.toString())
+        assertEquals("Saved from Theoria Codex", lockedRequest.description.toString())
     }
 }

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.series
 
+import android.app.Notification
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
@@ -9,6 +10,8 @@ import android.net.ConnectivityManager
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.media.MediaHttpException
+import com.theoriacodex.app.applock.postPrivately
+import com.theoriacodex.app.media.appLockEnabled
 import com.theoriacodex.app.media.UnsupportedMediaException
 import com.theoriacodex.app.media.decodableImageType
 import com.theoriacodex.app.media.downloadMediaFile
@@ -21,13 +24,16 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 internal suspend fun downloadChapterPage(url: String, file: File, client: OkHttpClient): String {
@@ -80,15 +86,21 @@ internal class SeriesDownloadScheduler(
 class SeriesDownloadJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val runs = ConcurrentHashMap<Int, Job>()
+    private val userProgress = ConcurrentHashMap<Int, Pair<JobParameters, DrainProgress>>()
 
     override fun onStartJob(params: JobParameters): Boolean {
-        showProgress(params, null)
+        active.add(this)
+        showProgress(params, downloadStartingNotification(this))
         runs[params.jobId] = scope.launch {
-            val retry = runCatchingExceptionsPreservingCancellation { drain(params) }.getOrElse { error ->
-                showDownloadsWaiting(this@SeriesDownloadJobService, params.automatic, 0, null)
-                val paused = error is IOException
-                Diagnostics.report("series", if (paused) "Chapter downloads paused" else "Chapter downloads stopped", error)
-                paused
+            val retry = try {
+                runCatchingExceptionsPreservingCancellation { drain(params) }.getOrElse { error ->
+                    clearDownloadsWaiting(this@SeriesDownloadJobService, params.automatic)
+                    val paused = error is IOException
+                    Diagnostics.report("series", if (paused) "Chapter downloads paused" else "Chapter downloads stopped", error)
+                    paused
+                }
+            } finally {
+                userProgress.remove(params.jobId)
             }
             if (!params.isUserInitiatedJob) cancelDownloadProgress(this@SeriesDownloadJobService)
             runs.remove(params.jobId, coroutineContext.job)
@@ -101,14 +113,19 @@ class SeriesDownloadJobService : JobService() {
         val automatic = params.automatic
         if (automatic && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return true
         val series = (application as TheoriaAppContainerOwner).awaitAppContainer().series ?: return false
-        val result = series.downloads.drain(automatic) { showProgress(params, it) }
-        if (result.failed.isNotEmpty()) notifyDownloadsFailed(this, result.failed)
+        val result = series.downloads.drain(automatic) { progress -> showProgress(params, progress) }
+        if (result.failed.isNotEmpty()) {
+            postPrivately(this, null, DOWNLOADS_FAILED_NOTIFICATION_ID) { notifyDownloadsFailed(this, result.failed, it) }
+        }
         val shared = result.waiting.map { it.series }.distinct().singleOrNull()?.let { series.repository.series(it)?.series }
-        showDownloadsWaiting(this, automatic, result.waiting.size, shared)
+        postPrivately(this, laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID) {
+            showDownloadsWaiting(this, automatic, result.waiting.size, shared, it)
+        }
         return result.retry
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        userProgress.remove(params.jobId)
         runs.remove(params.jobId)?.cancel()
         if (!params.isUserInitiatedJob) cancelDownloadProgress(this)
         return params.stopReason != JobParameters.STOP_REASON_USER
@@ -117,16 +134,60 @@ class SeriesDownloadJobService : JobService() {
     override fun onNetworkChanged(params: JobParameters) = Unit
 
     override fun onDestroy() {
+        active.remove(this)
+        userProgress.clear()
         scope.cancel()
         super.onDestroy()
     }
 
-    private fun showProgress(params: JobParameters, progress: DrainProgress?) {
-        val notification = downloadProgressNotification(this, progress)
+    private fun showProgress(params: JobParameters, notification: Notification) {
         if (params.isUserInitiatedJob) {
             setNotification(params, DOWNLOAD_PROGRESS_NOTIFICATION_ID, notification, JOB_END_NOTIFICATION_POLICY_REMOVE)
         } else {
             postDownloadProgress(this, notification)
+        }
+    }
+
+    private suspend fun showProgress(params: JobParameters, progress: DrainProgress) {
+        if (params.isUserInitiatedJob) {
+            userProgress[params.jobId] = params to progress
+            val locked = appLockEnabled(this)
+            try {
+                setNotification(params, DOWNLOAD_PROGRESS_NOTIFICATION_ID, downloadProgressNotification(this, progress, locked), JOB_END_NOTIFICATION_POLICY_REMOVE)
+            } finally {
+                if (!locked) {
+                    withContext(NonCancellable) {
+                        if (appLockEnabled(this@SeriesDownloadJobService)) {
+                            redactUserProgress()
+                        }
+                    }
+                }
+            }
+        } else {
+            postPrivately(this, null, DOWNLOAD_PROGRESS_NOTIFICATION_ID) { locked ->
+                postDownloadProgress(this, downloadProgressNotification(this, progress, locked))
+            }
+        }
+    }
+
+    private fun redactUserProgress() {
+        userProgress.values.forEach { (params, progress) ->
+            runCatching {
+                setNotification(
+                    params,
+                    DOWNLOAD_PROGRESS_NOTIFICATION_ID,
+                    downloadProgressNotification(this, progress, true),
+                    JOB_END_NOTIFICATION_POLICY_REMOVE,
+                )
+            }
+        }
+    }
+
+    companion object {
+        private val active = CopyOnWriteArraySet<SeriesDownloadJobService>()
+
+        internal fun redactActiveProgress() {
+            active.forEach { it.redactUserProgress() }
         }
     }
 }

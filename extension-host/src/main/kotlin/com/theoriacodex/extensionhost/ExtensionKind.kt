@@ -42,6 +42,7 @@ class HostServices(
     val images: ExtensionImages,
     val log: (String) -> Unit = {},
     val detached: CoroutineScope = CoroutineScope(SupervisorJob() + detachedDispatcher),
+    val clock: () -> Long = System::nanoTime,
     val onChallenged: (source: SourceKey, host: String) -> Unit = { _, _ -> },
 )
 
