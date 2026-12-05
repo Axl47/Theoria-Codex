@@ -157,7 +157,7 @@ class ProfileBackupService(
 
     private suspend fun finish(pending: PendingRestore): ProfileRestoreResult = withContext(NonCancellable) {
         runCatchingExceptionsPreservingCancellation {
-            val imported = pending.legacyOperationId?.let(pending.backup::forLegacyRestore) ?: pending.backup
+            val imported = pending.backup
             preflight(imported, pending.applyPreferences)
             val existingProfileIds = settings.observeSettings().first().recommendationProfiles.mapTo(mutableSetOf()) { it.profileId }
             val collectionsAdded = store.merge(imported.library)
@@ -220,12 +220,10 @@ class ProfileBackupService(
         val record = parseBackupObject(raw)
         val preferences = requireNotNull(record["applyPreferences"])
         require(preferences.isBackupBoolean())
-        val legacyOperationId = record["operationId"]?.let { record.backupString("operationId") }
-        require(legacyOperationId == null || legacyOperationId.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid restore operation" }
         val backup = codec.decodeDocument(record.backupObject("backup"))
         val selection = record["selectImportedProfile"]
         require(selection == null || selection.isBackupBoolean())
-        return PendingRestore(preferences.isTrue(), backup, selection?.isTrue() ?: false, legacyOperationId)
+        return PendingRestore(preferences.isTrue(), backup, selection?.isTrue() ?: false)
     }
 }
 
@@ -237,5 +235,4 @@ private data class PendingRestore(
     val applyPreferences: Boolean,
     val backup: ProfileBackup,
     val selectImportedProfile: Boolean = false,
-    val legacyOperationId: String? = null,
 )

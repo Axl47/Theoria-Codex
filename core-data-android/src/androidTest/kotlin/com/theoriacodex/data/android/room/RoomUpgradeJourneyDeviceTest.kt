@@ -14,8 +14,6 @@ class RoomUpgradeJourneyDeviceTest {
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), TheoriaRoomDatabase::class.java)
 
     @Test fun persistedUpgradePreservesLibraryHistoryAndSubsequentWrites() = runBlocking {
-        for (version in listOf(10, 11)) {
-            RoomUpgradeScenario.verify(InstrumentationRegistry.getInstrumentation().targetContext, helper, version)
-        }
+        RoomUpgradeScenario.verify(InstrumentationRegistry.getInstrumentation().targetContext, helper, 12)
     }
 }
