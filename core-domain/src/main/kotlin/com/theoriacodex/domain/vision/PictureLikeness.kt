@@ -1,0 +1,33 @@
+package com.theoriacodex.domain.vision
+
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import kotlinx.coroutines.flow.StateFlow
+
+enum class CopyKind { SamePicture, NearCopy }
+
+data class LibraryMatch(val postId: PostId, val likeness: Float)
+
+data class LibraryCopy(val postId: PostId, val kind: CopyKind, val likeness: Float?)
+
+sealed interface LikenessSearch {
+    data class Found(val matches: List<LibraryMatch>) : LikenessSearch
+
+    data object Failed : LikenessSearch
+}
+
+interface PictureLikeness {
+    val ready: StateFlow<Boolean>
+
+    suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId> = emptySet()): LikenessSearch
+
+    suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?): List<LibraryCopy>
+
+    suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int): Map<String, List<Float>>
+
+    suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Set<PostId>
+}
+
+const val NEAR_COPY_LIKENESS = 0.95f
+
+const val NEAR_COPY_MAX_DISTANCE = 16

@@ -47,6 +47,22 @@ interface VisualSignatureRepository {
     suspend fun clearVision()
 }
 
+interface LibrarySignatures {
+    suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): List<SignatureRow>
+
+    suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): List<CodexSignatureRow>
+
+    suspend fun signature(postId: PostId, modelId: String): StoredSignature?
+}
+
+data class LibraryScope(val profileId: String, val codexIds: Set<String>)
+
+class SignatureRow(val rowId: Long, val postId: PostId, val hash: Long?, val embedding: ByteArray?)
+
+class CodexSignatureRow(val rowId: Long, val codexId: String, val postId: PostId, val hash: Long?, val embedding: ByteArray?)
+
+class StoredSignature(val hash: Long?, val analysed: Boolean, val embedding: ByteArray?)
+
 data class PictureVision(
     val postId: PostId,
     val modelId: String,

@@ -104,6 +104,30 @@ interface VisualSignatureDao {
     @Query("DELETE FROM post_visual_signatures WHERE phash_checked = 0 AND preview_failed_at_epoch_ms IS NULL")
     void deleteUnhashedRows();
 
+    @Query("SELECT signature.rowid AS row_id, signature.source, signature.source_post_id, signature.phash, "
+            + "CASE WHEN signature.model_id = :modelId THEN signature.embedding END AS embedding "
+            + "FROM post_visual_signatures AS signature WHERE signature.rowid > :afterRowId "
+            + "AND (signature.phash IS NOT NULL OR (signature.model_id = :modelId AND signature.embedding IS NOT NULL)) "
+            + "AND (EXISTS (SELECT 1 FROM codex_items WHERE codex_items.source = signature.source "
+            + "AND codex_items.source_post_id = signature.source_post_id AND codex_items.codex_id IN (:codexIds)) "
+            + "OR EXISTS (SELECT 1 FROM liked_posts WHERE liked_posts.profile_id = :profileId "
+            + "AND liked_posts.source = signature.source AND liked_posts.source_post_id = signature.source_post_id)) "
+            + "ORDER BY signature.rowid LIMIT :limit")
+    List<SignatureRow> librarySignatures(String profileId, List<String> codexIds, String modelId, long afterRowId, int limit);
+
+    @Query("SELECT codex_items.rowid AS row_id, codex_items.codex_id, signature.source, signature.source_post_id, signature.phash, "
+            + "CASE WHEN signature.model_id = :modelId THEN signature.embedding END AS embedding "
+            + "FROM codex_items JOIN post_visual_signatures AS signature ON signature.source = codex_items.source "
+            + "AND signature.source_post_id = codex_items.source_post_id "
+            + "WHERE codex_items.codex_id IN (:codexIds) AND codex_items.rowid > :afterRowId "
+            + "AND (signature.phash IS NOT NULL OR (signature.model_id = :modelId AND signature.embedding IS NOT NULL)) "
+            + "ORDER BY codex_items.rowid LIMIT :limit")
+    List<CodexSignatureRow> codexSignatures(List<String> codexIds, String modelId, long afterRowId, int limit);
+
+    @Query("SELECT phash, COALESCE(model_id = :modelId, 0) AS analysed, CASE WHEN model_id = :modelId THEN embedding END AS embedding "
+            + "FROM post_visual_signatures WHERE source = :source AND source_post_id = :sourcePostId")
+    StoredSignatureRow signature(String source, String sourcePostId, String modelId);
+
     final class HashRow {
         @NonNull public final String source;
         @NonNull @ColumnInfo(name = "source_post_id") public final String sourcePostId;
@@ -113,6 +137,54 @@ interface VisualSignatureDao {
             this.source = source;
             this.sourcePostId = sourcePostId;
             this.phash = phash;
+        }
+    }
+
+    final class SignatureRow {
+        @ColumnInfo(name = "row_id") public final long rowId;
+        @NonNull public final String source;
+        @NonNull @ColumnInfo(name = "source_post_id") public final String sourcePostId;
+        @Nullable public final Long phash;
+        @Nullable public final byte[] embedding;
+
+        public SignatureRow(long rowId, @NonNull String source, @NonNull String sourcePostId, @Nullable Long phash,
+                @Nullable byte[] embedding) {
+            this.rowId = rowId;
+            this.source = source;
+            this.sourcePostId = sourcePostId;
+            this.phash = phash;
+            this.embedding = embedding;
+        }
+    }
+
+    final class CodexSignatureRow {
+        @ColumnInfo(name = "row_id") public final long rowId;
+        @NonNull @ColumnInfo(name = "codex_id") public final String codexId;
+        @NonNull public final String source;
+        @NonNull @ColumnInfo(name = "source_post_id") public final String sourcePostId;
+        @Nullable public final Long phash;
+        @Nullable public final byte[] embedding;
+
+        public CodexSignatureRow(long rowId, @NonNull String codexId, @NonNull String source, @NonNull String sourcePostId,
+                @Nullable Long phash, @Nullable byte[] embedding) {
+            this.rowId = rowId;
+            this.codexId = codexId;
+            this.source = source;
+            this.sourcePostId = sourcePostId;
+            this.phash = phash;
+            this.embedding = embedding;
+        }
+    }
+
+    final class StoredSignatureRow {
+        @Nullable public final Long phash;
+        public final boolean analysed;
+        @Nullable public final byte[] embedding;
+
+        public StoredSignatureRow(@Nullable Long phash, boolean analysed, @Nullable byte[] embedding) {
+            this.phash = phash;
+            this.analysed = analysed;
+            this.embedding = embedding;
         }
     }
 

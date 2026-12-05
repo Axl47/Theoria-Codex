@@ -46,4 +46,22 @@ class PictureEmbeddingTest {
     fun `decode rejects bytes with no room for a dimension`() {
         assertThrows(IllegalArgumentException::class.java) { PictureEmbedding.decode(ByteArray(4)) }
     }
+
+    @Test
+    fun `likeness of stored bytes is the cosine of what they encode and refuses unusable vectors (ADR 0243)`() {
+        val random = Random(11)
+        val a = FloatArray(768) { random.nextFloat() * 2f - 1f }
+        val b = FloatArray(768) { a[it] + random.nextFloat() * 0.6f - 0.3f }
+        val cosine = a.indices.sumOf { a[it].toDouble() * b[it] } /
+            kotlin.math.sqrt(a.sumOf { it.toDouble() * it } * b.sumOf { it.toDouble() * it })
+
+        val likeness = PictureVector.of(PictureEmbedding.encode(a))!!.likeness(PictureVector.of(PictureEmbedding.encode(b))!!)!!
+
+        assertEquals(cosine, likeness.toDouble(), 0.01)
+        assertEquals(-1f, PictureVector.of(PictureEmbedding.encode(floatArrayOf(1f, 0f)))!!.likeness(PictureVector.of(PictureEmbedding.encode(floatArrayOf(-1f, 0f)))!!))
+        assertEquals(null, PictureVector.of(PictureEmbedding.encode(floatArrayOf(1f)))!!.likeness(PictureVector.of(PictureEmbedding.encode(floatArrayOf(1f, 0f)))!!))
+        assertEquals(null, PictureVector.of(PictureEmbedding.encode(FloatArray(4))))
+        assertEquals(null, PictureVector.of(ByteArray(3)))
+        assertEquals(null, PictureVector.of(byteArrayOf(1, 2) + ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(Float.NaN).array()))
+    }
 }
