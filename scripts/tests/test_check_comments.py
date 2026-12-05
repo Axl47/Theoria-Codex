@@ -45,6 +45,10 @@ class FindCommentsTest(unittest.TestCase):
     def test_java_text_blocks_honour_escaped_quotes(self) -> None:
         source = 'String a = """\n  \\""" // inside\n  """; // after\n'
         self.assertEqual(texts(source, kotlin=False), ["// after"])
+        masked = check_comments.mask_source(source, kotlin=False, mask_literals=True)
+        self.assertNotIn("inside", masked)
+        self.assertNotIn("after", masked)
+        self.assertIn(";", masked)
 
     def test_finds_comments_inside_string_templates(self) -> None:
         self.assertEqual(texts('val a = "${ b /* inner */ }"'), ["/* inner */"])

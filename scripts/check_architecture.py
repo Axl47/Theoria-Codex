@@ -64,8 +64,6 @@ def files_under(directory: Path):
 
 
 TEST_SOURCE_SETS = ("test", "androidTest", "sharedTest")
-LITERALS = re.compile(r"'(?:\\.|[^'\\\n])'|" r'""".*?"""|"(?:\\.|[^"\\\n])*"', re.DOTALL)
-PROPERTIES_COMMENT = re.compile(r"(?m)^[ \t\f]*[#!].*$")
 
 
 def relative(path: Path) -> str:
@@ -82,16 +80,32 @@ def shipped_files(*patterns: str) -> list[Path]:
 
 @functools.cache
 def without_strings_and_comments(text: str, kotlin: bool = True) -> str:
-    def blank(match: re.Match[str]) -> str:
-        lines = match.group().split("\n")
-        if len(lines) == 1:
-            return '""'
-        return "\n".join('""' if index == 0 else " " * len(line) for index, line in enumerate(lines))
-    return LITERALS.sub(blank, check_comments.strip_comments(text, kotlin=kotlin))
+    return check_comments.mask_source(text, kotlin=kotlin, mask_literals=True)
 
 
-def without_properties_comments(text: str) -> str:
-    return PROPERTIES_COMMENT.sub("", text)
+def active_properties_text(text: str) -> str:
+    logical: list[str] = []
+    current = ""
+    continuing = False
+    for raw in text.splitlines():
+        if not continuing:
+            stripped = raw.lstrip(" \t\f")
+            if not stripped or stripped[0] in "#!":
+                continue
+            piece = raw
+        else:
+            piece = raw.lstrip(" \t\f")
+        trailing_backslashes = len(piece) - len(piece.rstrip("\\"))
+        if trailing_backslashes % 2 == 1:
+            current += piece[:-1]
+            continuing = True
+        else:
+            logical.append(current + piece)
+            current = ""
+            continuing = False
+    if continuing:
+        logical.append(current)
+    return "\n".join(logical)
 
 
 def function_body(code: str, signature: str) -> tuple[int, int]:
@@ -198,11 +212,12 @@ SOURCE_DECISION = re.compile(r"source\.id\b|isCustom|source\s*[!=]=")
 @rule
 def delivery_plans_ignore_source_names() -> list[str]:
     post_media = read("media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt")
+    masked = without_strings_and_comments(post_media, kotlin=True)
     decided = post_media
     for exception in (PIXIV_MEDIUM_FIRST_EXCEPTION, *GELBOORU_URL_REWRITE_EXCEPTIONS):
         decided = decided.replace(exception, "", 1)
     expectations = [
-        ("hasLighterRenditions()" in post_media[slice(*function_body(post_media, "private fun mediaDeliveryPlan("))],
+        ("hasLighterRenditions()" in masked[slice(*function_body(masked, "private fun mediaDeliveryPlan("))],
          "PostMedia.kt's mediaDeliveryPlan must upgrade quality from hasLighterRenditions()"),
         ("SourceKey." not in decided, "PostMedia.kt's delivery plans must decide from the media, not from SourceKey"),
         (not SOURCE_DECISION.search(decided),
@@ -553,12 +568,12 @@ def only_tests_replace_the_feed_computation_context() -> list[str]:
 @rule
 def kotlin_backend_threads_stay_unset() -> list[str]:
     properties = [
-        (path.relative_to(ROOT).as_posix(), without_properties_comments(path.read_text(encoding="utf-8")))
+        (path.relative_to(ROOT).as_posix(), active_properties_text(path.read_text(encoding="utf-8")))
         for path in sorted(ROOT.glob("**/gradle.properties"))
         if not {"build", ".gradle"} & set(path.relative_to(ROOT).parts[:-1])
     ]
     scripts = [
-        (relative, check_comments.strip_comments(text, kotlin=True))
+        (relative, check_comments.strip_comments(text, kotlin=relative.endswith(".kts")))
         for relative, text in build_scripts()
     ]
     return [

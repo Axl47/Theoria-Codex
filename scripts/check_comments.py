@@ -41,6 +41,7 @@ class _Lexer:
         self.index = 0
         self.comments: list[Comment] = []
         self.spans: list[tuple[int, int]] = []
+        self.literal_spans: list[tuple[int, int]] = []
 
     def line(self, index: int) -> int:
         return self.source.count("\n", 0, index) + 1
@@ -63,13 +64,17 @@ class _Lexer:
             elif self.peek("/*"):
                 self.block_comment()
             elif self.peek('"""'):
+                start = self.index
                 self.index += 3
-                self.string(raw=True)
+                self.string(raw=True, start=start)
             elif char == '"':
+                start = self.index
                 self.index += 1
-                self.string(raw=False)
+                self.string(raw=False, start=start)
             elif char == "'":
+                start = self.index
                 self.char_literal()
+                self.literal_spans.append((start, self.index))
             elif self.kotlin and char == "`":
                 end = source.find("`", self.index + 1)
                 self.index = len(source) if end == -1 else end + 1
@@ -100,9 +105,10 @@ class _Lexer:
         self.comments.append(Comment(self.line(start), self.source[start:self.index]))
         self.spans.append((start, self.index))
 
-    def string(self, raw: bool) -> None:
+    def string(self, raw: bool, start: int) -> None:
         source = self.source
         escapes = not raw or not self.kotlin
+        piece_start = start
         while self.index < len(source):
             if escapes and source[self.index] == "\\":
                 self.index += 2
@@ -111,16 +117,21 @@ class _Lexer:
                 self.index += 3
                 while self.peek('"'):
                     self.index += 1
+                self.literal_spans.append((piece_start, self.index))
                 return
             char = source[self.index]
             if not raw and char == '"':
                 self.index += 1
+                self.literal_spans.append((piece_start, self.index))
                 return
             if self.kotlin and self.peek("${"):
+                self.literal_spans.append((piece_start, self.index))
                 self.index += 2
                 self.code(until_brace=True)
+                piece_start = self.index
             else:
                 self.index += 1
+        self.literal_spans.append((piece_start, self.index))
 
     def char_literal(self) -> None:
         self.index += 1
@@ -137,20 +148,39 @@ def find_comments(source: str, kotlin: bool = True) -> list[Comment]:
     return lexer.comments
 
 
-def strip_comments(source: str, kotlin: bool = True) -> str:
-    """Replace comments with spaces while keeping line breaks, columns, and string contents."""
+def mask_source(source: str, kotlin: bool = True, mask_literals: bool = False) -> str:
+    """Replace comments (and optionally literals) while keeping line breaks and columns."""
     lexer = _Lexer(source, kotlin)
     lexer.code()
-    if not lexer.spans:
+    edits: list[tuple[int, int, bool]] = [(start, end, False) for start, end in lexer.spans]
+    if mask_literals:
+        edits.extend((start, end, True) for start, end in lexer.literal_spans)
+    if not edits:
         return source
+    edits.sort()
     parts: list[str] = []
     cursor = 0
-    for start, end in lexer.spans:
+    for start, end, is_literal in edits:
+        if start < cursor:
+            continue
         parts.append(source[cursor:start])
-        parts.append("".join("\n" if ch == "\n" else " " for ch in source[start:end]))
+        chunk = source[start:end]
+        if is_literal:
+            lines = chunk.split("\n")
+            if len(lines) == 1:
+                parts.append('""')
+            else:
+                parts.append("\n".join('""' if index == 0 else " " * len(line) for index, line in enumerate(lines)))
+        else:
+            parts.append("".join("\n" if ch == "\n" else " " for ch in chunk))
         cursor = end
     parts.append(source[cursor:])
     return "".join(parts)
+
+
+def strip_comments(source: str, kotlin: bool = True) -> str:
+    """Replace comments with spaces while keeping line breaks, columns, and string contents."""
+    return mask_source(source, kotlin=kotlin, mask_literals=False)
 
 
 def banned_comments(path: pathlib.Path) -> list[Comment]:

@@ -597,11 +597,20 @@ class BuildSettingsRuleTest(unittest.TestCase):
             "feed-kit/build.gradle.kts": "val a = 1 // Leave -Xbackend-threads unset (AGENTS.md)\n/* outer /* inner */ -Xbackend-threads=2 */\n",
             "core-data/build.gradle.kts": '/* jvm */ freeCompilerArgs.add("-Xbackend-threads=2")\n',
             "ui-kit/build.gradle.kts": 'val flag = """\n    #-Xbackend-threads=2\n""".trimMargin("#")\n',
+            "vision-kit/build.gradle": "/* example: /* */\nfreeCompilerArgs += '-Xbackend-threads=2'\n",
             "feed-kit/gradle.properties": "kotlin.compiler.args=https://example.invalid/-Xbackend-threads=4\n",
+            "core-domain/gradle.properties": "kotlin.args=-Xbackend-\\\n    threads=2\n",
             "app/build/tmp/gradle.properties": "-Xbackend-threads=4\n",
         }):
             self.assertEqual(
-                ["app/build.gradle.kts", "core-data/build.gradle.kts", "ui-kit/build.gradle.kts", "feed-kit/gradle.properties"],
+                [
+                    "app/build.gradle.kts",
+                    "core-data/build.gradle.kts",
+                    "ui-kit/build.gradle.kts",
+                    "vision-kit/build.gradle",
+                    "core-domain/gradle.properties",
+                    "feed-kit/gradle.properties",
+                ],
                 flagged(check_architecture.kotlin_backend_threads_stay_unset()),
             )
 
