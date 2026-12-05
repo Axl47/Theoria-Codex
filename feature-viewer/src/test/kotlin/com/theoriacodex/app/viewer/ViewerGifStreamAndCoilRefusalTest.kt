@@ -126,7 +126,7 @@ class ViewerGifStreamAndCoilRefusalTest {
     }
 
     @Test
-    fun `when the streaming decoder, a stand-in Movie and Coil all refuse a GIF, its spool file is discarded and the next load of its page downloads it once and plays it (ADR 0237, 0238)`() {
+    fun `when the streaming decoder, the Movie gate and Coil all refuse a GIF, its spool file is discarded and the next load of its page downloads it once and plays it (ADR 0231, 0237, 0238)`() {
         assertNotNull("Coil's platform decoder reads no GIF here", ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(repaired))))
         RefusingMovie.reset()
         compose.mainClock.autoAdvance = false
@@ -145,8 +145,7 @@ class ViewerGifStreamAndCoilRefusalTest {
         stepUntil("the page never gave up on the rejected GIF") { failureShown() }
         val load = MediaTimings.log.snapshot().filterNot { it in earlierTimings }.map { it.event }.single { it.surface == MediaSurface.VIEWER }
         assertEquals("the streaming decoder did not reject the file", MediaStreamRejection.BEFORE_FIRST_FRAME, load.streamRejection)
-        assertEquals("Movie was not asked exactly once", 1, RefusingMovie.offered.size)
-        assertTrue("Movie was not given the finished file", RefusingMovie.offered.single().contentEquals(TRUNCATED_GIF))
+        assertTrue("Movie was given a file the limit walk could not finish", RefusingMovie.offered.isEmpty())
         val (read, bytes) = lastResortReads.single()
         assertEquals("the last-resort decoder did not read a spool file", spool, read.parentFile)
         assertTrue("the last-resort decoder read other bytes", bytes.contentEquals(TRUNCATED_GIF))

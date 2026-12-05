@@ -418,7 +418,7 @@ class ViewerGifStreamPlaybackTest {
             assertNotNull(streamed.decodeFrame(0))
             host.release()
 
-            assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
+            assertNull(load.await())
             assertNull(shown.last())
             assertEquals(MediaStreamRejection.BEFORE_FIRST_FRAME, start.streamRejection)
             paint(streamed)

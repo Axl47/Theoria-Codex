@@ -21,11 +21,7 @@ fun readViewerGifWithinLimits(input: InputStream, size: Long?, limits: GifLimits
         bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
         count
     }
-    try {
-        GifFrameIndex(walk, limits).advance(bytes.size.toLong(), inputComplete = true)
-    } catch (failure: GifDecodeException) {
-        if (failure.reason != Reason.TRUNCATED) throw failure
-    }
+    GifFrameIndex(walk, limits).advance(bytes.size.toLong(), inputComplete = true)
     return bytes
 }
 

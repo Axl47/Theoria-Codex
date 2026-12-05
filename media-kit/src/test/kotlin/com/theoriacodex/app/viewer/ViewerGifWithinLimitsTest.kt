@@ -10,6 +10,7 @@ import java.io.InputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerGifWithinLimitsTest {
@@ -40,24 +41,34 @@ class ViewerGifWithinLimitsTest {
     }
 
     @Test
-    fun `a GIF whose structure the walk cannot finish is refused, since frames past that point were never held to the ceilings (ADR 0231)`() {
+    fun `a GIF whose walk cannot finish is refused, since what follows the stop was never held to the ceilings (ADR 0231)`() {
         val unknownBlockAfterLastFrame = valid.copyOf(valid.size - 1) + byteArrayOf(UNKNOWN_BLOCK, 0, 0, TRAILER)
+        val hugeCanvasWithoutPalette = valid.copyOf(HEADER_BYTES).also { bytes -> (6..9).forEach { bytes[it] = 0xFF.toByte() } }
+        val descriptorWithoutPalette = valid.copyOf(firstImageDescriptorEnd()).also { it[it.size - 1] = LOCAL_PALETTE_FLAG }
 
         assertEquals(Reason.CORRUPT, refusal { read(unknownBlockAfterLastFrame) })
+        assertEquals(Reason.TRUNCATED, refusal { read(valid.copyOf(valid.size - 3)) })
+        assertTrue(refusal { read(hugeCanvasWithoutPalette) } in setOf(Reason.TRUNCATED, Reason.LIMIT_EXCEEDED))
+        assertTrue(refusal { read(descriptorWithoutPalette) } in setOf(Reason.TRUNCATED, Reason.LIMIT_EXCEEDED))
         assertEquals(Reason.NOT_A_GIF, refusal { read("PNG and not a GIF at all".toByteArray()) })
     }
 
     @Test
-    fun `a valid GIF, and one that only ends early, is read whole, whether or not its size is known up front (ADR 0231)`() {
-        val truncated = valid.copyOf(valid.size - 3)
-
+    fun `a valid GIF is read whole, whether or not its size is known up front (ADR 0231)`() {
         assertArrayEquals(valid, read(valid))
         assertArrayEquals(valid, read(valid, sized = false))
-        assertArrayEquals(truncated, read(truncated))
     }
+
+    private fun firstImageDescriptorEnd(): Int =
+        (HEADER_BYTES + PALETTE_BYTES until valid.size).first { valid[it] == IMAGE_SEPARATOR } + IMAGE_DESCRIPTOR_BYTES
 
     private companion object {
         const val UNKNOWN_BLOCK: Byte = 0x55
         const val TRAILER: Byte = 0x3B
+        const val HEADER_BYTES = 13
+        const val PALETTE_BYTES = 4 * 3
+        const val IMAGE_DESCRIPTOR_BYTES = 10
+        const val IMAGE_SEPARATOR: Byte = 0x2C
+        const val LOCAL_PALETTE_FLAG: Byte = 0x87.toByte()
     }
 }
