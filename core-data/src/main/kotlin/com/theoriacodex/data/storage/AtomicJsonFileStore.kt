@@ -13,6 +13,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.READ
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ class AtomicJsonFileStore internal constructor(
         onRecovery: (CorruptionRecovery) -> Unit = {},
     ): T {
         return withContext(ioDispatcher) {
+            if (cleanedStores.add(file.absolutePath)) deleteOrphanedTempFiles(file)
             val path = file.toPath()
             if (Files.notExists(path)) return@withContext fallback
             if (!Files.exists(path)) throw IOException("Could not determine whether ${file.absolutePath} is readable")
@@ -84,7 +86,9 @@ class AtomicJsonFileStore internal constructor(
                 val newParents = if (maxBytes == null) emptyList() else generateSequence(parent) { it.parentFile }
                     .takeWhile { !it.exists() }.toList()
                 parent.mkdirs()
-                val tempFile = fileOperations.createTempFile(file)
+                val tempFile = synchronized(inFlightTempFiles) {
+                    fileOperations.createTempFile(file).also { inFlightTempFiles += it.absolutePath }
+                }
                 try {
                     writeTempPayload(tempFile, encode(), maxBytes)
                     try {
@@ -97,6 +101,7 @@ class AtomicJsonFileStore internal constructor(
                     if (tempFile.exists()) {
                         tempFile.delete()
                     }
+                    synchronized(inFlightTempFiles) { inFlightTempFiles -= tempFile.absolutePath }
                 }
             }
         }
@@ -114,6 +119,23 @@ class AtomicJsonFileStore internal constructor(
             require(bytes.size <= maxBytes) { "${file.name} exceeds its intent size limit" }
             fileOperations.writeAndSync(file, bytes)
         }
+    }
+}
+
+private val cleanedStores: MutableSet<String> = ConcurrentHashMap.newKeySet()
+private val inFlightTempFiles = mutableSetOf<String>()
+
+private fun deleteOrphanedTempFiles(file: File) {
+    val live = file.absoluteFile
+    val liveModified = live.lastModified()
+    if (liveModified == 0L) return
+    val tempName = Regex("${Regex.escape(live.name)}\\.-?\\d+\\.tmp")
+    synchronized(inFlightTempFiles) {
+        live.parentFile?.listFiles { _, name -> tempName.matches(name) }.orEmpty()
+            .filter { candidate ->
+                candidate.absolutePath !in inFlightTempFiles && candidate.lastModified() in 1 until liveModified
+            }
+            .forEach(File::delete)
     }
 }
 
