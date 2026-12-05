@@ -86,8 +86,8 @@ private fun AddStageControls(form: SiteForm.Add, onAction: (CustomSitesAction) -
     when (val stage = form.stage) {
         is AddStage.Address -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onAction(CustomSitesAction.Probe) }) { Text("Check site") }
-            stage.blockedHost?.let { host ->
-                TextButton(onClick = { onAction(CustomSitesAction.StartVerification(host)) }) { Text(VERIFY_IN_BROWSER_LABEL) }
+            if (stage.blockedHost != null) {
+                TextButton(onClick = { onAction(CustomSitesAction.VerifyNewSite) }) { Text(VERIFY_IN_BROWSER_LABEL) }
             }
         }
         AddStage.Probing -> Progress("Checking site…")

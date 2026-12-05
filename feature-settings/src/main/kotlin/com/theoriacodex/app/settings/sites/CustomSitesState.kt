@@ -108,4 +108,5 @@ sealed interface CustomSitesAction {
     data object DismissNotice : CustomSitesAction
 
     data class StartVerification(val host: String) : CustomSitesAction
+    data object VerifyNewSite : CustomSitesAction
 }

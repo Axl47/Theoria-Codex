@@ -528,8 +528,8 @@ class CustomSitesViewModelTest {
         assertEquals(RetestStatus.Done("Working", ok = true), owner.state.value.retests[SourceKey.IWARA.id])
     }
 
-    private fun TestScope.passCheck(owner: CustomSitesViewModel, host: String, userAgent: String = "WebView/1") {
-        owner.onAction(CustomSitesAction.StartVerification(host))
+    private fun TestScope.passCheck(owner: CustomSitesViewModel, host: String?, userAgent: String = "WebView/1") {
+        owner.onAction(host?.let(CustomSitesAction::StartVerification) ?: CustomSitesAction.VerifyNewSite)
         runCurrent()
         checks.pageLoaded(requireNotNull(checks.opened), userAgent, letThrough = true)
         runCurrent()
@@ -556,7 +556,7 @@ class CustomSitesViewModelTest {
         probeAddress(owner)
         assertEquals(blocked.address.host, (owner.add.stage as AddStage.Address).blockedHost)
 
-        passCheck(owner, "safebooru.org")
+        passCheck(owner, null)
 
         assertNull(checks.opened)
         assertEquals("safebooru.org", controller.setupHosts.last())
@@ -574,12 +574,12 @@ class CustomSitesViewModelTest {
         val owner = owner()
         probeAddress(owner)
 
-        owner.onAction(CustomSitesAction.StartVerification("safebooru.org"))
+        owner.onAction(CustomSitesAction.VerifyNewSite)
         assertEquals("safebooru.org", controller.setupHosts.last())
         checks.close()
         assertNull(controller.setupHosts.last())
 
-        owner.onAction(CustomSitesAction.StartVerification("safebooru.org"))
+        owner.onAction(CustomSitesAction.VerifyNewSite)
         owner.onAction(CustomSitesAction.SetAddress("gelbooru.com"))
         assertNull(controller.setupHosts.last())
     }
@@ -589,7 +589,7 @@ class CustomSitesViewModelTest {
         val store = ViewModelStore()
         val owner = owner().also { store.put("sites", it) }
         probeAddress(owner)
-        owner.onAction(CustomSitesAction.StartVerification("safebooru.org"))
+        owner.onAction(CustomSitesAction.VerifyNewSite)
 
         store.clear()
         assertNull(checks.opened)
@@ -604,7 +604,7 @@ class CustomSitesViewModelTest {
         controller.onProbe = { blocked }
         val owner = owner()
         probeAddress(owner)
-        owner.onAction(CustomSitesAction.StartVerification("safebooru.org"))
+        owner.onAction(CustomSitesAction.VerifyNewSite)
         runCurrent()
         val opened = requireNotNull(checks.opened)
         val probes = controller.probes.size
@@ -618,6 +618,37 @@ class CustomSitesViewModelTest {
         assertEquals(probes, controller.probes.size)
         assertEquals("https://other.example", owner.add.address)
         assertEquals(AddStage.Address(), owner.add.stage)
+    }
+
+    @Test fun `a check finishing after the same link reopens its form leaves the new form unchecked (ADR 0243)`() = runTest {
+        controller.onProbe = { blocked }
+        val owner = owner()
+        controller.requestSetup("https://safebooru.org", probe = false)
+        runCurrent()
+        owner.onAction(CustomSitesAction.Probe)
+        runCurrent()
+        owner.onAction(CustomSitesAction.VerifyNewSite)
+        val stale = requireNotNull(checks.opened).target
+
+        controller.requestSetup("https://safebooru.org", probe = false)
+        runCurrent()
+        stale.complete("WebView/1")
+
+        assertEquals("", owner.add.fields.userAgent)
+        assertEquals(AddStage.Address(), owner.add.stage)
+    }
+
+    @Test fun `verifying a blocked new site checks that site, not a stored one on the same host`() = runTest {
+        controller.sites.value = listOf(site())
+        controller.onProbe = { blocked }
+        controller.onCheckVerification = { _, _ -> true }
+        val owner = owner()
+        probeAddress(owner, "safebooru.org/other")
+
+        passCheck(owner, null)
+
+        assertTrue(controller.completions.isEmpty())
+        assertEquals("safebooru.org", controller.setupHosts.last())
     }
 
     private val blocked = SiteProbeResult.Unreachable(address("safebooru.org"), ProbeFailure.BLOCKED)

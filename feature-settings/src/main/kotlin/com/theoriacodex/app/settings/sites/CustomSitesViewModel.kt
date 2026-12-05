@@ -131,21 +131,29 @@ class CustomSitesViewModel(
             CustomSitesAction.CommitRemovals -> removals.commitAll()
             CustomSitesAction.DismissNotice -> mutableState.update { it.copy(notice = null) }
             is CustomSitesAction.StartVerification -> startVerification(action.host)
+            CustomSitesAction.VerifyNewSite -> verifyNewSite()
         }
     }
 
     private var ownCheck: OpenSiteCheck? = null
+    private var openingCheck: Job? = null
+
+    @Volatile private var formGeneration = 0L
 
     private fun startVerification(host: String) {
         val source = state.value.sites.firstOrNull { it.host == host }?.let { SourceKey.parse(it.sourceId) }
             ?: state.value.builtInSites.firstOrNull { it.host == host }?.source
-        if (source != null) {
-            scope.launch {
-                checks.open(source) { userAgent -> verified(source.id, userAgent) }?.let { ownCheck = it }
-            }
-            return
+            ?: return
+        openingCheck?.cancel()
+        openingCheck = scope.launch {
+            checks.open(source) { userAgent -> verified(source.id, userAgent) }?.let { ownCheck = it }
         }
+    }
+
+    private fun verifyNewSite() {
         val origin = state.value.form as? SiteForm.Add ?: return
+        val host = (origin.stage as? AddStage.Address)?.blockedHost ?: return
+        val generation = formGeneration
         controller.setSetupHost(host)
         var probe: SiteProbeResult? = null
         ownCheck = checks.open(
@@ -153,7 +161,12 @@ class CustomSitesViewModel(
                 title = host,
                 url = "https://$host/",
                 passes = { userAgent -> probeAddTarget(origin, userAgent).also { probe = it }?.clearedChallenge == true },
-                complete = { userAgent -> updateAdd { if (address == origin.address) verified(userAgent, probe) else this } },
+                complete = { userAgent ->
+                    mutableState.update { current ->
+                        val form = current.form as? SiteForm.Add
+                        if (form == null || formGeneration != generation) current else current.copy(form = form.verified(userAgent, probe))
+                    }
+                },
                 dismissed = { controller.setSetupHost(null) },
             ),
         )
@@ -177,6 +190,8 @@ class CustomSitesViewModel(
     }
 
     private fun closeOwnCheck() {
+        openingCheck?.cancel()
+        openingCheck = null
         if (ownCheck != null && checks.opened === ownCheck) checks.close()
         ownCheck = null
     }
@@ -189,6 +204,7 @@ class CustomSitesViewModel(
     }
 
     private fun openForm(form: SiteForm) {
+        formGeneration++
         closeOwnCheck()
         liveEdits.flush()
         controller.setSetupHost(null)
