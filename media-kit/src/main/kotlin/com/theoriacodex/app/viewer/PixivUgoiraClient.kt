@@ -591,8 +591,8 @@ class PixivUgoiraClient constructor(
         val destination = com.theoriacodex.app.media.AnimationExportDestination(context)
         marker?.let { destination.findCompleted(it)?.let { uri -> return@withContext uri } }
         val playback = load(postId, UgoiraSizeBucket.EXPORT).getOrThrow()
-        destination.save(ugoiraMp4FileName(postId = postId, title = title), marker) { descriptor ->
-            encodeUgoiraMp4(playback = playback, outputFileDescriptor = descriptor)
+        destination.save(ugoiraMp4FileName(postId = postId, title = title), marker, checkActive = { ensureActive() }) { descriptor ->
+            encodeUgoiraMp4(playback = playback, outputFileDescriptor = descriptor, checkActive = { ensureActive() })
         }
     }
 

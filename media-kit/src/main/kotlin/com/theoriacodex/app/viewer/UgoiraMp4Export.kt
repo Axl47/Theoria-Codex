@@ -14,6 +14,7 @@ import kotlin.math.roundToInt
 internal fun encodeUgoiraMp4(
     playback: UgoiraPlayback,
     outputFileDescriptor: FileDescriptor,
+    checkActive: () -> Unit = {},
 ) {
     val firstBitmap = playback.frames.firstOrNull()?.bitmap
         ?: throw IOException("Pixiv ugoira has no frames")
@@ -31,45 +32,60 @@ internal fun encodeUgoiraMp4(
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
     }
 
-    val codec = MediaCodec.createEncoderByType(UGOIRA_MP4_MIME_TYPE)
     val muxer = MediaMuxer(outputFileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    val bufferInfo = MediaCodec.BufferInfo()
     val output = UgoiraMuxerOutput(muxer)
-
     try {
-        codec.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        codec.start()
-
-        val presentationTimeUs = encodeFrames(playback, codec, width, height, frameDurationUs) {
-            drainEncoder(codec, bufferInfo, output::onFormatChanged, output::onEncodedSample)
-        }
-
-        val eosIndex = awaitInputBuffer(codec)
-        codec.queueInputBuffer(
-            eosIndex,
-            0,
-            0,
-            presentationTimeUs,
-            MediaCodec.BUFFER_FLAG_END_OF_STREAM,
-        )
-
-        var reachedEnd = false
-        while (!reachedEnd) {
-            reachedEnd = drainEncoder(
-                codec = codec,
-                bufferInfo = bufferInfo,
-                onFormatChanged = output::onFormatChanged,
-                onEncodedSample = output::onEncodedSample,
-            )
+        val codec = MediaCodec.createEncoderByType(UGOIRA_MP4_MIME_TYPE)
+        try {
+            encodeWithCodec(playback, codec, mediaFormat, output, width, height, frameDurationUs, checkActive)
+        } finally {
+            runCatching { codec.stop() }
+            codec.release()
         }
     } finally {
-        runCatching { codec.stop() }
-        codec.release()
-
         if (output.started) {
             runCatching { muxer.stop() }
         }
         muxer.release()
+    }
+}
+
+private fun encodeWithCodec(
+    playback: UgoiraPlayback,
+    codec: MediaCodec,
+    mediaFormat: MediaFormat,
+    output: UgoiraMuxerOutput,
+    width: Int,
+    height: Int,
+    frameDurationUs: Long,
+    checkActive: () -> Unit,
+) {
+    val bufferInfo = MediaCodec.BufferInfo()
+    codec.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+    codec.start()
+
+    val presentationTimeUs = encodeFrames(playback, codec, width, height, frameDurationUs, checkActive) {
+        drainEncoder(codec, bufferInfo, output::onFormatChanged, output::onEncodedSample)
+    }
+
+    val eosIndex = awaitInputBuffer(codec, checkActive)
+    codec.queueInputBuffer(
+        eosIndex,
+        0,
+        0,
+        presentationTimeUs,
+        MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+    )
+
+    var reachedEnd = false
+    while (!reachedEnd) {
+        checkActive()
+        reachedEnd = drainEncoder(
+            codec = codec,
+            bufferInfo = bufferInfo,
+            onFormatChanged = output::onFormatChanged,
+            onEncodedSample = output::onEncodedSample,
+        )
     }
 }
 
@@ -79,11 +95,13 @@ private fun encodeFrames(
     width: Int,
     height: Int,
     frameDurationUs: Long,
+    checkActive: () -> Unit,
     drain: () -> Unit,
 ): Long {
     var presentationTimeUs = 0L
     val argb = IntArray(width * height)
     playback.frames.forEach { frame ->
+        checkActive()
         val sizedBitmap = if (frame.bitmap.width != width || frame.bitmap.height != height) {
             frame.bitmap.scale(width, height, filter = true)
         } else {
@@ -93,7 +111,7 @@ private fun encodeFrames(
             sizedBitmap.getPixels(argb, 0, width, 0, 0, width, height)
             val repeats = delayToFrameRepeat(frame.delayMs)
             repeat(repeats) {
-                val inputIndex = awaitInputBuffer(codec)
+                val inputIndex = awaitInputBuffer(codec, checkActive)
                 val inputImage = codec.getInputImage(inputIndex)
                     ?: throw IOException("Video encoder did not return input image")
                 inputImage.use {
@@ -211,8 +229,9 @@ private fun writeArgbToImage(
     }
 }
 
-private fun awaitInputBuffer(codec: MediaCodec): Int {
+private fun awaitInputBuffer(codec: MediaCodec, checkActive: () -> Unit): Int {
     while (true) {
+        checkActive()
         val inputIndex = codec.dequeueInputBuffer(UGOIRA_CODEC_TIMEOUT_US)
         if (inputIndex >= 0) {
             return inputIndex

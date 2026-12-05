@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -137,7 +138,7 @@ internal class AndroidPostDownloadBackend(
                     throw DownloadPreparationException(error.message.orEmpty(), error)
                 }
                 withContext(Dispatchers.IO) {
-                    destination.save(clipFileName(request.post, clip.range), request.marker) { descriptor ->
+                    destination.save(clipFileName(request.post, clip.range), request.marker, checkActive = { ensureActive() }) { descriptor ->
                         encoded.inputStream().use { input -> input.copyTo(FileOutputStream(descriptor)) }
                     }
                 }

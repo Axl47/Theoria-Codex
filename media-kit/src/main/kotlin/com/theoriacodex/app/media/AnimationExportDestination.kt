@@ -22,15 +22,15 @@ internal class AnimationExportDestination(private val context: Context) {
 
     fun findCompleted(marker: String): Uri? = findCompletedKey(markerKey(marker))
 
-    fun save(fileName: String, marker: String?, encode: (FileDescriptor) -> Unit): Uri {
+    fun save(fileName: String, marker: String?, checkActive: () -> Unit = {}, encode: (FileDescriptor) -> Unit): Uri {
         val key = marker?.let(::markerKey)
         key?.let { findCompletedKey(it)?.let { uri -> return uri } }
         return try {
-            savePublic(fileName, key, encode)
+            savePublic(fileName, key, checkActive, encode)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             key?.let { findCompletedKey(it)?.let { uri -> return uri } }
-            savePrivate(fileName, key, encode)
+            savePrivate(fileName, key, checkActive, encode)
         }
     }
 
@@ -71,7 +71,7 @@ internal class AnimationExportDestination(private val context: Context) {
         }
     }
 
-    private fun savePublic(fileName: String, key: String?, encode: (FileDescriptor) -> Unit): Uri {
+    private fun savePublic(fileName: String, key: String?, checkActive: () -> Unit, encode: (FileDescriptor) -> Unit): Uri {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -87,6 +87,7 @@ internal class AnimationExportDestination(private val context: Context) {
                 encode(it.fileDescriptor)
                 it.fileDescriptor.sync()
             } ?: throw IOException("Could not open animation export")
+            checkActive()
             val publish = ContentValues().apply {
                 key?.let { put(MediaStore.Video.VideoColumns.DESCRIPTION, description(it, complete = true)) }
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -106,7 +107,7 @@ internal class AnimationExportDestination(private val context: Context) {
         key?.let { "ugoira-export-$it.mp4" } ?: fileName,
     )
 
-    private fun savePrivate(fileName: String, key: String?, encode: (FileDescriptor) -> Unit): Uri {
+    private fun savePrivate(fileName: String, key: String?, checkActive: () -> Unit, encode: (FileDescriptor) -> Unit): Uri {
         val destination = privateFile(fileName, key)
         val directory = requireNotNull(destination.parentFile)
         val created = !directory.exists()
@@ -117,6 +118,7 @@ internal class AnimationExportDestination(private val context: Context) {
         try {
             encode(output.fd)
             output.fd.sync()
+            checkActive()
             atomic.finishWrite(output)
             published = true
             if (!destination.isFile || destination.length() <= 0) throw IOException("Could not publish private animation export")

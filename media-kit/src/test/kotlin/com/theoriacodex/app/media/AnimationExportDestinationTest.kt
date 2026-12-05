@@ -129,6 +129,34 @@ class AnimationExportDestinationTest {
         assertTrue(provider.includedPending)
     }
 
+    @Test fun `cancelled encoding deletes its pending row without publishing or falling back`() {
+        val destination = AnimationExportDestination(context)
+        val result = runCatching {
+            destination.save("cancelled.mp4", marker) {
+                write(it, "partial")
+                throw kotlinx.coroutines.CancellationException()
+            }
+        }
+        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(1, provider.inserts)
+        assertEquals(0, provider.rowCount)
+        assertTrue(temp.root.listFiles().isNullOrEmpty())
+        assertNull(destination.findCompleted(marker))
+    }
+
+    @Test fun `a cancellation that arrives after encoding finished still deletes the row instead of publishing it`() {
+        val destination = AnimationExportDestination(context)
+        val result = runCatching {
+            destination.save("late.mp4", marker, checkActive = { throw kotlinx.coroutines.CancellationException() }) {
+                write(it, "complete")
+            }
+        }
+        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(0, provider.rowCount)
+        assertTrue(temp.root.listFiles().isNullOrEmpty())
+        assertNull(destination.findCompleted(marker))
+    }
+
     @Test fun `private fallback is atomically completed and reconciled by marker`() {
         provider.failInsert = true
         val destination = AnimationExportDestination(context)
@@ -171,6 +199,7 @@ class AnimationExportDestinationTest {
         var failInsert = false
         var losePublishAcknowledgement = false
         var includedPending = false
+        val rowCount get() = rows.size
         override fun query(uri: Uri, projection: Array<out String>?, queryArgs: Bundle?,
             cancellationSignal: CancellationSignal?): Cursor {
             val include = queryArgs?.getInt(MediaStore.QUERY_ARG_MATCH_PENDING) == MediaStore.MATCH_INCLUDE
