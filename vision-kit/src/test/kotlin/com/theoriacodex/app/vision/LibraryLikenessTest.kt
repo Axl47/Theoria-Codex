@@ -144,6 +144,27 @@ class LibraryLikenessTest {
             }
         }
 
+    @Test fun `save likeness reads one post's own picture, analysing only when allowed, and several posts by the mean of what is known (ADR 0243)`() =
+        runTest {
+            signatures.codex("a", "x", null, vector(1f, 0f))
+            signatures.codex("b", "y", null, vector(0f, 1f))
+            signatures.stored[id("stored")] = StoredSignature(null, true, vector(1f, 0f))
+            remembered[id("seen")] = PictureResult.Analysed(emptyList(), vector(0f, 1f))
+            val engine = engine()
+
+            assertEquals(1f, engine.saveLikeness(listOf(post("stored")), analyse = false, setOf("a", "b")).getValue("a").single(), 0.01f)
+            assertTrue(engine.saveLikeness(listOf(post("new")), analyse = false, setOf("a", "b")).isEmpty())
+            assertTrue(analysed.isEmpty())
+            analysis = PictureResult.Analysed(emptyList(), vector(0f, 1f))
+            assertEquals(1f, engine.saveLikeness(listOf(post("new")), analyse = true, setOf("a", "b")).getValue("b").single(), 0.01f)
+            val mean = engine.saveLikeness(listOf(post("stored"), post("seen"), post("unknown")), analyse = true, setOf("a", "b"))
+            assertEquals(0.707f, mean.getValue("a").single(), 0.02f)
+            assertEquals(0.707f, mean.getValue("b").single(), 0.02f)
+            assertEquals(1, analysed.size)
+            ready.value = false
+            assertTrue(engine.saveLikeness(listOf(post("stored")), analyse = true, setOf("a")).isEmpty())
+        }
+
     @Test fun `a scan cancelled between pages stops and the next call answers in full (ADR 0243)`() {
         val scope = TestScope(StandardTestDispatcher())
         signatures.stored[id("seed")] = StoredSignature(null, true, vector(1f, 0f))

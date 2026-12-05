@@ -18,6 +18,7 @@ import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.NEAR_COPY_LIKENESS
 import com.theoriacodex.domain.vision.NEAR_COPY_MAX_DISTANCE
 import com.theoriacodex.domain.vision.PictureLikeness
+import com.theoriacodex.domain.vision.SAVE_LIKENESS_PER_CODEX
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,13 +59,16 @@ class LibraryLikeness(
 
     override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int): Map<String, List<Float>> =
         withContext(dispatcher) {
-            if (!isCurrent(modelId) || codexIds.isEmpty() || perCodex <= 0) return@withContext emptyMap()
-            val seed = PictureVector.of(embedding) ?: return@withContext emptyMap()
-            val best = HashMap<String, MutableList<Float>>()
-            codices(codexIds, modelId) { row ->
-                PictureVector.of(row.embedding)?.let(seed::likeness)?.let { best.getOrPut(row.codexId, ::ArrayList).keepBest(it, perCodex) }
-            }
-            if (isCurrent(modelId)) best else emptyMap()
+            PictureVector.of(embedding)?.let { codexScores(it, modelId, codexIds, perCodex) }.orEmpty()
+        }
+
+    override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> =
+        withContext(dispatcher) {
+            if (!ready.value || posts.isEmpty()) return@withContext emptyMap()
+            val model = modelId()
+            val seed = posts.singleOrNull()?.let { post -> (seed(post, signatures.signature(post.id, model), analyse) as? SeedLook.Found)?.vector }
+                ?: meanOfKnown(posts.takeIf { it.size > 1 }.orEmpty(), model)
+            seed?.let { codexScores(it, model, codexIds, SAVE_LIKENESS_PER_CODEX) }.orEmpty()
         }
 
     override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Set<PostId> =
@@ -82,6 +86,25 @@ class LibraryLikeness(
         }
 
     private fun isCurrent(model: String) = ready.value && modelId() == model
+
+    private suspend fun codexScores(seed: PictureVector, model: String, codexIds: Set<String>, perCodex: Int): Map<String, List<Float>> {
+        if (!isCurrent(model) || codexIds.isEmpty() || perCodex <= 0) return emptyMap()
+        val best = HashMap<String, MutableList<Float>>()
+        codices(codexIds, model) { row ->
+            PictureVector.of(row.embedding)?.let(seed::likeness)?.let { best.getOrPut(row.codexId, ::ArrayList).keepBest(it, perCodex) }
+        }
+        return if (isCurrent(model)) best else emptyMap()
+    }
+
+    private suspend fun meanOfKnown(posts: List<Post>, model: String): PictureVector? {
+        val known = posts.mapNotNull { post ->
+            (signatures.signature(post.id, model)?.embedding ?: (remembered(post.id) as? PictureResult.Analysed)?.embedding)
+                ?.takeIf { PictureVector.of(it) != null }?.let(PictureEmbedding::decode)
+        }
+        val usable = known.filter { it.size == known.firstOrNull()?.size }
+        if (usable.isEmpty()) return null
+        return PictureVector.of(PictureEmbedding.encode(combineEmbeddings(usable, List(usable.size) { 1 })))
+    }
 
     private suspend fun rankLibrary(seed: PictureVector, model: String, skip: Set<PostId>): List<Scored>? {
         val scored = ArrayList<Scored>()

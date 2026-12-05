@@ -26,8 +26,19 @@ interface PictureLikeness {
     suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int): Map<String, List<Float>>
 
     suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Set<PostId>
+
+    suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> = emptyMap()
 }
 
 const val NEAR_COPY_LIKENESS = 0.95f
 
 const val NEAR_COPY_MAX_DISTANCE = 16
+
+const val SAVE_LIKENESS_PER_CODEX = 3
+
+const val SAVE_LIKENESS_FLOOR = 0.80
+
+const val SAVE_LIKENESS_SPAN = 0.15
+
+fun saveVisualEvidence(best: List<Float>): Double =
+    if (best.isEmpty()) 0.0 else ((best.average() - SAVE_LIKENESS_FLOOR) / SAVE_LIKENESS_SPAN).coerceIn(0.0, 1.0)

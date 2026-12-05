@@ -4,6 +4,10 @@ import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.vision.LibraryCopy
+import com.theoriacodex.domain.vision.LikenessSearch
+import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PredictedTag
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,6 +94,39 @@ class CodexSaveRelevanceLoaderTest {
         runCurrent()
 
         assertTrue(scores.single().getValue("target") > 0.0)
+    }
+
+    @Test fun `tag scores come first, the picture is analysed only once a Save entry asks, and a close look lifts its Codex (ADR 0243)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex("target", "Target")
+        repository.ensureCodex("lookalikes", "Look-alikes")
+        val asked = mutableListOf<Boolean>()
+        val likeness = object : PictureLikeness {
+            override val ready = MutableStateFlow(true)
+            override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
+            override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
+            override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
+            override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) = emptySet<PostId>()
+            override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> {
+                asked += analyse
+                return if (analyse) mapOf("lookalikes" to listOf(0.97f)) else emptyMap()
+            }
+        }
+        val loader = CodexSaveRelevanceLoader(repository, backgroundScope, StandardTestDispatcher(testScheduler), likeness = likeness) {
+            MutableStateFlow(mapOf("target" to saved("cat"), "lookalikes" to listOf(post("dog", "dog"), post("bird", "bird"))))
+        }
+        val posts = listOf(post("one", "cat"))
+        val scores = mutableListOf<Map<String, Double>>()
+
+        backgroundScope.launch { loader.observe(posts, null).collect { scores += it } }
+        runCurrent()
+        assertEquals(listOf(false), asked)
+        assertEquals(mapOf("target" to match, "lookalikes" to 0.0), scores.last())
+
+        backgroundScope.launch { loader.observe(posts, null, analyse = true).collect() }
+        runCurrent()
+        assertEquals(listOf(false, true), asked)
+        assertTrue(scores.last().getValue("lookalikes") > scores.last().getValue("target"))
     }
 
     private fun post(id: String, tag: String): Post = testPost(sourcePostId = id, canonicalTags = listOf(tag))

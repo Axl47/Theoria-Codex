@@ -1,16 +1,19 @@
 package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.search.state.emptySearchQuery
+import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.PostTaxonomyTerm
+import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
+import com.theoriacodex.domain.vision.saveVisualEvidence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -147,6 +150,38 @@ class CodexSaveRelevanceTest {
         }
         val cats = CodexSaveRelevance(incoming, query("cat")).scoreEach(reused)
         assertTrue(cats.getValue("cats") > cats.getValue("yellow"))
+    }
+
+    @Test fun `a near-copy Codex outranks one saved to a minute ago, a weak look-alike does not, and no look reaches a recorded search save (ADR 0243)`() {
+        val incoming = listOf(post("incoming", listOf("cat")))
+        val library = SavedLibrary(
+            mapOf("copies" to collection(3, listOf("dog"), "c"), "recent" to collection(3, listOf("bird"), "r"), "weak" to collection(3, listOf("fish"), "w")),
+        )
+        val visual = codexVisualEvidence(mapOf("copies" to listOf(0.97f, 0.96f, 0.95f), "weak" to listOf(0.845f)))
+        val codices = listOf("recent", "weak", "copies").map { Codex(it, it, 0) }
+        val now = 10_000_000L
+        fun ranked(scores: Map<String, Double>, saves: SearchSaveMemory? = null, search: Query? = null) =
+            rankSaveTargets(codices, "profile-main", emptySet(), scores, saves, search, mapOf("recent" to now - 60_000), nowEpochMs = now).suggestions.map { it.codexId }
+
+        assertEquals(listOf("copies", "recent", "weak"), ranked(CodexSaveRelevance(incoming).scoreEach(library, visual)))
+        assertEquals(listOf("recent", "weak", "copies"), ranked(CodexSaveRelevance(incoming).scoreEach(library)))
+        val search = query("cat")
+        val saves = SearchSaveMemory().apply { record(search, "weak") }
+        assertEquals("weak", ranked(CodexSaveRelevance(incoming, search).scoreEach(library, visual), saves, search).first())
+        assertTrue(CodexSaveRelevance(incoming).scoreEach(library, mapOf("copies" to 1.0)).values.all { it < SEARCH_SAVE_TIER })
+    }
+
+    @Test fun `visual evidence rises from a same-kind picture to a copy, and none means today's scores exactly (ADR 0243)`() {
+        assertEquals(0.0, saveVisualEvidence(listOf(0.8f, 0.7f)), 1e-6)
+        assertEquals(0.5, saveVisualEvidence(listOf(0.875f)), 1e-6)
+        assertEquals(1.0, saveVisualEvidence(listOf(0.99f, 0.95f)), 1e-6)
+        assertEquals(null, codexVisualEvidence(emptyMap()))
+        val incoming = listOf(post("incoming", listOf("yellow", "cat")))
+        val library = SavedLibrary(mapOf("a" to collection(2, listOf("yellow")), "b" to collection(5, listOf("cat", "dog"), "b")))
+        for (search in listOf(null, query("yellow"))) {
+            val relevance = CodexSaveRelevance(incoming, search)
+            assertEquals(library.codexIds.associateWith { relevance.score(if (it == "a") collection(2, listOf("yellow")) else collection(5, listOf("cat", "dog"), "b"), library.rarity) }, relevance.scoreEach(library, null))
+        }
     }
 
     private fun query(vararg tags: String) = emptySearchQuery().withIncludeTermsAsRequired(tags.map(::SearchTerm))
