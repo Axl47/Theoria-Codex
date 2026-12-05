@@ -9,22 +9,26 @@ internal class SpoolFiles(
     private val maxAgeMs: Long,
     private val clock: () -> Long,
 ) {
-    private val inherited by lazy { onDisk().filter { '.' !in it.name && fresh(it) }.mapTo(HashSet(), File::getName) }
+    private val inherited: MutableMap<String, File> by lazy {
+        onDisk().mapNotNull { file -> adoptionRank(file)?.takeIf { fresh(file) }?.let { rank -> file to rank } }
+            .groupBy { (file, _) -> keyOf(file) }
+            .mapValuesTo(HashMap()) { (_, ranked) -> ranked.maxBy { (_, rank) -> rank }.first }
+    }
 
-    fun claimInherited(key: String): Boolean = inherited.remove(key)
+    fun claimInherited(key: String): File? = inherited.remove(key)
 
     fun inherits(key: String): Boolean = key in inherited
 
     fun prepare(
         key: String,
         generation: Long,
-        wasInherited: Boolean,
+        earlierRun: File?,
         doomedHere: List<SpoolEntry>,
         seed: (File) -> Boolean,
     ): Pair<File, Long?> {
         directory.mkdirs()
         val plain = File(directory, key)
-        val adoptable = wasInherited && fresh(plain)
+        val adoptable = earlierRun != null && fresh(earlierRun) && (earlierRun == plain || earlierRun.renameTo(plain))
         ofKey(key) { file -> adoptable && file == plain || doomedHere.any { it.owns(file) } }.forEach(File::delete)
         val plainFree = doomedHere.none { it.owns(plain) } && !plain.exists()
         val final = if (adoptable || plainFree) plain else File(directory, "$key.$generation$FINAL_SUFFIX")
@@ -60,6 +64,9 @@ internal class SpoolFiles(
         val bytes = files.sumOf(File::length)
         return bytes.takeIf { files.all(File::exists) }
     }
+
+    private fun adoptionRank(file: File): Long? =
+        if ('.' !in file.name) 0L else file.name.removeSuffix(FINAL_SUFFIX).takeIf { it != file.name }?.substringAfter('.')?.toLongOrNull()
 
     private fun media(file: File): Boolean = runCatching { validateOfflineMediaFile(file) }.isSuccess
 }

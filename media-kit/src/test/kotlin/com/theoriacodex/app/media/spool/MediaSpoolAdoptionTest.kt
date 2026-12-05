@@ -173,6 +173,33 @@ class MediaSpoolAdoptionTest {
             dying.cancel()
         }
 
+    @Test
+    fun `after process death the newest replacement is adopted and every doomed file before it is deleted unserved, even one the delay patch made fresh again (ADR 0237)`() =
+        spoolTest {
+            val directory = temporary.newFolder()
+            val dying = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val first = spool(directory, owner = dying)
+            val (plainReader, _, _) = holdComplete(first, dying)
+            plainReader.discard(plainReader.view)
+            host.bytes = gif(SMALL, seed = 3)
+            val (generationReader, _, _) = holdComplete(first, dying)
+            val doomedGeneration = generationReader.awaitComplete()
+            generationReader.discard(generationReader.view)
+            host.bytes = repaired
+            val newest = first.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+            patchDelays(generationReader)
+            first.awaitQuiescent()
+            assertTrue("the doomed generation is fresh again and newer than the replacement", doomedGeneration.lastModified() >= newest.lastModified())
+            assertEquals(3, directory.list().orEmpty().size)
+            val requestsBefore = host.requests.size
+
+            assertAdopts(spool(directory), repaired)
+
+            assertEquals("the restart sent no request", requestsBefore, host.requests.size)
+            assertEquals(listOf(request.key), directory.list().orEmpty().toList())
+            dying.cancel()
+        }
+
     private suspend fun assertDownloads(spool: MediaSpool, wanted: SpoolRequest) {
         val (origin, bytes) = spool.open(wanted, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete().readBytes() }
         assertEquals("the open downloaded", SpoolOrigin.STARTED, origin)

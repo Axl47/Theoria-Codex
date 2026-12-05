@@ -360,14 +360,14 @@ internal class MediaSpool(
         waiters: MutableList<PendingAttach>,
     ): KeyOp {
         val request = lead.request
-        val wasInherited = files.claimInherited(request.key)
+        val inherited = files.claimInherited(request.key)
         val doomedHere = doomedOf(request.key)
         return launchOpLocked(request.key, KeyOpKind.PREPARE, waiters, null, lead.look) { op ->
             var prepared: SpoolEntry? = null
             var failure: Throwable? = null
             try {
                 if (replaced != null) retire(replaced, replacedDriver)
-                prepared = newEntry(request, lead.seed, lead.transfer, wasInherited, doomedHere)
+                prepared = newEntry(request, lead.seed, lead.transfer, inherited, doomedHere)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (thrown: Throwable) {
@@ -587,11 +587,11 @@ internal class MediaSpool(
         request: SpoolRequest,
         seed: (File) -> Boolean,
         transfer: AdmissionTransfer,
-        wasInherited: Boolean,
+        inherited: File?,
         doomedHere: List<SpoolEntry>,
     ): SpoolEntry {
         val generation = generations.incrementAndGet()
-        val (final, length) = files.prepare(request.key, generation, wasInherited, doomedHere) { seeded ->
+        val (final, length) = files.prepare(request.key, generation, inherited, doomedHere) { seeded ->
             timed(SpoolLockSite.SEED) { runCatching { seed(seeded) }.getOrDefault(false) }
         }
         val complete = length?.let { SpoolState.complete(it, policy) }
