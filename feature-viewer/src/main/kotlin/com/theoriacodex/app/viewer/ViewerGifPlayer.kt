@@ -51,9 +51,12 @@ import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ViewerGifPlayer(
@@ -66,10 +69,9 @@ internal fun ViewerGifPlayer(
     loadingPreview: (@Composable () -> Unit)? = null,
 ) {
     val state = remember(locations, controls.loadGeneration) { ViewerGifState(locations) }
-    ViewerGifLoadEffect(state, sourceKey, locations, controls.isActive)
+    ViewerGifLoadEffect(state, sourceKey, locations, controls.isActive, events)
     val activeOwner = state.activeOwner(controls.restartRequest)
     ViewerGifReadinessEffect(state, controls.restartRequest, controls.isActive, events)
-    ViewerGifLengthEffect(state, events)
     ViewerGifLoadingSlot(activeOwner != null && state.paintedBy == activeOwner, modifier, loadingPreview) {
         ViewerGifContent(state, sourceKey, mediaModifier, controls, events)
     }
@@ -127,17 +129,6 @@ private fun ViewerGifReadinessEffect(state: ViewerGifState, restartRequest: Long
     }
 }
 
-@Composable
-private fun ViewerGifLengthEffect(state: ViewerGifState, events: ViewerRendererEvents) {
-    val latestEvents by rememberUpdatedState(events)
-    LaunchedEffect(state) {
-        snapshotFlow { state.reportedLength?.takeIf { (owner) -> owner != state.streamed?.owner } }.filterNotNull().collect { (_, durationMs) ->
-            state.reportedLength = null
-            latestEvents.onDurationWithdrawn(durationMs)
-        }
-    }
-}
-
 private class ViewerGifState(locations: List<String>) {
     var movie by mutableStateOf<ViewerGifDecoded<Movie>?>(null)
     var streamed by mutableStateOf<StreamedViewerGif?>(null)
@@ -151,14 +142,25 @@ private class ViewerGifState(locations: List<String>) {
     var start: MediaStart? = null
     var display: ViewerGifRecord? = null
 
+    fun showStreamed(next: StreamedViewerGif?, load: CoroutineScope, withdraw: (Long) -> Unit) {
+        streamed = next
+        if (load.isActive) load.launch(start = CoroutineStart.ATOMIC) { takeWithdrawnLength()?.let(withdraw) }
+    }
+
+    private fun takeWithdrawnLength(): Long? = reportedLength?.takeIf { (owner) -> owner != streamed?.owner }?.let { (_, durationMs) ->
+        reportedLength = null
+        durationMs
+    }
+
     fun activeOwner(restartRequest: Long): ViewerGifOwner? = movie?.owner ?: streamed?.owner
         ?: fallbackLocations.getOrNull(fallbackIndex)?.takeIf { !loading && !failed }?.let { ViewerGifOwner.Fallback(it, restartRequest) }
 }
 
 @Composable
-private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locations: List<String>, current: Boolean) {
+private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locations: List<String>, current: Boolean, events: ViewerRendererEvents) {
     val context = LocalContext.current
     val isCurrent by rememberUpdatedState(current)
+    val latestEvents by rememberUpdatedState(events)
     LaunchedEffect(current, source, locations) { if (current) markCurrentViewerGifs(context, source, locations) }
     DisposableEffect(state) { onDispose { state.start?.finish() } }
     LaunchedEffect(state, source) {
@@ -167,16 +169,17 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
         state.start = start
         val display = ViewerGifRecord(start)
         state.display = display
+        val show: (StreamedViewerGif?) -> Unit = { next -> state.showStreamed(next, this) { latestEvents.onDurationWithdrawn(it) } }
         var loaded: GifMovieLoadResult? = null
         val rejected = mutableSetOf<String>()
         for (attempt in 1..GIF_MOVIE_LOAD_ATTEMPTS) {
-            loaded = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent }, start, display, rejected) { state.streamed = it }
+            loaded = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent }, start, display, rejected, show)
             if (loaded != null || rejected.containsAll(locations)) break
             if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
         }
         if (loaded != null) start.loaded()
         state.movie = loaded?.movie
-        state.streamed = null
+        show(null)
         state.loading = false
     }
 }

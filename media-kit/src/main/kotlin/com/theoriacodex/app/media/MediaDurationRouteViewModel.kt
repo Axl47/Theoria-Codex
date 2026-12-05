@@ -43,6 +43,7 @@ class MediaDurationRouteViewModel(
     private val environmentIdentity = "$routeIdentity:environment"
     private val demandLock = Mutex()
     private val playerDurationLock = Mutex()
+    private val publishedPlayerDurations = mutableMapOf<MediaDurationKey, Long>()
     private var requestedContentIdentity: String? = null
     private var requestedPostsReference: List<Post>? = null
     private var requestedSnapshot = MediaDurationPostSnapshot.EMPTY
@@ -217,13 +218,18 @@ class MediaDurationRouteViewModel(
     }
 
     fun publishPlayerDuration(post: Post, durationMs: Long) = withPlayerDuration(post, durationMs) { key ->
-        if (coordinator.states.value[key] !is MediaDurationState.Known) {
+        if (coordinator.states.value[key] !is MediaDurationState.Known &&
             coordinator.publishKnown(key, durationMs, MediaDurationProvenance.ACTIVE_PLAYER)
+        ) {
+            publishedPlayerDurations[key] = durationMs
         }
     }
 
     fun withdrawPlayerDuration(post: Post, durationMs: Long) = withPlayerDuration(post, durationMs) { key ->
-        coordinator.withdrawKnown(key, durationMs, MediaDurationProvenance.ACTIVE_PLAYER)
+        if (publishedPlayerDurations[key] == durationMs) {
+            publishedPlayerDurations.remove(key)
+            coordinator.withdrawKnown(key, durationMs, MediaDurationProvenance.ACTIVE_PLAYER)
+        }
     }
 
     private fun withPlayerDuration(post: Post, durationMs: Long, change: suspend (MediaDurationKey) -> Unit) {

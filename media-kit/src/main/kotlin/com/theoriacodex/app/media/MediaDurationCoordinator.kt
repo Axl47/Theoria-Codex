@@ -91,6 +91,7 @@ class MediaDurationCoordinator(
     private val traceCookie = AtomicInteger(0)
     private var gate = DurationExecutionGate(lifecycleStarted = false, scrollIdle = true)
     private var hadOutstandingWork = false
+    private var withdrawals = 0L
 
     val states: StateFlow<Map<MediaDurationKey, MediaDurationState>> = mutableStates.asStateFlow()
 
@@ -110,13 +111,15 @@ class MediaDurationCoordinator(
 
         if (animatedDurationMs(post) != null) return
 
-        val shouldLoadStoredState = lock.withLock {
-            demand.key !in retainedStates &&
-                demand.key !in active &&
-                !scheduler.contains(demand.key) && !deferredDemands.contains(demand.key)
+        val (shouldLoadStoredState, withdrawalsBefore) = lock.withLock {
+            (
+                demand.key !in retainedStates &&
+                    demand.key !in active &&
+                    !scheduler.contains(demand.key) && !deferredDemands.contains(demand.key)
+                ) to withdrawals
         }
         val storedState = if (shouldLoadStoredState) loadStoredState(demand.key) else null
-        return lock.withLock { submitLocked(post, demand, storedState) }
+        return lock.withLock { submitLocked(post, demand, storedState.takeIf { withdrawals == withdrawalsBefore }) }
     }
 
     private fun submitLocked(
@@ -228,11 +231,12 @@ class MediaDurationCoordinator(
         key: MediaDurationKey,
         durationMs: Long,
         provenance: MediaDurationProvenance,
-    ) = withContext(coordinationContext) {
+    ): Boolean = withContext(coordinationContext) {
         require(durationMs > 0L) { "Published duration must be positive" }
         val state = MediaDurationState.Known(durationMs, provenance)
         val changed = lock.withLock { publishKnownLocked(key, state) }
         if (changed) persistState(key, state)
+        changed
     }
 
     suspend fun withdrawKnown(
@@ -241,10 +245,11 @@ class MediaDurationCoordinator(
         provenance: MediaDurationProvenance,
     ) = withContext(coordinationContext) {
         val state = MediaDurationState.Known(durationMs, provenance)
-        val withdrawn = lock.withLock {
-            (retainedStates[key] == state).also { matches -> if (matches) removeStateLocked(key) }
+        forgetStoredState(key, state)
+        lock.withLock {
+            withdrawals++
+            if (retainedStates[key] == state) removeStateLocked(key)
         }
-        if (withdrawn) forgetStoredState(key)
     }
 
     override fun close() {
@@ -390,10 +395,11 @@ class MediaDurationCoordinator(
         }
     }
 
-    private suspend fun forgetStoredState(key: MediaDurationKey) {
+    private suspend fun forgetStoredState(key: MediaDurationKey, state: MediaDurationState) {
         val repository = durationRepository ?: return
+        val storedState = state.toStoredState() ?: return
         runCatchingExceptionsPreservingCancellation {
-            repository.delete(key.toStoredKey())
+            repository.deleteIfUnchanged(key.toStoredKey(), storedState)
         }
     }
 

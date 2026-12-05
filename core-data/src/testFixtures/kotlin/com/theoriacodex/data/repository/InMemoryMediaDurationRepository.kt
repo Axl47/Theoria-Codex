@@ -33,8 +33,8 @@ class InMemoryMediaDurationRepository(
         }
     }
 
-    override suspend fun delete(key: StoredMediaDurationKey) {
-        lock.withLock { records.remove(key) }
+    override suspend fun deleteIfUnchanged(key: StoredMediaDurationKey, expected: StoredMediaDurationState) {
+        lock.withLock { if (records[key]?.state == expected) records.remove(key) }
     }
 
     private fun pruneLocked() {
