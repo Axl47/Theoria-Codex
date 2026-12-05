@@ -24,8 +24,9 @@ internal class HitomiPostMapper(
         val resolvedCandidates = filesToResolve.associateWith { file -> candidatesFor(file) }
         val poster = posterFile?.let { file ->
             val candidates = resolvedCandidates[file].orEmpty()
-            val fullSize = imageRef(file, candidates, metadata.animated, preview = true)
-            if (metadata.animated) fullSize else fullSize.thumbnailFirst(thumbnailUrls(file, candidates, HitomiThumbnail.CARD))
+            val animated = metadata.isAnimated(file)
+            val fullSize = imageRef(file, candidates, animated, preview = true)
+            if (animated) fullSize else fullSize.thumbnailFirst(thumbnailUrls(file, candidates, HitomiThumbnail.CARD))
         } ?: EMPTY_IMAGE_REF
         val media = mediaRefs(metadata, sparse, resolvedCandidates)
         val creatorProfiles = metadata.creators
@@ -74,9 +75,10 @@ internal class HitomiPostMapper(
         if (video != null) return listOf(video)
         return metadata.files.map { file ->
             val fileCandidates = candidates[file].orEmpty()
-            imageRef(file, fileCandidates, metadata.animated, preview = false).copy(
+            val animated = metadata.isAnimated(file)
+            imageRef(file, fileCandidates, animated, preview = false).copy(
                 thumbnailUrl = thumbnailUrls(file, fileCandidates, HitomiThumbnail.PAGE).firstOrNull()
-                    .takeUnless { metadata.animated },
+                    .takeUnless { animated },
             )
         }
     }
