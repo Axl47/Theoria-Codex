@@ -1,6 +1,5 @@
 package com.theoriacodex.domain.series
 
-import com.theoriacodex.domain.encoding.asciiHost
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -19,17 +18,6 @@ fun storedRepoAddress(url: String): String {
 }
 
 private val LEGACY_REPO_FILES = listOf("index.min.json", "repo.json")
-
-fun repoHost(url: String): String? {
-    val rest = url.trim().takeIf { it.startsWith(HTTPS_PREFIX) }?.substring(HTTPS_PREFIX.length) ?: return null
-    val authorityEnd = rest.indexOfFirst { it in AUTHORITY_ENDS }.takeIf { it >= 0 } ?: rest.length
-    val authority = rest.substring(0, authorityEnd).substringAfterLast('@')
-    val host = if (authority.startsWith('[')) authority.substringBefore(']') + "]" else authority.substringBefore(':')
-    return asciiHost(host)
-}
-
-private const val HTTPS_PREFIX = "https://"
-private const val AUTHORITY_ENDS = "/\\?#"
 
 data class RepoExtension(
     val repo: String,

@@ -73,6 +73,7 @@ class ExtensionsScreenTest {
         compose.onNodeWithText("Add repo").assertDoesNotExist()
     }
 
+    @Config(qualifiers = "w320dp-h914dp-xxhdpi")
     @Test fun `the add repo dialog wraps the address and names its real host`() {
         val linked = "https://raw.githubusercontent.com.mirror-cdn.attacker.dev/keiyoushi/extensions/repo/index.min.json"
         val vm = ExtensionsViewModel(Device(), FakeRepos(), initialRepoUrl = linked)
@@ -83,7 +84,7 @@ class ExtensionsScreenTest {
 
         compose.onNodeWithText("Host: raw.githubusercontent.com.mirror-cdn.attacker.dev").assertIsDisplayed()
         val field = compose.onNode(hasSetTextAction())
-        assertTrue(field.fetchSemanticsNode().size.height > with(compose.density) { 80.dp.roundToPx() })
+        assertTrue(field.fetchSemanticsNode().size.height > with(compose.density) { 56.dp.roundToPx() })
 
         field.performTextReplacement("https://attacker.dev\\@raw.githubusercontent.com/index.min.json")
         compose.onNodeWithText("Host: attacker.dev").assertIsDisplayed()

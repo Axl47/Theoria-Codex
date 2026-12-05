@@ -60,7 +60,8 @@ import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.languageName
 import com.theoriacodex.domain.series.languagePart
-import com.theoriacodex.domain.series.repoHost
+import com.theoriacodex.domain.series.storedRepoAddress
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal const val REPOS_TITLE = "Repos"
 internal const val BROWSE_TITLE = "Get extensions"
@@ -113,6 +114,8 @@ private fun RepoRow(repo: ExtensionRepo, problem: String?, onRemove: () -> Unit,
         },
     )
 }
+
+internal fun repoHost(url: String): String? = storedRepoAddress(url).toHttpUrlOrNull()?.takeIf { it.isHttps }?.host
 
 @Composable
 private fun AddRepoDialog(ask: AddRepo, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
