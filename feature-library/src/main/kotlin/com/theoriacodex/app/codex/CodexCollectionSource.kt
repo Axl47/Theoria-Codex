@@ -5,6 +5,7 @@ import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.CodexItem
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.Post
@@ -106,12 +107,18 @@ fun observeCodexCleaningCopies(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ): Flow<Map<String, Set<PostId>>> {
     if (comparisonIds.isEmpty()) return flowOf(emptyMap())
-    val owner = ProfileLibraryIds.ownerOf(targetId)
     return combine((listOf(targetId) + comparisonIds).map(repository::observeCodexItems)) { Unit }
         .combine(likeness.ready) { _, ready -> ready }
-        .mapLatest { comparisonIds.associateWith { codexId -> likeness.copyCandidates(owner, targetId, setOf(codexId)) } }
+        .mapLatest { codexCleaningCopies(likeness, targetId, comparisonIds) }
         .flowOn(dispatcher)
         .catch { emit(emptyMap()) }
+}
+
+suspend fun codexCleaningCopies(likeness: PictureLikeness, targetId: String, comparisonIds: Collection<String>): Map<String, Set<PostId>> {
+    val owner = ProfileLibraryIds.ownerOf(targetId)
+    return comparisonIds.associateWith { codexId ->
+        runCatchingPreservingCancellation { likeness.copyCandidates(owner, targetId, setOf(codexId)) }.getOrDefault(emptySet())
+    }
 }
 
 internal fun codexCleaningMatches(target: List<CodexItem>, comparisons: Map<String, List<CodexItem>>): Map<String, Set<PostId>> {

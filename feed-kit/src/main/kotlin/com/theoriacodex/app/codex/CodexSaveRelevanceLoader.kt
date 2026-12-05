@@ -100,24 +100,27 @@ class CodexSaveRelevanceLoader(
 
     private fun start(request: Request): Lookup {
         val lookupScope = CoroutineScope(scope.coroutineContext + Job(scope.coroutineContext[Job]))
-        val own = request.posts.mapNotNull { post -> incoming(post.id)?.let { post.id to it } }.toMap()
         val analysing = MutableStateFlow(false)
-        val scored = library.combine(visualEvidence(request.posts, analysing)) { saved, visual ->
-            val incomingTags = request.posts.mapNotNull { post -> (own[post.id] ?: saved.predicted[post.id])?.let { post.id to it } }
+        val scored = library.combine(looks(request.posts, analysing)) { saved, look ->
+            val incomingTags = request.posts.mapNotNull { post -> (look.tags[post.id] ?: saved.predicted[post.id])?.let { post.id to it } }
             val predicted = saved.predicted.copy(byPost = incomingTags.toMap())
-            CodexSaveRelevance(request.posts, request.query, predicted).takeIf { it.hasSignals || visual != null }?.scoreEach(saved, visual).orEmpty()
+            CodexSaveRelevance(request.posts, request.query, predicted).takeIf { it.hasSignals || look.visual != null }
+                ?.scoreEach(saved, look.visual).orEmpty()
         }.flowOn(scoringDispatcher)
         return Lookup(lookupScope, scored.stateIn(lookupScope, SharingStarted.Eagerly, null), analysing)
     }
 
-    private fun visualEvidence(posts: List<Post>, analysing: StateFlow<Boolean>): Flow<Map<String, Double>?> {
-        val engine = likeness ?: return flowOf(null)
+    private fun looks(posts: List<Post>, analysing: StateFlow<Boolean>): Flow<Look> {
+        fun look(visual: Map<String, Double>?) = Look(visual, posts.mapNotNull { post -> incoming(post.id)?.let { post.id to it } }.toMap())
+        val engine = likeness ?: return flow { emit(look(null)) }
         val codexIds = library.map { it.codexIds }.distinctUntilChanged()
         return combine(engine.ready, analysing, codexIds, ::Triple).transformLatest { (ready, analyse, ids) ->
-            if (!ready) return@transformLatest emit(null)
-            emit(runCatchingPreservingCancellation { engine.saveLikeness(posts, analyse, ids) }.getOrNull()?.let(::codexVisualEvidence))
-        }.onStart { emit(null) }.distinctUntilChanged()
+            if (!ready) return@transformLatest emit(look(null))
+            emit(look(runCatchingPreservingCancellation { engine.saveLikeness(posts, analyse, ids) }.getOrNull()?.let(::codexVisualEvidence)))
+        }.onStart { emit(look(null)) }.distinctUntilChanged()
     }
+
+    private data class Look(val visual: Map<String, Double>?, val tags: Map<PostId, List<PredictedTag>>)
 
     private data class Request(val posts: List<Post>, val query: Query?)
 

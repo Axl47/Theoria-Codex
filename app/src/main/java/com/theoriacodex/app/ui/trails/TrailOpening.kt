@@ -77,11 +77,12 @@ private suspend fun TheoriaShell.openTrail(
 ): TrailOutcome {
     val origin = navController.currentBackStackEntry
     val replay = origin?.savedStateHandle?.trailReplayAfter(request).orEmpty()
-    val open: suspend (TrailRequest) -> TrailOutcome = { level -> openLevel(level, handoff, marks, origin, replay) }
+    val profile = activeProfileId()
+    val open: suspend (TrailRequest) -> TrailOutcome = { level -> openLevel(level, handoff, marks, Origin(origin, replay, profile)) }
     val opened = if (request is TrailRequest.Similar) {
         openSimilar(
             request, online = features.relatedPosts.supports(request.from.id.source),
-            library = container.pictures?.likeness?.ready?.value == true, open = open,
+            library = { container.pictures?.likeness?.ready?.value == true }, open = open,
         )
     } else {
         open(request)
@@ -93,33 +94,26 @@ private suspend fun TheoriaShell.openTrail(
 internal suspend fun openSimilar(
     request: TrailRequest.Similar,
     online: Boolean,
-    library: Boolean,
+    library: () -> Boolean,
     open: suspend (TrailRequest) -> TrailOutcome,
     onlineTimeoutMs: Long = ONLINE_SIMILAR_TIMEOUT_MS,
 ): TrailOutcome {
-    if (!library) return open(request)
     val fallback = TrailRequest.LibrarySimilar(request.from)
-    if (!online) return open(fallback)
-    val found = withTimeoutOrNull(onlineTimeoutMs) { open(request) } ?: TrailOutcome.Failed
-    if (found == TrailOutcome.Opened) return found
-    val saved = open(fallback)
-    return when {
-        saved == TrailOutcome.Opened -> saved
-        TrailOutcome.Empty in listOf(found, saved) -> TrailOutcome.Empty
-        else -> TrailOutcome.Failed
-    }
+    if (!online) return open(if (library()) fallback else request)
+    val found = if (library()) withTimeoutOrNull(onlineTimeoutMs) { open(request) } ?: TrailOutcome.Failed else open(request)
+    return if (found == TrailOutcome.Opened || !library()) found else open(fallback)
 }
+
+private class Origin(val entry: NavBackStackEntry?, val replay: List<CrumbTag>, val profile: String)
 
 private suspend fun TheoriaShell.openLevel(
     request: TrailRequest,
     handoff: TrailHandoffViewModel,
     marks: () -> BrowsingMetadata?,
-    origin: NavBackStackEntry?,
-    replay: List<CrumbTag>,
+    origin: Origin,
 ): TrailOutcome {
     val parent = routes.viewer.current?.session?.value?.searchVisibilityFilters
-        ?.takeIf { origin?.destination?.route == AppRoute.Viewer } ?: SearchVisibilityFilters()
-    val profile = activeProfileId()
+        ?.takeIf { origin.entry?.destination?.route == AppRoute.Viewer } ?: SearchVisibilityFilters()
     val spec = trailSpec(request, shellTrailSources(), parent) ?: return TrailOutcome.Failed
     val filters = if (request is TrailRequest.LibrarySimilar) {
         libraryTrailFilters(parent)
@@ -141,9 +135,9 @@ private suspend fun TheoriaShell.openLevel(
             ),
         )
         if (session != null) {
-            if (!stillOver(origin, request.from)) throw CancellationException("The screen or post this trail was opened from is gone")
-            if (activeProfileId() != profile) throw CancellationException("The profile changed while the trail opened")
-            handoff.hand(session.sessionId, TrailLevel(spec.label, request.trailKey(), feed, request.crumbTag(), replay))
+            if (!stillOver(origin.entry, request.from)) throw CancellationException("The screen or post this trail was opened from is gone")
+            if (activeProfileId() != origin.profile) throw CancellationException("The profile changed while the trail opened")
+            handoff.hand(session.sessionId, TrailLevel(spec.label, request.trailKey(), feed, request.crumbTag(), origin.replay))
             launchViewer(session, saveContext = false, singleTop = false)
             opened = true
         }

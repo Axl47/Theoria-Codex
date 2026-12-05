@@ -48,14 +48,16 @@ interface VisualSignatureRepository {
 }
 
 interface LibrarySignatures {
-    suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): List<SignatureRow>
+    suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): SignaturePage<SignatureRow>
 
-    suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): List<CodexSignatureRow>
+    suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow>
 
     suspend fun signature(postId: PostId, modelId: String): StoredSignature?
 }
 
 data class LibraryScope(val profileId: String, val codexIds: Set<String>)
+
+class SignaturePage<T>(val rows: List<T>, val next: Long?)
 
 class SignatureRow(val rowId: Long, val postId: PostId, val hash: Long?, val embedding: ByteArray?)
 

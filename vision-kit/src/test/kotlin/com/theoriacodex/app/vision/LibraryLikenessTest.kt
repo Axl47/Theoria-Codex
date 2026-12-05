@@ -3,6 +3,7 @@ package com.theoriacodex.app.vision
 import com.theoriacodex.data.repository.CodexSignatureRow
 import com.theoriacodex.data.repository.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
+import com.theoriacodex.data.repository.SignaturePage
 import com.theoriacodex.data.repository.SignatureRow
 import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.domain.model.ImageRef
@@ -42,9 +43,14 @@ class LibraryLikenessTest {
             signatures.library("far", null, vector(0f, 1f, 0f))
             signatures.library("hash-only", 0x123L, null)
 
-            val found = engine(pageSize = 2).similar(post("seed"), limit = 10, analyse = false, exclude = setOf(id("excluded")))
+            remembered[id("unsaved")] = PictureResult.Analysed(emptyList(), vector(1f, 0f, 0f))
+            val engine = engine(pageSize = 2)
+
+            val found = engine.similar(post("seed"), limit = 10, analyse = false, exclude = setOf(id("excluded")))
+            val unsaved = engine.similar(post("unsaved").copy(pictureHash = 0xFF00L), limit = 10, analyse = false, exclude = setOf(id("excluded")))
 
             assertEquals(listOf("same-picture-as-a", "far"), (found as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
+            assertEquals(listOf("seed", "far"), (unsaved as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
         }
 
     @Test fun `the seed comes from storage, then this session, then an analysis only when allowed (ADR 0243)`() = runTest {
@@ -101,6 +107,8 @@ class LibraryLikenessTest {
             )
             assertTrue(engine.copies(null, vector(1f, 0f), "older").isEmpty())
             assertTrue(engine.copies(null, null, null).isEmpty())
+            signatures.onRead = { ready.value = false }
+            assertEquals(listOf("same-0" to null, "same-3" to null), engine.copies(0L, vector(1f, 0f), "m").map { it.postId.sourcePostId to it.likeness })
         }
 
     @Test fun `codex likeness keeps each Codex's best few and credits every Codex holding a picture (ADR 0243)`() = runTest {
@@ -135,9 +143,12 @@ class LibraryLikenessTest {
             signatures.codex("other", "copy-of-weak", groups.getValue("weak") xor 0x3FL, vector(0.8f, 0.6f))
             signatures.codex("other", "copy-of-far", groups.getValue("far") xor 0x1FFFFL, vector(1f, 0f))
             signatures.codex("other", "copy-of-unhashed", null, vector(1f, 0f))
+            repeat(32) { signatures.codex("other", "unread-$it", groups.getValue("look-alike") xor 0x1FL, null) }
 
             assertEquals(setOf("same", "look-alike"), engine().copyCandidates(MAIN, "target", setOf("other")).map { it.sourcePostId }.toSet())
-            ready.value = false
+            signatures.onRead = { ready.value = false }
+            assertEquals(setOf("same"), engine().copyCandidates(MAIN, "target", setOf("other")).map { it.sourcePostId }.toSet())
+            signatures.onRead = {}
             assertEquals(setOf("same"), engine().copyCandidates(MAIN, "target", setOf("other")).map { it.sourcePostId }.toSet())
             assertThrows(IllegalArgumentException::class.java) {
                 kotlinx.coroutines.runBlocking { engine().copyCandidates(MAIN, "target", setOf("profile_codex_someone_1")) }
@@ -222,17 +233,20 @@ internal class FakeLibrarySignatures : LibrarySignatures {
         codexRows += CodexSignatureRow(codexRows.size + 1L, codexId, id(name), hash, embedding)
     }
 
-    override suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): List<SignatureRow> {
+    override suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): SignaturePage<SignatureRow> {
         reads++
         onRead()
-        return libraryRows.filter { it.rowId > afterRowId }.take(limit)
+        return page(libraryRows.filter { it.rowId > afterRowId }, limit, SignatureRow::rowId)
     }
 
-    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): List<CodexSignatureRow> {
+    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow> {
         reads++
         onRead()
-        return codexRows.filter { it.codexId in codexIds && it.rowId > afterRowId }.take(limit)
+        return page(codexRows.filter { it.codexId in codexIds && it.rowId > afterRowId }, limit, CodexSignatureRow::rowId)
     }
+
+    private fun <T> page(rows: List<T>, limit: Int, rowId: (T) -> Long) =
+        rows.take(limit).let { taken -> SignaturePage(taken, taken.takeIf { it.size == limit }?.last()?.let(rowId)) }
 
     override suspend fun signature(postId: PostId, modelId: String): StoredSignature? = stored[postId]
 }

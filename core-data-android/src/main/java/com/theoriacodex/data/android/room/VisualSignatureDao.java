@@ -109,7 +109,7 @@ interface VisualSignatureDao {
             + "FROM post_visual_signatures AS signature WHERE signature.rowid > :afterRowId "
             + "AND (signature.phash IS NOT NULL OR (signature.model_id = :modelId AND signature.embedding IS NOT NULL)) "
             + "AND (EXISTS (SELECT 1 FROM codex_items WHERE codex_items.source = signature.source "
-            + "AND codex_items.source_post_id = signature.source_post_id AND codex_items.codex_id IN (:codexIds)) "
+            + "AND codex_items.source_post_id = signature.source_post_id AND +codex_items.codex_id IN (:codexIds)) "
             + "OR EXISTS (SELECT 1 FROM liked_posts WHERE liked_posts.profile_id = :profileId "
             + "AND liked_posts.source = signature.source AND liked_posts.source_post_id = signature.source_post_id)) "
             + "ORDER BY signature.rowid LIMIT :limit")
@@ -119,7 +119,7 @@ interface VisualSignatureDao {
             + "CASE WHEN signature.model_id = :modelId THEN signature.embedding END AS embedding "
             + "FROM codex_items JOIN post_visual_signatures AS signature ON signature.source = codex_items.source "
             + "AND signature.source_post_id = codex_items.source_post_id "
-            + "WHERE codex_items.codex_id IN (:codexIds) AND codex_items.rowid > :afterRowId "
+            + "WHERE +codex_items.codex_id IN (:codexIds) AND codex_items.rowid > :afterRowId "
             + "AND (signature.phash IS NOT NULL OR (signature.model_id = :modelId AND signature.embedding IS NOT NULL)) "
             + "ORDER BY codex_items.rowid LIMIT :limit")
     List<CodexSignatureRow> codexSignatures(List<String> codexIds, String modelId, long afterRowId, int limit);

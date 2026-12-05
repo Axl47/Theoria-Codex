@@ -49,7 +49,7 @@ class RoomLibrarySignaturesTest {
             ),
         )
 
-        val rows = signatures.librarySignatures(LibraryScope("me", setOf("mine", "also-mine")), "m2", afterRowId = 0, limit = 100)
+        val rows = signatures.librarySignatures(LibraryScope("me", setOf("mine", "also-mine")), "m2", afterRowId = 0, limit = 100).rows
 
         assertEquals(listOf("twice", "old-model", "liked", "unhashed"), rows.map { it.postId.sourcePostId })
         assertNull(rows.single { it.postId == id("old-model") }.embedding)
@@ -58,23 +58,27 @@ class RoomLibrarySignaturesTest {
         assertArrayEquals(EMBEDDING, rows.single { it.postId == id("liked") }.embedding)
     }
 
-    @Test fun `pages continue after the last row and together list every row once (ADR 0243)`() = runTest {
+    @Test fun `pages continue after the last row, past a row of an unknown source, and together list every row once (ADR 0243)`() = runTest {
         library.ensureCodex("mine", "Mine")
         val names = (1..7).map { "p$it" }
         library.addItems("mine", names.map(::post))
         signatures.putHashes(names.associate { id(it) to 1L })
+        database.openHelper.writableDatabase.apply {
+            execSQL("PRAGMA foreign_keys = OFF")
+            listOf("posts", "post_visual_signatures", "codex_items").forEach { execSQL("UPDATE $it SET source = 'retired' WHERE source_post_id = 'p3'") }
+        }
         val scope = LibraryScope("me", setOf("mine"))
 
         val read = buildList {
-            var after = 0L
-            do {
+            var after: Long? = 0L
+            while (after != null) {
                 val page = signatures.librarySignatures(scope, "m", after, limit = 3)
-                addAll(page.map { it.postId.sourcePostId })
-                after = page.lastOrNull()?.rowId ?: after
-            } while (page.size == 3)
+                addAll(page.rows.map { it.postId.sourcePostId })
+                after = page.next
+            }
         }
 
-        assertEquals(names, read)
+        assertEquals(names - "p3", read)
     }
 
     @Test fun `Codex rows come once per membership with the Codex they belong to (ADR 0243)`() = runTest {
@@ -87,7 +91,7 @@ class RoomLibrarySignaturesTest {
         signatures.putVision(listOf(vision("shared", "m2"), vision("old-model", "m1"), vision("elsewhere", "m2")))
         signatures.putHashes(mapOf(id("old-model") to 3L))
 
-        val rows = signatures.codexSignatures(setOf("a", "b"), "m2", afterRowId = 0, limit = 100)
+        val rows = signatures.codexSignatures(setOf("a", "b"), "m2", afterRowId = 0, limit = 100).rows
 
         assertEquals(setOf("a" to "shared", "b" to "shared", "a" to "old-model"), rows.map { it.codexId to it.postId.sourcePostId }.toSet())
         assertNull(rows.single { it.postId == id("old-model") }.embedding)

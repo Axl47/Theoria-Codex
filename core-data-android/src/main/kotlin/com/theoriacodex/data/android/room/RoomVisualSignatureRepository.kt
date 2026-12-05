@@ -8,6 +8,7 @@ import com.theoriacodex.data.repository.MAX_FRAME_ATTEMPTS
 import com.theoriacodex.data.repository.PictureVision
 import com.theoriacodex.data.repository.PredictedTagCodec
 import com.theoriacodex.data.repository.PREVIEW_RETRY_MS
+import com.theoriacodex.data.repository.SignaturePage
 import com.theoriacodex.data.repository.SignatureRow
 import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.data.repository.VisionCommit
@@ -129,19 +130,19 @@ class RoomVisualSignatureRepository(
         }
     }
 
-    override suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): List<SignatureRow> =
+    override suspend fun librarySignatures(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): SignaturePage<SignatureRow> =
         withContext(Dispatchers.IO) {
-            dao.librarySignatures(scope.profileId, scope.codexIds.toList(), modelId, afterRowId, limit).mapNotNull { row ->
-                val source = SourceKey.parse(row.source) ?: return@mapNotNull null
-                SignatureRow(row.rowId, PostId(source, row.sourcePostId), row.phash, row.embedding)
+            dao.librarySignatures(scope.profileId, scope.codexIds.toList(), modelId, afterRowId, limit).page(limit, { it.rowId }) { row ->
+                SourceKey.parse(row.source)?.let { source -> SignatureRow(row.rowId, PostId(source, row.sourcePostId), row.phash, row.embedding) }
             }
         }
 
-    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): List<CodexSignatureRow> =
+    override suspend fun codexSignatures(codexIds: Set<String>, modelId: String, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow> =
         withContext(Dispatchers.IO) {
-            dao.codexSignatures(codexIds.toList(), modelId, afterRowId, limit).mapNotNull { row ->
-                val source = SourceKey.parse(row.source) ?: return@mapNotNull null
-                CodexSignatureRow(row.rowId, row.codexId, PostId(source, row.sourcePostId), row.phash, row.embedding)
+            dao.codexSignatures(codexIds.toList(), modelId, afterRowId, limit).page(limit, { it.rowId }) { row ->
+                SourceKey.parse(row.source)?.let { source ->
+                    CodexSignatureRow(row.rowId, row.codexId, PostId(source, row.sourcePostId), row.phash, row.embedding)
+                }
             }
         }
 
@@ -153,6 +154,9 @@ class RoomVisualSignatureRepository(
         const val SIGNATURES = "post_visual_signatures"
         val LIBRARY = arrayOf("codex_items", "liked_posts")
     }
+
+    private fun <R, T : Any> List<R>.page(limit: Int, rowId: (R) -> Long, decode: (R) -> T?): SignaturePage<T> =
+        SignaturePage(mapNotNull(decode), lastOrNull()?.takeIf { size == limit }?.let(rowId))
 
     private fun List<PostEntity>.decoded(): List<Post> =
         mapNotNull { entity -> runCatching { LocalPostPayloadCodec.decode(entity) }.getOrNull() }

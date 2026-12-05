@@ -28,11 +28,12 @@ class LibrarySimilarTrailTest {
     private val similar = TrailRequest.Similar(seed)
     private val library = TrailRequest.LibrarySimilar(seed)
 
-    @Test fun `Similar falls back to the Library when online Similar fails, finds nothing or is too slow (ADR 0243)`() = runTest {
+    @Test fun `Similar falls back to the Library when online Similar fails, finds nothing or is too slow, and then reports the Library's answer (ADR 0243)`() = runTest {
         val opened = ArrayList<TrailRequest>()
+        var ready = true
         suspend fun open(online: suspend () -> TrailOutcome, saved: TrailOutcome = TrailOutcome.Opened): TrailOutcome {
             opened.clear()
-            return openSimilar(similar, online = true, library = true, open = { request ->
+            return openSimilar(similar, online = true, library = { ready }, open = { request ->
                 opened += request
                 if (request is TrailRequest.Similar) online() else saved
             })
@@ -45,18 +46,20 @@ class LibrarySimilarTrailTest {
             assertEquals(listOf(similar, library), opened)
         }
         assertEquals(TrailOutcome.Empty, open({ TrailOutcome.Failed }, saved = TrailOutcome.Empty))
-        assertEquals(TrailOutcome.Empty, open({ TrailOutcome.Empty }, saved = TrailOutcome.Failed))
-        assertEquals(TrailOutcome.Failed, open({ TrailOutcome.Failed }, saved = TrailOutcome.Failed))
+        assertEquals(TrailOutcome.Failed, open({ TrailOutcome.Empty }, saved = TrailOutcome.Failed))
+        ready = false
+        assertEquals(TrailOutcome.Opened, open({ ready = true; TrailOutcome.Failed }))
+        assertEquals(listOf(similar, library), opened)
     }
 
     @Test fun `without online Similar the Library opens directly, and without a ready model Similar stays online only (ADR 0243)`() = runTest {
         val opened = ArrayList<TrailRequest>()
         val open: suspend (TrailRequest) -> TrailOutcome = { request -> opened += request; TrailOutcome.Empty }
 
-        openSimilar(similar, online = false, library = true, open = open)
+        openSimilar(similar, online = false, library = { true }, open = open)
         assertEquals(listOf<TrailRequest>(library), opened)
         opened.clear()
-        openSimilar(similar, online = true, library = false, open = open)
+        openSimilar(similar, online = true, library = { false }, open = open)
         assertEquals(listOf<TrailRequest>(similar), opened)
     }
 
