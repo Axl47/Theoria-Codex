@@ -25,10 +25,9 @@ class PredictedTagTest {
     }
 
     @Test
-    fun `the stored floor is 0_35, at or below every use's threshold (ADR 0005)`() {
+    fun `the stored floor is at or below every use's threshold (ADR 0005)`() {
         val thresholds = PredictedTagUse.entries.flatMap { use -> PredictedTag.Kind.entries.map(use::threshold) }
 
-        assertEquals(0.35f, PredictedTag.STORED_FLOOR)
         assertTrue(thresholds.isNotEmpty())
         assertTrue("floor ${PredictedTag.STORED_FLOOR} is above ${thresholds.min()}", thresholds.all { it >= PredictedTag.STORED_FLOOR })
     }

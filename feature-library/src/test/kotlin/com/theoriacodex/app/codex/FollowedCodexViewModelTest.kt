@@ -141,52 +141,39 @@ class FollowedCodexViewModelTest {
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
-    @Test fun `filter replacement rejects late results and metadata updates do not reload`() = runTest {
+    @Test fun `selection replacement rejects late results, deadlines isolate failures, and metadata updates do not reload`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
             var calls = 0
             val owner = owner { creator, _ ->
                 calls++
-                withContext(NonCancellable) { delay(if (creator.profileId == "1") 1000 else 1) }
+                when (creator.profileId) {
+                    "old" -> withContext(NonCancellable) { delay(1_000) }
+                    "slow" -> delay(30_000)
+                    else -> delay(1)
+                }
                 Page(listOf(testPost(SourceKey.PIXIV, creator.profileId!!)), null)
             }
             store.put("owner", owner)
-            owner.synchronize(listOf(follow("1")), setOf(SourceKey.PIXIV))
+            owner.synchronize(listOf(follow("old")), setOf(SourceKey.PIXIV))
             runCurrent()
-            owner.synchronize(listOf(follow("2")), setOf(SourceKey.PIXIV))
+            owner.synchronize(listOf(follow("slow"), follow("new")), setOf(SourceKey.PIXIV))
             advanceUntilIdle()
-            assertEquals(listOf("2"), owner.state.value.posts.map { it.id.sourcePostId })
-            owner.synchronize(listOf(follow("2").copy(checkedAtEpochMs = 123)), setOf(SourceKey.PIXIV))
+            assertEquals(listOf("new"), owner.state.value.posts.map { it.id.sourcePostId })
+            assertEquals(setOf("membership:slow"), owner.state.value.errors.keys)
+            assertFalse(owner.state.value.loading)
+
+            val before = calls
+            owner.synchronize(listOf(follow("slow"), follow("new").copy(checkedAtEpochMs = 123)), setOf(SourceKey.PIXIV))
             advanceUntilIdle()
-            assertEquals(2, calls)
+            assertEquals(before, calls)
+
             owner.synchronize(emptyList(), setOf(SourceKey.PIXIV))
             advanceUntilIdle()
             assertTrue(owner.state.value.posts.isEmpty())
-        } finally { store.clear(); Dispatchers.resetMain() }
-    }
-
-    @Test fun `creator deadlines isolate failures and no more than two requests overlap`() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            var active = 0
-            var peak = 0
-            val owner = owner { creator, _ ->
-                active++
-                peak = maxOf(peak, active)
-                try {
-                    delay(if (creator.profileId == "1") 30_000 else 100)
-                    Page(listOf(testPost(SourceKey.PIXIV, creator.profileId!!)), null)
-                } finally { active-- }
-            }
-            store.put("owner", owner)
-            owner.synchronize((1..4).map { follow(it.toString()) }, setOf(SourceKey.PIXIV))
-            advanceUntilIdle()
-            assertEquals(2, peak)
-            assertEquals(3, owner.state.value.posts.size)
-            assertEquals(1, owner.state.value.errors.size)
             assertFalse(owner.state.value.loading)
+            assertEquals(before, calls)
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 

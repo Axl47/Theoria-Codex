@@ -127,6 +127,18 @@ class PixivUgoiraFramesTest {
 
     @Test
     fun `disk metadata rejects damaged or replaced cache pairs (ADR 0112)`() {
+        val stored = temporaryFolder.newFile("ugoira-123.zip").apply {
+            writeBytes(ByteArray(64) { it.toByte() })
+            setLastModified(1_700_000_000_000L)
+        }
+        ugoiraMetadataFile(stored).writeText(
+            checkNotNull(javaClass.getResource("/golden/ugoira-cache/gson-written.json")).readText(),
+        )
+        assertEquals(
+            listOf(UgoiraFrameSpec("000000.jpg", 80), UgoiraFrameSpec("000001 & <b>.jpg", 16)),
+            readUgoiraFrameMetadata(stored),
+        )
+
         val archive = temporaryFolder.newFile("cached.zip").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val specs = listOf(UgoiraFrameSpec("frame.jpg", 50))
         writeUgoiraFrameMetadata(archive, specs)
@@ -154,20 +166,5 @@ class PixivUgoiraFramesTest {
         val stored = Json.parseToJsonElement(ugoiraMetadataFile(archive).readText()).jsonObject
         assertEquals(setOf("version", "archiveBytes", "archiveModifiedMs", "frames"), stored.keys)
         assertEquals(listOf(setOf("file", "delay")), stored.getValue("frames").jsonArray.map { it.jsonObject.keys })
-    }
-
-    @Test
-    fun `disk metadata the Gson writer stored still matches its archive (ADR 0112)`() {
-        val archive = temporaryFolder.newFile("ugoira-123.zip").apply {
-            writeBytes(ByteArray(64) { it.toByte() })
-            setLastModified(1_700_000_000_000L)
-        }
-        ugoiraMetadataFile(archive).writeText(
-            checkNotNull(javaClass.getResource("/golden/ugoira-cache/gson-written.json")).readText(),
-        )
-        assertEquals(
-            listOf(UgoiraFrameSpec("000000.jpg", 80), UgoiraFrameSpec("000001 & <b>.jpg", 16)),
-            readUgoiraFrameMetadata(archive),
-        )
     }
 }

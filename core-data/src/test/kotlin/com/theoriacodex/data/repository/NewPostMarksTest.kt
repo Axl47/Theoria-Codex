@@ -21,6 +21,7 @@ class NewPostMarksTest {
     @Test fun `later checks count unseen ids until they are seen`() {
         val marks = NewPostMarks().checked(listOf("a"), 10L).checked(listOf("c", "b", "a", "c"), 20L)
         assertEquals(listOf("c", "b"), marks.newPostIds)
+        assertEquals(listOf("b"), marks.seen { it == "c" }.newPostIds)
         val seen = marks.seen()
         assertEquals(0, seen.newPostCount)
         assertEquals(0, seen.checked(listOf("b", "a"), 30L).newPostCount)
@@ -53,7 +54,7 @@ class NewPostMarksTest {
         assertTrue(newPostsCheckDue(listOf(0L, 2 * hours), 5 * hours))
     }
 
-    @Test fun `a refresh is one write that stamps failures as attempts`() = runTest {
+    @Test fun `a refresh stamps failures as attempts and opening Followed clears only the posts it showed`() = runTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         val creators = listOf("1", "2").map { CreatorProfile(SourceKey.PIXIV, "Artist $it", it, uploadsQuery = "user:$it") }
         creators.forEach { repository.follow(it, listOf(post("old"))) }
@@ -64,23 +65,13 @@ class NewPostMarksTest {
         assertEquals(42L, afterChecked.checkedAtEpochMs)
         assertEquals(null, afterFailed.checkedAtEpochMs)
         assertEquals(42L, afterFailed.attemptedAtEpochMs)
-    }
 
-    @Test fun `opening Followed clears only the posts it showed`() = runTest {
-        val repository = CreatorFollowsRepository(InMemorySettingsRepository())
-        val creators = listOf("1", "2").map { CreatorProfile(SourceKey.PIXIV, "Artist $it", it, uploadsQuery = "user:$it") }
-        creators.forEach { repository.follow(it, listOf(post("old"))) }
-        repository.recordChecks(repository.observe().first().associate { it.membershipId to listOf(post("new"), post("old")) }, 42L)
+        repository.recordChecks(repository.observe().first().associate { it.membershipId to listOf(post("new"), post("old")) }, 43L)
         assertEquals(listOf(1, 1), repository.observe().first().map { it.newPostCount })
         repository.markSeen(emptySet())
         assertEquals(listOf(1, 1), repository.observe().first().map { it.newPostCount })
         repository.markSeen(setOf("PIXIV:new"))
         assertEquals(listOf(0, 0), repository.observe().first().map { it.newPostCount })
-    }
-
-    @Test fun `seen takes only the shown ids`() {
-        val marks = NewPostMarks().checked(listOf("a"), 10L).checked(listOf("c", "b", "a"), 20L)
-        assertEquals(listOf("b"), marks.seen { it == "c" }.newPostIds)
     }
 
     private fun post(id: String) = requireNotNull(PostStorageCodec.decode(PostStorageRecord(source = "PIXIV", sourcePostId = id)))

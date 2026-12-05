@@ -74,7 +74,7 @@ class ExtensionsScreenTest {
     }
 
     @Config(qualifiers = "w320dp-h914dp-xxhdpi")
-    @Test fun `the add repo dialog wraps the address and names its real host`() {
+    @Test fun `the add repo dialog names the address's real host`() {
         val linked = "https://raw.githubusercontent.com.mirror-cdn.attacker.dev/keiyoushi/extensions/repo/index.min.json"
         val vm = ExtensionsViewModel(Device(), FakeRepos(), initialRepoUrl = linked)
         compose.setContent {
@@ -83,10 +83,7 @@ class ExtensionsScreenTest {
         compose.waitUntilSettled { vm.state.value.addRepo != null }
 
         compose.onNodeWithText("Host: raw.githubusercontent.com.mirror-cdn.attacker.dev").assertIsDisplayed()
-        val field = compose.onNode(hasSetTextAction())
-        assertTrue(field.fetchSemanticsNode().size.height > with(compose.density) { 56.dp.roundToPx() })
-
-        field.performTextReplacement("https://attacker.dev\\@raw.githubusercontent.com/index.min.json")
+        compose.onNode(hasSetTextAction()).performTextReplacement("https://attacker.dev\\@raw.githubusercontent.com/index.min.json")
         compose.onNodeWithText("Host: attacker.dev").assertIsDisplayed()
     }
 
@@ -116,39 +113,30 @@ class ExtensionsScreenTest {
         assertEquals(listOf(ExtensionRepo("https://repo.example", "Repo", "key")), shared)
     }
 
-    @Test fun `each store row leads with its repo icon, or a same-size placeholder when the repo has none`() {
-        val requested = mutableListOf<Any>()
-        recordImageRequests(requested)
-        val withIcon = RepoExtension("https://repo.example", "a.pkg", "Alpha", listOf("en"), "1.0", SeriesKind.MANGA, RepoExtension.Status.AVAILABLE, "https://repo.example/icon/a.pkg.png")
-        val without = withIcon.copy(packageName = "b.pkg", name = "Beta", iconUrl = null)
-        val vm = show(FakeRepos(listOf(withIcon, without)))
-        vm.openSubpage(ExtensionsSubpage.BROWSE)
-        compose.waitUntilSettled { vm.state.value.listing != null }
-
-        val icons = compose.onAllNodesWithTag(EXTENSION_ICON_TAG).fetchSemanticsNodes()
-        assertEquals(2, icons.size)
-        val expected = with(compose.density) { 40.dp.roundToPx() }
-        icons.forEach { assertEquals(IntSize(expected, expected), it.size) }
-        compose.waitUntilSettled { requested.isNotEmpty() }
-        assertEquals(listOf("https://repo.example/icon/a.pkg.png"), requested.map(Any::toString).distinct())
-    }
-
-    @Test fun `installed and update rows lead with the installed package's icon, or a placeholder without one`() {
+    @Test fun `installed and update rows lead with the installed package's icon, store rows with the repo's, and rows without one keep a same-size placeholder`() {
         val requested = mutableListOf<Any>()
         recordImageRequests(requested)
         val icon = ApkIcon("a.pkg", 3, "/data/app/a.apk")
         val alpha = InstalledExtension("a", "Alpha", "1.0", signer = "key", on = false, icon = icon)
         val beta = InstalledExtension("b", "Beta", "1.0", signer = "key", on = false)
         val update = RepoExtension("https://repo.example", "a.pkg", "Alpha", listOf("en"), "1.1", SeriesKind.MANGA, RepoExtension.Status.UPDATE, "https://repo.example/icon/a.pkg.png")
-        val vm = show(FakeRepos(listOf(update)), Device(listOf(alpha, beta)))
+        val bare = update.copy(packageName = "c.pkg", name = "Gamma", status = RepoExtension.Status.AVAILABLE, iconUrl = null)
+        val vm = show(FakeRepos(listOf(update, bare)), Device(listOf(alpha, beta)))
+        val expected = with(compose.density) { 40.dp.roundToPx() }
         compose.waitUntilSettled { vm.state.value.extensions != null && vm.state.value.listing != null }
 
-        val icons = compose.onAllNodesWithTag(EXTENSION_ICON_TAG).fetchSemanticsNodes()
-        assertEquals(3, icons.size)
-        val expected = with(compose.density) { 40.dp.roundToPx() }
-        icons.forEach { assertEquals(IntSize(expected, expected), it.size) }
+        val mainIcons = compose.onAllNodesWithTag(EXTENSION_ICON_TAG).fetchSemanticsNodes()
+        assertEquals(3, mainIcons.size)
+        mainIcons.forEach { assertEquals(IntSize(expected, expected), it.size) }
         compose.waitUntilSettled { requested.size >= 2 }
         assertEquals(listOf<Any>(icon, icon), requested)
+
+        vm.openSubpage(ExtensionsSubpage.BROWSE)
+        compose.waitUntilSettled { requested.size > 2 }
+        val storeIcons = compose.onAllNodesWithTag(EXTENSION_ICON_TAG).fetchSemanticsNodes()
+        assertEquals(2, storeIcons.size)
+        storeIcons.forEach { assertEquals(IntSize(expected, expected), it.size) }
+        assertEquals(listOf("https://repo.example/icon/a.pkg.png"), requested.drop(2).map(Any::toString).distinct())
     }
 
     private fun show(repos: ExtensionRepos, device: SeriesExtensions = Device()): ExtensionsViewModel {

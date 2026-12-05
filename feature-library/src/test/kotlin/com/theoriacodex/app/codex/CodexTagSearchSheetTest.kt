@@ -79,7 +79,6 @@ class CodexTagSearchSheetTest {
         }
 
         compose.onNodeWithContentDescription("Gelbooru, 1 post").performClick()
-        compose.onNodeWithText("Tap tags, or draw them from a saved post.").assertExists()
         compose.tagChip("rain").performClick()
     }
 

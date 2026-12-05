@@ -57,28 +57,43 @@ class PostDownloadRecoveryTest {
         assertTrue(stored.isEmpty())
     }
 
-    @Test fun `removal reconciles a native enqueue gap and does not drop an unidentified transfer`() = runTest {
+    @Test fun `bulk removal cancels identified transfers, keeps unresolved markers, and finishes them on retry`() = runTest {
         val store = object : PostDownloadJobStore {
-            override suspend fun load() = listOf(PostDownloadBatch(1, "Gap", listOf(PostDownloadItem(2,
-                PostDownloadRequest(testPost(), restored = true), PostDownloadStatus.FAILED, enqueuePending = true))))
+            override suspend fun load() = listOf(
+                PostDownloadBatch(
+                    1,
+                    "Gap",
+                    listOf(
+                        PostDownloadItem(2, PostDownloadRequest(testPost(sourcePostId = "missing"), marker = "missing", restored = true), PostDownloadStatus.FAILED, enqueuePending = true),
+                        PostDownloadItem(3, PostDownloadRequest(testPost(sourcePostId = "found"), marker = "found", restored = true), PostDownloadStatus.FAILED, enqueuePending = true),
+                    ),
+                ),
+            )
             override suspend fun save(batches: List<PostDownloadBatch>) = Unit
         }
-        var found: Long? = null
-        var deleted: Long? = null
+        val transfers = mutableMapOf<String, Long>("found" to 77L)
+        val deleted = mutableListOf<Pair<String, Long?>>()
+        val cancelled = mutableListOf<Long>()
         val backend = object : PostDownloadBackend {
             override suspend fun prepare(request: PostDownloadRequest): PreparedPostDownload = error("No duplicate transfer")
-            override suspend fun findTransfer(marker: String) = found
+            override suspend fun findTransfer(marker: String) = transfers[marker]
             override suspend fun snapshot(downloadId: Long) = DownloadTransferSnapshot(PostDownloadStatus.SAVED)
-            override suspend fun cancel(downloadId: Long) = Unit
-            override suspend fun deleteFile(item: PostDownloadItem) { deleted = item.downloadId }
+            override suspend fun cancel(downloadId: Long) { cancelled += downloadId }
+            override suspend fun deleteFile(item: PostDownloadItem) { deleted += item.request.post.id.sourcePostId to item.downloadId }
         }
         val queue = PostDownloadQueue(backgroundScope, backend, jobStore = store)
+        queue.removeItems(setOf(2L, 3L), deleteFiles = true)
+        val remaining = queue.batches.value.single().items.single()
+        assertEquals(2L, remaining.id)
+        assertEquals("missing", remaining.request.post.id.sourcePostId)
+        assertTrue(remaining.message.orEmpty().isNotBlank())
+        assertEquals(listOf(77L), cancelled)
+        assertEquals(listOf("found" to 77L), deleted)
+
+        transfers["missing"] = 99L
         queue.removeItems(setOf(2L), deleteFiles = true)
-        assertEquals(1, queue.batches.value.single().items.size)
-        assertEquals(null, deleted)
-        found = 99L
-        queue.removeItems(setOf(2L), deleteFiles = true)
-        assertEquals(99L, deleted)
+        assertEquals(listOf(77L, 99L), cancelled)
+        assertEquals(listOf("found" to 77L, "missing" to 99L), deleted)
         assertTrue(queue.batches.value.isEmpty())
     }
 
@@ -115,7 +130,7 @@ class PostDownloadRecoveryTest {
         } finally { firstScope.cancel(); secondScope.cancel(); directory.deleteRecursively() }
     }
 
-    @Test fun `legacy interrupted preparation remains explicitly ambiguous after migration and resave`() = runTest {
+    @Test fun `legacy interrupted preparation stays explicitly ambiguous after migration and resave`() = runTest {
         val directory = Files.createTempDirectory("legacy-export").toFile()
         try {
             val file = directory.resolve("queue.json")

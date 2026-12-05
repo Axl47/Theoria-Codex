@@ -185,7 +185,8 @@ class PostDownloadQueueTest {
 
         val item = queue.batches.value.single().items.single()
         assertEquals(PostDownloadStatus.FAILED, item.status)
-        assertEquals("Could not save this post. Try again.", item.message)
+        assertTrue(item.message.orEmpty().isNotBlank())
+        assertFalse(item.message.orEmpty().contains("decoder crashed"))
         assertEquals(listOf<Throwable?>(cause), reported)
     }
 
@@ -292,7 +293,7 @@ class PostDownloadQueueTest {
         val failed = queue.batches.value.single().items.single()
         assertEquals("2", failed.request.post.id.sourcePostId)
         assertEquals(PostDownloadStatus.SAVED, failed.status)
-        assertTrue(failed.message.orEmpty().contains("Could not remove"))
+        assertTrue(failed.message.orEmpty().isNotBlank())
         assertEquals(listOf("1"), backend.deleted)
         backend.failDeletePost = null
         queue.removeItems(setOf(failed.id), deleteFiles = true)

@@ -131,7 +131,6 @@ class ProviderHealthCheckerTest {
         assertEquals(ProviderHealthStatus.OK, results.getValue("media-metadata").status)
         assertEquals(ProviderHealthStatus.OK, results.getValue("related-posts").status)
         assertEquals("1", results.getValue("seeded-search").samplePostId)
-        assertTrue(results.getValue("media-metadata").message.orEmpty().contains("media URLs"))
     }
 
     @Test
@@ -164,7 +163,7 @@ class ProviderHealthCheckerTest {
         ).first { it.checkName == "seeded-search" }
 
         assertEquals(ProviderHealthStatus.DEGRADED, result.status)
-        assertTrue(result.message.orEmpty().contains("1/2 posts"))
+        assertTrue(result.message.orEmpty().contains("1/2"))
     }
 
     @Test

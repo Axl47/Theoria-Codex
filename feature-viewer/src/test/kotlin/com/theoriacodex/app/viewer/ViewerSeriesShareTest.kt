@@ -45,27 +45,28 @@ class ViewerSeriesShareTest {
     }
 
     @Test fun `sharing from the start shares the whole entry at once`() {
-        show(null)
+        show { null }
         compose.onNodeWithContentDescription("Share").performClick()
         assertEquals(listOf<SeriesShareSpot?>(null), shared)
     }
 
-    @Test fun `a later page offers the chapter or the page`() {
-        show(SeriesShareSpot.Page(4))
-        pick("This chapter")
-        pick("At page 4")
-        assertEquals(listOf(null, SeriesShareSpot.Page(4)), shared)
+    @Test fun `a later page or a played episode offers the whole entry or that spot`() {
+        var spot: SeriesShareSpot? = null
+        show { spot }
+        listOf(
+            Triple(SeriesShareSpot.Page(4), "This chapter", "At page 4"),
+            Triple(SeriesShareSpot.Position(862_000L), "This episode", "At 14:22"),
+        ).forEach { (offered, whole, at) ->
+            spot = offered
+            shared.clear()
+            pick(whole)
+            pick(at)
+            assertEquals(listOf(null, offered), shared)
+        }
     }
 
-    @Test fun `a played episode offers the episode or the timestamp`() {
-        show(SeriesShareSpot.Position(862_000L))
-        pick("This episode")
-        pick("At 14:22")
-        assertEquals(listOf(null, SeriesShareSpot.Position(862_000L)), shared)
-    }
-
-    private fun show(spot: SeriesShareSpot?) {
-        compose.setContent { ViewerChapterActions(POST, { spot }, { shared += it }, onStartOver = {}) }
+    private fun show(spot: () -> SeriesShareSpot?) {
+        compose.setContent { ViewerChapterActions(POST, spot, { shared += it }, onStartOver = {}) }
     }
 
     @Test fun `the timestamp is read when Share is tapped and held while choosing`() {

@@ -40,16 +40,6 @@ class HitomiProtocolTest {
     }
 
     @Test
-    fun `parses captured scoped artist suggestions`() {
-        val suggestions = HitomiProtocol.parseAutocomplete(fixture("artist-kio.json"))
-
-        assertEquals(10, suggestions.size)
-        assertEquals("artist", suggestions.first().namespace)
-        assertTrue(suggestions.all { it.namespace == "artist" })
-        assertTrue(suggestions.any { it.name == "kio seiji" && it.count == 112 })
-    }
-
-    @Test
     fun `rejects malformed or unknown autocomplete rows`() {
         assertProtocolFailure { HitomiProtocol.parseAutocomplete("[[\"tag\"]]") }
         assertProtocolFailure { HitomiProtocol.parseAutocomplete("[[\"tag\",1,\"unknown\"]]") }

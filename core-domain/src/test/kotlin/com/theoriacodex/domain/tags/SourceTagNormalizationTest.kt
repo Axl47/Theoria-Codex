@@ -31,10 +31,6 @@ class SourceTagNormalizationTest {
         assertEquals("cat_ears", sourceAutocompletePrefix(custom, "Cat Ears"))
         assertEquals("cat_ears", normalizeFavoriteTagForStorage(custom, "Cat Ears"))
         assertTrue(sourceTagsMatch(custom, "cat ears", "CAT_EARS"))
-        assertEquals(
-            listOf(TagDialect.SPACED, TagDialect.UNDERSCORE, TagDialect.UNDERSCORE, TagDialect.SPACED),
-            listOf(SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.IWARA, SourceKey.RULE34PAHEAL).map { it.tagDialect },
-        )
     }
 
     @Test

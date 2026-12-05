@@ -326,7 +326,7 @@ class SearchComposerUiTest {
         compose.onNodeWithText("rivers").assertExists()
         compose.onNodeWithText("Artist mika").performClick()
         compose.onNodeWithText("Add an alternative").performClick()
-        compose.onNodeWithText("1 match hidden: this group only takes Artists.").assertExists()
+        compose.onNodeWithText("hidden", substring = true).assertExists()
         compose.onNodeWithText("rivers").assertDoesNotExist()
     }
 

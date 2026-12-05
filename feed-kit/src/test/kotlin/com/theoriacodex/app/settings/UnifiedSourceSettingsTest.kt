@@ -5,7 +5,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import com.theoriacodex.data.repository.SourceRuntimeSettings
@@ -24,7 +23,7 @@ class UnifiedSourceSettingsTest {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
-    fun singleSourceShowsActivationHelpWithoutWeightControls() {
+    fun singleSourceShowsNoWeightControls() {
         composeRule.setContent {
             MaterialTheme {
                 UnifiedSourceSettings(setOf(SourceKey.PIXIV), SourceRuntimeSettings()) {
@@ -32,7 +31,6 @@ class UnifiedSourceSettingsTest {
                 }
             }
         }
-        composeRule.onNodeWithText("Hold a source in the picker to add it.").assertExists()
         composeRule.onNodeWithContentDescription("Pixiv weight").assertDoesNotExist()
     }
 

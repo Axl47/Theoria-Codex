@@ -217,7 +217,6 @@ class SiteProberTest {
         val result = SiteProber(SiteFamilyRegistry.default(), site).probe("booru.example", GOOD_KEYS)
 
         assertTrue(result is SiteProbeResult.Supported)
-        assertEquals(8, SiteProber.MAX_REQUESTS)
         assertEquals(8, site.requests.size)
         assertEquals("https://booru.example/apple-touch-icon.png", site.requests.last().first)
     }
@@ -258,18 +257,6 @@ class SiteProberTest {
     }
 
     @Test
-    fun `a declared icon must be HTTPS and not SVG by extension or type (ADR 0040)`() {
-        val html = """
-            <link rel="icon" sizes="512x512" href="http://booru.example/cleartext.png">
-            <link rel="icon" sizes="256x256" type="image/svg+xml" href="/typed.png">
-            <link rel="icon" sizes="128x128" href="/vector.SVG?v=2">
-            <link rel="icon" sizes="16x16" href="/raster.png">
-        """
-
-        assertEquals("https://booru.example/raster.png", parseHomePage(html, "https://booru.example/").iconUrl)
-    }
-
-    @Test
     fun `a Danbooru site that does not report its tag limit falls back to two (ADR 0041)`() = runTest {
         val silent = withHomePage(profile = SourceHttpResponse(200, "{}")) { SourceHttpResponse(404, "") }
         val missing = withHomePage(profile = SourceHttpResponse(404, "")) { SourceHttpResponse(404, "") }
@@ -296,7 +283,14 @@ class SiteProberTest {
             <link rel="apple-touch-icon" href="/touch.png">
             <link rel="icon" sizes="32x32" href="https://cdn.example/32.png">
         """
+        val unsafe = """
+            <link rel="icon" sizes="512x512" href="http://booru.example/cleartext.png">
+            <link rel="icon" sizes="256x256" type="image/svg+xml" href="/typed.png">
+            <link rel="icon" sizes="128x128" href="/vector.SVG?v=2">
+            <link rel="icon" sizes="16x16" href="/raster.png">
+        """
         assertEquals("https://booru.example/touch.png", parseHomePage(html, "https://booru.example/").iconUrl)
+        assertEquals("https://booru.example/raster.png", parseHomePage(unsafe, "https://booru.example/").iconUrl)
         assertEquals(null, parseHomePage("<title>x</title>", "https://booru.example/").iconUrl)
     }
 

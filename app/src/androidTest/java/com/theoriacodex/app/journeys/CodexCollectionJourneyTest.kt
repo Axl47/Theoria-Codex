@@ -25,7 +25,6 @@ class CodexCollectionJourneyTest : AppJourneyFixture() {
         val saved = posts.getValue(SourceKey.PIXIV).take(3)
         launch()
         library(LibrarySection.Codices)
-        compose.onNodeWithContentDescription("Import Codex").assertDoesNotExist()
         activate(compose.onNodeWithContentDescription("Create Codex"))
         compose.onNodeWithText("Import").assertExists()
         compose.onNodeWithText("Name").performTextInput("Second collection")
@@ -46,7 +45,6 @@ class CodexCollectionJourneyTest : AppJourneyFixture() {
         activate(compose.onNodeWithContentDescription("Remove 2 selected posts from this Codex"))
         waitFor("collection holds 1 post after removing 2") { io { container.content.observeCodexItems(collection.codexId).first().size == 1 } }
         assertEquals(listOf(saved.last().id), io { container.content.observeCodexItems(collection.codexId).first().map { it.postId } })
-        waitFor("2 posts removed message is displayed") { compose.onNodeWithText("2 posts removed").isDisplayed() }
         activate(compose.onNodeWithText("Undo"))
         waitFor("collection holds 3 posts after Undo") { io { container.content.observeCodexItems(collection.codexId).first().size == 3 } }
         assertEquals(original, io { container.content.observeCodexItems(collection.codexId).first() })

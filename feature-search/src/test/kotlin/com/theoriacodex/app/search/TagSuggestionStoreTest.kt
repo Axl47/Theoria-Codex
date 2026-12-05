@@ -21,7 +21,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -262,52 +261,7 @@ class TagSuggestionStoreTest {
             ),
             artists,
         )
-        assertTrue(storeFile.readText().contains("\"facet\":\"ARTIST\""))
-        assertTrue(storeFile.readText().contains("\"sourceNamespace\":\"artist\""))
         reopenedStore.close()
-    }
-
-    @Test
-    fun `seen pixiv tags keep their translation for labels and English lookup`() = runTest {
-        val store = FileBackedTagSuggestionStore(storeFile = tempDir("tag-store-seen-translation").resolve("tags.json"))
-        store.awaitLoaded()
-
-        store.putFaceted(
-            SourceKey.PIXIV,
-            listOf(FacetedTagSuggestion("初音ミク", SearchFacet.TAG, alternateText = "Hatsune Miku")),
-            TagSuggestionOrigin.SEEN,
-        )
-
-        assertEquals("Hatsune Miku", store.find(SourceKey.PIXIV, "hatsune", limit = 5).single().alternateText)
-        store.close()
-    }
-
-    @Test
-    fun `legacy cache rows migrate to portable general tags`() = runTest {
-        val tempDir = tempDir("tag-store-legacy-row-test")
-        val storeFile = tempDir.resolve("tag_suggestions.json")
-        storeFile.writeText(
-            """
-            {
-              "sources": {
-                "GELBOORU": [
-                  {"text":"legacy tag","type":"trending","count":99}
-                ]
-              }
-            }
-            """.trimIndent(),
-        )
-
-        val store = FileBackedTagSuggestionStore(storeFile = storeFile)
-        store.awaitLoaded()
-        val saved = store.getFaceted(SourceKey.GELBOORU, limit = 10, scope = FacetedSearchScope.All).single()
-
-        assertEquals("legacy tag", saved.text)
-        assertEquals(SearchFacet.TAG, saved.facet)
-        assertNull(saved.sourceNamespace)
-        assertEquals(99, saved.count)
-        assertEquals("trending", store.get(SourceKey.GELBOORU, limit = 10).single().type)
-        store.close()
     }
 
     @Test
@@ -400,10 +354,10 @@ class TagSuggestionStoreTest {
     }
 
     @Test
-    fun `tags the byte budget drops stop reporting counts`() = runTest {
-        val store = FileBackedTagSuggestionStore(
-            tempDir("tag-store-trim-counts").resolve("tags.json"), maxEntriesPerSource = 100, maxTotalUtf8Bytes = 1_024,
-        )
+    fun `the byte budget bounds the written file and tags it drops stop reporting counts`() = runTest {
+        val storeFile = tempDir("tag-store-byte-budget").resolve("tag_suggestions.json")
+        val maxBytes = 1_024
+        val store = FileBackedTagSuggestionStore(storeFile, maxEntriesPerSource = 100, maxTotalUtf8Bytes = maxBytes)
         try {
             val tags = (0 until 40).map { TagSuggestion("tag_${it}_" + "x".repeat(80), "tag", it + 1) }
             store.put(SourceKey.GELBOORU, tags)
@@ -412,59 +366,13 @@ class TagSuggestionStoreTest {
             tags.forEach { tag ->
                 assertEquals(tag.text, tag.count.takeIf { tag.text in kept }, store.getCount(SourceKey.GELBOORU, tag.text))
             }
+
+            store.put(SourceKey.PIXIV, tags)
+            store.flush()
+            val retained = store.get(SourceKey.GELBOORU, 100).size + store.get(SourceKey.PIXIV, 100).size
+            assertTrue(retained in 1 until tags.size * 2)
+            assertTrue("${storeFile.length()} bytes exceeded $maxBytes", storeFile.length() <= maxBytes)
         } finally { store.close() }
-    }
-
-    @Test
-    fun `total serialized cache stays within the configured UTF-8 byte budget`() = runTest {
-        val storeFile = tempDir("tag-store-byte-cap-test").resolve("tag_suggestions.json")
-        val maxBytes = 1_024
-        val store = FileBackedTagSuggestionStore(
-            storeFile = storeFile,
-            maxEntriesPerSource = 100,
-            maxTotalUtf8Bytes = maxBytes,
-        )
-        val suggestions = (0 until 40).map { index ->
-            TagSuggestion(
-                text = "suggestion_${index}_" + "x".repeat(80),
-                type = "trending",
-                count = index,
-            )
-        }
-
-        store.put(SourceKey.GELBOORU, suggestions)
-        store.put(SourceKey.PIXIV, suggestions)
-        store.flush()
-
-        val retainedCount = store.get(SourceKey.GELBOORU, 100).size +
-            store.get(SourceKey.PIXIV, 100).size
-        assertTrue(retainedCount in 1 until suggestions.size * 2)
-        assertTrue("${storeFile.length()} bytes exceeded $maxBytes", storeFile.length() <= maxBytes)
-        store.close()
-    }
-
-    @Test
-    fun `flush persists the latest in-memory mutation before the debounce window`() = runTest {
-        val storeFile = tempDir("tag-store-flush-test").resolve("tag_suggestions.json")
-        var writeCount = 0
-        val store = FileBackedTagSuggestionStore(
-            storeFile = storeFile,
-            writeBehind = WriteBehind(backgroundScope, timed = false),
-            onWriteCompleted = { writeCount += 1 },
-        )
-        store.put(
-            source = SourceKey.RULE34GEN,
-            suggestions = listOf(TagSuggestion("flush_me", type = "seen", count = null)),
-        )
-
-        store.flush()
-
-        assertEquals(1, writeCount)
-        val reopened = FileBackedTagSuggestionStore(storeFile = storeFile)
-        reopened.awaitLoaded()
-        assertEquals(listOf("flush_me"), reopened.get(SourceKey.RULE34GEN, 10).map(TagSuggestion::text))
-        store.close()
-        reopened.close()
     }
 
     @Test

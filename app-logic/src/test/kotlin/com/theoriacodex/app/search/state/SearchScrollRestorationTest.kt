@@ -81,16 +81,11 @@ class SearchScrollRestorationTest {
         }
     }
 
-    @Test fun `reset to top ignores a showing failure`() {
-        assertEquals(ScrollStep.Jump(1L, 0, 0), ready(reset, error = failure).step())
-    }
-
-    @Test fun `reset to top does not wait for the anchor's page`() {
-        assertEquals(ScrollStep.Jump(1L, 0, 0), ready(reset, loaded = 0).step(presented = 1))
-    }
-
-    @Test fun `reset to top does not wait for duration lookups`() {
-        assertEquals(ScrollStep.Jump(1L, 0, 0), ready(reset).step(visibilityDecided = false))
+    @Test fun `reset to top jumps despite a showing failure, an unloaded anchor page or pending duration lookups`() {
+        val top = ScrollStep.Jump(1L, 0, 0)
+        assertEquals(top, ready(reset, error = failure).step())
+        assertEquals(top, ready(reset, loaded = 0).step(presented = 1))
+        assertEquals(top, ready(reset).step(visibilityDecided = false))
     }
 
     @Test fun `showing failure waits even when no more pages can load (ADR 0081)`() {
@@ -124,19 +119,10 @@ class SearchScrollRestorationTest {
         assertEquals(ScrollStep.Jump(1L, 22, 0), ready(pending.copy(scrollState = SearchScrollState(22, -5))).step())
     }
 
-    @Test fun `jump that reached the target finishes`() {
+    @Test fun `a jump finishes once it reached the target, left room to scroll or exhausted results, and otherwise waits for the next page (ADR 0081)`() {
         assertEquals(finish, ready().scrollStepAfterJump(reachedTarget = true, canScrollForward = false))
-    }
-
-    @Test fun `jump that left room to scroll forward finishes`() {
         assertEquals(finish, ready().scrollStepAfterJump(reachedTarget = false, canScrollForward = true))
-    }
-
-    @Test fun `jump stopped at the end of exhausted results finishes (ADR 0081)`() {
         assertEquals(finish, ready(canLoadMore = false).scrollStepAfterJump(reachedTarget = false, canScrollForward = false))
-    }
-
-    @Test fun `jump stopped at the list end above the target waits for the next page (ADR 0081)`() {
         assertEquals(ScrollStep.Wait, ready().scrollStepAfterJump(reachedTarget = false, canScrollForward = false))
     }
 

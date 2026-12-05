@@ -34,7 +34,7 @@ class SearchCardResolutionTest {
 
     @Test
     fun `a visible iwara card asks for its details once`() {
-        showCard(listPost(SourceKey.IWARA), scroll = ScrollState(0))
+        showCards(listOf(listPost(SourceKey.IWARA)), scroll = ScrollState(0))
 
         compose.runOnIdle { assertEquals(listOf(PostId(SourceKey.IWARA, "p1")), resolveCalls) }
         compose.waitForIdle()
@@ -44,7 +44,7 @@ class SearchCardResolutionTest {
     @Test
     fun `an iwara card scrolled out of view spends no request`() {
         val scroll = ScrollState(0)
-        showCard(listPost(SourceKey.IWARA), scroll, viewportHeight = 40.dp, spacerAbove = 200.dp)
+        showCards(listOf(listPost(SourceKey.IWARA)), scroll, viewportHeight = 40.dp, spacerAbove = 200.dp)
 
         compose.runOnIdle { assertEquals(emptyList<PostId>(), resolveCalls) }
         compose.runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue) } }
@@ -53,17 +53,11 @@ class SearchCardResolutionTest {
     }
 
     @Test
-    fun `cards that already carry a video or whose provider lists full media do not resolve`() {
+    fun `cards that already carry a video and still gallery posts do not resolve`() {
         val hitomiVideo = listPost(SourceKey.HITOMI).copy(
             media = listOf(ImageRef("https://streaming.example.com/videos/a.mp4", null, "video/mp4")),
         )
-        showCard(hitomiVideo, ScrollState(0))
-        compose.runOnIdle { assertEquals(emptyList<PostId>(), resolveCalls) }
-    }
-
-    @Test
-    fun `a still gallery post without video does not resolve`() {
-        showCard(listPost(SourceKey.GELBOORU), ScrollState(0))
+        showCards(listOf(hitomiVideo, listPost(SourceKey.GELBOORU)), ScrollState(0), viewportHeight = 2000.dp)
         compose.runOnIdle { assertEquals(emptyList<PostId>(), resolveCalls) }
     }
 
@@ -75,8 +69,8 @@ class SearchCardResolutionTest {
         isVideo = source == SourceKey.IWARA,
     )
 
-    private fun showCard(
-        post: Post,
+    private fun showCards(
+        posts: List<Post>,
         scroll: ScrollState,
         viewportHeight: androidx.compose.ui.unit.Dp = 400.dp,
         spacerAbove: androidx.compose.ui.unit.Dp = 0.dp,
@@ -87,15 +81,17 @@ class SearchCardResolutionTest {
                     Box(Modifier.size(width = 200.dp, height = viewportHeight).clipToBounds()) {
                         Column(Modifier.verticalScroll(scroll)) {
                             Box(Modifier.size(width = 200.dp, height = spacerAbove))
-                            SearchResultCard(
-                                post = post,
-                                pixivUgoiraClient = null,
-                                resolvePostById = { id ->
-                                    resolveCalls += id
-                                    null
-                                },
-                                onClick = {},
-                            )
+                            posts.forEach { post ->
+                                SearchResultCard(
+                                    post = post,
+                                    pixivUgoiraClient = null,
+                                    resolvePostById = { id ->
+                                        resolveCalls += id
+                                        null
+                                    },
+                                    onClick = {},
+                                )
+                            }
                         }
                     }
                 }

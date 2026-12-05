@@ -57,9 +57,10 @@ class AccountCreatorScreenTest {
     @Test
     fun `an account shows its facts, one Follow button and tabs that select a feed`() {
         val actions = mutableListOf<CreatorAction>()
-        show(accountState(AccountDetails(uploadCount = 312, favoriteCount = 1_400, bio = "Hello there")), actions)
+        val details = AccountDetails(uploadCount = 312, favoriteCount = 1_400, bio = "Hello there")
+        show(accountState(details), actions)
 
-        compose.onNodeWithText("Gelbooru · 312 uploads · 1.4k favorites").assertIsDisplayed()
+        compose.onNodeWithText(accountHeaderText(SourceKey.GELBOORU, details).stats).assertIsDisplayed()
         compose.onNodeWithText("Hello there").assertIsDisplayed()
         compose.onNodeWithText("Uploads").assertIsDisplayed()
         compose.onNodeWithText("Follow").assertIsDisplayed()
@@ -70,9 +71,10 @@ class AccountCreatorScreenTest {
 
     @Test
     fun `an account whose favorites are none shows no tabs`() {
-        show(accountState(AccountDetails(uploadCount = 3, favoriteCount = 0)))
+        val details = AccountDetails(uploadCount = 3, favoriteCount = 0)
+        show(accountState(details))
 
-        compose.onNodeWithText("Gelbooru · 3 uploads").assertIsDisplayed()
+        compose.onNodeWithText(accountHeaderText(SourceKey.GELBOORU, details).stats).assertIsDisplayed()
         compose.onNodeWithText("Uploads").assertDoesNotExist()
         compose.onNodeWithText("Favorites").assertDoesNotExist()
     }
@@ -81,7 +83,7 @@ class AccountCreatorScreenTest {
     fun `a creator that is not an account keeps the plain page`() {
         show(accountState(null).copy(feeds = emptyList()))
 
-        compose.onNodeWithText("Gelbooru").assertIsDisplayed()
+        compose.onNodeWithText(accountHeaderText(SourceKey.GELBOORU, null).stats).assertIsDisplayed()
         compose.onNodeWithText("Uploads").assertDoesNotExist()
         compose.onNodeWithText("Follow").assertIsDisplayed()
     }
@@ -90,9 +92,10 @@ class AccountCreatorScreenTest {
     @Config(qualifiers = "w800dp-h360dp-land")
     fun `a landscape account folds its facts and feeds into the bar and keeps the bio behind a toggle`() {
         val actions = mutableListOf<CreatorAction>()
-        show(accountState(AccountDetails(uploadCount = 312, followerCount = 2, bio = "Hello there")), actions)
+        val details = AccountDetails(uploadCount = 312, followerCount = 2, bio = "Hello there")
+        show(accountState(details), actions)
 
-        compose.onNodeWithText("Gelbooru · 312 uploads · 2 followers").assertIsDisplayed()
+        compose.onNodeWithText(accountHeaderText(SourceKey.GELBOORU, details).line).assertIsDisplayed()
         compose.onNodeWithText("Hello there").assertDoesNotExist()
         compose.onNodeWithContentDescription("Bio").performClick()
         compose.onNodeWithText("Hello there").assertIsDisplayed()

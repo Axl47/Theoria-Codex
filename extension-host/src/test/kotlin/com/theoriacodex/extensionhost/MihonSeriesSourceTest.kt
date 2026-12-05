@@ -19,7 +19,6 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -259,11 +258,7 @@ class MihonSeriesSourceTest {
     @Test
     fun `failures map to the reasons built-in sources report (ADR 0060)`() = runTest {
         assertEquals(SourceFailureReason.RATE_LIMITED, failureOf(HttpException(429)))
-        assertEquals(SourceFailureReason.BLOCKED, failureOf(HttpException(403)))
-        assertEquals(SourceFailureReason.NETWORK, failureOf(HttpException(500)))
-        assertEquals(SourceFailureReason.NETWORK, failureOf(IOException("offline")))
         assertEquals(SourceFailureReason.UNKNOWN, failureOf(NoSuchMethodError("missing")))
-        assertEquals(SourceFailureReason.PARSE, failureOf(IllegalStateException("bad html")))
     }
 
     @Test

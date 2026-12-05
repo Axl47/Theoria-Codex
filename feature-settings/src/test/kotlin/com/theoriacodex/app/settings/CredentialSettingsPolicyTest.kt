@@ -3,7 +3,6 @@ package com.theoriacodex.app.settings
 import com.theoriacodex.sources.credentials.UserApiKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CredentialSettingsPolicyTest {
@@ -22,65 +21,35 @@ class CredentialSettingsPolicyTest {
     }
 
     @Test
-    fun `blank replacement keeps the configured key`() {
+    fun `a replacement key supersedes the configured one, a blank one keeps it, and with neither it fails closed`() {
+        val cases = listOf(
+            Triple(" 42 ", "", "stored-key") to ResolvedReplaceOnlyCredential(userId = "42", apiKey = "stored-key"),
+            Triple("42", " replacement ", "stored-key") to ResolvedReplaceOnlyCredential(userId = "42", apiKey = "replacement"),
+            Triple("42", "", null) to null,
+        )
+
         assertEquals(
-            ResolvedReplaceOnlyCredential(userId = "42", apiKey = "stored-key"),
-            resolveReplaceOnlyCredential(
-                userIdInput = " 42 ",
-                replacementApiKeyInput = "",
-                configuredApiKey = "stored-key",
-            ),
+            cases.map { it.second },
+            cases.map { (input, _) ->
+                resolveReplaceOnlyCredential(
+                    userIdInput = input.first,
+                    replacementApiKeyInput = input.second,
+                    configuredApiKey = input.third,
+                )
+            },
         )
     }
 
     @Test
-    fun `nonblank replacement supersedes the configured key`() {
-        assertEquals(
-            ResolvedReplaceOnlyCredential(userId = "42", apiKey = "replacement"),
-            resolveReplaceOnlyCredential(
-                userIdInput = "42",
-                replacementApiKeyInput = " replacement ",
-                configuredApiKey = "stored-key",
-            ),
-        )
-    }
-
-    @Test
-    fun `blank replacement without configured key fails closed`() {
-        assertNull(
-            resolveReplaceOnlyCredential(
-                userIdInput = "42",
-                replacementApiKeyInput = "",
-                configuredApiKey = null,
-            ),
-        )
-    }
-
-    @Test
-    fun `recoverable error keeps user id but never keeps secret input`() {
-        val presentation = credentialRecoveryPresentation(
+    fun `recovery never keeps secret input and keeps the user id only while recoverable`() {
+        fun recovery(clearUserId: Boolean) = credentialRecoveryPresentation(
             currentUserIdInput = "42",
-            statusLabel = "Source credentials are temporarily unavailable — try again",
-            clearUserId = false,
+            statusLabel = "Unavailable",
+            clearUserId = clearUserId,
         )
 
-        assertEquals("42", presentation.userIdInput)
-        assertEquals("", presentation.apiKeyInput)
-        assertEquals(
-            "Source credentials are temporarily unavailable — try again",
-            presentation.statusLabel,
-        )
-    }
-
-    @Test
-    fun `unrecoverable state clears user id and secret input`() {
-        val presentation = credentialRecoveryPresentation(
-            currentUserIdInput = "42",
-            statusLabel = "Source credentials need to be reconnected",
-            clearUserId = true,
-        )
-
-        assertEquals("", presentation.userIdInput)
-        assertEquals("", presentation.apiKeyInput)
+        assertEquals(listOf("42", ""), listOf(recovery(false), recovery(true)).map { it.userIdInput })
+        assertEquals(listOf("", ""), listOf(recovery(false), recovery(true)).map { it.apiKeyInput })
+        assertEquals("Unavailable", recovery(false).statusLabel)
     }
 }

@@ -23,7 +23,8 @@ class SourceAdapterCommonTest {
               "clock": "1:05",
               "millis": 10000,
               "ambiguousSeconds": 12,
-              "ambiguousMillis": 12000
+              "ambiguousMillis": 12000,
+              "ambiguousClock": "0:10"
             }
             """.trimIndent(),
             JsonObject::class.java,
@@ -34,6 +35,7 @@ class SourceAdapterCommonTest {
         assertEquals(10_000L, obj.durationFieldMs("millis", multiplier = 1L))
         assertEquals(12_000L, obj.ambiguousDurationFieldMs("ambiguousSeconds"))
         assertEquals(12_000L, obj.ambiguousDurationFieldMs("ambiguousMillis"))
+        assertEquals(10_000L, obj.ambiguousDurationFieldMs("ambiguousClock"))
         assertEquals(65_000L, parseFlexibleDurationMs("1:05"))
     }
 
@@ -49,8 +51,7 @@ class SourceAdapterCommonTest {
 
     @Test
     fun `mime and http helpers normalize common provider decisions`() {
-        assertEquals("video/mp4", mimeFromUrlOrExt("https://example.com/file.mp4?x=1", null))
-        assertEquals("image/jpeg", mimeFromUrlOrExt(null, "jpg"))
+        assertEquals("image/jpeg", mimeFromUrlOrExt("https://example.com/file", "jpg"))
         assertNotNull(firstDurationMs(null, -1L, 5_000L))
         assertEquals(SourceFailureReason.AUTH_REQUIRED, classifyHttpFailure(403))
         assertEquals(SourceFailureReason.RATE_LIMITED, classifyHttpFailure(429))

@@ -67,40 +67,28 @@ class CredentialEnvelopeGoldenTest {
         )
     }
 
-    @Test fun `malformed envelope requires reconnect (ADR 0034)`() = runTest {
-        writeEnvelope(golden("envelope-malformed.json"))
+    @Test fun `a malformed or wrong-shape envelope or payload requires reconnect (ADR 0034)`() = runTest {
+        mapOf(
+            "malformed envelope" to golden("envelope-malformed.json"),
+            "wrong shape envelope" to golden("envelope-wrong-shape.json"),
+            "malformed payload" to envelopeAround(golden("payload-malformed.json")),
+            "wrong shape payload" to envelopeAround(golden("payload-wrong-shape.json")),
+        ).forEach { (case, envelope) ->
+            writeEnvelope(envelope)
 
-        assertEquals(CredentialEnvelopeReadResult.ReconnectRequired, newStore().read())
+            assertEquals(case, CredentialEnvelopeReadResult.ReconnectRequired, newStore().read())
+        }
     }
 
-    @Test fun `wrong shape envelope requires reconnect (ADR 0034)`() = runTest {
-        writeEnvelope(golden("envelope-wrong-shape.json"))
+    @Test fun `an envelope or payload from a newer build reports its version (ADR 0034)`() = runTest {
+        mapOf(
+            "envelope" to """{"formatVersion":2,"keyVersion":1,"iv":{"shape":"unknown"}}""",
+            "payload" to envelopeAround("""{"schemaVersion":2,"gelbooruUserId":{"shape":"unknown"}}"""),
+        ).forEach { (case, envelope) ->
+            writeEnvelope(envelope)
 
-        assertEquals(CredentialEnvelopeReadResult.ReconnectRequired, newStore().read())
-    }
-
-    @Test fun `malformed payload requires reconnect (ADR 0034)`() = runTest {
-        writeEnvelope(envelopeAround(golden("payload-malformed.json")))
-
-        assertEquals(CredentialEnvelopeReadResult.ReconnectRequired, newStore().read())
-    }
-
-    @Test fun `wrong shape payload requires reconnect (ADR 0034)`() = runTest {
-        writeEnvelope(envelopeAround(golden("payload-wrong-shape.json")))
-
-        assertEquals(CredentialEnvelopeReadResult.ReconnectRequired, newStore().read())
-    }
-
-    @Test fun `envelope from a newer build reports its version (ADR 0034)`() = runTest {
-        writeEnvelope("""{"formatVersion":2,"keyVersion":1,"iv":{"shape":"unknown"}}""")
-
-        assertEquals(CredentialEnvelopeReadResult.UnsupportedVersion(2), newStore().read())
-    }
-
-    @Test fun `payload from a newer build reports its version (ADR 0034)`() = runTest {
-        writeEnvelope(envelopeAround("""{"schemaVersion":2,"gelbooruUserId":{"shape":"unknown"}}"""))
-
-        assertEquals(CredentialEnvelopeReadResult.UnsupportedVersion(2), newStore().read())
+            assertEquals(case, CredentialEnvelopeReadResult.UnsupportedVersion(2), newStore().read())
+        }
     }
 
     private fun newStore() = AndroidCredentialEnvelopeStore(context, relativeEnvelopePath = RELATIVE_PATH)

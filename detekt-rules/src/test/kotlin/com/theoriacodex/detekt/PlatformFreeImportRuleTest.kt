@@ -37,11 +37,4 @@ class PlatformFreeImportRuleTest {
 
         assertEquals(silent.map { 0 }, silent.map { findings(it) })
     }
-
-    @Test
-    fun `the Theoria rule set runs the platform-free import rule`() {
-        val rules = TheoriaRuleSetProvider().instance().rules.values.map { it(Config.empty) }
-
-        assertEquals(1, rules.count { it is PlatformFreeImportRule })
-    }
 }

@@ -19,18 +19,10 @@ class SourceMetadataTest {
     fun `exposed real sources hide rule34xxx until configured`() {
         val hidden = exposedRealSources(rule34XxxConfigured = false)
         val visible = exposedRealSources(rule34XxxConfigured = true)
+        val allBuiltIns = SourceKey.builtIns.toSet()
 
-        assertTrue(SourceKey.IWARA in hidden)
-        assertTrue(SourceKey.IWARA in visible)
-        assertTrue(SourceKey.HITOMI in hidden)
-        assertTrue(SourceKey.HITOMI in visible)
-        assertFalse(SourceKey.RULE34XXX in hidden)
-        assertTrue(SourceKey.RULE34XXX in visible)
-        assertTrue(SourceKey.RULE34PAHEAL in hidden)
-        assertTrue(SourceKey.RULE34VIDEO in hidden)
-        assertTrue(SourceKey.RULE34GEN in hidden)
-        assertTrue(SourceKey.DANBOORU in hidden)
-        assertTrue(SourceKey.AIBOORU in hidden)
+        assertEquals(allBuiltIns - SourceKey.RULE34XXX, hidden)
+        assertEquals(allBuiltIns, visible)
     }
 
     @Test
@@ -68,9 +60,7 @@ class SourceMetadataTest {
         assertEquals("Mozilla/5.0", SourceKey.RULE34VIDEO.requestHeaders()["User-Agent"])
         assertEquals("https://rule34.paheal.net/", SourceKey.RULE34PAHEAL.referer())
         assertEquals("https://www.iwara.tv/", SourceKey.IWARA.referer())
-        assertEquals("Iwara", SourceKey.IWARA.displayName())
         assertEquals("https://hitomi.la/", SourceKey.HITOMI.requestHeaders()["Referer"])
-        assertEquals("Hitomi", SourceKey.HITOMI.displayName())
         assertEquals(THEORIA_SOURCE_USER_AGENT, SourceKey.DANBOORU.requestHeaders()["User-Agent"])
     }
 

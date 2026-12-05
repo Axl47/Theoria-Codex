@@ -11,17 +11,6 @@ import org.junit.Test
 
 class MediaDurationPostMetadataTest {
     @Test
-    fun `route key map excludes static posts that cannot have duration metadata`() {
-        val animated = animatedTestPost(sourcePostId = "animated")
-        val static = testPost(sourcePostId = "static")
-
-        assertEquals(
-            mapOf(animated.id to mediaDurationKey(animated)),
-            mediaDurationPostSnapshot(listOf(animated, static)).keysByPostId,
-        )
-    }
-
-    @Test
     fun `route snapshot computes animated keys once and leaves known durations out of candidates`() {
         val unknown = animatedTestPost(sourcePostId = "unknown")
         val known = animatedTestPost(sourcePostId = "known", durationMs = 7_000L)
@@ -89,7 +78,7 @@ class MediaDurationPostMetadataTest {
     }
 
     @Test
-    fun `coordinator metadata is read separately without rewriting the post`() {
+    fun `coordinator metadata answers known durations by post`() {
         val post = animatedTestPost(sourcePostId = "separate")
         val state = MediaDurationState.Known(
             durationMs = 8_000L,
@@ -102,7 +91,6 @@ class MediaDurationPostMetadataTest {
         )
 
         assertEquals(8_000L, durations[post.id])
-        assertEquals(null, post.durationMs)
     }
 
     @Test

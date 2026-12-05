@@ -1,6 +1,7 @@
 package com.theoriacodex.sources.common
 
 import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.RoutedHttpClient
 import kotlinx.coroutines.test.runTest
@@ -25,7 +26,7 @@ class SourceRequestsTest {
 
         val missing = runCatching { client.getChecked("Site", "https://site/missing") }.exceptionOrNull()
         val broken = runCatching { client.getCheckedOrNull("Site", "https://site/broken", emptyMap()) }.exceptionOrNull()
-        assertEquals("Site request failed (404)", (missing as SourceAdapterException).message)
-        assertEquals("Site request failed (500)", (broken as SourceAdapterException).message)
+        assertEquals(SourceFailureReason.UNKNOWN, (missing as SourceAdapterException).reason)
+        assertEquals(SourceFailureReason.NETWORK, (broken as SourceAdapterException).reason)
     }
 }

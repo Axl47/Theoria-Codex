@@ -38,14 +38,7 @@ class ForYouInterestsTest {
     }
 
     @Test fun `lanes rank by lift, skip watched-everywhere, unlifted and image-text tags, and explore a guess (ADR 0071)`() {
-        val documents = List(15) { listOf("blush", "miku", "artist_name") } + List(3) { listOf("blush") } +
-            List(6) { listOf("tree") } + listOf(listOf("moth"), listOf("fern"))
-        val kept = mapOf("blush" to 18, "miku" to 15, "artist name" to 15, "tree" to 6, "moth" to 1, "fern" to 1)
-        val affinity = history(
-            SourceKey.GELBOORU, kept, watched = mapOf("blush" to 60L, "miku" to 5L, "artist name" to 2L, "tree" to 20L, "fern" to 3L),
-        )
-        val interests = ForYouInterests.prepare(SourceKey.GELBOORU, documents, affinity).pick()
-        assertEquals(listOf(listOf("miku"), listOf("moth")), interests.map { it.tags })
+        assertEquals(listOf(listOf("miku"), listOf("moth")), laneFixture().pick().map { it.tags })
     }
 
     @Test fun `a tag proven on Pixiv leads a lane on a booru that has history of its own (ADR 0071)`() {
@@ -83,16 +76,7 @@ class ForYouInterestsTest {
     }
 
     @Test fun `tags the source cannot serve are never picked, as lead or as guess (ADR 0071)`() {
-        val documents = List(15) { listOf("blush", "miku", "artist_name") } + List(3) { listOf("blush") } +
-            List(6) { listOf("tree") } + listOf(listOf("moth"))
-        val kept = mapOf("blush" to 18, "miku" to 15, "artist name" to 15, "tree" to 6, "moth" to 1)
-        val affinity = history(
-            SourceKey.GELBOORU, kept, watched = mapOf("blush" to 60L, "miku" to 5L, "artist name" to 2L, "tree" to 20L),
-        )
-        val picker = ForYouInterests.prepare(SourceKey.GELBOORU, documents, affinity)
-        assertEquals(listOf(listOf("miku"), listOf("moth")), picker.pick().map { it.tags })
-
-        val tags = picker.pick(unavailable = setOf("miku", "moth")).flatMap { it.tags }
+        val tags = laneFixture().pick(unavailable = setOf("miku", "moth")).flatMap { it.tags }
 
         assertFalse(tags.toString(), "miku" in tags || "moth" in tags)
     }
@@ -226,6 +210,17 @@ class ForYouPictureInterestsTest {
         assertFalse(affinity.proven)
     }
 }
+
+private fun laneFixture() = ForYouInterests.prepare(
+    SourceKey.GELBOORU,
+    List(15) { listOf("blush", "miku", "artist_name") } + List(3) { listOf("blush") } +
+        List(6) { listOf("tree") } + listOf(listOf("moth"), listOf("fern")),
+    history(
+        SourceKey.GELBOORU,
+        kept = mapOf("blush" to 18, "miku" to 15, "artist name" to 15, "tree" to 6, "moth" to 1, "fern" to 1),
+        watched = mapOf("blush" to 60L, "miku" to 5L, "artist name" to 2L, "tree" to 20L, "fern" to 3L),
+    ),
+)
 
 private fun history(source: SourceKey, kept: Map<String, Int>, watched: Map<String, Long>) = TagAffinityInputs(
     interest = kept.mapValues { it.value.toDouble() },

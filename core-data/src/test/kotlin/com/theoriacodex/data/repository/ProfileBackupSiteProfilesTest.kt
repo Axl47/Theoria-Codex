@@ -53,24 +53,17 @@ class ProfileBackupSiteProfilesTest {
     }
 
     @Test
-    fun `an invalid or duplicated site rejects the whole backup`() {
+    fun `an invalid, duplicated or null site rejects the whole backup (ADR 0031)`() {
         val json = codec.encode(emptyBackup().copy(customSources = listOf(site("safebooru.org")))).toString(Charsets.UTF_8)
 
         val insecure = json.replace("\"baseUrl\":\"https://safebooru.org\"", "\"baseUrl\":\"http://safebooru.org\"")
         val record = Json.parseToJsonElement(json).jsonObject.getValue("customSources").jsonArray.single().toString()
         val duplicated = json.replace("\"customSources\":[$record]", "\"customSources\":[$record,$record]")
+        val withNull = json.replace("\"customSources\":[$record]", "\"customSources\":[$record,null]")
 
         assertTrue(runCatching { codec.decode(insecure.toByteArray()) }.isFailure)
         assertTrue(runCatching { codec.decode(duplicated.toByteArray()) }.isFailure)
         assertTrue(runCatching { codec.encode(emptyBackup().copy(customSources = listOf(site("a.example"), site("a.example")))) }.isFailure)
-    }
-
-    @Test
-    fun `a null site entry rejects the whole backup (ADR 0031)`() {
-        val json = codec.encode(emptyBackup().copy(customSources = listOf(site("safebooru.org")))).toString(Charsets.UTF_8)
-        val record = Json.parseToJsonElement(json).jsonObject.getValue("customSources").jsonArray.single().toString()
-        val withNull = json.replace("\"customSources\":[$record]", "\"customSources\":[$record,null]")
-
         assertTrue(withNull != json)
         assertEquals("Invalid backup record: customSources", runCatching { codec.decode(withNull.toByteArray()) }.exceptionOrNull()?.message)
     }

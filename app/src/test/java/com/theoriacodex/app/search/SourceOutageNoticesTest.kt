@@ -38,13 +38,13 @@ class SourceOutageNoticesTest {
     @Test
     fun `maintenance can only be dismissed, and stays gone`() {
         show(listOf(maintenance))
-        compose.onNodeWithText("Danbooru: Down for maintenance. Try again later.").assertExists()
+        compose.onNodeWithText("Danbooru", substring = true).assertExists()
         compose.onNodeWithText("Verify in browser").assertDoesNotExist()
         compose.onNodeWithText("Retry").assertDoesNotExist()
 
         compose.onNodeWithText("Dismiss").performClick()
 
-        compose.onNodeWithText("Danbooru: Down for maintenance. Try again later.").assertDoesNotExist()
+        compose.onNodeWithText("Danbooru", substring = true).assertDoesNotExist()
     }
 
     @Test

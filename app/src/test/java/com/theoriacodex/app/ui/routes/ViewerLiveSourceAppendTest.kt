@@ -77,7 +77,6 @@ class ViewerLiveSourceAppendTest {
         background.drain()
         runCurrent()
         assertEquals(posts.take(1), owner.state.value.pages.map { it.post })
-        assertEquals(listOf(posts[0].id), owner.state.value.pages.map { it.post.id })
     }
 
     private fun viewer(scope: TestScope) = testViewerOwner(SavedStateHandle(), scopeOverride = scope.backgroundScope).apply {

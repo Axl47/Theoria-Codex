@@ -338,22 +338,19 @@ class ForYouDeckViewModelTest {
         assertEquals(listOf("a", "b", "c", "a"), owner.posts.lanes().drop(4))
     }
 
-    @Test fun `lanes with the same tag on two sources say which source each is`() {
+    @Test fun `lanes with the same tag on two sources say which source each is, also when added together`() {
         val cursor = FeedCursor(Query.newest(DECK_SOURCE))
         val mix = ForYouMix(listOf(ForYouLane(DECK_SOURCE, listOf("fog"), cursor), ForYouLane(SourceKey.PIXIV, listOf("fog"), cursor), ForYouLane(SourceKey.PIXIV, listOf("sea"), cursor)))
         assertEquals(
             listOf("fog · ${DECK_SOURCE.displayName()}", "fog · ${SourceKey.PIXIV.displayName()}", "sea"),
             mix.lanes.map { it.origin.label },
         )
-    }
 
-    @Test fun `lanes added together with the same tag say which source each is`() {
-        val cursor = FeedCursor(Query.newest(DECK_SOURCE))
-        val mix = ForYouMix(listOf(ForYouLane(DECK_SOURCE, listOf("sea"), cursor)))
-        mix.addLanes(listOf(ForYouLane(DECK_SOURCE, listOf("fog"), cursor), ForYouLane(SourceKey.PIXIV, listOf("fog"), cursor)))
+        val added = ForYouMix(listOf(ForYouLane(DECK_SOURCE, listOf("sea"), cursor)))
+        added.addLanes(listOf(ForYouLane(DECK_SOURCE, listOf("fog"), cursor), ForYouLane(SourceKey.PIXIV, listOf("fog"), cursor)))
         assertEquals(
             listOf("sea", "fog · ${DECK_SOURCE.displayName()}", "fog · ${SourceKey.PIXIV.displayName()}"),
-            mix.lanes.map { it.origin.label },
+            added.lanes.map { it.origin.label },
         )
     }
 

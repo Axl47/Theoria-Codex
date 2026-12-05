@@ -1,8 +1,6 @@
 package com.theoriacodex.app.series
 
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
-import com.theoriacodex.domain.adapter.SourceAdapterException
-import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.Series
@@ -165,33 +163,19 @@ class SwitchSourceViewModelTest {
         viewModel.editQuery("  Yuusha ")
         viewModel.searchAgain()
         advanceUntilIdle()
+        val failingListing = { viewModel.state.value.sheet!!.results.single { it.key == failing.key }.listing }
+        assertTrue(failingListing() is SwitchListing.Failed)
         failing.fails = false
         viewModel.retry(failing.key)
         advanceUntilIdle()
 
+        assertEquals(listOf("Yuusha"), (failingListing() as SwitchListing.Found).matches.map { it.series.title })
         assertEquals(listOf("The Hero", "Yuusha"), other.searched)
         assertEquals(listOf("The Hero", "Yuusha", "Yuusha"), failing.searched)
         viewModel.editQuery(" ")
         viewModel.searchAgain()
         advanceUntilIdle()
         assertEquals("A blank query searches nothing", 2, other.searched.size)
-    }
-
-    @Test
-    fun aFailedSourceCanBeRetriedWhileTheOthersStand() = runTest {
-        val failing = Finding("custom_mihon_2", listOf("Hero")).apply { fails = true }
-        val viewModel = viewModel(failing)
-        advanceUntilIdle()
-        viewModel.open("Hero")
-        advanceUntilIdle()
-        assertTrue(viewModel.state.value.sheet!!.results.single().listing is SwitchListing.Failed)
-
-        failing.fails = false
-        viewModel.retry(failing.key)
-        advanceUntilIdle()
-
-        val found = viewModel.state.value.sheet!!.results.single().listing as SwitchListing.Found
-        assertEquals(listOf("Hero"), found.matches.map { it.series.title })
     }
 
     @Test

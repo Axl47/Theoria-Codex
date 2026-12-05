@@ -140,7 +140,7 @@ class VersionedSourceCredentialsStoreTest {
     }
 
     @Test
-    fun `custom site keys are stored per source id beside built-in keys`() = runTest {
+    fun `custom site keys need a custom source id and are stored per source id beside built-in keys`() = runTest {
         val envelope = FakeEnvelopeStore(
             initialReadResult = CredentialEnvelopeReadResult.Success(populatedSnapshot()),
             snapshot = populatedSnapshot(),
@@ -149,28 +149,19 @@ class VersionedSourceCredentialsStoreTest {
         val changes = mutableListOf<Unit>()
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { store.changes.toList(changes) }
 
+        assertTrue(runCatching { store.save("GELBOORU", SiteCredentials("1", "k")) }.isFailure)
         store.save("custom_safebooru_org", SiteCredentials("42", "key"))
+        assertEquals(populatedSnapshot().userApiKey(SourceKey.GELBOORU), envelope.snapshot?.userApiKey(SourceKey.GELBOORU))
+        val gelbooru = UserApiKey("gel", "gk")
+        store.saveUserApiKey(SourceKey.GELBOORU, gelbooru)
 
         assertEquals(SiteCredentials("42", "key"), store.get("custom_safebooru_org"))
         assertNull(store.get("custom_other_example"))
-        assertEquals(populatedSnapshot().userApiKey(SourceKey.GELBOORU), envelope.snapshot?.userApiKey(SourceKey.GELBOORU))
         store.clear("custom_safebooru_org")
         assertNull(store.get("custom_safebooru_org"))
-        assertEquals(populatedSnapshot(), envelope.snapshot)
+        assertEquals(populatedSnapshot().withUserApiKey(SourceKey.GELBOORU, gelbooru), envelope.snapshot)
         assertEquals("initial value, save and clear", 3, changes.size)
         collector.cancel()
-    }
-
-    @Test
-    fun `custom site keys need a custom source id and survive built-in key changes`() = runTest {
-        val envelope = FakeEnvelopeStore()
-        val store = createStore(envelope)
-
-        assertTrue(runCatching { store.save("GELBOORU", SiteCredentials("1", "k")) }.isFailure)
-        store.save("custom_booru_example", SiteCredentials("alice", "k1"))
-        store.saveUserApiKey(SourceKey.GELBOORU, UserApiKey("gel", "gk"))
-
-        assertEquals(SiteCredentials("alice", "k1"), store.get("custom_booru_example"))
     }
 
     private fun kotlinx.coroutines.test.TestScope.createStore(

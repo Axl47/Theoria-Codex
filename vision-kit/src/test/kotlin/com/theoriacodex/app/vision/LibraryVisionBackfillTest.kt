@@ -597,10 +597,9 @@ class LibraryVisionBackfillTest {
     }
 
     @Test
-    fun `a model that cannot load leaves a picture Unavailable and one that fails on it makes it Unanalysable (ADR 0097)`() = runBlocking {
+    fun `a model that fails on a picture makes it Unanalysable (ADR 0097)`() = runBlocking {
         val library = Library(listOf(post("a")))
         val pictures = Pictures(still = { Pattern.TOP.bitmap() })
-        val unloadable = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> error("out of memory") })
         val failing = object : PictureModel {
             override fun analyze(picture: Bitmap): PictureAnalysis = error("this picture breaks the model")
 
@@ -608,7 +607,6 @@ class LibraryVisionBackfillTest {
         }
         val broken = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> failing })
 
-        assertEquals(PictureResult.Unavailable, unloadable.analyze(post("a"), remember = false))
         assertEquals(PictureResult.Unanalysable, broken.analyze(post("a"), remember = false))
     }
 

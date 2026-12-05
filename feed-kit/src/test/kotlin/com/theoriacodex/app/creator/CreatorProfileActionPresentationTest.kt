@@ -75,31 +75,6 @@ class CreatorProfileActionPresentationTest {
     }
 
     @Test
-    fun `browseableCreatorProfile requires uploadsQuery`() {
-        val profile = CreatorProfile(
-            source = SourceKey.GELBOORU,
-            displayName = "179338",
-            profileId = "179338",
-            uploadsQuery = null,
-        )
-
-        assertNull(browseableCreatorProfile(profile, creatorBrowsingSources))
-    }
-
-    @Test
-    fun `browseableCreatorProfile accepts iwara creators with uploads query`() {
-        val profile = CreatorProfile(
-            source = SourceKey.IWARA,
-            displayName = "mmdparadaise",
-            profileId = "2f2a6a22-0000-4000-8000-111111111111",
-            profileUrl = "https://www.iwara.tv/profile/mmdparadaise/videos",
-            uploadsQuery = "2f2a6a22-0000-4000-8000-111111111111",
-        )
-
-        assertEquals(profile, browseableCreatorProfile(profile, creatorBrowsingSources))
-    }
-
-    @Test
     fun `creator presentation follows the supplied operational capability set`() {
         val profile = CreatorProfile(
             source = SourceKey.PIXIV,
@@ -144,7 +119,6 @@ class CreatorProfileActionPresentationTest {
         assertEquals(listOf(first, second), actions.map(CreatorProfileAction::profile))
         assertEquals(listOf("Artist One", "Artist Two"), actions.map(CreatorProfileAction::label))
         assertTrue(actions.none(CreatorProfileAction::requiresLegacyResolution))
-        assertTrue(SourceKey.HITOMI in creatorBrowsingSources)
     }
 
     @Test
@@ -212,11 +186,15 @@ class CreatorProfileActionPresentationTest {
             ),
         )
 
-        assertTrue(creatorProfileActions(post, creatorBrowsingSources).isEmpty())
-        assertFalse(
-            creatorProfileActions(post, creatorBrowsingSources)
-                .any(CreatorProfileAction::requiresLegacyResolution),
+        val gelbooruWithoutQuery = CreatorProfile(
+            source = SourceKey.GELBOORU,
+            displayName = "179338",
+            profileId = "179338",
+            uploadsQuery = null,
         )
+
+        assertTrue(creatorProfileActions(post, creatorBrowsingSources).isEmpty())
+        assertNull(browseableCreatorProfile(gelbooruWithoutQuery, creatorBrowsingSources))
     }
 
     private fun samplePost(

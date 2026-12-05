@@ -75,7 +75,6 @@ class ViewerPlaybackSettingsTest {
             compose.onNodeWithContentDescription("Playback speed")
                 .performSemanticsAction(SemanticsActions.SetProgress) { set -> set(index.toFloat()) }
             compose.runOnIdle { assertEquals(option, rate.value) }
-            compose.onNodeWithText("Speed: ${option.menuLabel}").assertExists()
         }
     }
 

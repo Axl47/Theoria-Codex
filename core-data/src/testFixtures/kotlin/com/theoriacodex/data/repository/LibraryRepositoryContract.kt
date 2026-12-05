@@ -121,43 +121,6 @@ abstract class LibraryRepositoryContract {
     }
 
     @Test
-    fun `recents keeps one newest watched and search entry per identity`() = runTest {
-        var now = 100L
-        val repository = createRecentsRepository(clock = { now++ })
-        val post = repositoryTestPost(id = "post-1")
-        val query = Query(
-            mode = QueryMode.Source(SourceKey.PIXIV),
-            includeTags = listOf("landscape"),
-            excludeTags = emptyList(),
-            sort = SortMode.NEWEST,
-            dateRange = null,
-            minScore = null,
-        )
-
-        repository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "old-query")
-        repository.recordWatchedPost(
-            post,
-            ViewerStreamSource.FOR_YOU,
-            "new-query",
-            RecentPostSection.WATCHED,
-        )
-        repository.recordSearch(query, " query-hash ")
-        repository.recordSearch(
-            query.withIncludeTermsAsRequired(listOf(SearchTerm("updated"))),
-            "query-hash",
-        )
-
-        val watched = repository.observeWatchedPosts().first()
-        val searches = repository.observeSearches().first()
-        assertEquals(1, watched.size)
-        assertEquals(ViewerStreamSource.FOR_YOU, watched.single().origin)
-        assertEquals("new-query", watched.single().originQueryHash)
-        assertEquals(1, searches.size)
-        assertEquals("query-hash", searches.single().queryHash)
-        assertEquals(listOf("updated"), searches.single().query.includeTags)
-    }
-
-    @Test
     fun `recents restore preserves exact cleared entries without replacing newer activity`() = runTest {
         var now = 100L
         val repository = createRecentsRepository(clock = { now++ })
@@ -364,7 +327,7 @@ abstract class LibraryRepositoryContract {
         now += 1
         repo.recordSearch(
             firstQuery.copy(excludeTerms = listOf(SearchTerm(value = "sketch"))),
-            "query-1",
+            " query-1 ",
         )
         now += 1
         repo.recordSearch(thirdQuery, "query-3")
@@ -376,6 +339,7 @@ abstract class LibraryRepositoryContract {
         assertEquals(listOf(thirdPost.id, firstPost.id, secondPost.id), watched.map { entry -> entry.post.id })
         assertEquals("updated", watched[1].post.title)
         assertEquals(ViewerStreamSource.CODEX, watched[1].origin)
+        assertEquals("hash-3", watched[1].originQueryHash)
         assertEquals(RecentPostSection.CODEX, watched[1].section)
         assertEquals(listOf("query-3", "query-1"), searches.map { entry -> entry.queryHash })
         assertEquals(listOf("sketch"), searches[1].query.excludeTags)
@@ -393,11 +357,12 @@ abstract class LibraryRepositoryContract {
         assertTrue(repo.observeWatchedPosts().first().isEmpty())
         assertEquals(1, repo.observeSearches().first().size)
 
+        repo.recordWatchedPost(repositoryTestPost("2"), ViewerStreamSource.CODEX, null)
         repo.clearSearches()
 
         assertTrue(repo.observeSearches().first().isEmpty())
+        assertEquals(1, repo.observeWatchedPosts().first().size)
 
-        repo.recordWatchedPost(repositoryTestPost("2"), ViewerStreamSource.CODEX, null)
         repo.recordSearch(sampleQuery(includeTags = listOf("city")), "query-2")
         repo.clearAll()
 

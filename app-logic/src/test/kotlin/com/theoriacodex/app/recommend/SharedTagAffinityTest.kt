@@ -135,35 +135,7 @@ class SharedTagAffinityTest {
     }
 
     @Test
-    fun `a failing library read gives empty inputs at once and retries after a growing pause (ADR 0085)`() = runTest {
-        val failures = 2
-        val settings = InMemorySettingsRepository()
-        val main = settings.observeSettings().first().activeProfileId
-        val inner = InMemoryCodexRepository()
-        inner.ensureCodex(ProfileLibraryIds.codex(main, "a"), "Main")
-        inner.addItems(ProfileLibraryIds.codex(main, "a"), listOf(tagged("m", "moth")))
-        val attempts = mutableListOf<Long>()
-        val failingTwice = object : CodexRepository by inner {
-            override fun observeCodices() = flow {
-                attempts += testScheduler.currentTime
-                if (attempts.size <= failures) throw IOException("library unavailable")
-                emitAll(inner.observeCodices())
-            }
-        }
-        val affinity = share(settings, failingTwice)
-
-        val first = async { affinity.forProfile(main) }
-        runCurrent()
-        assertTrue(first.isCompleted)
-        assertEquals(TagAffinityInputs.Empty, first.await())
-        advanceTimeBy(3_001)
-
-        assertEquals(listOf(0L, 1_000L, 3_000L), attempts)
-        assertTrue("moth" in affinity.forProfile(main).interest)
-    }
-
-    @Test
-    fun `retries keep doubling up to their cap (ADR 0085)`() = runTest {
+    fun `a failing library read gives empty inputs at once and retries after a pause that doubles up to its cap (ADR 0085)`() = runTest {
         val failures = 8
         val settings = InMemorySettingsRepository()
         val main = settings.observeSettings().first().activeProfileId
@@ -182,11 +154,12 @@ class SharedTagAffinityTest {
 
         val first = async { affinity.forProfile(main) }
         runCurrent()
+        assertTrue(first.isCompleted)
+        assertEquals(TagAffinityInputs.Empty, first.await())
         advanceTimeBy(191_001)
 
         assertEquals(listOf(0L, 1_000L, 3_000L, 7_000L, 15_000L, 31_000L, 63_000L, 127_000L, 191_000L), attempts)
         assertTrue("moth" in affinity.forProfile(main).interest)
-        first.cancel()
     }
 
     private fun tagged(id: String, tag: String) =

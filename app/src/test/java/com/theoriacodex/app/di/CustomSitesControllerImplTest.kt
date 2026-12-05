@@ -191,7 +191,7 @@ class CustomSitesControllerImplTest {
     }
 
     @Test
-    fun `removing a site drops its profile, keys and opt-in`() = runTest {
+    fun `removing a site drops its profile, keys, opt-in and cookies`() = runTest {
         val graph = graph()
         graph.controller.add(draft(include = true).copy(credentials = SiteCredentials("42", "k")))
 
@@ -201,6 +201,7 @@ class CustomSitesControllerImplTest {
         assertNull(keys.get(SITE.id))
         assertFalse(SITE in settings.observeSettings().first().runtime.enabledSources)
         assertEquals(emptySet<SourceKey>(), graph.registry.availableSources())
+        assertEquals(listOf("https://booru.example/"), cookieStore.expired)
         assertEquals(CustomSiteMutation.NotFound, graph.controller.remove(SITE.id))
     }
 
@@ -389,16 +390,6 @@ class CustomSitesControllerImplTest {
         assertTrue(iwara.working)
         assertFalse(iwara.needsVerification)
         assertEquals(1, cookieStore.flushes)
-    }
-
-    @Test
-    fun `removing a site forgets its cookies`() = runTest {
-        val graph = graph()
-        graph.controller.add(draft())
-
-        graph.controller.remove(SITE.id)
-
-        assertEquals(listOf("https://booru.example/"), cookieStore.expired)
     }
 
     @Test

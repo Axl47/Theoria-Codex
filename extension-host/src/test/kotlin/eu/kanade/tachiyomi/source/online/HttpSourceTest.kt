@@ -119,6 +119,14 @@ class HttpSourceTest {
     fun `withoutDomain keeps a URL's path, query and fragment, and returns what is no URI unchanged (ADR 0065)`() {
         assertEquals("/series/1?lang=en#top", withoutDomain("https://example.test/series/1?lang=en#top"))
         assertEquals("http://[bad", withoutDomain("http://[bad"))
+        val manga = manga("")
+        val chapter = chapter("")
+        with(TestSource()) {
+            manga.setUrlWithoutDomain("https://example.test/series/1?lang=en")
+            chapter.setUrlWithoutDomain("https://example.test/series/1/c/2")
+        }
+        assertEquals("/series/1?lang=en", manga.url)
+        assertEquals("/series/1/c/2", chapter.url)
     }
 
     @Test
@@ -132,21 +140,6 @@ class HttpSourceTest {
 
         assertTrue(api.all { it.methods.isNotEmpty() })
         assertEquals(emptyList<String>(), rx)
-    }
-
-    @Test
-    fun `setUrlWithoutDomain strips the host`() {
-        val source = TestSource()
-        val manga = manga("")
-        val chapter = chapter("")
-
-        with(source) {
-            manga.setUrlWithoutDomain("https://example.test/series/1?lang=en")
-            chapter.setUrlWithoutDomain("https://example.test/series/1/c/2")
-        }
-
-        assertEquals("/series/1?lang=en", manga.url)
-        assertEquals("/series/1/c/2", chapter.url)
     }
 
     private fun manga(url: String): SManga = SManga.create().also {

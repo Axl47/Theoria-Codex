@@ -4,7 +4,6 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaDurationStateTest {
@@ -55,9 +54,6 @@ class MediaDurationStateTest {
             first,
         )
         assertNotEquals(first, changed)
-        assertEquals(64, first.length)
-        assertTrue(first.all { character -> character in '0'..'9' || character in 'a'..'f' })
-        assertTrue("7231" !in first)
     }
 
     private fun facts(

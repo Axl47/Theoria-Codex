@@ -240,12 +240,12 @@ class ViewerReturnTransitionTest {
         assertEquals(result.viewport.top, result.target.top, 2f)
     }
 
-    @Test fun `Recents and Codex grid scrolls the minimum to an exited post below`() {
+    @Test fun `grid return scrolls the minimum to a post below the viewport`() {
         val result = gridReturn(target = 40, scrolledPx = 0f)
         assertEquals(result.viewport.bottom, result.target.bottom, 2f)
     }
 
-    @Test fun `grid scrolls the minimum to an exited post above`() {
+    @Test fun `grid return scrolls the minimum to a post above the viewport`() {
         val result = gridReturn(target = 2, scrolledPx = 3000f)
         assertEquals(result.viewport.top, result.target.top, 2f)
     }

@@ -63,11 +63,15 @@ class PixivPkceControllerTest {
 
         val missing = controller.handleAuthorizationCallback(callback(state = null))
         val mismatch = controller.handleAuthorizationCallback(callback(state = "wrong-state"))
+        val nativeMismatch = controller.handleAuthorizationCallback(
+            "pixiv://account/login?code=authorization-code&state=wrong-state".toUri()
+        )
         now += DEFAULT_PIXIV_PKCE_SESSION_LIFETIME_MS
         val expired = controller.handleAuthorizationCallback(callback(state = state))
 
         assertEquals("Pixiv authorization state mismatch", missing.exceptionOrNull()?.message)
         assertEquals("Pixiv authorization state mismatch", mismatch.exceptionOrNull()?.message)
+        assertEquals("Pixiv authorization state mismatch", nativeMismatch.exceptionOrNull()?.message)
         assertEquals("Pixiv authorization session expired", expired.exceptionOrNull()?.message)
         assertEquals(0, http.postCalls)
         assertNotNull("validation failures preserve the session", store.read())
@@ -89,22 +93,6 @@ class PixivPkceControllerTest {
         assertEquals(1, http.postCalls)
         assertEquals("access", credentials.savedPixivTokens?.accessToken)
         assertNull(store.read())
-    }
-
-    @Test
-    fun pixivNativeCallbackStillRejectsAConflictingState() = runTest {
-        val store = InMemoryPixivPkceSessionStore()
-        val http = RecordingTokenHttpClient()
-        val controller = controller(store, http, RecordingCredentialsProvider())
-        controller.startAuthorizationUri()
-
-        val result = controller.handleAuthorizationCallback(
-            "pixiv://account/login?code=authorization-code&state=wrong-state".toUri()
-        )
-
-        assertEquals("Pixiv authorization state mismatch", result.exceptionOrNull()?.message)
-        assertEquals(0, http.postCalls)
-        assertNotNull(store.read())
     }
 
     @Test

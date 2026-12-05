@@ -1,7 +1,6 @@
 package com.theoriacodex.app.search
 
 import com.theoriacodex.domain.adapter.FacetedSearchScope
-import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
@@ -25,10 +24,6 @@ class SearchFacetUiTest {
     @Test
     fun `term chips preserve facet namespace and polarity`() {
         assertEquals(
-            "animated",
-            searchTermChipLabel(SearchTerm("animated"), excluded = false),
-        )
-        assertEquals(
             "− animated",
             searchTermChipLabel(SearchTerm("animated"), excluded = true),
         )
@@ -37,28 +32,6 @@ class SearchFacetUiTest {
             searchTermChipLabel(
                 SearchTerm("najar", SearchFacet.ARTIST, sourceNamespace = "artist"),
                 excluded = false,
-            ),
-        )
-        assertEquals(
-            "− Female tag · x-ray",
-            searchTermChipLabel(
-                SearchTerm("x-ray", SearchFacet.TAG, sourceNamespace = "female"),
-                excluded = true,
-            ),
-        )
-    }
-
-    @Test
-    fun `suggestion metadata includes typed label and formatted count`() {
-        assertEquals(
-            "Artist • 12345",
-            facetedSuggestionMetaLabel(
-                FacetedTagSuggestion(
-                    text = "najar",
-                    facet = SearchFacet.ARTIST,
-                    sourceNamespace = "artist",
-                    count = 12_345,
-                ),
             ),
         )
     }

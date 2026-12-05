@@ -43,13 +43,7 @@ class StatsShareTest {
     }
 
     @Test
-    fun `a file survives the round trip and rejects anything else`() {
-        val overall = StatisticsSummary(totalForegroundMs = 43_200_000L, readingMs = 60_000L, animeMs = 90_000L, searchCount = 12L)
-            .shareOverall()
-        val file = buildStatsShare(listOf(portraits), overall = overall)
-
-        assertEquals(file, parseStatsShare(encodeStatsShare(file)))
-        assertEquals(null, parseStatsShare(encodeStatsShare(buildStatsShare(listOf(portraits))))?.overall)
+    fun `anything but a stats share of a known version is rejected`() {
         assertNull(parseStatsShare("""{"format":"something-else","version":1}"""))
         assertNull(parseStatsShare("""{"format":"theoria-codex-stats","version":99}"""))
         assertNull(parseStatsShare("not json"))
@@ -154,11 +148,12 @@ class StatsShareTest {
     }
 
     @Test
-    fun `a year file keeps its year and recap through a round trip`() {
+    fun `a year file keeps its year and recap, and a file without one carries no recap key`() {
         val recap = StatsShareRecap(peakMonth = 3, topTags = listOf("cats", "dogs"), topCreator = "Cat Artist", topSource = "GELBOORU")
         val file = buildStatsShareForProfiles(listOf(main), setOf("main"), year = 2026, recap = recap)
 
         assertEquals(2026, file.year)
+        assertEquals(recap, file.recap)
         assertEquals(file, parseStatsShare(encodeStatsShare(file)))
         assertFalse("recap" in encodeStatsShare(buildStatsShareForProfiles(listOf(main), setOf("main"))))
     }

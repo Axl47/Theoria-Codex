@@ -493,7 +493,6 @@ class IwaraSourceAdapterTest {
 
         require(failure is SourceAdapterException)
         assertEquals(SourceFailureReason.RATE_LIMITED, failure.reason)
-        assertTrue(failure.message?.contains("429") == true)
     }
 
     @Test

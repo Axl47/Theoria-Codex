@@ -31,9 +31,6 @@ class HitomiMediaUrlResolverTest {
 
         val caseHash = "0".repeat(61) + "6d4"
         val defaultHash = "0".repeat(61) + "54a"
-        assertEquals(1133, caseHash.takeLast(3).let { value ->
-            "${value.last()}${value.take(2)}".toInt(16)
-        })
         val caseCandidates = resolver.candidates(
             HitomiMediaFile(hash = caseHash, name = "page.webp", hasAvif = false),
         )

@@ -57,6 +57,7 @@ class ScrollChromeStateTest {
         assertEquals(-40f, chrome.preScroll(-40f))
         assertEquals(100f, chrome.settleTarget())
         chrome.show()
+        assertEquals(0f, chrome.offsetPx)
         assertEquals(0f, chrome.preScroll(-40f))
     }
 
@@ -78,13 +79,6 @@ class ScrollChromeStateTest {
         assertEquals(0f, chrome.consume(-50f))
         chrome.focus("settings", hasFocus = false)
         assertEquals(-50f, chrome.consume(-50f))
-    }
-
-    @Test fun `show returns the header at once (ADR 0218)`() {
-        val chrome = state()
-        chrome.consume(-70f)
-        chrome.show()
-        assertEquals(0f, chrome.offsetPx)
     }
 
     @Test fun `a hideable is off screen only once the shift covers it, and never while focused or inactive (ADR 0218)`() {

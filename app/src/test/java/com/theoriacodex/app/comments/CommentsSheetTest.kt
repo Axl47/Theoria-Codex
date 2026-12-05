@@ -62,6 +62,7 @@ class CommentsSheetTest {
     private val openedUrls = mutableListOf<String>()
     private val openedAuthors = mutableListOf<AuthorDestination>()
     private val plainView = CommentsView(false, {}, CommentOrder.OLDEST, {})
+    private val shown = mutableStateOf<PostCommentsState?>(null)
 
     private fun loaded(vararg ids: String, next: String? = null, replies: Map<String, CommentList> = emptyMap(), open: Set<String> = emptySet()) =
         PostCommentsState(
@@ -79,24 +80,27 @@ class CommentsSheetTest {
         headerHeight: Int = 40,
         view: CommentsView = plainView,
         scrollToKey: String? = null,
-    ) = compose.setContent {
-        MaterialTheme {
-            Box(Modifier.size(360.dp, 480.dp)) {
-                PostTagActionSection(
-                    post = post,
-                    header = { Box(Modifier.size(360.dp, headerHeight.dp)) { Text("Actions") } },
-                    onAddIncludeTerm = { true },
-                    onAddExcludeTerm = { true },
-                    onRemoveIncludeTerm = {},
-                    onRemoveExcludeTerm = {},
-                    draftQuery = com.theoriacodex.app.search.state.emptySearchQuery(),
-                    sheetExtras = PostTagSheetExtras(
-                        tagsInitiallyCollapsed = collapsed,
-                        scrollToAfterTags = scrollToComments,
-                        scrollToKey = scrollToKey,
-                        afterTags = { state?.let { commentsSection(post, it, commentCount(null, it), actions, nowEpochMs = 0L, view = view) } },
-                    ),
-                )
+    ) {
+        shown.value = state
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.size(360.dp, 480.dp)) {
+                    PostTagActionSection(
+                        post = post,
+                        header = { Box(Modifier.size(360.dp, headerHeight.dp)) { Text("Actions") } },
+                        onAddIncludeTerm = { true },
+                        onAddExcludeTerm = { true },
+                        onRemoveIncludeTerm = {},
+                        onRemoveExcludeTerm = {},
+                        draftQuery = com.theoriacodex.app.search.state.emptySearchQuery(),
+                        sheetExtras = PostTagSheetExtras(
+                            tagsInitiallyCollapsed = collapsed,
+                            scrollToAfterTags = scrollToComments,
+                            scrollToKey = scrollToKey,
+                            afterTags = { shown.value?.let { commentsSection(post, it, commentCount(null, it), actions, nowEpochMs = 0L, view = view) } },
+                        ),
+                    )
+                }
             }
         }
     }
@@ -231,6 +235,10 @@ class CommentsSheetTest {
         compose.onNodeWithText("Comments didn't load").assertIsDisplayed()
         compose.onNodeWithText("Retry").performClick()
         assertEquals(listOf("more"), calls)
+
+        compose.runOnIdle { shown.value = loaded() }
+        compose.onNodeWithText("Comments didn't load").assertDoesNotExist()
+        compose.onNodeWithText("Comments").assertDoesNotExist()
     }
 
     private fun commentsView() = CommentsView(
@@ -259,26 +267,29 @@ class CommentsSheetTest {
     }
 
     @Test
-    fun `without a page url the sheet has only the text`() {
-        linksAvailable = false
-        show(loaded("a"), view = commentsView())
+    fun `a stamp-only comment has no text to copy, and without a page url the sheet has only the text`() {
+        val comments = PostCommentsState(
+            top = CommentList().withPage(
+                CommentPage(
+                    listOf(
+                        PostComment("a", "author-a", null, "text-a", null),
+                        PostComment("s", "stamper", null, " ", null, stampUrl = "https://s/1.png"),
+                    ),
+                    1, null,
+                ),
+            ),
+        )
+        show(comments, view = commentsView())
 
+        compose.onNodeWithText("stamper").performTouchInput { longClick() }
+        compose.onNodeWithText("Copy text").assertDoesNotExist()
+        compose.onNodeWithText("Copy link").assertIsDisplayed().performClick()
+
+        linksAvailable = false
         compose.onNodeWithText("text-a").performTouchInput { longClick() }
         compose.onNodeWithText("Copy text").assertIsDisplayed()
         compose.onNodeWithText("Copy link").assertDoesNotExist()
         compose.onNodeWithText("Open in browser").assertDoesNotExist()
-    }
-
-    @Test
-    fun `a stamp-only comment has no text to copy`() {
-        val stamp = PostCommentsState(
-            top = CommentList().withPage(CommentPage(listOf(PostComment("s", "stamper", null, " ", null, stampUrl = "https://s/1.png")), 1, null)),
-        )
-        show(stamp, view = commentsView())
-
-        compose.onNodeWithText("stamper").performTouchInput { longClick() }
-        compose.onNodeWithText("Copy link").assertIsDisplayed()
-        compose.onNodeWithText("Copy text").assertDoesNotExist()
     }
 
     @Test
@@ -305,12 +316,6 @@ class CommentsSheetTest {
         show(loaded(*ids), scrollToKey = commentItemKey("c40"))
 
         compose.onNodeWithText("text-c40").assertIsDisplayed()
-    }
-
-    @Test
-    fun `an empty first page leaves the sheet without a comments section`() {
-        show(loaded(), collapsed = false)
-        compose.onNodeWithText("Comments").assertDoesNotExist()
     }
 }
 

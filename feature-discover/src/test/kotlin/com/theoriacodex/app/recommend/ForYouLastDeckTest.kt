@@ -105,14 +105,19 @@ class ForYouLastDeckTest {
         assertTrue(owner(deckEnvironment(other.copy(activeProfileId = "other"))).posts.isEmpty())
     }
 
-    @Test fun `Refresh deals a fresh Mix without painting the kept cards again`() {
+    @Test fun `Refresh deals a fresh Mix without painting the kept cards again, before or after the lanes are planned`() {
         val undecided = leftUndecided()
-        val next = owner()
-        assertEquals(undecided.ids(), next.posts.ids())
+        val early = owner()
+        assertEquals(undecided.ids(), early.posts.ids())
+        early.rebuild()
+        assertTrue(early.posts.isEmpty())
+
+        val late = owner()
+        assertEquals(undecided.ids(), late.posts.ids())
         checkNotNull(lanes.planGate).complete(Unit)
         lanes.planGate = CompletableDeferred()
-        next.rebuild()
-        assertTrue(next.posts.isEmpty())
+        late.rebuild()
+        assertTrue(late.posts.isEmpty())
     }
 
     @Test fun `liking a kept card takes it out of the deck the next launch shows`() {
@@ -142,14 +147,6 @@ class ForYouLastDeckTest {
         trails.similar = listOf(testPost(DECK_SOURCE, "s-1"), testPost(DECK_SOURCE, "s-2"))
         next.levels.value.last().deck.decide(TriageChoice.Like, liked.id)
         assertEquals(listOf<TrailRequest>(TrailRequest.Similar(liked)), trails.asked)
-    }
-
-    @Test fun `Refresh before the lanes are planned deals a fresh Mix instead of the kept cards`() {
-        val undecided = leftUndecided()
-        val next = owner()
-        assertEquals(undecided.ids(), next.posts.ids())
-        next.rebuild()
-        assertTrue(next.posts.isEmpty())
     }
 
     @Test fun `kept cards stay on screen when lane planning fails`() {

@@ -1,7 +1,14 @@
 package com.theoriacodex.app.ui.routes
 
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.theoriacodex.app.viewer.ViewerViewModel
+import com.theoriacodex.app.viewer.testViewerOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -69,6 +76,18 @@ class RouteOwnerLifecycleTest {
     }
 
     @Test
+    fun `the shell's Viewer slot empties when the Viewer's owner is cleared`() {
+        val owner = testViewerOwner(SavedStateHandle())
+        val slot = RouteOwnerSlot<ViewerViewModel>().apply { publish(owner) }
+
+        assertSame(owner, slot.current)
+
+        clearViewModel(owner)
+
+        assertNull(slot.current)
+    }
+
+    @Test
     fun `search resume observer delivers immediately when attached already resumed`() {
         var resumeCount = 0
         val observer = SearchRouteResumeObserver { resumeCount += 1 }
@@ -93,13 +112,10 @@ class RouteOwnerLifecycleTest {
         assertEquals(2, resumeCount)
     }
 
-    private fun clearViewModel(viewModel: ViewModel) {
-        ViewModel::class.java.declaredMethods.single { method ->
-            method.name.startsWith("clear") && method.parameterCount == 0
-        }.apply {
-            isAccessible = true
-            invoke(viewModel)
-        }
+    private inline fun <reified T : ViewModel> clearViewModel(viewModel: T) {
+        val store = ViewModelStore()
+        ViewModelProvider(store, viewModelFactory { initializer { viewModel } })[T::class.java]
+        store.clear()
     }
 
     private class RecordingViewModel : ViewModel()
