@@ -375,6 +375,60 @@ class LibraryVisionBackfillTest {
     }
 
     @Test
+    fun `a look that starts after the only looker left joins the read it began, so the picture is read and analysed once (ADR 0135)`() = runBlocking {
+        var stills = 0
+        val reading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val analysed = mutableListOf<Pattern>()
+        val pictures = Pictures(still = { stills++; reading.complete(Unit); release.await(); Pattern.TOP.bitmap() })
+        val tagger = PictureTagger(readyStore(), Library(emptyList()), pictures, scope, openModel = { _, _ -> PatternModel(analysed) })
+        withTimeout(5_000) { tagger.ready.first { it } }
+
+        val first = scope.async { tagger.look(post("shared")) }
+        withTimeout(5_000) { reading.await() }
+        first.cancelAndJoin()
+        val second = scope.async { tagger.look(post("shared")) }
+        release.complete(Unit)
+
+        assertEquals(PictureLook.Seen(listOf(PredictedTag("solo", 0.9f, PredictedTag.Kind.GENERAL))), withTimeout(5_000) { second.await() })
+        assertEquals(listOf(1, listOf(Pattern.TOP)), listOf(stills, analysed))
+    }
+
+    @Test
+    fun `a read that finishes after its only looker left is remembered, so the next look reads nothing (ADR 0135)`() = runBlocking {
+        var stills = 0
+        val reading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val pictures = Pictures(still = { stills++; reading.complete(Unit); release.await(); Pattern.TOP.bitmap() })
+        val tagger = PictureTagger(readyStore(), Library(emptyList()), pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
+        withTimeout(5_000) { tagger.ready.first { it } }
+
+        val first = scope.async { tagger.look(post("shared")) }
+        withTimeout(5_000) { reading.await() }
+        first.cancelAndJoin()
+        release.complete(Unit)
+        withTimeout(5_000) { while (tagger.remembered(post("shared").id) == null) delay(10) }
+
+        assertEquals(PictureLook.Seen(listOf(PredictedTag("solo", 0.9f, PredictedTag.Kind.GENERAL))), tagger.look(post("shared")))
+        assertEquals(1, stills)
+    }
+
+    @Test
+    fun `a backfill look that is cancelled stops reading its picture (ADR 0135)`() = runBlocking {
+        val reading = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val pictures = Pictures(still = { reading.complete(Unit); try { awaitCancellation() } finally { stopped.complete(Unit) } })
+        val tagger = PictureTagger(readyStore(), Library(emptyList()), pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
+        withTimeout(5_000) { tagger.ready.first { it } }
+
+        val backfill = scope.async { tagger.analyze(post("library"), remember = false) }
+        withTimeout(5_000) { reading.await() }
+        backfill.cancelAndJoin()
+
+        withTimeout(5_000) { stopped.await() }
+    }
+
+    @Test
     fun `a picture analysed this session is known but never reaches the library flow (ADR 0005)`() = runTest {
         val pictures = Pictures(still = { Pattern.TOP.bitmap() })
         val tagger = PictureTagger(readyStore(), Library(emptyList()), pictures, backgroundScope, openModel = { _, _ -> PatternModel(mutableListOf()) })
@@ -609,7 +663,7 @@ class LibraryVisionBackfillTest {
 
     private class Pictures(
         private val hasStill: (Post) -> Boolean = { true },
-        private val still: (Post) -> Bitmap? = { null },
+        private val still: suspend (Post) -> Bitmap? = { null },
         private val plays: (Post) -> Boolean = { false },
         private val frames: suspend (Post) -> PostFrames = { error("only playing posts read frames") },
     ) : PictureSource {
