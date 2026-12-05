@@ -3,8 +3,10 @@ package com.theoriacodex.app.media.spool
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -145,9 +147,82 @@ class MediaSpoolRetentionTest {
         }
     }
 
-    private fun spool(host: ScriptedMediaHost, budget: SpoolBudget, drainMs: Long = SHORT_DRAIN_MS, observer: SpoolLockObserver = SpoolLockObserver.None) =
+    @Test
+    fun `a clear of idle keys lists the directory once and still deletes every plain, generation and part file (ADR 0236)`() = spoolTest {
+        val listings = AtomicInteger()
+        val directory = object : File(temporary.newFolder().path) {
+            override fun listFiles(): Array<File>? = super.listFiles().also { listings.incrementAndGet() }
+        }
+        val spool = spool(ScriptedMediaHost(gif(SMALL)), budget = SpoolBudget(), directory = directory)
+        val keys = (1..IDLE_KEYS).map { index ->
+            SpoolRequest("$URL?idle$index", emptyMap()).also { idle -> spool.open(idle, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() } }.key
+        }
+        spool.awaitQuiescent()
+        val earlierRun = "f".repeat(keys.first().length)
+        (keys + earlierRun).forEach { key ->
+            listOf(key, "$key.7.final", "$key.7.3.part").forEach { name -> File(directory, name).writeBytes(gif(SMALL)) }
+        }
+        listings.set(0)
+        spool.clear()
+        spool.awaitQuiescent()
+        assertEquals("a clear of idle keys listed the directory more than once", 1, listings.get())
+        assertEquals(emptyList<String>(), File(directory.path).list().orEmpty().toList())
+    }
+
+    @Test
+    fun `a clear that is a fresh spool's first operation lists the directory once and deletes an earlier run's files (ADR 0236)`() = spoolTest {
+        val listings = AtomicInteger()
+        val directory = object : File(temporary.newFolder().path) {
+            override fun listFiles(): Array<File>? = super.listFiles().also { listings.incrementAndGet() }
+        }
+        listOf(request.key, "${request.key}.7.final", "${request.key}.7.3.part").forEach { name -> File(directory, name).writeBytes(gif(SMALL)) }
+        val spool = spool(ScriptedMediaHost(gif(SMALL)), budget = SpoolBudget(), directory = directory)
+        listings.set(0)
+        spool.clear()
+        spool.awaitQuiescent()
+        assertEquals("a cold clear listed the directory more than once", 1, listings.get())
+        assertEquals(emptyList<String>(), File(directory.path).list().orEmpty().toList())
+    }
+
+    @Test
+    fun `a clear deletes the files that appear after its listing in a key that was busy then (ADR 0236)`() = spoolTest {
+        val bytes = gif(SMALL)
+        val listed = CompletableDeferred<Unit>()
+        val spool = spool(ScriptedMediaHost(bytes), budget = SpoolBudget(), observer = { site, _, _ -> if (site == SpoolLockSite.CLEAR) listed.complete(Unit) })
+        val copying = CountDownLatch(1)
+        val finishSeed = CountDownLatch(1)
+        val seeding = scope.launch {
+            spool.open(request, AdmissionRole.ACTIVE, seed = { file -> copying.countDown(); finishSeed.await(); file.writeBytes(bytes); true }) { }
+        }
+        val late = File(spool.directory, "${request.key}.1.1.part")
+        try {
+            copying.await()
+            assertTrue("a key preparing its first file is known to the spool", request.key in spool.knownKeys())
+            seeding.cancel()
+            seeding.join()
+            val clearing = async { spool.clear() }
+            listed.await()
+            assertEquals("the key is busy in PREPARE when clear lists the directory", "PREPARE", spool.audit().ops[request.key])
+            late.writeBytes(bytes)
+            finishSeed.countDown()
+            clearing.await()
+        } finally {
+            finishSeed.countDown()
+        }
+        spool.awaitQuiescent()
+        assertFalse("a part file written after the listing survived the clear", late.exists())
+        assertNull("the seed that landed after the listing survived the clear", spool.keptFile(request.key))
+    }
+
+    private fun spool(
+        host: ScriptedMediaHost,
+        budget: SpoolBudget,
+        drainMs: Long = SHORT_DRAIN_MS,
+        observer: SpoolLockObserver = SpoolLockObserver.None,
+        directory: File = temporary.newFolder(),
+    ) =
         MediaSpool(
-            temporary.newFolder(), host.client, budget = budget, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), drainMs = drainMs, observer = observer,
+            directory, host.client, budget = budget, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), drainMs = drainMs, observer = observer,
         )
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
@@ -165,5 +240,6 @@ class MediaSpoolRetentionTest {
         const val TIMEOUT_MS = 30_000L
         const val POLL_MS = 5L
         const val QUIET_MS = 300L
+        const val IDLE_KEYS = 4
     }
 }

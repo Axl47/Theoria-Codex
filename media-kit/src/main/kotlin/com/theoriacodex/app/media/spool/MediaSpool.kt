@@ -174,7 +174,9 @@ internal class MediaSpool(
 
     suspend fun byteCount(): Long = withContext(Dispatchers.IO) { files.byteCount() }
 
-    fun keysOnDisk(): Set<String> = files.onDisk().mapTo(HashSet(), files::keyOf)
+    fun knownKeys(): Set<String> = locked(SpoolLockSite.KNOWN) { knownKeysLocked(files.onDisk(::doomedOwnsLocked).map(files::keyOf)) }
+
+    private fun knownKeysLocked(diskKeys: Collection<String>): Set<String> = entries.keys + ops.keys + diskKeys
 
     private fun join(key: String, role: AdmissionRole): Pair<AdmissionTransfer, AdmissionConsumer> = synchronized(transfers) {
         transfers.getOrPut(key, admission::transfer).let { transfer -> transfer to transfer.join(role) }
@@ -254,8 +256,10 @@ internal class MediaSpool(
 
     private fun startClear(callerJob: Job?): Job? = locked(SpoolLockSite.CLEAR) {
         if (callerJob?.isActive == false) return@locked null
+        val published = entries.filterValues { it.finalFile.value != null }.keys
+        files.forgetInherited()
         val byKey = files.onDisk(::doomedOwnsLocked).groupBy(files::keyOf)
-        val known = entries.keys + byKey.keys + ops.keys
+        val known = knownKeysLocked(byKey.keys)
         val deletions = ArrayList<Job>(burials)
         val busy = ArrayList<Pair<String, KeyOp>>()
         known.forEach { key ->
@@ -263,7 +267,8 @@ internal class MediaSpool(
             if (existingOp != null) {
                 busy += key to existingOp
             } else if (entries[key]?.state?.value?.held != true) {
-                deletions += startPurgeLocked(key, entries.remove(key)).job
+                val entry = entries.remove(key)
+                deletions += startPurgeLocked(key, entry, byKey[key].orEmpty().takeIf { entry == null || key in published }).job
             }
         }
         if (deletions.isEmpty() && busy.isEmpty()) return@locked null
@@ -354,14 +359,14 @@ internal class MediaSpool(
         waiters: MutableList<PendingAttach>,
     ): KeyOp {
         val request = lead.request
-        val wasInherited = files.claimInherited(request.key)
+        val inherited = files.claimInherited(request.key)
         val doomedHere = doomedOf(request.key)
         return launchOpLocked(request.key, KeyOpKind.PREPARE, waiters, null, lead.look) { op ->
             var prepared: SpoolEntry? = null
             var failure: Throwable? = null
             try {
                 if (replaced != null) retire(replaced, replacedDriver)
-                prepared = newEntry(request, lead.seed, lead.transfer, wasInherited, doomedHere)
+                prepared = newEntry(request, lead.seed, lead.transfer, inherited, doomedHere)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (thrown: Throwable) {
@@ -455,12 +460,12 @@ internal class MediaSpool(
         return burial
     }
 
-    private fun startPurgeLocked(key: String, entry: SpoolEntry?): KeyOp {
+    private fun startPurgeLocked(key: String, entry: SpoolEntry?, listed: List<File>? = null): KeyOp {
         files.claimInherited(key)
         val doomedHere = doomedOf(key)
         return launchOpLocked(key, KeyOpKind.PURGE, ArrayList(), entry) { op ->
             try {
-                purge(key, entry, doomedHere)
+                purge(key, entry, doomedHere, listed)
             } finally {
                 enterStateLock { finishNonPrepareOpLocked(key, op, scheduleRetention = false) }
             }
@@ -581,11 +586,11 @@ internal class MediaSpool(
         request: SpoolRequest,
         seed: (File) -> Boolean,
         transfer: AdmissionTransfer,
-        wasInherited: Boolean,
+        inherited: File?,
         doomedHere: List<SpoolEntry>,
     ): SpoolEntry {
         val generation = generations.incrementAndGet()
-        val (final, length) = files.prepare(request.key, generation, wasInherited, doomedHere) { seeded ->
+        val (final, length) = files.prepare(request.key, generation, inherited, doomedHere) { seeded ->
             timed(SpoolLockSite.SEED) { runCatching { seed(seeded) }.getOrDefault(false) }
         }
         val complete = length?.let { SpoolState.complete(it, policy) }
@@ -617,9 +622,9 @@ internal class MediaSpool(
         stop(entry, driver)
     }
 
-    private fun purge(key: String, entry: SpoolEntry?, doomedHere: List<SpoolEntry>) {
+    private fun purge(key: String, entry: SpoolEntry?, doomedHere: List<SpoolEntry>, listed: List<File>?) {
         entry?.let { timed(SpoolLockSite.FENCE) { it.retire() } }
-        files.ofKey(key) { file -> doomedHere.any { it.owns(file) } }.forEach(File::delete)
+        (listed ?: files.ofKey(key) { file -> doomedHere.any { it.owns(file) } }).forEach(File::delete)
     }
 
     private fun bury(entry: SpoolEntry) {
@@ -706,7 +711,7 @@ internal class SpoolAudit(
     val activeClears: Int,
 )
 
-internal enum class SpoolLockSite { ATTACH, DETACH, DISCARD, RETAIN, CURRENT, CLEAR, KEY, SEED, DRAIN, FENCE, DROP, AUDIT }
+internal enum class SpoolLockSite { ATTACH, DETACH, DISCARD, RETAIN, CURRENT, CLEAR, KEY, SEED, DRAIN, FENCE, DROP, AUDIT, KNOWN }
 
 internal fun interface SpoolLockObserver {
     fun locked(site: SpoolLockSite, waitNanos: Long, holdNanos: Long)

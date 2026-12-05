@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import android.graphics.Bitmap
+import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.sources.credentials.PixivAuthTokens
@@ -18,8 +19,10 @@ import java.util.zip.DeflaterOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -199,6 +202,30 @@ internal fun runIo(block: suspend CoroutineScope.() -> Unit) = runBlocking { wit
 
 internal suspend fun awaitUntil(condition: () -> Boolean) {
     withTimeout(IO_TEST_TIMEOUT_MS) { while (!condition()) delay(POLL_MS) }
+}
+
+internal fun heldMetadata(postId: String) =
+    PixivUgoiraMetadataCache().apply { put(postId, perPostMetadata()(postId, "").body) }
+
+internal fun perPostMetadata(frames: String = framesJson("0001.png")): (String, String) -> TextResponse =
+    { postId, _ -> fixtureMetadata(frames, "https://example.test/$postId.zip") }
+
+internal fun ScriptedMediaHost.requestsFor(postId: String) = synchronized(requests) { requests.filter { it.url.encodedPath == "/$postId.zip" } }
+
+internal suspend fun CoroutineScope.occupySpeculativeTurn(admission: MediaAdmission): CompletableDeferred<Unit> {
+    val gate = CompletableDeferred<Unit>()
+    val holding = CompletableDeferred<Unit>()
+    val transfer = admission.transfer()
+    val consumer = transfer.join(AdmissionRole.DISTANT_PREFETCH)
+    launch {
+        transfer.withTurn {
+            holding.complete(Unit)
+            gate.await()
+        }
+        consumer.close()
+    }
+    holding.await()
+    return gate
 }
 
 internal fun File.spoolFiles(): List<File> =

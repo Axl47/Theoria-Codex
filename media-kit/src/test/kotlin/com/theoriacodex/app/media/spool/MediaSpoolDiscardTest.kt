@@ -156,26 +156,30 @@ class MediaSpoolDiscardTest {
         }
 
     @Test
-    fun `after process death a doomed file and its replacement beside it are never served and leave nothing behind (ADR 0237)`() = spoolTest {
-        val host = ScriptedMediaHost(broken)
-        val directory = temporary.newFolder()
-        val dying = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val first = spool(host, directory, owner = dying, clock = { NEAR_EPOCH_MS })
-        val (reader, _, _) = holdComplete(first, dying)
-        host.bytes = repaired
-        reader.discard(reader.view)
-        val beside = first.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
-        assertTrue("the replacement sits beside the doomed file", beside.isFile && File(directory, request.key).isFile && beside.name != request.key)
-        host.bytes = gif(SMALL, seed = 3)
+    fun `after process death the replacement beside a doomed file is served without a request under the key's own name, and the doomed file never is (ADR 0237)`() =
+        spoolTest {
+            val host = ScriptedMediaHost(broken)
+            val directory = temporary.newFolder()
+            val dying = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val first = spool(host, directory, owner = dying, clock = { NEAR_EPOCH_MS })
+            val (reader, _, _) = holdComplete(first, dying)
+            host.bytes = repaired
+            reader.discard(reader.view)
+            val beside = first.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
+            first.awaitQuiescent()
+            assertTrue("the replacement sits beside the doomed file", beside.isFile && File(directory, request.key).isFile && beside.name != request.key)
+            host.bytes = gif(SMALL, seed = 3)
+            val requestsBefore = host.requests.size
 
-        val restarted = spool(host, directory, clock = { NEAR_EPOCH_MS })
+            val restarted = spool(host, directory, clock = { NEAR_EPOCH_MS })
 
-        val (origin, file) = restarted.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete() }
-        assertEquals(SpoolOrigin.STARTED, origin)
-        assertArrayEquals(host.bytes, file.readBytes())
-        assertEquals(listOf(request.key), directory.list().orEmpty().toList())
-        dying.cancel()
-    }
+            val (origin, file) = restarted.open(request, AdmissionRole.ACTIVE) { lease -> lease.origin to lease.awaitComplete() }
+            assertEquals(SpoolOrigin.COMPLETE, origin)
+            assertArrayEquals(repaired, file.readBytes())
+            assertEquals("the restart sent no request", requestsBefore, host.requests.size)
+            assertEquals(listOf(request.key), directory.list().orEmpty().toList())
+            dying.cancel()
+        }
 
     @Test
     fun `a clear keeps a doomed file a reader holds and counts its bytes until the last close, which deletes it (ADR 0108, 0237)`() = spoolTest {

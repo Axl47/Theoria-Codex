@@ -626,30 +626,6 @@ class PixivUgoiraSpoolTest {
         until { !retired.exists() }
     }
 
-    private fun heldMetadata(postId: String) =
-        PixivUgoiraMetadataCache().apply { put(postId, perPostMetadata()(postId, "").body) }
-
-    private fun perPostMetadata(frames: String = framesJson("0001.png")): (String, String) -> TextResponse =
-        { postId, _ -> fixtureMetadata(frames, "https://example.test/$postId.zip") }
-
-    private fun ScriptedMediaHost.requestsFor(postId: String) = synchronized(requests) { requests.filter { it.url.encodedPath == "/$postId.zip" } }
-
-    private suspend fun CoroutineScope.occupySpeculativeTurn(admission: MediaAdmission): CompletableDeferred<Unit> {
-        val gate = CompletableDeferred<Unit>()
-        val holding = CompletableDeferred<Unit>()
-        val transfer = admission.transfer()
-        val consumer = transfer.join(AdmissionRole.DISTANT_PREFETCH)
-        launch {
-            transfer.withTurn {
-                holding.complete(Unit)
-                gate.await()
-            }
-            consumer.close()
-        }
-        holding.await()
-        return gate
-    }
-
     private fun centralDirectoryStart(zip: ByteArray): Long {
         val end = zip.size - END_OF_CENTRAL_DIRECTORY_BYTES
         return (0 until 4).sumOf { (zip[end + 16 + it].toLong() and 0xFF) shl (8 * it) }

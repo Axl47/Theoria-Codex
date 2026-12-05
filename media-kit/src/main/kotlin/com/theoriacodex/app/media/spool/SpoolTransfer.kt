@@ -129,6 +129,11 @@ internal class SpoolTransfer(
 
     private suspend fun stream(claim: SpoolClaim, turns: TurnPacer) {
         client.withResponse(request().build()) { response ->
+            response.refusal()?.let { refusal ->
+                val throttledAt = System.nanoTime().takeIf { refusal == RangeAnswer.Throttled }
+                entry.update { it.attemptFailed(claim.id, SpoolFailure.Http(response.code), throttledAt) }
+                return@withResponse
+            }
             val length = try {
                 checkedMediaLength(response, Long.MAX_VALUE)
             } catch (failure: IOException) {
@@ -282,7 +287,7 @@ private class TurnPacer(entry: SpoolEntry, scope: CoroutineScope) {
 
 internal enum class RangeAnswer { Partial, Ignored, Untrusted, Throttled, Unavailable }
 
-internal fun Response.rangeAnswer(start: Long, end: Long, head: SpoolHead): RangeAnswer = when {
+internal fun Response.rangeAnswer(start: Long, end: Long, head: SpoolHead): RangeAnswer = refusal() ?: when {
     (code == HTTP_PARTIAL_CONTENT || code == HTTP_OK) && origin() != head.origin -> RangeAnswer.Ignored
     code == HTTP_PARTIAL_CONTENT -> {
         val exact = header("Content-Range")?.trim() == "bytes $start-${end - 1}/${head.length}" &&
@@ -291,9 +296,13 @@ internal fun Response.rangeAnswer(start: Long, end: Long, head: SpoolHead): Rang
         if (exact) RangeAnswer.Partial else RangeAnswer.Untrusted
     }
     code == HTTP_OK -> if (validator() == head.validator) RangeAnswer.Ignored else RangeAnswer.Untrusted
+    else -> RangeAnswer.Untrusted
+}
+
+internal fun Response.refusal(): RangeAnswer? = when {
     code == HTTP_TOO_MANY_REQUESTS -> RangeAnswer.Throttled
     code >= HTTP_SERVER_ERROR -> RangeAnswer.Unavailable
-    else -> RangeAnswer.Untrusted
+    else -> null
 }
 
 internal fun Response.validator(): String? = strongETag() ?: header("Last-Modified")?.takeUnless(String::isBlank)
