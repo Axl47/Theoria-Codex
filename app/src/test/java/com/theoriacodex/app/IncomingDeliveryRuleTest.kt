@@ -33,12 +33,16 @@ class IncomingDeliveryRuleTest {
 
     private class Activity {
         var deliveries = IncomingDeliveries()
+        var intent: Intent? = null
 
-        fun newIntent(next: Intent) = deliveries.receive(next)
+        fun newIntent(next: Intent) {
+            intent = next
+            deliveries.receive(next)
+        }
 
         fun recreate() {
             val state = Bundle().also(deliveries::save)
-            deliveries = IncomingDeliveries().also { it.restore(state) }
+            deliveries = IncomingDeliveries().also { it.restore(state, intent) }
         }
     }
 
@@ -79,7 +83,7 @@ class IncomingDeliveryRuleTest {
                     )
                     6 -> activity.recreate()
                     7 -> link?.let { handled ->
-                        activity.deliveries.consumed(handled)
+                        activity.deliveries.consumed(handled, activity.intent)
                         link = null
                     }
                     else -> IncomingImages.offered.value?.let { request ->
@@ -100,8 +104,18 @@ class IncomingDeliveryRuleTest {
         val newer = "https://example.test/post/2".toUri()
         deliveries.receive(Intent(Intent.ACTION_VIEW, older))
         deliveries.receive(Intent(Intent.ACTION_VIEW, newer))
-        deliveries.consumed(older)
+        deliveries.consumed(older, null)
         assertEquals(newer, deliveries.uri)
+    }
+
+    @Test
+    fun `a restored activity takes its waiting link from saved state and clears what the system redelivers (ADR 0246)`() {
+        val waiting = "https://example.test/post/2".toUri()
+        val state = Bundle().also { IncomingDeliveries().apply { receive(Intent(Intent.ACTION_VIEW, waiting)) }.save(it) }
+        val redelivered = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://example.test/post/1")
+        val restored = IncomingDeliveries().also { it.restore(state, redelivered) }
+        assertEquals(waiting, restored.uri)
+        assertTrue(redelivered.extras?.isEmpty ?: true)
     }
 
     private fun observed(): Expected = when (val request = IncomingImages.offered.value) {

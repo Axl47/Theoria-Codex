@@ -63,8 +63,10 @@ class ImageLookupIntakeTest {
         assertEquals(stream, offeredUri())
         IncomingImages.drop()
         val state = Bundle().also(deliveries::save)
-        IncomingDeliveries().restore(state)
+        val redelivered = send("image/jpeg") { clipData = ClipData.newRawUri("shared", stream) }
+        IncomingDeliveries().restore(state, redelivered)
         assertNull(IncomingImages.offered.value)
+        assertNull(redelivered.clipData)
     }
 
     @Test

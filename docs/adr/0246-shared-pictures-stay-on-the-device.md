@@ -18,7 +18,9 @@ taken through a different decoder or size can differ by more bits than the same-
 An image arrives only through `SEND` with an `image/*` type, or through the system photo picker. `MainActivity`'s
 `IncomingDeliveries` takes it before the link and Codex-import routes and offers it to `IncomingImages`, so it is
 never classified as a link or an import and never stored in saved state: a lookup that the process outlives is
-dropped rather than replayed. An `image/*` share without a picture goes nowhere.
+dropped rather than replayed. A fresh share leaves the Activity's intent as soon as it is offered, and a share the
+system redelivers to a restored Activity leaves it during restoration, because AndroidX hands the intent's extras to
+every Activity-scoped ViewModel created afterwards as its saved state's starting values. An `image/*` share without a picture goes nowhere.
 
 The latest delivery wins across both routes, as a second link already replaced a first. An image clears a link or
 Codex file still waiting in the activity, withdraws one the shell has accepted but not opened (never a Pixiv sign-in
@@ -80,9 +82,12 @@ it was not needed for this feature.
 
 ## Guarded by
 
+- `app/src/androidTest/java/com/theoriacodex/app/SharedPayloadSavedStateDeviceTest.kt`: `aPictureSharedToAClosedAppNeverReachesSavedState_adr_0246`
+- `app/src/androidTest/java/com/theoriacodex/app/SharedPayloadSavedStateDeviceTest.kt`: `aPictureSharedToARunningAppNeverReachesSavedState_adr_0246`
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `whatever order images, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `the review's orders end on the latest delivery alone (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `a restored activity takes its waiting link from saved state and clears what the system redelivers (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `handing off one link never clears a newer one that arrived meanwhile (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `the latest delivery wins across images, site links, Codex files and other links, whatever arrives in between (ADR 0246)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/transfer/CodexImportWorkflowTest.kt`: `another delivery withdraws a file still being read or awaiting confirmation, never a running import (ADR 0246)`
