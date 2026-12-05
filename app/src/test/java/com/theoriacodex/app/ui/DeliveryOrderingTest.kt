@@ -90,7 +90,7 @@ class DeliveryOrderingTest {
         private fun settle() {
             activity.uri?.let { uri ->
                 appShell.onAction(AppShellAction.AcceptIncomingUri(uri.toString(), false, isCodexImport = uri.scheme == "content"))
-                activity.consumed(uri)
+                activity.consumed(uri, null)
             }
             repeat(3) {
                 val pending = appShell.state.value.pendingIncomingUri
@@ -178,7 +178,7 @@ class DeliveryOrderingTest {
             val (locked, intents, latest) = order
             val app = App()
             if (locked) app.lock()
-            intents.forEach(app::deliver)
+            intents.forEach { app.deliver(Intent(it)) }
             if (locked) app.unlock()
             app.assertShows(latest, name)
         }

@@ -33,12 +33,16 @@ class IncomingDeliveryRuleTest {
 
     private class Activity {
         var deliveries = IncomingDeliveries()
+        var intent: Intent? = null
 
-        fun newIntent(next: Intent) = deliveries.receive(next)
+        fun newIntent(next: Intent) {
+            intent = next
+            deliveries.receive(next)
+        }
 
         fun recreate() {
             val state = Bundle().also(deliveries::save)
-            deliveries = IncomingDeliveries().also { it.restore(state) }
+            deliveries = IncomingDeliveries().also { it.restore(state, intent) }
         }
     }
 
@@ -79,7 +83,7 @@ class IncomingDeliveryRuleTest {
                     )
                     6 -> activity.recreate()
                     7 -> link?.let { handled ->
-                        activity.deliveries.consumed(handled)
+                        activity.deliveries.consumed(handled, activity.intent)
                         link = null
                     }
                     else -> IncomingImages.offered.value?.let { request ->
@@ -100,7 +104,7 @@ class IncomingDeliveryRuleTest {
         val newer = "https://example.test/post/2".toUri()
         deliveries.receive(Intent(Intent.ACTION_VIEW, older))
         deliveries.receive(Intent(Intent.ACTION_VIEW, newer))
-        deliveries.consumed(older)
+        deliveries.consumed(older, null)
         assertEquals(newer, deliveries.uri)
     }
 

@@ -63,7 +63,7 @@ class ImageLookupIntakeTest {
         assertEquals(stream, offeredUri())
         IncomingImages.drop()
         val state = Bundle().also(deliveries::save)
-        IncomingDeliveries().restore(state)
+        IncomingDeliveries().restore(state, intent)
         assertNull(IncomingImages.offered.value)
     }
 
