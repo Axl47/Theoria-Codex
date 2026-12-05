@@ -27,6 +27,7 @@ import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.testing.testPost
@@ -44,7 +45,6 @@ import com.theoriacodex.data.repository.markKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -70,12 +70,7 @@ class NewPostMarkersTest {
     private val posts = listOf("a", "b", "c", "d", "e", "f").map { testPost(sourcePostId = it) }
     private val show = mutableStateOf(true)
 
-    @After fun cleanup() {
-        compose.runOnIdle { show.value = false }
-        compose.waitForIdle()
-        runBlocking(Dispatchers.IO) { graph.shutdown() }
-        scope.cancel()
-    }
+    @After fun cleanup() = compose.tearDownJourney(graph, scope) { show.value = false }
 
     @Test
     fun `a visit clears only the new posts it showed mostly on screen, keeps every marker until it ends, and the Viewer clears what it opens wherever it was opened (ADR 0019, 0152)`() {

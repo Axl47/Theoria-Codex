@@ -34,6 +34,7 @@ import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
@@ -49,7 +50,6 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -119,13 +119,10 @@ class HideLikedRelatedPostsJourneyTest {
             })
             throw error
         } finally {
-            compose.runOnIdle {
+            compose.tearDownJourney(graph, scope) {
                 showApp.value = false
                 viewModelOwner?.viewModelStore?.clear()
             }
-            compose.waitForIdle()
-            runBlocking(Dispatchers.IO) { graph.shutdown() }
-            scope.cancel()
         }
     }
     private fun likeAndVerifyRetained(

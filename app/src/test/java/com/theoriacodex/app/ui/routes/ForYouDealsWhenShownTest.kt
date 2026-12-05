@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.TheoriaAppContent
@@ -24,7 +25,6 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -90,9 +90,7 @@ class ForYouDealsWhenShownTest {
             test(graph)
         } finally {
             compose.mainClock.autoAdvance = true
-            compose.runOnIdle { show.value = false; owners?.viewModelStore?.clear() }
-            runBlocking(Dispatchers.IO) { graph.shutdown() }
-            scope.cancel()
+            compose.tearDownJourney(graph, scope) { show.value = false; owners?.viewModelStore?.clear() }
         }
     }
 }
