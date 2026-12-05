@@ -28,6 +28,8 @@ import com.theoriacodex.app.media.spool.SpoolOrigin
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolRequest
 import com.theoriacodex.app.media.spool.SpoolView
+import com.theoriacodex.app.media.spool.awaitPreparedGif
+import com.theoriacodex.app.media.spool.startPath
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -42,6 +44,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -336,8 +340,13 @@ class ViewerGifStreamPlaybackTest {
             holdRanges = true
         }
         playback(host) { _, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease, idleTimeoutMs = IDLE_MS), MutableStateFlow(true), start, shown::add) { it } }
-            until { shown.lastOrNull()?.timeline?.value?.complete == true }
+            val indexed = { shown.lastOrNull()?.timeline?.value?.complete == true }
+            val untilIndexed = flow { while (!indexed()) { emit(lease.view); delay(POLL_MS) } }
+            val stream = ViewerGifStream(
+                lease.startPath(), { lease.view }, merge(lease.views, untilIndexed), lease::read, { lease.awaitPreparedGif() }, IDLE_MS,
+            )
+            val load = async { streamDecoded(stream, MutableStateFlow(true), start, shown::add) { it } }
+            until(indexed)
             delay(IDLE_MS * 3)
 
             assertTrue(load.isActive)

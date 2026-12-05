@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import android.graphics.ImageDecoder
-import android.graphics.Movie
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -59,13 +58,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, shadows = [RefusingMovie::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ViewerGifRejectedByAllDecodersTest {
+class ViewerGifStreamAndCoilRefusalTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val temporary = TemporaryFolder()
 
@@ -131,7 +128,7 @@ class ViewerGifRejectedByAllDecodersTest {
     @Test
     fun `when the streaming decoder, a stand-in Movie and Coil all refuse a GIF, its spool file is discarded and the next load of its page downloads it once and plays it (ADR 0237, 0238)`() {
         assertNotNull("Coil's platform decoder reads no GIF here", ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(repaired))))
-        RefusingMovie.offered.clear()
+        RefusingMovie.reset()
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Box(Modifier.size(100.dp).testTag(TAG)) {
@@ -211,19 +208,5 @@ class ViewerGifRejectedByAllDecodersTest {
             0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
             0x02, 0x10, 0x44, 0x01,
         )
-    }
-}
-
-@Implements(Movie::class)
-class RefusingMovie {
-    companion object {
-        val offered = CopyOnWriteArrayList<ByteArray>()
-
-        @JvmStatic
-        @Implementation
-        fun decodeByteArray(data: ByteArray, offset: Int, length: Int): Movie? {
-            offered += data.copyOfRange(offset, offset + length)
-            return null
-        }
     }
 }

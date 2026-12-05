@@ -94,7 +94,7 @@ private fun loadGifBytes(context: Context, location: String): GifBytesLoadResult
 internal fun gifLocationLabel(location: String): String {
     val uri = location.toUri()
     return if (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) {
-        "${uri.scheme}://${uri.host ?: "unknown-host"}"
+        "${uri.scheme}://${uri.host ?: "unknown-host"}${if (uri.port == -1) "" else ":${uri.port}"}"
     } else {
         uri.scheme ?: "local-file"
     }
