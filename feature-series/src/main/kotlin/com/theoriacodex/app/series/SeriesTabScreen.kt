@@ -121,7 +121,7 @@ fun SeriesTabScreen(
             onOpenSeries = open,
             onOpenExtensions = onOpenExtensions,
             settingsButton = { SettingsButton(extensionAlerts, onOpenSettings) },
-            hold = rememberSeriesHold(state, viewModel, canSwitchSource = switchSource != null),
+            hold = rememberSeriesHold(state.sources, checking = state.checking != null, viewModel, canSwitchSource = switchSource != null),
             failureTools = CheckFailureTools(snackbar, switchSource, onOpenSeries),
             modifier = modifier,
         )

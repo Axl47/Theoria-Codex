@@ -12,7 +12,7 @@ Each card also tracked its own visibility with `onGloballyPositioned` and `bound
 
 ## Decision
 
-Values a grid cell receives are identity-stable across parent passes. Routes remember the objects they hand down (`TriageCardSupport`, `ForYouScreenConfig`, `ForYouDeckCallbacks`) with explicit keys; cell lambdas capture the card environment rather than the config holding it, and read callbacks and changing collections through `rememberUpdatedState` instead of capturing them. A Codex cell receives `editing` and `selected` booleans, not the whole selection.
+Values a grid cell receives are identity-stable across parent passes. Routes remember the objects they hand down (`TriageCardSupport`, `ForYouScreenConfig`, `ForYouDeckCallbacks`) with explicit keys; cell lambdas capture the card environment rather than the config holding it, and read callbacks and changing collections through `rememberUpdatedState` instead of capturing them. A Codex cell receives `editing` and `selected` booleans, not the whole selection. The Series tab remembers the `SeriesHold` its followed covers share, keyed on the sources and whether a check is running, since each cover reads its hold actions during composition; an update check's progress ticks leave it unchanged.
 
 `rememberFeedCardEnvironment` and the related shelf publish card-shared states after composition (`SideEffect`), so Compose compares each card's derived value and recomposes only cards whose value changed. A like shows one frame after the marks change.
 
@@ -35,7 +35,8 @@ A scrolling container of cards that is neither `AdaptivePostGrid` nor `ViewerRet
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostStaggeredGrid.kt`: `AdaptivePostGrid`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnContract.kt`: `ViewerReturnColumn`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/search/SearchResultCard.kt`: `SearchResultCard`, `SearchCardMediaGeometry`
-- `feed-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/CompositionCounter.kt`: `countCompositions`
+- `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesFollowingView.kt`: `rememberSeriesHold`, `HeldSeriesCard`
+- `ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/CompositionCounter.kt`: `countCompositions`
 - `feature-search/src/test/kotlin/com/theoriacodex/app/search/SearchCardRecompositionTest.kt`: `SearchCardRecompositionTest`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/FeedGridVisibilityTest.kt`: `FeedGridVisibilityTest`
 
@@ -45,6 +46,7 @@ A scrolling container of cards that is neither `AdaptivePostGrid` nor `ViewerRet
 - `feature-search/src/test/kotlin/com/theoriacodex/app/search/SearchCardRecompositionTest.kt`: `a like recomposes only the liked card (ADR 0216)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckScreenTest.kt`: `a like rebuilds the screen's config but recomposes only the liked grid card (ADR 0216)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexEditModeTest.kt`: `selecting a post recomposes only its own cell (ADR 0216)`
+- `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesHoldMenuTest.kt`: `checkProgressRecomposesNoFollowedCoverOnceTheCheckHasStarted_adr_0216`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/FeedGridVisibilityTest.kt`: `cards report visible exactly while their media shows inside the grid (ADR 0216)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/FeedGridVisibilityTest.kt`: `a grid laid out beside the window, as in a tab swipe, reports no card visible (ADR 0216)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSavedReturnTest.kt`: `visible Saved card supplies its own return bounds (ADR 0216)`
