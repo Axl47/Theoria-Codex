@@ -209,5 +209,51 @@ class VideoPlaybackInfrastructureTest {
         assertNotSame(visible.resource, rebound.resource)
     }
 
+    @Test
+    fun `a pool that keeps excess players while one plays releases none until it stops (ADR 0119)`() {
+        var nextResource = 0
+        val pool = ReusableVideoSlotPool<PreviewResource, String>(
+            maxIdleResources = 1,
+            idleTimeoutMs = 30_000L,
+            clock = { 0L },
+            createResource = { PreviewResource(nextResource++) },
+        )
+        val returned = List(2) { index -> pool.acquire("returned-$index") }
+        val playing = pool.acquire("playing")
+        returned.forEach { lease -> assertTrue(pool.recycle(lease)) }
+
+        assertEquals(listOf(null, null), listOf(pool.nextCleanupDelayMs(), pool.pollExpired()))
+        assertTrue(pool.recycle(playing))
+        assertSame(returned[0].resource, pool.pollExpired())
+    }
+
+    @Test
+    fun `idle players past the idle bound are released while other players stay active, and only those (ADR 0119)`() {
+        var nextResource = 0
+        var nowMs = 0L
+        val pool = ReusableVideoSlotPool<PreviewResource, String>(
+            maxIdleResources = 2,
+            idleTimeoutMs = 30_000L,
+            clock = { nowMs },
+            releasesExcessWhileActive = true,
+            createResource = { PreviewResource(nextResource++) },
+        )
+        val scrolledPast = List(4) { index -> pool.acquire("scrolled-$index") }
+        val visible = List(3) { index -> pool.acquire("visible-$index") }
+        scrolledPast.forEach { lease -> assertTrue(pool.recycle(lease)) }
+
+        assertEquals(FEED_PREVIEW_EXCESS_RELEASE_DELAY_MS, pool.nextCleanupDelayMs())
+        assertSame(scrolledPast[0].resource, pool.pollExpired())
+        assertSame(scrolledPast[1].resource, pool.pollExpired())
+        assertEquals(null, pool.pollExpired())
+        assertEquals(2, pool.idleResourceCount)
+        assertEquals(null, pool.nextCleanupDelayMs())
+
+        nowMs = 30_000L
+        assertEquals(null, pool.pollExpired())
+        assertTrue(visible.all(pool::isActive))
+        assertEquals(3, pool.activeResourceCount)
+    }
+
     private data class PreviewResource(val id: Int)
 }

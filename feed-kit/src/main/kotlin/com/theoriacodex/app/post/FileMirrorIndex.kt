@@ -7,40 +7,66 @@ import com.theoriacodex.domain.model.fileHash
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
-class FileMirrorIndex {
+class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
     private val lock = Any()
 
     private val groupOf = HashMap<PostId, MutableSet<PostId>>()
-    private val idByFile = HashMap<String, PostId>()
-    private val filed = HashSet<PostId>()
-    private val pictured = HashSet<PostId>()
+    private val idsByFile = HashMap<String, MutableList<PostId>>()
+    private val fileOf = HashMap<PostId, String>()
+    private val pictureOf = HashMap<PostId, Long>()
     private val pictures = PictureHashIndex<PostId>()
+    private val pinned = HashSet<PostId>()
+    private val listed = LinkedHashSet<PostId>()
     private val mutableLinks = MutableStateFlow(0)
 
     val links: StateFlow<Int> = mutableLinks.asStateFlow()
 
-    fun learn(posts: Iterable<Post>) {
-        learnAll(posts.map { Triple(it.id, it.fileHash, it.pictureHash) })
+    fun learn(posts: Iterable<Post>, stored: Boolean = false) {
+        learnAll(posts.map { Triple(it.id, it.fileHash, it.pictureHash) }, stored)
     }
 
     fun learnPictures(hashes: Map<PostId, Long>) {
-        learnAll(hashes.map { (id, hash) -> Triple(id, null, hash) })
+        learnAll(hashes.map { (id, hash) -> Triple(id, null, hash) }, stored = true)
     }
 
-    private fun learnAll(entries: List<Triple<PostId, String?, Long?>>) {
-        var linked = false
+    private fun learnAll(entries: List<Triple<PostId, String?, Long?>>, stored: Boolean) {
+        var changed = false
         synchronized(lock) {
-            for ((id, file, picture) in entries) {
-                groupOf.getOrPut(id) { mutableSetOf(id) }
-                if (file != null && filed.add(id)) linked = link(id, idByFile.getOrPut(file) { id }) or linked
-                if (picture != null && pictured.add(id)) {
-                    pictures.matches(picture).forEach { other -> linked = link(id, other) or linked }
-                    pictures.add(id, picture)
-                }
-            }
+            for ((id, file, picture) in entries) changed = learnOne(id, file, picture, stored) or changed
+            while (listed.size > maxListed) changed = forget(listed.first()) or changed
         }
-        if (linked) mutableLinks.value += 1
+        if (changed) mutableLinks.update { it + 1 }
+    }
+
+    private fun learnOne(id: PostId, file: String?, picture: Long?, stored: Boolean): Boolean {
+        var linked = false
+        groupOf.getOrPut(id) { mutableSetOf(id) }
+        listed.remove(id)
+        if (stored) pinned += id else if (id !in pinned) listed += id
+        if (file != null && fileOf.putIfAbsent(id, file) == null) {
+            val sharing = idsByFile.getOrPut(file) { mutableListOf() }
+            sharing.firstOrNull()?.let { other -> linked = link(id, other) }
+            sharing += id
+        }
+        if (picture != null && pictureOf.putIfAbsent(id, picture) == null) {
+            pictures.matches(picture).forEach { other -> linked = link(id, other) or linked }
+            pictures.add(id, picture)
+        }
+        return linked
+    }
+
+    private fun forget(id: PostId): Boolean {
+        listed.remove(id)
+        val group = groupOf.remove(id)?.apply { remove(id) }
+        fileOf.remove(id)?.let { file ->
+            val sharing = idsByFile.getValue(file)
+            sharing.remove(id)
+            if (sharing.isEmpty()) idsByFile.remove(file)
+        }
+        pictureOf.remove(id)?.let { picture -> pictures.remove(id, picture) }
+        return !group.isNullOrEmpty()
     }
 
     private fun link(a: PostId, b: PostId): Boolean {
@@ -63,8 +89,12 @@ class FileMirrorIndex {
     fun copiesOf(post: Post): Set<PostId> = synchronized(lock) {
         val found = hashSetOf(post.id)
         groupOf[post.id]?.let(found::addAll)
-        post.fileHash?.let(idByFile::get)?.let(groupOf::get)?.let(found::addAll)
+        post.fileHash?.let(idsByFile::get)?.firstOrNull()?.let(groupOf::get)?.let(found::addAll)
         post.pictureHash?.let { hash -> pictures.matches(hash).forEach { id -> groupOf[id]?.let(found::addAll) } }
         found
+    }
+
+    private companion object {
+        const val MAX_LISTED_POSTS = 4_000
     }
 }

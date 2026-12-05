@@ -13,11 +13,9 @@ import com.theoriacodex.app.diagnostics.MediaTraceWriter
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.gif.FrameOptions
-import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.GifFrameIndex
 import com.theoriacodex.app.media.gif.GifInput
 import com.theoriacodex.app.media.gif.decodeAll
-import com.theoriacodex.app.media.gif.extractFirstGifFramePrefix
 import com.theoriacodex.app.media.gif.randomGif
 import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.PreparedGifFile
@@ -208,10 +206,8 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a GIF whose structure the block walker rejects before frame 1 had no early frame from the old first-frame finder and gets none from streaming or the complete-file decoder (ADR 0231, 0235, 0238)`() {
+    fun `a GIF whose structure the block walker rejects before frame 1 gets no early frame from streaming or the complete-file decoder (ADR 0231, 0235, 0238)`() {
         val broken = gif.copyOf().also { it[firstBlockOffset(it)] = UNKNOWN_BLOCK }
-        val finder = runCatching { extractFirstGifFramePrefix(GifInput { position, buffer, offset, length -> broken.copyInto(buffer, offset, position.toInt(), position.toInt() + length); length }, broken.size.toLong()) }
-        assertTrue("${finder.exceptionOrNull()}", finder.exceptionOrNull() is GifDecodeException)
         playback(broken, holdAt = Long.MAX_VALUE) { _, lease ->
             var completeFileDecodes = 0
             val decoded = streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { bytes -> bytes.also { completeFileDecodes++ } }

@@ -13,6 +13,15 @@ class PictureHashIndex<K> {
         BANDS.forEachIndexed { band, range -> byBand[band].getOrPut(range.of(hash)) { mutableListOf() } += key to hash }
     }
 
+    fun remove(key: K, hash: Long) {
+        BANDS.forEachIndexed { band, range ->
+            val bucket = range.of(hash)
+            val entries = byBand[band][bucket] ?: return@forEachIndexed
+            entries.removeAll { (entry, _) -> entry == key }
+            if (entries.isEmpty()) byBand[band].remove(bucket)
+        }
+    }
+
     fun matches(hash: Long): Set<K> {
         val found = LinkedHashSet<K>()
         BANDS.forEachIndexed { band, range ->

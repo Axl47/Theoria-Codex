@@ -12,12 +12,17 @@ A copy of a liked, saved or watched post on another site should count as liked, 
 - `FileCopyLookup.find` adds the post's file on the user's other sites by file hash, and keeps an answer only when its file hash equals the requested one, because some sites ignore the hash term and list unrelated posts.
 - A stored post can lack hashes a listing has, so it stays open to a later listing that has them.
 - `links` grows when two known posts are first found to be copies, so readers of `withCopies` re-read then.
+- Posts the library and watch history teach (`learn(stored = true)`, `learnPictures`) stay for the session, including posts watched after it started. Listed posts are kept for the last `MAX_LISTED_POSTS` (4,000) listed; the oldest is forgotten with its hashes, so a group it linked keeps its other members, and listing it again links it again. Forgetting a linked post publishes a new `links` revision, as a new link does, so sets built from `withCopies` drop it.
 
 ## Consequences
 
-Copy detection is only as good as what was listed or stored this session.
+Copy detection is only as good as what was stored this session or listed among the last 4,000 posts; a copy linked only through a forgotten listing is found again once that listing returns.
 
 ## Applies to
 
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/post/FileMirrorIndex.kt`: `FileMirrorIndex`, `learn`, `learnPictures`, `links`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/source/FileCopyLookup.kt`: `FileCopyLookup`, `find`
+
+## Guarded by
+
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/post/FileMirrorIndexTest.kt`: `listed posts past the cap are forgotten oldest first, with their hashes, while stored posts stay and their sets announce the change (ADR 0125)`

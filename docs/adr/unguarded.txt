@@ -14,7 +14,6 @@
 0120-viewer-image-decoding.md
 0123-failure-presentation.md
 0124-feed-pipeline-and-grid.md
-0125-file-mirror-index.md
 0126-post-tag-sheet-editing.md
 0127-quick-save-and-undo.md
 0128-search-service-rules.md
