@@ -42,5 +42,6 @@ Codices with sparse or Japanese tags become searchable in English offline, at th
 - `app/src/test/java/com/theoriacodex/app/ui/LibrarySearchFlowTest.kt`: `the Library holds one profile's saved and liked posts and follows new Codices (ADR 0244)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibraryReadTest.kt`: `library search follows membership and payload writes, with each post's first and last save (ADR 0244)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibraryMembershipTest.kt`: `Library search and the picture scope admit the same posts for the active profile (ADR 0244, 0245)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibraryMembershipTest.kt`: `Library search follows likes alone and dates a liked-only post by its like (ADR 0244)`
 - `app/src/test/java/com/theoriacodex/app/ui/LibraryAccessViewModelTest.kt`: `Library search waits for stored settings, keeps its answer for a returning screen and closes when another profile becomes active (ADR 0244)`
 - Left to prose: the Viewer's `library:` origin is checked on device, since it depends on navigation and the Viewer route together.

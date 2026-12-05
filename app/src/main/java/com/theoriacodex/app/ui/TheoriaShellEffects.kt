@@ -1,6 +1,5 @@
 package com.theoriacodex.app.ui
 
-import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -119,9 +118,7 @@ internal fun ShellIncomingUriEffects(
     )
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
     LaunchedEffect(pendingCodexImport) {
-        val pending = pendingCodexImport ?: return@LaunchedEffect
-        shell.owners.codexImports.start(pending.value)
-        appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending))
+        pendingCodexImport?.let(shell.deliveries::openFile)
     }
     LaunchedEffect(shell) {
         val customSites = shell.container.customSites
@@ -133,11 +130,12 @@ internal fun ShellIncomingUriEffects(
     }
     val pendingExternalContent = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.EXTERNAL_CONTENT }
     LaunchedEffect(pendingExternalContent) {
-        val pending = pendingExternalContent?.takeUnless { IncomingImages.opening() } ?: return@LaunchedEffect
-        shell.owners.codexImports.withdrawPrompt()
+        val deliveries = shell.deliveries
+        val pending = pendingExternalContent?.takeIf { deliveries.linkMayOpen() } ?: return@LaunchedEffect
+        deliveries.beforeLink()
         shell.awaitNavGraph()
         shell.openExternalContent(pending.value.toUri())
-        appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending))
+        deliveries.consume(pending)
     }
     ShellSeriesNotificationEffect(shell)
 }

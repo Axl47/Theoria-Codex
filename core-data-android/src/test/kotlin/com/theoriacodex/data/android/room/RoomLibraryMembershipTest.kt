@@ -9,7 +9,13 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.data.repository.LibraryPost
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -56,8 +62,33 @@ class RoomLibraryMembershipTest {
         val expected = setOf("saved", "legacy", "liked", "like-kept")
         assertEquals(expected, searched.keys)
         assertEquals(expected, scanned)
-        val keptLike = searched.getValue("like-kept")
-        assertEquals(keptLike.firstSavedAtEpochMs, keptLike.lastSavedAtEpochMs)
+    }
+
+    @Test fun `Library search follows likes alone and dates a liked-only post by its like (ADR 0244)`() = runBlocking {
+        val me = DEFAULT_MAIN_PROFILE_ID
+        val likes = ProfileLibraryIds.likes(me)
+        library.toggleLikeAndSyncSystemCodex("other", ProfileLibraryIds.likes("other"), "Likes", post("shared"), emptyList())
+        val scope = ProfileLibraryIds.libraryScope(me, emptyList())
+        val updates = Channel<Map<String, LibraryPost>>(Channel.UNLIMITED)
+        val watching = launch(Dispatchers.IO) {
+            library.observeLibrary(scope).collect { rows -> updates.send(rows.associateBy { it.post.id.sourcePostId }) }
+        }
+        suspend fun next() = withTimeout(UPDATE_TIMEOUT_MS) { updates.receive() }
+
+        assertEquals(emptySet<String>(), next().keys)
+        library.toggleLikeAndSyncSystemCodex(me, likes, "Likes", post("shared"), emptyList())
+        var shown = next()
+        while (shown.isEmpty()) shown = next()
+        library.removeItems(likes, setOf(id("shared")))
+        val likedAt = database.query("SELECT liked_at_epoch_ms FROM liked_posts WHERE profile_id = ? AND source_post_id = 'shared'", arrayOf(me))
+            .use { cursor -> cursor.moveToFirst(); cursor.getLong(0) }
+        var kept = next()
+        while (kept.getValue("shared").firstSavedAtEpochMs != likedAt) kept = next()
+        assertEquals(likedAt, kept.getValue("shared").lastSavedAtEpochMs)
+        library.toggleLikeAndSyncSystemCodex(me, likes, "Likes", post("shared"), emptyList())
+        var unliked = next()
+        while (unliked.isNotEmpty()) unliked = next()
+        watching.cancel()
     }
 
     private fun id(value: String) = PostId(SourceKey.PIXIV, value)
@@ -66,4 +97,8 @@ class RoomLibraryMembershipTest {
         id = id(value), preview = ImageRef("https://example.com/$value.jpg", null, "image/jpeg"), full = null, pageUrl = null,
         width = null, height = null, canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     )
+
+    private companion object {
+        const val UPDATE_TIMEOUT_MS = 10_000L
+    }
 }

@@ -1,6 +1,5 @@
 package com.theoriacodex.app.ui
 
-import com.theoriacodex.app.search.SearchVisibilityFilters
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -175,10 +174,7 @@ private fun TheoriaShell.triageQuery(request: TriageRequest): Query? =
         ?.takeIf { request.source == ViewerStreamSource.SEARCH && it.appliedQueryHash == request.feedKey }?.applied
 
 private fun TheoriaShell.openTriagePost(request: TriageRequest, seed: TriageSeed, query: Query?, posts: List<Post>, index: Int) {
-    request.codexId?.let { codexId ->
-        val shown = SearchVisibilityFilters(animatedOnly = seed.filters.animatedOnly, animatedDurationRange = seed.filters.animatedDurationRange)
-        return openCodexViewer(codexId, posts, index, shown)
-    }
+    request.codexId?.let { codexId -> return openCodexViewer(codexId, posts, index, seed.filters) }
     val context = ViewerLaunchContext(request.feedKey, index, request.source, scrollOffsetHint = 0)
     scope.launch {
         openFeedViewer(
