@@ -120,7 +120,7 @@ def quality_gates_cover_app_logic() -> list[str]:
         (":app-logic:detektMain" in check, "scripts/check.sh must run :app-logic:detektMain"),
         ("--boundaries config/quality/coverage-boundaries.json" in check, "scripts/check.sh must check coverage boundaries"),
         ('"app-logic"' in included_modules, "config/quality/coverage-boundaries.json must include app-logic"),
-        ("app-logic/build/reports/detekt/" in read(".github/workflows/verify.yml"), "verify.yml must upload app-logic's Detekt report"),
+        ("*/build/reports/detekt/" in read(".github/workflows/verify.yml"), "verify.yml must upload every module's Detekt report"),
     ]
     return [message for passed, message in expectations if not passed]
 

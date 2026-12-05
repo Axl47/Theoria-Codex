@@ -99,12 +99,17 @@ def listing(*paths: str, blob: str = "a" * 40) -> str:
 class InputKeyTest(unittest.TestCase):
     code = ("app/src/main/java/Feature.kt", "gradle.properties", ".github/workflows/verify.yml")
 
-    def test_prose_notes_site_pages_and_other_workflows_keep_the_key(self) -> None:
+    def test_prose_notes_site_pages_skills_and_calling_workflows_keep_the_key(self) -> None:
         extra = (
             "README.md",
             ".docs/notes.md",
+            "docs/product-constraints.md",
             "release-notes/v1.0.0.md",
             ".github/workflows/release.yml",
+            ".github/workflows/main.yml",
+            ".github/dependabot.yml",
+            ".codex/skills/theoria-release/SKILL.md",
+            ".codex/skills/theoria-release/theoria-release.ts",
             "site/open/index.html",
             "site/.well-known/assetlinks.json",
         )
@@ -116,6 +121,9 @@ class InputKeyTest(unittest.TestCase):
             "core-sources/src/test/resources/site/README.md",
             "scripts/check.sh",
             ".jscpd.json",
+            ".github/workflows/device-validation.yml",
+            "docs/adr/0001-comment-links.md",
+            "docs/adr/unguarded.txt",
         ]:
             with self.subTest(path=path):
                 self.assertNotEqual(base, gate.input_key(listing(*self.code, path)))

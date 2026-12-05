@@ -40,6 +40,9 @@ RESULT_REFS = {
     "device": "refs/verified-device",
 }
 
+# Main and Release only choose which parts of these run, so their own files cannot change a result.
+RESULT_WORKFLOWS = (".github/workflows/verify.yml", ".github/workflows/device-validation.yml")
+
 
 class ReleaseError(Exception):
     """A release metadata problem the person preparing the release has to fix."""
@@ -153,13 +156,14 @@ def git(*arguments: str) -> str:
 
 
 def affects_checks(path: str) -> bool:
-    """False only for files no build or check reads: prose outside source trees, release notes, the
-    `site/` web pages, and workflows other than Verify. No check reads Markdown (jscpd scans only Kotlin)."""
+    """False only for files no build or check reads: prose outside source trees and the ADRs, release notes,
+    the `site/` web pages, the agent skills in `.codex/`, and workflows other than the ones that produce
+    results. The only Markdown a check reads is the ADRs (check_adrs.py); jscpd scans only Kotlin."""
     if path.startswith(".github/"):
-        return path == ".github/workflows/verify.yml"
-    if path.startswith(("release-notes/", "site/")):
+        return path in RESULT_WORKFLOWS
+    if path.startswith(("release-notes/", "site/", ".codex/")):
         return False
-    return not path.endswith(".md") or "/src/" in f"/{path}"
+    return not path.endswith(".md") or "/src/" in f"/{path}" or path.startswith("docs/adr/")
 
 
 def input_key(listing: str) -> str:
