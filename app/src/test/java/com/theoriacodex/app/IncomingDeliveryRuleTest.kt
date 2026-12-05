@@ -78,8 +78,8 @@ class IncomingDeliveryRuleTest {
                         else Intent(Intent.ACTION_SEND).setType("image/png"),
                     )
                     6 -> activity.recreate()
-                    7 -> if (link != null) {
-                        activity.deliveries.consumed()
+                    7 -> link?.let { handled ->
+                        activity.deliveries.consumed(handled)
                         link = null
                     }
                     else -> IncomingImages.offered.value?.let { request ->
@@ -91,6 +91,17 @@ class IncomingDeliveryRuleTest {
                 assertEquals(trace, image, observed())
             }
         }
+    }
+
+    @Test
+    fun `handing off one link never clears a newer one that arrived meanwhile (ADR 0246)`() {
+        val deliveries = IncomingDeliveries()
+        val older = "https://example.test/post/1".toUri()
+        val newer = "https://example.test/post/2".toUri()
+        deliveries.receive(Intent(Intent.ACTION_VIEW, older))
+        deliveries.receive(Intent(Intent.ACTION_VIEW, newer))
+        deliveries.consumed(older)
+        assertEquals(newer, deliveries.uri)
     }
 
     private fun observed(): Expected = when (val request = IncomingImages.offered.value) {

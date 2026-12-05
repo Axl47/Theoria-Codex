@@ -50,6 +50,7 @@ import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.RelatedShelfBinding
 import com.theoriacodex.app.related.requestOrNull
+import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.tags.LocalPostTagSearchActions
@@ -157,7 +158,7 @@ private fun CodexDetailEntry(
                 restoreRegistry = shell.feedFabRestoreRegistry,
                 header = { SavedBackHeader { shell.navController.popBackStack() } },
                 onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
-                onOpenViewer = shell::openCodexViewer,
+                onOpenViewer = { codexId, posts, index -> shell.openCodexViewer(codexId, posts, index, SearchVisibilityFilters()) },
                 onOpenCodexActions = shell.overlays::openCollectionActions,
                 resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
                 onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },

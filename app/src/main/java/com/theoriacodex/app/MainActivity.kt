@@ -97,8 +97,8 @@ internal class IncomingDeliveries {
         IncomingImages.offer(picture)
     }
 
-    fun consumed() {
-        uri = null
+    fun consumed(handled: Uri) {
+        if (uri == handled) uri = null
     }
 
     fun save(state: Bundle) {

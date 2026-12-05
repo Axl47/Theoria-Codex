@@ -42,8 +42,6 @@ internal object IncomingImages {
         pending.value = ImageLookupRequest.Close()
     }
 
-    fun opening(): Boolean = pending.value is ImageLookupRequest.Open
-
     fun take(request: ImageLookupRequest): Boolean = pending.compareAndSet(request, null)
 
     fun drop() {

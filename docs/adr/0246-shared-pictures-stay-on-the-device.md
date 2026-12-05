@@ -24,8 +24,9 @@ The latest delivery wins across both routes, as a second link already replaced a
 Codex file still waiting in the activity, withdraws one the shell has accepted but not opened (never a Pixiv sign-in
 under way), and withdraws a Codex file still being read or awaiting confirmation; a running import is never
 withdrawn. A link or Codex file replaces a waiting image and closes an open lookup sheet (`ImageLookupRequest.Close`),
-and a link also withdraws a Codex file awaiting confirmation; the shell opens no link while an image is waiting for
-the sheet. Nothing is queued. An intent with no delivery, such as a launcher tap, changes nothing, and a rebuilt
+and a link also withdraws a Codex file awaiting confirmation. Nothing is queued, and the shell opens a link it has
+accepted without checking for a waiting image. Handing a link to the shell clears the activity's slot only if the slot
+still holds that link, so a newer one is never cleared by an older hand-off. An intent with no delivery, such as a launcher tap, changes nothing, and a rebuilt
 activity restores its waiting link from saved state instead of reading its intent again. Each offer is its own delivery,
 claimed once, and an offer still waiting when the activity finishes is dropped with the grant. The shell reads it
 after App Lock opens, inside the activity that holds the grant; a profile change looks the open picture up again
@@ -46,14 +47,20 @@ little for its tags, as for any unified tag search. Process death during a looku
 shares again.
 
 Latest-wins is enforced across five holders (the activity's `IncomingDeliveries`, `IncomingImages`, the shell's saved
-pending link, the Codex import prompt, and Pixiv sign-in), with four known limits, all shared with earlier releases or
-not competing for the screen. A link restored in the first frame after unlocking can finish opening before a file
+pending link, the Codex import prompt, and Pixiv sign-in), with known limits, all shared with earlier releases or
+not competing for the screen. Delivery identity is the address alone and the shell's steps run in Compose effects, so
+work an older delivery already started can still finish under the latest one. A slow post, creator, or series link can
+finish after an image arrives but before the lookup sheet takes it, and open its page or show an error under the
+sheet; a Codex file the shell has already captured starts reading even if an image replaced it meanwhile. A link the
+shell accepted before App Lock and an image that waits for unlock both land: the lookup sheet is shown and the link
+may open underneath it. A link restored in the first frame after unlocking can finish opening before a file
 that arrived meanwhile shows its confirmation on top, as with two links before. If the app relocks while a link is
 still opening, an image arrives and the process dies before unlocking, the image is gone and the link opens again;
 every link that can return this way only opens a page, a form or a prompt (site → Add site, Codex file → Import,
 extension repository → Add repository, series, post or creator → its page) and acts only on a tap. A file arriving
 while an import is running is dropped. A Pixiv sign-in waiting for credential recovery is never withdrawn, because it
-shows nothing. Locking closes an open lookup. One owner for every delivery would remove the first two (#805).
+shows nothing. Locking closes an open lookup. One owner for every delivery, checking each delivery's identity after every
+suspension, would remove the timing limits (#805).
 Holding the shared picture in code that has a network client or image loader would need this
 record revisited. Moving the lookup into a module with no network dependency would make the boundary a compile-time one;
 it was not needed for this feature.
@@ -76,6 +83,8 @@ it was not needed for this feature.
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `whatever order images, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `the review's orders end on the latest delivery alone (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `a link already accepted before App Lock opens under an image that waits for unlock, a known limit (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `handing off one link never clears a newer one that arrived meanwhile (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `the latest delivery wins across images, site links, Codex files and other links, whatever arrives in between (ADR 0246)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/transfer/CodexImportWorkflowTest.kt`: `another delivery withdraws a file still being read or awaiting confirmation, never a running import (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `the reader opens only content addresses, never a file path (ADR 0246)`
@@ -86,4 +95,5 @@ it was not needed for this feature.
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/PostThumbnailRequestTest.kt`: `a cached-only thumbnail never asks the network for its preview (ADR 0246)`
 - `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/OnDeviceImageImportRuleTest.kt`: `a network client, image loader or source adapter import is reported (ADR 0246)`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel( private val read: suspend (Uri) -> IncomingPicture?, private val analyse: suspend (Bitmap) -> PictureResult, private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>, private val resolve: suspend (PostId) -> Post?, private val baseRates: suspend () -> Map<String, Double>, private val modelId: () -> String?, scopeOverride: CoroutineScope? = null, ) : ViewModel()`
+- Left to prose: a delivery that arrives between the shell composing a pending link or file and its effect starting; the ordering tests settle each delivery synchronously.
 - Left to prose: that the similarity engine and the search stack keep the hash, embedding and unselected tags local; they are other records' code.

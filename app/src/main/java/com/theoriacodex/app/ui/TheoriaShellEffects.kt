@@ -94,7 +94,7 @@ internal fun ShellIncomingUriEffects(
     shell: TheoriaShell,
     appShellState: AppShellUiState,
     incomingUri: Uri?,
-    onIncomingUriConsumed: () -> Unit,
+    onIncomingUriConsumed: (Uri) -> Unit,
 ) {
     val appContext = shell.appContext
     val appShellOwner = shell.appShellOwner
@@ -107,7 +107,7 @@ internal fun ShellIncomingUriEffects(
                 isCodexImport = isCodexImportUri(appContext, uri),
             )
         )
-        onIncomingUriConsumed()
+        onIncomingUriConsumed(uri)
     }
     val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
     PixivAuthorizationCallbackEffect(
@@ -130,8 +130,8 @@ internal fun ShellIncomingUriEffects(
     }
     val pendingExternalContent = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.EXTERNAL_CONTENT }
     LaunchedEffect(pendingExternalContent) {
+        val pending = pendingExternalContent ?: return@LaunchedEffect
         val deliveries = shell.deliveries
-        val pending = pendingExternalContent?.takeIf { deliveries.linkMayOpen() } ?: return@LaunchedEffect
         deliveries.beforeLink()
         shell.awaitNavGraph()
         shell.openExternalContent(pending.value.toUri())

@@ -7,7 +7,6 @@ import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.imagelookup.ImageLookupRequest
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
-import com.theoriacodex.app.imagelookup.IncomingImages
 
 internal class ShellDeliveries(
     private val appShell: AppShellViewModel,
@@ -29,8 +28,6 @@ internal class ShellDeliveries(
         imports.start(pending.value)
         consume(pending)
     }
-
-    fun linkMayOpen(): Boolean = !IncomingImages.opening()
 
     fun beforeLink() = imports.withdrawPrompt()
 

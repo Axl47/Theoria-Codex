@@ -73,7 +73,7 @@ internal fun TheoriaShell.openCodexViewer(
     codexId: String,
     visiblePosts: List<Post>,
     index: Int,
-    filters: SearchVisibilityFilters = SearchVisibilityFilters(),
+    filters: SearchVisibilityFilters,
 ) {
     openStaticViewer(visiblePosts, ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0), saveContext = true, filters)
 }
@@ -83,14 +83,14 @@ internal fun TheoriaShell.openLibraryViewer(profileId: String, visiblePosts: Lis
 }
 
 internal fun TheoriaShell.openRelatedViewer(seed: Post, shelfPosts: List<Post>, index: Int) {
-    openStaticViewer(shelfPosts, relatedViewerContext(seed, index), saveContext = false)
+    openStaticViewer(shelfPosts, relatedViewerContext(seed, index), saveContext = false, SearchVisibilityFilters())
 }
 
 private fun TheoriaShell.openStaticViewer(
     visiblePosts: List<Post>,
     context: ViewerLaunchContext,
     saveContext: Boolean,
-    filters: SearchVisibilityFilters = SearchVisibilityFilters(),
+    filters: SearchVisibilityFilters,
 ) {
     scope.launch {
         val session = viewerRouteWorkflow.prepareResumableSession(

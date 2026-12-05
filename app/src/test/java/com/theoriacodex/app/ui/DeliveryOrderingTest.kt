@@ -90,13 +90,13 @@ class DeliveryOrderingTest {
         private fun settle() {
             activity.uri?.let { uri ->
                 appShell.onAction(AppShellAction.AcceptIncomingUri(uri.toString(), false, isCodexImport = uri.scheme == "content"))
-                activity.consumed()
+                activity.consumed(uri)
             }
             repeat(3) {
                 val pending = appShell.state.value.pendingIncomingUri
                 when (pending?.kind) {
                     IncomingUriKind.CODEX_IMPORT -> shell.openFile(pending)
-                    IncomingUriKind.EXTERNAL_CONTENT -> if (shell.linkMayOpen()) {
+                    IncomingUriKind.EXTERNAL_CONTENT -> {
                         shell.beforeLink()
                         navigated = pending.value
                         shell.consume(pending)
@@ -171,6 +171,7 @@ class DeliveryOrderingTest {
             "open: sheet, then link" to Triple(false, listOf(image, site), Shown.Link("https://example.test/post/2")),
             "open: sheet, then file" to Triple(false, listOf(image, file), Shown.File("content://files/codex.json")),
             "open: confirmation, then image" to Triple(false, listOf(file, image), Shown.Image(picture)),
+            "locked: image, then the same link twice" to Triple(true, listOf(image, site, site), Shown.Link("https://example.test/post/2")),
         )
         orders.forEach { (name, order) ->
             IncomingImages.drop()
@@ -181,6 +182,18 @@ class DeliveryOrderingTest {
             if (locked) app.unlock()
             app.assertShows(latest, name)
         }
+    }
+
+    @Test
+    fun `a link already accepted before App Lock opens under an image that waits for unlock, a known limit (ADR 0246)`() {
+        val picture = "content://com.example.chat/shared/1".toUri()
+        val app = App()
+        app.appShell.onAction(AppShellAction.AcceptIncomingUri("https://example.test/post/2", false, isCodexImport = false))
+        app.lock()
+        app.deliver(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture))
+        app.unlock()
+        assertEquals(listOf(Shown.Image(picture)), app.modal())
+        assertEquals("https://example.test/post/2", app.navigated)
     }
 
     private fun App.assertShows(latest: Shown, trace: String) {

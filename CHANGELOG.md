@@ -14,7 +14,7 @@
 ### Changed
 
 - Opening or picking a Codex file now asks "Import “name”?" with its post count before anything is saved, and always adds it as a new Codex.
-- Animated only set on a Codex or Library search now carries into the Viewer, so Similar in Library and other trails opened from there show only animated posts too.
+- Animated only set on a Codex's page or Library search now carries into the Viewer, so Similar in Library and other trails opened from there show only animated posts too.
 - When several links, Codex files or shared images arrive before you get to them, such as while App Lock is on, only the latest one opens.
 - Chosen Codex tag filters stay selected when the Codex no longer has a matching post, instead of being silently removed.
 - Save-to-Codex suggestions and the Codex picker now favour Codices whose posts look like the one you're saving, alongside its tags.
