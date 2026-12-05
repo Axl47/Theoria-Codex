@@ -25,15 +25,18 @@ class AtomicJsonTempCleanupTest {
         val file = tempFolder.root.resolve("state.json")
         file.writeText("""{"value":"live"}""")
         val now = System.currentTimeMillis()
-        file.setLastModified(now - 10_000)
-        val leftover = sibling("state.json.4821.tmp", now - 20_000)
-        val negativeLeftover = sibling("state.json.-17.tmp", now - 20_000)
+        val old = now - 3 * ORPHANED_TEMP_FILE_AGE_MS
+        file.setLastModified(now - 2 * ORPHANED_TEMP_FILE_AGE_MS)
+        val leftover = sibling("state.json.4821.tmp", old)
+        val negativeLeftover = sibling("state.json.-17.tmp", old)
         val newer = sibling("state.json.9933.tmp", now)
+        val directory = tempFolder.root.resolve("state.json.77.tmp").apply { mkdir(); setLastModified(old) }
         val untouched = listOf(
-            sibling("other.json.4821.tmp", now - 20_000),
-            sibling("state.json.interrupted.tmp", now - 20_000),
-            sibling("state.json.bak.json.12.tmp", now - 20_000),
-            sibling("state.json.corrupt-3-abc", now - 20_000),
+            sibling("other.json.4821.tmp", old),
+            sibling("state.json.interrupted.tmp", old),
+            sibling("state.json.bak.json.12.tmp", old),
+            sibling("state.json.corrupt-3-abc", old),
+            directory,
         )
 
         val read = AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer())
@@ -91,6 +94,18 @@ class AtomicJsonTempCleanupTest {
         release.countDown()
         writing.await()
         assertEquals(Payload("new"), store.read(file, Payload("fallback"), Payload.serializer()))
+    }
+
+    @Test
+    fun `a recent temp file older than the live file stays for a writer in another process (ADR 0032)`() = runBlocking {
+        val file = tempFolder.root.resolve("state.json")
+        file.writeText("""{"value":"live"}""")
+        val now = System.currentTimeMillis()
+        val otherWriter = sibling("state.json.512.tmp", now - 60_000)
+
+        AtomicJsonFileStore().read(file, Payload("fallback"), Payload.serializer())
+
+        assertTrue(otherWriter.exists())
     }
 
     private fun sibling(name: String, modified: Long): File {

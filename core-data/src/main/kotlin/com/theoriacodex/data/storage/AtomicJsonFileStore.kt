@@ -10,6 +10,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.READ
@@ -38,7 +39,7 @@ class AtomicJsonFileStore internal constructor(
         onRecovery: (CorruptionRecovery) -> Unit = {},
     ): T {
         return withContext(ioDispatcher) {
-            if (cleanedStores.add(file.absolutePath)) deleteOrphanedTempFiles(file)
+            deleteOrphanedTempFilesOnce(file)
             val path = file.toPath()
             if (Files.notExists(path)) return@withContext fallback
             if (!Files.exists(path)) throw IOException("Could not determine whether ${file.absolutePath} is readable")
@@ -86,9 +87,7 @@ class AtomicJsonFileStore internal constructor(
                 val newParents = if (maxBytes == null) emptyList() else generateSequence(parent) { it.parentFile }
                     .takeWhile { !it.exists() }.toList()
                 parent.mkdirs()
-                val tempFile = synchronized(inFlightTempFiles) {
-                    fileOperations.createTempFile(file).also { inFlightTempFiles += it.absolutePath }
-                }
+                val tempFile = fileOperations.createTempFile(file)
                 try {
                     val bytes = encode().toByteArray(Charsets.UTF_8)
                     require(maxBytes == null || bytes.size <= maxBytes) { "${file.name} exceeds its intent size limit" }
@@ -99,7 +98,6 @@ class AtomicJsonFileStore internal constructor(
                     if (tempFile.exists()) {
                         tempFile.delete()
                     }
-                    synchronized(inFlightTempFiles) { inFlightTempFiles -= tempFile.absolutePath }
                 }
             }
         }
@@ -111,7 +109,7 @@ class AtomicJsonFileStore internal constructor(
     }
 }
 
-internal fun AtomicFileOperations.replaceSynced(tempFile: File, target: File, bytes: ByteArray) {
+private fun AtomicFileOperations.replaceSynced(tempFile: File, target: File, bytes: ByteArray) {
     writeAndSync(tempFile, bytes)
     try {
         moveAtomically(tempFile, target)
@@ -121,20 +119,22 @@ internal fun AtomicFileOperations.replaceSynced(tempFile: File, target: File, by
 }
 
 private val cleanedStores: MutableSet<String> = ConcurrentHashMap.newKeySet()
-private val inFlightTempFiles = mutableSetOf<String>()
 
-private fun deleteOrphanedTempFiles(file: File) {
+internal const val ORPHANED_TEMP_FILE_AGE_MS = 60 * 60 * 1000L
+
+private fun deleteOrphanedTempFilesOnce(file: File) {
+    if (!cleanedStores.add(file.absolutePath)) return
     val live = file.absoluteFile
     val liveModified = live.lastModified()
     if (liveModified == 0L) return
+    val orphanedBefore = minOf(liveModified, System.currentTimeMillis() - ORPHANED_TEMP_FILE_AGE_MS)
     val tempName = Regex("${Regex.escape(live.name)}\\.-?\\d+\\.tmp")
-    synchronized(inFlightTempFiles) {
-        live.parentFile?.listFiles { _, name -> tempName.matches(name) }.orEmpty()
-            .filter { candidate ->
-                candidate.absolutePath !in inFlightTempFiles && candidate.lastModified() in 1 until liveModified
-            }
-            .forEach(File::delete)
-    }
+    live.parentFile?.listFiles { _, name -> tempName.matches(name) }.orEmpty()
+        .filter { candidate ->
+            Files.isRegularFile(candidate.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                candidate.lastModified() in 1 until orphanedBefore
+        }
+        .forEach(File::delete)
 }
 
 internal interface AtomicFileOperations {

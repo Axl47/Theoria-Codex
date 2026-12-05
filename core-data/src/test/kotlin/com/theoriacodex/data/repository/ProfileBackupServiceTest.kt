@@ -357,6 +357,27 @@ class ProfileBackupServiceTest {
         assertEquals(backup().settings.favoriteTagsByProfile, settings.observeSettings().first().favoriteTagsByProfile)
     }
 
+    @Test fun `a journal from before identity merges is refused and kept without changing anything (ADR 0025)`() = runTest {
+        val harness = harness()
+        val journal = JsonObject(
+            mapOf(
+                "operationId" to JsonPrimitive("legacy"),
+                "applyPreferences" to JsonPrimitive(false),
+                "backup" to encodedTree(backup()),
+            ),
+        ).toString()
+        harness.journal.writeText(journal)
+        val profiles = harness.settings.observeSettings().first().recommendationProfiles
+
+        assertTrue(runCatching { harness.service.recoverPendingRestore() }.isFailure)
+        assertTrue(runCatching { harness.service.restore(codec.encode(backup())) }.isFailure)
+
+        assertEquals(journal, harness.journal.readText())
+        assertEquals(profiles, harness.settings.observeSettings().first().recommendationProfiles)
+        assertTrue(harness.store.library.codices.isEmpty())
+        assertTrue(harness.pins.observeSavedSearches().first().isEmpty())
+    }
+
     @Test fun `a backup whose For You pins convert to fit the limit restores, and restores again (ADR 0024, 0025)`() = runTest {
         val harness = harness()
         val ordinary = List(MAX_SAVED_SEARCHES - 2) { SavedSearchEntry("pin-$it", "Pin $it", search().copy(queryHash = "hash-$it"), 5L) }

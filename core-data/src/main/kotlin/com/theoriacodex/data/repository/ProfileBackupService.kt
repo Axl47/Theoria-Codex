@@ -218,6 +218,7 @@ class ProfileBackupService(
             .decode(ByteBuffer.wrap(journalFile.readBytes())).toString()
         checkDocumentDepth(raw)
         val record = parseBackupObject(raw)
+        require("operationId" !in record) { "This restore was started by a version older than 1.2 and can no longer be finished" }
         val preferences = requireNotNull(record["applyPreferences"])
         require(preferences.isBackupBoolean())
         val backup = codec.decodeDocument(record.backupObject("backup"))

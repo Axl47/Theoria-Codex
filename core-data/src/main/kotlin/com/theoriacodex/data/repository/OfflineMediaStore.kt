@@ -7,7 +7,6 @@ import com.theoriacodex.data.storage.mediaFileExtension
 import com.theoriacodex.data.storage.sha256
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.data.storage.PostStorageRecord
-import com.theoriacodex.data.storage.replaceSynced
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -333,7 +332,8 @@ class OfflineMediaStore internal constructor(
         try {
             val bytes = text.toByteArray(Charsets.UTF_8)
             if (bytes.size > MAX_MANIFEST_BYTES) throw IOException("Offline gallery metadata is too large")
-            fileOperations.replaceSynced(temporary, File(folder, MANIFEST_NAME), bytes)
+            fileOperations.writeAndSync(temporary, bytes)
+            fileOperations.moveAtomically(temporary, File(folder, MANIFEST_NAME))
             fileOperations.syncDirectoryIfSupported(folder)
         } finally {
             temporary.delete()
