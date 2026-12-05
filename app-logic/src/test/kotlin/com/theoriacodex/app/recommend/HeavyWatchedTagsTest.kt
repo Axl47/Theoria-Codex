@@ -1,5 +1,6 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.LikedPost
@@ -53,8 +54,8 @@ class HeavyWatchedTagsTest {
 
     private fun recorded(): LifetimeStatistics = runBlocking {
         val repository = InMemoryStatisticsRepository()
-        watched.forEach { repository.recordWatchedPost(source, it.toSet()) }
-        repository.observeStatistics().first()
+        watched.forEach { repository.recordWatchedPost(DEFAULT_MAIN_PROFILE_ID, source, it.toSet()) }
+        repository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
     }
 
     private fun inputs(statistics: LifetimeStatistics) = tagAffinityInputs(likes, emptyList(), emptyList(), emptyList(), statistics)

@@ -49,7 +49,7 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
             val codex = container.content.ensureCodex(codexId(name), name)
             container.content.addItems(codex.codexId, posts)
         }
-        history.watched.forEach { tags -> container.data.statisticsRepository.recordWatchedPost(HeavyHistory.SOURCE, tags.toSet()) }
+        history.watched.forEach { tags -> container.data.statisticsRepository.recordWatchedPost(profile.profileId, HeavyHistory.SOURCE, tags.toSet()) }
     }
 
     @Test

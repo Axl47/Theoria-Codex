@@ -14,6 +14,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.sourceTagKey
 import java.io.File
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.util.Random
 import kotlin.math.roundToLong
@@ -27,7 +28,9 @@ object AgedStatistics {
     )
 
     suspend fun write(storageDirectory: File, today: LocalDate = LocalDate.now()) = withDataStoreScope { scope ->
-        DataStoreStatisticsRepository(storageDirectory, scope).mergeRestored(statistics(today))
+        val repository = DataStoreStatisticsRepository(storageDirectory, scope)
+        repository.mergeRestoredLegacy(statistics(today))
+        repository.observeAllProfiles().first()
     }
 
     fun statistics(today: LocalDate): LifetimeStatistics {

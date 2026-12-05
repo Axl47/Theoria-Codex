@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.isDisplayed
@@ -24,8 +25,8 @@ class StatsTopPostJourneyTest : AppJourneyFixture() {
         io {
             val codex = container.content.ensureCodex(profileScopedCodexId("profile-main", "journey"), "Journey collection")
             container.content.addItems(codex.codexId, listOf(saved))
-            repeat(2) { container.data.statisticsRepository.recordCodexPostOpen(codex.codexId, statisticsPostKey(saved.id), "Gelbooru journey-3") }
-            container.data.statisticsRepository.recordCodexPostOpen(codex.codexId, statisticsPostKey(noLongerSaved.id), "Gelbooru journey-4")
+            repeat(2) { container.data.statisticsRepository.recordCodexPostOpen(DEFAULT_MAIN_PROFILE_ID, codex.codexId, statisticsPostKey(saved.id), "Gelbooru journey-3") }
+            container.data.statisticsRepository.recordCodexPostOpen(DEFAULT_MAIN_PROFILE_ID, codex.codexId, statisticsPostKey(noLongerSaved.id), "Gelbooru journey-4")
         }
         launch()
         openSettings()
@@ -43,7 +44,7 @@ class StatsTopPostJourneyTest : AppJourneyFixture() {
         io {
             val codex = container.content.ensureCodex(profileScopedCodexId("profile-main", "journey"), "Landscapes")
             container.content.addItems(codex.codexId, listOf(post))
-            container.data.statisticsRepository.recordCodexPostOpen(codex.codexId, statisticsPostKey(post.id), "Gelbooru journey-5")
+            container.data.statisticsRepository.recordCodexPostOpen(DEFAULT_MAIN_PROFILE_ID, codex.codexId, statisticsPostKey(post.id), "Gelbooru journey-5")
         }
         launch()
         openSettings()

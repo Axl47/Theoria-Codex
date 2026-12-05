@@ -28,6 +28,7 @@ class ProfileDeletionService(
     private val fileStore: AtomicJsonFileStore = AtomicJsonFileStore(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val removeProfileCaches: suspend (profileId: String) -> Unit = {},
+    private val removeProfileStatistics: suspend (profileId: String) -> Unit = {},
 ) {
     private val mutex = Mutex()
 
@@ -71,6 +72,7 @@ class ProfileDeletionService(
                 settings.setActiveProfile(replacement.profileId)
             }
             library.removeProfileLibrary(profileId)
+            removeProfileStatistics(profileId)
             removeProfileCaches(profileId)
             settings.removeRecommendationProfile(profileId)
             check(settings.observeSettings().first().recommendationProfiles.none { it.profileId == profileId }) {

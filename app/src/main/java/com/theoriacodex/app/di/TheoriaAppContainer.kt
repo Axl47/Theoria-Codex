@@ -382,12 +382,14 @@ internal class DefaultTheoriaAppContainer(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
     )
     private val profileDeletion = ProfileDeletionService(settingsRepository, contentRepository,
-        File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard, removeProfileCaches = { forYouDeck.clear() })
+        File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard, removeProfileCaches = { forYouDeck.clear() },
+        removeProfileStatistics = { statisticsRepository.deleteProfileStatistics(it) })
     private val statisticsStore = DataStoreStatisticsRepository(
         baseDirectory = storageDirectory,
         scope = durableStoreScope,
         recoveryRegistry = fileStoreRecoveryRegistry,
         writeBehind = writeBehind,
+        writeGuard = profileWriteGuard,
     )
     private val statisticsRepository = com.theoriacodex.app.statistics.ThumbnailStatisticsRepository(
         delegate = statisticsStore,
@@ -598,6 +600,7 @@ internal class DefaultTheoriaAppContainer(
     override val extensionSites: ExtensionSites? get() = extensionHost
 
     private var seriesScheduling: Job? = null
+    private var activeProfileUsage: Job? = null
 
     override val customSites: CustomSitesController = CustomSitesControllerImpl(
         profiles = siteProfiles,
@@ -636,6 +639,8 @@ internal class DefaultTheoriaAppContainer(
         val contentReady = async { openProfileLibrary(contentDatabase) }
         settingsReady.await()
         statisticsReady.await()
+        activeProfileUsage = activeProfileUsage
+            ?: appUsageTracker.followActiveProfile(settingsRepository.observeSettings().map { it.activeProfileId }, durableStoreScope)
         uiRestoreReady.await()
         contentReady.await()
         data.homeTabs.restore()
@@ -677,11 +682,6 @@ internal class DefaultTheoriaAppContainer(
         durableStoreScope.launch {
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
-        }
-        durableStoreScope.launch {
-            runCatchingPreservingCancellation {
-                statisticsRepository.seedSearchedTags(recentsRepository.observeSearches().first())
-            }
         }
     }
 }

@@ -128,6 +128,7 @@ class DataStoreFormatTest {
             ),
         )
         val floors = StatisticsDataStoreFile(
+            schemaVersion = 3,
             statistics = StatisticsStoreRecord(
                 watchedPostCount = 40L,
                 watchedBySource = mapOf("GELBOORU" to 40L),
@@ -139,8 +140,51 @@ class DataStoreFormatTest {
             golden("statistics-full.json") to full,
             golden("statistics-series.json") to series,
             golden("statistics-floors.json") to floors,
+            golden("statistics-codex-name.json") to StatisticsDataStoreFile(
+                schemaVersion = 3,
+                statistics = StatisticsStoreRecord(codexStatistics = mapOf("system:saved" to CodexStatistics(browsingMs = 1L, name = "Saved"))),
+            ),
+            golden("statistics-profiles.json") to StatisticsDataStoreFile(
+                profiles = mapOf(
+                    DEFAULT_MAIN_PROFILE_ID to ProfileStatisticsStoreRecord(
+                        years = mapOf("2026" to fullStatistics()),
+                        lifetimeWatchedByTag = listOf(StatisticsTagCountRecord("PIXIV", "cat", 2L)),
+                        lifetimeWatchedTagFloors = mapOf("PIXIV" to 1L),
+                        undatedLegacyYears = listOf("2026"),
+                    ),
+                ),
+            ),
         )
     }
+
+    private fun fullStatistics() = StatisticsStoreRecord(
+        history = mapOf("2026-11-02" to DailyActivity(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L)),
+        codexStatistics = mapOf(
+            "profile_codex_profile-main_a" to
+                CodexStatistics(5L, 6L, mapOf("PIXIV:1" to CodexPostStatistics("Label & <x>", 1L, 2L, 3L)), "Cats & <dogs>"),
+        ),
+        appOpenCount = 1L,
+        totalForegroundMs = 2L,
+        browsingMs = 3L,
+        watchingMs = 4L,
+        codexMs = 5L,
+        readingMs = 6L,
+        animeMs = 7L,
+        watchedPostCount = 8L,
+        watchedBySource = mapOf("PIXIV" to 8L),
+        watchedByTag = listOf(StatisticsTagCountRecord("PIXIV", "cat", 2L)),
+        watchedTagFloors = mapOf("PIXIV" to 1L),
+        searchCount = 9L,
+        searchesBySource = mapOf("GELBOORU" to 9L),
+        searchesByTag = listOf(StatisticsTagCountRecord("GELBOORU", "dog", 1L)),
+        searchesByTagSeeded = true,
+        searchesByTypedTag = listOf(StatisticsTypedTagCountRecord("PIXIV", "a", "ARTIST", "artist", 1L)),
+        searchesByTypedTagSeeded = true,
+        forYouSearchCount = 10L,
+        forYouSaveCount = 11L,
+        postUrlCopyCount = 12L,
+        codexEntryCounts = mapOf("profile_codex_profile-main_a" to 13L),
+    )
 
     @Test
     fun `site profile file keeps every stored key`() {

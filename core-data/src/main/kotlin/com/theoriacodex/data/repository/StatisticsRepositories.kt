@@ -20,12 +20,14 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 const val DATASTORE_STATISTICS_FILE_NAME = "statistics_store_v1.json"
-internal const val STATISTICS_DATASTORE_SCHEMA_VERSION = 3
-private const val OLDEST_STATISTICS_DATASTORE_SCHEMA_VERSION = 2
+private const val MAX_CODEX_NAME_LENGTH = 160
+internal const val STATISTICS_DATASTORE_SCHEMA_VERSION = 4
+internal const val OLDEST_STATISTICS_DATASTORE_SCHEMA_VERSION = 2
 
 @Serializable
 internal data class StatisticsTagCountRecord(
@@ -133,12 +135,22 @@ internal data class StatisticsStoreRecord(
         toDomain()
     }
 
+    fun validateStrict() {
+        validate()
+        require(history.values.all { it.isNonNegative() }) { "Statistics history must be non-negative" }
+        require(codexStatistics.values.all { codex ->
+            codex.browsingMs >= 0L && codex.watchingMs >= 0L &&
+                codex.posts.values.all { it.opens >= 0L && it.videoMs >= 0L && it.imageMs >= 0L }
+        }) { "Codex statistics must be non-negative" }
+    }
+
     companion object {
         fun fromDomain(statistics: LifetimeStatistics): StatisticsStoreRecord {
             val normalized = StatisticsPolicies.normalize(statistics)
             return StatisticsStoreRecord(
-                history = normalized.history.entries.associate { it.key.toString() to it.value },
-                codexStatistics = normalized.codexStatistics,
+                history = normalized.history.toSortedMap().entries.associate { it.key.toString() to it.value },
+                codexStatistics = normalized.codexStatistics.toSortedMap()
+                    .mapValues { (_, codex) -> codex.copy(posts = codex.posts.toSortedMap()) },
                 appOpenCount = normalized.appOpenCount,
                 totalForegroundMs = normalized.totalForegroundMs,
                 browsingMs = normalized.browsingMs,
@@ -166,75 +178,61 @@ internal data class StatisticsStoreRecord(
     }
 }
 
-@Serializable
-internal data class StatisticsDataStoreFile(
-    @SerialName("schemaVersion")
-    val schemaVersion: Int = STATISTICS_DATASTORE_SCHEMA_VERSION,
-    @SerialName("statistics")
-    val statistics: StatisticsStoreRecord = StatisticsStoreRecord(),
-) {
-    fun toDomain(): LifetimeStatistics = statistics.toDomain()
-
-    fun validate() {
-        statistics.validate()
-    }
-
-    companion object {
-        fun fromDomain(statistics: LifetimeStatistics): StatisticsDataStoreFile {
-            return StatisticsDataStoreFile(statistics = StatisticsStoreRecord.fromDomain(statistics))
-        }
-    }
-}
-
 internal object StatisticsPolicies {
-    fun mergeRestored(current: LifetimeStatistics, imported: LifetimeStatistics) = current.copy(
-        history = current.history.mergeWith(imported.history) { a, b ->
+    fun mergeRestored(current: LifetimeStatistics, imported: LifetimeStatistics) = combine(current, imported, ::maxOf)
+
+    fun sum(current: LifetimeStatistics, other: LifetimeStatistics) = combine(current, other, Long::saturatingAdd)
+
+    private fun combine(current: LifetimeStatistics, other: LifetimeStatistics, op: (Long, Long) -> Long) = current.copy(
+        history = current.history.mergeWith(other.history) { a, b ->
             DailyActivity(
-                appOpenCount = maxOf(a.appOpenCount, b.appOpenCount),
-                totalForegroundMs = maxOf(a.totalForegroundMs, b.totalForegroundMs),
-                browsingMs = maxOf(a.browsingMs, b.browsingMs),
-                watchingMs = maxOf(a.watchingMs, b.watchingMs),
-                codexMs = maxOf(a.codexMs, b.codexMs),
-                readingMs = maxOf(a.readingMs, b.readingMs),
-                animeMs = maxOf(a.animeMs, b.animeMs),
-                watchedPostCount = maxOf(a.watchedPostCount, b.watchedPostCount),
-                searchCount = maxOf(a.searchCount, b.searchCount),
+                appOpenCount = op(a.appOpenCount, b.appOpenCount),
+                totalForegroundMs = op(a.totalForegroundMs, b.totalForegroundMs),
+                browsingMs = op(a.browsingMs, b.browsingMs),
+                watchingMs = op(a.watchingMs, b.watchingMs),
+                codexMs = op(a.codexMs, b.codexMs),
+                readingMs = op(a.readingMs, b.readingMs),
+                animeMs = op(a.animeMs, b.animeMs),
+                watchedPostCount = op(a.watchedPostCount, b.watchedPostCount),
+                searchCount = op(a.searchCount, b.searchCount),
             )
         },
-        codexStatistics = current.codexStatistics.mergeWith(imported.codexStatistics) { a, b ->
+        codexStatistics = current.codexStatistics.mergeWith(other.codexStatistics) { a, b ->
             CodexStatistics(
-                browsingMs = maxOf(a.browsingMs, b.browsingMs),
-                watchingMs = maxOf(a.watchingMs, b.watchingMs),
+                browsingMs = op(a.browsingMs, b.browsingMs),
+                watchingMs = op(a.watchingMs, b.watchingMs),
                 posts = a.posts.mergeWith(b.posts) { first, second ->
                     CodexPostStatistics(
                         label = first.label.ifBlank { second.label },
-                        opens = maxOf(first.opens, second.opens),
-                        videoMs = maxOf(first.videoMs, second.videoMs),
-                        imageMs = maxOf(first.imageMs, second.imageMs),
+                        opens = op(first.opens, second.opens),
+                        videoMs = op(first.videoMs, second.videoMs),
+                        imageMs = op(first.imageMs, second.imageMs),
                     )
                 },
+                name = a.name ?: b.name,
             )
         },
-        appOpenCount = maxOf(current.appOpenCount, imported.appOpenCount),
-        totalForegroundMs = maxOf(current.totalForegroundMs, imported.totalForegroundMs),
-        browsingMs = maxOf(current.browsingMs, imported.browsingMs),
-        watchingMs = maxOf(current.watchingMs, imported.watchingMs),
-        codexMs = maxOf(current.codexMs, imported.codexMs),
-        readingMs = maxOf(current.readingMs, imported.readingMs),
-        animeMs = maxOf(current.animeMs, imported.animeMs),
-        watchedPostCount = maxOf(current.watchedPostCount, imported.watchedPostCount),
-        watchedBySource = current.watchedBySource.mergeWith(imported.watchedBySource, ::maxOf),
-        watchedByTag = current.watchedByTag.mergeWith(imported.watchedByTag, ::maxOf),
-        watchedTagFloors = current.watchedTagFloors.mergeWith(imported.watchedTagFloors, ::maxOf),
-        searchCount = maxOf(current.searchCount, imported.searchCount),
-        searchesBySource = current.searchesBySource.mergeWith(imported.searchesBySource, ::maxOf),
-        searchesByTag = current.searchesByTag.mergeWith(imported.searchesByTag, ::maxOf),
-        searchesByTagSeeded = current.searchesByTagSeeded || imported.searchesByTagSeeded,
-        searchesByTypedTagSeeded = current.searchesByTypedTagSeeded || imported.searchesByTypedTagSeeded,
-        forYouSearchCount = maxOf(current.forYouSearchCount, imported.forYouSearchCount),
-        forYouSaveCount = maxOf(current.forYouSaveCount, imported.forYouSaveCount),
-        postUrlCopyCount = maxOf(current.postUrlCopyCount, imported.postUrlCopyCount),
-        codexEntryCounts = current.codexEntryCounts.mergeWith(imported.codexEntryCounts, ::maxOf),
+        appOpenCount = op(current.appOpenCount, other.appOpenCount),
+        totalForegroundMs = op(current.totalForegroundMs, other.totalForegroundMs),
+        browsingMs = op(current.browsingMs, other.browsingMs),
+        watchingMs = op(current.watchingMs, other.watchingMs),
+        codexMs = op(current.codexMs, other.codexMs),
+        readingMs = op(current.readingMs, other.readingMs),
+        animeMs = op(current.animeMs, other.animeMs),
+        watchedPostCount = op(current.watchedPostCount, other.watchedPostCount),
+        watchedBySource = current.watchedBySource.mergeWith(other.watchedBySource, op),
+        watchedByTag = current.watchedByTag.mergeWith(other.watchedByTag, op),
+        watchedTagFloors = current.watchedTagFloors.mergeWith(other.watchedTagFloors, ::maxOf),
+        searchCount = op(current.searchCount, other.searchCount),
+        searchesBySource = current.searchesBySource.mergeWith(other.searchesBySource, op),
+        searchesByTag = current.searchesByTag.mergeWith(other.searchesByTag, op),
+        searchesByTagSeeded = current.searchesByTagSeeded || other.searchesByTagSeeded,
+        searchesByTypedTagSeeded = current.searchesByTypedTagSeeded || other.searchesByTypedTagSeeded,
+        forYouSearchCount = op(current.forYouSearchCount, other.forYouSearchCount),
+        forYouSaveCount = op(current.forYouSaveCount, other.forYouSaveCount),
+        postUrlCopyCount = op(current.postUrlCopyCount, other.postUrlCopyCount),
+        codexEntryCounts = current.codexEntryCounts.mergeWith(other.codexEntryCounts, op),
+        hasUndatedLegacyActivity = current.hasUndatedLegacyActivity || other.hasUndatedLegacyActivity,
     )
 
     private fun <K, V> Map<K, V>.mergeWith(other: Map<K, V>, combine: (V, V) -> V): Map<K, V> =
@@ -244,8 +242,13 @@ internal object StatisticsPolicies {
             if (mine != null && theirs != null) combine(mine, theirs) else mine ?: requireNotNull(theirs)
         }
 
-    fun normalize(statistics: LifetimeStatistics): LifetimeStatistics {
+    fun normalize(statistics: LifetimeStatistics, tagLimit: Int = WATCHED_TAGS_PER_SOURCE): LifetimeStatistics {
         return statistics.copy(
+            history = statistics.history.mapValues { (_, day) -> day.normalizeNonNegative() },
+            codexStatistics = statistics.codexStatistics.entries.mapNotNull { (codexId, codex) ->
+                val normalizedId = codexId.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
+                normalizedId to codex.normalizeNonNegative()
+            }.toMap(),
             appOpenCount = statistics.appOpenCount.coerceAtLeast(0L),
             totalForegroundMs = statistics.totalForegroundMs.coerceAtLeast(0L),
             browsingMs = statistics.browsingMs.coerceAtLeast(0L),
@@ -267,12 +270,12 @@ internal object StatisticsPolicies {
                 val normalizedCount = count.coerceAtLeast(0L).takeIf { it > 0L } ?: return@mapNotNull null
                 normalizedId to normalizedCount
             }.toMap(),
-        ).capWatchedTags()
+        ).capWatchedTags(tagLimit)
     }
 
     fun addCodexUsage(current: LifetimeStatistics, target: CodexUsageTarget, durationMs: Long): LifetimeStatistics {
         if (target.codexId.isBlank() || durationMs <= 0L) return current
-        val previous = current.codexStatistics[target.codexId] ?: CodexStatistics()
+        val previous = (current.codexStatistics[target.codexId] ?: CodexStatistics()).named(target.codexName)
         val next = if (target.postKey == null) previous.copy(browsingMs = previous.browsingMs.saturatingAdd(durationMs))
         else {
             val post = previous.posts[target.postKey] ?: CodexPostStatistics(label = target.postKey)
@@ -287,52 +290,61 @@ internal object StatisticsPolicies {
         return current.copy(codexStatistics = current.codexStatistics + (target.codexId to next))
     }
 
-    fun recordCodexPostOpen(current: LifetimeStatistics, codexId: String, postKey: String, label: String): LifetimeStatistics {
+    fun recordCodexPostOpen(
+        current: LifetimeStatistics,
+        codexId: String,
+        postKey: String,
+        label: String,
+        codexName: String? = null,
+    ): LifetimeStatistics {
         if (codexId.isBlank() || postKey.isBlank()) return current
-        val previous = current.codexStatistics[codexId] ?: CodexStatistics()
+        val previous = (current.codexStatistics[codexId] ?: CodexStatistics()).named(codexName)
         val post = previous.posts[postKey] ?: CodexPostStatistics()
         return current.copy(codexStatistics = current.codexStatistics + (codexId to previous.copy(
             posts = previous.posts + (postKey to post.copy(label = label.take(160), opens = post.opens.saturatingAdd(1L))),
         )))
     }
 
-    fun recordAppOpen(current: LifetimeStatistics, date: LocalDate = LocalDate.now()): LifetimeStatistics {
+    fun recordAppOpen(current: LifetimeStatistics, date: LocalDate): LifetimeStatistics {
         return current.copy(
             appOpenCount = current.appOpenCount.saturatingAdd(1L),
             history = current.history.updateDay(date) { it.copy(appOpenCount = it.appOpenCount.saturatingAdd(1L)) },
         )
     }
 
-    fun addUsage(current: LifetimeStatistics, delta: UsageDurationDelta, date: LocalDate = LocalDate.now()): LifetimeStatistics {
-        return current.copy(
-            history = current.history.withDailyUsage(delta.dailyUsage.ifEmpty { listOf(DailyUsageDuration(date, delta)) }),
-            totalForegroundMs = current.totalForegroundMs.saturatingAdd(delta.totalMs),
-            browsingMs = current.browsingMs.saturatingAdd(delta.browsingMs),
-            watchingMs = current.watchingMs.saturatingAdd(delta.watchingMs),
-            codexMs = current.codexMs.saturatingAdd(delta.codexMs),
-            readingMs = current.readingMs.saturatingAdd(delta.readingMs),
-            animeMs = current.animeMs.saturatingAdd(delta.animeMs),
+    fun addUsage(current: LifetimeStatistics, slices: List<DailyUsageDuration>, target: CodexUsageTarget?): LifetimeStatistics {
+        fun total(part: (UsageDurationDelta) -> Long) = slices.fold(0L) { sum, slice -> sum.saturatingAdd(part(slice.usage)) }
+        val usage = current.copy(
+            history = current.history.withDailyUsage(slices),
+            totalForegroundMs = current.totalForegroundMs.saturatingAdd(total { it.totalMs }),
+            browsingMs = current.browsingMs.saturatingAdd(total { it.browsingMs }),
+            watchingMs = current.watchingMs.saturatingAdd(total { it.watchingMs }),
+            codexMs = current.codexMs.saturatingAdd(total { it.codexMs }),
+            readingMs = current.readingMs.saturatingAdd(total { it.readingMs }),
+            animeMs = current.animeMs.saturatingAdd(total { it.animeMs }),
         )
+        return target?.let { addCodexUsage(usage, it, total { slice -> slice.totalMs }) } ?: usage
     }
 
     fun recordWatched(
         current: LifetimeStatistics,
         source: SourceKey,
         tags: Set<String>,
-        date: LocalDate = LocalDate.now(),
+        date: LocalDate,
+        tagLimit: Int = WATCHED_TAGS_PER_SOURCE,
     ): LifetimeStatistics {
         return current.copy(
             history = current.history.updateDay(date) { it.copy(watchedPostCount = it.watchedPostCount.saturatingAdd(1L)) },
             watchedPostCount = current.watchedPostCount.saturatingAdd(1L),
             watchedBySource = current.watchedBySource.increment(source),
-        ).recordWatchedTags(source, tags)
+        ).recordWatchedTags(source, tags, tagLimit)
     }
 
     fun recordSearch(
         current: LifetimeStatistics,
         sources: Set<SourceKey>,
-        terms: Set<SearchTerm> = emptySet(),
-        date: LocalDate = LocalDate.now(),
+        terms: Set<SearchTerm>,
+        date: LocalDate,
     ): LifetimeStatistics {
         var sourceCounts = current.searchesBySource
         sources.forEach { source -> sourceCounts = sourceCounts.increment(source) }
@@ -344,22 +356,6 @@ internal object StatisticsPolicies {
         )
     }
 
-    fun seedSearchedTags(current: LifetimeStatistics, recentSearches: List<RecentSearchEntry>): LifetimeStatistics {
-        if (current.searchesByTagSeeded && current.searchesByTypedTagSeeded) return current
-        val unseeded = { term: SearchTerm ->
-            if (term.isPortableGeneralTag) !current.searchesByTagSeeded else !current.searchesByTypedTagSeeded
-        }
-        val seeded = recentSearches
-            .fold(emptyMap<SearchedTagKey, Long>()) { counts, entry ->
-                counts.incrementTerms(entry.sources.toSet(), entry.query.searchedTerms().filterTo(mutableSetOf(), unseeded))
-            }
-        return current.copy(
-            searchesByTag = current.searchesByTag.mergeWith(seeded, ::maxOf),
-            searchesByTagSeeded = true,
-            searchesByTypedTagSeeded = true,
-        )
-    }
-
     fun recordForYouSave(current: LifetimeStatistics): LifetimeStatistics {
         return current.copy(forYouSaveCount = current.forYouSaveCount.saturatingAdd(1L))
     }
@@ -368,20 +364,28 @@ internal object StatisticsPolicies {
         return current.copy(postUrlCopyCount = current.postUrlCopyCount.saturatingAdd(1L))
     }
 
-    fun recordCodexEntry(current: LifetimeStatistics, codexId: String): LifetimeStatistics {
+    fun recordCodexEntry(current: LifetimeStatistics, codexId: String, codexName: String? = null): LifetimeStatistics {
         val normalized = codexId.trim()
         if (normalized.isBlank()) return current
-        return current.copy(codexEntryCounts = current.codexEntryCounts.increment(normalized))
+        val named = codexName?.let { (current.codexStatistics[normalized] ?: CodexStatistics()).named(it) }
+        return current.copy(
+            codexEntryCounts = current.codexEntryCounts.increment(normalized),
+            codexStatistics = named?.let { current.codexStatistics + (normalized to it) } ?: current.codexStatistics,
+        )
     }
+
+    private fun CodexStatistics.named(codexName: String?): CodexStatistics =
+        codexName?.trim()?.takeIf(String::isNotBlank)?.let { copy(name = it.take(MAX_CODEX_NAME_LENGTH)) } ?: this
 }
 
 internal val STATISTICS_WRITE_DELAY = 10.seconds
 
 class DataStoreStatisticsRepository private constructor(
-    store: JsonDataStore<LifetimeStatistics>,
+    store: JsonDataStore<Map<String, ProfileStatisticsSnapshot>>,
     clock: Clock,
     writeBehind: WriteBehind?,
-) : StatisticsRepository by CellStatisticsRepository(store.writeBehind(writeBehind, STATISTICS_WRITE_DELAY), clock),
+    writeGuard: ProfileLibraryWriteGuard?,
+) : StatisticsRepository by CellStatisticsRepository(store.writeBehind(writeBehind, STATISTICS_WRITE_DELAY), clock, writeGuard),
     AsynchronousStore by store {
     constructor(
         baseDirectory: File,
@@ -389,14 +393,15 @@ class DataStoreStatisticsRepository private constructor(
         recoveryRegistry: FileStoreRecoveryRegistry = FileStoreRecoveryRegistry(),
         clock: Clock = Clock.systemDefaultZone(),
         writeBehind: WriteBehind? = null,
-    ) : this(openStatisticsDataStore(baseDirectory, scope, recoveryRegistry), clock, writeBehind)
+        writeGuard: ProfileLibraryWriteGuard? = null,
+    ) : this(openStatisticsDataStore(baseDirectory, scope, recoveryRegistry), clock, writeBehind, writeGuard)
 }
 
 internal fun openStatisticsDataStore(
     baseDirectory: File,
     scope: CoroutineScope,
     recoveries: FileStoreRecoveryRegistry,
-): JsonDataStore<LifetimeStatistics> = openDecodedJsonDataStore(
+): JsonDataStore<Map<String, ProfileStatisticsSnapshot>> = openDecodedJsonDataStore(
     file = baseDirectory.resolve(DATASTORE_STATISTICS_FILE_NAME),
     logicalStore = "Statistics",
     schemaVersion = STATISTICS_DATASTORE_SCHEMA_VERSION,
@@ -412,59 +417,94 @@ internal fun openStatisticsDataStore(
 )
 
 internal class CellStatisticsRepository(
-    private val cell: StateCell<LifetimeStatistics>,
+    private val cell: StateCell<Map<String, ProfileStatisticsSnapshot>>,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val writeGuard: ProfileLibraryWriteGuard? = null,
 ) : StatisticsRepository {
-    override fun observeStatistics(): Flow<LifetimeStatistics> = cell.data.distinctUntilChanged()
+    override fun observeLifetime(profileId: String): Flow<LifetimeStatistics> = cell.data.map { profiles ->
+        profiles[profileId]?.let { it.lifetime.copy(history = deriveLifetimeHistory(it.years, LocalDate.now(clock))) }
+            ?: LifetimeStatistics()
+    }.distinctUntilChanged()
 
-    override suspend fun addCodexUsage(target: CodexUsageTarget, durationMs: Long) = mutate {
-        StatisticsPolicies.addCodexUsage(it, target, durationMs)
+    override fun observeAvailableYears(profileId: String): Flow<List<Int>> = cell.data.map { profiles ->
+        profiles[profileId]?.years.orEmpty().filterValues { it.hasActivity() }.keys.sortedDescending()
+    }.distinctUntilChanged()
+
+    override fun observeYear(profileId: String, year: Int): Flow<YearlyStatistics?> =
+        cell.data.map { it[profileId]?.years?.get(year) }.distinctUntilChanged()
+
+    override fun observeAllProfiles(): Flow<Map<String, ProfileStatisticsSnapshot>> = cell.data.distinctUntilChanged()
+
+    override suspend fun addUsage(profileId: String, dailyUsage: List<DailyUsageDuration>, codexTarget: CodexUsageTarget?) {
+        if (dailyUsage.isEmpty() || profileId.isBlank()) return
+        val codexOwner = codexTarget?.let { ProfileLibraryIds.statisticsOwner(it.codexId, profileId) }
+        if (codexTarget == null || codexOwner == profileId) {
+            mutateProfile(profileId) { snapshot, _ -> snapshot.addUsage(profileId, dailyUsage, codexTarget) }
+            return
+        }
+        cell.update { profiles ->
+            var next = profiles
+            if (writeGuard?.isRetired(profileId) != true) {
+                next = next + (profileId to (next[profileId] ?: ProfileStatisticsSnapshot()).addUsage(profileId, dailyUsage, null))
+            }
+            val owner = requireNotNull(codexOwner)
+            if (owner.isNotBlank() && writeGuard?.isRetired(owner) != true) {
+                next = next + (owner to (next[owner] ?: ProfileStatisticsSnapshot()).addCodexOnlyUsage(owner, dailyUsage, codexTarget))
+            }
+            next
+        }
     }
 
-    override suspend fun recordCodexPostOpen(codexId: String, postKey: String, label: String) = mutate {
-        StatisticsPolicies.recordCodexPostOpen(it, codexId, postKey, label)
-    }
+    override suspend fun recordCodexPostOpen(profileId: String, codexId: String, postKey: String, label: String, codexName: String?) =
+        record(profileId) { current, _, _ -> StatisticsPolicies.recordCodexPostOpen(current, codexId, postKey, label, codexName) }
 
-    override suspend fun recordAppOpen() = mutate { StatisticsPolicies.recordAppOpen(it, LocalDate.now(clock)) }
+    override suspend fun recordAppOpen(profileId: String) =
+        record(profileId) { current, date, _ -> StatisticsPolicies.recordAppOpen(current, date) }
 
-    override suspend fun addUsageDuration(delta: UsageDurationDelta) = mutate { current ->
-        StatisticsPolicies.addUsage(current, delta, LocalDate.now(clock))
-    }
-
-    override suspend fun recordWatchedPost(source: SourceKey, tags: Set<String>, codexOpen: CodexPostOpen?) =
-        mutate { current ->
-            val watched = StatisticsPolicies.recordWatched(current, source, tags, LocalDate.now(clock))
-            codexOpen?.let { StatisticsPolicies.recordCodexPostOpen(watched, it.codexId, it.postKey, it.label) } ?: watched
+    override suspend fun recordWatchedPost(profileId: String, source: SourceKey, tags: Set<String>, codexOpen: CodexPostOpen?) =
+        record(profileId) { current, date, tagLimit ->
+            val watched = StatisticsPolicies.recordWatched(current, source, tags, date, tagLimit)
+            codexOpen?.let { StatisticsPolicies.recordCodexPostOpen(watched, it.codexId, it.postKey, it.label, it.codexName) } ?: watched
         }
 
-    override suspend fun recordSearch(sources: Set<SourceKey>, terms: Set<SearchTerm>) = mutate { current ->
-        StatisticsPolicies.recordSearch(current, sources, terms, LocalDate.now(clock))
-    }
+    override suspend fun recordSearch(profileId: String, sources: Set<SourceKey>, terms: Set<SearchTerm>) =
+        record(profileId) { current, date, _ -> StatisticsPolicies.recordSearch(current, sources, terms, date) }
 
-    override suspend fun seedSearchedTags(recentSearches: List<RecentSearchEntry>) = mutate { current ->
-        StatisticsPolicies.seedSearchedTags(current, recentSearches)
-    }
+    override suspend fun recordForYouSave(profileId: String) =
+        record(profileId) { current, _, _ -> StatisticsPolicies.recordForYouSave(current) }
 
+    override suspend fun recordPostUrlCopy(profileId: String) =
+        record(profileId) { current, _, _ -> StatisticsPolicies.recordPostUrlCopy(current) }
 
-    override suspend fun recordForYouSave() = mutate(StatisticsPolicies::recordForYouSave)
+    override suspend fun recordCodexEntry(profileId: String, codexId: String, codexName: String?) =
+        record(profileId) { current, _, _ -> StatisticsPolicies.recordCodexEntry(current, codexId, codexName) }
 
-    override suspend fun recordPostUrlCopy() = mutate(StatisticsPolicies::recordPostUrlCopy)
-
-    override suspend fun recordCodexEntry(codexId: String) = mutate { current ->
-        StatisticsPolicies.recordCodexEntry(current, codexId)
-    }
-
-    override suspend fun mergeRestored(imported: LifetimeStatistics) {
-        mutate { current -> StatisticsPolicies.mergeRestored(current, imported) }
+    override suspend fun deleteProfileStatistics(profileId: String) {
+        cell.update { profiles -> profiles - profileId }
         flush()
     }
 
+    override suspend fun mergeRestored(imported: Map<String, ProfileStatisticsSnapshot>) {
+        cell.update { profiles -> mergeRestoredProfiles(profiles, imported) }
+        flush()
+    }
+
+    override suspend fun mergeRestoredLegacy(imported: LifetimeStatistics, allowedProfileIds: Set<String>?) =
+        mergeRestored(migrateLegacyStatistics(imported, allowedProfileIds))
+
     override suspend fun flush() = cell.flush()
 
-    private suspend fun mutate(transform: (LifetimeStatistics) -> LifetimeStatistics) {
-        cell.update { current ->
-            val next = StatisticsPolicies.normalize(transform(current))
-            next.copy(history = next.history.retainedHistory(LocalDate.now(clock)))
+    private suspend fun record(profileId: String, transform: (LifetimeStatistics, LocalDate, Int) -> LifetimeStatistics) =
+        mutateProfile(profileId) { snapshot, today -> snapshot.record(profileId, today, transform) }
+
+    private suspend fun mutateProfile(
+        profileId: String,
+        transform: (ProfileStatisticsSnapshot, LocalDate) -> ProfileStatisticsSnapshot,
+    ) {
+        val today = LocalDate.now(clock)
+        cell.update { profiles ->
+            if (profileId.isBlank() || writeGuard?.isRetired(profileId) == true) profiles
+            else profiles + (profileId to transform(profiles[profileId] ?: ProfileStatisticsSnapshot(), today))
         }
     }
 }
@@ -474,7 +514,31 @@ internal fun Long.saturatingAdd(delta: Long): Long {
     return if (this > Long.MAX_VALUE - normalizedDelta) Long.MAX_VALUE else this + normalizedDelta
 }
 
-private fun parseHistoryDay(day: String): LocalDate = try {
+private fun DailyActivity.normalizeNonNegative(): DailyActivity = DailyActivity(
+    appOpenCount = appOpenCount.coerceAtLeast(0L),
+    totalForegroundMs = totalForegroundMs.coerceAtLeast(0L),
+    browsingMs = browsingMs.coerceAtLeast(0L),
+    watchingMs = watchingMs.coerceAtLeast(0L),
+    codexMs = codexMs.coerceAtLeast(0L),
+    readingMs = readingMs.coerceAtLeast(0L),
+    animeMs = animeMs.coerceAtLeast(0L),
+    watchedPostCount = watchedPostCount.coerceAtLeast(0L),
+    searchCount = searchCount.coerceAtLeast(0L),
+)
+
+private fun CodexStatistics.normalizeNonNegative(): CodexStatistics = copy(
+    browsingMs = browsingMs.coerceAtLeast(0L),
+    watchingMs = watchingMs.coerceAtLeast(0L),
+    posts = posts.mapValues { (_, post) ->
+        post.copy(
+            opens = post.opens.coerceAtLeast(0L),
+            videoMs = post.videoMs.coerceAtLeast(0L),
+            imageMs = post.imageMs.coerceAtLeast(0L),
+        )
+    },
+)
+
+internal fun parseHistoryDay(day: String): LocalDate = try {
     LocalDate.parse(day)
 } catch (invalid: DateTimeParseException) {
     throw IllegalArgumentException("Statistics history key is not a date", invalid)

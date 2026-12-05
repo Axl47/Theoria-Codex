@@ -115,6 +115,7 @@ sealed interface SearchExecutionResult {
     val query: Query
     val sourceScope: SearchSourceScope
     val statuses: List<SourceRunStatus>
+    val profileId: String?
 
     data class Success(
         override val executionKey: String,
@@ -123,6 +124,7 @@ sealed interface SearchExecutionResult {
         val posts: List<Post>,
         override val statuses: List<SourceRunStatus>,
         val continuation: SearchContinuation,
+        override val profileId: String? = null,
     ) : SearchExecutionResult
 
     data class Failure(
@@ -132,6 +134,7 @@ sealed interface SearchExecutionResult {
         override val statuses: List<SourceRunStatus>,
         val message: String,
         val continuation: SearchContinuation? = null,
+        override val profileId: String? = null,
     ) : SearchExecutionResult
 }
 

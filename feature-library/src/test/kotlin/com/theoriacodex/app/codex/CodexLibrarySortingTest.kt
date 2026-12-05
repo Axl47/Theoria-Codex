@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.CodexLibrarySort
 import com.theoriacodex.data.repository.CodexStatistics
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
@@ -61,7 +62,7 @@ class CodexLibrarySortingTest {
         val repository = FakeStatisticsRepository()
         val emissions = mutableListOf<Map<String, CodexUsage>>()
         val collecting = launch(UnconfinedTestDispatcher(testScheduler)) {
-            repository.observeCodexLibraryUsage().toList(emissions)
+            repository.observeCodexLibraryUsage(DEFAULT_MAIN_PROFILE_ID).toList(emissions)
         }
         repository.statistics.value = LifetimeStatistics(
             codexStatistics = mapOf("watched" to CodexStatistics(browsingMs = 9L, watchingMs = 40L)),
@@ -80,13 +81,13 @@ class CodexLibrarySortingTest {
 
     @Test fun `a statistics failure leaves no usage instead of failing the Library`() = runTest {
         val failing = FakeStatisticsRepository(flow { throw IOException("unreadable") })
-        assertEquals(emptyMap<String, CodexUsage>(), failing.observeCodexLibraryUsage().first())
+        assertEquals(emptyMap<String, CodexUsage>(), failing.observeCodexLibraryUsage(DEFAULT_MAIN_PROFILE_ID).first())
     }
 
     private class FakeStatisticsRepository(
         private val source: Flow<LifetimeStatistics>? = null,
     ) : StatisticsRepository by InMemoryStatisticsRepository() {
         val statistics = MutableStateFlow(LifetimeStatistics())
-        override fun observeStatistics(): Flow<LifetimeStatistics> = source ?: statistics
+        override fun observeLifetime(profileId: String): Flow<LifetimeStatistics> = source ?: statistics
     }
 }

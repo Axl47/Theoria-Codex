@@ -1,6 +1,8 @@
 package com.theoriacodex.app.search
 
 import com.theoriacodex.app.search.state.SearchSourceScope
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
+import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.model.Query
@@ -31,7 +33,7 @@ class SearchedTermHistoryTest {
 
         coordinator.recordAcceptedSearch(coordinator.executeInitial(query, hitomi) as SearchExecutionResult.Success)
 
-        assertEquals(setOf(SearchTerm("nature"), artist), statistics.observeStatistics().first().searchesByTag.keys.mapTo(mutableSetOf()) { it.term })
+        assertEquals(setOf(SearchTerm("nature"), artist), statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().searchesByTag.keys.mapTo(mutableSetOf()) { it.term })
         suspend fun searched(query: Query, sourceScope: SearchSourceScope, scope: FacetedSearchScope) =
             coordinator.fetchAutocomplete(query, sourceScope, scope, "na").searchedTags
         withContext(Dispatchers.Default) {
@@ -42,5 +44,51 @@ class SearchedTermHistoryTest {
             listOf(SearchTerm("nature")),
             searched(query.copy(mode = QueryMode.Unified), SearchSourceScope.Temporary(listOf(SourceKey.HITOMI, SourceKey.PIXIV)), FacetedSearchScope.All),
         )
+    }
+
+    @Test
+    fun `search started on Main and accepted after switching to Alt is credited to Main`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val alt = settings.addRecommendationProfile("Alt").profileId
+        settings.setActiveProfile(DEFAULT_MAIN_PROFILE_ID)
+        val statistics = InMemoryStatisticsRepository()
+        val coordinator = testSearchCoordinator(TestRegistry(listOf(TestAdapter(SourceKey.PIXIV))),
+            settingsRepository = settings, statisticsRepository = statistics)
+        coordinator.initializeRoute()
+        val pixiv = SearchSourceScope.Single(SourceKey.PIXIV)
+
+        val result = coordinator.executeInitial(query(SourceKey.PIXIV, "nature"), pixiv)
+        settings.setActiveProfile(alt)
+        coordinator.recordAcceptedSearch(result)
+
+        assertEquals(1L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().searchCount)
+        assertEquals(0L, statistics.observeLifetime(alt).first().searchCount)
+    }
+
+    @Test
+    fun `searched-term suggestions follow the active profile`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val alt = settings.addRecommendationProfile("Alt").profileId
+        settings.setActiveProfile(DEFAULT_MAIN_PROFILE_ID)
+        val coordinator = testSearchCoordinator(TestRegistry(listOf(TestAdapter(SourceKey.PIXIV))),
+            settingsRepository = settings, statisticsRepository = InMemoryStatisticsRepository())
+        coordinator.initializeRoute()
+        val pixiv = SearchSourceScope.Single(SourceKey.PIXIV)
+        suspend fun accept(term: String) =
+            coordinator.recordAcceptedSearch(coordinator.executeInitial(query(SourceKey.PIXIV, term), pixiv))
+        suspend fun awaitSearched(expected: String) = withContext(Dispatchers.Default) {
+            withTimeout(5_000) {
+                while (coordinator.fetchAutocomplete(query(SourceKey.PIXIV, "x"), pixiv, FacetedSearchScope.All, "na")
+                        .searchedTags.map { it.value } != listOf(expected)) delay(10)
+            }
+        }
+
+        accept("nature")
+        settings.setActiveProfile(alt)
+        accept("navy")
+
+        awaitSearched("navy")
+        settings.setActiveProfile(DEFAULT_MAIN_PROFILE_ID)
+        awaitSearched("nature")
     }
 }

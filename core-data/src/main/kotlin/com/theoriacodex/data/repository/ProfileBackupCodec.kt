@@ -7,6 +7,8 @@ import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.source.SiteProfile
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,10 +18,13 @@ import kotlinx.serialization.json.put
 
 const val PROFILE_BACKUP_MAX_BYTES = 32 * 1024 * 1024
 
-private const val PROFILE_BACKUP_VERSION = 5
+private const val PROFILE_BACKUP_VERSION = 6
+
+private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), ProfileStatisticsStoreRecord.serializer())
 
 private fun ProfileBackup.version(statistics: StatisticsStoreRecord?) = when {
-    statistics?.watchedTagFloors != null -> PROFILE_BACKUP_VERSION
+    profileStatistics != null -> PROFILE_BACKUP_VERSION
+    statistics?.watchedTagFloors != null -> 5
     extensionRepos.isNotEmpty() -> 4
     library.series.isNotEmpty() -> 3
     else -> 2
@@ -60,6 +65,10 @@ class ProfileBackupCodec {
                 put("lastViewedAt", entry.lastViewedAt)
             } })
             statistics?.let { put("statistics", DurableJson.encodeToJsonElement(StatisticsStoreRecord.serializer(), it)) }
+            backup.profileStatistics?.let { profiles ->
+                put("profileStatistics", DurableJson.encodeToJsonElement(PROFILE_STATISTICS_SERIALIZER,
+                    profiles.toSortedMap().mapValues { (_, snapshot) -> ProfileStatisticsStoreRecord.fromDomain(snapshot) }))
+            }
             if (backup.customSources.isNotEmpty()) {
                 put("customSources", backupArray(backup.customSources) {
                     DurableJson.encodeToJsonElement(SiteProfileRecord.serializer(), SiteProfileRecord.fromDomain(it))
@@ -84,7 +93,8 @@ class ProfileBackupCodec {
 
     internal fun decodeDocument(root: JsonObject): ProfileBackup = rejectMalformedBackup {
         require(root.backupString("format") == "theoria-profile-backup") { "This is not a Theoria profile backup" }
-        require(root.backupInt("version") in 1..PROFILE_BACKUP_VERSION) { "This backup needs a newer version of Theoria" }
+        val version = root.backupInt("version")
+        require(version in 1..PROFILE_BACKUP_VERSION) { "This backup needs a newer version of Theoria" }
         ProfileBackup(
             createdAtEpochMs = root.backupLong("createdAt"),
             settings = decodeSettings(root.backupObject("settings")),
@@ -104,7 +114,16 @@ class ProfileBackupCodec {
             extensionRepos = if ("extensionRepos" !in root) emptyList() else root.backupObjects("extensionRepos", MAX_BACKUP_EXTENSION_REPOS).map { repo ->
                 ExtensionRepo(repo.backupString("url"), repo.backupString("name"), repo.backupString("signingKey"))
             },
+            profileStatistics = decodeProfileStatistics(root, version),
         ).also(::validate)
+    }
+
+    private fun decodeProfileStatistics(root: JsonObject, version: Int): Map<String, ProfileStatisticsSnapshot>? {
+        if ("profileStatistics" !in root) return null
+        require(version >= PROFILE_BACKUP_VERSION) { "Invalid backup field: profileStatistics" }
+        require("statistics" !in root) { "Backup holds two statistics formats" }
+        return DurableJson.decodeFromJsonElement(PROFILE_STATISTICS_SERIALIZER, root.backupObject("profileStatistics"))
+            .mapValues { (profileId, record) -> record.toDomain(profileId) }
     }
 
     private fun decodeCustomSources(root: JsonObject): List<SiteProfile> {
@@ -241,6 +260,14 @@ private fun validate(backup: ProfileBackup) {
     require(backup.customSources.size <= MAX_BACKUP_SITE_PROFILES)
     require(backup.customSources.distinctBy(SiteProfile::sourceId).size == backup.customSources.size) {
         "Backup contains duplicate sites"
+    }
+    require(backup.profileStatistics.orEmpty().keys.all { it in profiles }) { "Backup statistics name an unknown profile" }
+    backup.profileStatistics.orEmpty().forEach { (profileId, snapshot) ->
+        val codexKeys = snapshot.lifetime.codexStatistics.keys + snapshot.lifetime.codexEntryCounts.keys +
+            snapshot.years.values.flatMap { it.statistics.codexStatistics.keys + it.statistics.codexEntryCounts.keys }
+        require(codexKeys.all { it.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX) || ProfileLibraryIds.belongsTo(it, profileId) }) {
+            "Backup statistics assign a Codex to the wrong profile"
+        }
     }
 }
 

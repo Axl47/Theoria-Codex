@@ -2,6 +2,7 @@ package com.theoriacodex.app.search
 
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.data.repository.InMemoryRecentsRepository
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
@@ -64,7 +65,7 @@ class SearchExecutionBookkeepingTest {
         assertTrue(successEmpty.completedSuccessfully)
         owner.recordAcceptedSearch(successEmpty)
         assertEquals(4, recents.observeSearches().first().size)
-        val counters = statistics.observeStatistics().first()
+        val counters = statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
         assertEquals(2L, counters.searchCount)
         assertEquals(2L, counters.searchesBySource[SourceKey.PIXIV])
         assertEquals(1L, counters.searchesBySource[SourceKey.GELBOORU])

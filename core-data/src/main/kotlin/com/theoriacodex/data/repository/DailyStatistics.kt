@@ -7,6 +7,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 const val STATISTICS_HISTORY_DAYS = 400L
+private const val MAX_SPLIT_DAYS = 3_660L
 
 @Serializable
 data class DailyActivity(
@@ -26,7 +27,7 @@ data class DailyUsageDuration(val date: LocalDate, val usage: UsageDurationDelta
 fun splitDailyUsage(start: Instant, zone: ZoneId, usage: UsageDurationDelta): List<DailyUsageDuration> {
     if (usage.totalMs <= 0L) return emptyList()
     val end = start.plusMillis(usage.totalMs)
-    var cursor = maxOf(start, end.atZone(zone).toLocalDate().minusDays(STATISTICS_HISTORY_DAYS - 1)
+    var cursor = maxOf(start, end.atZone(zone).toLocalDate().minusDays(MAX_SPLIT_DAYS - 1)
         .atStartOfDay(zone).toInstant())
     val result = mutableListOf<DailyUsageDuration>()
     while (cursor < end) {
@@ -69,3 +70,9 @@ internal fun Map<LocalDate, DailyActivity>.updateDay(
 fun Map<LocalDate, DailyActivity>.retainedHistory(today: LocalDate): Map<LocalDate, DailyActivity> =
     filterKeys { it >= today.minusDays(STATISTICS_HISTORY_DAYS - 1) }
         .toSortedMap().entries.toList().takeLast(STATISTICS_HISTORY_DAYS.toInt()).associate { it.toPair() }
+
+fun Map<LocalDate, DailyActivity>.yearHistory(year: Int): Map<LocalDate, DailyActivity> = filterKeys { it.year == year }
+
+fun deriveLifetimeHistory(years: Map<Int, YearlyStatistics>, today: LocalDate): Map<LocalDate, DailyActivity> =
+    years.values.fold(emptyMap<LocalDate, DailyActivity>()) { history, year -> history + year.statistics.history }
+        .retainedHistory(today)

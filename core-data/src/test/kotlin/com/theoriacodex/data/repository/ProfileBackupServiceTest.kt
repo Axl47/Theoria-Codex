@@ -280,30 +280,34 @@ class ProfileBackupServiceTest {
         assertTrue(guard.isRetired("profile-gone"))
     }
 
-    @Test fun `statistics travel with history and restoring them twice changes nothing (ADR 0030)`() = runTest {
+    @Test fun `statistics travel per profile and year and restoring them twice changes nothing (ADR 0030)`() = runTest {
         val directory = temporary.newFolder()
         val settings = InMemorySettingsRepository()
         val source = InMemoryStatisticsRepository()
-        source.recordAppOpen()
-        source.recordWatchedPost(SourceKey.PIXIV, setOf("cat"))
+        source.recordAppOpen(DEFAULT_MAIN_PROFILE_ID)
+        source.recordWatchedPost(DEFAULT_MAIN_PROFILE_ID, SourceKey.PIXIV, setOf("cat"))
+        source.recordAppOpen("profile-unlisted")
         val service = ProfileBackupService(settings, FakeBackupStore(), InMemorySavedSearchRepository(),
             FileBackedReadingPositionRepository(directory), directory.resolve("restore.json"), source)
 
         val exported = service.export(includeRecents = true)
-        assertNull(codec.decode(service.export(includeRecents = false)).statistics)
+        assertEquals(setOf(DEFAULT_MAIN_PROFILE_ID), codec.decode(exported).profileStatistics?.keys)
+        assertNull(codec.decode(exported).statistics)
+        val withoutRecents = codec.decode(service.export(includeRecents = false))
+        assertNull(withoutRecents.statistics ?: withoutRecents.profileStatistics)
 
         val target = InMemoryStatisticsRepository()
-        target.recordAppOpen()
-        target.recordAppOpen()
+        target.recordAppOpen(DEFAULT_MAIN_PROFILE_ID)
+        target.recordAppOpen(DEFAULT_MAIN_PROFILE_ID)
         val restoring = ProfileBackupService(settings, FakeBackupStore(), InMemorySavedSearchRepository(),
             FileBackedReadingPositionRepository(temporary.newFolder()), directory.resolve("target.json"), target)
         restoring.restore(exported)
-        val first = target.observeStatistics().first()
+        val first = target.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
         assertEquals(2L, first.appOpenCount)
         assertEquals(1L, first.watchedPostCount)
         assertEquals(1L, first.watchedByTag[StatisticsTagKey(SourceKey.PIXIV, "cat")])
         restoring.restore(exported)
-        assertEquals(first, target.observeStatistics().first())
+        assertEquals(first, target.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first())
     }
 
     @Test fun `global preferences are restored only when explicitly requested (ADR 0025)`() = runTest {
@@ -555,7 +559,7 @@ class ProfileBackupServiceTest {
             byteArrayOf(0xc3.toByte(), 0x28),
             "{}".toByteArray(),
             "[".repeat(65).toByteArray(),
-            codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":6").toByteArray(),
+            codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":7").toByteArray(),
             codec.encode(backup()).toString(Charsets.UTF_8).replace("\"PIXIV\"", "\"UNKNOWN\"").toByteArray(),
         )
         invalid.forEach { assertTrue(runCatching { codec.decode(it) }.isFailure) }

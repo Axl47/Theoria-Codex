@@ -40,13 +40,16 @@ internal suspend fun writeDataStores(current: File, shipped: File) {
             setViewerLaunchContext(launchContext)
         }
         DataStoreStatisticsRepository(current, scope).apply {
-            recordAppOpen()
-            recordWatchedPost(SourceKey.PIXIV, setOf("cat"), CodexPostOpen("codex", "PIXIV:1", "Label & <x>"))
+            recordAppOpen(PROFILE)
+            recordWatchedPost(PROFILE, SourceKey.PIXIV, setOf("cat"), CodexPostOpen("codex", "PIXIV:1", "Label & <x>"))
         }
     }
     shipped.resolve(DATASTORE_SETTINGS_FILE_NAME).writeText(SHIPPED_SETTINGS)
     shipped.resolve(DATASTORE_UI_RESTORE_FILE_NAME).writeText(SHIPPED_UI_RESTORE)
     shipped.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText(SHIPPED_STATISTICS)
+    val shippedV3 = shipped.resolve(SHIPPED_V3_DIRECTORY)
+    check(shippedV3.mkdirs()) { "could not create ${shippedV3.path}" }
+    shippedV3.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText(SHIPPED_STATISTICS_V3)
     shipped.resolve(SITE_PROFILES_FILE_NAME).writeText(SHIPPED_SITES)
 }
 
@@ -66,10 +69,15 @@ internal suspend fun verifyDataStores(current: File, shipped: File) {
             val launch = observeViewerLaunchContext().first()
             check(launch == launchContext) { "viewer launch context was $launch" }
         }
-        val statistics = DataStoreStatisticsRepository(current, scope).apply { awaitReady() }.observeStatistics().first()
+        val repository = DataStoreStatisticsRepository(current, scope).apply { awaitReady() }
+        val statistics = repository.observeLifetime(PROFILE).first()
         check(statistics.appOpenCount == 1L && statistics.watchedPostCount == 1L) { "statistics open/watched counts were ${statistics.appOpenCount} / ${statistics.watchedPostCount}" }
         val codexPost = statistics.codexStatistics["codex"]?.posts?.get("PIXIV:1")
         check(codexPost?.label == "Label & <x>") { "codex stats PIXIV:1 was $codexPost in ${statistics.codexStatistics}" }
+        val years = repository.observeAvailableYears(PROFILE).first()
+        check(years.size == 1) { "statistics years were $years" }
+        val year = repository.observeYear(PROFILE, years.single()).first()?.statistics
+        check(year?.appOpenCount == 1L && year.watchedPostCount == 1L) { "statistics year ${years.single()} was $year" }
     }
     verifyCurrentKeys(current)
     withDataStoreScope { scope -> verifyShipped(shipped, scope) }
@@ -94,8 +102,17 @@ private fun verifyCurrentKeys(current: File) {
     check(state.getValue("viewerLaunchContext").jsonObject.keys ==
         setOf("queryHash", "startIndex", "streamSource", "scrollOffsetHint")) { "launch context keys were ${state.getValue("viewerLaunchContext").jsonObject.keys}" }
     val statistics = current.json(DATASTORE_STATISTICS_FILE_NAME)
-    check(statistics.keys == setOf("schemaVersion", "statistics")) { "statistics keys were ${statistics.keys}" }
-    val post = statistics.getValue("statistics").jsonObject.getValue("codexStatistics").jsonObject.getValue("codex").jsonObject
+    check(statistics.keys == setOf("schemaVersion", "profiles")) { "statistics keys were ${statistics.keys}" }
+    val version = statistics.getValue("schemaVersion").jsonPrimitive.content
+    check(version == STATISTICS_SCHEMA_VERSION) { "statistics schema version was $version" }
+    val profiles = statistics.getValue("profiles").jsonObject
+    check(profiles.keys == setOf(PROFILE)) { "statistics profiles were ${profiles.keys}" }
+    val profile = profiles.getValue(PROFILE).jsonObject
+    check(profile.keys == setOf("years", "lifetimeWatchedByTag", "lifetimeWatchedTagFloors")) {
+        "profile statistics keys were ${profile.keys}"
+    }
+    val year = profile.getValue("years").jsonObject.values.single().jsonObject
+    val post = year.getValue("codexStatistics").jsonObject.getValue("codex").jsonObject
         .getValue("posts").jsonObject.getValue("PIXIV:1").jsonObject
     check(post.keys == setOf("label", "opens", "videoMs", "imageMs")) { "post stats keys were ${post.keys}" }
 }
@@ -115,9 +132,12 @@ private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
         val launch = observeViewerLaunchContext().first()
         check(launch == launchContext) { "viewer launch context was $launch" }
     }
-    val statistics = DataStoreStatisticsRepository(shipped, scope).apply { awaitReady() }.observeStatistics().first()
-    check(statistics.appOpenCount == 3L && statistics.history.getValue(LocalDate.of(2026, 11, 2)).watchedPostCount == 2L) { "open count ${statistics.appOpenCount} history ${statistics.history}" }
+    val shippedStatistics = DataStoreStatisticsRepository(shipped, scope).apply { awaitReady() }
+    val statistics = shippedStatistics.observeLifetime(PROFILE).first()
+    val history = shippedStatistics.observeYear(PROFILE, 2026).first()?.statistics?.history.orEmpty()
+    check(statistics.appOpenCount == 3L && history[LocalDate.of(2026, 11, 2)]?.watchedPostCount == 2L) { "open count ${statistics.appOpenCount} history $history" }
     check(statistics.codexStatistics.getValue("c").posts.getValue("PIXIV:1").opens == 2L) { "codex stats c was ${statistics.codexStatistics["c"]}" }
+    verifyShippedV3(shipped.resolve(SHIPPED_V3_DIRECTORY), scope)
     val sites = DataStoreSiteProfileRepository(shipped, scope).apply { awaitReady() }
     val profiles = sites.observeProfiles().first()
     check(profiles.single().label == "Safe") { "site profiles were $profiles" }
@@ -127,9 +147,25 @@ private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
     check(site.keys == setOf("sourceId", "baseUrl", "label", "family", "credentialsRequired", "addedAt")) { "site keys were ${site.keys}" }
 }
 
+private suspend fun verifyShippedV3(shipped: File, scope: CoroutineScope) {
+    val repository = DataStoreStatisticsRepository(shipped, scope).apply { awaitReady() }
+    val main = repository.observeLifetime(PROFILE).first()
+    check(main.appOpenCount == 4L && main.watchedPostCount == 40L) { "v3 main counters were ${main.appOpenCount} / ${main.watchedPostCount}" }
+    check(main.watchedTagFloors == mapOf(SourceKey.GELBOORU to 4L)) { "v3 main floors were ${main.watchedTagFloors}" }
+    check(main.codexStatistics.keys == setOf("c") && main.codexEntryCounts.keys == setOf("c")) { "v3 main codices were ${main.codexStatistics.keys} / ${main.codexEntryCounts}" }
+    val alt = repository.observeLifetime(ALT_PROFILE).first()
+    check(alt.codexStatistics.getValue(ALT_CODEX).posts.getValue("PIXIV:2").opens == 3L) { "v3 alt codex stats were ${alt.codexStatistics}" }
+    check(alt.codexEntryCounts == mapOf(ALT_CODEX to 5L)) { "v3 alt codex entries were ${alt.codexEntryCounts}" }
+    check(alt.appOpenCount == 0L && alt.watchedPostCount == 0L && alt.watchedTagFloors.isEmpty()) { "v3 alt counters were $alt" }
+}
+
 private fun File.json(name: String): JsonObject = Json.parseToJsonElement(resolve(name).readText()).jsonObject
 
 private const val PROFILE = "profile-main"
+private const val ALT_PROFILE = "profile-alt"
+private const val ALT_CODEX = "profile_codex_profile-alt_1"
+private const val SHIPPED_V3_DIRECTORY = "statistics-v3"
+private const val STATISTICS_SCHEMA_VERSION = "4"
 private const val FAVORITE_NAME = "Ears & <co>"
 private const val SITE_ID = "custom_safebooru_org"
 
@@ -162,6 +198,12 @@ private const val SHIPPED_STATISTICS = """{"schemaVersion":2,"statistics":{"hist
     """{"label":"L","opens":2}}}},"appOpenCount":3,"watchedBySource":{"PIXIV":2},"watchedByTag":""" +
     """[{"source":"PIXIV","tag":"cat","count":2}],"searchesByTypedTag":[{"source":"PIXIV","tag":"a",""" +
     """"facet":"ARTIST","sourceNamespace":"artist","count":1}]}}"""
+
+private const val SHIPPED_STATISTICS_V3 = """{"schemaVersion":3,"statistics":{"codexStatistics":{"c":{"browsingMs":5,""" +
+    """"posts":{"PIXIV:1":{"label":"L","opens":1}}},"profile_codex_profile-alt_1":{"browsingMs":7,"posts":""" +
+    """{"PIXIV:2":{"label":"Alt","opens":3}}}},"appOpenCount":4,"watchedPostCount":40,"watchedBySource":""" +
+    """{"GELBOORU":40},"watchedByTag":[{"source":"GELBOORU","tag":"blush","count":9}],"watchedTagFloors":""" +
+    """{"GELBOORU":4},"codexEntryCounts":{"c":2,"profile_codex_profile-alt_1":5}}}"""
 
 private const val SHIPPED_SITES = """{"schemaVersion":1,"sites":[{"sourceId":"custom_safebooru_org",""" +
     """"baseUrl":"https://safebooru.org","label":"Safe","family":"GELBOORU_02","credentialsRequired":false,""" +

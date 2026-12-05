@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -83,6 +84,8 @@ import com.theoriacodex.app.viewer.ViewerScreenConfig
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.viewerMediaPrefetcher
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.CodexUsageTarget
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -135,7 +138,9 @@ private fun CodexDetailEntry(
 ) {
     BackHandler { shell.navController.popBackStack() }
     val codexId = requireNotNull(entry.arguments?.getString("codexId"))
-    RecordCodexEntryEffect(entry, codexId, shell.data.statisticsRepository)
+    val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
+    val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, activeProfileId)
+    RecordCodexEntryEffect(entry, statisticsProfileId, codexId, shell.data.statisticsRepository, shell.data.codexRepository)
     val codexMorph = remember { CodexMorphScope(sharedScope, entryScope) }
     Box(
         Modifier.fillMaxSize().codexMorph(codexId, codexMorph).background(MaterialTheme.colorScheme.background)
@@ -316,6 +321,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
     }
     DisposableEffect(shell) { onDispose { shell.flushPendingWrites() } }
     val forSeries = rememberSeriesViewerConfig(shell)
+    val onCodexUsageTargetChanged = rememberViewerCodexUsageTargetHandler(shell, entry)
     ViewerDestinationStateBoundary(
         data = shell.data,
         sources = shell.sources,
@@ -324,11 +330,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
         CompositionLocalProvider(LocalPostTagSearchActions provides tagActions) {
             ViewerRoute(
                 dependencies = ViewerRouteDependencies(
-                    onCodexUsageTargetChanged = { target ->
-                        if (shell.navController.currentDestination?.route == AppRoute.Viewer) {
-                            shell.features.appUsageTracker.onCodexTargetChanged(target)
-                        }
-                    },
+                    onCodexUsageTargetChanged = onCodexUsageTargetChanged,
                     sessionRetentionOwner = shell.viewerSessions,
                     canonicalizePost = shell.features.offlineMedia::withoutOfflineLocations,
                     postResolver = shell.viewerRouteWorkflow,
@@ -359,6 +361,37 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                 returnEntryId = entry.id,
             )
         }
+    }
+}
+
+@Composable
+private fun rememberViewerCodexUsageTargetHandler(
+    shell: TheoriaShell,
+    entry: NavBackStackEntry,
+): (CodexUsageTarget?) -> Unit {
+    val currentEntryId = shell.navController.currentBackStackEntryAsState().value?.id
+    val isCurrent = currentEntryId == entry.id
+    val latestTarget = remember { mutableStateOf<CodexUsageTarget?>(null) }
+    val codexId = latestTarget.value?.codexId
+    val codexName by produceState<String?>(null, codexId) {
+        value = codexId?.let { id ->
+            com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation {
+                shell.data.codexRepository.observeCodex(id).first()?.name
+            }.getOrNull()
+        }
+    }
+    val publish: (CodexUsageTarget?) -> Unit = { target ->
+        if (shell.navController.currentBackStackEntry?.id == entry.id) {
+            val named = target?.let {
+                if (it.codexName == null && it.codexId == codexId) it.copy(codexName = codexName) else it
+            }
+            shell.features.appUsageTracker.onCodexTargetChanged(named)
+        }
+    }
+    LaunchedEffect(isCurrent, codexId, codexName) { if (isCurrent) latestTarget.value?.let(publish) }
+    return { target ->
+        latestTarget.value = target
+        publish(target)
     }
 }
 

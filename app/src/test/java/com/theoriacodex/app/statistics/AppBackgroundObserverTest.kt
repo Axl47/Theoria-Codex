@@ -7,9 +7,11 @@ import com.theoriacodex.app.backup.AutoBackupFolder
 import com.theoriacodex.app.backup.AutoBackupStatus
 import com.theoriacodex.app.backup.AutoBackupStore
 import com.theoriacodex.app.backup.AutoBackupWorkflow
+import com.theoriacodex.data.repository.CodexUsageTarget
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
+import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
-import com.theoriacodex.data.repository.UsageDurationDelta
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -24,9 +26,9 @@ class AppBackgroundObserverTest {
         val calls = mutableListOf<String>()
         val memory = InMemoryStatisticsRepository()
         val repository = object : StatisticsRepository by memory {
-            override suspend fun addUsageDuration(delta: UsageDurationDelta) {
+            override suspend fun addUsage(profileId: String, dailyUsage: List<DailyUsageDuration>, codexTarget: CodexUsageTarget?) {
                 yield()
-                memory.addUsageDuration(delta)
+                memory.addUsage(profileId, dailyUsage, codexTarget)
                 calls += "usage"
             }
         }
@@ -44,7 +46,7 @@ class AppBackgroundObserverTest {
                 }
             },
             export = {
-                calls += "backup ${memory.observeStatistics().first().totalForegroundMs}"
+                calls += "backup ${memory.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().totalForegroundMs}"
                 ByteArray(0)
             },
             scope = backgroundScope,

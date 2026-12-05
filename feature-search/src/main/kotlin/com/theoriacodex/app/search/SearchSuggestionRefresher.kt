@@ -20,6 +20,7 @@ internal class SearchSuggestionRefresher(
     private val coordinator: SearchCoordinator,
     private val dispatcher: CoroutineDispatcher,
     private val autocompleteDelayMs: Long,
+    private val activeProfileId: () -> String? = { null },
 ) {
     private var nextAutocompleteGeneration = 0L
     private var autocompleteJob: Job? = null
@@ -33,32 +34,34 @@ internal class SearchSuggestionRefresher(
         }
         state.value = state.value.withSuggestionInput(input)
         val generation = ++nextAutocompleteGeneration
+        val profileId = activeProfileId()
         val localState = state.value
         autocompleteJob = scope.launch {
             val cached = withContext(dispatcher) {
                 coordinator.suggestions.cachedAutocomplete(
                     localState.query.draft, localState.query.draftSources,
-                    localState.query.selectedScope, input,
+                    localState.query.selectedScope, input, profileId,
                 )
             }
-            publishAutocompleteIfCurrent(generation, cached)
+            publishAutocompleteIfCurrent(generation, profileId, cached)
             if (autocompleteDelayMs > 0) delay(autocompleteDelayMs)
             val result = withContext(dispatcher) {
                 coordinator.suggestions.fetchAutocomplete(
                     localState.query.draft, localState.query.draftSources,
                     localState.query.selectedScope, input,
                     onUpdate = { update ->
-                        withContext(Dispatchers.Main.immediate) { publishAutocompleteIfCurrent(generation, update) }
+                        withContext(Dispatchers.Main.immediate) { publishAutocompleteIfCurrent(generation, profileId, update) }
                     },
+                    profileId = profileId,
                 )
             }
             coroutineContext.ensureActive()
-            publishAutocompleteIfCurrent(generation, result)
+            publishAutocompleteIfCurrent(generation, profileId, result)
         }
     }
 
-    private fun publishAutocompleteIfCurrent(generation: Long, result: SearchAutocompleteResult) {
-        if (generation != nextAutocompleteGeneration) return
+    private fun publishAutocompleteIfCurrent(generation: Long, profileId: String?, result: SearchAutocompleteResult) {
+        if (generation != nextAutocompleteGeneration || activeProfileId() != profileId) return
         state.value = state.value.withAutocompleteResult(result)
     }
 

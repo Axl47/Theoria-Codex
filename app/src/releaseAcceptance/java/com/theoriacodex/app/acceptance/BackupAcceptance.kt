@@ -3,7 +3,9 @@ package com.theoriacodex.app.acceptance
 import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.BackupLibrary
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.DataStoreSettingsRepository
+import com.theoriacodex.data.repository.DataStoreStatisticsRepository
 import com.theoriacodex.data.repository.FileBackedReadingPositionRepository
 import com.theoriacodex.data.repository.FileBackedSavedSearchRepository
 import com.theoriacodex.data.repository.LifetimeStatistics
@@ -43,10 +45,21 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 internal suspend fun writeBackups(directory: File, post: Post) {
     check(directory.mkdirs()) { "could not create ${directory.path}" }
     directory.resolve("backup.json").writeBytes(ProfileBackupCodec().encode(acceptanceBackup(post)))
+    val statisticsDirectory = directory.resolve("statistics").apply { check(mkdirs()) { "could not create $path" } }
+    val profileStatistics = withDataStoreScope { scope ->
+        DataStoreStatisticsRepository(statisticsDirectory, scope).run {
+            recordWatchedPost(DEFAULT_MAIN_PROFILE_ID, SourceKey.PIXIV, setOf("cat"))
+            observeAllProfiles().first()
+        }
+    }
+    directory.resolve(PROFILE_STATISTICS_BACKUP).writeBytes(
+        ProfileBackupCodec().encode(acceptanceBackup(post).copy(statistics = null, profileStatistics = profileStatistics)),
+    )
     FileBackedSavedSearchRepository(directory.resolve("pins"), now = { PIN_SAVED_AT }, newId = { PIN_ID })
         .save(PIN_NAME, acceptanceSearch())
     directory.resolve("shipped-pins").apply { check(mkdirs()) { "could not create $path" } }.resolve(PINS_FILE).writeText(SHIPPED_PINS)
@@ -75,6 +88,7 @@ internal suspend fun verifyBackups(directory: File, post: Post) {
     val decodedShipped = codec.decode(SHIPPED_BACKUP.toByteArray())
     check(decodedShipped == expected) { "decoded shipped backup was $decodedShipped" }
     check(expected.library.posts.single() == post && expected.customSources.single().label == "Safe & 'sound'") { "expected library posts ${expected.library.posts} custom sources ${expected.customSources}" }
+    verifyProfileStatisticsBackup(codec, directory.resolve(PROFILE_STATISTICS_BACKUP).readBytes())
 
     val pins = listOf(SavedSearchEntry(PIN_ID, PIN_NAME, acceptanceSearch(), PIN_SAVED_AT))
     val currentPins = FileBackedSavedSearchRepository(directory.resolve("pins")).observeSavedSearches().first()
@@ -107,6 +121,16 @@ internal suspend fun verifyBackups(directory: File, post: Post) {
     check(preview == BackupPreview.Series(counts, newRepos = listOf("https://repo.example"), missingSources = listOf("Source"))) { "series preview was $preview" }
     check(series == SeriesImportResult(counts, reposAdded = 1) && repos.given == listOf(ExtensionRepo("https://repo.example", "https://repo.example", "ab"))) { "series import was $series repos were ${repos.given}" }
     check(imported.last().series.single().entries.single().read) { "last imported series entries were ${imported.last().series}" }
+}
+
+private fun verifyProfileStatisticsBackup(codec: ProfileBackupCodec, bytes: ByteArray) {
+    val version = Json.parseToJsonElement(bytes.decodeToString()).jsonObject.getValue("version").jsonPrimitive.content
+    check(version == PROFILE_STATISTICS_BACKUP_VERSION) { "profile statistics backup version was $version" }
+    val decoded = codec.decode(bytes)
+    val main = decoded.profileStatistics?.get(DEFAULT_MAIN_PROFILE_ID)
+    check(decoded.statistics == null && main?.lifetime?.watchedPostCount == 1L) { "profile statistics backup held ${decoded.profileStatistics}" }
+    check(main.years.values.singleOrNull()?.statistics?.watchedPostCount == 1L) { "profile statistics years were ${main.years}" }
+    check(codec.decode(codec.encode(decoded)) == decoded) { "profile statistics backup did not round-trip" }
 }
 
 private suspend fun <T> withRestoreService(
@@ -175,6 +199,8 @@ private const val PIN_NAME = "Pin & <x>"
 private const val PIN_SAVED_AT = 5L
 private const val PINS_FILE = "pinned_searches.json"
 private const val RESTORE_JOURNAL = "pending_profile_restore.json"
+private const val PROFILE_STATISTICS_BACKUP = "backup-profile-statistics.json"
+private const val PROFILE_STATISTICS_BACKUP_VERSION = "6"
 
 private const val SHIPPED_BACKUP =
     """{"format":"theoria-profile-backup","version":2,"createdAt":100,"settings":{"followedCreators":[],""" +

@@ -18,6 +18,7 @@ import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
 import com.theoriacodex.data.repository.DATASTORE_STATISTICS_FILE_NAME
 import com.theoriacodex.data.repository.DATASTORE_UI_RESTORE_FILE_NAME
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.DataStoreSettingsRepository
 import com.theoriacodex.data.repository.DataStoreStatisticsRepository
 import com.theoriacodex.data.repository.DataStoreUiRestoreRepository
@@ -50,6 +51,7 @@ import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteCredentials
 import com.theoriacodex.domain.source.SiteProfile
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
 import org.json.JSONObject
@@ -165,7 +167,7 @@ class InstalledJsonCompatibilityDeviceTest {
             withDataStoreScope { scope ->
                 DataStoreSettingsRepository(directory, scope).updateSettings { it.copy(oldSearchBar = true) }
                 DataStoreUiRestoreRepository(directory, scope).setSearchScrollState("h", SearchScrollState(7, 12))
-                DataStoreStatisticsRepository(directory, scope).recordAppOpen()
+                DataStoreStatisticsRepository(directory, scope).recordAppOpen(DEFAULT_MAIN_PROFILE_ID)
                 fun keys(name: String) = JSONObject(directory.resolve(name).readText())
                 assertEquals(setOf("schemaVersion", "settings"), keys(DATASTORE_SETTINGS_FILE_NAME).keySetCompat())
                 assertEquals(true, keys(DATASTORE_SETTINGS_FILE_NAME).getJSONObject("settings").getBoolean("oldSearchBar"))
@@ -174,7 +176,13 @@ class InstalledJsonCompatibilityDeviceTest {
                     setOf("firstVisibleItemIndex", "firstVisibleItemOffsetPx"),
                     state.getJSONObject("searchScrollStates").getJSONObject("h").keySetCompat(),
                 )
-                assertEquals(1L, keys(DATASTORE_STATISTICS_FILE_NAME).getJSONObject("statistics").getLong("appOpenCount"))
+                val statistics = keys(DATASTORE_STATISTICS_FILE_NAME)
+                assertEquals(setOf("schemaVersion", "profiles"), statistics.keySetCompat())
+                assertEquals(STATISTICS_SCHEMA_VERSION, statistics.getInt("schemaVersion"))
+                val profile = statistics.getJSONObject("profiles").getJSONObject(DEFAULT_MAIN_PROFILE_ID)
+                assertEquals(setOf("years", "lifetimeWatchedByTag", "lifetimeWatchedTagFloors"), profile.keySetCompat())
+                val years = profile.getJSONObject("years")
+                assertEquals(1L, years.getJSONObject(years.keys().next()).getLong("appOpenCount"))
             }
         } finally {
             directory.deleteRecursively()
@@ -312,6 +320,43 @@ class InstalledJsonCompatibilityDeviceTest {
         assertEquals(listOf(site), restored.customSources)
     }
 
+    @Test
+    fun profileStatisticsBackupsRoundTripThroughTheInstalledCodec() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(context.cacheDir, "release-json-test/profile-statistics").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val profiles = withDataStoreScope { scope ->
+                DataStoreStatisticsRepository(directory, scope).run {
+                    recordAppOpen(DEFAULT_MAIN_PROFILE_ID)
+                    recordWatchedPost(DEFAULT_MAIN_PROFILE_ID, SourceKey.PIXIV, setOf("cat"))
+                    observeAllProfiles().first()
+                }
+            }
+            val codec = ProfileBackupCodec()
+            val backup = ProfileBackup(
+                createdAtEpochMs = 1L,
+                settings = AppSettings(),
+                library = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
+                profileStatistics = profiles,
+            )
+
+            val bytes = codec.encode(backup)
+            val wire = JSONObject(bytes.decodeToString())
+            assertEquals(PROFILE_STATISTICS_BACKUP_VERSION, wire.getInt("version"))
+            assertEquals(false, wire.has("statistics"))
+            assertEquals(
+                setOf("years", "lifetimeWatchedByTag", "lifetimeWatchedTagFloors"),
+                wire.getJSONObject("profileStatistics").getJSONObject(DEFAULT_MAIN_PROFILE_ID).keySetCompat(),
+            )
+            assertEquals(profiles, codec.decode(bytes).profileStatistics)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     private fun <T> assertKotlinxJsonKeys(serializer: KSerializer<T>, value: T, vararg keys: String) {
         assertEquals(keys.toSet(), JSONObject(DurableJson.encodeToString(serializer, value)).keySetCompat())
     }
@@ -355,3 +400,6 @@ private fun JSONObject.keySetCompat(): Set<String> = buildSet {
     val iterator = keys()
     while (iterator.hasNext()) add(iterator.next())
 }
+
+private const val STATISTICS_SCHEMA_VERSION = 4
+private const val PROFILE_STATISTICS_BACKUP_VERSION = 6
