@@ -355,6 +355,59 @@ def http_clients_derive_from_the_shared_client() -> list[str]:
         and OKHTTP_CLIENT_CONSTRUCTION.search(STRINGS_AND_COMMENTS.sub("", path.read_text(encoding="utf-8")))
     ]
 
+
+SCREENS_ADR = "(docs/adr/0220-screens-leave-as-one-opaque-unit.md)"
+DESTINATION = re.compile(r"\bcomposable\s*(?:<(?P<type>[^>]*)>|\(\s*(?:route\s*=\s*)?(?P<route>[^,)]*)|(?=\{))")
+OPAQUE_SCREEN_OWNER = ("app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt", "route")
+SEE_THROUGH_DESTINATIONS = {"AppRoute.Viewer", "AppRoute.CodexDetail"}
+VIEWER_NAVIGATION = re.compile(r"\bnavigate\s*\(\s*(?:route\s*=\s*)?AppRoute\s*\.\s*Viewer\b")
+VIEWER_LAUNCH_OWNER = "app/src/main/java/com/theoriacodex/app/ui/TheoriaViewerLaunch.kt"
+VIEWER_LAUNCH = "fun TheoriaShell.launchViewer("
+
+
+def blanked_code(path: Path) -> str:
+    def blank(match: re.Match[str]) -> str:
+        return ('""' if match.group()[0] in "'\"" else "") + "\n" * match.group().count("\n")
+    return STRINGS_AND_COMMENTS.sub(blank, path.read_text(encoding="utf-8"))
+
+
+def line_of(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+@rule
+def full_screens_are_opaque() -> list[str]:
+    failures = []
+    for path in shipping_sources():
+        relative = path.relative_to(ROOT).as_posix()
+        code = blanked_code(path)
+        for match in DESTINATION.finditer(code):
+            route = (match["type"] or match["route"] or "").strip()
+            if route not in SEE_THROUGH_DESTINATIONS and (relative, route) != OPAQUE_SCREEN_OWNER:
+                failures.append(
+                    f"{relative}:{line_of(code, match.start())} declares {route or 'a destination'} with composable; "
+                    f"declare full screens with opaqueScreen {SCREENS_ADR}"
+                )
+    return failures
+
+
+@rule
+def viewers_launch_through_launch_viewer() -> list[str]:
+    failures = []
+    for path in shipping_sources():
+        relative = path.relative_to(ROOT).as_posix()
+        code = blanked_code(path)
+        start = code.find(VIEWER_LAUNCH) if relative == VIEWER_LAUNCH_OWNER else -1
+        end = code.find("\n}", start)
+        failures += [
+            f"{relative}:{line_of(code, match.start())} navigates to AppRoute.Viewer outside launchViewer, "
+            f"which hands the launch its card origin {SCREENS_ADR}"
+            for match in VIEWER_NAVIGATION.finditer(code)
+            if not 0 <= start <= match.start() < end
+        ]
+    return failures
+
+
 def main() -> int:
     failures = [failure for rule in RULES for failure in rule()]
     for failure in failures:
