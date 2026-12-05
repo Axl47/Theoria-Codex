@@ -368,7 +368,6 @@ class IwaraSourceAdapter(
                 ?: embedUrl?.let(::buildEmbedThumbnailUrl),
             localPath = null,
             mime = customThumbnail?.stringValue("mime") ?: "image/jpeg",
-            isAnimated = true,
         )
         val tags = parseTags(raw)
         val creatorProfile = parseCreator(raw.optionalJsonObject("user"))
@@ -387,6 +386,7 @@ class IwaraSourceAdapter(
             title = raw.stringValue("title")?.trim().takeUnless { it.isNullOrBlank() },
             creatorProfile = creatorProfile,
             durationMs = parseIwaraDurationMs(raw, file),
+            isVideo = true,
         )
     }
 

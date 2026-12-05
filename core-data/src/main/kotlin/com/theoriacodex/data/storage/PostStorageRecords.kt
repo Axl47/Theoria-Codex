@@ -9,6 +9,7 @@ import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.VideoVariant
 import com.theoriacodex.domain.model.contentHashOrNull
 import com.theoriacodex.domain.model.withInferredGalleryLength
+import com.theoriacodex.domain.model.withInferredVideo
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.withRecoveredPixivTranslations
 import kotlinx.serialization.SerialName
@@ -74,6 +75,8 @@ data class PostStorageRecord(
     val mediaCount: Int? = null,
     @SerialName("galleryLengthUnknown")
     val galleryLengthUnknown: Boolean? = null,
+    @SerialName("isVideo")
+    val isVideo: Boolean? = null,
     @SerialName("taxonomy")
     val taxonomy: List<PostTaxonomyTermStorageRecord?>? = null,
     @SerialName("creatorProfiles")
@@ -180,6 +183,7 @@ object PostStorageCodec {
             durationMs = post.durationMs,
             mediaCount = post.mediaCount,
             galleryLengthUnknown = post.galleryLengthUnknown.takeIf { it },
+            isVideo = post.isVideo.takeIf { it },
             taxonomy = post.taxonomy.map(::encodeTaxonomyTerm),
             creatorProfiles = post.creatorProfiles.map(::encodeCreatorProfile),
             contentHash = post.contentHash,
@@ -237,6 +241,7 @@ object PostStorageCodec {
             durationMs = record.durationMs,
             mediaCount = record.mediaCount,
             galleryLengthUnknown = record.galleryLengthUnknown == true,
+            isVideo = record.isVideo == true,
             taxonomy = record.taxonomy
                 ?.mapNotNull { stored -> stored?.toDomainOrNull() }
                 ?: canonicalTags.map { value -> PostTaxonomyTerm(value = value) },
@@ -244,7 +249,7 @@ object PostStorageCodec {
                 ?.mapNotNull { stored -> stored?.toDomainOrNull() }
                 ?: listOfNotNull(creator),
             contentHash = contentHashOrNull(record.contentHash),
-        ).withRecoveredPixivTranslations().withInferredGalleryLength()
+        ).withRecoveredPixivTranslations().withInferredGalleryLength().withInferredVideo()
     }
 
     private fun encodeImageRef(ref: ImageRef): ImageRefStorageRecord {

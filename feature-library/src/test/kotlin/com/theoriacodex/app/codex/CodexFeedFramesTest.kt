@@ -39,7 +39,7 @@ class CodexFeedFramesTest {
 
     private val background = SteppedDispatcher()
 
-    private val videos = List(6) { testPost(SourceKey.RULE34VIDEO, "v$it") }
+    private val videos = List(6) { testPost(SourceKey.RULE34VIDEO, "v$it", isVideo = true) }
     private val stills = List(3) { testPost(sourcePostId = "s$it") }
     private val lengths = mapOf("v0" to 3_000L, "v1" to 9_000L, "v2" to 1_000L, "v3" to 7_000L, "v4" to 5_000L, "v5" to 2_000L)
     private var codexId by mutableStateOf("a")
@@ -95,7 +95,7 @@ class CodexFeedFramesTest {
     }
 
     @Test fun `posts saved while the Viewer was open are sorted in place on the first frame back`() {
-        val added = testPost(SourceKey.RULE34VIDEO, "v6")
+        val added = testPost(SourceKey.RULE34VIDEO, "v6", isVideo = true)
         show()
         openViewer()
         stored = listOf(added) + stored

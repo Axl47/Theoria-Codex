@@ -57,7 +57,7 @@ class SearchFeedFramesTest {
     private val background = SteppedDispatcher()
     private val transition = ViewerReturnTransition()
 
-    private val posts = List(12) { testPost(SourceKey.RULE34VIDEO, "v$it") }
+    private val posts = List(12) { testPost(SourceKey.RULE34VIDEO, "v$it", isVideo = true) }
     private var state by mutableStateOf(searchState(posts.take(8)))
     private var fab by mutableStateOf(FeedFabRestoreState())
     private var durations by mutableStateOf(emptyMap<MediaDurationKey, MediaDurationState>())
@@ -79,7 +79,7 @@ class SearchFeedFramesTest {
 
     @Test fun `a replaced list shows in the frame it arrives, filtered in place`() {
         show()
-        val replacement = List(5) { testPost(SourceKey.RULE34VIDEO, "r$it") }
+        val replacement = List(5) { testPost(SourceKey.RULE34VIDEO, "r$it", isVideo = true) }
         state = searchState(replacement)
 
         assertEquals(Frame(replacement.map { it.id.sourcePostId }, filterPasses = 1), frame())

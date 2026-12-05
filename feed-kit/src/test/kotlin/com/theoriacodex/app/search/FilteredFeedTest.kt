@@ -26,7 +26,7 @@ class FilteredFeedTest {
         repeat(20) { seed ->
             val random = Random(seed)
             val posts = List(40) { index ->
-                if (random.nextInt(3) == 0) testPost(sourcePostId = "s$index") else testPost(SourceKey.RULE34VIDEO, "v$index")
+                if (random.nextInt(3) == 0) testPost(sourcePostId = "s$index") else testPost(SourceKey.RULE34VIDEO, "v$index", isVideo = true)
             }
             val projection = DurationFilterProjection()
             val states = posts.filter { it.id.source == SourceKey.RULE34VIDEO }.shuffled(random).map { post ->
@@ -60,7 +60,7 @@ class FilteredFeedTest {
     }
 
     @Test fun `a shown post that moved or changed length is filtered with the whole list`() {
-        val posts = List(4) { testPost(SourceKey.RULE34VIDEO, "v$it") }
+        val posts = List(4) { testPost(SourceKey.RULE34VIDEO, "v$it", isVideo = true) }
         val durations = posts.associate { it.id to 4_000L }
         val previous = ListFrame(posts, emptyArray(), FilteredPosts(filter(posts, durations), durations))
 

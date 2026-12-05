@@ -27,7 +27,7 @@ class Rule34VideoSourceAdapterTest {
         assertEquals("https://rule34video.com/search/genshin/", httpClient.lastGet?.url)
         assertEquals("3089604", page.items.first().id.sourcePostId)
         assertEquals("https://rule34video.com/contents/videos_screenshots/3089000/3089604/320x180/1.jpg", page.items.first().preview.url)
-        assertTrue(page.items.all { it.preview.isAnimated })
+        assertTrue(page.items.all { it.isVideo })
         assertEquals(320 to 180, page.items.first().let { it.width to it.height })
         assertEquals(65_000L, page.items.first().durationMs)
         assertTrue(page.nextPageToken?.contains("mode=async") == true)
@@ -46,7 +46,7 @@ class Rule34VideoSourceAdapterTest {
 
         assertEquals("https://rule34video.com/video/3089604/gen-gen-gen-hmv-pmv-genshin-impact/", post?.pageUrl)
         assertEquals("https://rule34video.com/contents/videos_screenshots/3089000/3089604/preview.jpg", post?.preview?.url)
-        assertTrue(post?.preview?.isAnimated == true)
+        assertTrue(post?.isVideo == true)
         assertEquals("https://rule34video.com/get_file/47/cb2f4505271f422a10a1244243bba9fa/3089000/3089604/3089604_1080p.mp4/", post?.full?.url)
         assertEquals("video/mp4", post?.media?.firstOrNull()?.mime)
         assertEquals(92_000L, post?.durationMs)

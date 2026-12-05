@@ -174,7 +174,7 @@ class KvsVideoSourceAdapter(
 
         Post(
             id = PostId(source = sourceKey, sourcePostId = id.sourcePostId),
-            preview = videoThumbnail(previewUrl),
+            preview = ImageRef(url = previewUrl, localPath = null, mime = "image/jpeg"),
             full = videoRef,
             media = listOf(videoRef),
             pageUrl = pageUrl,
@@ -189,6 +189,7 @@ class KvsVideoSourceAdapter(
             createdAtEpochMs = null,
             title = title,
             durationMs = config.durationMs(),
+            isVideo = true,
         )
     }
 
@@ -262,7 +263,7 @@ class KvsVideoSourceAdapter(
             val previewSize = kvsThumbnailSize(imageUrl)
             Post(
                 id = PostId(source = sourceKey, sourcePostId = sourcePostId),
-                preview = videoThumbnail(imageUrl.ifBlank { null }),
+                preview = ImageRef(url = imageUrl.ifBlank { null }, localPath = null, mime = "image/jpeg"),
                 full = null,
                 pageUrl = link,
                 width = previewSize?.first,
@@ -272,13 +273,11 @@ class KvsVideoSourceAdapter(
                 authorName = null,
                 createdAtEpochMs = parseVideoSitePubDateEpochMs(item.selectFirst("pubDate")?.text()),
                 title = title,
+                isVideo = true,
             )
         }
         return canonicalPostPage(items = items, nextPageToken = null)
     }
-
-    private fun videoThumbnail(url: String?): ImageRef =
-        ImageRef(url = url, localPath = null, mime = "image/jpeg", isAnimated = true)
 
     private fun searchPost(
         pageUrl: String,
@@ -291,7 +290,7 @@ class KvsVideoSourceAdapter(
         val previewSize = kvsThumbnailSize(previewUrl)
         return Post(
             id = PostId(source = sourceKey, sourcePostId = sourcePostId),
-            preview = videoThumbnail(previewUrl),
+            preview = ImageRef(url = previewUrl, localPath = null, mime = "image/jpeg"),
             full = null,
             media = previewVideoUrl?.let { url ->
                 listOf(ImageRef(url = url, localPath = null, mime = "video/mp4"))
@@ -305,6 +304,7 @@ class KvsVideoSourceAdapter(
             createdAtEpochMs = null,
             title = title,
             durationMs = durationMs,
+            isVideo = true,
         )
     }
 

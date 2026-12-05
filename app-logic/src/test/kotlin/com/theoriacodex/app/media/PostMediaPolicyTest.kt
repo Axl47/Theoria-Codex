@@ -51,11 +51,10 @@ class PostMediaPolicyTest {
     }
 
     @Test
-    fun `a listing marked animated is animated before its media is known (ADR 0074)`() {
+    fun `a listing its source declares a video is animated before its media is known (ADR 0074)`() {
         val listing = post(SourceKey.IWARA, full = null)
         assertFalse(isAnimatedPost(listing))
-        assertTrue(isAnimatedPost(listing.copy(preview = listing.preview.copy(isAnimated = true))))
-        assertTrue(isAnimatedPost(listing.copy(durationMs = 30_000L)))
+        assertTrue(isAnimatedPost(listing.copy(isVideo = true)))
     }
 
     @Test
@@ -140,9 +139,9 @@ class PostMediaPolicyTest {
     @Test
     fun `post format sorts every source into still, video, animated or gallery`() {
         val listing = post(SourceKey.IWARA, full = null)
-        assertEquals(PostFormat.VIDEO, postFormat(listing.copy(preview = listing.preview.copy(isAnimated = true))))
-        assertEquals(PostFormat.VIDEO, postFormat(listing.copy(durationMs = 30_000L)))
-        assertEquals(PostFormat.ANIMATED, postFormat(listing.copy(preview = ref("preview.gif", "image/gif"))))
+        assertEquals(PostFormat.VIDEO, postFormat(listing.copy(isVideo = true)))
+        val animatedCover = ImageRef("https://x/cover.webp", null, "image/webp", isAnimated = true)
+        assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.HITOMI, full = null).copy(preview = animatedCover)))
         assertEquals(PostFormat.VIDEO, postFormat(post(SourceKey.GELBOORU, full = ref("file.webm", "video/webm"))))
         assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.PIXIV, full = ref("file.zip", "image/ugoira"))))
         assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.AIBOORU, full = ref("file.gif", "image/gif"))))

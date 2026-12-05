@@ -112,6 +112,7 @@ data class Post(
     val contentHash: String? = null,
     val pictureHash: Long? = null,
     val originUrl: String? = null,
+    val isVideo: Boolean = false,
 )
 
 fun contentHashOrNull(raw: String?): String? =
@@ -176,3 +177,7 @@ fun Post.withInferredGalleryLength(): Post {
         media.isEmpty() && full == null && mediaCount == null
     return if (sparseGallery && !galleryLengthUnknown) copy(galleryLengthUnknown = true) else this
 }
+
+fun Post.withInferredVideo(): Post = if (!isVideo && id.source in VIDEO_ONLY_SOURCES) copy(isVideo = true) else this
+
+private val VIDEO_ONLY_SOURCES = setOf(SourceKey.IWARA, SourceKey.RULE34VIDEO, SourceKey.RULE34GEN)

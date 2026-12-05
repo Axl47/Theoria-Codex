@@ -132,8 +132,7 @@ fun isPixivUgoiraMedia(post: Post, media: ImageRef): Boolean {
 }
 
 fun isAnimatedPost(post: Post): Boolean {
-    if (isPixivUgoiraPost(post)) return true
-    if (animatedDurationMs(post) != null) return true
+    if (post.isVideo || isPixivUgoiraPost(post)) return true
     return post.mediaRefs().any { ref ->
         when (mediaKind(ref)) {
             PostMediaKind.UGOIRA, PostMediaKind.VIDEO -> true
@@ -148,13 +147,11 @@ enum class PostFormat { STILL, VIDEO, ANIMATED, GALLERY }
 fun postFormat(post: Post): PostFormat = when {
     (post.mediaCount ?: post.media.size) > 1 || post.galleryLengthUnknown -> PostFormat.GALLERY
     !isAnimatedPost(post) -> PostFormat.STILL
+    post.isVideo -> PostFormat.VIDEO
     isPixivUgoiraPost(post) -> PostFormat.ANIMATED
     post.mediaRefs().any { mediaKind(it) == PostMediaKind.VIDEO } -> PostFormat.VIDEO
-    isGifMediaRef(post.preview) || post.fileRefs().any(::isAnimatedImageMediaRef) -> PostFormat.ANIMATED
-    else -> PostFormat.VIDEO
+    else -> PostFormat.ANIMATED
 }
-
-private fun Post.fileRefs(): List<ImageRef> = listOfNotNull(full) + media
 
 private fun Post.mediaRefs(): List<ImageRef> = buildList {
     add(preview)

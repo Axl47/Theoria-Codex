@@ -43,7 +43,7 @@ class Rule34GenSourceAdapterTest {
             listOf("https://rule34gen.com/thumbs/eager.jpg", "https://rule34gen.com/thumbs/lazy.jpg"),
             page.items.map { it.preview.url },
         )
-        assertTrue(page.items.all { it.preview.isAnimated })
+        assertTrue(page.items.all { it.isVideo })
     }
 
     @Test
@@ -64,7 +64,7 @@ class Rule34GenSourceAdapterTest {
             listOf("$thumbs/o.jpg", "$thumbs/rd.jpg", "$thumbs/src.jpg"),
             page.items.map { it.preview.url },
         )
-        assertEquals(listOf<Int?>(null, null), page.items.map { it.width })
+        assertEquals(listOf<Int?>(null, null, null), page.items.map { it.width })
     }
 
     @Test

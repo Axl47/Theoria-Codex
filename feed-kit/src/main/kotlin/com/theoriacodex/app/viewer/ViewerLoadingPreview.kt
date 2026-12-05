@@ -48,7 +48,6 @@ fun ViewerLoadingPreview(post: Post, media: ImageRef, modifier: Modifier = Modif
 
 fun viewerLoadingPreviewLocation(post: Post, media: ImageRef): String? {
     if (post.media.indexOf(media) > 0) return media.thumbnailUrl ?: media.progressiveUrls.firstOrNull()
-    if (isVideoMediaRef(post.preview)) return null
-    if (isAnimatedImageMediaRef(post.preview) && !isVideoMediaRef(media)) return null
+    if (isAnimatedImageMediaRef(post.preview) || isVideoMediaRef(post.preview)) return null
     return post.preview.localPath ?: post.preview.url ?: post.preview.progressiveUrls.firstOrNull()
 }

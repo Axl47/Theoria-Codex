@@ -27,11 +27,12 @@ class SearchScreenMediaBehaviorTest {
     }
 
     @Test
-    fun `an animated listing without its file resolves details for it, whatever its source`() {
+    fun `a video listing without its file resolves details for it, whatever its source`() {
         SourceKey.builtIns.forEach { source ->
             val listing = samplePost(source)
             assertFalse(source.id, listing.fileComesFromDetails)
-            assertTrue(source.id, listing.copy(preview = listing.preview.copy(isAnimated = true)).fileComesFromDetails)
+            assertFalse(source.id, listing.copy(preview = listing.preview.copy(isAnimated = true)).fileComesFromDetails)
+            assertTrue(source.id, listing.copy(isVideo = true).fileComesFromDetails)
             assertTrue(source.id, listing.copy(durationMs = 30_000L).fileComesFromDetails)
             val video = ImageRef("https://example.com/1.mp4", null, "video/mp4")
             assertFalse(source.id, listing.copy(full = video, media = listOf(video)).fileComesFromDetails)
