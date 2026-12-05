@@ -141,12 +141,14 @@ jobs:
       # setup-gradle keeps no configuration cache between runs, so each part's first invocation of a task
       # set configures from scratch (12-17 s).
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6.4.0
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
+      # Only the static part runs npm (the duplicate audit).
       - name: Setup Node
+        if: matrix.part == 'static'
         uses: actions/setup-node@v7.1.0
         with:
           node-version: '24'
@@ -210,23 +212,10 @@ jobs:
         with:
           name: verify-reports-${{ matrix.part }}
           path: |
-            app/build/test-results/
-            app/build/reports/tests/
-            app/build/reports/lint-results-*
-            app/build/reports/detekt/
-            app-logic/build/reports/detekt/
-            core-*/build/reports/detekt/
-            core-data-android/build/test-results/
-            core-data-android/build/reports/tests/
-            core-data-android/build/reports/lint-results-*
-            *-kit/build/test-results/
-            *-kit/build/reports/tests/
-            *-kit/build/reports/lint-results-*
-            *-kit/build/reports/detekt/
-            feature-*/build/test-results/
-            feature-*/build/reports/tests/
-            feature-*/build/reports/lint-results-*
-            feature-*/build/reports/detekt/
+            */build/test-results/
+            */build/reports/tests/
+            */build/reports/lint-results-*
+            */build/reports/detekt/
             build/reports/quality/
             build/reports/jscpd/
             build/reports/kover/
