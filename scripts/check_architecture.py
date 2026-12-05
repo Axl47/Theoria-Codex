@@ -80,7 +80,7 @@ def shipped_files(*patterns: str) -> list[Path]:
 @functools.cache
 def without_strings_and_comments(text: str) -> str:
     def blank(match: re.Match[str]) -> str:
-        return '""' + "\n" * match.group().count("\n")
+        return ('""' if match.group()[0] in "'\"" else "") + "\n" * match.group().count("\n")
     return STRINGS_AND_COMMENTS.sub(blank, text)
 
 
@@ -184,7 +184,7 @@ def delivery_plans_ignore_source_names() -> list[str]:
     for exception in (PIXIV_MEDIUM_FIRST_EXCEPTION, *GELBOORU_URL_REWRITE_EXCEPTIONS):
         decided = decided.replace(exception, "", 1)
     expectations = [
-        ("hasLighterRenditions()" in post_media.split("private fun mediaDeliveryPlan", 1)[-1],
+        ("hasLighterRenditions()" in post_media.split("private fun mediaDeliveryPlan", 1)[-1].split("\n}", 1)[0],
          "PostMedia.kt's mediaDeliveryPlan must upgrade quality from hasLighterRenditions()"),
         ("SourceKey." not in decided, "PostMedia.kt's delivery plans must decide from the media, not from SourceKey"),
         (not SOURCE_DECISION.search(decided),
@@ -519,7 +519,7 @@ def players_image_loaders_and_jobs_have_one_builder() -> list[str]:
     return [failure for pattern, owners, breach in SINGLE_OWNER_BUILDERS for failure in confined(pattern, owners, breach)]
 
 
-FEED_COMPUTATION_OVERRIDE = re.compile(r"\bLocalFeedComputationContext\s+provides")
+FEED_COMPUTATION_OVERRIDE = re.compile(r"\bLocalFeedComputationContext\s*(?:\.\s*)?provides")
 
 
 @rule
