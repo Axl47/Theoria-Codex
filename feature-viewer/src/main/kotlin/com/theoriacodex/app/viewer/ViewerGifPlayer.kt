@@ -51,12 +51,8 @@ import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.SourceKey
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun ViewerGifPlayer(
@@ -69,7 +65,7 @@ internal fun ViewerGifPlayer(
     loadingPreview: (@Composable () -> Unit)? = null,
 ) {
     val state = remember(locations, controls.loadGeneration) { ViewerGifState(locations) }
-    ViewerGifLoadEffect(state, sourceKey, locations, controls.isActive, events)
+    ViewerGifLoadEffect(state, sourceKey, locations, controls.isActive)
     val activeOwner = state.activeOwner(controls.restartRequest)
     ViewerGifReadinessEffect(state, controls.restartRequest, controls.isActive, events)
     ViewerGifLoadingSlot(activeOwner != null && state.paintedBy == activeOwner, modifier, loadingPreview) {
@@ -91,19 +87,12 @@ private fun ViewerGifContent(
         streamed != null -> key(streamed) {
             ViewerGifStreamed(
                 streamed, state.start, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
-                state.streamedEvents(streamed, events),
+                events.copy(onReady = { if (state.streamed === streamed) state.readyBy = streamed.owner }),
             ) { if (state.streamed === streamed) state.paintedBy = streamed.owner }
         }
         else -> ViewerGifFallback(state, sourceKey, Modifier.fillMaxSize(), mediaModifier, controls, events)
     }
 }
-
-private fun ViewerGifState.streamedEvents(streamed: StreamedViewerGif, events: ViewerRendererEvents): ViewerRendererEvents = events.copy(
-    onReady = { if (this.streamed === streamed) readyBy = streamed.owner },
-    onDurationKnown = { durationMs ->
-        if (this.streamed === streamed) { reportedLength = streamed.owner to durationMs; events.onDurationKnown(durationMs) }
-    },
-)
 
 @Composable
 internal fun ViewerGifLoadingSlot(
@@ -138,29 +127,17 @@ private class ViewerGifState(locations: List<String>) {
     var failed by mutableStateOf(false)
     var paintedBy by mutableStateOf<ViewerGifOwner?>(null)
     var readyBy by mutableStateOf<ViewerGifOwner?>(null)
-    var reportedLength by mutableStateOf<Pair<ViewerGifOwner, Long>?>(null)
     var start: MediaStart? = null
     var display: ViewerGifRecord? = null
-
-    fun showStreamed(next: StreamedViewerGif?, load: CoroutineScope, withdraw: (Long) -> Unit) {
-        streamed = next
-        if (load.isActive) load.launch(start = CoroutineStart.ATOMIC) { takeWithdrawnLength()?.let(withdraw) }
-    }
-
-    private fun takeWithdrawnLength(): Long? = reportedLength?.takeIf { (owner) -> owner != streamed?.owner }?.let { (_, durationMs) ->
-        reportedLength = null
-        durationMs
-    }
 
     fun activeOwner(restartRequest: Long): ViewerGifOwner? = movie?.owner ?: streamed?.owner
         ?: fallbackLocations.getOrNull(fallbackIndex)?.takeIf { !loading && !failed }?.let { ViewerGifOwner.Fallback(it, restartRequest) }
 }
 
 @Composable
-private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locations: List<String>, current: Boolean, events: ViewerRendererEvents) {
+private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locations: List<String>, current: Boolean) {
     val context = LocalContext.current
     val isCurrent by rememberUpdatedState(current)
-    val latestEvents by rememberUpdatedState(events)
     LaunchedEffect(current, source, locations) { if (current) markCurrentViewerGifs(context, source, locations) }
     DisposableEffect(state) { onDispose { state.start?.finish() } }
     LaunchedEffect(state, source) {
@@ -169,17 +146,16 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
         state.start = start
         val display = ViewerGifRecord(start)
         state.display = display
-        val show: (StreamedViewerGif?) -> Unit = { next -> state.showStreamed(next, this) { latestEvents.onDurationWithdrawn(it) } }
         var loaded: GifMovieLoadResult? = null
         val rejected = mutableSetOf<String>()
         for (attempt in 1..GIF_MOVIE_LOAD_ATTEMPTS) {
-            loaded = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent }, start, display, rejected, show)
+            loaded = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent }, start, display, rejected) { state.streamed = it }
             if (loaded != null || rejected.containsAll(locations)) break
             if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
         }
         if (loaded != null) start.loaded()
         state.movie = loaded?.movie
-        show(null)
+        state.streamed = null
         state.loading = false
     }
 }
@@ -274,11 +250,13 @@ private fun ViewerGifStreamed(
     val renderer = remember(gif, display) { ViewerGifFrameRenderer.of(gif, timeline.width, timeline.height, display?.streamedWriter(gif.source)) }
     val painted = renderer.painted
     SideEffect { if (painted) onPainted() }
-    val playableUntilMs = viewerGifPlayableUntilMs(renderer, timeline, controls.loopPlayback)
+    val endDrawn = viewerGifEndDrawn(renderer, timeline)
+    val playableUntilMs = viewerGifPlayableUntilMs(timeline, controls.loopPlayback, endDrawn)
     val frames = rememberAnimatedFrames(
         gif, durationMs = timeline.durationMs, controls = controls, events = events,
         availableUntilMs = if (painted) playableUntilMs else 1L,
         durationFinal = timeline.settled && painted, lengthKnown = timeline.complete && painted,
+        lengthFinal = timeline.settled && painted && endDrawn,
     )
     ViewerGifStallEffect(frames, timeline, start, controls)
     AnimatedFramesPlayer(
@@ -291,11 +269,14 @@ private fun ViewerGifStreamed(
 }
 
 @Composable
-private fun viewerGifPlayableUntilMs(renderer: ViewerGifFrameRenderer, timeline: ViewerGifTimeline, loop: Boolean): Long {
+private fun viewerGifEndDrawn(renderer: ViewerGifFrameRenderer, timeline: ViewerGifTimeline): Boolean {
     val lastFrame = timeline.lastFrame
     val endDrawn by remember(renderer, lastFrame) { derivedStateOf { renderer.drawnFrame == lastFrame } }
-    return if (loop || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
+    return endDrawn
 }
+
+private fun viewerGifPlayableUntilMs(timeline: ViewerGifTimeline, loop: Boolean, endDrawn: Boolean): Long =
+    if (loop || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
 
 @Composable
 private fun ViewerGifMoviePreview(movie: Movie, positionMs: Long) =

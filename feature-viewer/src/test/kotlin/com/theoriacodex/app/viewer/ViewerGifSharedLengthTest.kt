@@ -38,12 +38,10 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, shadows = [RefusingMovie::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ViewerGifWithdrawnLengthTest {
+class ViewerGifSharedLengthTest {
     @get:Rule val compose = createComposeRule()
 
-    private data class Report(val withdrawn: Boolean, val durationMs: Long)
-
-    private val reports = CopyOnWriteArrayList<Report>()
+    private val reports = CopyOnWriteArrayList<Long>()
     private var playing by mutableStateOf(false)
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         val bodies = mapOf(DAMAGED to damagedGif(), HEALTHY to gif(HEALTHY_FRAMES))
@@ -78,33 +76,40 @@ class ViewerGifWithdrawnLengthTest {
     }
 
     @Test
-    fun `a finished GIF that both decoders then reject withdraws the length it shared, so could-not-play keeps none (ADR 0238)`() {
+    fun `a streamed GIF shares its length only once its last frame is drawn (ADR 0238)`() {
+        host(HEALTHY)
+        repeat(PAUSED_STEPS) { step() }
+
+        assertEquals(emptyList<Long>(), reports.toList())
+
+        playing = true
+        stepUntil("the healthy GIF never shared its length") { reports.isNotEmpty() }
+
+        assertEquals(listOf(HEALTHY_FRAMES * FRAME_MS), reports.toList())
+    }
+
+    @Test
+    fun `a finished GIF that both decoders then reject never shares its length, and the next candidate shares its own (ADR 0238)`() {
+        host(DAMAGED, HEALTHY)
+        playing = true
+
+        stepUntil("the next candidate never shared its length") { reports.isNotEmpty() }
+
+        assertEquals(listOf(HEALTHY_FRAMES * FRAME_MS), reports.toList())
+    }
+
+    @Test
+    fun `a finished GIF that both decoders then reject leaves could-not-play without a length (ADR 0238)`() {
         host(DAMAGED)
-        stepUntil("the damaged GIF never shared its length") { reports.isNotEmpty() }
         playing = true
 
         stepUntil("the page never gave up") { failureShown() }
 
-        assertEquals(listOf(Report(false, DAMAGED_LENGTH_MS), Report(true, DAMAGED_LENGTH_MS)), reports.toList())
-    }
-
-    @Test
-    fun `after both decoders reject a finished GIF, the next candidate shares its own length instead of the rejected one (ADR 0238)`() {
-        host(DAMAGED, HEALTHY)
-        stepUntil("the damaged GIF never shared its length") { reports.isNotEmpty() }
-        playing = true
-
-        stepUntil("the next candidate never shared its length") { reports.size == 3 }
-
-        assertEquals(
-            listOf(Report(false, DAMAGED_LENGTH_MS), Report(true, DAMAGED_LENGTH_MS), Report(false, HEALTHY_FRAMES * FRAME_MS)),
-            reports.toList(),
-        )
+        assertEquals(emptyList<Long>(), reports.toList())
     }
 
     private fun host(vararg paths: String) {
-        val events = ViewerRendererEvents.feedCard(onDurationKnown = { reports += Report(false, it) })
-            .copy(onDurationWithdrawn = { reports += Report(true, it) })
+        val events = ViewerRendererEvents.feedCard(onDurationKnown = { reports += it })
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Box(Modifier.size(CANVAS_DP.dp)) {
@@ -126,10 +131,14 @@ class ViewerGifWithdrawnLengthTest {
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
         while (!reached()) {
             assertTrue(failure, System.currentTimeMillis() < deadline)
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            Thread.sleep(STEP_REAL_MS)
+            step()
         }
+    }
+
+    private fun step() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        Thread.sleep(STEP_REAL_MS)
     }
 
     private fun frames(count: Int) = List(count) { index ->
@@ -160,5 +169,6 @@ class ViewerGifWithdrawnLengthTest {
         const val HTTP_OK = 200
         const val TIMEOUT_MS = 20_000L
         const val STEP_REAL_MS = 2L
+        const val PAUSED_STEPS = 300
     }
 }

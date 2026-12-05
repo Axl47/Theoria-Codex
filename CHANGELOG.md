@@ -28,7 +28,7 @@
 - A Pixiv animation cached just before the app closed now plays offline after a restart instead of needing a sign-in and network.
 - A Viewer post whose lookup failed now shows its error instead of hiding it behind the post's thumbnail.
 - Oversized GIFs, whether downloaded, saved offline, or opened from another app, no longer risk running the Viewer out of memory; they play through the standard image player instead.
-- A GIF that could not be played no longer leaves its length behind, so the slideshow and the length shown come from the version that does play.
+- A GIF the Viewer cannot play no longer gives its post a wrong length; the length now comes from the version that plays.
 - Opening and swiping to GIFs in the Viewer no longer stutters while their cache is opened or warmed.
 
 ## [2.2.0] - 2026-12-03

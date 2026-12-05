@@ -45,8 +45,6 @@ interface MediaDurationRepository {
     suspend fun get(key: StoredMediaDurationKey): StoredMediaDurationState?
 
     suspend fun put(key: StoredMediaDurationKey, state: StoredMediaDurationState)
-
-    suspend fun deleteIfUnchanged(key: StoredMediaDurationKey, expected: StoredMediaDurationState)
 }
 
 const val DEFAULT_MEDIA_DURATION_ENTRY_LIMIT = 4_096

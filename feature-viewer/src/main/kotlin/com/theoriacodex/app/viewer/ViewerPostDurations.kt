@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.flowOf
 class ViewerPostDurations(
     val observe: (Post) -> Flow<Long?> = { flowOf(null) },
     val onPlayerDuration: (Post, Long) -> Unit = { _, _ -> },
-    val onPlayerDurationWithdrawn: (Post, Long) -> Unit = { _, _ -> },
 ) {
     companion object {
         val None = ViewerPostDurations()

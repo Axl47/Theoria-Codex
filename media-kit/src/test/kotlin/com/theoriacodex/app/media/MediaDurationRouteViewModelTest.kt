@@ -1,7 +1,6 @@
 package com.theoriacodex.app.media
 
 import com.theoriacodex.app.testing.animatedTestPost
-import com.theoriacodex.data.repository.InMemoryMediaDurationRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -10,7 +9,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -172,37 +170,6 @@ class MediaDurationRouteViewModelTest {
             MediaDurationState.Known(5_000L, MediaDurationProvenance.CONTAINER_PROBE),
             coordinator.states.value[key],
         )
-        coordinator.close()
-    }
-
-    @Test
-    fun `a player withdraws only the length it shared, from memory and storage, so the next player's length is shared (ADR 0238)`() = runTest {
-        val repository = InMemoryMediaDurationRepository()
-        val coordinator = MediaDurationCoordinator(
-            acquirer = MediaDurationAcquirer { MediaDurationState.Pending },
-            durationRepository = repository,
-            parentScope = this,
-            traceRecorder = NoOpMediaDurationTraceRecorder,
-        )
-        val owner = MediaDurationRouteViewModel(coordinator, "withdraw-test", backgroundScope)
-        val post = animatedTestPost(sourcePostId = "withdrawn")
-        val key = mediaDurationKey(post)
-        val replacement = MediaDurationState.Known(6_000L, MediaDurationProvenance.ACTIVE_PLAYER)
-
-        owner.publishPlayerDuration(post, 4_000L)
-        owner.withdrawPlayerDuration(post, 4_000L)
-        owner.publishPlayerDuration(post, 6_000L)
-        owner.withdrawPlayerDuration(post, 4_000L)
-        runCurrent()
-
-        assertEquals(replacement, coordinator.states.value[key])
-        assertEquals(replacement.toStoredState(), repository.get(key.toStoredKey()))
-
-        owner.withdrawPlayerDuration(post, 6_000L)
-        runCurrent()
-
-        assertFalse(coordinator.states.value.containsKey(key))
-        assertNull(repository.get(key.toStoredKey()))
         coordinator.close()
     }
 

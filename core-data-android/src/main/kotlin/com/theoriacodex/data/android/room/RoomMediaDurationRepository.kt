@@ -41,13 +41,6 @@ class RoomMediaDurationRepository(
         }
     }
 
-    override suspend fun deleteIfUnchanged(key: StoredMediaDurationKey, expected: StoredMediaDurationState) {
-        database.withTransaction {
-            val entity = dao.find(key) ?: return@withTransaction
-            if (entity.toStoredState() == expected) dao.delete(entity.source, entity.sourcePostId, entity.mediaFingerprint)
-        }
-    }
-
     private fun StoredMediaDurationState.isExpiredRetry() =
         this is StoredMediaDurationState.RetryableFailure && retryAtEpochMs <= clock()
 }
