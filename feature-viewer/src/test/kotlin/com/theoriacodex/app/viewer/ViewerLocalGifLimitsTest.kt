@@ -1,0 +1,46 @@
+package com.theoriacodex.app.viewer
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.app.media.gif.FixtureFrame
+import com.theoriacodex.app.media.gif.FixtureGif
+import com.theoriacodex.domain.model.SourceKey
+import java.io.RandomAccessFile
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, shadows = [RefusingMovie::class])
+class ViewerLocalGifLimitsTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun `local GIFs past the size or canvas ceiling are rejected before Movie sees them, and a valid one still reaches it (ADR 0231)`() {
+        RefusingMovie.offered.clear()
+        val valid = FixtureGif(4, 2, listOf(FixtureFrame(0, 0, 4, 2, ByteArray(8))), globalPalette = intArrayOf(0xFF0000, 0x0000FF)).encode()
+        val oversized = temporary.newFile("oversized.gif").also { file -> RandomAccessFile(file, "rw").use { it.setLength(MAX_VIEWER_GIF_BYTES + 1) } }
+        val hugeCanvas = temporary.newFile("canvas.gif").apply { writeBytes(valid.copyOf().also { bytes -> (6..9).forEach { bytes[it] = 0xFF.toByte() } }) }
+        val playable = temporary.newFile("valid.gif").apply { writeBytes(valid) }
+        val locations = listOf(oversized, hugeCanvas, playable).map { it.absolutePath }
+        val rejected = mutableSetOf<String>()
+
+        val loaded = runBlocking {
+            loadFirstGifMovie(context, SourceKey.PIXIV, locations, 1, flowOf(true), null, ViewerGifRecord(null), rejected) {}
+        }
+
+        assertNull(loaded)
+        assertEquals(locations.toSet(), rejected)
+        assertTrue("Movie was not given exactly the valid GIF", RefusingMovie.offered.single().contentEquals(valid))
+    }
+}
