@@ -9,7 +9,6 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
     private val rasterizer = GifLzwRasterizer()
     private var canvas = IntArray(0)
     private var previous: IntArray? = null
-    private var delays = IntArray(INITIAL_FRAME_SLOTS)
     private val snapshots = ArrayList<Snapshot>()
     private val spareSnapshots = ArrayDeque<IntArray>()
     private var snapshotCapacity = 0
@@ -29,17 +28,7 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
         private set
     override var height = 0
         private set
-    override var loopCount: Int? = null
-        private set
-    override var frameCount = 0
-        private set
-    override var allFramesKnown = false
-        private set
-
-    override fun frameDelayMs(index: Int): Int {
-        require(index in 0 until frameCount) { "Frame $index is not decoded yet" }
-        return delays[index]
-    }
+    private var frameCount = 0
 
     override fun advance(available: Long, inputComplete: Boolean): GifStep {
         while (true) {
@@ -47,7 +36,7 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
                 GifToken.NEED_DATA -> if (inputComplete) endOfInput(available) else GifStep.NeedMoreData
                 GifToken.HEADER -> startCanvas()
                 GifToken.GRAPHIC_CONTROL -> readGraphicControl()
-                GifToken.LOOP -> loopCount = walker.loopCount
+                GifToken.LOOP -> Unit
                 GifToken.IMAGE -> beginFrame()
                 GifToken.IMAGE_DATA -> rasterizer.decode(walker.data, walker.dataOffset, walker.dataLength)
                 GifToken.IMAGE_END -> endFrame()
@@ -126,7 +115,8 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
 
     private fun endFrame(): GifStep? {
         val index = frameIndex
-        if (index == frameCount) recordDelay(index)
+        val delayMs = gifFrameDelayMs(delayCentiseconds)
+        if (index == frameCount) frameCount += 1
         pendingDisposal = disposal
         pendingRegion.left = frameRegion.left
         pendingRegion.top = frameRegion.top
@@ -135,13 +125,7 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
         resetGraphicControl()
         boundary = walker.position
         frameIndex += 1
-        return if (index >= emitFrom) GifStep.Frame(index, delays[index]) else null
-    }
-
-    private fun recordDelay(index: Int) {
-        if (index == delays.size) delays = delays.copyOf((delays.size * 2).coerceAtMost(limits.maxFrames))
-        delays[index] = gifFrameDelayMs(delayCentiseconds)
-        frameCount += 1
+        return if (index >= emitFrom) GifStep.Frame(index, delayMs) else null
     }
 
     private fun applyPendingDisposal() {
@@ -182,13 +166,11 @@ internal class KotlinGifDecoder(input: GifInput, private val limits: GifLimits) 
 
     private fun finish(): GifStep {
         requireGifFrames(frameCount)
-        allFramesKnown = true
         return GifStep.End
     }
 
     private companion object {
         const val NOT_STARTED = -1L
-        const val INITIAL_FRAME_SLOTS = 64
         const val DISPOSE_NONE = 0
         const val DISPOSE_BACKGROUND = 2
         const val DISPOSE_PREVIOUS = 3

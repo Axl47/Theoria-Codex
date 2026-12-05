@@ -19,11 +19,6 @@ internal fun GifInput.readFully(position: Long, buffer: ByteArray, offset: Int, 
 interface StreamingGifDecoder {
     val width: Int
     val height: Int
-    val loopCount: Int?
-    val frameCount: Int
-    val allFramesKnown: Boolean
-
-    fun frameDelayMs(index: Int): Int
 
     fun advance(available: Long, inputComplete: Boolean): GifStep
 
@@ -84,15 +79,6 @@ internal fun requireGifFrames(frames: Int) {
 
 fun streamingGifDecoder(input: GifInput, limits: GifLimits = GifLimits()): StreamingGifDecoder =
     KotlinGifDecoder(input, limits)
-
-fun StreamingGifDecoder.frameAt(positionMs: Long): Int {
-    var elapsed = 0L
-    for (index in 0 until frameCount) {
-        elapsed += frameDelayMs(index)
-        if (positionMs < elapsed) return index
-    }
-    return (frameCount - 1).coerceAtLeast(0)
-}
 
 private const val MS_PER_CENTISECOND = 10
 private const val MIN_HONOURED_DELAY_MS = 10
