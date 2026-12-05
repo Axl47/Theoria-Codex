@@ -173,7 +173,7 @@ class KvsVideoSourceAdapter(
 
         Post(
             id = PostId(source = sourceKey, sourcePostId = id.sourcePostId),
-            preview = ImageRef(url = previewUrl, localPath = null, mime = "image/jpeg"),
+            preview = videoThumbnail(previewUrl),
             full = videoRef,
             media = listOf(videoRef),
             pageUrl = pageUrl,
@@ -258,7 +258,7 @@ class KvsVideoSourceAdapter(
             val title = item.selectFirst("title")?.text()?.trim()?.takeIf(String::isNotBlank)
             Post(
                 id = PostId(source = sourceKey, sourcePostId = sourcePostId),
-                preview = ImageRef(url = imageUrl.ifBlank { null }, localPath = null, mime = "image/jpeg"),
+                preview = videoThumbnail(imageUrl.ifBlank { null }),
                 full = null,
                 pageUrl = link,
                 width = null,
@@ -273,6 +273,9 @@ class KvsVideoSourceAdapter(
         return canonicalPostPage(items = items, nextPageToken = null)
     }
 
+    private fun videoThumbnail(url: String?): ImageRef =
+        ImageRef(url = url, localPath = null, mime = "image/jpeg", isAnimated = true)
+
     private fun searchPost(
         pageUrl: String,
         sourcePostId: String,
@@ -283,7 +286,7 @@ class KvsVideoSourceAdapter(
     ): Post {
         return Post(
             id = PostId(source = sourceKey, sourcePostId = sourcePostId),
-            preview = ImageRef(url = previewUrl, localPath = null, mime = "image/jpeg"),
+            preview = videoThumbnail(previewUrl),
             full = null,
             media = previewVideoUrl?.let { url ->
                 listOf(ImageRef(url = url, localPath = null, mime = "video/mp4"))

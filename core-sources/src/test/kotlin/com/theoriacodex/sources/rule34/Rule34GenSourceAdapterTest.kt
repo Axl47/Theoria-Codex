@@ -42,6 +42,7 @@ class Rule34GenSourceAdapterTest {
             listOf("https://rule34gen.com/thumbs/eager.jpg", "https://rule34gen.com/thumbs/lazy.jpg"),
             page.items.map { it.preview.url },
         )
+        assertTrue(page.items.all { it.preview.isAnimated })
     }
 
     @Test

@@ -144,6 +144,7 @@ class IwaraSourceAdapterTest {
         assertEquals(SourceKey.IWARA, post.id.source)
         assertEquals("https://www.iwara.tv/video/KH2f7fca2MCgZ8/wuthering-waves-cartethyiafleurdelys-sex", post.pageUrl)
         assertEquals("https://i.iwara.tv/image/thumbnail/08ce55ca-b105-4d53-9fd8-56da7de98cf6/thumbnail-09.jpg", post.preview.url)
+        assertTrue(post.preview.isAnimated)
         assertNull(post.full)
         assertTrue(post.media.isEmpty())
         assertEquals("Fearess", post.authorName)

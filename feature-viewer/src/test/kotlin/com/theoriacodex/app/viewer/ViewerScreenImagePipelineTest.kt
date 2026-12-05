@@ -37,6 +37,17 @@ class ViewerScreenImagePipelineTest {
     }
 
     @Test
+    fun `a video's thumbnail shows while it loads, even when the listing marked it animated (ADR 0074)`() {
+        val thumbnail = ImageRef("https://example.test/thumb.jpg", null, "image/jpeg", isAnimated = true)
+        val video = ImageRef("https://example.test/clip.mp4", null, "video/mp4")
+        val animatedCover = ImageRef("https://example.test/cover.webp", null, "image/webp", isAnimated = true)
+        val animatedPage = ImageRef("https://example.test/page.webp", null, "image/webp", isAnimated = true)
+
+        assertEquals(thumbnail.url, viewerLoadingPreviewLocation(samplePost(SourceKey.IWARA, thumbnail, video, listOf(video)), video))
+        assertEquals(null, viewerLoadingPreviewLocation(samplePost(SourceKey.HITOMI, animatedCover, null, listOf(animatedPage)), animatedPage))
+    }
+
+    @Test
     fun `prefetch warms a remote page thumbnail only when it differs from the page`() {
         val page = ImageRef("https://example.test/2.webp", null, "image/webp", thumbnailUrl = "https://example.test/2t.webp")
 
