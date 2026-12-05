@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.ui.markViewedNewPost
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.statistics.statisticsPostKey
@@ -247,6 +248,7 @@ internal class ViewerRouteWorkflow(
         session: ViewerSession?,
     ) = withContext(NonCancellable) {
         recordings.withLock {
+            data.markViewedNewPost(post, session)
             if (recordSeriesPage(post, viewedMediaNumber, session)) return@withLock
             val activeProfileId = runCatchingPreservingCancellation {
                 data.settingsRepository.observeSettings().first().activeProfileId

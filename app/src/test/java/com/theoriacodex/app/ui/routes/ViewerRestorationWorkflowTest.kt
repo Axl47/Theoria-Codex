@@ -64,12 +64,14 @@ class ViewerRestorationWorkflowTest {
             val recording = viewerScope.launch(start = CoroutineStart.UNDISPATCHED) { workflow.recordVisiblePost(post, 1, launch) }
             try {
                 viewerScope.cancel()
+                val recordingsAwaited = CompletableDeferred<Unit>()
                 val flushed = async {
                     workflow.awaitRecordings()
+                    recordingsAwaited.complete(Unit)
                     graph.data.flushPendingWrites()
                 }
                 runCurrent()
-                assertFalse(flushed.isCompleted)
+                assertFalse(recordingsAwaited.isCompleted)
 
                 held.complete(Unit)
                 flushed.await()
