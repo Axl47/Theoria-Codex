@@ -27,6 +27,8 @@ import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomVisualSignatureRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.data.repository.LibrarySignatures
+import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
@@ -35,7 +37,9 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.isSamePicture
 import com.theoriacodex.domain.tags.normalizeMatchToken
+import com.theoriacodex.domain.vision.CopyKind
 import com.theoriacodex.domain.vision.LikenessSearch
+import com.theoriacodex.domain.vision.NEAR_COPY_LIKENESS
 import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import com.theoriacodex.domain.vision.PredictedTagUse
@@ -80,6 +84,8 @@ private class VisionPhases(
 
     private val videos = VIDEOS.map(::videoPost)
 
+    private val twin = fixturePost("vision-twin", 0)
+
     suspend fun run(phase: String): String = when (phase) {
         "download" -> download()
         "seed" -> seed()
@@ -88,6 +94,7 @@ private class VisionPhases(
         "check" -> check()
         "sample" -> sample()
         "likeness" -> likeness()
+        "similar" -> similar()
         "delete" -> delete()
         else -> error("unknown phase")
     }
@@ -196,6 +203,42 @@ private class VisionPhases(
         return "posts=$LIKENESS_POSTS cold=${cold.percentiles()} warm=${warm.percentiles()}"
     }
 
+    private suspend fun similar(): String {
+        val likeness = pictures.likeness
+        check(likeness.ready.value) { "model not ready" }
+        val model = pictures.tagger.modelId
+        val signatures = container.data.visualSignatures as LibrarySignatures
+        val seed = library.first()
+        container.data.codexRepository.ensureCodex(twinCodexId(), "Vision acceptance twin")
+        container.data.codexRepository.addItems(twinCodexId(), listOf(twin))
+        pictures.indexLibrary()
+        val stored = checkNotNull(withTimeoutOrNull(IDLE_WAIT_MS) {
+            var found: Pair<StoredSignature, StoredSignature>? = null
+            while (found == null) {
+                val mine = signatures.signature(seed.id, model)
+                val theirs = signatures.signature(twin.id, model)
+                if (mine?.hash != null && mine.embedding != null && theirs?.hash != null && theirs.embedding != null) found = mine to theirs
+                else delay(POLL_MS)
+            }
+            found
+        }) { "seed or twin not indexed" }.first
+        val both = likeness.copies(stored.hash, stored.embedding, model)
+        val sameFirst = both.take(2)
+        check(sameFirst.map { it.postId }.toSet() == setOf(seed.id, twin.id) && sameFirst.all { it.kind == CopyKind.SamePicture }) { "copies $both" }
+        check(likeness.copies(stored.hash, null, null).map { it.postId }.containsAll(listOf(seed.id, twin.id))) { "hash-only copies" }
+        val byLook = likeness.copies(null, stored.embedding, model)
+        check(byLook.any { it.postId == twin.id && it.kind == CopyKind.NearCopy }) { "vector-only copies $byLook" }
+        val found = likeness.similar(seed, LIKENESS_SHOWN, analyse = false)
+        val matches = (found as? LikenessSearch.Found)?.matches ?: error("similar $found")
+        check(matches.isNotEmpty() && matches.none { it.postId == seed.id || it.postId == twin.id }) { "similar $matches" }
+        val candidates = likeness.copyCandidates(activeProfile(), twinCodexId(), setOf(codexId()))
+        check(twin.id in candidates) { "candidates $candidates" }
+        val save = likeness.saveLikeness(listOf(seed), analyse = false, setOf(codexId(), twinCodexId()))
+        check((save[twinCodexId()]?.firstOrNull() ?: 0f) >= NEAR_COPY_LIKENESS) { "save $save" }
+        return "copies=${both.size} nearByLook=${byLook.count { it.kind == CopyKind.NearCopy }} similar=${matches.size} " +
+            "top=${"%.3f".format(java.util.Locale.ROOT, matches.first().likeness)} candidates=${candidates.size}"
+    }
+
     private suspend fun forYou(): String {
         val inputs = container.features.tagAffinity.latest.first { it.pictures.kept >= FIXTURES }
         val token = normalizeMatchToken("monochrome")
@@ -229,11 +272,15 @@ private class VisionPhases(
         val progress = pictures.progress.first()
         check(progress.tagged == 0) { "after delete: $progress" }
         checkNotNull(container.data.codexRepository.deleteCodexForUndo(codexId()))
+        container.data.codexRepository.deleteCodexForUndo(twinCodexId())
         return "tagged=${progress.tagged}"
     }
 
-    private suspend fun codexId(): String =
-        ProfileLibraryIds.codex(container.data.settingsRepository.observeSettings().first().activeProfileId, "vision-acceptance")
+    private suspend fun activeProfile(): String = container.data.settingsRepository.observeSettings().first().activeProfileId
+
+    private suspend fun codexId(): String = ProfileLibraryIds.codex(activeProfile(), "vision-acceptance")
+
+    private suspend fun twinCodexId(): String = ProfileLibraryIds.codex(activeProfile(), "vision-acceptance-twin")
 }
 
 private inline fun <T> TheoriaRoomDatabase.closing(block: (TheoriaRoomDatabase) -> T): T = try {
@@ -307,4 +354,6 @@ private const val LIKENESS_CHUNK = 1_000
 private const val LIKENESS_OPENS = 5
 private const val LIKENESS_WARM_RUNS = 4
 private const val LIKENESS_LIMIT = 120
+private const val LIKENESS_SHOWN = 10
+private const val POLL_MS = 250L
 private const val EMBEDDING_SIZE = 768

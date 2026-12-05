@@ -73,5 +73,7 @@ A Library scan reads every saved signature, so cost grows with the Library. The 
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCollectionSourceTest.kt`: `copy candidates are asked per comparison, and a vision failure leaves only the exact matches (ADR 0243)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCollectionSourceTest.kt`: `the cleaning Review deck shows the exact same posts first, then look-alikes, and nothing else (ADR 0243)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCleaningUiTest.kt`: `a look-alike in a comparison enables Review while Remove still counts only the exact same posts (ADR 0243)`
+- `scripts/verify_vision_acceptance_device.sh`: `phase similar same`, `phase likeness`
+- `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/VisionAcceptanceActivity.kt`: `"similar" -> similar()`, `"likeness" -> likeness()`
 - Left to prose: the profile re-check before a trail level shows, which needs the whole shell and navigation graph to exercise.
 - Left to prose: threshold quality on a real Library, which needs the owner's saved posts on a phone.
