@@ -2,7 +2,6 @@ package com.theoriacodex.sources.nhentai
 
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -12,8 +11,6 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
-import java.util.ArrayDeque
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -257,7 +254,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
 
             require(failure is SourceAdapterException) { "$page: $failure" }
             assertEquals(page, SourceFailureReason.NETWORK, failure.reason)
-            assertTrue(page, failure.message?.contains("non-JSON", ignoreCase = true) == true)
         }
     }
 

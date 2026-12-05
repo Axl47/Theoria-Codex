@@ -86,8 +86,14 @@ class BackupViewModelTest {
     }
 
     @Test
-    fun `a Mihon-family backup imports its series instead of restoring profiles`() = runTest {
-        actions.nextPreview = BackupPreview.Series(SeriesImportPreview(manga = 212, anime = 1, chaptersRead = 900, episodesWatched = 3))
+    fun `a Mihon-family backup imports its series instead of restoring profiles and reports repo results`() = runTest {
+        val imported = SeriesImportPreview(manga = 212, anime = 1, chaptersRead = 900, episodesWatched = 3)
+        actions.nextPreview = BackupPreview.Series(imported, newRepos = listOf("A", "B", "C"))
+        actions.nextImport = SeriesImportResult(
+            imported,
+            reposAdded = 2,
+            repoProblems = mapOf("https://old.example" to "Now signed with another key"),
+        )
         val owner = owner()
         owner.import("document")
         advanceUntilIdle()
@@ -97,51 +103,44 @@ class BackupViewModelTest {
         assertEquals(0, actions.restores)
         assertEquals(1, actions.seriesImports)
         assertNull(owner.state.value.preview)
-        assertEquals("Imported 212 manga · 1 anime.", owner.effects.first())
-    }
-
-    @Test
-    fun `a Mihon-family import says which of its repos were added and why others were not`() = runTest {
-        val imported = SeriesImportPreview(manga = 3, anime = 0, chaptersRead = 0, episodesWatched = 0)
-        actions.nextPreview = BackupPreview.Series(imported, newRepos = listOf("A", "B", "C"))
-        actions.nextImport = SeriesImportResult(imported, reposAdded = 2, repoProblems = mapOf("https://old.example" to "Now signed with another key"))
-        val owner = owner()
-        owner.import("document")
-        advanceUntilIdle()
-        owner.restore()
-        advanceUntilIdle()
-
-        assertEquals("Imported 3 manga. Added 2 extension repos. Could not add 1 extension repo: Now signed with another key.", owner.effects.first())
+        assertEquals(
+            "Imported 212 manga · 1 anime. Added 2 extension repos. Could not add 1 extension repo: Now signed with another key.",
+            owner.effects.first(),
+        )
     }
 
     @Test
     fun `the import preview names the missing extensions the backup names, and only warns when it names none`() {
-        val counts = SeriesImportPreview(manga = 1, anime = 0, chaptersRead = 0, episodesWatched = 0)
-        assertNull(BackupPreview.Series(counts).missingNotice())
-        assertEquals("Needs this extension: Comick.", BackupPreview.Series(counts, missingSources = listOf("Comick")).missingNotice())
-        assertEquals(
-            "Needs these extensions: Comick, Gogoanime and 1 other.",
-            BackupPreview.Series(counts, missingSources = listOf("Comick", "Gogoanime"), unnamedMissingSources = 1).missingNotice(),
-        )
-        assertEquals("A series stays unavailable until its extension is on here.", BackupPreview.Series(counts, unnamedMissingSources = 2).missingNotice())
-        assertEquals("Needs 2 other extensions.", BackupPreview.Series(counts, turnOn = listOf(SourceOff("Comix")), unnamedMissingSources = 2).missingNotice())
+        fun notice(missing: List<String> = emptyList(), unnamed: Int = 0, turnOn: List<SourceOff> = emptyList()) =
+            BackupPreview.Series(
+                SeriesImportPreview(manga = 1, anime = 0, chaptersRead = 0, episodesWatched = 0),
+                missingSources = missing,
+                unnamedMissingSources = unnamed,
+                turnOn = turnOn,
+            ).missingNotice()
+
+        assertNull(notice())
+        val named = requireNotNull(notice(missing = listOf("Comick", "Gogoanime"), unnamed = 1))
+        assertTrue(named, listOf("Comick", "Gogoanime", "1").all { it in named })
+        val warning = requireNotNull(notice(unnamed = 2))
+        val counted = requireNotNull(notice(unnamed = 2, turnOn = listOf(SourceOff("Comix"))))
+        assertFalse(warning, warning.contains("2"))
+        assertTrue(counted, counted.contains("2"))
     }
 
     @Test
     fun `the import preview names the extensions to turn on, with the language where only that is off`() {
         val counts = SeriesImportPreview(manga = 1, anime = 0, chaptersRead = 0, episodesWatched = 0)
         assertNull(BackupPreview.Series(counts).turnOnNotice())
-        assertEquals(
-            "Turn on in Extensions: Comix, Comix (${languageName("es")}).",
-            BackupPreview.Series(counts, turnOn = listOf(SourceOff("Comix"), SourceOff("Comix", "es"))).turnOnNotice(),
-        )
+        val notice = requireNotNull(BackupPreview.Series(counts, turnOn = listOf(SourceOff("Comix"), SourceOff("Comix", "es"))).turnOnNotice())
+        assertTrue(notice, notice.contains("Comix,") && notice.contains("Comix (${languageName("es")})"))
     }
 
     @Test
     fun `a backup preview names the repos it adds`() {
         assertNull(emptyList<String>().reposNotice())
-        assertEquals("Also adds this extension repo: Keiyoushi.", listOf("Keiyoushi").reposNotice())
-        assertEquals("Also adds these extension repos: Keiyoushi, Kohi den.", listOf("Keiyoushi", "Kohi den").reposNotice())
+        val notice = requireNotNull(listOf("Keiyoushi", "Kohi den").reposNotice())
+        assertTrue(notice, notice.contains("Keiyoushi") && notice.contains("Kohi den"))
     }
 
     @Test

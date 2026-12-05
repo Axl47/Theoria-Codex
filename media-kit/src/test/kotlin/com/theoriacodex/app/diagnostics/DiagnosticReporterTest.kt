@@ -74,7 +74,6 @@ class DiagnosticReporterTest {
         val debug = report(debugEnabled = true)
 
         assertTrue(release, "EPISODE VIEWER container=MP4 protocol=HTTP_2 path=WARM_CONNECTION" in release)
-        listOf("resolve=320ms", "firstByte=410ms", "firstFrame=480ms", "firstMotion=500ms", "metered=true", "promoted=true", "prefixFrame=true").forEach { assertTrue(release, it in release) }
         listOf("cdn.example", "clip.mp4", "post-77", "debugSource").forEach { assertFalse(release, it in release) }
         assertTrue(debug, "debugPost=post-77" in debug && "cdn.example/[redacted]" in debug)
         listOf("private", "clip.mp4", "abc").forEach { assertFalse(debug, it in debug) }

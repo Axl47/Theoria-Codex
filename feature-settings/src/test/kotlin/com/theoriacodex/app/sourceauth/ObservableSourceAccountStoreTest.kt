@@ -68,36 +68,23 @@ class ObservableSourceAccountStoreTest {
     }
 
     @Test
-    fun `credential recovery failure removes gated capabilities after any account operation`() = runTest {
-        val delegate = FakeRecoverableCredentialsStore()
-        val store = ObservableSourceAccountStore(delegate)
-        store.saveUserApiKey(SourceKey.RULE34XXX, UserApiKey(userId = "user", apiKey = "key"))
-        delegate.mutableRecoveryState.value = CredentialStoreRecoveryState.ReconnectRequired
-
-        store.getPixivTokens()
-
-        assertFalse(SourceKey.RULE34XXX in store.availableSources.value)
-    }
-
-    @Test
-    fun `non-ready credential states cannot leave a gated source exposed`() = runTest {
+    fun `non-ready credential states remove a gated source after any account operation`() = runTest {
         val unavailableStates = listOf(
+            CredentialStoreRecoveryState.ReconnectRequired,
             CredentialStoreRecoveryState.TemporarilyUnavailable,
             CredentialStoreRecoveryState.UnsupportedVersion(2),
         )
 
         unavailableStates.forEach { unavailable ->
-            val delegate = FakeRecoverableCredentialsStore(
-                rule34Credentials = UserApiKey(userId = "user", apiKey = "key"),
-            )
+            val delegate = FakeRecoverableCredentialsStore()
             val store = ObservableSourceAccountStore(delegate)
-            store.userApiKey(SourceKey.RULE34XXX)
+            store.saveUserApiKey(SourceKey.RULE34XXX, UserApiKey(userId = "user", apiKey = "key"))
             assertTrue(SourceKey.RULE34XXX in store.availableSources.value)
 
             delegate.mutableRecoveryState.value = unavailable
             store.getPixivTokens()
 
-            assertFalse(SourceKey.RULE34XXX in store.availableSources.value)
+            assertFalse(unavailable.toString(), SourceKey.RULE34XXX in store.availableSources.value)
         }
     }
 }

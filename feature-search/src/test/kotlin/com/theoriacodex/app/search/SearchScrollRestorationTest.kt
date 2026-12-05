@@ -99,7 +99,7 @@ class SearchScrollRestorationTest {
         }
     }
 
-    @Test fun `duration decision that hides the anchor permits predecessor fallback`() {
+    @Test fun `a locally hidden anchor falls back to its visible predecessor once its duration decision lands, without waiting for exhaustion`() {
         state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
         visibilityReady.value = false
         hideAnchor = true
@@ -166,17 +166,6 @@ class SearchScrollRestorationTest {
         compose.runOnIdle {
             assertEquals(listOf(1L), acknowledgements)
             assertTrue(grid.firstVisibleItemIndex in 1..19)
-        }
-    }
-
-    @Test fun `locally hidden loaded anchor uses its visible predecessor without waiting for exhaustion`() {
-        hideAnchor = true
-        state.value = state.value.copy(content = state.value.content.copy(results = posts.take(40)))
-        render()
-        compose.runOnIdle {
-            assertEquals(listOf(1L), acknowledgements)
-            assertEquals(21, grid.firstVisibleItemIndex)
-            assertEquals(17, grid.firstVisibleItemScrollOffset)
         }
     }
 

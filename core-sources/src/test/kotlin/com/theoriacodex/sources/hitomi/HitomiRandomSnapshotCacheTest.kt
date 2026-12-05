@@ -43,51 +43,35 @@ class HitomiRandomSnapshotCacheTest {
     }
 
     @Test
-    fun `URL single flight waiter rechecks its expected fingerprint`() = runTest {
+    fun `URL single flight survives owner cancellation, publishes to the cache, and rechecks fingerprints`() = runTest {
         val cache = HitomiRandomSnapshotCache()
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
+        val loads = AtomicInteger(0)
         val owner = async {
             cache.getOrLoad("url", null) {
+                loads.incrementAndGet()
                 started.complete(Unit)
                 release.await()
                 snapshot(1, 2)
             }
         }
         started.await()
-        val waiter = async {
+        val matching = async { cache.getOrLoad("url", null) { error("must share URL flight") } }
+        val mismatched = async {
             runCatching {
                 cache.getOrLoad("url", snapshot(9).fingerprint) { error("must share URL flight") }
             }.exceptionOrNull()
         }
         runCurrent()
-        release.complete(Unit)
-
-        owner.await()
-        assertTrue(waiter.await() is HitomiRandomSnapshotMismatchException)
-    }
-
-    @Test
-    fun `a waiter keeps the shared load alive after the first caller is cancelled`() = runTest {
-        val cache = HitomiRandomSnapshotCache()
-        val started = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val owner = async {
-            cache.getOrLoad("url", null) {
-                started.complete(Unit)
-                release.await()
-                snapshot(1, 2)
-            }
-        }
-        started.await()
-        val waiter = async { cache.getOrLoad("url", null) { error("must share URL flight") } }
-        runCurrent()
-
         owner.cancelAndJoin()
         release.complete(Unit)
 
-        assertArrayEquals(intArrayOf(1, 2), waiter.await().ids)
-        assertArrayEquals(intArrayOf(1, 2), cache.getOrLoad("url", null) { error("fresh cache miss") }.ids)
+        val delivered = matching.await()
+        assertArrayEquals(intArrayOf(1, 2), delivered.ids)
+        assertTrue(mismatched.await() is HitomiRandomSnapshotMismatchException)
+        assertArrayEquals(intArrayOf(1, 2), cache.getOrLoad("url", delivered.fingerprint) { error("must reuse cached snapshot") }.ids)
+        assertEquals(1, loads.get())
     }
 
     @Test

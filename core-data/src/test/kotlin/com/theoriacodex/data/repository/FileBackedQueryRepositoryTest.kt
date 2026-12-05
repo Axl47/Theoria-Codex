@@ -1,14 +1,7 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.testing.RecordingIoDispatcher
-import com.theoriacodex.data.testing.ControllableIoDispatcher
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
-import com.theoriacodex.domain.model.CreatorProfile
-import com.theoriacodex.domain.model.DateRange
-import com.theoriacodex.domain.model.ImageRef
-import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.PostTaxonomyTerm
+import com.theoriacodex.data.testing.RecordingIoDispatcher
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchFacet
@@ -16,27 +9,19 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
-import java.util.concurrent.RejectedExecutionException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 internal class FileBackedQueryRepositoryTest : FileBackedRepositoryTestFixture() {
     @Test
-    fun `query repository persists applied query without scroll state`() = runTest {
+    fun `query repository persists applied query using its injected IO lane`() = runTest {
         val dir = tempDir("query-store-")
-        val first = FileBackedQueryRepository(dir)
         val query = Query(
             mode = QueryMode.Source(SourceKey.PIXIV),
             includeTerms = listOf(
@@ -58,35 +43,19 @@ internal class FileBackedQueryRepositoryTest : FileBackedRepositoryTestFixture()
             dateRange = null,
             minScore = 10,
         )
-        first.upsertAppliedQuery("source:PIXIV", query)
+        RecordingIoDispatcher("repository-file-io").use { dispatcher ->
+            val first = FileBackedQueryRepository(dir, ioDispatcher = dispatcher)
+            val dispatchesAfterInit = dispatcher.executionThreadNames.size
+
+            first.upsertAppliedQuery("source:PIXIV", query)
+
+            assertTrue(dispatchesAfterInit > 0)
+            assertTrue(dispatcher.executionThreadNames.size > dispatchesAfterInit)
+            assertTrue(dispatcher.executionThreadNames.all { name -> name == "repository-file-io" })
+        }
 
         val second = FileBackedQueryRepository(dir)
-        val loaded = second.observeAppliedQuery("source:PIXIV").first()
-        val storedJson = dir.resolve("query_store.json").readText()
-
-        assertEquals(query, loaded)
-        assertTrue(storedJson.contains("\"includeTerms\""))
-        assertTrue(storedJson.contains("\"excludeTerms\""))
-        assertTrue(storedJson.contains("\"includeTags\""))
-        assertTrue(storedJson.contains("\"excludeTags\""))
-        assertFalse(storedJson.contains("scrollOffsets"))
-    }
-
-    @Test
-    fun `query publishes verified recovery through the shared registry`() = runTest {
-        val dir = tempDir("legacy-json-recovery-registry-")
-        val queryBytes = "{broken-query".toByteArray()
-        dir.resolve("query_store.json").writeBytes(queryBytes)
-        val registry = FileStoreRecoveryRegistry()
-
-        FileBackedQueryRepository(dir, recoveryRegistry = registry)
-
-        val recoveries = registry.recoveries.value
-        assertEquals(setOf("Saved searches"), recoveries.map { it.logicalStore }.toSet())
-        recoveries.forEach { recovery ->
-            assertEquals(queryBytes.size.toLong(), recovery.byteCount)
-            assertTrue(File(recovery.backupPath!!).readBytes().contentEquals(queryBytes))
-        }
+        assertEquals(query, second.observeAppliedQuery("source:PIXIV").first())
     }
 
     @Test
@@ -106,22 +75,6 @@ internal class FileBackedQueryRepositoryTest : FileBackedRepositoryTestFixture()
         assertEquals(quarantine.absolutePath, rediscovered.backupPath)
         assertEquals(original.size.toLong(), rediscovered.byteCount)
         assertTrue(quarantine.readBytes().contentEquals(original))
-    }
-
-    @Test
-    fun `file-backed repository initialization and writes use the injected IO lane`() = runTest {
-        val dir = tempDir("query-injected-io-")
-        RecordingIoDispatcher("repository-file-io").use { dispatcher ->
-            val repository = FileBackedQueryRepository(dir, ioDispatcher = dispatcher)
-            val dispatchesAfterInitialization = dispatcher.executionThreadNames.size
-
-            repository.upsertAppliedQuery("query", sampleQuery())
-
-            assertTrue(dispatchesAfterInitialization > 0)
-            assertTrue(dispatcher.executionThreadNames.size > dispatchesAfterInitialization)
-            assertTrue(dispatcher.executionThreadNames.all { name -> name == "repository-file-io" })
-            assertEquals(sampleQuery(), FileBackedQueryRepository(dir).observeAppliedQuery("query").first())
-        }
     }
 
     @Test
@@ -207,5 +160,4 @@ internal class FileBackedQueryRepositoryTest : FileBackedRepositoryTestFixture()
         )
         assertEquals(emptyList<SearchTerm>(), typedMalformed?.excludeTerms)
     }
-
 }

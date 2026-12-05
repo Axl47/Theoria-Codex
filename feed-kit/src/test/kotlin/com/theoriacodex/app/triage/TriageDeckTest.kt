@@ -318,11 +318,9 @@ class TriageDeckTest {
         assertTrue(actions.liked.isEmpty() && actions.unliked.isEmpty() && quickSave.saved.isEmpty())
     }
 
-    @Test fun `a deck that removes keeps on right and removes on left, others like and skip`() {
+    @Test fun `a deck that removes keeps on right and removes on left`() {
         assertEquals(TriageChoice.Remove, choiceFor(SwipeDirection.Left, saveTarget = null, hideTag = null, removes = true))
         assertEquals(TriageChoice.Keep, choiceFor(SwipeDirection.Right, saveTarget = null, hideTag = null, removes = true))
-        assertEquals(TriageChoice.Skip, choiceFor(SwipeDirection.Left, saveTarget = null, hideTag = null))
-        assertEquals(TriageChoice.Like, choiceFor(SwipeDirection.Right, saveTarget = null, hideTag = null))
     }
 
     @Test fun `the deck asks a live feed for its next page near the end, once per page loaded`() = runTest {

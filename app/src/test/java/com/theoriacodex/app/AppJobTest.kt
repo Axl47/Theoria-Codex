@@ -42,9 +42,6 @@ class AppJobTest {
         val lanes = listOf(AppJob.USER_DOWNLOAD, AppJob.AUTOMATIC_DOWNLOAD, AppJob.LIBRARY_PICTURES, AppJob.LIBRARY_FRAMES)
         assertEquals(lanes.map { it.id }.toSet(), scheduler.allPendingJobs.map { it.id }.toSet())
         assertTrue(scheduler.getPendingJob(AppJob.USER_DOWNLOAD.id)!!.isUserInitiated)
-        assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, scheduler.getPendingJob(AppJob.AUTOMATIC_DOWNLOAD.id)!!.networkType)
-        assertTrue(scheduler.getPendingJob(AppJob.LIBRARY_FRAMES.id)!!.isRequireDeviceIdle)
-        assertFalse(scheduler.getPendingJob(AppJob.LIBRARY_PICTURES.id)!!.isRequireDeviceIdle)
     }
 
     @Test

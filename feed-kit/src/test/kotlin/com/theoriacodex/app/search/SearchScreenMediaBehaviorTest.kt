@@ -74,47 +74,30 @@ class SearchScreenMediaBehaviorTest {
     }
 
     @Test
-    fun `titleless cards omit the footer and overlay required context`() {
-        assertEquals(
-            SearchCardSupportingContent(
-                showTitleFooter = false,
-                showPreviewContext = false,
-            ),
-            searchCardSupportingContent(
-                title = null,
-                metadataLabel = null,
-                showWatchedBadge = false,
-                showSourceBadge = false,
-            ),
+    fun `only titled cards show a footer, and secondary context overlays the preview`() {
+        data class Row(
+            val title: String?,
+            val metadataLabel: String?,
+            val showSourceBadge: Boolean,
+            val expected: SearchCardSupportingContent,
         )
-        assertEquals(
-            SearchCardSupportingContent(
-                showTitleFooter = false,
-                showPreviewContext = true,
-            ),
-            searchCardSupportingContent(
-                title = null,
-                metadataLabel = "2h",
-                showWatchedBadge = false,
-                showSourceBadge = true,
-            ),
+        val rows = listOf(
+            Row(null, null, false, SearchCardSupportingContent(showTitleFooter = false, showPreviewContext = false)),
+            Row(null, "2h", true, SearchCardSupportingContent(showTitleFooter = false, showPreviewContext = true)),
+            Row("A meaningful title", "2h", true, SearchCardSupportingContent(showTitleFooter = true, showPreviewContext = true)),
         )
-    }
-
-    @Test
-    fun `titled cards retain title footer while secondary context overlays the preview`() {
-        assertEquals(
-            SearchCardSupportingContent(
-                showTitleFooter = true,
-                showPreviewContext = true,
-            ),
-            searchCardSupportingContent(
-                title = "A meaningful title",
-                metadataLabel = "2h",
-                showWatchedBadge = false,
-                showSourceBadge = true,
-            ),
-        )
+        for (row in rows) {
+            assertEquals(
+                row.toString(),
+                row.expected,
+                searchCardSupportingContent(
+                    title = row.title,
+                    metadataLabel = row.metadataLabel,
+                    showWatchedBadge = false,
+                    showSourceBadge = row.showSourceBadge,
+                ),
+            )
+        }
     }
 
     private fun samplePost(source: SourceKey): Post {

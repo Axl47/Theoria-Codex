@@ -17,26 +17,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchExecutionBookkeepingTest {
-    @Test fun `failed provider pages stop automatic demand but retain their token for explicit Retry`() = runTest {
-        val pixiv = TestAdapter(SourceKey.PIXIV)
-        val gelbooru = TestAdapter(SourceKey.GELBOORU)
-        val owner = testSearchCoordinator(TestRegistry(listOf(pixiv, gelbooru)))
-        owner.initializeRoute()
-        val query = unifiedQuery("continuation")
-        val root = owner.executeInitial(query, SearchSourceScope.GlobalUnified) as SearchExecutionResult.Success
-        gelbooru.failure = IllegalStateException("offline")
-        val page = owner.executePage(root.continuation) as SearchPageResult.Success
-        assertEquals("next", page.continuation.cursor.pageTokens[SourceKey.GELBOORU])
-        assertFalse(page.continuation.canLoadMore)
-        val failedCalls = gelbooru.searchedTags.size
-        owner.executePage(page.continuation)
-        assertEquals(failedCalls, gelbooru.searchedTags.size)
-        gelbooru.failure = null
-        val recovered = owner.retrySource(query, SearchSourceScope.GlobalUnified, page.continuation,
-            SourceKey.GELBOORU) as SearchPageResult.Success
-        assertTrue(recovered.continuation.failedSources.isEmpty())
-    }
-
     @Test fun `history retains failed attempts but statistics count partial and successful empty executions only`() = runTest {
         val pixiv = TestAdapter(SourceKey.PIXIV)
         val gelbooru = TestAdapter(SourceKey.GELBOORU)

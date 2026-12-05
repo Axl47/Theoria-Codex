@@ -19,22 +19,13 @@ class ReadingPositionRepositoryTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun `observers receive backwards progress and profile replacement`() = runTest {
-        val repository = FileBackedReadingPositionRepository(temporary.newFolder())
+    fun `last page can move backwards and survives reopening independently per section`() = runTest {
+        val directory = temporary.newFolder()
+        val repository = FileBackedReadingPositionRepository(directory)
         assertEquals(emptyList<ReadingPosition>(), repository.observe().first())
         repository.record(position("book", 9, 100))
         repository.record(position("book", 3, 200))
         assertEquals(3, repository.observe().first().single().mediaNumber)
-        repository.replace(emptyList())
-        assertTrue(repository.observe().first().isEmpty())
-    }
-
-    @Test
-    fun `last page can move backwards and survives reopening independently per section`() = runTest {
-        val directory = temporary.newFolder()
-        val repository = FileBackedReadingPositionRepository(directory)
-        repository.record(position("book", 9, 100))
-        repository.record(position("book", 3, 200))
         repository.record(position("book", 7, 150, RecentPostSection.CODEX))
         repository.record(position("book", 8, 50))
 
@@ -59,7 +50,7 @@ class ReadingPositionRepositoryTest {
     }
 
     @Test
-    fun `replace supports exact rollback`() = runTest {
+    fun `replace supports exact rollback and observers see the replacement`() = runTest {
         val repository = FileBackedReadingPositionRepository(temporary.newFolder())
         val initial = listOf(position("one", 3, 10))
         repository.replace(initial)
@@ -67,6 +58,8 @@ class ReadingPositionRepositoryTest {
         assertEquals(1, repository.snapshot().size)
         repository.replace(initial)
         assertEquals(initial, repository.snapshot())
+        repository.replace(emptyList())
+        assertTrue(repository.observe().first().isEmpty())
     }
 
     @Test

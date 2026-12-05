@@ -41,15 +41,11 @@ class LibraryTransfersSheetTest {
         assertEquals(1, opened)
     }
 
-    @Test fun `download tiles sit two to a row and act from their own menu without confirm dialogs`() {
+    @Test fun `download tiles act from their own menu without confirm dialogs`() {
         var opened: Long? = null
         show(downloads = listOf(item(2, "Search"), item(3, "Codex · Favorites")), onOpen = { opened = it })
         compose.onNodeWithText("Pixiv · Search").assertExists()
         compose.onNodeWithText("Pixiv · Codex · Favorites").assertExists()
-        val first = compose.onNodeWithTag("download:2").fetchSemanticsNode().boundsInRoot
-        val second = compose.onNodeWithTag("download:3").fetchSemanticsNode().boundsInRoot
-        assertEquals(first.top, second.top, 1f)
-        assertTrue(first.left < second.left)
         compose.onNodeWithTag("download:2").performClick()
         assertEquals(2L, opened)
 

@@ -165,14 +165,21 @@ class SearchCoordinatorTest {
         val query = unifiedQuery("mixed")
         val first = coordinator.executeInitial(query, SearchSourceScope.GlobalUnified) as SearchExecutionResult.Success
         gelbooru.failure = null
+        fun pages(posts: List<Post>) = posts.map { "${it.id.source}:${it.id.sourcePostId.substringAfterLast('-')}" }
+
+        val early = coordinator.retrySource(query, SearchSourceScope.GlobalUnified, first.continuation, SourceKey.GELBOORU)
+            as SearchPageResult.Success
+        assertEquals(listOf("GELBOORU:0"), pages(early.posts))
+        assertEquals("next", early.continuation.cursor.pageTokens[SourceKey.PIXIV])
+        assertEquals("next", early.continuation.cursor.pageTokens[SourceKey.GELBOORU])
 
         val page = coordinator.executePage(first.continuation) as SearchPageResult.Success
         val retried = coordinator.retrySource(query, SearchSourceScope.GlobalUnified, page.continuation, SourceKey.GELBOORU)
             as SearchPageResult.Success
 
-        fun pages(posts: List<Post>) = posts.map { "${it.id.source}:${it.id.sourcePostId.substringAfterLast('-')}" }
         assertEquals(listOf("PIXIV:1"), pages(page.posts))
         assertEquals(listOf("GELBOORU:0"), pages(retried.posts))
+        assertEquals(2, pixiv.searchedTags.size)
     }
 
     @Test

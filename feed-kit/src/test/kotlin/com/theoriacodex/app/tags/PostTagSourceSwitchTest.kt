@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 class PostTagSourceSwitchTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun `a tag that would drop typed terms waits for an answer, and joining a group goes through the shared action`() {
+    @Test fun `keeping the source adds nothing, and joining a group goes through the shared action`() {
         val added = mutableListOf<SearchTerm>()
         val alternatives = mutableListOf<Pair<Int, SearchTerm>>()
         val artist = SearchTerm("mika", SearchFacet.ARTIST)
@@ -54,10 +54,6 @@ class PostTagSourceSwitchTest {
         compose.tagChip("aoi").performClick()
         compose.onNodeWithText("Keep").performClick()
         compose.runOnIdle { assertEquals(emptyList<SearchTerm>(), added) }
-
-        compose.tagChip("aoi").performClick()
-        compose.onNodeWithText("Switch source").performClick()
-        compose.runOnIdle { assertEquals(listOf(SearchTerm("aoi", SearchFacet.ARTIST)), added) }
 
         compose.onAllNodes(androidx.compose.ui.test.hasText("+ or"))[1].performClick()
         compose.tagChip("snow").performClick()

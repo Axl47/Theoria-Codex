@@ -32,67 +32,30 @@ class CodexSearchSourceOptionsTest {
     }
 
     @Test
-    fun `codex search tag options filters to selected source`() {
-        val posts = listOf(
-            post(
-                source = SourceKey.PIXIV,
-                sourcePostId = "p1",
-                tags = listOf("sky", "blue sky"),
-            ),
-            post(
-                source = SourceKey.GELBOORU,
-                sourcePostId = "g1",
-                tags = listOf("gelbooru only"),
-            ),
-        )
-
-        val options = codexSearchTagOptions(
-            posts = posts,
-            source = SourceKey.PIXIV,
-        )
-
-        assertEquals(
+    fun `codex search tag options keep the selected source and sort by post count then name`() {
+        val cases = listOf(
             listOf(
-                CodexSearchTagOption(tag = "blue sky", count = 1),
-                CodexSearchTagOption(tag = "sky", count = 1),
-            ),
-            options,
-        )
-    }
-
-    @Test
-    fun `codex search tag options counts source tags by post frequency`() {
-        val posts = listOf(
-            post(
-                source = SourceKey.PIXIV,
-                sourcePostId = "p1",
-                tags = listOf("sky", "blue sky"),
-            ),
-            post(
-                source = SourceKey.PIXIV,
-                sourcePostId = "p2",
-                tags = listOf("sky", "portrait"),
-            ),
-            post(
-                source = SourceKey.PIXIV,
-                sourcePostId = "p3",
-                tags = listOf("portrait"),
-            ),
-        )
-
-        val options = codexSearchTagOptions(
-            posts = posts,
-            source = SourceKey.PIXIV,
-        )
-
-        assertEquals(
+                post(SourceKey.PIXIV, "p1", listOf("sky", "blue sky")),
+                post(SourceKey.GELBOORU, "g1", listOf("gelbooru only")),
+            ) to listOf("blue sky" to 1, "sky" to 1),
             listOf(
-                CodexSearchTagOption(tag = "portrait", count = 2),
-                CodexSearchTagOption(tag = "sky", count = 2),
-                CodexSearchTagOption(tag = "blue sky", count = 1),
-            ),
-            options,
+                post(SourceKey.PIXIV, "p1", listOf("sky", "blue sky")),
+                post(SourceKey.PIXIV, "p2", listOf("sky", "portrait")),
+                post(SourceKey.PIXIV, "p3", listOf("portrait")),
+            ) to listOf("portrait" to 2, "sky" to 2, "blue sky" to 1),
+            listOf(
+                post(SourceKey.PIXIV, "p1", listOf("zeta", "alpha", "beta")),
+                post(SourceKey.PIXIV, "p2", listOf("zeta", "alpha")),
+                post(SourceKey.PIXIV, "p3", listOf("beta")),
+            ) to listOf("alpha" to 2, "beta" to 2, "zeta" to 2),
         )
+
+        cases.forEach { (posts, expected) ->
+            assertEquals(
+                expected.map { (tag, count) -> CodexSearchTagOption(tag = tag, count = count) },
+                codexSearchTagOptions(posts = posts, source = SourceKey.PIXIV),
+            )
+        }
     }
 
     @Test
@@ -140,29 +103,6 @@ class CodexSearchSourceOptionsTest {
         )
 
         assertEquals(listOf(CodexSearchTagOption(tag = "valid", count = 1)), options)
-    }
-
-    @Test
-    fun `codex search tag options sorts by count descending then alphabetically`() {
-        val posts = listOf(
-            post(source = SourceKey.PIXIV, sourcePostId = "p1", tags = listOf("zeta", "alpha", "beta")),
-            post(source = SourceKey.PIXIV, sourcePostId = "p2", tags = listOf("zeta", "alpha")),
-            post(source = SourceKey.PIXIV, sourcePostId = "p3", tags = listOf("beta")),
-        )
-
-        val options = codexSearchTagOptions(
-            posts = posts,
-            source = SourceKey.PIXIV,
-        )
-
-        assertEquals(
-            listOf(
-                CodexSearchTagOption(tag = "alpha", count = 2),
-                CodexSearchTagOption(tag = "beta", count = 2),
-                CodexSearchTagOption(tag = "zeta", count = 2),
-            ),
-            options,
-        )
     }
 
     @Test

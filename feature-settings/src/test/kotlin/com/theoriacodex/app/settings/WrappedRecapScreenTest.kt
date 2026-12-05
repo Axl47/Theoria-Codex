@@ -2,6 +2,9 @@ package com.theoriacodex.app.settings
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -112,18 +115,22 @@ class WrappedRecapScreenTest {
     }
 
     @Test
-    fun `time coverage is labelled honestly`() {
-        show(recap(coverage = WrappedCoverage.PartialYear))
-        compose.onNodeWithTag("wrapped-progress-1").performClick()
-        compose.onNodeWithText("Partial year").assertExists()
-    }
-
-    @Test
-    fun `a late first dated day reads as since that date`() {
-        show(recap(coverage = WrappedCoverage.Since(LocalDate.of(2026, 11, 2))))
+    fun `time coverage is labelled honestly, and a late first dated day reads as since that date`() {
+        var shown by mutableStateOf(recap(coverage = WrappedCoverage.Since(LocalDate.of(2026, 11, 2))))
+        compose.setContent {
+            MaterialTheme {
+                val environment = rememberFeedCardEnvironment(null, emptySet(), emptyMap(), FeedDurations.NONE, null)
+                WrappedRecapScreen(shown, environment, { _, _ -> }, {}, {}, onBack = {})
+            }
+        }
         compose.onNodeWithTag("wrapped-progress-1").performClick()
         compose.onNodeWithText("Since November 2").assertExists()
         compose.onNodeWithText("Partial year").assertDoesNotExist()
+
+        shown = recap(coverage = WrappedCoverage.PartialYear)
+        compose.onNodeWithTag("wrapped-progress-1").performClick()
+
+        compose.onNodeWithText("Partial year").assertExists()
     }
 
     @Test

@@ -168,13 +168,17 @@ class StatsScreenTest {
         compose.onNodeWithText("2h 00m in app · 12 saved").assertExists()
         compose.onNodeWithText("Your 2026 in Theoria").performClick()
         compose.waitUntilSettled(5_000) { opened.isNotEmpty() }
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Yearly recaps"))
+        compose.onNodeWithText("2026").assertDoesNotExist()
+        compose.onNodeWithText("2025").performClick()
+        compose.waitUntilSettled(5_000) { opened.size == 2 }
         today = LocalDate.of(2026, 6, 1)
         compose.onNodeWithText("Your 2026 in Theoria").assertDoesNotExist()
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Yearly recaps"))
-        compose.onNodeWithText("2025").performClick()
-        compose.waitUntilSettled(5_000) { opened.size == 2 }
+        compose.onNodeWithText("2026").performClick()
+        compose.waitUntilSettled(5_000) { opened.size == 3 }
 
-        assertEquals(listOf(2026, 2025), opened)
+        assertEquals(listOf(2026, 2025, 2026), opened)
     }
 
     @Test
@@ -206,21 +210,6 @@ class StatsScreenTest {
 
         compose.runOnIdle { checkNotNull(dispatcher).onBackPressed() }
         compose.onNodeWithText("Your 2026 in Theoria").assertExists()
-    }
-
-    @Test
-    fun `december keeps earlier years in the quiet row below the featured card (ADR 0242)`() {
-        val opened = mutableListOf<Int>()
-        val wrapped = StatsWrappedEntry(WrappedStatsEntryState(listOf(2026, 2025)), loadRecap = { opened += it; null })
-        compose.setContent { MaterialTheme { StatsScreen(StatisticsSummary(), {}, {}, wrapped, today = LocalDate.of(2026, 12, 5)) } }
-
-        compose.onNodeWithText("Your 2026 in Theoria").assertExists()
-        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Yearly recaps"))
-        compose.onNodeWithText("2026").assertDoesNotExist()
-        compose.onNodeWithText("2025").performClick()
-        compose.waitUntilSettled(5_000) { opened.isNotEmpty() }
-
-        assertEquals(listOf(2025), opened)
     }
 
     @Test

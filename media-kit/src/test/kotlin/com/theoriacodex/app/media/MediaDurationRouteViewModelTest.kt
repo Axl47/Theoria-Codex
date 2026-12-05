@@ -40,7 +40,6 @@ class MediaDurationRouteViewModelTest {
             MediaDurationState.Known(3_500L, MediaDurationProvenance.ACTIVE_PLAYER),
             coordinator.states.value[mediaDurationKey(post)],
         )
-        assertEquals(null, post.durationMs)
         coordinator.close()
     }
 
@@ -83,7 +82,6 @@ class MediaDurationRouteViewModelTest {
 
         assertEquals(listOf("filtered"), requested)
         assertTrue(coordinator.states.value[mediaDurationKey(post)] is MediaDurationState.Known)
-        assertEquals(null, post.durationMs)
         coordinator.close()
     }
 

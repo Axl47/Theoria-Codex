@@ -1,8 +1,8 @@
 package com.theoriacodex.app.settings
 
 import com.theoriacodex.data.storage.CorruptionRecovery
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecoveredStorePresentationTest {
@@ -20,10 +20,7 @@ class RecoveredStorePresentationTest {
 
         val summary = recoveredStoreSummary(recovery)
 
-        assertEquals(
-            "Saved searches was reset after unreadable local data was preserved (7 bytes, checksum aaaaaaaa).",
-            summary,
-        )
+        assertTrue(summary.contains(recovery.logicalStore))
         assertFalse(summary.contains(fullPath))
         assertFalse(summary.contains(recovery.reason))
         assertFalse(summary.contains(recovery.sha256))

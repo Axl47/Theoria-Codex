@@ -29,7 +29,8 @@ Changing a flag changes how every stored file loads; the golden-file tests pin t
 
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/DataStoreGoldenTest.kt`: `settings null on a defaulted boolean repairs to the default (ADR 0033, 0034)`, `settings unknown and retired keys are ignored (ADR 0033)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/BackupGoldenTest.kt`: `a backup written now is the document the Gson codec wrote (ADR 0024, 0033)`
-- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/StoredJsonUsesDurableJsonRuleTest.kt`: `building or calling kotlinx's Json in an expression is reported (ADR 0033)`, `Json as a type, inside a string, or a different Json is not reported (ADR 0033)`, `the Theoria rule set runs the stored JSON rule (ADR 0033)`, `a suppression on one declaration excuses only that declaration (ADR 0033)`
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/StoredJsonUsesDurableJsonRuleTest.kt`: `building or calling kotlinx's Json in an expression is reported (ADR 0033)`, `Json as a type, inside a string, or a different Json is not reported (ADR 0033)`, `a suppression on one declaration excuses only that declaration (ADR 0033)`
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/TheoriaRuleSetProviderTest.kt`: `the Theoria rule set runs every Theoria rule once (ADR 0002, 0032, 0033)`
 - `config/detekt/detekt.yml`: `StoredJsonUsesDurableJsonRule: active: true excludes: ['**/DurableJson.kt', '**/core-sources/src/**', '**/extension-host/src/**', '**/app/src/releaseAcceptance/**']`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ReadingPositionRepositoryTest.kt`: `malformed entries do not discard valid positions (ADR 0021, 0033)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/storage/DurableJsonTest.kt`: `a record check that fails while decoding a list element is not skipped (ADR 0033)`

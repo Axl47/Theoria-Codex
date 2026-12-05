@@ -21,12 +21,8 @@ class AccountHeaderTextTest {
     fun `only known counts are listed and long ones are compacted`() {
         assertEquals("Gelbooru · 312 uploads · 1.4k favorites", text(AccountDetails(uploadCount = 312, favoriteCount = 1_400)).stats)
         assertEquals("Gelbooru · 1 upload", text(AccountDetails(uploadCount = 1)).stats)
-        assertEquals("Gelbooru", text(AccountDetails(bio = "hi")).stats)
-    }
-
-    @Test
-    fun `a zero favorites count is not shown`() {
         assertEquals("Gelbooru · 12 uploads", text(AccountDetails(uploadCount = 12, favoriteCount = 0)).stats)
+        assertEquals("Gelbooru", text(AccountDetails(bio = "hi")).stats)
     }
 
     @Test

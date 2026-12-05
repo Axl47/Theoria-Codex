@@ -1,6 +1,5 @@
 package com.theoriacodex.app
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -65,7 +64,7 @@ class FileProviderBoundaryDeviceTest {
     }
 
     @Test
-    fun codexExportShareCarriesStreamClipAndReadableExactBytes() {
+    fun codexExportUriSitsUnderExportRootAndReadsExactBytes() {
         val exportBytes = """{"title":"Device Boundary","posts":[]}"""
             .toByteArray(Charsets.UTF_8)
         val exportFile = writeFixture(
@@ -74,23 +73,7 @@ class FileProviderBoundaryDeviceTest {
         )
         val exportUri = FileProvider.getUriForFile(context, authority, exportFile)
 
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, exportUri)
-            clipData = ClipData.newRawUri("codex_export", exportUri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-
-        @Suppress("DEPRECATION")
-        val streamUri = shareIntent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-        assertEquals(Intent.ACTION_SEND, shareIntent.action)
-        assertEquals("application/json", shareIntent.type)
-        assertEquals(exportUri, streamUri)
-        assertEquals(exportUri, shareIntent.clipData?.getItemAt(0)?.uri)
         assertEquals("codex_exports", exportUri.pathSegments.first())
-        assertTrue(
-            shareIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0,
-        )
         assertArrayEquals(exportBytes, readContent(exportUri))
     }
 

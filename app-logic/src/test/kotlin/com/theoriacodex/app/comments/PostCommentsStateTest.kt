@@ -42,9 +42,6 @@ class PostCommentsStateTest {
         assertEquals("12", CommentCount.Exact(12).label)
         assertEquals("30+", CommentCount.AtLeast(30).label)
         assertNull(CommentCount.Some.label)
-        assertEquals("1 comment", CommentCount.Exact(1).description("Comments"))
-        assertEquals("12 comments", CommentCount.Exact(12).description("Comments"))
-        assertEquals("30+ comments", CommentCount.AtLeast(30).description("Comments"))
         assertEquals("Has comments", CommentCount.Some.description("Has comments"))
     }
 

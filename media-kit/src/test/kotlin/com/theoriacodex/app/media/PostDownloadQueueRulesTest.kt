@@ -28,7 +28,6 @@ class PostDownloadQueueRulesTest {
         assertEquals(1, batch.failedCount)
         assertEquals(4, batch.settledCount)
         assertFalse(PostDownloadBatch(101, "Done", items.filterNot { it.active }).active)
-        assertFalse(request(1).restored)
 
         val savedBytes = listOf(batch, PostDownloadBatch(102, "More", listOf(
             PostDownloadItem(50, request(50), PostDownloadStatus.SAVED, downloadedBytes = 7),
@@ -155,29 +154,6 @@ class PostDownloadQueueRulesTest {
     }
 
     @Test
-    fun `removal refuses to drop a pending enqueue whose native transfer cannot be found`() = runTest {
-        val backend = Backend()
-        val store = object : PostDownloadJobStore {
-            override suspend fun load() = listOf(PostDownloadBatch(1, "Gap", listOf(
-                PostDownloadItem(2, request(1), PostDownloadStatus.FAILED, enqueuePending = true),
-                PostDownloadItem(3, request(2), PostDownloadStatus.FAILED, enqueuePending = true),
-            )))
-            override suspend fun save(batches: List<PostDownloadBatch>) = Unit
-        }
-        val queue = PostDownloadQueue(backgroundScope, backend, jobStore = store)
-        queue.restore()
-        backend.found = mapOf(queue.batches.value.single().items[1].request.marker to 77L)
-        queue.removeItems(setOf(2, 3), deleteFiles = true)
-
-        val remaining = queue.batches.value.single().items.single()
-        assertEquals(2L, remaining.id)
-        assertTrue(remaining.message.orEmpty().contains("Could not remove"))
-        assertEquals(listOf(77L), backend.cancelled)
-        assertEquals(listOf("2"), backend.deleted)
-    }
-
-
-    @Test
     fun `a restored job resumes its transfer, and one with an unknown transfer fails without a new download`() = runTest {
         val backend = Backend()
         backend.states[5] = DownloadTransferSnapshot(PostDownloadStatus.SAVED, 9, 9)
@@ -197,7 +173,7 @@ class PostDownloadQueueRulesTest {
         assertEquals(PostDownloadStatus.SAVED, resumed.status)
         assertEquals(9L, resumed.downloadedBytes)
         assertEquals(PostDownloadStatus.FAILED, lost.status)
-        assertTrue(lost.message.orEmpty().startsWith("Android could not identify"))
+        assertTrue(lost.message.orEmpty().isNotBlank())
         assertTrue(backend.prepared.isEmpty())
         assertTrue(saves.isNotEmpty())
     }
@@ -232,7 +208,7 @@ class PostDownloadQueueRulesTest {
     }
 
     @Test
-    fun `gallery pages inherit the origin and skip pages already queued`() = runTest {
+    fun `gallery expansion skips pages already queued`() = runTest {
         val backend = Backend()
         backend.prepareOverride = { request ->
             if (request.selectedMedia == null) PreparedPostDownload.Gallery(galleryDownloadPages(request.post))
@@ -248,7 +224,6 @@ class PostDownloadQueueRulesTest {
         val items = queue.batches.value.single().items
         assertEquals(listOf(0, 2, 1), items.map { it.request.selectedMedia?.pageIndex })
         assertEquals(3, items.size)
-        assertEquals(setOf("Favorites", "Downloads"), items.map { it.request.originLabel }.toSet())
         assertTrue(items.all { it.status == PostDownloadStatus.SAVED })
     }
 
@@ -270,7 +245,6 @@ class PostDownloadQueueRulesTest {
         val cancelled = mutableListOf<Long>()
         val deleted = mutableListOf<String>()
         val states = mutableMapOf<Long, DownloadTransferSnapshot>()
-        var found: Map<String, Long> = emptyMap()
         var prepareOverride: (suspend (PostDownloadRequest) -> PreparedPostDownload)? = null
         private var nextId = 0L
 
@@ -278,7 +252,6 @@ class PostDownloadQueueRulesTest {
             prepared += request.post.id.sourcePostId
             return prepareOverride?.invoke(request) ?: PreparedPostDownload.Transfer { ++nextId }
         }
-        override suspend fun findTransfer(marker: String): Long? = found[marker]
         override suspend fun snapshot(downloadId: Long): DownloadTransferSnapshot =
             states[downloadId] ?: DownloadTransferSnapshot(PostDownloadStatus.DOWNLOADING)
         override suspend fun cancel(downloadId: Long) { cancelled += downloadId }

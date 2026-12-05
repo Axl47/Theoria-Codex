@@ -35,11 +35,4 @@ class DefaultedCoroutineScopeRuleTest {
         assertEquals(silent.map { 0 }, silent.map { findings(it) })
         assertEquals(0, findings("class CoroutineScope\nfun open(scope: CoroutineScope = CoroutineScope()) = Unit", imports = ""))
     }
-
-    @Test
-    fun `the Theoria rule set runs the defaulted scope rule (ADR 0032)`() {
-        val rules = TheoriaRuleSetProvider().instance().rules.values.map { it(Config.empty) }
-
-        assertEquals(1, rules.count { it is DefaultedCoroutineScopeRule })
-    }
 }

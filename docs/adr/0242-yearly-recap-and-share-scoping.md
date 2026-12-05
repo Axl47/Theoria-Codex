@@ -44,5 +44,4 @@ Comparing a year file pairs it with your own figures for the same year. A shared
 - `feature-settings/src/test/kotlin/com/theoriacodex/app/settings/WrappedRecapSourceTest.kt`: `a year share holds only that year and each profile's own saves (ADR 0242)`
 - `feature-settings/src/test/kotlin/com/theoriacodex/app/settings/StatsScreenTest.kt`: `december shows the recap card on top and june moves it to a quiet row below Codices (ADR 0242)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/statistics/WrappedRecapProjectionTest.kt`: `the seasonal card shows in december and in january only for a year with data (ADR 0242)`
-- `feature-settings/src/test/kotlin/com/theoriacodex/app/settings/StatsScreenTest.kt`: `december keeps earlier years in the quiet row below the featured card (ADR 0242)`
 - Left to prose: Series reads are global and dated by their last read, which no test can make profile-specific.

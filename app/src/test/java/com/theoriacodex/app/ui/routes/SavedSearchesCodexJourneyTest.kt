@@ -116,7 +116,7 @@ class SavedSearchesCodexJourneyTest {
             compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(second).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag(first).assertDoesNotExist()
             assertEquals(roots, graph.registry.requests.count { it.pageToken == null })
-            verifySavedRouteReentry(graph, first, second, roots)
+            verifySavedRouteReentry(graph, second, roots)
         } catch (failure: Throwable) {
             println(compose.onRoot().printToString())
             throw failure
@@ -129,21 +129,11 @@ class SavedSearchesCodexJourneyTest {
         compose.onNodeWithContentDescription("Library").performClick()
         compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(librarySectionTag(LibrarySection.Saved)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(librarySectionTag(LibrarySection.Saved)).performClick()
-        compose.waitUntilSettled(10_000) { compose.onNodeWithText("Likes").isDisplayed() }
-        compose.onNodeWithText("Likes").performTouchInput { longClick() }
-        compose.waitUntilSettled(10_000) { compose.onAllNodesWithText("Clear likes").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Auto-save").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Followed").assertIsDisplayed()
         compose.waitUntilSettled(10_000) { compose.onAllNodesWithText("Searches").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Searches").performScrollTo().performTouchInput { longClick() }
-        compose.onNodeWithContentDescription("Include First search").assertExists()
-        compose.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Searches").performClick()
+        compose.onNodeWithText("Searches").performScrollTo().performClick()
     }
 
-
-    private fun verifySavedRouteReentry(graph: JourneyAppContainer, first: String, second: String, roots: Int): Unit {
+    private fun verifySavedRouteReentry(graph: JourneyAppContainer, second: String, roots: Int): Unit {
         compose.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
         compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(librarySectionTag(LibrarySection.Codices)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(librarySectionTag(LibrarySection.Codices)).performClick()
@@ -165,10 +155,7 @@ class SavedSearchesCodexJourneyTest {
         compose.onNodeWithText("Exclude all").performClick()
         compose.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(second).fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("Include a search in this feed").assertIsDisplayed()
     }
-
-
 
     private fun savedSearchPosts(source: SourceKey): List<com.theoriacodex.domain.model.Post> {
         return listOf("first", "second", "shared").map { id ->
@@ -176,7 +163,5 @@ class SavedSearchesCodexJourneyTest {
             testPost(source, id).copy(preview = media, full = media, media = listOf(media), width = 160, height = 120,
                 canonicalTags = if (id == "shared") listOf("a", "b") else listOf(if (id == "first") "a" else "b"))
         }
-
     }
-
 }

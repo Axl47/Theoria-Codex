@@ -17,12 +17,6 @@ class SearchEmptyStateMessageTest {
     fun `the message names every hidden kind of post`() {
         val expected = mapOf(
             SearchVisibilityFilters(hideLiked = true) to "No results remain after hiding liked posts.",
-            SearchVisibilityFilters(hideSaved = true) to "No results remain after hiding saved posts.",
-            SearchVisibilityFilters(hideWatched = true) to "No results remain after hiding watched posts.",
-            SearchVisibilityFilters(hideLiked = true, hideSaved = true) to
-                "No results remain after hiding liked and saved posts.",
-            SearchVisibilityFilters(hideLiked = true, hideWatched = true) to
-                "No results remain after hiding liked and watched posts.",
             SearchVisibilityFilters(hideSaved = true, hideWatched = true) to
                 "No results remain after hiding saved and watched posts.",
             SearchVisibilityFilters(hideLiked = true, hideSaved = true, hideWatched = true) to

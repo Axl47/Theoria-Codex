@@ -642,6 +642,18 @@ class RoomCodexLikesRepositoryTest {
         assertEquals(emptyList<CodexAutomaticTag>(), repository.observeCodex(codex.codexId).first()?.automaticTags)
     }
 
+    @Test
+    fun `a source has library data once any of its posts is stored`() = runTest {
+        val repository = repository()
+        assertFalse(repository.hasLibraryData(SourceKey.GELBOORU))
+
+        val codex = repository.createCodex("Saved")
+        repository.addItem(codex.codexId, post("1", SourceKey.GELBOORU))
+
+        assertTrue(repository.hasLibraryData(SourceKey.GELBOORU))
+        assertFalse(repository.hasLibraryData(SourceKey.DANBOORU))
+    }
+
     private fun repository(): RoomCodexLikesRepository {
         return RoomCodexLikesRepository(
             database = database,

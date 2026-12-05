@@ -136,7 +136,7 @@ class CustomSitesScreenTest {
     }
 
     @Test
-    fun `a site proven to work shows the check mark on its row and offers no browser check`() {
+    fun `a site proven to work shows the check mark on its row and offers a browser check only once it is not`() {
         val controller = FakeCustomSitesController(listOf(site()))
         controller.workingSourceIds.value = setOf("custom_safebooru_org")
         show(controller)
@@ -147,6 +147,11 @@ class CustomSitesScreenTest {
 
         compose.onNodeWithText("Browser check").assertDoesNotExist()
         compose.onNodeWithText("Verify in browser").assertDoesNotExist()
+
+        controller.workingSourceIds.value = emptySet()
+
+        compose.onNodeWithText("Browser check").assertExists()
+        compose.onNodeWithText("Verify in browser").assertExists()
     }
 
     @Test
@@ -161,7 +166,6 @@ class CustomSitesScreenTest {
 
         compose.onNodeWithText("Iwara").performClick()
 
-        compose.onNodeWithText("Settings / Sites / Iwara").assertExists()
         compose.onNodeWithText("www.iwara.tv").assertExists()
         compose.onNodeWithContentDescription("Working").assertExists()
         compose.onNodeWithText("Verify in browser").assertDoesNotExist()
@@ -212,14 +216,5 @@ class CustomSitesScreenTest {
         compose.onNodeWithText("Settings / Sites / Iwara").assertExists()
         compose.onNodeWithText("Verify in browser").assertExists()
         compose.onNodeWithText("Account for IWARA").assertExists()
-    }
-
-    @Test
-    fun `the edit page has a Browser check row`() {
-        show(FakeCustomSitesController(listOf(site())))
-        compose.onNodeWithText("Safebooru").performClick()
-
-        compose.onNodeWithText("Browser check").assertExists()
-        compose.onNodeWithText("Verify in browser").assertExists()
     }
 }

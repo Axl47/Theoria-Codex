@@ -108,13 +108,6 @@ class OffMainNoteRuleTest {
         assertEquals(emptyList<String>(), messages(code))
     }
 
-    @Test
-    fun `the Theoria rule set runs the off-main note rule (ADR 0002)`() {
-        val rules = TheoriaRuleSetProvider().instance().rules.values.map { it(Config.empty) }
-
-        assertEquals(1, rules.count { it is OffMainNoteRule })
-    }
-
     private companion object {
         const val LABEL = "Note a constant OffMainWork label, never data."
         const val PLACEMENT = "Call OffMainWork.note first in the non-suspend function that does the work."

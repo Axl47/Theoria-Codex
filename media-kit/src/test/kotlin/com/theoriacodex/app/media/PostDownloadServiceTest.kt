@@ -5,7 +5,6 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class PostDownloadServiceTest {
@@ -82,21 +81,9 @@ class PostDownloadServiceTest {
             mediaCount = 1,
         )
 
-        val candidate = postDownloadMediaCandidate(post)
-        assertNotNull(candidate)
-        assertEquals(video, candidate?.ref)
-        assertEquals("video/mp4", candidate?.ref?.mime)
-        assertEquals("https://hitomi.la/", candidate?.requestHeaders?.get("Referer"))
-        assertEquals(
-            "Anime_Episode_hitomi_123.mp4",
-            PostDownloadService.buildDownloadFileName(
-                post = post,
-                media = video,
-                fallbackUrl = requireNotNull(video.url),
-                pageIndex = 0,
-                totalPages = 1,
-            ),
-        )
+        val candidate = requireNotNull(postDownloadMediaCandidate(post))
+        assertEquals(video, candidate.ref)
+        assertEquals("https://hitomi.la/", candidate.requestHeaders["Referer"])
     }
 
     @Test

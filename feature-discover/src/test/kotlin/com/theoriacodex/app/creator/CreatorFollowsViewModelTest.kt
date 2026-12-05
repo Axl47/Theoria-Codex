@@ -57,12 +57,6 @@ class CreatorFollowsViewModelTest {
             assertFalse(owner.refreshing.value)
             assertEquals(1, owner.errors.value.size)
             assertEquals(1, repository.observe().first().first().newPostCount)
-            owner.unfollow(available, UndoSlot())
-            advanceUntilIdle()
-            assertEquals(1, owner.follows.value.size)
-            owner.toggle(available, emptyList(), UndoSlot())
-            advanceUntilIdle()
-            assertEquals(2, owner.follows.value.size)
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
@@ -124,6 +118,13 @@ class CreatorFollowsViewModelTest {
             advanceUntilIdle()
             assertEquals(before, repository.observe().first())
             assertEquals(null, owner.unfollowed.value)
+
+            owner.unfollow(first, UndoSlot())
+            advanceUntilIdle()
+            assertEquals(listOf(second), owner.follows.value.map { it.creator })
+            owner.toggle(first, emptyList(), UndoSlot())
+            advanceUntilIdle()
+            assertEquals(setOf(first, second), owner.follows.value.map { it.creator }.toSet())
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
@@ -160,15 +161,14 @@ class CreatorFollowsViewModelTest {
         val store = ViewModelStore()
         try {
             val settings = InMemorySettingsRepository()
-            val creator = CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1")
             val repository = CreatorFollowsRepository(settings)
-            repository.follow(creator, emptyList())
-            var calls = 0
+            (1..4).forEach { repository.follow(CreatorProfile(SourceKey.PIXIV, "Artist $it", "$it", uploadsQuery = "user:$it"), emptyList()) }
+            val asked = mutableListOf<String?>()
             val adapter = object : SourceAdapter by TestAdapter(SourceKey.PIXIV), CreatorPostsSourceAdapter {
                 override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
-                    calls++
-                    delay(30_000)
-                    return Page(emptyList(), null)
+                    asked += creator.profileId
+                    if (creator.profileId != "1") delay(30_000)
+                    return Page(listOf(testPost(SourceKey.PIXIV, "new-${creator.profileId}")), null)
                 }
             }
             val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
@@ -179,62 +179,16 @@ class CreatorFollowsViewModelTest {
             runCurrent()
             assertFalse(owner.refreshing.value)
             assertTrue(owner.errors.value.isEmpty())
-            assertEquals(null, repository.observe().first().single().checkedAtEpochMs)
-            owner.refreshIfStale(60 * 60 * 1000L)
-            runCurrent()
-            assertEquals(1, calls)
-        } finally { store.clear(); Dispatchers.resetMain() }
-    }
-
-    @Test fun `follows a cancelled automatic check never started stay due for the next foreground`() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            val settings = InMemorySettingsRepository()
-            val repository = CreatorFollowsRepository(settings)
-            (1..3).forEach { repository.follow(CreatorProfile(SourceKey.PIXIV, "Artist $it", "$it", uploadsQuery = "user:$it"), emptyList()) }
-            val asked = mutableListOf<String?>()
-            val adapter = object : SourceAdapter by TestAdapter(SourceKey.PIXIV), CreatorPostsSourceAdapter {
-                override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
-                    asked += creator.profileId
-                    delay(30_000)
-                    return Page(emptyList(), null)
-                }
-            }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
-            store.put("follows", owner)
-            owner.refreshIfStale(0L)
-            runCurrent()
-            owner.cancelAutomaticRefresh()
-            runCurrent()
-            owner.refreshIfStale(60 * 60 * 1000L)
-            runCurrent()
-            assertEquals(listOf("1", "2", "3"), asked)
-        } finally { store.clear(); Dispatchers.resetMain() }
-    }
-
-    @Test fun `creators checked before leaving the app keep their results`() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            val settings = InMemorySettingsRepository()
-            val repository = CreatorFollowsRepository(settings)
-            (1..2).forEach { repository.follow(CreatorProfile(SourceKey.PIXIV, "Artist $it", "$it", uploadsQuery = "user:$it"), emptyList()) }
-            val adapter = object : SourceAdapter by TestAdapter(SourceKey.PIXIV), CreatorPostsSourceAdapter {
-                override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
-                    if (creator.profileId == "2") delay(30_000)
-                    return Page(listOf(testPost(SourceKey.PIXIV, "new-${creator.profileId}")), null)
-                }
-            }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
-            store.put("follows", owner)
-            owner.refreshIfStale(0L)
-            runCurrent()
-            owner.cancelAutomaticRefresh()
-            runCurrent()
             val follows = repository.observe().first().associateBy { it.creator.profileId }
             assertEquals(0L, follows.getValue("1").checkedAtEpochMs)
+            assertEquals(listOf("new-1"), follows.getValue("1").latestPostIds)
             assertEquals(null, follows.getValue("2").checkedAtEpochMs)
+            assertEquals(emptyList<String>(), follows.getValue("2").latestPostIds)
+            assertEquals(listOf("1", "2", "3"), asked.sortedBy { it })
+
+            owner.refreshIfStale(60 * 60 * 1000L)
+            runCurrent()
+            assertEquals(listOf("1", "2", "3", "4"), asked.sortedBy { it })
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 

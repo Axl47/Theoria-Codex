@@ -5,24 +5,19 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PostPresentationTest {
     @Test
-    fun `missing title stays absent instead of falling back to post id`() {
-        assertNull(post(title = null).displayTitleOrNull())
-        assertNull(post(title = "   ").displayTitleOrNull())
-    }
+    fun `a display title is the trimmed title unless it is missing, blank or the post id`() {
+        val titles = mapOf(
+            null to null,
+            "   " to null,
+            "  12345  " to null,
+            "  A meaningful title  " to "A meaningful title",
+        )
 
-    @Test
-    fun `post id title is suppressed`() {
-        assertNull(post(title = "  12345  ").displayTitleOrNull())
-    }
-
-    @Test
-    fun `meaningful title is trimmed and retained`() {
-        assertEquals("A meaningful title", post(title = "  A meaningful title  ").displayTitleOrNull())
+        assertEquals(titles, titles.mapValues { (title, _) -> post(title).displayTitleOrNull() })
     }
 
     private fun post(title: String?): Post = Post(

@@ -15,7 +15,6 @@ import com.theoriacodex.sources.testing.FakeCredentialsProvider
 import com.theoriacodex.sources.testing.FakeHttpClient
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -176,6 +175,8 @@ class PixivSourceAdapterTest {
         assertEquals(SourceKey.PIXIV, page.items.first().id.source)
         assertEquals("artist", page.items.first().creatorProfile?.displayName)
         assertEquals("https://www.pixiv.net/en/users/77", page.items.first().creatorProfile?.profileUrl)
+        assertEquals("77", page.items.first().creatorProfile?.profileId)
+        assertEquals("77", page.items.first().creatorProfile?.uploadsQuery)
         assertTrue(httpClient.lastGet?.headers?.containsKey("Authorization") == true)
     }
 
@@ -230,49 +231,6 @@ class PixivSourceAdapterTest {
         assertEquals(listOf("Hsin"), page.items.first().canonicalTags)
         assertEquals(null, page.items.first().title)
         assertEquals(null, page.nextPageToken)
-    }
-
-    @Test
-    fun `search maps creator metadata`() = runTest {
-        val credentials = FakeCredentialsProvider().apply {
-            pixivTokens = PixivAuthTokens(
-                accessToken = "access",
-                refreshToken = "refresh",
-                expiresAtEpochMs = Long.MAX_VALUE,
-            )
-        }
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = """
-                    {
-                      "illusts": [
-                        {
-                          "id": 12345,
-                          "image_urls": {
-                            "square_medium": "https://i.pximg.net/sq.jpg",
-                            "large": "https://i.pximg.net/lg.jpg"
-                          },
-                          "user": {"id": 201823, "name": "creator_name"},
-                          "tags": [{"name": "landscape"}]
-                        }
-                      ]
-                    }
-                """.trimIndent(),
-            )
-        }
-        val adapter = PixivSourceAdapter(
-            httpClient = httpClient,
-            credentialsProvider = credentials,
-        )
-
-        val post = adapter.search(sampleQuery(), pageToken = null).items.first()
-
-        assertNotNull(post.creatorProfile)
-        assertEquals("creator_name", post.creatorProfile?.displayName)
-        assertEquals("201823", post.creatorProfile?.profileId)
-        assertEquals("201823", post.creatorProfile?.uploadsQuery)
-        assertEquals("https://www.pixiv.net/en/users/201823", post.creatorProfile?.profileUrl)
     }
 
     @Test

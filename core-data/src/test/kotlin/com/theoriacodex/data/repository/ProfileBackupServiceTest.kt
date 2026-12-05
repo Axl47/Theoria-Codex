@@ -73,41 +73,32 @@ class ProfileBackupServiceTest {
         assertEquals(1, pins.observeSavedSearches().first().size)
     }
 
-    @Test fun `a backup carries the extension repos, and one without them stays readable by the previous release (ADR 0024)`() {
+    @Test fun `a backup is written at the highest version any of its contents needs and restores them (ADR 0024)`() {
+        val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
+        val series = listOf(BackupSeries(StoredSeries(Series(id, "Title")), emptyList()))
         val repos = listOf(ExtensionRepo("https://a.example/repo", "A", "aa11"), ExtensionRepo("https://b.example/repo", "B", "bb22"))
-        val written = backup().copy(extensionRepos = repos)
-        assertEquals(repos, codec.decode(codec.encode(written)).extensionRepos)
-        assertEquals(4, encodedTree(written)["version"]?.toString()?.toInt())
-
-        val plain = encodedTree(backup())
-        assertFalse("extensionRepos" in plain)
-        assertEquals(2, plain["version"]?.toString()?.toInt())
-        assertEquals(emptyList<ExtensionRepo>(), codec.decode(codec.encode(backup())).extensionRepos)
-    }
-
-    @Test fun `statistics with a watched-tag floor are written as version 5 and restore the floor (ADR 0024)`() {
         val statistics = LifetimeStatistics(
             watchedByTag = mapOf(StatisticsTagKey(SourceKey.GELBOORU, "fern") to 9L),
             watchedTagFloors = mapOf(SourceKey.GELBOORU to 4L),
         )
-        val written = backup().copy(statistics = statistics)
-
-        assertEquals(5, encodedTree(written)["version"]?.toString()?.toInt())
-        assertEquals(statistics.watchedTagFloors, codec.decode(codec.encode(written)).statistics?.watchedTagFloors)
-        assertEquals(2, encodedTree(backup().copy(statistics = LifetimeStatistics()))["version"]?.toString()?.toInt())
-    }
-
-    @Test fun `a backup is written at the highest version any of its contents needs (ADR 0024)`() {
-        val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
-        val series = listOf(BackupSeries(StoredSeries(Series(id, "Title")), emptyList()))
-        val repos = listOf(ExtensionRepo("https://r.example/repo", "R", "aa11"))
         val floors = LifetimeStatistics(watchedTagFloors = mapOf(SourceKey.GELBOORU to 4L))
         val plain = backup()
-        fun version(backup: ProfileBackup) = encodedTree(backup)["version"]?.toString()?.toInt()
 
-        assertEquals(4, version(plain.copy(extensionRepos = repos, library = plain.library.copy(series = series))))
-        assertEquals(5, version(plain.copy(extensionRepos = repos, statistics = floors)))
-        assertEquals(5, version(plain.copy(statistics = floors, library = plain.library.copy(series = series))))
+        listOf(
+            plain to 2,
+            plain.copy(statistics = LifetimeStatistics()) to 2,
+            plain.copy(extensionRepos = repos) to 4,
+            plain.copy(statistics = statistics) to 5,
+            plain.copy(extensionRepos = repos, library = plain.library.copy(series = series)) to 4,
+            plain.copy(extensionRepos = repos, statistics = floors) to 5,
+            plain.copy(statistics = floors, library = plain.library.copy(series = series)) to 5,
+        ).forEachIndexed { index, (written, version) ->
+            assertEquals("case $index", version, encodedTree(written)["version"]?.toString()?.toInt())
+        }
+        assertFalse("extensionRepos" in encodedTree(plain))
+        assertEquals(emptyList<ExtensionRepo>(), codec.decode(codec.encode(plain)).extensionRepos)
+        assertEquals(repos, codec.decode(codec.encode(plain.copy(extensionRepos = repos))).extensionRepos)
+        assertEquals(statistics.watchedTagFloors, codec.decode(codec.encode(plain.copy(statistics = statistics))).statistics?.watchedTagFloors)
     }
 
     @Test fun `a chapter's place inside its page is backed up with its page without raising the version (ADR 0024, 0192)`() {

@@ -2,6 +2,8 @@ package com.theoriacodex.app.search.state
 
 import com.theoriacodex.app.search.NhentaiLanguageFilter
 import com.theoriacodex.app.search.SearchAutocompleteResult
+import com.theoriacodex.app.search.UNIFIED_SCOPED_INPUT_BLOCKED_MESSAGE
+import com.theoriacodex.app.search.UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.ImageRef
@@ -420,12 +422,12 @@ class SearchDraftReducerTest {
         val excludedScoped = SearchDraftReducer.addTerm(state(), SearchTerm("najar", SearchFacet.ARTIST, "artist"), excluded = true)
 
         assertFalse(scoped.accepted)
-        assertTrue(scoped.state.validationMessage.orEmpty().contains("specific source"))
+        assertEquals(UNIFIED_SCOPED_INPUT_BLOCKED_MESSAGE, scoped.state.validationMessage)
         assertFalse(excludedScoped.accepted)
         assertTrue(excludedScoped.state.query.draft.excludeTerms.isEmpty())
         assertEquals(listOf(SearchTerm("portable")), restored.state.query.draft.includeTerms)
         assertTrue(restored.state.query.draft.excludeTerms.isEmpty())
-        assertTrue(restored.state.query.validationMessage.orEmpty().contains("removed"))
+        assertEquals(UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE, restored.state.query.validationMessage)
     }
 
     @Test

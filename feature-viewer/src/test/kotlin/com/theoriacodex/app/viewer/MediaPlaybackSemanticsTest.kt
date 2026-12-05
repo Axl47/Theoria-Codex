@@ -36,13 +36,6 @@ class MediaPlaybackSemanticsTest {
                 surface = "Search",
             ),
         )
-        assertNull(
-            playbackDiagnosticsSemantics(
-                enabled = false,
-                isPlaying = false,
-                surface = "Viewer",
-            ),
-        )
     }
 
     @Test

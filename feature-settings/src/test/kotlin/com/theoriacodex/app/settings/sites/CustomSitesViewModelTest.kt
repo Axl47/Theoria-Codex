@@ -85,7 +85,14 @@ class CustomSitesViewModelTest {
         assertNull(owner.state.value.form)
     }
 
-    @Test fun `credentials required shows key fields and re-probes with the entered keys`() = runTest {
+    @Test fun `credentials required shows key fields, says when keys were rejected, and re-probes with the entered keys`() = runTest {
+        val owner = owner()
+        controller.onProbe = {
+            SiteProbeResult.CredentialsRequired(address("danbooru.example"), ProtocolFamily.DANBOORU, rejected = true)
+        }
+        probeAddress(owner, "danbooru.example")
+        assertEquals(AddStage.Credentials(ProtocolFamily.DANBOORU, rejected = true), owner.add.stage)
+
         controller.onProbe = { call ->
             if (call.credentials == null) {
                 SiteProbeResult.CredentialsRequired(address("gelbooru.example"), ProtocolFamily.GELBOORU_02, rejected = false)
@@ -93,7 +100,6 @@ class CustomSitesViewModelTest {
                 supported("gelbooru.example", credentialsRequired = true)
             }
         }
-        val owner = owner()
         probeAddress(owner, "gelbooru.example")
         assertTrue(owner.add.showCredentials)
         assertEquals(AddStage.Credentials(ProtocolFamily.GELBOORU_02, rejected = false), owner.add.stage)
@@ -106,15 +112,6 @@ class CustomSitesViewModelTest {
         owner.onAction(CustomSitesAction.SaveNew)
         runCurrent()
         assertEquals(SiteCredentials("42", "secret"), controller.drafts.single().credentials)
-    }
-
-    @Test fun `rejected keys say so`() = runTest {
-        controller.onProbe = {
-            SiteProbeResult.CredentialsRequired(address("danbooru.example"), ProtocolFamily.DANBOORU, rejected = true)
-        }
-        val owner = owner()
-        probeAddress(owner, "danbooru.example")
-        assertEquals(AddStage.Credentials(ProtocolFamily.DANBOORU, rejected = true), owner.add.stage)
     }
 
     @Test fun `unsupported family names the family`() = runTest {
@@ -136,7 +133,6 @@ class CustomSitesViewModelTest {
         controller.onProbe = { SiteProbeResult.AlreadyBuiltIn("DANBOORU") }
         probeAddress(owner, "danbooru.donmai.us")
         assertEquals(AddStage.Address("Danbooru is already built into Theoria."), owner.add.stage)
-        assertEquals("This site is already built into Theoria.", alreadyBuiltInMessage("NOT_A_SOURCE"))
         owner.onAction(CustomSitesAction.SetAddress("safebooru.org"))
         assertEquals(AddStage.Address(), owner.add.stage)
     }
@@ -156,7 +152,6 @@ class CustomSitesViewModelTest {
         assertTrue(unreachable.all { it.contains("safebooru.org") })
         assertEquals(ProbeFailure.entries.size, unreachable.toSet().size)
         assertEquals(SiteAddressError.entries.size, invalid.filter(String::isNotEmpty).toSet().size)
-        assertEquals("Only HTTPS sites can be added.", invalidAddressMessage(SiteAddressError.NOT_HTTPS))
     }
 
     @Test fun `reconnect asks first, cancel adds nothing, confirm retries with consent`() = runTest {

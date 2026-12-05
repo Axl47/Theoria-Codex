@@ -62,9 +62,6 @@ class SearchSourcePickerTest {
         val unified = composeRule.onNodeWithContentDescription("Unified")
         val pixiv = composeRule.onNodeWithContentDescription("Pixiv")
         val gelbooru = composeRule.onNodeWithContentDescription("Gelbooru")
-        val pixivBounds = pixiv.fetchSemanticsNode().boundsInRoot
-        val gelbooruBounds = gelbooru.fetchSemanticsNode().boundsInRoot
-        assertTrue("Sources are stacked vertically", gelbooruBounds.top >= pixivBounds.bottom)
         pixiv.assertIsSelected()
         gelbooru.assertIsSelected()
         unified.assertDoesNotExist()

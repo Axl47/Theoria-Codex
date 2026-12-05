@@ -12,15 +12,19 @@ class TheoriaApplicationProcessPolicyTest {
         assertTrue(shouldStartAppContainer(false, "com.theoriacodex", "other:developerCopy", true))
         assertFalse(shouldStartAppContainer(false, "com.theoriacodex", null, true))
     }
+
     @Test
-    fun `normal app process always starts durable readiness`() {
-        assertTrue(
-            shouldStartAppContainer(
-                benchmarkFixturesEnabled = true,
-                packageName = "com.theoriacodex",
-                processName = "com.theoriacodex",
-            ),
-        )
+    fun `the normal process and an unknown process identity start durable readiness`() {
+        listOf("com.theoriacodex", null).forEach { processName ->
+            assertTrue(
+                "process $processName",
+                shouldStartAppContainer(
+                    benchmarkFixturesEnabled = true,
+                    packageName = "com.theoriacodex",
+                    processName = processName,
+                ),
+            )
+        }
     }
 
     @Test
@@ -50,17 +54,6 @@ class TheoriaApplicationProcessPolicyTest {
         assertFalse(
             "Fixture process must not invoke the lazy container construction path",
             containerStarts > 0,
-        )
-    }
-
-    @Test
-    fun `unknown process identity fails toward normal initialization`() {
-        assertTrue(
-            shouldStartAppContainer(
-                benchmarkFixturesEnabled = true,
-                packageName = "com.theoriacodex",
-                processName = null,
-            ),
         )
     }
 }

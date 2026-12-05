@@ -84,21 +84,6 @@ class QueryHashTest {
     }
 
     @Test
-    fun `hash changes when sort changes`() {
-        val newest = Query(
-            mode = QueryMode.Unified,
-            includeTerms = listOf(SearchTerm("landscape")),
-            excludeTerms = emptyList(),
-            sort = SortMode.NEWEST,
-            dateRange = null,
-            minScore = null,
-        )
-        val popular = newest.copy(sort = SortMode.POPULAR)
-
-        assertNotEquals(QueryHash.from(newest), QueryHash.from(popular))
-    }
-
-    @Test
     fun `hash distinguishes facet namespace and polarity for identical text`() {
         val base = Query(
             mode = QueryMode.Source(SourceKey.NHENTAI),

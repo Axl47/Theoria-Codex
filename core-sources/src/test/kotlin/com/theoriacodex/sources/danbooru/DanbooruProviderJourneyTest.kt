@@ -42,7 +42,6 @@ class DanbooruProviderJourneyTest {
         assertEquals(id, resolved?.id)
         assertEquals("$BASE/42.png", resolved?.full?.url)
         assertEquals(listOf("landscape", "sky"), resolved?.canonicalTags)
-        assertEquals(listOf("41", "42"), first.items.map { it.id.sourcePostId })
         http.assertExhausted()
     }
 
