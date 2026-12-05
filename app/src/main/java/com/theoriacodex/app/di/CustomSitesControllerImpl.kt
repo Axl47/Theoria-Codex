@@ -102,8 +102,8 @@ internal class CustomSitesControllerImpl(
     private val pendingSetup = MutableStateFlow<SitesRequest?>(null)
     override val setupRequest: StateFlow<SitesRequest?> = pendingSetup.asStateFlow()
 
-    override fun requestSetup(address: String, linkAfterSetup: String?) {
-        pendingSetup.value = SitesRequest.Add(address, linkAfterSetup)
+    override fun requestSetup(address: String, linkAfterSetup: String?, probe: Boolean) {
+        pendingSetup.value = SitesRequest.Add(address, linkAfterSetup, probe)
     }
 
     override fun requestKeyEntry(sourceId: String) {

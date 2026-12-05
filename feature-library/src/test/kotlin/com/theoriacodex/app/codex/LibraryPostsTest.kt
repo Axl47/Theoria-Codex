@@ -16,7 +16,7 @@ class LibraryPostsTest {
         row(SourceKey.DANBOORU, "1", first = 20, last = 30),
     )
 
-    @Test fun `newest first uses each post's latest save and oldest first its earliest (ADR 0243)`() {
+    @Test fun `newest first uses each post's latest save and oldest first its earliest (ADR 0244)`() {
         assertEquals(listOf("PIXIV:1", "IWARA:3", "PIXIV:4", "DANBOORU:1", "DANBOORU:2"), ids(CodexSortMode.NEWEST_SAVED))
         assertEquals(listOf("IWARA:3", "PIXIV:1", "PIXIV:4", "DANBOORU:1", "DANBOORU:2"), ids(CodexSortMode.OLDEST_SAVED))
     }

@@ -15,7 +15,7 @@ class CodexTagIndexModelTest {
     private val sources = listOf(SourceKey.PIXIV, SourceKey.DANBOORU, SourceKey.IWARA, requireNotNull(SourceKey.parse("custom_example_org")))
     private val words = listOf("Long_Hair", "long hair", "LONG  HAIR", "rain", "Rain", "傘", "umbrella", "smile", "-excluded", "solo", " ", "sea_side")
 
-    @Test fun `the index agrees with a per-post reference on random libraries (ADR 0243)`() {
+    @Test fun `the index agrees with a per-post reference on random libraries (ADR 0244)`() {
         repeat(CASES) { case ->
             val random = Random(case)
             val posts = List(random.nextInt(1, 12)) { post(random, it) }

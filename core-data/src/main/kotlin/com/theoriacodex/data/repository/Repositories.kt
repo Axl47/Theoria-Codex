@@ -338,6 +338,7 @@ data class CodexBulkImportResult(
     val codex: Codex,
     val acceptedPosts: Int,
     val insertedMemberships: Int,
+    val newPosts: Set<PostId>,
 )
 
 data class CodexBulkReorderResult(

@@ -41,11 +41,13 @@ class InMemoryCodexLikesTransactions(
         val codex = codices.ensureCodex(codexId, name)
         val uniquePosts = posts.distinctBy(Post::id)
         val before = codices.observeCodexItems(codex.codexId).first().map { it.postId }.toSet()
+        val newPosts = uniquePosts.filter { codices.getPost(it.id) == null }.mapTo(mutableSetOf(), Post::id)
         uniquePosts.forEach { post -> codices.addItem(codex.codexId, post) }
         return CodexBulkImportResult(
             codex = codex,
             acceptedPosts = uniquePosts.size,
             insertedMemberships = uniquePosts.count { post -> post.id !in before },
+            newPosts = newPosts,
         )
     }
 

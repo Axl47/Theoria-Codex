@@ -36,7 +36,7 @@ class CodexTagFilterTest {
         assertEquals(posts, index.filter(posts, emptyList()))
     }
 
-    @Test fun `confident predicted tags find posts in English and join the list but not the chips (ADR 0243)`() {
+    @Test fun `confident predicted tags find posts in English and join the list but not the chips (ADR 0244)`() {
         val umbrella = testPost(sourcePostId = "4", canonicalTags = listOf("傘"), authorName = null)
         val rain = testPost(source = SourceKey.IWARA, sourcePostId = "5", canonicalTags = listOf("雨"), authorName = null)
         val custom = testPost(source = requireNotNull(SourceKey.parse("custom_example_org")), sourcePostId = "6", canonicalTags = listOf("Long_Hair"), authorName = null)
@@ -75,7 +75,7 @@ class CodexTagFilterTest {
         assertEquals(listOf(other), tagged.filter(both, listOf("booru artist")))
     }
 
-    @Test fun `a selected tag that no longer exists keeps its text and matches nothing (ADR 0243)`() {
+    @Test fun `a selected tag that no longer exists keeps its text and matches nothing (ADR 0244)`() {
         assertEquals("ghost", index.label("ghost"))
         assertEquals(emptyList<Any>(), index.filter(posts, listOf("ghost")))
         val filter = CodexTagFilter(index, listOf("fog", "ghost"), {}, sheet = null, onSheetChange = {})

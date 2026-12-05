@@ -31,7 +31,7 @@ class RoomLibraryReadTest {
     @After fun tearDown() = database.close()
 
     @Test
-    fun `library search follows membership and payload writes, with each post's first and last save (ADR 0243)`() = runBlocking {
+    fun `library search follows membership and payload writes, with each post's first and last save (ADR 0244)`() = runBlocking {
         val repository = repository()
         val first = repository.createCodex("First")
         val second = repository.createCodex("Second")

@@ -1,4 +1,4 @@
-# 0243. Codex tag filtering keys Picture Tags beside source tags, and Library search is a Codex screen over every saved post that is never treated as a Codex
+# 0244. Codex tag filtering keys Picture Tags beside source tags, and Library search is a Codex screen over every saved post that is never treated as a Codex
 
 Status: Accepted
 
@@ -32,13 +32,13 @@ Codices with sparse or Japanese tags become searchable in English offline, at th
 
 ## Guarded by
 
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagIndexModelTest.kt`: `the index agrees with a per-post reference on random libraries (ADR 0243)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterTest.kt`: `confident predicted tags find posts in English and join the list but not the chips (ADR 0243)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterTest.kt`: `a selected tag that no longer exists keeps its text and matches nothing (ADR 0243)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterStateTest.kt`: `a restored Picture Tag selection matches once predictions arrive and stops when they go (ADR 0243)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterStateTest.kt`: `a restored source filter is kept while the Codex loads (ADR 0243)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/LibraryPostsTest.kt`: `newest first uses each post's latest save and oldest first its earliest (ADR 0243)`
-- `app/src/test/java/com/theoriacodex/app/ui/LibrarySearchFlowTest.kt`: `the Library holds one profile's saved and liked posts and follows new Codices (ADR 0243)`
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibraryReadTest.kt`: `library search follows membership and payload writes, with each post's first and last save (ADR 0243)`
-- `app/src/test/java/com/theoriacodex/app/ui/LibraryAccessViewModelTest.kt`: `Library search waits for stored settings, keeps its answer for a returning screen and closes when another profile becomes active (ADR 0243)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagIndexModelTest.kt`: `the index agrees with a per-post reference on random libraries (ADR 0244)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterTest.kt`: `confident predicted tags find posts in English and join the list but not the chips (ADR 0244)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterTest.kt`: `a selected tag that no longer exists keeps its text and matches nothing (ADR 0244)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterStateTest.kt`: `a restored Picture Tag selection matches once predictions arrive and stops when they go (ADR 0244)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterStateTest.kt`: `a restored source filter is kept while the Codex loads (ADR 0244)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/LibraryPostsTest.kt`: `newest first uses each post's latest save and oldest first its earliest (ADR 0244)`
+- `app/src/test/java/com/theoriacodex/app/ui/LibrarySearchFlowTest.kt`: `the Library holds one profile's saved and liked posts and follows new Codices (ADR 0244)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibraryReadTest.kt`: `library search follows membership and payload writes, with each post's first and last save (ADR 0244)`
+- `app/src/test/java/com/theoriacodex/app/ui/LibraryAccessViewModelTest.kt`: `Library search waits for stored settings, keeps its answer for a returning screen and closes when another profile becomes active (ADR 0244)`
 - Left to prose: the Viewer's `library:` origin is checked on device, since it depends on navigation and the Viewer route together.

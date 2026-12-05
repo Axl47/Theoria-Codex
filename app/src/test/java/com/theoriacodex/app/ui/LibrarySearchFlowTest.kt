@@ -14,7 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LibrarySearchFlowTest {
-    @Test fun `the Library holds one profile's saved and liked posts and follows new Codices (ADR 0243)`() = runTest {
+    @Test fun `the Library holds one profile's saved and liked posts and follows new Codices (ADR 0244)`() = runTest {
         val repository = InMemoryCodexRepository()
         val other = "second"
         val art = testPost(sourcePostId = "1")

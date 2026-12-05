@@ -21,7 +21,7 @@ class LibraryAccessViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    @Test fun `Library search waits for stored settings, keeps its answer for a returning screen and closes when another profile becomes active (ADR 0243)`() {
+    @Test fun `Library search waits for stored settings, keeps its answer for a returning screen and closes when another profile becomes active (ADR 0244)`() {
         val stored = MutableStateFlow<AppSettings?>(null)
         val gate = LibraryAccessViewModel("second", stored.filterNotNull())
         assertNull(gate.access.value)

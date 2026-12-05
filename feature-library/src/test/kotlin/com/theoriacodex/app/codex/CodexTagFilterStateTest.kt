@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 class CodexTagFilterStateTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun `a restored Picture Tag selection matches once predictions arrive and stops when they go (ADR 0243)`() {
+    @Test fun `a restored Picture Tag selection matches once predictions arrive and stops when they go (ADR 0244)`() {
         val umbrella = testPost(sourcePostId = "1", canonicalTags = listOf("傘"))
         val posts = listOf(umbrella, testPost(sourcePostId = "2", canonicalTags = listOf("sea")))
         val predicted = MutableStateFlow(PredictedTagIndex.Empty)
@@ -65,7 +65,7 @@ class CodexTagFilterStateTest {
         compose.waitUntilSettled(TIMEOUT_MS) { filter?.index?.tags?.map { it.tag }?.let { "sea" in it && "fog" !in it } == true }
     }
 
-    @Test fun `a restored source filter is kept while the Codex loads (ADR 0243)`() {
+    @Test fun `a restored source filter is kept while the Codex loads (ADR 0244)`() {
         var restore by mutableStateOf(FeedFabRestoreState(source = SourceKey.DANBOORU.id))
         var loading by mutableStateOf(true)
         compose.setContent {
