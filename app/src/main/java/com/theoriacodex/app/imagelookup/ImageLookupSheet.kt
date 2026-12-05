@@ -77,7 +77,7 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
             read = { uri -> readIncomingPicture(shell.appContext, uri) },
             analyse = { picture -> pictures?.tagger?.analyzePicture(picture) ?: PictureResult.Unavailable },
             copies = { hash, embedding, modelId -> pictures?.likeness?.copies(hash, embedding, modelId).orEmpty() },
-            resolve = { id -> shell.data.codexRepository.getPost(id) },
+            resolve = { id -> shell.features.offlineMedia.store.find(id) ?: shell.data.codexRepository.getPost(id) },
             baseRates = { pictures?.tagger?.baseRates().orEmpty() },
             modelId = { pictures?.tagger?.modelId },
         )

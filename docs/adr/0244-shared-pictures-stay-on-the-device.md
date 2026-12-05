@@ -27,7 +27,7 @@ in the new profile.
 (animated images give their first frame where the platform decoder reads them), and hashes the same address with
 `localPictureHash`, which uses the Library's own still decode, so identical bytes give identical hashes. The
 bitmap goes only to that hash and to `PictureTagger.analyzePicture`, which runs the local model without storing
-or remembering anything. The hash and embedding go only to the Library similarity engine ([0243](0243-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. Saved matches show only previews already on the phone, so no request reveals which post matched before the person opens one. Only the predicted
+or remembering anything. The hash and embedding go only to the Library similarity engine ([0243](0243-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. Saved matches show only previews already on the phone, preferring a downloaded copy, so no request reveals which post matched before the person opens one. Only the predicted
 tags the person selects leave the device, as an ordinary tag search; per-site term limits decide which single
 sites are offered, and character tags lead so a trimmed unified search keeps them.
 
