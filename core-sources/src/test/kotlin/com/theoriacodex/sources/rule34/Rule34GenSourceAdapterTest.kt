@@ -14,7 +14,7 @@ import org.junit.Test
 
 class Rule34GenSourceAdapterTest {
     @Test
-    fun `search parses cards and next page url`() = runTest {
+    fun `search parses cards, their thumbnail size and next page url (ADR 0052)`() = runTest {
         val httpClient = FakeHttpClient().apply {
             nextGetResponse = SourceHttpResponse(statusCode = 200, body = SAMPLE_RULE34GEN_SEARCH_HTML)
         }
@@ -24,6 +24,7 @@ class Rule34GenSourceAdapterTest {
 
         assertEquals("https://rule34gen.com/search/genshin/", httpClient.lastGet?.url)
         assertEquals("8255", page.items.first().id.sourcePostId)
+        assertEquals(496 to 372, page.items.first().let { it.width to it.height })
         assertEquals(125_000L, page.items.first().durationMs)
         assertEquals("https://rule34gen.com/search/genshin/2/", page.nextPageToken)
     }
@@ -63,6 +64,7 @@ class Rule34GenSourceAdapterTest {
             listOf("$thumbs/o.jpg", "$thumbs/rd.jpg", "$thumbs/src.jpg"),
             page.items.map { it.preview.url },
         )
+        assertEquals(listOf<Int?>(null, null), page.items.map { it.width })
     }
 
     @Test

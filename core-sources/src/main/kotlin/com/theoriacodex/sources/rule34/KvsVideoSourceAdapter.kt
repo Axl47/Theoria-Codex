@@ -170,6 +170,7 @@ class KvsVideoSourceAdapter(
                 message = "${sourceKey.id} page missing playable video URL",
             )
         val videoRef = ImageRef(url = videoUrl, localPath = null, mime = "video/mp4", videoVariants = config.videoVariants())
+        val previewSize = kvsThumbnailSize(previewUrl)
 
         Post(
             id = PostId(source = sourceKey, sourcePostId = id.sourcePostId),
@@ -177,8 +178,8 @@ class KvsVideoSourceAdapter(
             full = videoRef,
             media = listOf(videoRef),
             pageUrl = pageUrl,
-            width = null,
-            height = null,
+            width = previewSize?.first,
+            height = previewSize?.second,
             canonicalTags = tags,
             rawTags = tags,
             authorName = config.string("video_models")
@@ -196,6 +197,8 @@ class KvsVideoSourceAdapter(
         resolvePost(post.id)?.let { resolved ->
             resolved.copy(
                 preview = resolved.preview.takeIf { it.url != null } ?: post.preview,
+                width = resolved.width ?: post.width,
+                height = resolved.height ?: post.height,
                 title = resolved.title ?: post.title,
                 createdAtEpochMs = resolved.createdAtEpochMs ?: post.createdAtEpochMs,
                 durationMs = resolved.durationMs ?: post.durationMs,
@@ -256,13 +259,14 @@ class KvsVideoSourceAdapter(
             val descriptionDoc = parseHtml(item.selectFirst("description")?.text().orEmpty(), baseUrl)
             val imageUrl = descriptionDoc.selectFirst("img")?.attr("abs:src").orEmpty()
             val title = item.selectFirst("title")?.text()?.trim()?.takeIf(String::isNotBlank)
+            val previewSize = kvsThumbnailSize(imageUrl)
             Post(
                 id = PostId(source = sourceKey, sourcePostId = sourcePostId),
                 preview = videoThumbnail(imageUrl.ifBlank { null }),
                 full = null,
                 pageUrl = link,
-                width = null,
-                height = null,
+                width = previewSize?.first,
+                height = previewSize?.second,
                 canonicalTags = emptyList(),
                 rawTags = emptyList(),
                 authorName = null,
@@ -284,6 +288,7 @@ class KvsVideoSourceAdapter(
         previewVideoUrl: String?,
         durationMs: Long? = null,
     ): Post {
+        val previewSize = kvsThumbnailSize(previewUrl)
         return Post(
             id = PostId(source = sourceKey, sourcePostId = sourcePostId),
             preview = videoThumbnail(previewUrl),
@@ -292,8 +297,8 @@ class KvsVideoSourceAdapter(
                 listOf(ImageRef(url = url, localPath = null, mime = "video/mp4"))
             }.orEmpty(),
             pageUrl = pageUrl,
-            width = null,
-            height = null,
+            width = previewSize?.first,
+            height = previewSize?.second,
             canonicalTags = emptyList(),
             rawTags = emptyList(),
             authorName = null,
