@@ -231,13 +231,8 @@ class LibraryVisionBackfillTest {
         val library = Library(emptyList())
         val analysed = mutableListOf<Pattern>()
         val tagger = PictureTagger(readyStore(), library, Pictures(hasStill = { error("no post is read") }), scope, openModel = { _, _ -> PatternModel(analysed) })
-
-        val result = tagger.analyzePicture(Pattern.TOP.bitmap())
-
-        assertTrue(result is PictureResult.Analysed)
-        assertEquals(listOf("solo"), (result as PictureResult.Analysed).tags.map(PredictedTag::tag))
-        assertEquals(listOf(Pattern.TOP), analysed)
-        assertEquals(emptyList<PictureVision>(), library.stored)
+        val result = tagger.analyzePicture(Pattern.TOP.bitmap()) as PictureResult.Analysed
+        assertEquals(listOf("solo") to listOf(Pattern.TOP), result.tags.map(PredictedTag::tag) to analysed)
         assertFalse(backfill(tagger, library).drain())
         assertEquals(emptyList<PictureVision>(), library.stored)
     }
