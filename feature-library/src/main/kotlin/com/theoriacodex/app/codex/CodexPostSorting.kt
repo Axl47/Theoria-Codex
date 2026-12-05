@@ -1,6 +1,7 @@
 package com.theoriacodex.app.codex
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -16,6 +17,7 @@ import com.theoriacodex.app.ui.components.rememberComputedOffMain
 import com.theoriacodex.app.ui.components.SortOption
 import com.theoriacodex.data.repository.CodexPostSortKey
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
@@ -128,9 +130,10 @@ fun rememberSortedCodexPosts(
     sort: CodexSortMode,
     usage: Map<String, CodexUsage>?,
     durationStates: MediaDurationStates,
+    profileId: String = DEFAULT_MAIN_PROFILE_ID,
 ): List<Post>? {
     val durations = rememberCodexPostDurations(posts, sort, durationStates, codexId)
-    return rememberSortedCodexPosts(codexId, posts, sort, usage, durations)
+    return rememberSortedCodexPosts(codexId, posts, sort, usage, durations, profileId)
 }
 
 @Composable
@@ -140,30 +143,39 @@ fun rememberSortedCodexPosts(
     sort: CodexSortMode,
     usage: Map<String, CodexUsage>?,
     durations: Map<PostId, Long>,
+    profileId: String = DEFAULT_MAIN_PROFILE_ID,
 ): List<Post>? = posts?.let {
-    rememberComputedOffMain(posts, sort, usage, durations, section = FeedTraceSections.SORT, retainKey = CodexSortFrames.at("codex-sort:$codexId")) {
-        usage?.let { sortCodexPosts(posts, sort, it, durations) }
+    key(profileId) {
+        val retainKey = CodexSortFrames.at("codex-sort:$profileId:$codexId")
+        rememberComputedOffMain(posts, sort, usage, durations, section = FeedTraceSections.SORT, retainKey = retainKey) {
+            usage?.let { sortCodexPosts(posts, sort, it, durations) }
+        }
     }
 }
 
-internal suspend fun StatisticsRepository.codexPostUsage(codexId: String): Map<String, CodexUsage> =
-    runCatchingPreservingCancellation { observeStatistics().first() }.getOrNull()
+internal suspend fun StatisticsRepository.codexPostUsage(profileId: String, codexId: String): Map<String, CodexUsage> =
+    runCatchingPreservingCancellation { observeLifetime(profileId).first() }.getOrNull()
         ?.codexStatistics?.get(codexId)?.posts.orEmpty()
         .mapValues { (_, post) -> CodexUsage(watchingMs = post.videoMs + post.imageMs, opens = post.opens) }
 
 internal class CodexUsageSnapshots : ViewModel() {
-    val taken = mutableMapOf<String, Map<String, CodexUsage>>()
+    val taken = mutableMapOf<Pair<String, String>, Map<String, CodexUsage>>()
 }
 
 @Composable
 fun rememberCodexPostUsage(
     statistics: StatisticsRepository,
+    profileId: String,
     codexId: String,
     sort: CodexSortMode,
 ): Map<String, CodexUsage>? {
     if (!sort.usesUsage) return emptyMap()
     val snapshots = viewModel<CodexUsageSnapshots>()
-    return produceState(snapshots.taken[codexId], snapshots, codexId) {
-        value = snapshots.taken.getOrPut(codexId) { statistics.codexPostUsage(codexId) }
+    val key = profileId to codexId
+    val loaded = produceState(snapshots.taken[key]?.let { key to it }, snapshots, key) {
+        value = snapshots.taken[key]?.let { key to it }
+        val fetched = snapshots.taken.getOrPut(key) { statistics.codexPostUsage(profileId, codexId) }
+        value = key to fetched
     }.value
+    return loaded?.takeIf { it.first == key }?.second
 }

@@ -41,6 +41,7 @@ import com.theoriacodex.app.ui.routes.CollectRouteEffects
 import com.theoriacodex.app.ui.routes.PixivAuthorizationCallbackEffect
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ShellOwnerHosts(shell: TheoriaShell) {
@@ -162,14 +163,18 @@ internal fun ShellUsageEffect(shell: TheoriaShell, currentRoute: String?, statis
     val homeTabRoute = shell.navigation.homeTabRoute
     val librarySection by shell.data.librarySections.section.collectAsStateWithLifecycle()
     val viewerSession = shell.routes.viewer.current?.session?.collectAsStateWithLifecycle()?.value
+    val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     val category = statisticsUsageCategory(currentRoute, homeTabRoute, librarySection, viewerSession)
-    LaunchedEffect(appUsageTracker, currentRoute, category, statisticsCodexId) {
+    LaunchedEffect(appUsageTracker, activeProfileId, currentRoute, category, statisticsCodexId) {
         appUsageTracker.onCategoryChanged(category)
         if (currentRoute != AppRoute.Viewer) {
-            appUsageTracker.onCodexTargetChanged(
-                statisticsCodexId?.takeIf { currentRoute == AppRoute.CodexDetail }
-                    ?.let { com.theoriacodex.data.repository.CodexUsageTarget(it) },
-            )
+            val target = statisticsCodexId?.takeIf { currentRoute == AppRoute.CodexDetail }?.let { codexId ->
+                val name = com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation {
+                    shell.data.codexRepository.observeCodex(codexId).first()?.name
+                }.getOrNull()
+                com.theoriacodex.data.repository.CodexUsageTarget(codexId, codexName = name)
+            }
+            appUsageTracker.onCodexTargetChanged(target)
         }
     }
 }

@@ -1,8 +1,12 @@
 package com.theoriacodex.app.statistics
 
 import com.theoriacodex.data.repository.CodexPostStatistics
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StatsShareTest {
@@ -93,6 +97,55 @@ class StatsShareTest {
         assertEquals(3L to 2L, comparison.postsInCommon.single().let { it.yourOpens to it.theirOpens })
         assertEquals(2L, comparison.theirs.postOpens)
     }
+
+    private val main = ProfileStatistics(
+        "main", "Main", listOf(summary("system:saved", "Saved", mapOf("PIXIV:1" to CodexPostStatistics("Main Post", opens = 1L)))),
+        ProfileOverallStatistics(watchedPostCount = 2L, savedPostIds = setOf(postId("p1"), postId("p2"))),
+    )
+    private val alt = ProfileStatistics(
+        "alt", "Alt", listOf(summary("system:saved", "Saved", mapOf("PIXIV:99" to CodexPostStatistics("Private Alt Post", opens = 1L)))),
+        ProfileOverallStatistics(watchedPostCount = 100L, savedPostIds = setOf(postId("p2"), postId("p3"))),
+    )
+
+    @Test
+    fun `an unchecked profile leaks neither its overall counts nor its Codices`() {
+        val file = buildStatsShareForProfiles(listOf(main, alt), setOf("main"))
+        val encoded = encodeStatsShare(file)
+
+        assertEquals(2L, file.overall?.postsWatched)
+        assertEquals(2L, file.overall?.postsSaved)
+        assertEquals(listOf("Main Post"), file.codices.orEmpty().flatMap { it?.posts.orEmpty() }.map { it?.label })
+        assertFalse("Private Alt Post" in encoded)
+        assertFalse("PIXIV:99" in encoded)
+    }
+
+    @Test
+    fun `included profiles add their counts and count a post saved in both once`() {
+        val file = buildStatsShareForProfiles(listOf(main, alt), setOf("main", "alt"))
+
+        assertEquals(102L, file.overall?.postsWatched)
+        assertEquals(3L, file.overall?.postsSaved)
+        assertEquals(listOf("Saved", "Saved"), file.codices.orEmpty().map { it?.name })
+    }
+
+    @Test
+    fun `unchecking one profile's Saved Codex keeps the other profile's`() {
+        val file = buildStatsShareForProfiles(
+            listOf(main, alt), setOf("main", "alt"), excludedCodexKeys = setOf(profileCodexShareKey("main", "system:saved")),
+        )
+
+        assertEquals(listOf("Private Alt Post"), file.codices.orEmpty().flatMap { it?.posts.orEmpty() }.map { it?.label })
+    }
+
+    @Test
+    fun `no included profile shares nothing`() {
+        val file = buildStatsShareForProfiles(listOf(main, alt), emptySet())
+
+        assertNull(file.overall)
+        assertTrue(file.codices.orEmpty().isEmpty())
+    }
+
+    private fun postId(id: String) = PostId(SourceKey.PIXIV, id)
 
     private fun summary(id: String, name: String, posts: Map<String, CodexPostStatistics>, watchingMs: Long = 10_000L, entries: Long = 1L) =
         CodexStatisticsSummary(id, name, entries, 0L, watchingMs, posts.values.sumOf { it.opens }, emptyList(), emptyList(), emptyList(), posts)

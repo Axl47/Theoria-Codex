@@ -11,6 +11,7 @@ import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.app.search.state.modeKey
 import com.theoriacodex.app.search.state.queryMode
 import com.theoriacodex.app.source.inPresentationOrder
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.QueryRepository
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.FirstPageStore
@@ -52,6 +53,7 @@ import java.util.LinkedHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
@@ -61,7 +63,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,11 +89,18 @@ class SearchCoordinator(
 ) : SearchExecutionService {
     private val seenTags = SeenTagRecorder(statisticsRepository, tagSuggestionStore, computationDispatcher, seenTagScope)
 
-    private val searchCounts: StateFlow<Map<SearchedTagKey, Long>> = statisticsRepository.observeStatistics()
-        .map { statistics -> statistics.searchesByTag }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val searchCounts: StateFlow<Pair<String, Map<SearchedTagKey, Long>>> = settingsRepository.observeSettings()
+        .map { settings -> settings.activeProfileId }
         .distinctUntilChanged()
-        .catch { emit(emptyMap()) }
-        .stateIn(seenTagScope, SharingStarted.Eagerly, emptyMap())
+        .flatMapLatest { profileId ->
+            statisticsRepository.observeLifetime(profileId)
+                .map { statistics -> profileId to statistics.searchesByTag }
+                .onStart { emit(profileId to emptyMap()) }
+        }
+        .distinctUntilChanged()
+        .catch { emit("" to emptyMap()) }
+        .stateIn(seenTagScope, SharingStarted.Eagerly, "" to emptyMap())
 
     private fun listed(posts: List<Post>) {
         seenTags.record(posts)
@@ -100,7 +111,10 @@ class SearchCoordinator(
         tagSuggestionStore = tagSuggestionStore,
         clock = clock,
         supportedSearchScopes = ::supportedSearchScopes,
-        searchCounts = searchCounts::value,
+        searchCounts = { profileId ->
+            val (owner, counts) = searchCounts.value
+            if (profileId == null || owner == profileId) counts else emptyMap()
+        },
     )
     private val tagCounts = TagCountCoordinator(registry, tagSuggestionStore, ::autocompletePrefixForSource,
         clock = clock, dispatcher = computationDispatcher)
@@ -180,7 +194,20 @@ class SearchCoordinator(
         sourceScope: SearchSourceScope,
         sources: SearchSources,
         onPartial: (suspend (SearchExecutionResult.Success) -> Unit)?,
-    ): SearchExecutionResult = executeRoot(query, sourceScope, sources, onPartial)
+    ): SearchExecutionResult {
+        val actorProfileId = activeProfileId()
+        val attributedPartial: (suspend (SearchExecutionResult.Success) -> Unit)? = onPartial?.let { publish ->
+            { partial -> publish(partial.copy(profileId = actorProfileId)) }
+        }
+        return when (val result = executeRoot(query, sourceScope, sources, attributedPartial)) {
+            is SearchExecutionResult.Success -> result.copy(profileId = actorProfileId)
+            is SearchExecutionResult.Failure -> result.copy(profileId = actorProfileId)
+        }
+    }
+
+    private suspend fun activeProfileId(): String = runCatchingPreservingCancellation {
+        settingsRepository.observeSettings().first().activeProfileId
+    }.getOrDefault(DEFAULT_MAIN_PROFILE_ID)
 
     override suspend fun cachedFirstPage(executionKey: String, sources: Set<SourceKey>): List<Post> =
         firstPageStore?.load(executionKey).orEmpty().filter { it.id.source in sources }.also(fileMirrors::learn)
@@ -432,6 +459,7 @@ class SearchCoordinator(
         }
         if (result.completedSuccessfully) runCatchingPreservingCancellation {
             statisticsRepository.recordSearch(
+                profileId = result.profileId ?: activeProfileId(),
                 sources = result.statuses.filter { it.state != SourceRunState.EXCLUDED }.mapTo(mutableSetOf()) { it.source },
                 terms = result.query.searchedTerms(),
             )

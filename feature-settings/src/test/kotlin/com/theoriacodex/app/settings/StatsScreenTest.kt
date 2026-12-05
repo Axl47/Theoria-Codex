@@ -64,7 +64,7 @@ class StatsScreenTest {
         val codices = listOf(codex("a", "Landscapes", 3_600_000L, posts), codex("b", "Portraits", 60_000L))
         compose.setContent {
             MaterialTheme {
-                StatsSharePreview(listOf(ProfileStatistics("p", "Main", codices)), StatsShareOverall(), "p", StatsActions(share = { shared += it }), { opened += it }, onBack = {})
+                StatsSharePreview(listOf(ProfileStatistics("p", "Main", codices)), "p", StatsActions(share = { shared += it }), { opened += it }, onBack = {})
             }
         }
         compose.onNodeWithText("Landscapes").performScrollTo().performClick()
@@ -92,7 +92,7 @@ class StatsScreenTest {
             ProfileStatistics("alt", "Alt", listOf(codex("b", "Private", 2_000L), codex("system:saved", "Saved", 500L))),
         )
         compose.setContent {
-            MaterialTheme { StatsSharePreview(profiles, StatsShareOverall(), "main", StatsActions(download = { downloaded += it }), {}, onBack = {}) }
+            MaterialTheme { StatsSharePreview(profiles, "main", StatsActions(download = { downloaded += it }), {}, onBack = {}) }
         }
         compose.onNodeWithText("Alt").performClick()
         compose.onNodeWithContentDescription("Include profile Alt").performScrollTo().assertIsOff()
@@ -105,7 +105,7 @@ class StatsScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("Download").performScrollTo().performClick()
         compose.waitUntilSettled(5_000) { downloaded.size == 2 }
-        assertEquals(listOf("Landscapes", "Private", "Saved"), downloaded.last().codices.orEmpty().map { it?.name }.sortedBy { it })
+        assertEquals(listOf("Landscapes", "Private", "Saved", "Saved"), downloaded.last().codices.orEmpty().map { it?.name }.sortedBy { it })
 
         compose.onNodeWithContentDescription("Include overall stats").performScrollTo().performClick()
         compose.waitForIdle()

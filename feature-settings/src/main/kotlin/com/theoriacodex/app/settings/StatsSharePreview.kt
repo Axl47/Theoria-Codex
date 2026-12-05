@@ -39,14 +39,13 @@ import com.theoriacodex.app.statistics.CodexStatisticsSummary
 import com.theoriacodex.app.statistics.ProfileStatistics
 import com.theoriacodex.app.statistics.StatsShareFile
 import com.theoriacodex.app.statistics.StatsShareOverall
-import com.theoriacodex.app.statistics.StatsShareSelection
 import com.theoriacodex.app.statistics.StatsShareTotals
-import com.theoriacodex.app.statistics.allProfileCodices
-import com.theoriacodex.app.statistics.buildStatsShare
-import com.theoriacodex.app.statistics.codexIdsOutsideProfiles
+import com.theoriacodex.app.statistics.buildStatsShareForProfiles
 import com.theoriacodex.app.statistics.compareStats
 import com.theoriacodex.app.statistics.hasShareableActivity
+import com.theoriacodex.app.statistics.profileCodexShareKey
 import com.theoriacodex.app.statistics.shareCodex
+import com.theoriacodex.app.statistics.shareOverallForProfiles
 import com.theoriacodex.app.ui.components.rememberComputedOffMain
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -66,7 +65,6 @@ private fun Set<String>.withMember(key: String, present: Boolean): Set<String> =
 @Composable
 fun StatsSharePreview(
     profiles: List<ProfileStatistics>,
-    overall: StatsShareOverall,
     activeProfileId: String,
     actions: StatsActions,
     onOpenPost: (PostId) -> Unit,
@@ -77,25 +75,27 @@ fun StatsSharePreview(
     var includeOverall by rememberSaveable { mutableStateOf(true) }
     var excludedCodices by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
     var excludedPosts by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
-    var openCodexId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openCodexKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedProfileId by rememberSaveable { mutableStateOf(activeProfileId) }
-    val codices = remember(profiles) { allProfileCodices(profiles) }
-    val openCodex = codices.firstOrNull { it.codexId == openCodexId }
+    val openCodex = remember(profiles, openCodexKey) {
+        profiles.firstNotNullOfOrNull { profile ->
+            profile.codices.firstOrNull { profileCodexShareKey(profile.profileId, it.codexId) == openCodexKey }
+        }
+    }
     if (openCodex != null) {
-        BackHandler { openCodexId = null }
+        BackHandler { openCodexKey = null }
         ShareCodexPosts(
             openCodex, excludedPosts, actions.previewPost, onOpenPost,
             onIncludedChange = { key, included -> excludedPosts = excludedPosts.withMember(key, !included) },
-            onBack = { openCodexId = null },
+            onBack = { openCodexKey = null },
         )
         return
     }
-    val outsideProfiles = remember(profiles, includedProfiles) { codexIdsOutsideProfiles(profiles, includedProfiles) }
+    val overall = remember(profiles, includedProfiles) { shareOverallForProfiles(profiles, includedProfiles) }
     val buildFile = {
-        val selection = StatsShareSelection(excludedCodices + outsideProfiles, excludedPosts)
-        buildStatsShare(codices, selection, name, overall.takeIf { includeOverall })
+        buildStatsShareForProfiles(profiles, includedProfiles, excludedCodices, excludedPosts, name, includeOverall)
     }
-    val file = rememberComputedOffMain(codices, outsideProfiles, excludedCodices, excludedPosts, name, includeOverall, overall) {
+    val file = rememberComputedOffMain(profiles, includedProfiles, excludedCodices, excludedPosts, name, includeOverall) {
         buildFile()
     }
     val totals = remember(file) { compareStats(file, StatsShareFile()).yours }
@@ -113,14 +113,16 @@ fun StatsSharePreview(
             }
         }
         ShareNameCard(name) { name = it.take(60) }
-        ShareOverall(overall, includeOverall) { includeOverall = it }
+        if (overall != null) ShareOverall(overall, includeOverall) { includeOverall = it }
         ShareTotalsCard(totals, codexCount = file.codices.orEmpty().size, profileCount = includedProfiles.size)
         StatTiles("Codex opens" to totals.entries, "Post opens" to totals.postOpens)
-        ShareCodices(
-            selected?.codices.orEmpty(), excludedCodices, outsideProfiles, excludedPosts,
-            onIncludedChange = { id, included -> excludedCodices = excludedCodices.withMember(id, !included) },
-            onOpen = { openCodexId = it },
-        )
+        if (selected != null) {
+            ShareCodices(
+                selected, selected.profileId in includedProfiles, excludedCodices, excludedPosts,
+                onIncludedChange = { key, included -> excludedCodices = excludedCodices.withMember(key, !included) },
+                onOpen = { openCodexKey = it },
+            )
+        }
         ShareButtons(file, buildFile, actions)
     }
 }
@@ -240,14 +242,14 @@ private fun ShareTotalsCard(totals: StatsShareTotals, codexCount: Int, profileCo
 
 @Composable
 private fun ShareCodices(
-    codices: List<CodexStatisticsSummary>,
+    profile: ProfileStatistics,
+    available: Boolean,
     excludedCodices: Set<String>,
-    outsideProfiles: Set<String>,
     excludedPosts: Set<String>,
     onIncludedChange: (String, Boolean) -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    val shareable = remember(codices) { codices.filter { it.hasShareableActivity } }
+    val shareable = remember(profile) { profile.codices.filter { it.hasShareableActivity } }
     StatsSectionTitle("Codices")
     if (shareable.isEmpty()) {
         StatsCaption("No Codex activity to share yet.")
@@ -256,19 +258,19 @@ private fun ShareCodices(
     SettingsGroup(null) {
         shareable.forEachIndexed { index, codex ->
             if (index > 0) SettingsRowDivider()
-            val available = codex.codexId !in outsideProfiles
-            val included = available && codex.codexId !in excludedCodices
+            val key = profileCodexShareKey(profile.profileId, codex.codexId)
+            val included = available && key !in excludedCodices
             val shared = remember(codex, excludedPosts) { shareCodex(codex, excludedPosts) }
             SettingsRow(
                 codex.name,
                 if (included) "${shared.entries} opens · ${formatStatsDuration(shared.watchingMs)} watched" else "Left out",
                 enabled = included,
-                onClick = { onOpen(codex.codexId) },
+                onClick = { onOpen(key) },
                 trailing = {
                     Checkbox(
                         checked = included,
                         enabled = available,
-                        onCheckedChange = { onIncludedChange(codex.codexId, it) },
+                        onCheckedChange = { onIncludedChange(key, it) },
                         modifier = Modifier.semantics { contentDescription = "Include ${codex.name}" },
                     )
                 },

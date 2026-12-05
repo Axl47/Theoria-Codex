@@ -3,6 +3,8 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.app.statistics.statisticsPostKey
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
+import com.theoriacodex.data.repository.ProfileStatisticsSnapshot
 import com.theoriacodex.data.repository.CodexLibrarySort
 import com.theoriacodex.data.repository.CodexLibrarySortKey
 import com.theoriacodex.data.repository.CodexPostSortKey
@@ -19,6 +21,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.next
 import kotlin.random.Random
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -126,12 +129,33 @@ class CodexPostSortingTest {
     }
 
     @Test fun `post usage reads one Codex's watch time and opens`() = runTest {
-        val statistics = InMemoryStatisticsRepository(LifetimeStatistics(codexStatistics = mapOf(
-            "mine" to CodexStatistics(posts = mapOf(
-                key("a") to CodexPostStatistics(opens = 2L, videoMs = 30L, imageMs = 12L),
+        val statistics = InMemoryStatisticsRepository(mapOf(DEFAULT_MAIN_PROFILE_ID to ProfileStatisticsSnapshot(LifetimeStatistics(
+            codexStatistics = mapOf(
+                "mine" to CodexStatistics(posts = mapOf(
+                    key("a") to CodexPostStatistics(opens = 2L, videoMs = 30L, imageMs = 12L),
+                )),
+                "other" to CodexStatistics(posts = mapOf(key("b") to CodexPostStatistics(opens = 7L))),
+            ),
+        ))))
+        assertEquals(
+            mapOf(key("a") to CodexUsage(watchingMs = 42L, opens = 2L)),
+            statistics.codexPostUsage(DEFAULT_MAIN_PROFILE_ID, "mine"),
+        )
+    }
+
+    @Test fun `Main and Alt keep isolated usage for a shared system Codex`() = runTest {
+        fun usage(opens: Long) = ProfileStatisticsSnapshot(LifetimeStatistics(
+            codexStatistics = mapOf(FOLLOWED_CODEX_ID to CodexStatistics(
+                watchingMs = opens * 10L,
+                posts = mapOf(key("a") to CodexPostStatistics(opens = opens)),
             )),
-            "other" to CodexStatistics(posts = mapOf(key("b") to CodexPostStatistics(opens = 7L))),
-        )))
-        assertEquals(mapOf(key("a") to CodexUsage(watchingMs = 42L, opens = 2L)), statistics.codexPostUsage("mine"))
+            codexEntryCounts = mapOf(FOLLOWED_CODEX_ID to opens),
+        ))
+        val statistics = InMemoryStatisticsRepository(mapOf(DEFAULT_MAIN_PROFILE_ID to usage(1L), "alt" to usage(5L)))
+
+        assertEquals(mapOf(key("a") to CodexUsage(opens = 1L)), statistics.codexPostUsage(DEFAULT_MAIN_PROFILE_ID, FOLLOWED_CODEX_ID))
+        assertEquals(mapOf(key("a") to CodexUsage(opens = 5L)), statistics.codexPostUsage("alt", FOLLOWED_CODEX_ID))
+        assertEquals(CodexUsage(10L, 1L), statistics.observeCodexLibraryUsage(DEFAULT_MAIN_PROFILE_ID).first()[FOLLOWED_CODEX_ID])
+        assertEquals(CodexUsage(50L, 5L), statistics.observeCodexLibraryUsage("alt").first()[FOLLOWED_CODEX_ID])
     }
 }

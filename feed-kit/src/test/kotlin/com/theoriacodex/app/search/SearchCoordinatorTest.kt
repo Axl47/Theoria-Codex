@@ -6,6 +6,7 @@ import com.theoriacodex.data.repository.FirstPageStore
 import com.theoriacodex.data.repository.InMemoryQueryRepository
 import com.theoriacodex.data.repository.InMemoryRecentsRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
 import com.theoriacodex.data.repository.RecentSearchKind
@@ -265,7 +266,7 @@ class SearchCoordinatorTest {
         assertEquals(listOf(SourceKey.GELBOORU, SourceKey.PIXIV), recentSearch.sources)
         assertEquals(result.executionKey, recentSearch.queryHash)
         assertEquals(null, queryRepository.observeAppliedQuery("unified").first())
-        val lifetime = statistics.observeStatistics().first()
+        val lifetime = statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
         assertEquals(1L, lifetime.searchCount)
         assertEquals(1L, lifetime.searchesBySource.getValue(SourceKey.PIXIV))
         assertEquals(1L, lifetime.searchesBySource.getValue(SourceKey.GELBOORU))

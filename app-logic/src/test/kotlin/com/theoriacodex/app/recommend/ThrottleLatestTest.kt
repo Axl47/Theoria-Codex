@@ -51,7 +51,7 @@ class ThrottleLatestTest {
         assertNull(affinity.forProfile(profile).watchedBySource[SourceKey.GELBOORU])
 
         repeat(VIEWS) {
-            statistics.recordWatchedPost(SourceKey.GELBOORU, setOf("shared"))
+            statistics.recordWatchedPost(profile, SourceKey.GELBOORU, setOf("shared"))
             advanceTimeBy(100)
         }
         runCurrent()

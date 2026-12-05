@@ -5,6 +5,7 @@ import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.InMemoryCacheRepository
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.domain.model.CodexItem
@@ -134,12 +135,24 @@ class QuickSaveViewModelTest {
         assertNull(owner.lastQuickSave.value)
     }
 
-    private fun owner(): QuickSaveViewModel {
+    @Test fun `For You saves credit the profile that started them`() = runTest(dispatcher) {
+        codices.ensureCodex("target", "Skies")
+        val statistics = InMemoryStatisticsRepository()
+        val owner = owner(statistics)
+
+        owner.quickSave(post, "target", fromForYou = true, profileId = "alt")
+        owner.saveToNew(testPost(sourcePostId = "two"), "Clouds", "alt", fromForYou = true)
+
+        assertEquals(2L, statistics.observeLifetime("alt").first().forYouSaveCount)
+        assertEquals(0L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
+    }
+
+    private fun owner(statistics: InMemoryStatisticsRepository = InMemoryStatisticsRepository()): QuickSaveViewModel {
         val transfer = CodexTransferService(
             codices, InMemoryCodexLikesTransactions(codices = codices), InMemoryCacheRepository(), StubAdapterRegistry(),
             workerDispatcher = dispatcher,
         )
-        val saver = CodexSaver(transfer, codices, InMemoryStatisticsRepository())
+        val saver = CodexSaver(transfer, codices, statistics)
         return QuickSaveViewModel(saver, codices, cacheFullImage = { false }, clock = { 42L }).also { store.put("quick", it) }
     }
 }

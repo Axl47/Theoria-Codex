@@ -105,7 +105,7 @@ class WatchedTagCountsTest {
     }
 
     @Test
-    fun `a version 2 file with an uncapped map loads capped and is written back as version 3 with its floor (ADR 0030)`() = runTest {
+    fun `a version 2 file with an uncapped map loads capped and is written back as version 4 with its floor (ADR 0030)`() = runTest {
         val directory = tempFolder.newFolder("statistics-v2")
         val tags = (1..WATCHED_TAGS_PER_SOURCE + 1).map { StatisticsTagCountRecord("GELBOORU", "tag$it", it.toLong()) }
         val v2 = StatisticsDataStoreFile(
@@ -116,17 +116,22 @@ class WatchedTagCountsTest {
         val scope = newDataStoreScope()
         try {
             val repository = DataStoreStatisticsRepository(directory, scope)
-            val loaded = repository.observeStatistics().first()
+            val loaded = repository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
             assertEquals(WATCHED_TAGS_PER_SOURCE, loaded.watchedByTag.size)
             assertNull(loaded.watchedByTag[StatisticsTagKey(gelbooru, "tag1")])
             assertEquals(2L, loaded.watchedByTag[StatisticsTagKey(gelbooru, "tag2")])
             assertEquals(mapOf(gelbooru to 1L), loaded.watchedTagFloors)
 
-            repository.recordWatchedPost(gelbooru, setOf("tag2"))
+            val legacyYear = repository.observeYear(DEFAULT_MAIN_PROFILE_ID, LEGACY_STATISTICS_YEAR).first()!!.statistics
+            assertEquals(YEARLY_WATCHED_TAGS_PER_SOURCE, legacyYear.watchedByTag.size)
+            assertEquals(mapOf(gelbooru to 3_501L), legacyYear.watchedTagFloors)
+
+            repository.recordWatchedPost(DEFAULT_MAIN_PROFILE_ID, gelbooru, setOf("tag2"))
 
             val stored = DurableJson.parseToJsonElement(directory.resolve(DATASTORE_STATISTICS_FILE_NAME).readText()).jsonObject
             assertEquals(STATISTICS_DATASTORE_SCHEMA_VERSION, stored.getValue("schemaVersion").jsonPrimitive.int)
             val written = DurableJson.decodeFromJsonElement(StatisticsDataStoreFile.serializer(), stored).toDomain()
+                .getValue(DEFAULT_MAIN_PROFILE_ID).lifetime
             assertEquals(mapOf(gelbooru to 1L), written.watchedTagFloors)
             assertEquals(3L, written.watchedByTag[StatisticsTagKey(gelbooru, "tag2")])
         } finally {

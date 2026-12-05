@@ -33,7 +33,7 @@ class DataStoreOpenFailureTest {
             DataStoreSettingsRepository(directory, scope, recoveries).let { Opened(it, it.observeSettings()) }
         },
         DATASTORE_STATISTICS_FILE_NAME to { directory, scope, recoveries ->
-            DataStoreStatisticsRepository(directory, scope, recoveries).let { Opened(it, it.observeStatistics()) }
+            DataStoreStatisticsRepository(directory, scope, recoveries).let { Opened(it, it.observeAllProfiles()) }
         },
         DATASTORE_UI_RESTORE_FILE_NAME to { directory, scope, recoveries ->
             DataStoreUiRestoreRepository(directory, scope, recoveries).let { Opened(it, it.observeViewerLaunchContext()) }

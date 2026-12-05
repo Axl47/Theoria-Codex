@@ -58,14 +58,18 @@ class ProfileBackupService(
                 val sites = siteProfiles.observeProfiles().first()
                 val pins = savedSearches.observeSavedSearches().first()
                 val positions = if (includeRecents) readingPositions.snapshot() else emptyList()
+                val allStatistics = statisticsFor(includeRecents)
                 val library = store.snapshot(includeRecents)
                 if (initialSettings == settings.observeSettings().first() &&
                     sites == siteProfiles.observeProfiles().first() &&
                     pins == savedSearches.observeSavedSearches().first() &&
+                    allStatistics == statisticsFor(includeRecents) &&
                     (!includeRecents || positions == readingPositions.snapshot())
                 ) {
+                    val profileIds = initialSettings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
+                    val profileStatistics = allStatistics?.filterKeys(profileIds::contains)?.takeIf { it.isNotEmpty() }
                     return@withLock codec.encode(
-                        ProfileBackup(clock(), initialSettings, library, pins, positions, statisticsFor(includeRecents), sites, repos),
+                        ProfileBackup(clock(), initialSettings, library, pins, positions, null, sites, repos, profileStatistics),
                     )
                 }
             }
@@ -73,8 +77,8 @@ class ProfileBackupService(
         }
     }
 
-    private suspend fun statisticsFor(includeRecents: Boolean): LifetimeStatistics? =
-        if (includeRecents) statistics?.observeStatistics()?.first() else null
+    private suspend fun statisticsFor(includeRecents: Boolean): Map<String, ProfileStatisticsSnapshot>? =
+        if (includeRecents) statistics?.observeAllProfiles()?.first() else null
 
     suspend fun preview(bytes: ByteArray): BackupPreview {
         if (!isTachiyomiBackup(bytes)) {
@@ -160,7 +164,13 @@ class ProfileBackupService(
             savedSearches.merge(imported.savedSearches)
             readingPositions.merge(imported.readingPositions)
             val sites = siteProfiles.mergeRestored(imported.customSources)
-            imported.statistics?.let { statistics?.mergeRestored(it) }
+            when {
+                imported.profileStatistics != null -> statistics?.mergeRestored(imported.profileStatistics)
+                imported.statistics != null -> statistics?.mergeRestoredLegacy(
+                    imported.statistics,
+                    imported.settings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId },
+                )
+            }
             val repos = extensionRepos?.takeIf { imported.extensionRepos.isNotEmpty() }?.restoreFromBackup(imported.extensionRepos)
             settings.updateSettings {
                 val merged = it.mergeRestoredSettings(imported.settings, pending.applyPreferences)

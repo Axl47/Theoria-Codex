@@ -2,6 +2,7 @@ package com.theoriacodex.app.codex
 
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.codex.transfer.CodexTransferService
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CacheRepository
@@ -58,12 +59,12 @@ class CodexSaveViewModelTest {
         runCurrent()
 
         assertTrue(codices.observeCodexItems("target").first().isEmpty())
-        assertEquals(0L, statistics.observeStatistics().first().forYouSaveCount)
+        assertEquals(0L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
         commit.complete(Unit)
         advanceUntilIdle()
 
         assertEquals(posts.map(Post::id).toSet(), savedIds())
-        assertEquals(1L, statistics.observeStatistics().first().forYouSaveCount)
+        assertEquals(1L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
         assertEquals("2 posts saved to Saved.", owner.effects.first())
     }
 
@@ -84,7 +85,7 @@ class CodexSaveViewModelTest {
 
         assertTrue(savedIds().isEmpty())
         assertEquals(0, cacheCalls)
-        assertEquals(0L, statistics.observeStatistics().first().forYouSaveCount)
+        assertEquals(0L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
         assertEquals("Could not save posts. Please try again.", owner.effects.first())
     }
 
@@ -108,7 +109,7 @@ class CodexSaveViewModelTest {
 
         assertEquals(posts.map(Post::id).toSet(), savedIds())
         assertEquals(posts, fullCopies)
-        assertEquals(1L, statistics.observeStatistics().first().forYouSaveCount)
+        assertEquals(1L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
         assertEquals("Posts saved. Some offline copies could not be cached.", owner.effects.first())
     }
 
@@ -126,7 +127,7 @@ class CodexSaveViewModelTest {
         advanceUntilIdle()
 
         assertEquals(posts.map(Post::id).toSet(), savedIds())
-        assertEquals(1L, statistics.observeStatistics().first().forYouSaveCount)
+        assertEquals(1L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
         assertEquals("2 posts saved to Saved.", owner.effects.first())
     }
 
@@ -136,14 +137,14 @@ class CodexSaveViewModelTest {
         owner.save("target", posts.take(1), cacheFullImage = false, fromForYou = false, newCollectionName = "Saved")
         advanceUntilIdle()
 
-        assertEquals(0L, statistics.observeStatistics().first().forYouSaveCount)
+        assertEquals(0L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
         assertEquals("Post saved to Saved.", owner.effects.first())
     }
 
     @Test
     fun `statistics failure cannot turn committed posts into a save error`() = runTest {
         val failingStatistics = object : StatisticsRepository by statistics {
-            override suspend fun recordForYouSave() = error("statistics unavailable")
+            override suspend fun recordForYouSave(profileId: String) = error("statistics unavailable")
         }
         val owner = owner(statisticsRepository = failingStatistics)
         owner.save("target", posts, cacheFullImage = false, fromForYou = true, newCollectionName = "Saved")

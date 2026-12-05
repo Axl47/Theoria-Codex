@@ -57,6 +57,7 @@ import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.FavoriteTagEntry
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentActivityEntry
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentSearchEntry
@@ -231,7 +232,11 @@ internal fun CodexDestinationStateBoundary(
         }
         CodexContentWarmUp(data, itemCounts, savedSortFor)
         val libraryUsage = if (settings.codexLibrarySort.usesUsage) {
-            rememberRetained("library-usage") { data.statisticsRepository.observeCodexLibraryUsage() }.value
+            key(profile.profileId) {
+                rememberRetained("library-usage:${profile.profileId}") {
+                    data.statisticsRepository.observeCodexLibraryUsage(profile.profileId)
+                }.value
+            }
         } else {
             null
         }
@@ -282,9 +287,10 @@ internal fun CodexDetailDestinationStateBoundary(
     val items by rememberRetained(codexItemsKey(codexId), content) { data.codexRepository.observeCodexItems(codexId) }
     val storeSort = sortMode.storeOrder
     val storedPosts by rememberRetained(codexPostsKey(codexId, storeSort), content) { codexPostsFlow(data, codexId, storeSort) }
-    val usage = rememberCodexPostUsage(data.statisticsRepository, codexId, sortMode)
-    val sortedPosts = rememberSortedCodexPosts(codexId, storedPosts, sortMode, usage, durationStates)
-    val shownPosts = remember(codexId) { ShownPosts() }
+    val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, metadata.settings.activeProfileId)
+    val usage = rememberCodexPostUsage(data.statisticsRepository, statisticsProfileId, codexId, sortMode)
+    val sortedPosts = rememberSortedCodexPosts(codexId, storedPosts, sortMode, usage, durationStates, statisticsProfileId)
+    val shownPosts = remember(statisticsProfileId, codexId) { ShownPosts() }
     sortedPosts?.let { shownPosts.latest = it }
     val posts = shownPosts.latest
     val available by sources.availableSources.collectAsStateWithLifecycle()
@@ -367,8 +373,11 @@ internal fun SaveToCodexDestinationStateBoundary(
                 .observeSaveRelevance(codices.mapTo(linkedSetOf(), Codex::codexId), posts, searchQuery)
         }.collectAsStateWithLifecycle(initialValue = emptyMap())
     }
-    val libraryUsage = produceState(emptyMap<String, CodexUsage>(), data.statisticsRepository) {
-        value = data.statisticsRepository.observeCodexLibraryUsage().first()
+    val libraryUsage = produceState(emptyMap<String, CodexUsage>(), data.statisticsRepository, settings.recommendationProfiles) {
+        value = settings.recommendationProfiles.fold(emptyMap()) { usage, profile ->
+            usage + data.statisticsRepository.observeCodexLibraryUsage(profile.profileId).first()
+                .filterKeys { codexBelongsToProfile(it, profile.profileId) }
+        }
     }
     val lastSavedAt = produceState(emptyMap<String, Long>(), data.codexRepository, collectionIds) {
         value = latestSaveTimes(collectionIds.associateWith { id -> data.codexRepository.observeCodexItems(id).first() })
@@ -514,14 +523,14 @@ private fun FollowedCodexDestinationStateBoundary(
             settings.followedCreators, filters.followedSources.toSet(), filters.followedAuthors.toSet(),
         )
     }
-    val usage = rememberCodexPostUsage(data.statisticsRepository, FOLLOWED_CODEX_ID, sort).orEmpty()
+    val usage = rememberCodexPostUsage(data.statisticsRepository, settings.activeProfileId, FOLLOWED_CODEX_ID, sort)
     val feed = owner.state.collectAsStateWithLifecycle().value
     val reloading = com.theoriacodex.app.codex.rememberNewPostsReload(owner, feed, selected.map { it.marks }, followNewMarks)
     val durations = rememberCodexPostDurations(feed.posts, sort, durationStates, FOLLOWED_CODEX_ID)
-    androidx.compose.runtime.LaunchedEffect(selected, available, sort, usage, durations) {
-        owner.synchronize(selected, available, sort, usage, durations)
+    androidx.compose.runtime.LaunchedEffect(settings.activeProfileId, selected, available, sort, usage, durations) {
+        if (usage != null) owner.synchronize(selected, available, sort, usage, durations)
     }
-    val posts = rememberSortedCodexPosts(FOLLOWED_CODEX_ID, feed.posts, sort, usage, durations).orEmpty()
+    val posts = rememberSortedCodexPosts(FOLLOWED_CODEX_ID, feed.posts, sort, usage, durations, settings.activeProfileId).orEmpty()
     val newPostIds = com.theoriacodex.app.ui.rememberNewPostMarkers(data, FOLLOWED_CODEX_ID, posts, live = followNewMarks) {
         com.theoriacodex.app.codex.savedNewPosts(settings.followedCreators)[FOLLOWED_CODEX_ID].orEmpty()
     }

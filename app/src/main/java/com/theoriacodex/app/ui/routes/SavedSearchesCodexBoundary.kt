@@ -45,14 +45,16 @@ internal fun SavedSearchesCodexBoundary(
         val excluded = filters.excludedSavedSearches.toSet()
         entries.filterNot { it.id in excluded }
     }
-    val usage = rememberCodexPostUsage(data.statisticsRepository, SAVED_SEARCHES_CODEX_ID, sort).orEmpty()
+    val usage = rememberCodexPostUsage(data.statisticsRepository, settings.activeProfileId, SAVED_SEARCHES_CODEX_ID, sort)
     val feed = owner.state.collectAsStateWithLifecycle().value
     val reloading = rememberNewPostsReload(owner, feed, selected.mapNotNull { news.marks[it.id] }, followNewMarks)
     val durations = rememberCodexPostDurations(feed.posts, sort, durationStates, SAVED_SEARCHES_CODEX_ID)
-    LaunchedEffect(selected, settings.runtime, available, sort, usage, durations) {
-        owner.synchronize(selected, settings, available, sort, usage, durations)
+    LaunchedEffect(settings.activeProfileId, selected, settings.runtime, available, sort, usage, durations) {
+        if (usage != null) owner.synchronize(selected, settings, available, sort, usage, durations)
     }
-    val posts = rememberSortedCodexPosts(SAVED_SEARCHES_CODEX_ID, feed.posts, sort, usage, durations).orEmpty()
+    val posts = rememberSortedCodexPosts(
+        SAVED_SEARCHES_CODEX_ID, feed.posts, sort, usage, durations, settings.activeProfileId,
+    ).orEmpty()
     val newPostIds = rememberNewPostMarkers(data, SAVED_SEARCHES_CODEX_ID, posts, live = followNewMarks) {
         savedNewPosts(emptyList(), entries.mapNotNull { news.marks[it.id] })[SAVED_SEARCHES_CODEX_ID].orEmpty()
     }

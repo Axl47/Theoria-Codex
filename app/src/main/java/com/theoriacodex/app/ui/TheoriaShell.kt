@@ -370,8 +370,9 @@ internal class TheoriaShell(
     }
 
     fun recordPostUrlCopy() {
+        val profileId = owners.settings.state.value.activeProfile.profileId
         scope.launch {
-            runCatchingPreservingCancellation { data.statisticsRepository.recordPostUrlCopy() }
+            runCatchingPreservingCancellation { data.statisticsRepository.recordPostUrlCopy(profileId) }
         }
     }
 

@@ -7,9 +7,14 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.ui.statisticsUsageCategory
+import com.theoriacodex.data.repository.CodexUsageTarget
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
+import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
-import com.theoriacodex.data.repository.UsageDurationDelta
+import java.time.Clock
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -23,8 +28,8 @@ class AppUsageTrackerTest {
         val calls = mutableListOf<String>()
         val memory = InMemoryStatisticsRepository()
         val repository = object : StatisticsRepository by memory {
-            override suspend fun addUsageDuration(delta: UsageDurationDelta) {
-                memory.addUsageDuration(delta)
+            override suspend fun addUsage(profileId: String, dailyUsage: List<DailyUsageDuration>, codexTarget: CodexUsageTarget?) {
+                memory.addUsage(profileId, dailyUsage, codexTarget)
                 calls += "usage"
             }
 
@@ -57,7 +62,7 @@ class AppUsageTrackerTest {
         elapsed = 3_000L
         tracker.refreshLiveUsage()
         tracker.awaitIdle()
-        val settled = repository.observeStatistics().first()
+        val settled = repository.observeLifetime(MAIN).first()
         assertEquals(0L, settled.totalForegroundMs)
         assertEquals(0L, settled.history.values.sumOf { it.totalForegroundMs })
         val live = StatisticsProjection.build(settled).withLiveUsage(tracker.liveUsage.value)
@@ -65,10 +70,10 @@ class AppUsageTrackerTest {
         assertEquals(0L, live.history.sumOf { it.browsingMs + it.watchingMs + it.codexMs })
         tracker.onBackground()
         tracker.awaitIdle()
-        val flushed = repository.observeStatistics().first()
+        val flushed = repository.observeLifetime(MAIN).first()
         assertEquals(live.history, StatisticsProjection.build(flushed).history)
         assertEquals(3_000L, flushed.totalForegroundMs)
-        assertEquals(0L, tracker.liveUsage.value.totalMs)
+        assertEquals(0L, tracker.liveUsage.value.delta.totalMs)
         tracker.close()
     }
 
@@ -82,11 +87,11 @@ class AppUsageTrackerTest {
             tracker.awaitIdle()
         }
         tracker.onForeground()
-        target(com.theoriacodex.data.repository.CodexUsageTarget("first"))
+        target(CodexUsageTarget("first"))
         time = 100L
-        target(com.theoriacodex.data.repository.CodexUsageTarget("first", "PIXIV:1", video = true))
+        target(CodexUsageTarget("first", "PIXIV:1", video = true))
         time = 350L
-        target(com.theoriacodex.data.repository.CodexUsageTarget("first", "PIXIV:1"))
+        target(CodexUsageTarget("first", "PIXIV:1"))
         time = 400L
         tracker.onBackground()
         tracker.awaitIdle()
@@ -94,13 +99,13 @@ class AppUsageTrackerTest {
         tracker.onForeground()
         tracker.awaitIdle()
         time = 10_050L
-        target(com.theoriacodex.data.repository.CodexUsageTarget("second"))
+        target(CodexUsageTarget("second"))
         time = 10_100L
         target(null)
         time = 20_000L
         tracker.onBackground()
         tracker.awaitIdle()
-        val stats = repository.observeStatistics().first().codexStatistics
+        val stats = repository.observeLifetime(MAIN).first().codexStatistics
         assertEquals(100L, stats.getValue("first").browsingMs)
         assertEquals(350L, stats.getValue("first").watchingMs)
         assertEquals(250L, stats.getValue("first").posts.getValue("PIXIV:1").videoMs)
@@ -127,8 +132,8 @@ class AppUsageTrackerTest {
         elapsedMs = 2_500L
         tracker.refreshLiveUsage()
         tracker.awaitIdle()
-        assertEquals(2_500L, tracker.liveUsage.value.totalMs)
-        assertEquals(2_500L, tracker.liveUsage.value.browsingMs)
+        assertEquals(2_500L, tracker.liveUsage.value.delta.totalMs)
+        assertEquals(2_500L, tracker.liveUsage.value.delta.browsingMs)
 
         tracker.onCategoryChanged(StatisticsUsageCategory.WATCHING)
         tracker.awaitIdle()
@@ -143,7 +148,7 @@ class AppUsageTrackerTest {
         tracker.onBackground()
         tracker.awaitIdle()
 
-        val statistics = repository.observeStatistics().first()
+        val statistics = repository.observeLifetime(MAIN).first()
         assertEquals(1L, statistics.appOpenCount)
         assertEquals(5_000L, statistics.totalForegroundMs)
         assertEquals(2_500L, statistics.browsingMs)
@@ -154,7 +159,7 @@ class AppUsageTrackerTest {
         val day = statistics.history.values.single()
         assertEquals(listOf(5_000L, 2_500L, 1_500L, 0L, 700L, 300L),
             listOf(day.totalForegroundMs, day.browsingMs, day.watchingMs, day.codexMs, day.readingMs, day.animeMs))
-        assertEquals(0L, tracker.liveUsage.value.totalMs)
+        assertEquals(0L, tracker.liveUsage.value.delta.totalMs)
         tracker.close()
     }
 
@@ -176,12 +181,90 @@ class AppUsageTrackerTest {
         tracker.onBackground()
         tracker.awaitIdle()
 
-        val statistics = repository.observeStatistics().first()
+        val statistics = repository.observeLifetime(MAIN).first()
         assertEquals(2L, statistics.appOpenCount)
         assertEquals(1_500L, statistics.totalForegroundMs)
         assertEquals(0L, statistics.browsingMs)
         assertEquals(0L, statistics.watchingMs)
         assertEquals(0L, statistics.codexMs)
+        tracker.close()
+    }
+
+    @Test
+    fun `a session across New Year splits general and Codex media time into each year (ADR 0030)`() = runTest {
+        var elapsed = 0L
+        val clock = Clock.fixed(LocalDateTime.of(2026, 12, 31, 23, 55).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+        val repository = InMemoryStatisticsRepository(clock = clock)
+        val tracker = AppUsageTracker(repository, this, { elapsed }, tickIntervalMs = 0L, clock = clock)
+        tracker.onCategoryChanged(StatisticsUsageCategory.WATCHING)
+        tracker.onForeground()
+        tracker.onCodexTargetChanged(CodexUsageTarget("codex", "PIXIV:1", video = true))
+        tracker.awaitIdle()
+        elapsed = 900_000L
+        tracker.onBackground()
+        tracker.awaitIdle()
+
+        for ((year, expected) in listOf(2026 to 300_000L, 2027 to 600_000L)) {
+            val statistics = requireNotNull(repository.observeYear(MAIN, year).first()).statistics
+            assertEquals(expected, statistics.totalForegroundMs)
+            assertEquals(expected, statistics.watchingMs)
+            assertEquals(expected, statistics.history.values.single().totalForegroundMs)
+            assertEquals(expected, statistics.codexStatistics.getValue("codex").posts.getValue("PIXIV:1").videoMs)
+        }
+        assertEquals(900_000L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+        tracker.close()
+    }
+
+    @Test
+    fun `switching profiles mid-session closes the old interval and credits later time to the new profile (ADR 0215)`() = runTest {
+        var elapsed = 0L
+        val repository = InMemoryStatisticsRepository()
+        val tracker = AppUsageTracker(repository, this, { elapsed }, tickIntervalMs = 0L)
+        tracker.onForeground()
+        tracker.onCodexTargetChanged(CodexUsageTarget("codex"))
+        tracker.awaitIdle()
+        elapsed = 1_000L
+        tracker.onProfileChanged(ALT)
+        tracker.awaitIdle()
+
+        assertEquals(1_000L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+        assertEquals(1_000L, repository.observeLifetime(MAIN).first().codexStatistics.getValue("codex").browsingMs)
+        assertEquals(ALT, tracker.liveUsage.value.profileId)
+        assertEquals(0L, tracker.liveUsage.value.delta.totalMs)
+
+        elapsed = 3_000L
+        tracker.onBackground()
+        tracker.awaitIdle()
+
+        val main = repository.observeLifetime(MAIN).first()
+        val alt = repository.observeLifetime(ALT).first()
+        assertEquals(listOf(1L, 1_000L), listOf(main.appOpenCount, main.totalForegroundMs))
+        assertEquals(listOf(0L, 2_000L), listOf(alt.appOpenCount, alt.totalForegroundMs))
+        assertEquals(emptyMap<String, Any>(), alt.codexStatistics)
+        tracker.close()
+    }
+
+    @Test
+    fun `a foreground minute is checkpointed to the store without going to the background (ADR 0215)`() = runTest {
+        var elapsed = 0L
+        val repository = InMemoryStatisticsRepository()
+        val tracker = AppUsageTracker(repository, this, { elapsed }, tickIntervalMs = 0L)
+        tracker.onCategoryChanged(StatisticsUsageCategory.WATCHING)
+        tracker.onForeground()
+        tracker.awaitIdle()
+        elapsed = 60_000L
+        tracker.refreshLiveUsage()
+        tracker.awaitIdle()
+
+        assertEquals(60_000L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+        assertEquals(0L, tracker.liveUsage.value.delta.totalMs)
+
+        elapsed = 61_000L
+        tracker.refreshLiveUsage()
+        tracker.awaitIdle()
+
+        assertEquals(60_000L, repository.observeLifetime(MAIN).first().totalForegroundMs)
+        assertEquals(1_000L, tracker.liveUsage.value.delta.totalMs)
         tracker.close()
     }
 
@@ -207,4 +290,9 @@ class AppUsageTrackerTest {
 
     private fun session(stream: ViewerStreamSource, series: ViewerSeries? = null) =
         ViewerSession(emptyList(), ViewerLaunchContext("query", 0, stream, scrollOffsetHint = 0), series = series)
+
+    private companion object {
+        const val MAIN = DEFAULT_MAIN_PROFILE_ID
+        const val ALT = "alt"
+    }
 }

@@ -15,7 +15,15 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.sourceTagKey
 import com.theoriacodex.data.repository.rankedStatisticsPosts
 import com.theoriacodex.data.repository.DailyActivity
+import com.theoriacodex.data.repository.DailyUsageDuration
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
+import com.theoriacodex.data.repository.ScopedUsageDurationDelta
+import com.theoriacodex.data.repository.SearchedTagKey
+import com.theoriacodex.data.repository.StatisticsCoverage
+import com.theoriacodex.data.repository.YearlyStatistics
+import com.theoriacodex.data.repository.computeCoverage
 import com.theoriacodex.data.repository.retainedHistory
+import com.theoriacodex.data.repository.yearHistory
 import com.theoriacodex.data.repository.withDailyUsage
 import java.time.LocalDate
 import java.util.Locale
@@ -74,13 +82,28 @@ data class DailyStatistic(
     val searchCount: Long = 0L,
 )
 
+data class ProfileOverallStatistics(
+    val totalForegroundMs: Long = 0L,
+    val browsingMs: Long = 0L,
+    val watchingMs: Long = 0L,
+    val codexMs: Long = 0L,
+    val readingMs: Long = 0L,
+    val animeMs: Long = 0L,
+    val appOpenCount: Long = 0L,
+    val watchedPostCount: Long = 0L,
+    val savedPostIds: Set<PostId> = emptySet(),
+    val searchCount: Long = 0L,
+)
+
 data class ProfileStatistics(
     val profileId: String,
     val name: String,
     val codices: List<CodexStatisticsSummary>,
+    val overall: ProfileOverallStatistics = ProfileOverallStatistics(),
 )
 
 data class StatisticsSummary(
+    val profileId: String = DEFAULT_MAIN_PROFILE_ID,
     val history: List<DailyStatistic> = emptyList(),
     val codices: List<CodexStatisticsSummary> = emptyList(),
     val profiles: List<ProfileStatistics> = emptyList(),
@@ -113,6 +136,37 @@ data class SavedContentStatistics(
     val tags: List<TagStatistic> = emptyList(),
 )
 
+data class SearchedTagStatistic(
+    val key: SearchedTagKey,
+    val count: Long,
+    val percentage: Int,
+)
+
+data class YearlyStatisticsSummary(
+    val profileId: String,
+    val year: Int,
+    val coverage: StatisticsCoverage = StatisticsCoverage(),
+    val history: List<DailyStatistic> = emptyList(),
+    val codices: List<CodexStatisticsSummary> = emptyList(),
+    val appOpenCount: Long = 0L,
+    val totalForegroundMs: Long = 0L,
+    val browsingMs: Long = 0L,
+    val watchingMs: Long = 0L,
+    val codexMs: Long = 0L,
+    val readingMs: Long = 0L,
+    val animeMs: Long = 0L,
+    val watchedPostCount: Long = 0L,
+    val watchedSources: List<SourceStatistic> = emptyList(),
+    val forYouSaveCount: Long = 0L,
+    val postUrlCopyCount: Long = 0L,
+    val searchCount: Long = 0L,
+    val searchSources: List<SourceStatistic> = emptyList(),
+    val topWatchedTags: List<TagStatistic> = emptyList(),
+    val topSearchedTags: List<SearchedTagStatistic> = emptyList(),
+    val watchedTagFloors: Map<SourceKey, Long> = emptyMap(),
+    val thumbnails: Map<String, String> = emptyMap(),
+)
+
 object StatisticsProjection {
     fun build(
         lifetime: LifetimeStatistics,
@@ -120,6 +174,7 @@ object StatisticsProjection {
         codices: List<Codex> = emptyList(),
         postsByCodex: Map<String, List<Post>> = emptyMap(),
         savedContent: SavedContentStatistics = prepareContent(codices, postsByCodex),
+        profileId: String = DEFAULT_MAIN_PROFILE_ID,
     ): StatisticsSummary {
         val codexUsage = savedContent.codices.map { codex ->
             CodexUsageStatistic(
@@ -129,7 +184,8 @@ object StatisticsProjection {
             )
         }
         return StatisticsSummary(
-            history = dailyRows(lifetime.history.withDailyUsage(liveUsage.dailyUsage)),
+            profileId = profileId,
+            history = dailyRows(lifetime.history.withDailyUsage(liveUsage.dailyUsage).retainedHistory(LocalDate.now())),
             codices = codexStatistics(lifetime, savedContent.codices),
             appOpenCount = lifetime.appOpenCount,
             totalForegroundMs = lifetime.totalForegroundMs.saturatingAdd(liveUsage.totalMs),
@@ -146,7 +202,7 @@ object StatisticsProjection {
             postUrlCopyCount = lifetime.postUrlCopyCount,
             searchCount = lifetime.searchCount,
             searchSources = sourceRows(lifetime.searchesBySource, lifetime.searchCount),
-            topWatchedTags = tagRows(lifetime.watchedByTag, lifetime.watchedPostCount),
+            topWatchedTags = tagRows(lifetime.watchedByTag, lifetime.watchedPostCount, TOP_TAG_LIMIT),
             topSavedTags = savedContent.tags,
             mostUsedCodex = codexUsage.sortedWith(
                 compareByDescending<CodexUsageStatistic> { row -> row.entryCount }
@@ -159,6 +215,67 @@ object StatisticsProjection {
                     .thenBy { row -> row.codexId }
             ).firstOrNull(),
             topCodexSources = savedContent.sources,
+        )
+    }
+
+    fun buildYear(
+        yearly: YearlyStatistics,
+        codices: List<Codex> = emptyList(),
+        liveUsage: ScopedUsageDurationDelta = ScopedUsageDurationDelta(yearly.profileId),
+        topTagLimit: Int = DEFAULT_YEARLY_TOP_TAG_LIMIT,
+    ): YearlyStatisticsSummary {
+        val statistics = yearly.statistics
+        val live = if (liveUsage.profileId == yearly.profileId) {
+            liveUsage.delta.dailyUsage.filter { slice -> slice.date.year == yearly.year }
+        } else {
+            emptyList()
+        }
+        val mergedHistory = statistics.history.withDailyUsage(live).yearHistory(yearly.year).toSortedMap()
+        val totalForegroundMs = statistics.totalForegroundMs.saturatingAdd(live.usageSum { it.totalMs })
+        val browsingMs = statistics.browsingMs.saturatingAdd(live.usageSum { it.browsingMs })
+        val watchingMs = statistics.watchingMs.saturatingAdd(live.usageSum { it.watchingMs })
+        val codexMs = statistics.codexMs.saturatingAdd(live.usageSum { it.codexMs })
+        val readingMs = statistics.readingMs.saturatingAdd(live.usageSum { it.readingMs })
+        val animeMs = statistics.animeMs.saturatingAdd(live.usageSum { it.animeMs })
+        val coverage = if (live.isEmpty()) {
+            yearly.coverage
+        } else {
+            computeCoverage(
+                statistics.copy(
+                    history = mergedHistory,
+                    totalForegroundMs = totalForegroundMs,
+                    browsingMs = browsingMs,
+                    watchingMs = watchingMs,
+                    codexMs = codexMs,
+                    readingMs = readingMs,
+                    animeMs = animeMs,
+                ),
+            )
+        }
+        val limit = topTagLimit.coerceAtLeast(0)
+        return YearlyStatisticsSummary(
+            profileId = yearly.profileId,
+            year = yearly.year,
+            coverage = coverage,
+            history = dailyRows(mergedHistory),
+            codices = yearCodexStatistics(statistics, codices),
+            appOpenCount = statistics.appOpenCount,
+            totalForegroundMs = totalForegroundMs,
+            browsingMs = browsingMs,
+            watchingMs = watchingMs,
+            codexMs = codexMs,
+            readingMs = readingMs,
+            animeMs = animeMs,
+            watchedPostCount = statistics.watchedPostCount,
+            watchedSources = sourceRows(statistics.watchedBySource, statistics.watchedPostCount),
+            forYouSaveCount = statistics.forYouSaveCount,
+            postUrlCopyCount = statistics.postUrlCopyCount,
+            searchCount = statistics.searchCount,
+            searchSources = sourceRows(statistics.searchesBySource, statistics.searchCount),
+            topWatchedTags = tagRows(statistics.watchedByTag, statistics.watchedPostCount, limit),
+            topSearchedTags = searchedTagRows(statistics.searchesByTag, statistics.searchCount, limit),
+            watchedTagFloors = statistics.watchedTagFloors,
+            thumbnails = statistics.thumbnails,
         )
     }
 
@@ -176,7 +293,7 @@ object StatisticsProjection {
             .eachCount()
             .mapValues { (_, count) -> count.toLong() }
         return SavedContentStatistics(codices, savedCount, sourceRows(savedSourceCounts, savedCount),
-            tagRows(savedTagCounts, savedCount))
+            tagRows(savedTagCounts, savedCount, TOP_TAG_LIMIT))
     }
 
     private fun sourceRows(counts: Map<SourceKey, Long>, denominator: Long): List<SourceStatistic> {
@@ -188,22 +305,37 @@ object StatisticsProjection {
             .toList()
     }
 
-    private fun tagRows(counts: Map<StatisticsTagKey, Long>, denominator: Long): List<TagStatistic> {
+    private fun tagRows(counts: Map<StatisticsTagKey, Long>, denominator: Long, limit: Int): List<TagStatistic> {
         return counts.entries.asSequence()
             .filter { (key, count) -> key.tag.isNotBlank() && count > 0L }
             .sortedWith(compareByDescending<Map.Entry<StatisticsTagKey, Long>> { entry -> entry.value }
                 .thenBy { entry -> entry.key.source.id }
                 .thenBy { entry -> entry.key.tag })
-            .take(TOP_TAG_LIMIT)
+            .take(limit)
             .map { (key, count) -> TagStatistic(key, count, percentage(count, denominator)) }
             .toList()
     }
+
+    private fun searchedTagRows(counts: Map<SearchedTagKey, Long>, denominator: Long, limit: Int): List<SearchedTagStatistic> =
+        counts.entries.asSequence()
+            .filter { (key, count) -> key.term.value.isNotBlank() && count > 0L }
+            .sortedWith(compareByDescending<Map.Entry<SearchedTagKey, Long>> { entry -> entry.value }
+                .thenBy { entry -> entry.key.source.id }
+                .thenBy { entry -> entry.key.term.facet }
+                .thenBy { entry -> entry.key.term.sourceNamespace.orEmpty() }
+                .thenBy { entry -> entry.key.term.value })
+            .take(limit)
+            .map { (key, count) -> SearchedTagStatistic(key, count, percentage(count, denominator)) }
+            .toList()
 }
+
+fun StatisticsSummary.withLiveUsage(usage: ScopedUsageDurationDelta): StatisticsSummary =
+    if (usage.profileId != profileId) this else withLiveUsage(usage.delta)
 
 fun StatisticsSummary.withLiveUsage(usage: UsageDurationDelta): StatisticsSummary = copy(
     history = dailyRows(history.associate { it.date to DailyActivity(it.appOpenCount, it.totalForegroundMs,
         it.browsingMs, it.watchingMs, it.codexMs, it.readingMs, it.animeMs, it.watchedPostCount, it.searchCount) }
-        .withDailyUsage(usage.dailyUsage)),
+        .withDailyUsage(usage.dailyUsage).retainedHistory(LocalDate.now())),
     totalForegroundMs = totalForegroundMs.saturatingAdd(usage.totalMs),
     browsingMs = browsingMs.saturatingAdd(usage.browsingMs),
     watchingMs = watchingMs.saturatingAdd(usage.watchingMs),
@@ -242,22 +374,48 @@ private fun Long.saturatingAdd(delta: Long): Long {
     return if (this > Long.MAX_VALUE - normalizedDelta) Long.MAX_VALUE else this + normalizedDelta
 }
 
+private fun List<DailyUsageDuration>.usageSum(counter: (UsageDurationDelta) -> Long): Long =
+    fold(0L) { sum, slice -> sum.saturatingAdd(counter(slice.usage)) }
+
 private const val TOP_TAG_LIMIT = 5
+const val DEFAULT_YEARLY_TOP_TAG_LIMIT = 10
+
+private val SYSTEM_CODEX_NAMES = mapOf(
+    "system:saved" to "Saved",
+    "system:followed" to "Followed",
+    "system:saved-searches" to "Saved Searches",
+)
+private const val DELETED_CODEX_NAME = "Deleted Codex"
+
+private val CODEX_SUMMARY_ORDER = compareByDescending<CodexStatisticsSummary> { it.watchingMs }
+    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.codexId }
 
 fun codexStatistics(lifetime: LifetimeStatistics, codices: List<Codex>): List<CodexStatisticsSummary> =
-    codices.map { codex ->
-        val stats = lifetime.codexStatistics[codex.codexId] ?: CodexStatistics()
-        CodexStatisticsSummary(
-            codex.codexId, codex.name, lifetime.codexEntryCounts[codex.codexId] ?: 0L,
-            stats.browsingMs, stats.watchingMs, stats.posts.values.sumOf { it.opens },
-            codexPostRows(stats.posts, lifetime.thumbnails) { it.opens },
-            codexPostRows(stats.posts, lifetime.thumbnails) { it.videoMs },
-            codexPostRows(stats.posts, lifetime.thumbnails) { it.imageMs },
-            stats.posts,
-            lifetime.thumbnails,
-        )
-    }.sortedWith(compareByDescending<CodexStatisticsSummary> { it.watchingMs }
-        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.codexId })
+    codices.map { codex -> codexSummary(lifetime, codex.codexId, codex.name) }.sortedWith(CODEX_SUMMARY_ORDER)
+
+private fun yearCodexStatistics(statistics: LifetimeStatistics, codices: List<Codex>): List<CodexStatisticsSummary> {
+    val liveNames = codices.associate { it.codexId to it.name }
+    return (statistics.codexStatistics.keys + statistics.codexEntryCounts.keys).map { codexId ->
+        val name = liveNames[codexId]?.takeIf(String::isNotBlank)
+            ?: statistics.codexStatistics[codexId]?.name?.takeIf(String::isNotBlank)
+            ?: SYSTEM_CODEX_NAMES[codexId]
+            ?: DELETED_CODEX_NAME
+        codexSummary(statistics, codexId, name)
+    }.sortedWith(CODEX_SUMMARY_ORDER)
+}
+
+private fun codexSummary(statistics: LifetimeStatistics, codexId: String, name: String): CodexStatisticsSummary {
+    val stats = statistics.codexStatistics[codexId] ?: CodexStatistics()
+    return CodexStatisticsSummary(
+        codexId, name, statistics.codexEntryCounts[codexId] ?: 0L,
+        stats.browsingMs, stats.watchingMs, stats.posts.values.sumOf { it.opens },
+        codexPostRows(stats.posts, statistics.thumbnails) { it.opens },
+        codexPostRows(stats.posts, statistics.thumbnails) { it.videoMs },
+        codexPostRows(stats.posts, statistics.thumbnails) { it.imageMs },
+        stats.posts,
+        statistics.thumbnails,
+    )
+}
 
 private fun codexPostRows(
     posts: Map<String, CodexPostStatistics>,
@@ -277,7 +435,7 @@ fun statisticsCodexId(context: ViewerLaunchContext?): String? =
 fun statisticsPostKey(id: PostId): String = "${id.source.id}:${id.sourcePostId}"
 
 private fun dailyRows(history: Map<LocalDate, DailyActivity>): List<DailyStatistic> =
-    history.retainedHistory(LocalDate.now()).map { (date, day) -> DailyStatistic(
+    history.map { (date, day) -> DailyStatistic(
         date, day.appOpenCount, day.totalForegroundMs, day.browsingMs, day.watchingMs,
         day.codexMs, day.readingMs, day.animeMs, day.watchedPostCount, day.searchCount,
     ) }

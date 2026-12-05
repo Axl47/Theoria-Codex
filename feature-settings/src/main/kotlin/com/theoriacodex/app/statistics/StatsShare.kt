@@ -79,12 +79,27 @@ fun StatisticsSummary.shareOverall() = StatsShareOverall(
     searches = searchCount,
 )
 
-fun allProfileCodices(profiles: List<ProfileStatistics>): List<CodexStatisticsSummary> =
-    profiles.flatMap { it.codices }.distinctBy { it.codexId }
+fun profileCodexShareKey(profileId: String, codexId: String): String = "$profileId\u0000$codexId"
 
-internal fun codexIdsOutsideProfiles(profiles: List<ProfileStatistics>, included: Set<String>): Set<String> {
-    val reachable = profiles.filter { it.profileId in included }.flatMapTo(hashSetOf()) { profile -> profile.codices.map { it.codexId } }
-    return allProfileCodices(profiles).mapTo(hashSetOf()) { it.codexId } - reachable
+internal fun Long.saturatingPlus(delta: Long): Long =
+    if (delta > 0L && this > Long.MAX_VALUE - delta) Long.MAX_VALUE else this + delta
+
+fun shareOverallForProfiles(profiles: List<ProfileStatistics>, includedProfileIds: Set<String>): StatsShareOverall? {
+    val selected = profiles.filter { it.profileId in includedProfileIds }
+    if (selected.isEmpty()) return null
+    fun sum(value: (ProfileOverallStatistics) -> Long) = selected.fold(0L) { total, profile -> total.saturatingPlus(value(profile.overall)) }
+    return StatsShareOverall(
+        timeInAppMs = sum { it.totalForegroundMs },
+        browsingMs = sum { it.browsingMs },
+        watchingMs = sum { it.watchingMs },
+        codexMs = sum { it.codexMs },
+        readingMs = sum { it.readingMs },
+        animeMs = sum { it.animeMs },
+        appOpens = sum { it.appOpenCount },
+        postsWatched = sum { it.watchedPostCount },
+        postsSaved = selected.flatMapTo(HashSet()) { it.overall.savedPostIds }.size.toLong(),
+        searches = sum { it.searchCount },
+    )
 }
 
 internal val CodexStatisticsSummary.hasShareableActivity: Boolean
@@ -118,6 +133,25 @@ internal fun buildStatsShare(
     codices = codices.filter { it.hasShareableActivity && it.codexId !in selection.excludedCodexIds }
         .map { shareCodex(it, selection.excludedPostKeys) },
     overall = overall,
+)
+
+internal fun buildStatsShareForProfiles(
+    profiles: List<ProfileStatistics>,
+    includedProfileIds: Set<String>,
+    excludedCodexKeys: Set<String> = emptySet(),
+    excludedPostKeys: Set<String> = emptySet(),
+    name: String? = null,
+    includeOverall: Boolean = true,
+): StatsShareFile = StatsShareFile(
+    format = STATS_SHARE_FORMAT,
+    version = STATS_SHARE_VERSION,
+    name = name?.trim()?.takeIf(String::isNotEmpty),
+    codices = profiles.filter { it.profileId in includedProfileIds }.flatMap { profile ->
+        profile.codices.filter { codex ->
+            codex.hasShareableActivity && profileCodexShareKey(profile.profileId, codex.codexId) !in excludedCodexKeys
+        }.map { shareCodex(it, excludedPostKeys) }
+    },
+    overall = if (includeOverall) shareOverallForProfiles(profiles, includedProfileIds) else null,
 )
 
 fun encodeStatsShare(file: StatsShareFile): String = DurableJson.encodeToString(StatsShareFile.serializer(), file)

@@ -231,9 +231,17 @@ data class CodexStatistics(
     @SerialName("browsingMs") val browsingMs: Long = 0L,
     @SerialName("watchingMs") val watchingMs: Long = 0L,
     @SerialName("posts") val posts: Map<String, CodexPostStatistics> = emptyMap(),
+    @SerialName("name") val name: String? = null,
 )
 
-data class CodexUsageTarget(val codexId: String, val postKey: String? = null, val video: Boolean = false)
+const val DEFAULT_MAIN_PROFILE_ID = "profile-main"
+
+data class CodexUsageTarget(
+    val codexId: String,
+    val postKey: String? = null,
+    val video: Boolean = false,
+    val codexName: String? = null,
+)
 
 data class LifetimeStatistics(
     val thumbnails: Map<String, String> = emptyMap(),
@@ -259,24 +267,52 @@ data class LifetimeStatistics(
     val forYouSaveCount: Long = 0L,
     val postUrlCopyCount: Long = 0L,
     val codexEntryCounts: Map<String, Long> = emptyMap(),
+    val hasUndatedLegacyActivity: Boolean = false,
 )
 
-data class CodexPostOpen(val codexId: String, val postKey: String, val label: String)
+data class CodexPostOpen(val codexId: String, val postKey: String, val label: String, val codexName: String? = null)
+
+data class StatisticsCoverage(
+    val firstDatedActivity: java.time.LocalDate? = null,
+    val lastDatedActivity: java.time.LocalDate? = null,
+    val recordedDays: Int = 0,
+    val hasUndatedLegacyActivity: Boolean = false,
+)
+
+data class YearlyStatistics(
+    val profileId: String,
+    val year: Int,
+    val statistics: LifetimeStatistics = LifetimeStatistics(),
+    val coverage: StatisticsCoverage = StatisticsCoverage(),
+)
+
+data class ProfileStatisticsSnapshot(
+    val lifetime: LifetimeStatistics = LifetimeStatistics(),
+    val years: Map<Int, YearlyStatistics> = emptyMap(),
+)
+
+data class ScopedUsageDurationDelta(
+    val profileId: String = DEFAULT_MAIN_PROFILE_ID,
+    val delta: UsageDurationDelta = UsageDurationDelta(),
+)
 
 interface StatisticsRepository {
     suspend fun recordPostAvailable(post: Post) = Unit
-    fun observeStatistics(): Flow<LifetimeStatistics>
-    suspend fun addCodexUsage(target: CodexUsageTarget, durationMs: Long)
-    suspend fun recordCodexPostOpen(codexId: String, postKey: String, label: String)
-    suspend fun recordAppOpen()
-    suspend fun addUsageDuration(delta: UsageDurationDelta)
-    suspend fun recordWatchedPost(source: SourceKey, tags: Set<String>, codexOpen: CodexPostOpen? = null)
-    suspend fun recordSearch(sources: Set<SourceKey>, terms: Set<SearchTerm> = emptySet())
-    suspend fun seedSearchedTags(recentSearches: List<RecentSearchEntry>)
-    suspend fun recordForYouSave()
-    suspend fun recordPostUrlCopy()
-    suspend fun recordCodexEntry(codexId: String)
-    suspend fun mergeRestored(imported: LifetimeStatistics)
+    fun observeLifetime(profileId: String): Flow<LifetimeStatistics>
+    fun observeAvailableYears(profileId: String): Flow<List<Int>>
+    fun observeYear(profileId: String, year: Int): Flow<YearlyStatistics?>
+    fun observeAllProfiles(): Flow<Map<String, ProfileStatisticsSnapshot>>
+    suspend fun addUsage(profileId: String, dailyUsage: List<DailyUsageDuration>, codexTarget: CodexUsageTarget? = null)
+    suspend fun recordCodexPostOpen(profileId: String, codexId: String, postKey: String, label: String, codexName: String? = null)
+    suspend fun recordAppOpen(profileId: String)
+    suspend fun recordWatchedPost(profileId: String, source: SourceKey, tags: Set<String>, codexOpen: CodexPostOpen? = null)
+    suspend fun recordSearch(profileId: String, sources: Set<SourceKey>, terms: Set<SearchTerm> = emptySet())
+    suspend fun recordForYouSave(profileId: String)
+    suspend fun recordPostUrlCopy(profileId: String)
+    suspend fun recordCodexEntry(profileId: String, codexId: String, codexName: String? = null)
+    suspend fun deleteProfileStatistics(profileId: String)
+    suspend fun mergeRestored(imported: Map<String, ProfileStatisticsSnapshot>)
+    suspend fun mergeRestoredLegacy(imported: LifetimeStatistics, allowedProfileIds: Set<String>? = null)
     suspend fun flush()
 }
 
@@ -427,7 +463,7 @@ data class FavoriteTagEntry(
 }
 
 private val DEFAULT_RECOMMENDATION_PROFILES = listOf(
-    RecommendationProfile(profileId = "profile-main", name = "Main"),
+    RecommendationProfile(profileId = DEFAULT_MAIN_PROFILE_ID, name = "Main"),
     RecommendationProfile(profileId = "profile-alt", name = "Alt"),
 )
 

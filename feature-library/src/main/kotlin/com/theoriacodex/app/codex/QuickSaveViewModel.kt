@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.codex.transfer.CodexSaveResult
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -22,13 +23,29 @@ class QuickSaveViewModel(
     private val last = MutableStateFlow<QuickSaveRecord?>(null)
     val lastQuickSave: StateFlow<QuickSaveRecord?> = last.asStateFlow()
 
-    suspend fun quickSave(post: Post, codexId: String, fromForYou: Boolean): QuickSaveRecord? = save(post, codexId, fromForYou, newName = null)
+    suspend fun quickSave(
+        post: Post,
+        codexId: String,
+        fromForYou: Boolean,
+        profileId: String = ProfileLibraryIds.ownerOf(codexId),
+    ): QuickSaveRecord? = save(post, codexId, profileId, fromForYou, newName = null)
 
-    suspend fun saveToNew(post: Post, name: String, profileId: String, fromForYou: Boolean): QuickSaveRecord? =
-        save(post, profileScopedCodexId(profileId), fromForYou, newName = name)
+    suspend fun saveToNew(
+        post: Post,
+        name: String,
+        profileId: String,
+        fromForYou: Boolean,
+        statisticsProfileId: String = profileId,
+    ): QuickSaveRecord? = save(post, profileScopedCodexId(profileId), statisticsProfileId, fromForYou, newName = name)
 
-    private suspend fun save(post: Post, codexId: String, fromForYou: Boolean, newName: String?): QuickSaveRecord? = viewModelScope.async {
-        val result = saver.save(codexId, listOf(post), cacheFullImage(), fromForYou, newCollectionName = newName)
+    private suspend fun save(
+        post: Post,
+        codexId: String,
+        profileId: String,
+        fromForYou: Boolean,
+        newName: String?,
+    ): QuickSaveRecord? = viewModelScope.async {
+        val result = saver.save(codexId, listOf(post), cacheFullImage(), fromForYou, newCollectionName = newName, profileId = profileId)
         if (result !is CodexSaveResult.Success && newName != null) runCatchingPreservingCancellation { codices.deleteCodexIfEmpty(codexId) }
         (result as? CodexSaveResult.Success)?.let { saved ->
             val membership = if (saved.inserted == 1) membershipSavedAt(codexId, post.id) else null

@@ -31,8 +31,8 @@ internal val CodexLibrarySort.usesItemCounts: Boolean
 val CodexLibrarySort.usesUsage: Boolean
     get() = choice.key == CodexLibrarySortKey.WATCH_TIME || choice.key == CodexLibrarySortKey.OPENS
 
-fun StatisticsRepository.observeCodexLibraryUsage(): Flow<Map<String, CodexUsage>> =
-    observeStatistics()
+fun StatisticsRepository.observeCodexLibraryUsage(profileId: String): Flow<Map<String, CodexUsage>> =
+    observeLifetime(profileId)
         .map { statistics ->
             (statistics.codexStatistics.keys + statistics.codexEntryCounts.keys).associateWith { codexId ->
                 CodexUsage(

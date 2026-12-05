@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.codex.transfer.CodexSaveResult
 import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.channels.Channel
@@ -26,9 +27,10 @@ class CodexSaveViewModel(
         cacheFullImage: Boolean,
         fromForYou: Boolean,
         newCollectionName: String? = null,
+        profileId: String = ProfileLibraryIds.ownerOf(codexId),
     ) {
         viewModelScope.launch {
-            val result = saver.save(codexId, posts, cacheFullImage, fromForYou, newCollectionName)
+            val result = saver.save(codexId, posts, cacheFullImage, fromForYou, newCollectionName, profileId)
             val codexName = if (result is CodexSaveResult.Success) {
                 saver.codexName(codexId) ?: newCollectionName ?: "Codex"
             } else "Codex"

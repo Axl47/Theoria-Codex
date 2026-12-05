@@ -21,6 +21,8 @@ import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.ViewerRestorationRequest
 import com.theoriacodex.app.viewer.prepareViewerPostsForLaunch
 import com.theoriacodex.data.repository.CodexPostOpen
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.ReadingPosition
 import com.theoriacodex.data.repository.ViewerLaunchContext
@@ -244,19 +246,29 @@ internal class ViewerRouteWorkflow(
         viewedMediaNumber: Int,
         session: ViewerSession?,
     ) = withContext(NonCancellable) {
+        val activeProfileId = runCatchingPreservingCancellation {
+            data.settingsRepository.observeSettings().first().activeProfileId
+        }.getOrDefault(DEFAULT_MAIN_PROFILE_ID)
+        val openedCodexId = statisticsCodexId(session?.context)
+        val codexName = openedCodexId?.let { codexId ->
+            runCatchingPreservingCancellation { data.codexRepository.observeCodex(codexId).first()?.name }.getOrNull()
+        }
         recordings.withLock {
             if (recordSeriesPage(post, viewedMediaNumber, session)) return@withLock
             val origin = historyOrigin(session?.context)
             recordReadingPosition(post, viewedMediaNumber, session)
             runCatchingPreservingCancellation { data.statisticsRepository.recordPostAvailable(post) }
-            val codexOpen = statisticsCodexId(session?.context)?.let { codexId ->
+            val codexOpen = openedCodexId?.let { codexId ->
                 CodexPostOpen(
                     codexId, statisticsPostKey(post.id),
                     post.title?.takeIf(String::isNotBlank) ?: "${post.id.source.displayName()} ${post.id.sourcePostId}",
+                    codexName,
                 )
             }
+            val profileId = openedCodexId?.let { ProfileLibraryIds.statisticsOwner(it, activeProfileId) } ?: activeProfileId
             runCatchingPreservingCancellation {
                 data.statisticsRepository.recordWatchedPost(
+                    profileId = profileId,
                     source = post.id.source,
                     tags = statisticsTagsForPost(post),
                     codexOpen = codexOpen,

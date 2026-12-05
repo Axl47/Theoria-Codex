@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -195,8 +196,17 @@ fun TagAffinityInputs.respellChosen(spell: (String) -> String?): TagAffinityInpu
     return copy(explicit = chosen, interest = weights)
 }
 
-class SharedTagAffinity internal constructor(private val byProfile: SharedFlow<Pair<String, TagAffinityInputs>>, scope: CoroutineScope) {
-    val latest: StateFlow<TagAffinityInputs> = byProfile.map { it.second }.stateIn(scope, SharingStarted.Lazily, TagAffinityInputs.Empty)
+class SharedTagAffinity internal constructor(
+    private val byProfile: SharedFlow<Pair<String, TagAffinityInputs>>,
+    scope: CoroutineScope,
+    activeProfileIds: Flow<String> = byProfile.map { it.first },
+) {
+    val latest: StateFlow<TagAffinityInputs> = combine(
+        activeProfileIds,
+        byProfile.onStart { emit("" to TagAffinityInputs.Empty) },
+    ) { active, (owner, inputs) ->
+        if (owner == active) inputs else TagAffinityInputs.Empty
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.Lazily, TagAffinityInputs.Empty)
 
     suspend fun forProfile(profileId: String): TagAffinityInputs = byProfile.first { it.first == profileId }.second
 }
@@ -212,16 +222,17 @@ fun shareTagAffinityInputs(
     predicted: Flow<PredictedTagIndex> = flowOf(PredictedTagIndex.Empty),
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ): SharedTagAffinity {
-    val watched = statistics.observeStatistics()
-        .throttleLatest(TAG_AFFINITY_STATISTICS_PERIOD)
-        .map {
-            LifetimeStatistics(
-                watchedBySource = it.watchedBySource, watchedByTag = it.watchedByTag, watchedTagFloors = it.watchedTagFloors,
-                searchesByTag = it.searchesByTag,
-            )
-        }
-        .distinctUntilChanged()
-    val byProfile = settings.observeSettings().map { it.activeProfileId }.distinctUntilChanged().flatMapLatest { profileId ->
+    val activeProfileIds = settings.observeSettings().map { it.activeProfileId }.distinctUntilChanged()
+    val byProfile = activeProfileIds.flatMapLatest { profileId ->
+        val watched = statistics.observeLifetime(profileId)
+            .throttleLatest(TAG_AFFINITY_STATISTICS_PERIOD)
+            .map {
+                LifetimeStatistics(
+                    watchedBySource = it.watchedBySource, watchedByTag = it.watchedByTag, watchedTagFloors = it.watchedTagFloors,
+                    searchesByTag = it.searchesByTag,
+                )
+            }
+            .distinctUntilChanged()
         val savedTags = settings.observeSettings()
             .map { it.favoriteTagsByProfile[profileId].orEmpty().flatMap { entry -> entry.tags } }.distinctUntilChanged()
         val libraryPosts = codex.observeCodices().map { codices ->
@@ -241,7 +252,11 @@ fun shareTagAffinityInputs(
         delay(retryDelayMs(attempt))
         true
     }
-    return SharedTagAffinity(byProfile.distinctUntilChanged().flowOn(computationDispatcher).shareIn(scope, SharingStarted.Lazily, replay = 1), scope)
+    return SharedTagAffinity(
+        byProfile.distinctUntilChanged().flowOn(computationDispatcher).shareIn(scope, SharingStarted.Lazily, replay = 1),
+        scope,
+        activeProfileIds,
+    )
 }
 
 internal fun <T> Flow<T>.throttleLatest(period: Duration): Flow<T> = conflate().transform { value ->

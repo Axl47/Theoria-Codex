@@ -33,7 +33,12 @@ data class ProfileBackup(
     val statistics: LifetimeStatistics? = null,
     val customSources: List<SiteProfile> = emptyList(),
     val extensionRepos: List<ExtensionRepo> = emptyList(),
+    val profileStatistics: Map<String, ProfileStatisticsSnapshot>? = null,
 ) {
+    init {
+        require(statistics == null || profileStatistics == null) { "A backup holds one statistics format" }
+    }
+
     fun preview(newRepos: List<ExtensionRepo> = emptyList()) = ProfileBackupPreview(
         createdAtEpochMs = createdAtEpochMs,
         profileNames = settings.recommendationProfiles.map(RecommendationProfile::name),

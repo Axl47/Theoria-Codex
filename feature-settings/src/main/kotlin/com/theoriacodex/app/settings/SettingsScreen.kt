@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.media.videoQualityLabel
 import com.theoriacodex.app.statistics.StatisticsSummary
-import com.theoriacodex.app.statistics.allProfileCodices
 import com.theoriacodex.app.statistics.shareOverall
 import com.theoriacodex.app.ui.components.ActionMenuRow
 import com.theoriacodex.app.ui.components.ConfirmDialog
@@ -98,9 +97,11 @@ fun SettingsScreen(
         transitionSpec = { depthTransform(forward = targetState != SettingsPage.HOME) },
         label = "Settings page",
     ) { page ->
+        val activeStatistics = statistics.takeIf { it.profileId == state.activeProfile.profileId }
+            ?: StatisticsSummary(profileId = state.activeProfile.profileId)
         when (page) {
             SettingsPage.HOME -> SettingsHome(
-                state, statistics, onAction, storageSummary, sites, backup, pictures, diagnostics != null, showSeries, appLock, onClose, onOpenExtensions, extensionAlerts,
+                state, activeStatistics, onAction, storageSummary, sites, backup, pictures, diagnostics != null, showSeries, appLock, onClose, onOpenExtensions, extensionAlerts,
             )
             SettingsPage.SITES -> sites?.page?.invoke(
                 openHome,
@@ -111,9 +112,9 @@ fun SettingsScreen(
             )
             SettingsPage.STORAGE -> StoragePage(state, onAction, storageTools, openHome)
             SettingsPage.BACKUP -> backup?.let { BackupPage(it, openHome) }
-            SettingsPage.STATS -> StatsScreen(statistics, openPost, openHome)
+            SettingsPage.STATS -> StatsScreen(activeStatistics, openPost, openHome)
             SettingsPage.STATS_SHARE -> StatsSharePreview(
-                statistics.profiles, statistics.shareOverall(), state.activeProfile.profileId, statsActions, openPost, openHome,
+                statistics.profiles, state.activeProfile.profileId, statsActions, openPost, openHome,
             )
             SettingsPage.STATS_COMPARE -> state.statsComparison?.let { theirs ->
                 val close = {
@@ -122,7 +123,7 @@ fun SettingsScreen(
                 }
                 BackHandler(onBack = close)
                 StatsComparisonScreen(
-                    allProfileCodices(statistics.profiles), statistics.shareOverall(), theirs, state.availableSources,
+                    activeStatistics.codices, activeStatistics.shareOverall(), theirs, state.availableSources,
                     statsActions.previewPost, openPost, close,
                 )
             }

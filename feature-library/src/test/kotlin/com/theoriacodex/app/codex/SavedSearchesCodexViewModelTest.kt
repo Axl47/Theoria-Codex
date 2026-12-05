@@ -56,7 +56,7 @@ class SavedSearchesCodexViewModelTest {
         val recents = InMemoryRecentsRepository()
         val statistics = InMemoryStatisticsRepository()
         withOwner(adapters, queries, recents, statistics) { owner ->
-            val beforeStats = statistics.observeStatistics().first()
+            val beforeStats = statistics.observeAllProfiles().first()
             val grouped = query("ordinary").copy(
                 includeTermGroups = listOf(SearchTermGroup(listOf(SearchTerm("red"), SearchTerm("blue")))),
                 excludeTerms = listOf(SearchTerm("rain")), sort = SortMode.POPULAR,
@@ -73,7 +73,7 @@ class SavedSearchesCodexViewModelTest {
             assertTrue(calls.any { it.mode == QueryMode.Source(SourceKey.AIBOORU) && it.includeTags == listOf("native_b") })
             assertNull(queries.observeAppliedQuery("source:PIXIV").first())
             assertTrue(recents.observeSearches().first().isEmpty())
-            assertEquals(beforeStats, statistics.observeStatistics().first())
+            assertEquals(beforeStats, statistics.observeAllProfiles().first())
             assertTrue(calls.filter { it.includeTags.any { tag -> tag == "red" || tag == "blue" } }
                 .all { it.excludeTags == listOf("rain") && it.sort == SortMode.NEWEST })
         }

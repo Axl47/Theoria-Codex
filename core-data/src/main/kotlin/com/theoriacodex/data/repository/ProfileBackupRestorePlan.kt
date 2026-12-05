@@ -13,6 +13,7 @@ internal fun ProfileBackup.forLegacyRestore(operationId: String): ProfileBackup 
         }
         codex.codexId to restoredId
     }.toMap()
+    val sourceStatistics = profileStatistics ?: statistics?.let { migrateLegacyStatistics(it, profileMap.keys) }
     return copy(
         settings = settings.copy(
             followedCreators = settings.followedCreators.mapIndexed { index, follow ->
@@ -33,7 +34,42 @@ internal fun ProfileBackup.forLegacyRestore(operationId: String): ProfileBackup 
         savedSearches = savedSearches.mapIndexed { index, entry ->
             entry.copy(id = "restored-$operationId-$index")
         },
+        statistics = null,
+        profileStatistics = sourceStatistics?.entries?.associate { (oldProfileId, snapshot) ->
+            val newProfileId = profileMap.getValue(oldProfileId)
+            newProfileId to ProfileStatisticsSnapshot(
+                lifetime = snapshot.lifetime.remapCodices(profileMap, codexMap),
+                years = snapshot.years.mapValues { (year, yearly) ->
+                    yearlyStatistics(newProfileId, year, yearly.statistics.remapCodices(profileMap, codexMap))
+                },
+            )
+        },
     )
+}
+
+private fun LifetimeStatistics.remapCodices(
+    profileMap: Map<String, String>,
+    codexMap: Map<String, String>,
+): LifetimeStatistics = copy(
+    codexStatistics = codexStatistics.mapKeys { (id, _) -> remapCodexId(id, profileMap, codexMap) },
+    codexEntryCounts = codexEntryCounts.mapKeys { (id, _) -> remapCodexId(id, profileMap, codexMap) },
+)
+
+private fun remapCodexId(
+    codexId: String,
+    profileMap: Map<String, String>,
+    codexMap: Map<String, String>,
+): String {
+    codexMap[codexId]?.let { return it }
+    if (codexId.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX)) return codexId
+    val owner = ProfileLibraryIds.ownerOf(codexId)
+    val newOwner = profileMap[owner] ?: return codexId
+    return when {
+        codexId == ProfileLibraryIds.likes(owner) -> ProfileLibraryIds.likes(newOwner)
+        codexId.startsWith("${ProfileLibraryIds.CODEX_PREFIX}_") && '_' in codexId.removePrefix("${ProfileLibraryIds.CODEX_PREFIX}_") ->
+            ProfileLibraryIds.codex(newOwner, codexId.substringAfterLast('_'))
+        else -> codexId
+    }
 }
 
 internal fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPreferences: Boolean): AppSettings {

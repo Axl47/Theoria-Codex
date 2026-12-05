@@ -43,8 +43,10 @@ import com.theoriacodex.app.series.SharedEntryFocus
 import com.theoriacodex.app.statistics.StatisticsUsageCategory
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerSession
+import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import kotlinx.coroutines.flow.first
 
 internal object AppRoute {
     const val Home = "home"
@@ -198,9 +200,19 @@ internal fun NavGraphBuilder.opaqueScreen(
 }
 
 @Composable
-internal fun RecordCodexEntryEffect(entry: NavBackStackEntry, codexId: String, statistics: StatisticsRepository) {
-    LaunchedEffect(entry, codexId, statistics) {
-        runCatchingPreservingCancellation { statistics.recordCodexEntry(codexId) }
+internal fun RecordCodexEntryEffect(
+    entry: NavBackStackEntry,
+    profileId: String,
+    codexId: String,
+    statistics: StatisticsRepository,
+    codices: CodexRepository? = null,
+    codexName: String? = null,
+) {
+    LaunchedEffect(entry, profileId, codexId, statistics) {
+        val resolvedName = codexName ?: codices?.let { repo ->
+            runCatchingPreservingCancellation { repo.observeCodex(codexId).first()?.name }.getOrNull()
+        }
+        runCatchingPreservingCancellation { statistics.recordCodexEntry(profileId, codexId, resolvedName) }
     }
 }
 

@@ -31,7 +31,7 @@ class SearchSuggestionCoordinator internal constructor(
     private val tagSuggestionStore: TagSuggestionStore,
     private val clock: () -> Long,
     private val supportedSearchScopes: (QueryMode) -> List<FacetedSearchScope>,
-    private val searchCounts: () -> Map<SearchedTagKey, Long> = { emptyMap() },
+    private val searchCounts: (String?) -> Map<SearchedTagKey, Long> = { emptyMap() },
 ) {
     private val autocompleteRefreshLock = Any()
     private val lastAutocompleteRefreshAtByKey =
@@ -43,11 +43,12 @@ class SearchSuggestionCoordinator internal constructor(
         selectedScope: FacetedSearchScope,
         input: String,
         onUpdate: suspend (SearchAutocompleteResult) -> Unit = {},
+        profileId: String? = null,
     ): SearchAutocompleteResult = when (val request = resolve(query, selectedScope, input)) {
         is AutocompleteRequest.Answered -> request.result
         is AutocompleteRequest.Featured -> featured(input, request, fetchFeatured(request))
         is AutocompleteRequest.Typed -> {
-            val searched = searchedTags(request, sources)
+            val searched = searchedTags(request, sources, profileId)
             when (request) {
                 is AutocompleteRequest.UnifiedTags -> fetchUnified(input, request, sources) { update ->
                     onUpdate(update.copy(searchedTags = searched))
@@ -73,6 +74,7 @@ class SearchSuggestionCoordinator internal constructor(
         sources: Set<SourceKey>,
         selectedScope: FacetedSearchScope,
         input: String,
+        profileId: String? = null,
     ): SearchAutocompleteResult = when (val request = resolve(query, selectedScope, input)) {
         is AutocompleteRequest.Answered -> request.result
         is AutocompleteRequest.Featured -> featured(input, request, fetched = emptyList())
@@ -80,14 +82,14 @@ class SearchSuggestionCoordinator internal constructor(
             is AutocompleteRequest.UnifiedTags -> unifiedMatches(input, request, sources, fetched = emptyMap())
             is AutocompleteRequest.SourceFacets -> facetMatches(input, request, fetched = emptyList())
             is AutocompleteRequest.SourceTags -> tagMatches(input, request, fetched = emptyList())
-        }.copy(searchedTags = searchedTags(request, sources))
+        }.copy(searchedTags = searchedTags(request, sources, profileId))
     }
 
-    private fun searchedTags(request: AutocompleteRequest.Typed, sources: Set<SourceKey>): List<SearchTerm> =
+    private fun searchedTags(request: AutocompleteRequest.Typed, sources: Set<SourceKey>, profileId: String?): List<SearchTerm> =
         when (request) {
-            is AutocompleteRequest.UnifiedTags -> rankSearchedTags(searchCounts(), sources, request.prefix,
+            is AutocompleteRequest.UnifiedTags -> rankSearchedTags(searchCounts(profileId), sources, request.prefix,
                 SEARCHED_TAG_SUGGESTION_LIMIT, SearchTerm::isPortableGeneralTag)
-            is AutocompleteRequest.SourceRequest -> rankSearchedTags(searchCounts(), setOf(request.source), request.prefix,
+            is AutocompleteRequest.SourceRequest -> rankSearchedTags(searchCounts(profileId), setOf(request.source), request.prefix,
                 SEARCHED_TAG_SUGGESTION_LIMIT, request.scope::accepts)
         }
 

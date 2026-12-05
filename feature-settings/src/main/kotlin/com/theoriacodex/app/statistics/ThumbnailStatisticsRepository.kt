@@ -9,9 +9,10 @@ import com.theoriacodex.app.media.copyCachedMediaBytes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.data.repository.CodexStatistics
-import com.theoriacodex.data.repository.LifetimeStatistics
+import com.theoriacodex.data.repository.ProfileStatisticsSnapshot
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.StatisticsThumbnailStore
+import com.theoriacodex.data.repository.promotedStatisticsPostKeys
 import com.theoriacodex.data.repository.statisticsPostPromotions
 import com.theoriacodex.data.repository.StatisticsPostPromotion
 import com.theoriacodex.domain.model.Post
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -33,9 +35,9 @@ class ThumbnailStatisticsRepository(
     private val thumbnails = MutableStateFlow<Map<String, String>>(emptyMap())
 
     init {
-        scope.launch { delegate.observeStatistics().collect { events.send(ThumbnailEvent.Snapshot(it)) } }
+        scope.launch { delegate.observeAllProfiles().collect { events.send(ThumbnailEvent.Snapshot(it)) } }
         scope.launch {
-            var codexStatistics: Map<String, CodexStatistics>? = null
+            var codexStatistics: Map<String, List<Map<String, CodexStatistics>>>? = null
             var promotions = emptySet<StatisticsPostPromotion>()
             var promoted = emptySet<String>()
             var reconciled = false
@@ -43,9 +45,13 @@ class ThumbnailStatisticsRepository(
             for (event in events) {
                 val retry = when (event) {
                     is ThumbnailEvent.Snapshot -> {
-                        if (reconciled && event.statistics.codexStatistics == codexStatistics) continue
-                        codexStatistics = event.statistics.codexStatistics
-                        val next = statisticsPostPromotions(event.statistics)
+                        val nextCodexStatistics = event.profiles.mapValues { (_, profile) ->
+                            listOf(profile.lifetime.codexStatistics) +
+                                profile.years.toSortedMap().values.map { it.statistics.codexStatistics }
+                        }
+                        if (reconciled && nextCodexStatistics == codexStatistics) continue
+                        codexStatistics = nextCodexStatistics
+                        val next = statisticsPostPromotions(event.profiles)
                         val nextKeys = next.mapTo(linkedSetOf()) { it.postKey }
                         val retry = (next - promotions).mapTo(linkedSetOf()) { it.postKey }
                         val unchanged = reconciled && nextKeys == promoted && retry.isEmpty()
@@ -64,28 +70,60 @@ class ThumbnailStatisticsRepository(
                 }
                 if (event is ThumbnailEvent.Available && retry.isEmpty()) continue
                 runCatchingPreservingCancellation {
-                    thumbnails.value = store.reconcile(promoted, retry.mapNotNull { key ->
-                        available[key]?.let { post -> key to suspend { file: File ->
-                            withTimeoutOrNull(15_000L) { fetch(post, file) } ?: false
-                        } }
-                    }.toMap())
+                    thumbnails.value = store.reconcile(
+                        promoted,
+                        retry.mapNotNull { key ->
+                            available[key]?.let { post -> key to suspend { file: File ->
+                                withTimeoutOrNull(15_000L) { fetch(post, file) } ?: false
+                            } }
+                        }.toMap(),
+                        currentPromoted = { promotedStatisticsPostKeys(delegate.observeAllProfiles().first()) },
+                    )
                     reconciled = true
                 }
             }
         }
     }
 
-    override fun observeStatistics() = combine(delegate.observeStatistics(), thumbnails) { statistics, paths ->
-        statistics.copy(thumbnails = paths)
+    override fun observeLifetime(profileId: String) = combine(delegate.observeLifetime(profileId), thumbnails) { stats, paths ->
+        stats.withRelevantThumbnails(paths)
+    }
+
+    override fun observeYear(profileId: String, year: Int) = combine(delegate.observeYear(profileId, year), thumbnails) { yearly, paths ->
+        yearly?.copy(statistics = yearly.statistics.withRelevantThumbnails(paths))
+    }
+
+    override fun observeAvailableYears(profileId: String) = delegate.observeAvailableYears(profileId)
+
+    override fun observeAllProfiles() = combine(delegate.observeAllProfiles(), thumbnails) { profiles, paths ->
+        profiles.mapValues { (_, profile) ->
+            profile.copy(
+                lifetime = profile.lifetime.withRelevantThumbnails(paths),
+                years = profile.years.mapValues { (_, year) -> year.copy(statistics = year.statistics.withRelevantThumbnails(paths)) },
+            )
+        }
+    }
+
+    private fun com.theoriacodex.data.repository.LifetimeStatistics.withRelevantThumbnails(
+        paths: Map<String, String>,
+    ): com.theoriacodex.data.repository.LifetimeStatistics {
+        if (paths.isEmpty() || codexStatistics.isEmpty()) return copy(thumbnails = emptyMap())
+        val keys = codexStatistics.values.flatMapTo(hashSetOf()) { it.posts.keys }
+        return copy(thumbnails = paths.filterKeys(keys::contains))
     }
 
     override suspend fun recordPostAvailable(post: Post) {
         events.send(ThumbnailEvent.Available(post))
     }
+
+    override suspend fun deleteProfileStatistics(profileId: String) {
+        delegate.deleteProfileStatistics(profileId)
+        thumbnails.value = store.pruneUnpromoted { promotedStatisticsPostKeys(delegate.observeAllProfiles().first()) }
+    }
 }
 
 private sealed interface ThumbnailEvent {
-    data class Snapshot(val statistics: LifetimeStatistics) : ThumbnailEvent
+    data class Snapshot(val profiles: Map<String, ProfileStatisticsSnapshot>) : ThumbnailEvent
     data class Available(val post: Post) : ThumbnailEvent
 }
 

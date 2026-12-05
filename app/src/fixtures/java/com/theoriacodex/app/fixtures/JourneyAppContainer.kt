@@ -83,6 +83,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 
 class JourneyAppContainer(
     context: Context,
@@ -115,8 +116,9 @@ class JourneyAppContainer(
     val settings = DataStoreSettingsRepository(storageDirectory, storeScope, profileWriteGuard = profileWriteGuard)
     private val restore = DataStoreUiRestoreRepository(storageDirectory, storeScope)
     private val statistics = DataStoreStatisticsRepository(
-        storageDirectory, storeScope, writeBehind = writeBehind,
+        storageDirectory, storeScope, writeBehind = writeBehind, writeGuard = profileWriteGuard,
     )
+    private val usageTracker = AppUsageTracker(statistics, ownerScope)
     private val durations = RoomMediaDurationRepository(database)
     private val accounts = JourneyAccounts(registry.availableSources())
     private val siteProfiles = InMemorySiteProfileRepository()
@@ -177,7 +179,7 @@ class JourneyAppContainer(
             acquirer = MediaDurationAcquisitionEngine(registry, BoundedMediaDurationProbe(httpClient)),
             durationRepository = durations, parentScope = ownerScope,
         ),
-        appUsageTracker = AppUsageTracker(statistics, ownerScope),
+        appUsageTracker = usageTracker,
         offlineMedia = offline,
         postDownloads = appPostDownloads(appContext, storageDirectory.resolve("download_jobs.json"), ownerScope, settings, sources,
             ready::await),
@@ -187,7 +189,8 @@ class JourneyAppContainer(
         LikesCodexSyncService(content, content, content, canonicalizePost = offline::withoutOfflineLocations),
         CodexTransferService(content, content, data.cacheRepository, registry, canonicalizePost = offline::withoutOfflineLocations),
         profileDeletion = ProfileDeletionService(settings, content,
-            storageDirectory.resolve("pending_profile_deletion.json"), profileWriteGuard),
+            storageDirectory.resolve("pending_profile_deletion.json"), profileWriteGuard,
+            removeProfileStatistics = { statistics.deleteProfileStatistics(it) }),
         profileBackup = ProfileBackupService(settings, RoomProfileBackupStore(database), data.savedSearches,
             data.readingPositions, storageDirectory.resolve("pending_profile_restore.json"), siteProfiles = siteProfiles),
     )
@@ -213,6 +216,7 @@ class JourneyAppContainer(
         restore.awaitReady()
         data.homeTabs.restore()
         statistics.awaitReady()
+        usageTracker.followActiveProfile(settings.observeSettings().map { it.activeProfileId }, ownerScope)
         workflows.profileBackup.recoverPendingRestore()
         workflows.profileDeletion.recoverPendingDeletion()
         settings.setEnabledSources(registry.availableSources())

@@ -3,6 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.domain.model.SourceKey
 
 const val WATCHED_TAGS_PER_SOURCE = 4_000
+const val YEARLY_WATCHED_TAGS_PER_SOURCE = 500
 
 internal fun LifetimeStatistics.recordWatchedTags(
     source: SourceKey,

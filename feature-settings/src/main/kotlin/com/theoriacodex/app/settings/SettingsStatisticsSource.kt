@@ -3,18 +3,23 @@ package com.theoriacodex.app.settings
 import com.theoriacodex.app.statistics.codexStatistics
 import com.theoriacodex.app.codex.codexBelongsToProfile
 import com.theoriacodex.app.statistics.AppUsageTracker
+import com.theoriacodex.app.statistics.ProfileOverallStatistics
 import com.theoriacodex.app.statistics.ProfileStatistics
 import com.theoriacodex.app.statistics.StatisticsProjection
 import com.theoriacodex.app.statistics.StatisticsSummary
+import com.theoriacodex.app.statistics.saturatingPlus
 import com.theoriacodex.app.statistics.withLiveUsage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.LifetimeStatistics
+import com.theoriacodex.data.repository.UsageDurationDelta
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,25 +39,57 @@ class SettingsStatisticsSource(
         activeProfileIds: Flow<String>,
         profiles: Flow<List<RecommendationProfile>> = flowOf(emptyList()),
     ): Flow<StatisticsSummary> {
-        val content = activeProfileIds
-            .map(String::trim)
-            .distinctUntilChanged()
-            .flatMapLatest(::observeProfileContent)
-            .distinctUntilChanged()
-            .map { StatisticsProjection.prepareContent(it.codices, it.posts) }
-            .flowOn(computationDispatcher)
-        val everyProfile = combine(codexRepository.observeCodices(), profiles, ::Pair)
-        val settled = combine(statisticsRepository.observeStatistics(), content, everyProfile) { lifetime, saved, (codices, known) ->
-            StatisticsProjection.build(lifetime = lifetime, savedContent = saved).copy(
+        val active = activeProfileIds.map(String::trim).distinctUntilChanged().flatMapLatest { profileId ->
+            val saved = observeProfileContent(profileId).distinctUntilChanged()
+                .map { content -> StatisticsProjection.prepareContent(content.codices, content.posts) }
+            combine(statisticsRepository.observeLifetime(profileId), saved) { lifetime, prepared -> Triple(profileId, lifetime, prepared) }
+        }.flowOn(computationDispatcher)
+        val settled = combine(active, observeProfiles(profiles)) { (profileId, lifetime, saved), rows ->
+            StatisticsProjection.build(lifetime = lifetime, savedContent = saved, profileId = profileId).copy(
                 codices = codexStatistics(lifetime, withSystemCodices(saved.codices)),
-                profiles = known.map { profile ->
-                    val owned = codices.filter { codexBelongsToProfile(it.codexId, profile.profileId) }
-                    ProfileStatistics(profile.profileId, profile.name, codexStatistics(lifetime, withSystemCodices(owned)))
+                profiles = rows,
+            )
+        }.flowOn(computationDispatcher)
+        return combine(settled, appUsageTracker.liveUsage) { summary, usage ->
+            summary.withLiveUsage(usage).copy(
+                profiles = summary.profiles.map { profile ->
+                    if (profile.profileId == usage.profileId) profile.copy(overall = profile.overall.withLiveUsage(usage.delta)) else profile
                 },
             )
         }.flowOn(computationDispatcher)
-        return combine(settled, appUsageTracker.liveUsage) { summary, usage -> summary.withLiveUsage(usage) }
-            .flowOn(computationDispatcher)
+    }
+
+    private fun observeProfiles(profiles: Flow<List<RecommendationProfile>>): Flow<List<ProfileStatistics>> {
+        val owned = combine(codexRepository.observeCodices(), profiles, ::Pair).flatMapLatest { (codices, known) ->
+            if (known.isEmpty()) return@flatMapLatest flowOf(emptyList())
+            combine(known.map { profile ->
+                val profileCodices = codices.filter { codexBelongsToProfile(it.codexId, profile.profileId) }
+                codexRepository.observeSavedPostIds(profileCodices.mapTo(linkedSetOf(), Codex::codexId))
+                    .map { savedPostIds -> OwnedProfileContent(profile, profileCodices, savedPostIds) }
+            }) { it.toList() }
+        }
+        return combine(owned, statisticsRepository.observeAllProfiles()) { contents, snapshots ->
+            contents.map { (profile, codices, savedPostIds) ->
+                val lifetime = snapshots[profile.profileId]?.lifetime ?: LifetimeStatistics()
+                ProfileStatistics(
+                    profileId = profile.profileId,
+                    name = profile.name,
+                    codices = codexStatistics(lifetime, withSystemCodices(codices)),
+                    overall = ProfileOverallStatistics(
+                        totalForegroundMs = lifetime.totalForegroundMs,
+                        browsingMs = lifetime.browsingMs,
+                        watchingMs = lifetime.watchingMs,
+                        codexMs = lifetime.codexMs,
+                        readingMs = lifetime.readingMs,
+                        animeMs = lifetime.animeMs,
+                        appOpenCount = lifetime.appOpenCount,
+                        watchedPostCount = lifetime.watchedPostCount,
+                        savedPostIds = savedPostIds,
+                        searchCount = lifetime.searchCount,
+                    ),
+                )
+            }
+        }
     }
 
     private fun withSystemCodices(codices: List<Codex>): List<Codex> = (codices + listOf(
@@ -75,6 +112,21 @@ class SettingsStatisticsSource(
         }
     }
 }
+
+private data class OwnedProfileContent(
+    val profile: RecommendationProfile,
+    val codices: List<Codex>,
+    val savedPostIds: Set<PostId>,
+)
+
+private fun ProfileOverallStatistics.withLiveUsage(usage: UsageDurationDelta) = copy(
+    totalForegroundMs = totalForegroundMs.saturatingPlus(usage.totalMs),
+    browsingMs = browsingMs.saturatingPlus(usage.browsingMs),
+    watchingMs = watchingMs.saturatingPlus(usage.watchingMs),
+    codexMs = codexMs.saturatingPlus(usage.codexMs),
+    readingMs = readingMs.saturatingPlus(usage.readingMs),
+    animeMs = animeMs.saturatingPlus(usage.animeMs),
+)
 
 private data class SettingsStatisticsContent(
     val codices: List<Codex> = emptyList(),

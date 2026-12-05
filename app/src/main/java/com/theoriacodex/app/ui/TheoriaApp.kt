@@ -345,6 +345,7 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
                         cacheFullImage = state.settings.cache.cacheFullImageOnSave,
                         fromForYou = pendingSave.fromForYou,
                         newCollectionName = name,
+                        profileId = shell.owners.settings.state.value.activeProfile.profileId,
                     )
                     pendingSave.searchSaves.record(pendingSave.query, codexId)
                 }
@@ -361,6 +362,7 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
                         posts = posts,
                         cacheFullImage = state.settings.cache.cacheFullImageOnSave,
                         fromForYou = pendingSave.fromForYou,
+                        profileId = shell.owners.settings.state.value.activeProfile.profileId,
                     )
                     pendingSave.searchSaves.record(pendingSave.query, codexId)
                 }

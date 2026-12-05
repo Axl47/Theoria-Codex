@@ -215,7 +215,7 @@ class DataStoreGoldenTest {
 
     private suspend fun loadStatistics(name: String): LifetimeStatistics {
         val directory = directoryWith(DATASTORE_STATISTICS_FILE_NAME, name)
-        return withDataStoreScope { DataStoreStatisticsRepository(directory, it).observeStatistics().first() }
+        return withDataStoreScope { DataStoreStatisticsRepository(directory, it).observeLifetime(DEFAULT_MAIN_PROFILE_ID).first() }
             .also { assertFalse(name, directory.setAsideCopiesOf(DATASTORE_STATISTICS_FILE_NAME).isNotEmpty()) }
     }
 

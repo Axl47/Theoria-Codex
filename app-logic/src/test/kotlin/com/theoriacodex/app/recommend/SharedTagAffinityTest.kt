@@ -11,6 +11,7 @@ import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.repositoryTestPost
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
 import kotlinx.coroutines.async
@@ -71,6 +72,36 @@ class SharedTagAffinityTest {
 
         assertTrue(mainInterest.toString(), "moth" in mainInterest && "fox" in mainInterest && "newt" in mainInterest && "lamp" !in mainInterest && "owl" !in mainInterest && "crow" !in mainInterest)
         assertTrue(otherInterest.toString(), "lamp" in otherInterest && "owl" in otherInterest && "crow" in otherInterest && "moth" !in otherInterest && "fox" !in otherInterest && "newt" !in otherInterest)
+    }
+
+    @Test
+    fun `watched and searched tags follow the active profile at once and never leak across profiles (ADR 0215)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val main = settings.observeSettings().first().activeProfileId
+        val other = settings.addRecommendationProfile("Other").profileId
+        settings.setActiveProfile(main)
+        val statistics = InMemoryStatisticsRepository()
+        statistics.recordWatchedPost(main, SourceKey.GELBOORU, setOf("moth"))
+        statistics.recordWatchedPost(other, SourceKey.GELBOORU, setOf("lamp"))
+        repeat(2) {
+            statistics.recordSearch(main, setOf(SourceKey.GELBOORU), setOf(SearchTerm("wolf")))
+            statistics.recordSearch(other, setOf(SourceKey.GELBOORU), setOf(SearchTerm("owl")))
+        }
+        val affinity = share(settings, InMemoryCodexRepository(), statistics = statistics)
+
+        val mainInputs = async { affinity.forProfile(main) }
+        runCurrent()
+        assertTrue(mainInputs.isCompleted)
+        settings.setActiveProfile(other)
+        val otherInputs = async { affinity.forProfile(other) }
+        runCurrent()
+        assertTrue(otherInputs.isCompleted)
+
+        listOf(mainInputs.await() to ("moth" to "wolf"), otherInputs.await() to ("lamp" to "owl")).forEach { (inputs, expected) ->
+            assertEquals(setOf(expected.first), inputs.watchedByTag[SourceKey.GELBOORU]?.keys)
+            assertEquals(1L, inputs.watchedBySource[SourceKey.GELBOORU])
+            assertEquals(setOf(expected.second), inputs.explicit)
+        }
     }
 
     @Test
@@ -171,8 +202,9 @@ class SharedTagAffinityTest {
         settings: InMemorySettingsRepository,
         codex: CodexRepository,
         likes: LikesRepository = InMemoryLikesRepository(),
+        statistics: InMemoryStatisticsRepository = InMemoryStatisticsRepository(),
     ) = shareTagAffinityInputs(
-        backgroundScope, settings, likes, codex, InMemorySavedSearchRepository(), InMemoryStatisticsRepository(),
+        backgroundScope, settings, likes, codex, InMemorySavedSearchRepository(), statistics,
         computationDispatcher = StandardTestDispatcher(testScheduler),
     )
 }

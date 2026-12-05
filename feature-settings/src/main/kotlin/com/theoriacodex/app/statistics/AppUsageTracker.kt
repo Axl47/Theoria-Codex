@@ -4,6 +4,8 @@ import android.os.SystemClock
 import java.time.Clock
 import com.theoriacodex.data.repository.splitDailyUsage
 import com.theoriacodex.data.repository.CodexUsageTarget
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
+import com.theoriacodex.data.repository.ScopedUsageDurationDelta
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.UsageDurationDelta
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -12,9 +14,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -32,11 +37,13 @@ class AppUsageTracker constructor(
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
     tickIntervalMs: Long = LIVE_USAGE_TICK_MS,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val initialProfileId: String = DEFAULT_MAIN_PROFILE_ID,
+    private val checkpointIntervalMs: Long = USAGE_CHECKPOINT_INTERVAL_MS,
 ) {
     private var intervalWallStart = clock.instant()
     private val events = Channel<UsageEvent>(capacity = Channel.UNLIMITED)
-    private val mutableLiveUsage = MutableStateFlow(UsageDurationDelta())
-    val liveUsage: StateFlow<UsageDurationDelta> = mutableLiveUsage.asStateFlow()
+    private val mutableLiveUsage = MutableStateFlow(ScopedUsageDurationDelta(initialProfileId, UsageDurationDelta()))
+    val liveUsage: StateFlow<ScopedUsageDurationDelta> = mutableLiveUsage.asStateFlow()
     private val ownerJob: Job = scope.launch { consumeEvents() }
     private val tickerJob: Job? = tickIntervalMs.takeIf { it > 0L }?.let { interval ->
         scope.launch {
@@ -63,6 +70,15 @@ class AppUsageTracker constructor(
         events.trySend(UsageEvent.TargetChanged(target))
     }
 
+    fun onProfileChanged(profileId: String) {
+        events.trySend(UsageEvent.ProfileChanged(profileId))
+    }
+
+    suspend fun followActiveProfile(activeProfileIds: Flow<String>, scope: CoroutineScope): Job {
+        onProfileChanged(activeProfileIds.first())
+        return scope.launch { activeProfileIds.distinctUntilChanged().collect(::onProfileChanged) }
+    }
+
     fun refreshLiveUsage() {
         events.trySend(UsageEvent.Refresh)
     }
@@ -73,6 +89,12 @@ class AppUsageTracker constructor(
         completion.await()
     }
 
+    suspend fun checkpoint() {
+        val completion = CompletableDeferred<Unit>()
+        events.send(UsageEvent.Checkpoint(completion))
+        completion.await()
+    }
+
     fun close() {
         tickerJob?.cancel()
         ownerJob.cancel()
@@ -80,7 +102,7 @@ class AppUsageTracker constructor(
     }
 
     private suspend fun consumeEvents() {
-        var state = UsageTrackingState(intervalStartedAtMs = elapsedRealtime())
+        var state = UsageTrackingState(profileId = initialProfileId, intervalStartedAtMs = elapsedRealtime())
         for (event in events) {
             state = handleEvent(state, event)
         }
@@ -95,28 +117,29 @@ class AppUsageTracker constructor(
         is UsageEvent.CategoryChanged -> handleCategoryChanged(state, event.category)
         is UsageEvent.TargetChanged -> {
             if (state.target == event.target) state else {
-                val nextStart = if (state.foreground) flushInterval(state.intervalStartedAtMs, state.category, state.target)
-                    else state.intervalStartedAtMs
-                mutableLiveUsage.value = UsageDurationDelta()
+                val nextStart = if (state.foreground) flushState(state) else state.intervalStartedAtMs
+                clearLiveUsage(state.profileId)
                 state.copy(target = event.target, intervalStartedAtMs = nextStart)
             }
         }
+        is UsageEvent.ProfileChanged -> handleProfileChanged(state, event.profileId)
         UsageEvent.Refresh -> refreshLiveUsage(state)
+        is UsageEvent.Checkpoint -> handleCheckpoint(state, event.completion)
         is UsageEvent.Barrier -> state.also { event.completion.complete(Unit) }
     }
 
     private suspend fun handleForeground(state: UsageTrackingState): UsageTrackingState {
         if (state.foreground) return state
-        mutableLiveUsage.value = UsageDurationDelta()
-        runCatchingPreservingCancellation { repository.recordAppOpen() }
+        clearLiveUsage(state.profileId)
+        runCatchingPreservingCancellation { repository.recordAppOpen(state.profileId) }
         intervalWallStart = clock.instant()
         return state.copy(foreground = true, intervalStartedAtMs = elapsedRealtime())
     }
 
     private suspend fun handleBackground(state: UsageTrackingState): UsageTrackingState {
         if (!state.foreground) return state
-        val nextStart = flushInterval(state.intervalStartedAtMs, state.category, state.target)
-        mutableLiveUsage.value = UsageDurationDelta()
+        val nextStart = flushState(state)
+        clearLiveUsage(state.profileId)
         runCatchingPreservingCancellation { repository.flush() }
         return state.copy(foreground = false, intervalStartedAtMs = nextStart)
     }
@@ -126,23 +149,52 @@ class AppUsageTracker constructor(
         category: StatisticsUsageCategory?,
     ): UsageTrackingState {
         if (state.category == category) return state
-        val nextStart = if (state.foreground) {
-            flushInterval(state.intervalStartedAtMs, state.category, state.target)
-        } else {
-            state.intervalStartedAtMs
-        }
-        if (state.foreground) mutableLiveUsage.value = UsageDurationDelta()
+        val nextStart = if (state.foreground) flushState(state) else state.intervalStartedAtMs
+        clearLiveUsage(state.profileId)
         return state.copy(category = category, intervalStartedAtMs = nextStart)
     }
 
-    private fun refreshLiveUsage(state: UsageTrackingState): UsageTrackingState {
-        mutableLiveUsage.value = if (state.foreground) {
-            datedUsage(elapsedRealtime() - state.intervalStartedAtMs, state.category)
-        } else {
-            UsageDurationDelta()
+    private suspend fun handleProfileChanged(state: UsageTrackingState, rawProfileId: String): UsageTrackingState {
+        val normalized = rawProfileId.trim()
+        if (normalized.isBlank() || normalized == state.profileId) return state
+        val nextStart = if (state.foreground) flushState(state) else state.intervalStartedAtMs
+        clearLiveUsage(normalized)
+        return state.copy(profileId = normalized, intervalStartedAtMs = nextStart)
+    }
+
+    private suspend fun handleCheckpoint(state: UsageTrackingState, completion: CompletableDeferred<Unit>): UsageTrackingState {
+        return try {
+            if (!state.foreground) state else {
+                val nextStart = flushState(state)
+                clearLiveUsage(state.profileId)
+                state.copy(intervalStartedAtMs = nextStart)
+            }
+        } finally {
+            completion.complete(Unit)
         }
+    }
+
+    private suspend fun refreshLiveUsage(state: UsageTrackingState): UsageTrackingState {
+        if (!state.foreground) {
+            clearLiveUsage(state.profileId)
+            return state
+        }
+        val elapsed = (elapsedRealtime() - state.intervalStartedAtMs).coerceAtLeast(0L)
+        if (checkpointIntervalMs > 0L && elapsed >= checkpointIntervalMs) {
+            val nextStart = flushState(state)
+            clearLiveUsage(state.profileId)
+            return state.copy(intervalStartedAtMs = nextStart)
+        }
+        mutableLiveUsage.value = ScopedUsageDurationDelta(state.profileId, datedUsage(elapsed, state.category))
         return state
     }
+
+    private fun clearLiveUsage(profileId: String) {
+        mutableLiveUsage.value = ScopedUsageDurationDelta(profileId, UsageDurationDelta())
+    }
+
+    private suspend fun flushState(state: UsageTrackingState): Long =
+        flushInterval(state.profileId, state.intervalStartedAtMs, state.category, state.target)
 
     private fun datedUsage(elapsedMs: Long, category: StatisticsUsageCategory?): UsageDurationDelta {
         val usage = usageDelta(elapsedMs, category)
@@ -150,6 +202,7 @@ class AppUsageTracker constructor(
     }
 
     private suspend fun flushInterval(
+        profileId: String,
         startedAtMs: Long,
         category: StatisticsUsageCategory?,
         target: CodexUsageTarget?,
@@ -157,11 +210,8 @@ class AppUsageTracker constructor(
         val now = elapsedRealtime()
         val delta = datedUsage(now - startedAtMs, category)
         intervalWallStart = clock.instant()
-        if (delta.totalMs > 0L) {
-            runCatchingPreservingCancellation { repository.addUsageDuration(delta) }
-        }
-        if (target != null && delta.totalMs > 0L) {
-            runCatchingPreservingCancellation { repository.addCodexUsage(target, delta.totalMs) }
+        if (delta.dailyUsage.isNotEmpty()) {
+            runCatchingPreservingCancellation { repository.addUsage(profileId, delta.dailyUsage, target) }
         }
         return now
     }
@@ -184,14 +234,17 @@ internal fun usageDelta(
 
 private sealed interface UsageEvent {
     data class TargetChanged(val target: CodexUsageTarget?) : UsageEvent
+    data class ProfileChanged(val profileId: String) : UsageEvent
     data object Foreground : UsageEvent
     data object Background : UsageEvent
     data class CategoryChanged(val category: StatisticsUsageCategory?) : UsageEvent
     data object Refresh : UsageEvent
+    data class Checkpoint(val completion: CompletableDeferred<Unit>) : UsageEvent
     data class Barrier(val completion: CompletableDeferred<Unit>) : UsageEvent
 }
 
 private data class UsageTrackingState(
+    val profileId: String,
     val target: CodexUsageTarget? = null,
     val foreground: Boolean = false,
     val category: StatisticsUsageCategory? = null,
@@ -199,3 +252,4 @@ private data class UsageTrackingState(
 )
 
 private const val LIVE_USAGE_TICK_MS = 1_000L
+private const val USAGE_CHECKPOINT_INTERVAL_MS = 60_000L

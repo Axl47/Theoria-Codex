@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.app.library.LibrarySection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -132,7 +133,7 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         val before = cardOffsetInViewport(cardTag)
         activate(compose.onNodeWithTag(cardTag))
         waitFor("1 post watched is recorded") {
-            io { container.data.statisticsRepository.observeStatistics().first().watchedPostCount == 1L }
+            io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().watchedPostCount == 1L }
         }
         scenario.recreate()
         compose.onNodeWithContentDescription(requireNotNull(posts.getValue(SourceKey.PIXIV)[22].title)).assertIsDisplayed()
@@ -150,7 +151,7 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         assertEquals(before, cardOffsetInViewport(cardTag), 2f)
         assertEquals(1, io { container.data.recentsRepository.observeSearches().first().size })
         assertEquals(1, io { container.data.recentsRepository.observeWatchedPosts().first().size })
-        val statistics = io { container.data.statisticsRepository.observeStatistics().first() }
+        val statistics = io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first() }
         assertEquals(1L, statistics.searchCount)
         assertEquals(1L, statistics.watchedPostCount)
     }

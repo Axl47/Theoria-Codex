@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -54,13 +55,13 @@ class ForYouPostActionsJourneyTest : AppJourneyFixture() {
         saveToCodex("FYP saved")
         waitFor("collection holds a saved post") { io { container.content.observeCodexItems(collection.codexId).first().isNotEmpty() } }
         assertEquals(listOf(first.id), io { container.content.observeCodexItems(collection.codexId).first().map { it.postId } })
-        waitFor("For You save count is 1") { io { container.data.statisticsRepository.observeStatistics().first().forYouSaveCount == 1L } }
+        waitFor("For You save count is 1") { io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount == 1L } }
         longPress(compose.onNodeWithTag(card))
         activate(compose.onNodeWithContentDescription("Open Journey artist's profile"))
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
         compose.onNodeWithTag(card).assertIsDisplayed()
         pressSystemBack()
         compose.onNodeWithTag(card).assertIsDisplayed()
-        assertEquals(1L, io { container.data.statisticsRepository.observeStatistics().first().forYouSaveCount })
+        assertEquals(1L, io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount })
     }
 }

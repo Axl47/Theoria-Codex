@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Usage statistics (time in app, opens, watches, searches, tags, and Codex activity) are now tracked separately per profile and per calendar year, preserving existing 2026 stats cleanly before 2027 begins.
+- Removing a profile now also removes its usage statistics and thumbnails no longer used by remaining profiles.
+
+### Fixed
+
+- Sharing stats no longer includes unchecked profiles' overall time, counts, or shared system Codices (Saved, Followed, Saved Searches), and comparing stats now compares against the active profile.
+- For You tag recommendations and Search tag suggestions no longer mix watched or searched tags from another profile.
+
 ## [2.2.0] - 2026-12-03
 
 ### Added

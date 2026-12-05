@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 data class SettingsAccountSnapshot(
@@ -161,6 +163,7 @@ class SettingsViewModel(
     private var likesJob: Job? = null
     private var observedLikesProfileId: String? = null
     private val accountRefreshRunning = AtomicBoolean(false)
+    private val profileMutationMutex = Mutex()
 
     val statistics: StateFlow<StatisticsSummary> = SettingsStatisticsSource(
         statisticsRepository = dependencies.statisticsRepository,
@@ -233,9 +236,12 @@ class SettingsViewModel(
                 copy(statsComparison = action.file, page = if (action.file != null) SettingsPage.STATS_COMPARE else SettingsPage.HOME, sheet = null)
             }
             is SettingsAction.SetActiveProfile -> launchMutation {
-                check(!dependencies.profileMutations.isRemoving(action.profileId)) { "This profile is being removed" }
-                savePendingWrites()
-                dependencies.settingsRepository.setActiveProfile(action.profileId)
+                profileMutationMutex.withLock {
+                    check(!dependencies.profileMutations.isRemoving(action.profileId)) { "This profile is being removed" }
+                    dependencies.appUsageTracker.checkpoint()
+                    savePendingWrites()
+                    dependencies.settingsRepository.setActiveProfile(action.profileId)
+                }
             }
             is SettingsAction.AddProfile -> addProfile(action.name)
             is SettingsAction.RenameProfile -> launchMutation {
@@ -349,8 +355,11 @@ class SettingsViewModel(
         val name = requestedName.trim()
         if (name.isBlank()) return
         launchMutation {
-            savePendingWrites()
-            dependencies.settingsRepository.addRecommendationProfile(name)
+            profileMutationMutex.withLock {
+                dependencies.appUsageTracker.checkpoint()
+                savePendingWrites()
+                dependencies.settingsRepository.addRecommendationProfile(name)
+            }
         }
     }
 
@@ -362,15 +371,18 @@ class SettingsViewModel(
         val profileId = state.value.profileDeleteTargetId ?: return
         updateState { copy(profileDeleteTargetId = null) }
         launchMutation {
-            val canRemove = state.value.settings.recommendationProfiles.size > 1 &&
-                state.value.settings.recommendationProfiles.any { it.profileId == profileId }
-            if (!canRemove) return@launchMutation
-            savePendingWrites()
-            val removed = runCatchingPreservingCancellation {
-                dependencies.profileMutations.removeProfile(profileId)
-            }
-            if (removed.isFailure) {
-                effectChannel.send(SettingsEffect.ShowMessage("Could not remove profile. Please try again."))
+            profileMutationMutex.withLock {
+                val canRemove = state.value.settings.recommendationProfiles.size > 1 &&
+                    state.value.settings.recommendationProfiles.any { it.profileId == profileId }
+                if (!canRemove) return@withLock
+                dependencies.appUsageTracker.checkpoint()
+                savePendingWrites()
+                val removed = runCatchingPreservingCancellation {
+                    dependencies.profileMutations.removeProfile(profileId)
+                }
+                if (removed.isFailure) {
+                    effectChannel.send(SettingsEffect.ShowMessage("Could not remove profile. Please try again."))
+                }
             }
         }
     }

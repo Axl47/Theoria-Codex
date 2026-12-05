@@ -164,11 +164,16 @@ class ProfileDeletionServiceTest {
             val journal = directory.resolve("intent.json")
             journal.writeText(golden("gson-written.json"))
             val cachesRemoved = mutableListOf<String>()
-            val owner = ProfileDeletionService(settings, library, journal, ProfileLibraryWriteGuard(), removeProfileCaches = { cachesRemoved += it })
+            val statisticsRemoved = mutableListOf<Pair<String, Boolean>>()
+            val owner = ProfileDeletionService(settings, library, journal, ProfileLibraryWriteGuard(), removeProfileCaches = { cachesRemoved += it },
+                removeProfileStatistics = { id ->
+                    statisticsRemoved += id to settings.observeSettings().first().recommendationProfiles.any { it.profileId == id }
+                })
 
             assertTrue(owner.recoverPendingDeletion())
             org.junit.Assert.assertEquals(listOf(profileId), removed)
             org.junit.Assert.assertEquals(listOf(profileId), cachesRemoved)
+            org.junit.Assert.assertEquals(listOf(profileId to true), statisticsRemoved)
             assertTrue(settings.observeSettings().first().recommendationProfiles.none { it.profileId == profileId })
             assertFalse(journal.exists())
         } finally { directory.deleteRecursively() }

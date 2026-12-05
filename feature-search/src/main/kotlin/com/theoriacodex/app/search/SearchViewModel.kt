@@ -121,7 +121,10 @@ class SearchViewModel(
     private var latestEnvironmentSettings: AppSettings? = null
     private var runtime: SourceRuntimeSettings? = null
     private val suggestionRefresh =
-        SearchSuggestionRefresher(viewModelScope, mutableState, coordinator, suggestionDispatcher, autocompleteDelayMs)
+        SearchSuggestionRefresher(
+            viewModelScope, mutableState, coordinator, suggestionDispatcher, autocompleteDelayMs,
+            activeProfileId = { latestEnvironmentSettings?.activeProfileId },
+        )
     private val scrollPersistence = coordinator.scrollPersistence(scrollPersistenceDispatcher, scrollPersistenceDelayMs)
     private val session = SearchSessionStore(savedStateHandle)
     private val liveSearch = LiveSearchScheduler(
@@ -424,6 +427,9 @@ class SearchViewModel(
     fun synchronizeEnvironment(settings: AppSettings) {
         val previous = latestEnvironmentSettings
         latestEnvironmentSettings = settings
+        if (previous != null && previous.activeProfileId != settings.activeProfileId) {
+            clearSuggestionState()
+        }
         if (runtime == null) return
         val selectedSources = mutableState.value.query.draftSources
         val weightsChanged = previous != null && selectedSources.size > 1 &&
