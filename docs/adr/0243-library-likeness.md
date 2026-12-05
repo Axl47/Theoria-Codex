@@ -28,6 +28,7 @@ A Library scan reads every saved signature, so cost grows with the Library. The 
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/VisualSignatureRepository.kt`: `LibrarySignatures`, `LibraryScope`
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/VisualSignatureDao.java`: `librarySignatures`, `codexSignatures`, `signature`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomVisualSignatureRepository.kt`: `RoomVisualSignatureRepository`
+- `app/src/main/java/com/theoriacodex/app/vision/AppPictures.kt`: `appPictures`, `activeLibraryScope`
 
 ## Guarded by
 
@@ -44,4 +45,5 @@ A Library scan reads every saved signature, so cost grows with the Library. The 
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `pages continue after the last row and together list every row once (ADR 0243)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `Codex rows come once per membership with the Codex they belong to (ADR 0243)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a stored signature says whether the current model already looked at the post (ADR 0243)`
+- `app/src/test/java/com/theoriacodex/app/vision/ActiveLibraryScopeTest.kt`: `the Library is the active profile's own Codices and likes, never another profile's or a virtual Codex (ADR 0243)`
 - Left to prose: threshold quality on a real Library, which needs the owner's saved posts on a phone.
