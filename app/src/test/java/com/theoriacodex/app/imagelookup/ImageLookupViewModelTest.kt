@@ -66,7 +66,7 @@ class ImageLookupViewModelTest {
     )
 
     @Test
-    fun `a second picture replaces the first, and the first's late answer is never shown (ADR 0244)`() {
+    fun `a second picture replaces the first, and the first's late answer is never shown (ADR 0246)`() {
         var firstAnswer: Continuation<PictureResult>? = null
         val viewModel = lookup(analyse = { picture ->
             if (picture === pictures[first]) suspendCoroutine { firstAnswer = it } else PictureResult.Analysed(listOf(umbrella), byteArrayOf(2))

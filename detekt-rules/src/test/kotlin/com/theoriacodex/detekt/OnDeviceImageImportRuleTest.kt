@@ -9,7 +9,7 @@ class OnDeviceImageImportRuleTest {
     private fun findings(imports: String): Int = OnDeviceImageImportRule(Config.empty).lint("$imports\n\nval unused = 0\n").size
 
     @Test
-    fun `a network client, image loader or source adapter import is reported (ADR 0244)`() {
+    fun `a network client, image loader or source adapter import is reported (ADR 0246)`() {
         val reported = listOf(
             "import okhttp3.OkHttpClient",
             "import java.net.HttpURLConnection",

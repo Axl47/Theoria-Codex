@@ -162,7 +162,7 @@ class PreviewPictureHasherTest {
         }
     }
 
-    @Test fun `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0244)`() {
+    @Test fun `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0246)`() {
         val context = RuntimeEnvironment.getApplication()
         val requests = mutableListOf<Pair<ImageRequest, Size>>()
         Dispatchers.setMain(UnconfinedTestDispatcher())

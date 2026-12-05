@@ -1,4 +1,4 @@
-# 0244. Shared pictures stay on the device
+# 0246. Shared pictures stay on the device
 
 Status: Accepted
 
@@ -27,7 +27,7 @@ in the new profile.
 (animated images give their first frame where the platform decoder reads them), and hashes the same address with
 `localPictureHash`, which uses the Library's own still decode, so identical bytes give identical hashes. The
 bitmap goes only to that hash and to `PictureTagger.analyzePicture`, which runs the local model without storing
-or remembering anything. The hash and embedding go only to the Library similarity engine ([0243](0243-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. `OnDeviceImageImportRule` only stops the lookup package from naming a network client, image loader, app container or source adapter type; the host composable still holds the shell, so the boundary that keeps the picture local is those function values and `localPictureHash`'s network-disabled decode, not the rule. Saved matches show only previews already on the phone, preferring a downloaded copy, so no request reveals which post matched before the person opens one. Only the predicted
+or remembering anything. The hash and embedding go only to the Library similarity engine ([0245](0245-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. `OnDeviceImageImportRule` only stops the lookup package from naming a network client, image loader, app container or source adapter type; the host composable still holds the shell, so the boundary that keeps the picture local is those function values and `localPictureHash`'s network-disabled decode, not the rule. Saved matches show only previews already on the phone, preferring a downloaded copy, so no request reveals which post matched before the person opens one. Only the predicted
 tags the person selects leave the device, as an ordinary tag search; per-site term limits decide which single
 sites are offered, and character tags lead so a trimmed unified search keeps them.
 
@@ -53,13 +53,13 @@ it was not needed for this feature.
 
 ## Guarded by
 
-- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0244)`
-- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `the reader opens only content addresses, never a file path (ADR 0244)`
-- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupViewModelTest.kt`: `a second picture replaces the first, and the first's late answer is never shown (ADR 0244)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PictureHashParityTest.kt`: `a shared picture hashes exactly as the Library hashes the same bytes, and the Library's hash is unchanged (ADR 0111, 0244)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PreviewPictureHasherTest.kt`: `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0244)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture from outside the Library is analysed without being stored or remembered (ADR 0244)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/PostThumbnailRequestTest.kt`: `a cached-only thumbnail never asks the network for its preview (ADR 0244)`
-- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/OnDeviceImageImportRuleTest.kt`: `a network client, image loader or source adapter import is reported (ADR 0244)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `the reader opens only content addresses, never a file path (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupViewModelTest.kt`: `a second picture replaces the first, and the first's late answer is never shown (ADR 0246)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PictureHashParityTest.kt`: `a shared picture hashes exactly as the Library hashes the same bytes, and the Library's hash is unchanged (ADR 0111, 0246)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PreviewPictureHasherTest.kt`: `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0246)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture from outside the Library is analysed without being stored or remembered (ADR 0246)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/PostThumbnailRequestTest.kt`: `a cached-only thumbnail never asks the network for its preview (ADR 0246)`
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/OnDeviceImageImportRuleTest.kt`: `a network client, image loader or source adapter import is reported (ADR 0246)`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel( private val read: suspend (Uri) -> IncomingPicture?, private val analyse: suspend (Bitmap) -> PictureResult, private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>, private val resolve: suspend (PostId) -> Post?, private val baseRates: suspend () -> Map<String, Double>, private val modelId: () -> String?, scopeOverride: CoroutineScope? = null, ) : ViewModel()`
 - Left to prose: that the similarity engine and the search stack keep the hash, embedding and unselected tags local; they are other records' code.

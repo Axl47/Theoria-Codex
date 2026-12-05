@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class PostThumbnailRequestTest {
     @Test
-    fun `a cached-only thumbnail never asks the network for its preview (ADR 0244)`() {
+    fun `a cached-only thumbnail never asks the network for its preview (ADR 0246)`() {
         val context = RuntimeEnvironment.getApplication()
 
         assertEquals(CachePolicy.DISABLED, postThumbnailRequest(context, testPost(), cachedOnly = true)?.networkCachePolicy)

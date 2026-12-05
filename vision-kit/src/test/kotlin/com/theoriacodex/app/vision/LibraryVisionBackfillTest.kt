@@ -227,7 +227,7 @@ class LibraryVisionBackfillTest {
     }
 
     @Test
-    fun `a picture from outside the Library is analysed without being stored or remembered (ADR 0244)`() = runBlocking {
+    fun `a picture from outside the Library is analysed without being stored or remembered (ADR 0246)`() = runBlocking {
         val library = Library(emptyList())
         val analysed = mutableListOf<Pattern>()
         val tagger = PictureTagger(readyStore(), library, Pictures(hasStill = { error("no post is read") }), scope, openModel = { _, _ -> PatternModel(analysed) })

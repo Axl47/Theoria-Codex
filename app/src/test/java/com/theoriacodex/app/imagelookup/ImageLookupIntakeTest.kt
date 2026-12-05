@@ -37,7 +37,7 @@ class ImageLookupIntakeTest {
     private fun send(type: String, configure: Intent.() -> Unit) = Intent(Intent.ACTION_SEND).setType(type).apply(configure)
 
     @Test
-    fun `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0244)`() {
+    fun `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`() {
         val intent = Intent(Intent.ACTION_SEND).setDataAndType("https://example.test/not-this".toUri(), "image/png")
             .putExtra(Intent.EXTRA_STREAM, stream)
 
@@ -90,7 +90,7 @@ class ImageLookupIntakeTest {
     }
 
     @Test
-    fun `the reader opens only content addresses, never a file path (ADR 0244)`() = runBlocking {
+    fun `the reader opens only content addresses, never a file path (ADR 0246)`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Application>()
 
         assertTrue(isSharedContent(stream))

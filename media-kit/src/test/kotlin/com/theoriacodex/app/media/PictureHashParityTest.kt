@@ -55,7 +55,7 @@ class PictureHashParityTest {
     }
 
     @Test
-    fun `a shared picture hashes exactly as the Library hashes the same bytes, and the Library's hash is unchanged (ADR 0111, 0244)`() = runBlocking {
+    fun `a shared picture hashes exactly as the Library hashes the same bytes, and the Library's hash is unchanged (ADR 0111, 0246)`() = runBlocking {
         val file = picture()
 
         val library = pictureHashAt(context, Uri.fromFile(file).toString(), SourceKey.DANBOORU)
