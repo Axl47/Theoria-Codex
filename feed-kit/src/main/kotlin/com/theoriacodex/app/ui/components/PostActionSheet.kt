@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.components
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.theoriacodex.app.codex.LocalCodexPostIds
 import com.theoriacodex.app.codex.PreloadCodexSaveRelevance
 import com.theoriacodex.app.codex.codexSavedColor
@@ -182,11 +185,14 @@ fun PostActionHeader(post: Post, showPostId: Boolean = false, creator: HeaderLin
 }
 
 @Composable
-fun PostThumbnail(post: Post, modifier: Modifier) {
+fun PostThumbnail(post: Post, modifier: Modifier, cachedOnly: Boolean = false) {
     val context = LocalContext.current
-    val location = post.preview.localPath ?: post.preview.url
-    val request = remember(context, location, post.id.source) {
-        location?.let { buildViewerImageRequest(context, it, post.id.source, staticAnimatedWebPFrame = true) }
-    }
+    val request = remember(context, post.preview, post.id.source, cachedOnly) { postThumbnailRequest(context, post, cachedOnly) }
     AsyncImage(request, null, modifier, contentScale = ContentScale.Crop)
+}
+
+internal fun postThumbnailRequest(context: Context, post: Post, cachedOnly: Boolean): ImageRequest? {
+    val location = post.preview.localPath ?: post.preview.url ?: return null
+    val request = buildViewerImageRequest(context, location, post.id.source, staticAnimatedWebPFrame = true)
+    return if (cachedOnly) request.newBuilder().networkCachePolicy(CachePolicy.DISABLED).build() else request
 }

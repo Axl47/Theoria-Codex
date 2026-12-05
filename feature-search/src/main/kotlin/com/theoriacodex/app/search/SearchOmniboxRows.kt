@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -87,7 +88,7 @@ private fun OmniboxRow(entry: OmniboxEntry, action: Modifier, content: @Composab
 private val COVER_SIZE = 40.dp
 
 @Composable
-private fun OmniboxCover(candidates: List<CodexCoverCandidate>, label: String, fallback: @Composable () -> Unit) {
+private fun OmniboxCover(candidates: List<CodexCoverCandidate>, label: String?, fallback: @Composable () -> Unit) {
     Box(
         Modifier
             .size(COVER_SIZE)
@@ -109,11 +110,12 @@ private fun RowScope.OmniboxText(title: String, detail: String?) {
     }
 }
 
-private fun omniboxKindIcon(kind: OmniboxKind): Pair<ImageVector, String> = when (kind) {
+internal fun omniboxKindIcon(kind: OmniboxKind): Pair<ImageVector, String?> = when (kind) {
     OmniboxKind.CODEX -> Icons.Default.CollectionsBookmark to "Codex"
     OmniboxKind.SERIES -> Icons.AutoMirrored.Filled.MenuBook to "Series"
     OmniboxKind.CREATOR -> Icons.Default.Person to "Creator"
     OmniboxKind.SAVED_SEARCH -> Icons.Default.Bookmark to "Saved search"
     OmniboxKind.RECENT_SEARCH -> Icons.AutoMirrored.Filled.ManageSearch to "Recent search"
     OmniboxKind.COMMAND -> Icons.Default.Settings to "Setting"
+    OmniboxKind.IMAGE_SEARCH -> Icons.Default.ImageSearch to null
 }

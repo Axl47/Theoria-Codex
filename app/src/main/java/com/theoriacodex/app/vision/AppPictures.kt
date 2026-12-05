@@ -92,7 +92,7 @@ private class AppPictureSource(
 ) : PictureSource {
     override fun hasStill(post: Post): Boolean = postPreviewImageCandidate(post) != null
 
-    override suspend fun still(post: Post): Bitmap? = postPreviewImageCandidate(post)?.let { loadPreviewStill(context, it, INPUT_PX) }
+    override suspend fun still(post: Post): Bitmap? = postPreviewImageCandidate(post)?.let { loadPreviewStill(context, it, PICTURE_INPUT_PX) }
 
     override fun plays(post: Post): Boolean = postMotion(post) != null || post.awaitsVideoStream
 
@@ -113,9 +113,9 @@ private class AppPictureSource(
 
     private suspend fun sample(motion: PostMotion, budget: NetworkBudget): FrameSample = runCatchingPreservingCancellation {
         when (motion) {
-            is PostMotion.Ugoira -> ugoira.sampleFrames(motion.postId.sourcePostId, FRAMES, INPUT_PX, budget)
+            is PostMotion.Ugoira -> ugoira.sampleFrames(motion.postId.sourcePostId, FRAMES, PICTURE_INPUT_PX, budget)
             is PostMotion.Video ->
-                context.videoPlaybackInfrastructure().sampleFrames(motion.location, motion.headers, FRAMES, INPUT_PX, budget)
+                context.videoPlaybackInfrastructure().sampleFrames(motion.location, motion.headers, FRAMES, PICTURE_INPUT_PX, budget)
         }
     }.getOrElse { frameSample(emptyList(), it) }
 
@@ -125,8 +125,6 @@ private class AppPictureSource(
         FrameSample.Refused, FrameSample.Unreadable -> PostFrames.Unreadable
     }
 }
-
-private const val INPUT_PX = 448
 
 private const val FRAMES = 6
 

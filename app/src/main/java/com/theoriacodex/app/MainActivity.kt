@@ -4,6 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.isImageShare
+import com.theoriacodex.app.imagelookup.sharedImageUri
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,10 +46,14 @@ class MainActivity : ViewerHostActivity() {
     }
 
     private var incomingUri by mutableStateOf<Uri?>(null)
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(IncomingImages::offer) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        incomingUri = intent?.incomingPayloadUri()
+        incomingUri = intent?.routedPayloadUri(fresh = savedInstanceState == null)
+        lifecycleScope.launch {
+            IncomingImages.pickRequests.collect { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        }
         setContent {
             TheoriaApp(
                 incomingUri = incomingUri,
@@ -57,8 +68,20 @@ class MainActivity : ViewerHostActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incomingUri = intent.incomingPayloadUri()
+        incomingUri = intent.routedPayloadUri(fresh = true)
     }
+
+    override fun onDestroy() {
+        if (isFinishing) IncomingImages.drop()
+        super.onDestroy()
+    }
+}
+
+internal fun Intent.routedPayloadUri(fresh: Boolean): Uri? {
+    if (!isImageShare()) return incomingPayloadUri()
+    if (fresh) sharedImageUri()?.let(IncomingImages::offer)
+    clearConsumedIncomingPayload()
+    return null
 }
 
 internal fun Intent.incomingPayloadUri(): Uri? {

@@ -74,6 +74,7 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
                 SettingToggles.SeriesDeleteAfterReading.id.takeIf { shell.container.series == null },
                 SettingDestinations.PictureTags.id.takeIf { shell.container.pictures == null },
             )
+            if (shell.container.pictures != null) add(com.theoriacodex.app.imagelookup.imageLookupOmniboxEntry())
             addAll(searchSettingEntries(state.settings, hidden, shell.owners.settings::onAction) { binding ->
                 shell.openSettingBinding(binding, hiddenTags::openHiddenTags)
             })

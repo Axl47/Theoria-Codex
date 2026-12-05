@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.imagelookup.ImageLookupHost
 import android.net.Uri
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -165,6 +166,7 @@ private fun TheoriaAppShellContent(
 @Composable
 private fun ShellOverlaySheets(shell: TheoriaShell) {
     val overlays = shell.overlays
+    ImageLookupHost(shell)
     if (overlays.showSavedSearchManagement) {
         val context = com.theoriacodex.app.ui.components.codexFeedFabContext(com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID)
         val news by remember { shell.data.uiRestoreRepository.observeSavedSearchNewPosts() }

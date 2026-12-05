@@ -4,6 +4,7 @@
 
 ### Added
 
+- Share an image from any app to Theoria Codex, or use Search by image in Search, to see the copies already saved in your Library and search every site, or one, using the picture's predicted tags. The image never leaves your phone; only the tags you pick are searched.
 - Share a Custom Site from its page in Settings → Sites as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
 - Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
 - Filtering a Codex by tags also finds posts by their on-device Picture Tags, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.

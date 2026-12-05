@@ -1,0 +1,65 @@
+# 0246. Shared pictures stay on the device
+
+Status: Accepted
+
+## Context
+
+Sharing or picking an image to find where it came from could be done by uploading it to a reverse-image service.
+The owner's requirement is the opposite: find exact or near copies in the Library and search the enabled sites
+from the picture's predicted tags, without the image leaving the phone. The incoming image arrives as a content
+address whose read grant belongs to the activity that received it, and its bytes can be large, animated, or
+typed loosely by the sending app.
+
+Library picture hashes are computed from a small still decoded through Coil's `BitmapFactoryDecoder`; a hash
+taken through a different decoder or size can differ by more bits than the same-picture threshold.
+
+## Decision
+
+An image arrives only through `SEND` with an `image/*` type, or through the system photo picker. `MainActivity`
+takes it before the link and Codex-import routes, offers it to `IncomingImages`, and clears the intent, so it is
+never classified as a link or an import and never stored in saved state: a lookup that the process outlives is
+dropped rather than replayed. An `image/*` share without a picture goes nowhere. Each offer is its own delivery,
+claimed once, and an offer still waiting when the activity finishes is dropped with the grant. The shell reads it
+after App Lock opens, inside the activity that holds the grant; a profile change looks the open picture up again
+in the new profile.
+
+`readIncomingPicture` opens only `content` addresses, decodes at most `PICTURE_INPUT_PX` on its longest side
+(animated images give their first frame where the platform decoder reads them), and hashes the same address with
+`localPictureHash`, which uses the Library's own still decode, so identical bytes give identical hashes. The
+bitmap goes only to that hash and to `PictureTagger.analyzePicture`, which runs the local model without storing
+or remembering anything. The hash and embedding go only to the Library similarity engine ([0245](0245-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. `OnDeviceImageImportRule` only stops the lookup package from naming a network client, image loader, app container or source adapter type; the host composable still holds the shell, so the boundary that keeps the picture local is those function values and `localPictureHash`'s network-disabled decode, not the rule. Saved matches show only previews already on the phone, preferring a downloaded copy, so no request reveals which post matched before the person opens one. Only the predicted
+tags the person selects leave the device, as an ordinary tag search; per-site term limits decide which single
+sites are offered, and character tags lead so a trimmed unified search keeps them.
+
+## Consequences
+
+Matching depends on what the Library has indexed; sites that do not use the tagger's vocabulary may return
+little for its tags, as for any unified tag search. Process death during a lookup loses it, and the person
+shares again. Holding the shared picture in code that has a network client or image loader would need this
+record revisited. Moving the lookup into a module with no network dependency would make the boundary a compile-time one;
+it was not needed for this feature.
+
+## Applies to
+
+- `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `routedPayloadUri`, `imagePicker`, `onDestroy`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `isImageShare`, `sharedImageUri`, `readIncomingPicture`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `ImageLookupViewModel`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupTags.kt`: `lookupTags`, `sourcesFitting`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupSheet.kt`: `FoundContent`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostActionSheet.kt`: `PostThumbnail`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/PreviewPictureHasher.kt`: `localPictureHash`, `stillDecoding`
+- `vision-kit/src/main/kotlin/com/theoriacodex/app/vision/PictureTagger.kt`: `analyzePicture`
+- `detekt-rules/src/main/kotlin/com/theoriacodex/detekt/PlatformFreeImportRule.kt`: `OnDeviceImageImportRule`
+
+## Guarded by
+
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `the reader opens only content addresses, never a file path (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupViewModelTest.kt`: `a second picture replaces the first, and the first's late answer is never shown (ADR 0246)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PictureHashParityTest.kt`: `a shared picture hashes exactly as the Library hashes the same bytes, and the Library's hash is unchanged (ADR 0111, 0246)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PreviewPictureHasherTest.kt`: `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0246)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture from outside the Library is analysed without being stored or remembered (ADR 0246)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/PostThumbnailRequestTest.kt`: `a cached-only thumbnail never asks the network for its preview (ADR 0246)`
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/OnDeviceImageImportRuleTest.kt`: `a network client, image loader or source adapter import is reported (ADR 0246)`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel( private val read: suspend (Uri) -> IncomingPicture?, private val analyse: suspend (Bitmap) -> PictureResult, private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>, private val resolve: suspend (PostId) -> Post?, private val baseRates: suspend () -> Map<String, Double>, private val modelId: () -> String?, scopeOverride: CoroutineScope? = null, ) : ViewModel()`
+- Left to prose: that the similarity engine and the search stack keep the hash, embedding and unselected tags local; they are other records' code.
