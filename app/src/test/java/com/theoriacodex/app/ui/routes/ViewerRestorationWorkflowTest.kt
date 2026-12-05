@@ -15,6 +15,7 @@ import com.theoriacodex.data.repository.FileBackedReadingPositionRepository
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.SettingsRepository
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.ImageRef
@@ -91,6 +92,11 @@ class ViewerRestorationWorkflowTest {
             override fun observeSettings() = flow {
                 held.await()
                 emitAll(data.settingsRepository.observeSettings())
+            }
+
+            override suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+                held.await()
+                data.settingsRepository.updateSettings(transform)
             }
         },
         readingPositions = object : ReadingPositionRepository by data.readingPositions {
