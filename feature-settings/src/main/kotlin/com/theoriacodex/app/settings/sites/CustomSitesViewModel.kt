@@ -141,8 +141,6 @@ class CustomSitesViewModel(
     private var ownCheck: OpenSiteCheck? = null
     private var openingCheck: Job? = null
 
-    private var formGeneration = 0L
-
     private fun startVerification(sourceId: String) {
         val source = state.value.sites.firstOrNull { it.sourceId == sourceId }?.let { SourceKey.parse(it.sourceId) }
             ?: state.value.builtInSites.firstOrNull { it.source.id == sourceId }?.source
@@ -156,7 +154,6 @@ class CustomSitesViewModel(
     private fun verifyNewSite() {
         val origin = state.value.form as? SiteForm.Add ?: return
         val host = (origin.stage as? AddStage.Address)?.blockedHost ?: return
-        val generation = formGeneration
         controller.setSetupHost(host)
         var probe: SiteProbeResult? = null
         ownCheck = checks.open(
@@ -166,15 +163,10 @@ class CustomSitesViewModel(
                 passes = { userAgent -> probeAddTarget(origin, userAgent).also { probe = it }?.clearedChallenge == true },
                 complete = { userAgent ->
                     withContext(scope.coroutineContext.minusKey(Job)) {
-                        val form = (state.value.form as? SiteForm.Add)
-                            ?.takeIf { formGeneration == generation && it.address == origin.address && it.fields == origin.fields }
-                        if (form != null) mutableState.update { it.copy(form = form.verified(userAgent, probe)) }
+                        if (state.value.form === origin) mutableState.update { it.copy(form = origin.verified(userAgent, probe)) }
                     }
                 },
-                dismissed = {
-                    formGeneration++
-                    controller.setSetupHost(null)
-                },
+                dismissed = { controller.setSetupHost(null) },
             ),
         )
     }
@@ -211,7 +203,6 @@ class CustomSitesViewModel(
     }
 
     private fun openForm(form: SiteForm) {
-        formGeneration++
         closeOwnCheck()
         liveEdits.flush()
         controller.setSetupHost(null)
@@ -237,7 +228,6 @@ class CustomSitesViewModel(
     }
 
     private fun closeForm() {
-        formGeneration++
         closeOwnCheck()
         liveEdits.flush()
         controller.setSetupHost(null)
@@ -248,7 +238,6 @@ class CustomSitesViewModel(
     private fun setAddress(value: String) {
         val form = state.value.form as? SiteForm.Add ?: return
         if (form.stage.busy) return
-        formGeneration++
         closeOwnCheck()
         controller.setSetupHost(null)
         updateAdd { copy(address = value, stage = AddStage.Address(), linkAfterSetup = null) }
@@ -321,7 +310,6 @@ class CustomSitesViewModel(
             updateAdd { copy(stage = AddStage.Address(invalid)) }
             return
         }
-        formGeneration++
         updateAdd { copy(stage = AddStage.Probing) }
         formJob = scope.launch {
             val result = runCatchingPreservingCancellation {
