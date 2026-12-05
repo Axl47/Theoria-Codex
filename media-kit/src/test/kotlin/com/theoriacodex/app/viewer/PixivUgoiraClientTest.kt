@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
+import com.theoriacodex.app.media.spool.SpoolPolicy
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -387,7 +388,7 @@ class PixivUgoiraClientTest {
 
         val failing = ScriptedMediaHost(ByteArray(0)).apply { status = 500 }
         assertTrue(temporaryFolder.fixtureClient(host = failing).load("down", UgoiraSizeBucket.CARD).isFailure)
-        assertTrue("A failing archive is retried before the load gives up", failing.requests.size > 1)
+        assertEquals("The spool alone retries a failing archive, four tries in all", SpoolPolicy().maxFailures + 1, failing.requests.size)
     }
 
     @Test

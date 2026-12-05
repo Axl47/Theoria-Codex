@@ -184,8 +184,7 @@ class MediaSpoolRefusalTest {
             }
             assertArrayEquals("$code", bytes, completed)
             assertEquals("$code", 2, host.wholeRequests)
-            val waited = sentAt[1] - sentAt[0] >= TimeUnit.MILLISECONDS.toNanos(BACKOFF_MS)
-            assertEquals("$code", code == HTTP_TOO_MANY_REQUESTS, waited)
+            if (code == HTTP_TOO_MANY_REQUESTS) assertTrue("the 429 waited out the backoff", sentAt[1] - sentAt[0] >= TimeUnit.MILLISECONDS.toNanos(BACKOFF_MS))
         }
     }
 

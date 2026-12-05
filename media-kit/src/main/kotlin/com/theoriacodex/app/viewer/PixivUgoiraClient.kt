@@ -311,7 +311,8 @@ class PixivUgoiraClient constructor(
     suspend fun clearDisposableCache(): Boolean = withContext(Dispatchers.IO) {
         releaseMemoryCaches()
         spool.clear()
-        synchronized(metadataLock) { pruneMetadata(metadataDirectory.listFiles().orEmpty()) }
+        val released = synchronized(metadataLock) { pruneMetadata(metadataDirectory.listFiles().orEmpty()) }
+        released && spool.byteCount() == 0L
     }
 
     fun releaseMemoryCaches() = synchronized(cacheLock) {
@@ -433,7 +434,7 @@ class PixivUgoiraClient constructor(
                     didRefreshAfterAuthFailure = didRefreshAfterAuthFailure || current != null
                 }
 
-                attempt < UGOIRA_NETWORK_MAX_ATTEMPTS - 1 && (status == null || isRetryableUgoiraStatus(status)) -> {
+                attempt < UGOIRA_NETWORK_MAX_ATTEMPTS - 1 && status == null -> {
                     delay(ugoiraRetryDelayMs(attempt))
                 }
 

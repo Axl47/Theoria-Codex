@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -386,6 +387,16 @@ class SpoolStateTest {
         assertNull(state.pausedUntil)
     }
 
+    @Test
+    fun `an unavailable whole GET counts as a failed try without pausing new claims (ADR 0232, 0233)`() {
+        val started = SpoolState.start(policy).attach()
+        val (claimed, claim) = started.claimed(1)
+        val failed = claimed.attemptFailed(claim.id, SpoolFailure.Http(HTTP_UNAVAILABLE))
+        assertNull(failed.pausedUntil)
+        assertNull(failed.outcome)
+        assertNotNull(failed.claimNext(1).second)
+    }
+
     private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }
 
     private fun SpoolState.claimed(connections: Int): Pair<SpoolState, SpoolClaim> =
@@ -400,6 +411,7 @@ class SpoolStateTest {
     private companion object {
         const val HTTP_GONE = 410
         const val HTTP_TOO_MANY_REQUESTS = 429
+        const val HTTP_UNAVAILABLE = 503
         const val NOW = 1_000_000_000L
         val policy = SpoolPolicy(maxBytes = 10_000, firstChunk = 100, maxChunk = 400)
         val ranged = SpoolHead(length = 5_000, validator = "\"v1\"", acceptsRanges = true)
