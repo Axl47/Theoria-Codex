@@ -6,7 +6,13 @@ import com.theoriacodex.data.repository.InMemoryCacheRepository
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.InMemoryCodexRepository
+import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.vision.LibraryCopy
+import com.theoriacodex.domain.vision.LikenessSearch
+import com.theoriacodex.domain.vision.PictureLikeness
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.channels.Channel
@@ -35,6 +41,42 @@ class CodexCollectionSourceTest {
         val source = CodexCollectionSource(repository, folder.root, InMemoryCacheRepository(), StandardTestDispatcher(testScheduler))
         val matches = source.observeCleaningMatches("target", listOf("a", "b")).first()
         assertEquals(mapOf("a" to setOf(shared.id), "b" to emptySet()), matches)
+    }
+
+    @Test fun `copy candidates are asked per comparison, and a vision failure leaves only the exact matches (ADR 0243)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        listOf("target", "a", "b").forEach { repository.ensureCodex(it, it) }
+        val asked = mutableListOf<Triple<String, String, Set<String>>>()
+        var fails = false
+        val likeness = object : PictureLikeness {
+            override val ready = MutableStateFlow(true)
+            override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
+            override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
+            override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
+            override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Set<PostId> {
+                if (fails) error("vision")
+                asked += Triple(profileId, targetCodexId, comparisonCodexIds)
+                return if ("a" in comparisonCodexIds) setOf(PostId(SourceKey.PIXIV, "look-alike")) else emptySet()
+            }
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+
+        assertEquals(
+            mapOf("a" to setOf(PostId(SourceKey.PIXIV, "look-alike")), "b" to emptySet()),
+            observeCodexCleaningCopies(repository, likeness, "target", listOf("a", "b"), dispatcher).first(),
+        )
+        assertEquals(listOf(Triple("profile-main", "target", setOf("a")), Triple("profile-main", "target", setOf("b"))), asked)
+        fails = true
+        assertEquals(emptyMap<String, Set<PostId>>(), observeCodexCleaningCopies(repository, likeness, "target", listOf("a"), dispatcher).first())
+    }
+
+    @Test fun `the cleaning Review deck shows the exact same posts first, then look-alikes, and nothing else (ADR 0243)`() {
+        val posts = listOf("look-alike", "exact", "unrelated", "exact-and-look-alike").map { testPost(sourcePostId = it) }
+        val comparison = listOf(posts[1], posts[3]).map { CodexItem("a", it.id, 0L) }
+
+        val deck = codexCleaningReviewPosts(posts, listOf(comparison), copies = setOf(posts[0].id, posts[3].id))
+
+        assertEquals(listOf("exact", "exact-and-look-alike", "look-alike"), deck.map { it.id.sourcePostId })
     }
 
     @Test fun `save membership matches full identities and updates with the entire selection`() = runTest {

@@ -38,6 +38,7 @@ internal data class CodexListPresentation(
     val librarySort: CodexLibrarySort = CodexLibrarySort.MANUAL,
     val libraryUsage: Map<String, CodexUsage>? = null,
     val observeCleaningMatches: (String, List<String>) -> Flow<Map<String, Set<PostId>>> = { _, _ -> flowOf(emptyMap()) },
+    val observeCleaningCopies: (String, List<String>) -> Flow<Map<String, Set<PostId>>> = { _, _ -> flowOf(emptyMap()) },
     val pendingDeletes: Map<String, PendingRemoval> = emptyMap(),
     val reorderFailures: Flow<List<String>> = emptyFlow(),
     val renameInPlace: Boolean = false,

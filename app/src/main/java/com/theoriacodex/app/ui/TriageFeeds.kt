@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.app.codex.codexCleaningReviewPosts
 import com.theoriacodex.app.media.MediaDurationKey
 import com.theoriacodex.app.media.MediaDurationState
@@ -109,7 +111,12 @@ private fun ViewerFeedOwner.seededTriageFeed(
 private fun TheoriaShell.cleaningReviewSnapshots(codexId: String, alsoIn: Set<String>): Flow<TriageFeedSnapshot> = flow {
     val codices = data.codexRepository
     val posts = codices.observeCodexPosts(codexId, CodexSortMode.NEWEST_SAVED).first()
-    emit(TriageFeedSnapshot(codexCleaningReviewPosts(posts, alsoIn.map { codices.observeCodexItems(it).first() }), canLoadMore = false))
+    val comparisons = alsoIn.map { codices.observeCodexItems(it).first() }
+    emit(TriageFeedSnapshot(codexCleaningReviewPosts(posts, comparisons), canLoadMore = false))
+    val copies = runCatchingPreservingCancellation {
+        container.pictures?.likeness?.copyCandidates(ProfileLibraryIds.ownerOf(codexId), codexId, alsoIn)
+    }.getOrNull().orEmpty()
+    if (copies.isNotEmpty()) emit(TriageFeedSnapshot(codexCleaningReviewPosts(posts, comparisons, copies), canLoadMore = false))
 }
 
 private fun decidedLengths(posts: List<Post>, decided: Map<MediaDurationKey, MediaDurationState>): Map<PostId, Long> =

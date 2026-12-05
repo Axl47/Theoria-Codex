@@ -3,11 +3,13 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.data.repository.CacheRepository
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.vision.PictureLikeness
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.mapLatest
 
 data class CodexCollectionPresentation(
     val itemCounts: Map<String, Int> = emptyMap(),
@@ -94,12 +97,30 @@ class CodexCollectionSource(
     }
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+fun observeCodexCleaningCopies(
+    repository: CodexRepository,
+    likeness: PictureLikeness,
+    targetId: String,
+    comparisonIds: List<String>,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): Flow<Map<String, Set<PostId>>> {
+    if (comparisonIds.isEmpty()) return flowOf(emptyMap())
+    val owner = ProfileLibraryIds.ownerOf(targetId)
+    return combine((listOf(targetId) + comparisonIds).map(repository::observeCodexItems)) { Unit }
+        .combine(likeness.ready) { _, ready -> ready }
+        .mapLatest { comparisonIds.associateWith { codexId -> likeness.copyCandidates(owner, targetId, setOf(codexId)) } }
+        .flowOn(dispatcher)
+        .catch { emit(emptyMap()) }
+}
+
 internal fun codexCleaningMatches(target: List<CodexItem>, comparisons: Map<String, List<CodexItem>>): Map<String, Set<PostId>> {
     val targetIds = target.mapTo(hashSetOf(), CodexItem::postId)
     return comparisons.mapValues { (_, items) -> items.mapTo(hashSetOf(), CodexItem::postId).apply { retainAll(targetIds) } }
 }
 
-fun codexCleaningReviewPosts(target: List<Post>, comparisons: List<List<CodexItem>>): List<Post> {
+fun codexCleaningReviewPosts(target: List<Post>, comparisons: List<List<CodexItem>>, copies: Set<PostId> = emptySet()): List<Post> {
     val held = comparisons.flatMapTo(hashSetOf()) { items -> items.map(CodexItem::postId) }
-    return target.filter { it.id in held }
+    val (exact, rest) = target.partition { it.id in held }
+    return exact + rest.filter { it.id in copies }
 }

@@ -111,4 +111,25 @@ class CodexCleaningUiTest {
         compose.onNodeWithText("Review").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(setOf("a", "b") to false, reviewed to cleaned) }
     }
+
+    @Test fun `a look-alike in a comparison enables Review while Remove still counts only the exact same posts (ADR 0243)`() {
+        val target = Codex("target", "Collection", 1)
+        var reviewed: Set<String>? = null
+        compose.setContent { MaterialTheme {
+            CodexCleaningSheet(
+                target = target,
+                codices = listOf(target, Codex("a", "Source A", 2)),
+                isLikesCodex = false,
+                matches = mapOf("a" to emptySet()),
+                copies = mapOf("a" to setOf(PostId(SourceKey.PIXIV, "1"))),
+                onDismiss = {},
+                onClean = {},
+                onReview = { reviewed = it },
+            )
+        } }
+        compose.onNode(hasText("Source A") and isToggleable()).performClick()
+        compose.onNodeWithText("Remove 0 posts").assertIsNotEnabled()
+        compose.onNodeWithText("Review").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(setOf("a"), reviewed) }
+    }
 }
