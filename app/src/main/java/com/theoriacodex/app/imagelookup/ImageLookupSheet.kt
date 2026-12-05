@@ -72,7 +72,7 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
         ImageLookupViewModel(
             read = { uri -> readIncomingPicture(shell.appContext, uri) },
             analyse = { picture -> pictures?.tagger?.analyzePicture(picture) ?: PictureResult.Unavailable },
-            copies = { _, _, _ -> emptyList() },
+            copies = { hash, embedding, modelId -> pictures?.likeness?.copies(hash, embedding, modelId).orEmpty() },
             resolve = { id -> shell.data.codexRepository.getPost(id) },
             baseRates = { pictures?.tagger?.library?.value?.baseRates.orEmpty() },
             modelId = { pictures?.tagger?.modelId },

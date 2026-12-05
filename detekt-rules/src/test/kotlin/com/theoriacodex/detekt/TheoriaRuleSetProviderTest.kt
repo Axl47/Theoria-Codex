@@ -6,7 +6,7 @@ import org.junit.Test
 
 class TheoriaRuleSetProviderTest {
     @Test
-    fun `the Theoria rule set runs every Theoria rule once (ADR 0002, 0032, 0033, 0244)`() {
+    fun `the Theoria rule set runs every Theoria rule once (ADR 0002, 0032, 0033)`() {
         val rules = TheoriaRuleSetProvider().instance().rules.values.map { it(Config.empty) }
 
         assertEquals(

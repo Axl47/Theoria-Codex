@@ -24,7 +24,7 @@ dropped rather than replayed. The shell reads it after App Lock opens, inside th
 (animated images give their first frame where the platform decoder reads them), and hashes the same address with
 `localPictureHash`, which uses the Library's own still decode, so identical bytes give identical hashes. The
 bitmap goes only to that hash and to `PictureTagger.analyzePicture`, which runs the local model without storing
-or remembering anything. The hash and embedding go only to the Library similarity engine. Only the predicted
+or remembering anything. The hash and embedding go only to the Library similarity engine ([0243](0243-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. Only the predicted
 tags the person selects leave the device, as an ordinary tag search; per-site term limits decide which single
 sites are offered, and character tags lead so a trimmed unified search keeps them.
 
@@ -53,6 +53,5 @@ record revisited.
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/PreviewPictureHasherTest.kt`: `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0244)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture from outside the Library is analysed without being stored or remembered (ADR 0244)`
 - `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/OnDeviceImageImportRuleTest.kt`: `a network client, image loader or source adapter import is reported (ADR 0244)`
-- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/TheoriaRuleSetProviderTest.kt`: `the Theoria rule set runs every Theoria rule once (ADR 0002, 0032, 0033, 0244)`
-- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel(`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel( private val read: suspend (Uri) -> IncomingPicture?, private val analyse: suspend (Bitmap) -> PictureResult, private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>, private val resolve: suspend (PostId) -> Post?, private val baseRates: () -> Map<String, Double>, private val modelId: () -> String?, scopeOverride: CoroutineScope? = null, ) : ViewModel()`
 - Left to prose: that the similarity engine and the search stack keep the hash, embedding and unselected tags local; they are other records' code.
