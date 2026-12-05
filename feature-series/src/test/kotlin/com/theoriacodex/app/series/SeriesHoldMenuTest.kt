@@ -57,30 +57,32 @@ class SeriesHoldMenuTest {
     }
 
     @Test
-    fun checkProgressRecomposesNoFollowedCoverOnceTheCheckHasStarted_adr_0216() = countCompositions { counter ->
-        val shelf = List(4) { FollowedSeries(Series(SeriesId(own.key, "/s$it"), "Series $it"), unreadCount = 1) }
-        var progress: (CheckProgress) -> Unit = {}
-        val finish = CompletableDeferred<FollowedCheck>()
-        val viewModel = SeriesTabViewModel(StubSeriesRepository(shelf), { listOf(own, other) }) { _, onProgress ->
-            progress = onProgress
-            finish.await()
-        }
-        compose.setContent { MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}) } }
-        compose.onNodeWithText("Series 3").assertIsDisplayed()
+    fun checkProgressRecomposesNoFollowedCoverOnceTheCheckHasStarted_adr_0216() {
+        countCompositions { counter ->
+            val shelf = List(4) { FollowedSeries(Series(SeriesId(own.key, "/s$it"), "Series $it"), unreadCount = 1) }
+            var progress: (CheckProgress) -> Unit = {}
+            val finish = CompletableDeferred<FollowedCheck>()
+            val viewModel = SeriesTabViewModel(StubSeriesRepository(shelf), { listOf(own, other) }) { _, onProgress ->
+                progress = onProgress
+                finish.await()
+            }
+            compose.setContent { MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}) } }
+            compose.onNodeWithText("Series 3").assertIsDisplayed()
 
-        counter.reset()
-        compose.runOnIdle { viewModel.refresh() }
-        compose.waitForIdle()
-        assertEquals("covers whose Refresh the check disabled", shelf.size, counter.count(HELD_SERIES_CARD))
-
-        counter.reset()
-        (1..3).forEach { done ->
-            compose.runOnIdle { progress(CheckProgress(done, shelf.size)) }
+            counter.reset()
+            compose.runOnIdle { viewModel.refresh() }
             compose.waitForIdle()
+            assertEquals("covers whose Refresh the check disabled", shelf.size, counter.count(HELD_SERIES_CARD))
+
+            counter.reset()
+            (1..3).forEach { done ->
+                compose.runOnIdle { progress(CheckProgress(done, shelf.size)) }
+                compose.waitForIdle()
+            }
+            compose.onNodeWithText("3 of 4 series checked").assertIsDisplayed()
+            assertEquals("covers recomposed by progress ticks", 0, counter.count(HELD_SERIES_CARD))
+            finish.complete(NOTHING_CHECKED)
         }
-        compose.onNodeWithText("3 of 4 series checked").assertIsDisplayed()
-        finish.complete(NOTHING_CHECKED)
-        assertEquals("covers recomposed by progress ticks", 0, counter.count(HELD_SERIES_CARD))
     }
 
     private fun entry(address: String, read: Boolean) =

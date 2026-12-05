@@ -78,7 +78,7 @@ class LibraryHeaderScrollTest {
 
         compose.onRoot().performTouchInput { swipeUp() }
         compose.waitForIdle()
-        compose.onNodeWithTag(LIBRARY_SETTINGS_TAG, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag(LIBRARY_SETTINGS_TAG).assertDoesNotExist()
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)).assertExists()
 
         compose.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 150f) }
