@@ -370,6 +370,22 @@ class WrappedRecapProjectionTest {
     }
 
     @Test
+    fun `saturated watched counts never overflow source rankings or hide watched rows`() {
+        val inputs = WrappedInputs(
+            statistics = LifetimeStatistics(
+                watchedBySource = mapOf(SourceKey.PIXIV to Long.MAX_VALUE, SourceKey.GELBOORU to Long.MAX_VALUE),
+            ),
+        )
+        inputs.save("c1", still("p1", SourceKey.PIXIV) to at(3, 1), still("g1", SourceKey.GELBOORU) to at(3, 2), still("g2", SourceKey.GELBOORU) to at(3, 3))
+
+        val sources = inputs.build().slide<WrappedSlide.Sources>()!!
+
+        assertEquals(listOf(SourceKey.GELBOORU, SourceKey.PIXIV), sources.watchedSources.map(WrappedSourceCount::source))
+        assertEquals(listOf(50, 50), sources.watchedSources.map(WrappedSourceCount::percentage))
+        assertEquals(listOf(SourceKey.GELBOORU, SourceKey.PIXIV), sources.topPostsBySource.map(WrappedSourceHighlight::source))
+    }
+
+    @Test
     fun `another profile sees shared series only for the kind it spent time on`() {
         val inputs = WrappedInputs(
             isPrimary = false,

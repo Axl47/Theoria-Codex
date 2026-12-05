@@ -7,10 +7,12 @@ import com.theoriacodex.app.recommend.isImageTextTag
 import com.theoriacodex.app.recommend.trainingTagsFor
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.CreatorRole
+import com.theoriacodex.domain.model.HITOMI_ARTIST_QUERY_PREFIX
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.canonicalHitomiArtistIdentity
 import com.theoriacodex.domain.tags.normalizeMatchToken
 
 internal fun wrappedTagsSlide(library: YearLibrary, affinity: TagAffinityInputs): WrappedSlide.Tags? {
@@ -119,8 +121,9 @@ internal fun wrappedTopCreator(posts: List<Post>): WrappedCreator? {
 private fun postCreatorMentions(post: Post): List<CreatorMention> {
     val real = post.creatorProfiles.filter { it.role == CreatorRole.ARTIST }.mapNotNull { profile ->
         val name = profile.displayName.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
-        val id = profile.profileId?.trim()?.takeIf(String::isNotBlank)
-        val key = if (id != null) "id:${profile.source.id}:${id.lowercase()}" else "name:${normalizeMatchToken(name)}"
+        val nameToken = normalizeMatchToken(name)
+        val distinctAccountId = profile.profileId?.trim()?.takeIf { it.isNotBlank() && normalizeMatchToken(it) != nameToken }
+        val key = if (distinctAccountId != null) "id:${profile.source.id}:${distinctAccountId.lowercase()}" else "name:$nameToken"
         CreatorMention(key, name, profile.source, profile, realProfile = true)
     }
     val realNameTokens = real.mapTo(HashSet()) { normalizeMatchToken(it.name) }
@@ -128,9 +131,19 @@ private fun postCreatorMentions(post: Post): List<CreatorMention> {
         val name = term.value.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
         val token = normalizeMatchToken(name)
         if (token in realNameTokens) return@mapNotNull null
-        CreatorMention("name:$token", name, post.id.source, CreatorProfile(post.id.source, name, uploadsQuery = name), realProfile = false)
+        CreatorMention("name:$token", name, post.id.source, artistTermCreatorProfile(post.id.source, name), realProfile = false)
     }
     return (real + terms).distinctBy(CreatorMention::key)
+}
+
+private fun artistTermCreatorProfile(source: SourceKey, name: String): CreatorProfile = when (source) {
+    SourceKey.HITOMI -> canonicalHitomiArtistIdentity(name)?.let { identity ->
+        CreatorProfile(source, name, profileId = identity, uploadsQuery = "$HITOMI_ARTIST_QUERY_PREFIX$identity")
+    } ?: CreatorProfile(source, name)
+    SourceKey.NHENTAI -> name.lowercase().let { normalized ->
+        CreatorProfile(source, name, profileId = normalized, uploadsQuery = "artist:$normalized")
+    }
+    else -> CreatorProfile(source, name, uploadsQuery = name)
 }
 
 private fun List<String>.mostCommon(): String =

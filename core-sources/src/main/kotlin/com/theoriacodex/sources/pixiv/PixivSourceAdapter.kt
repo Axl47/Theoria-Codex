@@ -152,6 +152,9 @@ class PixivSourceAdapter(
             .toList()
     }
 
+    override fun supportsCreator(creator: CreatorProfile): Boolean =
+        creator.source == SourceKey.PIXIV && (!creator.uploadsQuery.isNullOrBlank() || !creator.profileId.isNullOrBlank())
+
     override suspend fun searchCreatorPosts(
         creator: CreatorProfile,
         pageToken: String?,

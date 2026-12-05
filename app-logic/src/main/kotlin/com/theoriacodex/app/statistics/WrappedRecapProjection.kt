@@ -378,7 +378,9 @@ private fun sourcesSlide(library: YearLibrary, statistics: LifetimeStatistics): 
         .groupBy(PostId::source)
         .entries
         .sortedWith(
-            compareByDescending<Map.Entry<SourceKey, List<PostId>>> { (statistics.watchedBySource[it.key] ?: 0L) + it.value.size }
+            compareByDescending<Map.Entry<SourceKey, List<PostId>>> {
+                saturatingAdd((statistics.watchedBySource[it.key] ?: 0L).coerceAtLeast(0L), it.value.size.toLong())
+            }
                 .thenByDescending { it.value.size }
                 .thenBy { it.key.id },
         )
@@ -396,12 +398,12 @@ private fun sourcesSlide(library: YearLibrary, statistics: LifetimeStatistics): 
 
 private fun rankedSourceCounts(counts: Map<SourceKey, Long>): List<WrappedSourceCount> {
     val positive = counts.filterValues { it > 0L }
-    val total = positive.values.sum()
-    if (total <= 0L) return emptyList()
+    val total = positive.values.sumOf(Long::toDouble)
+    if (total <= 0.0) return emptyList()
     return positive.entries
         .sortedWith(compareByDescending<Map.Entry<SourceKey, Long>> { it.value }.thenBy { it.key.id })
         .take(TOP_SOURCES)
-        .map { (source, count) -> WrappedSourceCount(source, count, percentageOfLong(count, total)) }
+        .map { (source, count) -> WrappedSourceCount(source, count, ((count.toDouble() * 100.0) / total).roundToInt()) }
 }
 
 private fun seriesSlide(
@@ -427,7 +429,7 @@ private fun seriesSlide(
         ofKind.asSequence()
             .flatMap { it.readEntriesInYear.asSequence() }
             .mapNotNull { entry -> entry.length?.takeIf { ms -> ms in 1L..MAX_ANIME_EPISODE_MS } }
-            .fold(0L) { sum, ms -> if (sum > Long.MAX_VALUE - ms) Long.MAX_VALUE else sum + ms }
+            .fold(0L, ::saturatingAdd)
             .takeIf { it > 0L }
     } else {
         null
@@ -503,7 +505,7 @@ internal fun localDate(epochMs: Long, zoneId: ZoneId): LocalDate = Instant.ofEpo
 
 private fun percentageOf(count: Int, total: Int): Int = if (total <= 0) 0 else (count * 100.0 / total).roundToInt()
 
-private fun percentageOfLong(count: Long, total: Long): Int = if (total <= 0L) 0 else (count * 100.0 / total).roundToInt()
+private fun saturatingAdd(first: Long, second: Long): Long = if (first > Long.MAX_VALUE - second) Long.MAX_VALUE else first + second
 
 private const val COVER_POSTS = 6
 private const val COVERAGE_GRACE_DAY = 15

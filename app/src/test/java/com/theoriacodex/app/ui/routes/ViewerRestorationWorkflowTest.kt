@@ -18,6 +18,7 @@ import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -128,6 +129,25 @@ class ViewerRestorationWorkflowTest {
             assertEquals(listOf(selected), restored.posts)
             assertEquals(0, restored.context.startIndex)
             assertFalse(restored.liveSearchBinding)
+        }
+    }
+
+    @Test
+    fun `stats-list restoration preserves remote siblings as sparse placeholders when their source adapter is available`() = runTest {
+        val selected = testPost(SourceKey.PIXIV, "selected")
+        val remoteSibling = testPost(SourceKey.PIXIV, "remote-sibling")
+        val unavailableSibling = PostId(SourceKey.DANBOORU, "offline-only")
+        withGraph(listOf(selected, remoteSibling)) { _, workflow ->
+            val restored = requireNotNull(workflow.restoreSession(ViewerRestorationRequest(
+                session = ViewerSessionIdentity("stats", "${STATS_LIST_QUERY_HASH_PREFIX}PIXIV:selected", ViewerStreamSource.RECENTS.name),
+                selectedPostId = selected.id,
+                orderedPostIds = listOf(remoteSibling.id, selected.id, unavailableSibling),
+                selectedMediaIndex = 0,
+                recentsSection = null,
+            )))
+            assertEquals(listOf(remoteSibling.id, selected.id), restored.posts.map(Post::id))
+            assertEquals(1, restored.context.startIndex)
+            assertEquals(null, restored.posts[0].preview.url)
         }
     }
 

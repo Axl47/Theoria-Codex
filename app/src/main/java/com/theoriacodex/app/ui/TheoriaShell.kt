@@ -88,6 +88,7 @@ import com.theoriacodex.app.ui.routes.PendingRouteActions
 import com.theoriacodex.app.ui.routes.RouteOwnerSlot
 import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.series.openShareLink
+import com.theoriacodex.app.ui.routes.STATS_LIST_QUERY_HASH_PREFIX
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerSession
@@ -687,27 +688,11 @@ internal class TheoriaShell(
         val posts = postIds.distinct().mapNotNull { id ->
             when {
                 id == targetId -> targetPost
-                else -> data.codexRepository.getPost(id) ?: sparseRemotePostIfAvailable(id)
+                else -> data.codexRepository.getPost(id) ?: viewerRouteWorkflow.sparseRemotePost(id)
             }
         }
         val selected = posts.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
-        openViewerSession("stats-list:${statisticsPostKey(targetId)}", posts, startIndex = selected)
-    }
-
-    private fun sparseRemotePostIfAvailable(postId: PostId): Post? {
-        if (sources.registry.adapterFor(postId.source) == null) return null
-        return Post(
-            id = postId,
-            preview = com.theoriacodex.domain.model.ImageRef(null, null, null),
-            full = null,
-            pageUrl = null,
-            width = null,
-            height = null,
-            canonicalTags = emptyList(),
-            rawTags = emptyList(),
-            authorName = null,
-            createdAtEpochMs = null,
-        )
+        openViewerSession("$STATS_LIST_QUERY_HASH_PREFIX${statisticsPostKey(targetId)}", posts, startIndex = selected)
     }
 
     suspend fun previewStatisticsPost(postId: PostId): Post? = runCatchingPreservingCancellation {

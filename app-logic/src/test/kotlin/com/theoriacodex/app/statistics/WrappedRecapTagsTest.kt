@@ -112,6 +112,30 @@ class WrappedRecapTagsTest {
     }
 
     @Test
+    fun `tag-based creator profiles merge with artist taxonomy saves and Hitomi fallback uses canonical contract`() {
+        val danbooruInputs = WrappedInputs()
+        val profile = CreatorProfile(SourceKey.DANBOORU, "ink wash", profileId = "ink_wash", uploadsQuery = "ink_wash")
+        danbooruInputs.save(
+            "c1",
+            still("d1", SourceKey.DANBOORU).copy(creatorProfiles = listOf(profile)) to at(2, 1),
+            still("d2", SourceKey.DANBOORU).withArtistTerm("ink_wash") to at(2, 2),
+        )
+        val danbooruCreator = danbooruInputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals(2, danbooruCreator.postCount)
+        assertEquals(profile, danbooruCreator.profile)
+
+        val hitomiInputs = WrappedInputs()
+        hitomiInputs.save(
+            "c1",
+            still("h1", SourceKey.HITOMI).withArtistTerm("Ink Wash") to at(2, 1),
+            still("h2", SourceKey.HITOMI).withArtistTerm("Ink Wash") to at(2, 2),
+        )
+        val hitomiCreator = hitomiInputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals("ink wash", hitomiCreator.profile?.profileId)
+        assertEquals("artist:ink wash", hitomiCreator.profile?.uploadsQuery)
+    }
+
+    @Test
     fun `sources slide lists watched and saved counts separately`() {
         val inputs = WrappedInputs(statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.PIXIV to 50L, SourceKey.GELBOORU to 10L)))
         inputs.save("c1", still("p1") to at(2, 1))
