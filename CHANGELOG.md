@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Similar in Library: open the saved posts that look most like the one you're viewing, across every source, from the info sheet's More menu or by holding the Similar chip on a Trail.
+- The Similar chip now appears on every source once picture analysis is set up. When a source has no online Similar posts, or they fail to load, take too long or you're offline, it opens your closest saved look-alikes instead.
+
+### Changed
+
+- Save-to-Codex suggestions and the Codex picker now favour Codices whose posts look like the one you're saving, alongside its tags.
+- Cleaning a Codex now finds copies of the same picture in your other Codices even when they come from another site or were re-uploaded at a different size. They appear in Review after the exact matches; Remove still removes only the exact same posts.
+
 ## [2.3.0] - 2026-12-05
 
 ### Added
