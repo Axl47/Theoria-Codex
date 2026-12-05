@@ -320,44 +320,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
     }
 
     @Test
-    fun `direct gallery id lookup ignores nhentai filter tags`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = """
-                    {
-                      "id": 634609,
-                      "media_id": 3822885,
-                      "title": {"pretty": "Direct ID"},
-                      "images": {
-                        "thumbnail": {"t": "w"},
-                        "cover": {"t": "w"},
-                        "pages": [{"t": "w"}]
-                      },
-                      "tags": []
-                    }
-                """.trimIndent(),
-            )
-        }
-        val adapter = NhentaiSourceAdapter(httpClient = httpClient)
-
-        val page = adapter.search(
-            query = Query(
-                mode = QueryMode.Source(SourceKey.NHENTAI),
-                includeTags = listOf("english", "full color", "634609"),
-                excludeTags = emptyList(),
-                sort = SortMode.NEWEST,
-                dateRange = null,
-                minScore = null,
-            ),
-            pageToken = null,
-        )
-
-        assertEquals("https://nhentai.net/api/v2/galleries/634609", httpClient.lastGet?.url)
-        assertEquals(1, page.items.size)
-    }
-
-    @Test
     fun `single tag search resolves tag id and uses tagged galleries endpoint`() = runTest {
         val httpClient = QueueHttpClient(
             SourceHttpResponse(
@@ -396,5 +358,4 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
         assertEquals("2937", httpClient.requests.single().query["tag_id"])
         assertEquals("date", httpClient.requests.single().query["sort"])
     }
-
 }

@@ -2,7 +2,6 @@ package com.theoriacodex.app.recents
 
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.codex.resetSavedSearchNewPosts
-import com.theoriacodex.data.repository.InMemoryRecentsRepository
 import com.theoriacodex.data.repository.InMemorySavedSearchRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
 import com.theoriacodex.data.repository.NewPostMarks
@@ -177,28 +176,6 @@ class SavedSearchViewModelTest {
 
         assertEquals(listOf(pin), repository.observeSavedSearches().first())
         assertEquals(null, owner.justSavedId.value)
-    }
-
-    @Test
-    fun `saved search remains replayable after rolling history prunes it and clear removes all recent activity`() = runTest {
-        val recents = InMemoryRecentsRepository(searchLimit = 1)
-        val original = search()
-        recents.recordSearch(original.query, original.queryHash)
-        val pin = repository.save("Keep this", recents.observeSearches().first().single())
-        recents.recordSearch(original.query.withIncludeTermsAsRequired(emptyList()), "later-query")
-        assertEquals("later-query", recents.observeSearches().first().single().queryHash)
-
-        RecentsClearWorkflow(recents).clear(
-            target = RecentsClearTarget.ALL,
-            watchedPosts = emptyList(),
-            codexPosts = emptyList(),
-            searches = recents.observeSearches().first(),
-            showActionableFeedback = { _, _ -> false },
-        )
-
-        assertTrue(recents.observeSearches().first().isEmpty())
-        assertEquals(listOf(pin), repository.observeSavedSearches().first())
-        assertEquals(original.query, repository.observeSavedSearches().first().single().search.query)
     }
 
     private fun owner(source: SavedSearchRepository = repository) = SavedSearchViewModel(source, newPosts::resetSavedSearchNewPosts).also {

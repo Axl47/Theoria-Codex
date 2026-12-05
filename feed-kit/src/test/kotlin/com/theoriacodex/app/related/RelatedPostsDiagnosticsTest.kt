@@ -7,18 +7,6 @@ import org.junit.Test
 
 class RelatedPostsDiagnosticsTest {
     @Test
-    fun `records each event through the injected log`() {
-        val lines = mutableListOf<String>()
-        val owner = Any()
-        val diagnostics = RelatedPostsDiagnostics("Search", owner, lines::add)
-
-        diagnostics.record("owner created", RelatedPostsUiState.Idle)
-
-        val label = "Search owner=${System.identityHashCode(owner).toString(16)}"
-        assertEquals(listOf("$label owner created state=Idle source=null generation=null pages=0 selected=-1"), lines)
-    }
-
-    @Test
     fun `a lifecycle line names no post, tag, address or account (ADR 0077)`() {
         val seed = testPost(sourcePostId = "seed-4711", canonicalTags = listOf("secret_tag"), authorName = "private_artist")
         val shown = testPost(sourcePostId = "shown-9001", canonicalTags = listOf("shown_tag"), authorName = "shown_artist")

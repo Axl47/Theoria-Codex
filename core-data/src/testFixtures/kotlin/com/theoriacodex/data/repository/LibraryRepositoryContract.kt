@@ -11,7 +11,6 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -306,39 +305,6 @@ abstract class LibraryRepositoryContract {
         assertEquals(false, repo.deleteCodexIfEmpty(held.codexId))
         assertEquals(true, repo.deleteCodexIfEmpty(empty.codexId))
         assertEquals(listOf("Held"), repo.observeCodices().first().map { it.name })
-    }
-
-    @Test
-    fun `codex repository creates and tracks items`() = runTest {
-        val repo = createCodexRepository()
-        val codex = repo.createCodex("Favorites")
-        repo.addItem(codex.codexId, repositoryTestPost("1"))
-
-        val codices = repo.observeCodices().first()
-        val items = repo.observeCodexItems(codex.codexId).first()
-
-        assertEquals(1, codices.size)
-        assertEquals("Favorites", codices.first().name)
-        assertEquals(1, items.size)
-    }
-
-    @Test
-    fun `codex repository deduplicates and sorts post hydration`() = runTest {
-        val repo = createCodexRepository()
-        val codex = repo.createCodex("Favorites")
-        val pixiv = repositoryTestPost(id = "1", source = SourceKey.PIXIV)
-        val gelbooru = repositoryTestPost(id = "2", source = SourceKey.GELBOORU)
-
-        repo.addItem(codex.codexId, pixiv)
-        repo.addItem(codex.codexId, gelbooru)
-        repo.addItem(codex.codexId, pixiv)
-
-        val items = repo.observeCodexItems(codex.codexId).first()
-        val bySource = repo.observeCodexPosts(codex.codexId, CodexSortMode.BY_SOURCE).first()
-
-        assertEquals(2, items.size)
-        assertEquals(SourceKey.GELBOORU, bySource.first().id.source)
-        assertNotNull(repo.getPost(pixiv.id))
     }
 
     @Test

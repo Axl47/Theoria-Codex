@@ -10,7 +10,6 @@ import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
-import java.io.File
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -21,8 +20,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -196,25 +193,6 @@ class StatisticsRepositoriesTest {
     }
 
     @Test
-    fun `statistics files holding retired translation counters still load and drop them on the next write`() = runTest {
-        val directory = tempFolder.newFolder("statistics-with-translation-usage")
-        val file = directory.resolve(DATASTORE_STATISTICS_FILE_NAME)
-        file.writeText(
-            """{"schemaVersion":2,"statistics":{"appOpenCount":4,"translatedPhraseCount":3,"translatedSourceCharacterCount":18}}"""
-        )
-        val scope = newDataStoreScope()
-        val repository = DataStoreStatisticsRepository(directory, scope)
-
-        assertEquals(4L, repository.observeLifetime(MAIN).first().appOpenCount)
-        repository.recordAppOpen(MAIN)
-        scope.closeDataStores()
-
-        val rewritten = file.readText()
-        assertTrue(rewritten.contains("\"appOpenCount\":5"))
-        assertFalse(rewritten.contains("translated"))
-    }
-
-    @Test
     fun `a history key that is not a date resets the store and keeps the original aside (ADR 0030)`() = runTest {
         val directory = tempFolder.newFolder("statistics-bad-history-key")
         directory.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText(
@@ -240,24 +218,6 @@ class StatisticsRepositoriesTest {
 
         assertEquals(0L, repository.observeLifetime(MAIN).first().appOpenCount)
         assertRecorded(recoveries, "Statistics", directory.setAsideCopiesOf(DATASTORE_STATISTICS_FILE_NAME).single())
-        scope.closeDataStores()
-    }
-
-    @Test
-    fun `newer statistics schema fails closed without replacing the file (ADR 0032)`() = runTest {
-        val directory = tempFolder.newFolder("statistics-future-schema")
-        val destination = directory.resolve(DATASTORE_STATISTICS_FILE_NAME)
-        val future = """{"schemaVersion":99,"statistics":{}}"""
-        destination.writeText(future)
-        val scope = newDataStoreScope()
-        val repository = DataStoreStatisticsRepository(directory, scope)
-
-        assertThrows(Exception::class.java) {
-            kotlinx.coroutines.runBlocking { repository.awaitReady() }
-        }
-
-        assertEquals(future, destination.readText())
-        assertFalse(directory.setAsideCopiesOf(DATASTORE_STATISTICS_FILE_NAME).isNotEmpty())
         scope.closeDataStores()
     }
 

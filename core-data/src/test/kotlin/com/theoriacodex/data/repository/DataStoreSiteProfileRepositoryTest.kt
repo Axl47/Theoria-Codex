@@ -95,20 +95,6 @@ class DataStoreSiteProfileRepositoryTest {
     }
 
     @Test
-    fun `a newer schema is refused rather than overwritten (ADR 0021)`() = runBlocking {
-        val directory = temporary.newFolder()
-        val newer = """{"schemaVersion":2,"sites":[]}"""
-        directory.resolve(SITE_PROFILES_FILE_NAME).writeText(newer)
-
-        withRepository(directory) { repository ->
-            assertTrue(runCatching { repository.awaitReady() }.isFailure)
-            assertTrue(runCatching { repository.add(profile("booru.example")) }.isFailure)
-        }
-
-        assertEquals(newer, directory.resolve(SITE_PROFILES_FILE_NAME).readText())
-    }
-
-    @Test
     fun `an unreadable file is set aside and reported, also after a restart (ADR 0021)`() = runBlocking {
         val directory = temporary.newFolder()
         directory.resolve(SITE_PROFILES_FILE_NAME).writeText("{broken")

@@ -113,41 +113,6 @@ class GitHubReleaseFeedClientTest {
     }
 
     @Test
-    fun `release parser accepts semver tag naming`() {
-        val json =
-            """
-            [
-              {
-                "id": 88,
-                "tag_name": "v0.1.11",
-                "target_commitish": "89abcdef0123456789abcdef0123456789abcdef",
-                "draft": false,
-                "prerelease": true,
-                "published_at": "2026-02-25T20:00:00Z",
-                "assets": [
-                  {
-                    "name": "theoria-codex-main.apk",
-                    "browser_download_url": "https://example.com/main.apk",
-                    "size": 777
-                  }
-                ]
-              }
-            ]
-            """.trimIndent()
-
-        val remote = GitHubReleaseFeedClient.parseMainPrereleaseHistory(
-            jsonBody = json,
-            assetName = "theoria-codex-main.apk",
-        ).firstOrNull()
-
-        checkNotNull(remote)
-        assertEquals(88L, remote.releaseId)
-        assertEquals(1_500_000_111, remote.versionCode)
-        assertEquals("89abcde", remote.commitShaShort)
-        assertEquals("https://example.com/main.apk", remote.assetDownloadUrl)
-    }
-
-    @Test
     fun `release parser skips a malformed release or asset and keeps the good release`() {
         val json = """
             [

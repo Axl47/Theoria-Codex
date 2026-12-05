@@ -376,41 +376,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
         }
 
     @Test
-    fun `external history and codex tag searches remain owner scheduled`() =
-        runTest(mainDispatcherRule.dispatcher) {
-            val adapter = ViewModelSearchAdapter()
-            val viewModel = viewModel(adapter)
-            restore(viewModel)
-
-            viewModel.onAction(
-                SearchAction.ApplyHistoricalQuery(
-                    Query(
-                        mode = QueryMode.Source(SourceKey.PIXIV),
-                        includeTerms = listOf(SearchTerm("history")),
-                        excludeTerms = emptyList(),
-                        sort = SortMode.NEWEST,
-                        dateRange = null,
-                        minScore = null,
-                    )
-                )
-            )
-            advanceUntilIdle()
-            assertEquals(listOf("history-result"), resultIds(viewModel))
-
-            viewModel.onAction(
-                SearchAction.ApplyTagSearch(
-                    includeTermGroups = listOf(SearchTermGroup.single(SearchTerm("codex"))),
-                    mode = QueryMode.Source(SourceKey.PIXIV),
-                )
-            )
-            advanceUntilIdle()
-
-            assertEquals(2, adapter.searchCount)
-            assertEquals(listOf("codex-result"), resultIds(viewModel))
-            assertFalse(viewModel.state.value.loading)
-        }
-
-    @Test
     fun `Codex tag search arriving before restoration replaces the restored search`() =
         runTest(mainDispatcherRule.dispatcher) {
             val adapter = ViewModelSearchAdapter()

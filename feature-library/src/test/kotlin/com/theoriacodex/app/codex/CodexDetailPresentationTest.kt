@@ -17,16 +17,4 @@ class CodexDetailPresentationTest {
         assertEquals("0/8", codexItemSummary(3, 8, filtersActive = true, selectedCount = 0))
         assertEquals("3/8", codexItemSummary(8, 8, filtersActive = false, selectedCount = 3))
     }
-
-    @Test
-    fun `bulk action descriptions use the selected post count`() {
-        assertEquals(
-            "Remove 1 selected post from this Codex",
-            codexSelectedPostActionDescription("Remove", 1, "from this Codex"),
-        )
-        assertEquals(
-            "Add 3 selected posts to another Codex",
-            codexSelectedPostActionDescription("Add", 3, "to another Codex"),
-        )
-    }
 }

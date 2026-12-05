@@ -319,6 +319,23 @@ class PostStorageRecordsTest {
     }
 
     @Test
+    fun `legacy video posts without variant fields decode with empty video variants`() {
+        val legacy = """{
+            "source":"IWARA","sourcePostId":"legacy-video",
+            "previewUrl":"https://example.test/preview.mp4","previewMime":"video/mp4",
+            "fullUrl":"https://example.test/full.mp4","fullMime":"video/mp4",
+            "media":[{"url":"https://example.test/gallery.webm","mime":"video/webm"}]
+        }""".trimIndent()
+        val restored = requireNotNull(PostStorageCodec.decode(DurableJson.decodeFromString(PostStorageRecord.serializer(), legacy)))
+        assertEquals("https://example.test/preview.mp4", restored.preview.url)
+        assertEquals("https://example.test/full.mp4", restored.full?.url)
+        assertEquals("https://example.test/gallery.webm", restored.media.single().url)
+        assertEquals(emptyList<VideoVariant>(), restored.preview.videoVariants)
+        assertEquals(emptyList<VideoVariant>(), restored.full?.videoVariants)
+        assertEquals(emptyList<VideoVariant>(), restored.media.single().videoVariants)
+    }
+
+    @Test
     fun `unknown explicit storage version fails closed (ADR 0038)`() {
         val future = PostStorageCodec.encode(samplePost()).copy(schemaVersion = 99)
 

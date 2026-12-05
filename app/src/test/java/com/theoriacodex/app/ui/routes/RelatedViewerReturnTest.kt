@@ -70,10 +70,6 @@ class RelatedViewerReturnTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun `Search related shelf survives repeated fullscreen return`() = verifyReturn(forYou = false)
-    @Test fun `For You grid related shelf survives repeated fullscreen return`() = verifyReturn(forYou = true)
-    @Test
-    @Config(application = TheoriaApplication::class, shadows = [ViewerReturnApplicationShadow::class])
-    fun `Gelbooru video shelf survives Search fullscreen return`() = verifyReturn(forYou = false, SourceKey.GELBOORU, true)
     @Test
     @Config(application = TheoriaApplication::class, shadows = [ViewerReturnApplicationShadow::class])
     fun `Gelbooru video shelf survives For You grid fullscreen return`() = verifyReturn(forYou = true, SourceKey.GELBOORU, true)

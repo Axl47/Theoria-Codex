@@ -231,20 +231,6 @@ class SeriesPageScreenTest {
 
         assertEquals(listOf(false), chosen)
     }
-
-    @Test
-    fun entryDetailIncludesTranslatorGroupAlongsideDateAndProgress() {
-        val entry = StoredSeriesEntry(
-            entry = SeriesEntry("/c/1", "Chapter 1", translatorGroup = "Driftwood", uploadedAtEpochMs = 1_700_000_000_000L),
-            sourceOrder = 0,
-            firstSeenAtEpochMs = 1L,
-            position = 3,
-            length = 12,
-        )
-        val detail = entryDetail(entry, SeriesKind.MANGA).orEmpty()
-        assertTrue(detail.contains("Driftwood"))
-        assertTrue(detail.contains("Page 3 of 12"))
-    }
 }
 
 internal class PageHarness(

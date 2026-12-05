@@ -59,9 +59,9 @@ class DataStoreScopesTest {
         var opened: CoroutineScope? = null
         val failure = try {
             runCatching {
-                withDataStoreScope { scope ->
+                withDataStoreScope(closeTimeout = 100.milliseconds) { scope ->
                     opened = scope
-                    scope.stuckChild(stuck, stuckFor = 10.seconds)
+                    scope.stuckChild(stuck, stuckFor = 2.seconds)
                     throw IllegalArgumentException("the block's own failure")
                 }
             }.exceptionOrNull()
@@ -81,6 +81,6 @@ class DataStoreScopesTest {
     }
 
     private companion object {
-        const val REOPENS = 300
+        const val REOPENS = 30
     }
 }

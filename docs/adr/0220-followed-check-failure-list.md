@@ -45,7 +45,7 @@ placed in `CheckProblem` because the mapping is an exhaustive `when`.
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabRefreshTest.kt`: `dismissingTheFailureHidesItUntilAnotherCheckFails_adr_0220`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabRefreshTest.kt`: `retryingAGroupChecksOnlyItsSeriesAndKeepsTheOtherFailures_adr_0220`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabRefreshTest.kt`: `dismissingDuringAGroupRetryKeepsOnlyWhatTheRetryFound_adr_0220`
-- `feature-series/src/test/kotlin/com/theoriacodex/app/series/CheckFailuresTest.kt`: `failuresGroupBySourceThenReasonAndDropSeriesNoLongerFollowed_adr_0220`
+- `feature-series/src/test/kotlin/com/theoriacodex/app/series/CheckFailureGroupingTest.kt`: `failuresGroupBySourceThenReasonAndDropSeriesNoLongerFollowed_adr_0220`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/CheckFailuresTest.kt`: `theFailureCardOpensTheListRetriesAGroupAndDismisses_adr_0220`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/CheckFailuresTest.kt`: `aFailedSeriesWithAnotherSourceOfItsKindOffersSwitchSource_adr_0220`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/CheckFailuresTest.kt`: `aCheckThatFinishesWithTheCardOffScreenOffersToScrollToIt_adr_0220`

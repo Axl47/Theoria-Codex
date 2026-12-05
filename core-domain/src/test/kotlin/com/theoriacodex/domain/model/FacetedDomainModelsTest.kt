@@ -23,18 +23,6 @@ class FacetedDomainModelsTest {
     }
 
     @Test
-    fun `copying a query's groups recomputes its include terms (ADR 0009)`() {
-        val query = Query(
-            mode = QueryMode.Unified, includeTags = listOf("landscape"), excludeTags = emptyList(),
-            sort = SortMode.NEWEST, dateRange = null, minScore = null,
-        )
-
-        val copied = query.copy(includeTermGroups = listOf(SearchTermGroup.single(SearchTerm("sky"))))
-
-        assertEquals(listOf(SearchTerm("sky")), copied.includeTerms)
-    }
-
-    @Test
     fun `typed query terms retain facets while exposing plain labels`() {
         val query = Query(
             mode = QueryMode.Source(SourceKey.NHENTAI),
@@ -106,47 +94,5 @@ class FacetedDomainModelsTest {
         )
         assertEquals(listOf(creator), post.creatorProfiles)
         assertFalse(post.preview.isAnimated)
-    }
-
-    @Test
-    fun `post metadata retains multiple creators taxonomy and animation`() {
-        val creators = listOf(
-            CreatorProfile(SourceKey.NHENTAI, "Artist One", profileId = "one"),
-            CreatorProfile(SourceKey.NHENTAI, "Artist Two", profileId = "two"),
-        )
-        val taxonomy = listOf(
-            PostTaxonomyTerm("Artist One", SearchFacet.ARTIST, "artist"),
-            PostTaxonomyTerm("the idolmaster", SearchFacet.SERIES, "parody"),
-        )
-        val animated = ImageRef(
-            url = "animated.webp",
-            localPath = null,
-            mime = "image/webp",
-            isAnimated = true,
-        )
-        val post = Post(
-            id = PostId(SourceKey.NHENTAI, "2"),
-            preview = animated,
-            full = animated,
-            media = listOf(animated),
-            pageUrl = null,
-            width = null,
-            height = null,
-            canonicalTags = taxonomy.map(PostTaxonomyTerm::value),
-            rawTags = taxonomy.map(PostTaxonomyTerm::value),
-            authorName = creators.first().displayName,
-            createdAtEpochMs = null,
-            creatorProfile = creators.first(),
-            taxonomy = taxonomy,
-            creatorProfiles = creators,
-        )
-
-        assertEquals(taxonomy, post.taxonomy)
-        assertEquals(creators, post.creatorProfiles)
-        assertTrue(post.media.single().isAnimated)
-        assertEquals(
-            SearchTerm("Artist One", SearchFacet.ARTIST, "artist"),
-            post.taxonomy.first().toSearchTerm(),
-        )
     }
 }

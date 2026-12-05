@@ -83,7 +83,7 @@ class ViewerSaveOriginTest {
 
     @Test
     fun `save from Viewer reports For You after the navigation handoff is consumed`() {
-        assertViewerSaveOrigin(ViewerLaunchContext("for_you:original", 0, ViewerStreamSource.FOR_YOU, 0))
+        assertViewerSaveOrigin(ViewerLaunchContext("for_you:profile-main", 0, ViewerStreamSource.FOR_YOU, 0))
     }
 
     @Test

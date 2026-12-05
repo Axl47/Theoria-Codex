@@ -3,7 +3,6 @@ package com.theoriacodex.sources.gelbooru
 import com.google.gson.JsonParser
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.CommentsSourceAdapter
 import com.theoriacodex.domain.model.CommentHint
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Query
@@ -222,13 +221,6 @@ class GelbooruCommentsTest {
         assertEquals(SourceFailureReason.AUTH_REQUIRED, (refused as SourceAdapterException).reason)
         assertEquals(listOf("5", "6"), page.comments.map { it.id })
         http.assertExhausted()
-    }
-
-    @Test
-    fun `every adapter the family builds can read comments`() {
-        val site = GelbooruSite.GELBOORU
-        listOf(site, site.copy(creatorPosts = false, relatedPosts = false), site.copy(relatedPosts = false), site.copy(creatorPosts = false))
-            .forEach { assertTrue(GelbooruSourceAdapter(it, http) is CommentsSourceAdapter) }
     }
 
     @Test

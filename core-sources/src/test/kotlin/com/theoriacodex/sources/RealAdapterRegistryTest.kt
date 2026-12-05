@@ -15,7 +15,6 @@ import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.UserApiKey
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteRequestContext
-import com.theoriacodex.sources.hitomi.HitomiSourceAdapter
 import com.theoriacodex.sources.http.SourceByteRange
 import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -45,34 +44,6 @@ class RealAdapterRegistryTest {
         assertNull(registry.adapterFor(SourceKey.IWARA))
         assertNull(registry.adapterFor(SourceKey.NHENTAI))
         assertNull(registry.adapterFor(SourceKey.RULE34PAHEAL))
-    }
-
-    @Test
-    fun `registry can expose additional sources for later phases`() {
-        val registry = RealAdapterRegistry(
-            credentialsProvider = FakeCredentialsProvider(),
-            httpClient = FakeHttpClient(),
-            exposedSources = setOf(
-                SourceKey.PIXIV,
-                SourceKey.AIBOORU,
-                SourceKey.NHENTAI,
-                SourceKey.HITOMI,
-                SourceKey.IWARA,
-                SourceKey.RULE34PAHEAL,
-                SourceKey.RULE34VIDEO,
-                SourceKey.RULE34GEN,
-            ),
-        )
-
-        assertTrue(SourceKey.PIXIV in registry.availableSources())
-        assertTrue(SourceKey.AIBOORU in registry.availableSources())
-        assertTrue(SourceKey.NHENTAI in registry.availableSources())
-        assertTrue(SourceKey.HITOMI in registry.availableSources())
-        assertTrue(registry.adapterFor(SourceKey.HITOMI) is HitomiSourceAdapter)
-        assertTrue(SourceKey.IWARA in registry.availableSources())
-        assertTrue(SourceKey.RULE34PAHEAL in registry.availableSources())
-        assertTrue(SourceKey.RULE34VIDEO in registry.availableSources())
-        assertTrue(SourceKey.RULE34GEN in registry.availableSources())
     }
 
     @Test

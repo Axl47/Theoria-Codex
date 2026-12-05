@@ -1,7 +1,7 @@
 package com.theoriacodex.sources.hitomi
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class HitomiDeterministicPermutationTest {
@@ -34,10 +34,10 @@ class HitomiDeterministicPermutationTest {
             val seen = BooleanArray(size)
             repeat(size) { offset ->
                 val index = first.sourceIndex(offset.toLong())
-                assertTrue("$size[$offset] returned $index", index in 0 until size)
-                assertTrue("$size repeated source index $index", !seen[index])
+                if (index !in 0 until size) fail("$size[$offset] returned $index")
+                if (seen[index]) fail("$size repeated source index $index")
                 seen[index] = true
-                assertEquals(index, repeat.sourceIndex(offset.toLong()))
+                if (index != repeat.sourceIndex(offset.toLong())) fail("$size[$offset] was not deterministic")
             }
             assertTrue("$size did not visit every source index", seen.all { it })
         }

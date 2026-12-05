@@ -19,14 +19,17 @@ suspend fun CoroutineScope.closeDataStores(timeout: Duration = DATASTORE_CLOSE_T
     check(tryCloseDataStores(timeout)) { "DataStore scope did not close within $timeout" }
 }
 
-suspend fun <T> withDataStoreScope(block: suspend (CoroutineScope) -> T): T {
+suspend fun <T> withDataStoreScope(
+    closeTimeout: Duration = DATASTORE_CLOSE_TIMEOUT,
+    block: suspend (CoroutineScope) -> T,
+): T {
     val scope = newDataStoreScope()
     var completed = false
     try {
         return block(scope).also { completed = true }
     } finally {
-        val released = scope.tryCloseDataStores(DATASTORE_CLOSE_TIMEOUT)
-        check(released || !completed) { "DataStore scope did not close within $DATASTORE_CLOSE_TIMEOUT" }
+        val released = scope.tryCloseDataStores(closeTimeout)
+        check(released || !completed) { "DataStore scope did not close within $closeTimeout" }
     }
 }
 

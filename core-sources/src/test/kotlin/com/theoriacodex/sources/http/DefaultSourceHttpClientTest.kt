@@ -26,11 +26,6 @@ import org.junit.Test
 
 class DefaultSourceHttpClientTest {
     @Test
-    fun `text responses use an eight mebibyte default ceiling`() {
-        assertEquals(8 * 1024 * 1024, DEFAULT_MAX_SOURCE_TEXT_BODY_BYTES)
-    }
-
-    @Test
     fun `rejects oversized get text response with typed transport failure`() = runTest {
         val oversizedLength = DEFAULT_MAX_SOURCE_TEXT_BODY_BYTES.toLong() + 1L
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {

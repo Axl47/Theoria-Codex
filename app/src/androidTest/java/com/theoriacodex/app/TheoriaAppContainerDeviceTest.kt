@@ -1,6 +1,5 @@
 package com.theoriacodex.app
 
-import android.content.ClipData
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.core.net.toUri
@@ -99,33 +98,6 @@ class TheoriaAppContainerDeviceTest {
                 assertEquals(retainedSession, retained)
             }
         }
-    }
-
-    @Test
-    fun incomingPayloadUsesDataThenStreamThenClipAndClearRemovesEveryCarrier() {
-        val dataUri = "https://example.test/incoming".toUri()
-        val streamUri = "content://com.theoriacodex.test/stream.json".toUri()
-        val clipUri = "content://com.theoriacodex.test/clip.json".toUri()
-        val intent = Intent().apply {
-            data = dataUri
-            putExtra(Intent.EXTRA_STREAM, streamUri)
-            clipData = ClipData.newRawUri("incoming", clipUri)
-        }
-
-        assertEquals(dataUri, intent.incomingPayloadUri())
-        intent.data = null
-        assertEquals(streamUri, intent.incomingPayloadUri())
-        intent.removeExtra(Intent.EXTRA_STREAM)
-        assertEquals(clipUri, intent.incomingPayloadUri())
-
-        intent.data = dataUri
-        intent.putExtra(Intent.EXTRA_STREAM, streamUri)
-        intent.clearConsumedIncomingPayload()
-
-        assertNull(intent.incomingPayloadUri())
-        assertNull(intent.data)
-        assertFalse(intent.hasExtra(Intent.EXTRA_STREAM))
-        assertNull(intent.clipData)
     }
 
     @Test

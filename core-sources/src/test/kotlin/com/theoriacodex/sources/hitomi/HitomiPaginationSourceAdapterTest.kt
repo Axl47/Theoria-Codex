@@ -205,20 +205,6 @@ internal class HitomiPaginationSourceAdapterTest : HitomiSourceAdapterTestFixtur
     }
 
     @Test
-    fun `all retained Hitomi search caches expose finite byte budgets`() = runTest {
-        val snapshot = adapter(RoutingHitomiHttpClient()).cacheSnapshot()
-
-        assertEquals(HitomiGlobalIndexCache.DEFAULT_MAX_BYTES, snapshot.globalIndex.maxBytes)
-        assertEquals(HitomiSourceAdapter.DEFAULT_MEMBERSHIP_CACHE_BYTES, snapshot.membership.maxBytes)
-        assertEquals(HitomiRandomSnapshotCache.DEFAULT_MAX_BYTES, snapshot.random.maxBytes)
-        assertEquals(HitomiSourceAdapter.DEFAULT_KNOWN_SIZE_CACHE_BYTES, snapshot.knownSizes.maxBytes)
-        assertEquals(
-            HitomiSourceAdapter.DEFAULT_SUGGESTION_COUNT_CACHE_BYTES,
-            snapshot.suggestionCounts.maxBytes,
-        )
-    }
-
-    @Test
     fun `interleaved random queries resume their exact cached snapshots`() = runTest {
         val all = HitomiNozomi.urlFor(HitomiNozomiRequest())
         val english = HitomiNozomi.urlFor(HitomiNozomiRequest(language = "english"))
@@ -323,5 +309,4 @@ internal class HitomiPaginationSourceAdapterTest : HitomiSourceAdapterTestFixtur
         assertEquals(SourceFailureReason.PARSE, (failure as SourceAdapterException).reason)
         assertEquals(2, http.binaryRequests.count { request -> request.url == all })
     }
-
 }

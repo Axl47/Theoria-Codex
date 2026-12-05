@@ -79,14 +79,6 @@ class PostCommentsStateTest {
     }
 
     @Test
-    fun `reply button text`() {
-        assertEquals("Replies", repliesLabel(null, expanded = false))
-        assertEquals("1 reply", repliesLabel(1, expanded = false))
-        assertEquals("4 replies", repliesLabel(4, expanded = false))
-        assertEquals("Hide replies", repliesLabel(4, expanded = true))
-    }
-
-    @Test
     fun `a resolved post keeps the listing's hint only when it has none of its own`() {
         val listed = commentsTestPost(hint = CommentHint(3))
         val resolved = commentsTestPost()

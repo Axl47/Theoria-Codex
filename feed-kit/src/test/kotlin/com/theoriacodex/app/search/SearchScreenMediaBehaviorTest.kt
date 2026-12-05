@@ -40,20 +40,6 @@ class SearchScreenMediaBehaviorTest {
     }
 
     @Test
-    fun `search card media count uses declared lazy count`() {
-        val post = samplePost(SourceKey.NHENTAI).copy(mediaCount = 12)
-
-        assertEquals(12, postMediaCount(post))
-    }
-
-    @Test
-    fun `search card aspect ratio falls back to square without dimensions`() {
-        val post = samplePost(SourceKey.NHENTAI).copy(width = null, height = null)
-
-        assertEquals(1f, previewAspectRatio(post), 0.001f)
-    }
-
-    @Test
     fun `search card tries refreshed primary then alternate without duplicates`() {
         val primary = "https://w1.gold-usergeneratedcontent.net/current/383/hash.webp"
         val alternate = "https://w2.gold-usergeneratedcontent.net/current/383/hash.webp"

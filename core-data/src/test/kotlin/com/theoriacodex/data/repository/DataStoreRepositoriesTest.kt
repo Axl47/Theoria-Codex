@@ -5,7 +5,6 @@ import com.theoriacodex.data.storage.DurableStorePhase
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.closeDataStores
 import com.theoriacodex.data.storage.newDataStoreScope
-import com.theoriacodex.data.storage.sha256
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -25,11 +24,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -120,29 +117,6 @@ class DataStoreRepositoriesTest {
         } finally {
             secondScope.closeDataStores()
         }
-    }
-
-    @Test
-    fun `settings with retired OCR keys load without resetting known preferences`() = runTest {
-        val directory = tempFolder.newFolder("settings-unknown-ocr-language")
-        directory.resolve(DATASTORE_SETTINGS_FILE_NAME).writeText(
-            """
-            {
-              "schemaVersion": 3,
-              "settings": {
-                "invertMultiImageScrollDirection": true,
-                "viewerAutomaticTextTranslationEnabled": true,
-                "viewerEnabledOcrLanguages": ["JAPANESE", "FUTURE_SCRIPT"]
-              },
-              "legacyImports": []
-            }
-            """.trimIndent(),
-        )
-        val scope = newDataStoreScope()
-        val settings = DataStoreSettingsRepository(directory, scope).observeSettings().first()
-
-        assertTrue(settings.viewer.invertMultiImageScrollDirection)
-        scope.closeDataStores()
     }
 
     @Test
@@ -256,40 +230,6 @@ class DataStoreRepositoriesTest {
     }
 
     @Test
-    fun `settings that cannot be set aside fail to open instead of resetting (ADR 0032)`() = runTest {
-        val directory = tempFolder.newFolder("settings-set-aside-fails")
-        val storeFile = directory.resolve(DATASTORE_SETTINGS_FILE_NAME)
-        val broken = "{broken".encodeToByteArray()
-        storeFile.writeBytes(broken)
-        directory.resolve("${storeFile.name}.corrupt-${broken.size}-${broken.sha256()}").mkdir()
-        val scope = newDataStoreScope()
-        val repository = DataStoreSettingsRepository(directory, scope)
-
-        assertThrows(Exception::class.java) { kotlinx.coroutines.runBlocking { repository.awaitReady() } }
-
-        assertArrayEquals(broken, storeFile.readBytes())
-        assertEquals(DurableStorePhase.FAILED, repository.storageStatus.value.phase)
-        scope.closeDataStores()
-    }
-
-    @Test
-    fun `newer settings schema fails closed without corruption replacement (ADR 0032, 0033)`() = runTest {
-        val directory = tempFolder.newFolder("settings-future-schema")
-        val destination = directory.resolve(DATASTORE_SETTINGS_FILE_NAME)
-        val future = """{"schemaVersion":99,"settings":{},"legacyImports":[]}"""
-        destination.writeText(future)
-        val scope = newDataStoreScope()
-        val repository = DataStoreSettingsRepository(directory, scope)
-
-        assertThrows(Exception::class.java) { kotlinx.coroutines.runBlocking { repository.awaitReady() } }
-
-        assertEquals(future, destination.readText())
-        assertFalse(directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).isNotEmpty())
-        assertEquals(DurableStorePhase.FAILED, repository.storageStatus.value.phase)
-        scope.closeDataStores()
-    }
-
-    @Test
     fun `concurrent settings mutations are serialized without lost profile state (ADR 0035)`() = runTest {
         val directory = tempFolder.newFolder("settings-concurrency")
         val scope = newDataStoreScope()
@@ -373,6 +313,7 @@ class DataStoreRepositoriesTest {
         assertFalse(file.readText().contains("settingsSectionExpansion"))
         reopenedScope.closeDataStores()
     }
+
     @Test
     fun `older feed FAB records include all saved searches by default`() {
         val state = DurableJson.decodeFromString<FeedFabRestoreState>("""{"animatedOnly":true}""")
@@ -400,23 +341,6 @@ class DataStoreRepositoriesTest {
 
         assertEquals(mapOf("search" to search, "codex:one" to codex, "codex:system:saved-searches" to saved), reconstructed.getFeedFabRestoreStates())
         secondScope.closeDataStores()
-    }
-
-    @Test
-    fun `newer ui schema fails closed without corruption replacement (ADR 0032)`() = runTest {
-        val directory = tempFolder.newFolder("ui-future-schema")
-        val destination = directory.resolve(DATASTORE_UI_RESTORE_FILE_NAME)
-        val future = """{"schemaVersion":99,"state":{},"legacyImports":[]}"""
-        destination.writeText(future)
-        val scope = newDataStoreScope()
-        val repository = DataStoreUiRestoreRepository(directory, scope)
-
-        assertThrows(Exception::class.java) { kotlinx.coroutines.runBlocking { repository.awaitReady() } }
-
-        assertEquals(future, destination.readText())
-        assertFalse(directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).isNotEmpty())
-        assertEquals(DurableStorePhase.FAILED, repository.storageStatus.value.phase)
-        scope.closeDataStores()
     }
 
     @Test

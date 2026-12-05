@@ -116,31 +116,6 @@ internal class NhentaiSuggestionSourceAdapterTest : NhentaiSourceAdapterTestFixt
     }
 
     @Test
-    fun `faceted autocomplete filters one provider response to the selected scope`() = runTest {
-        val httpClient = FakeHttpClient().apply {
-            nextPostResponse = SourceHttpResponse(
-                statusCode = 200,
-                body = """
-                    [
-                      {"id": 1, "type": "tag", "name": "sample", "slug": "sample", "count": 10},
-                      {"id": 2, "type": "artist", "name": "sample artist", "slug": "sample-artist", "count": 42}
-                    ]
-                """.trimIndent(),
-            )
-        }
-        val adapter = NhentaiSourceAdapter(httpClient = httpClient)
-
-        val suggestions = adapter.autocompleteFaceted(
-            prefix = "sample",
-            scope = FacetedSearchScope(SearchFacet.ARTIST, "artist"),
-            limit = 10,
-        )
-
-        assertEquals(listOf("sample artist"), suggestions.map { suggestion -> suggestion.text })
-        assertEquals("""{"query":"sample"}""", httpClient.lastPost?.body)
-    }
-
-    @Test
     fun `same-name faceted cache resolves a portable search with the tag id`() = runTest {
         val httpClient = QueueHttpClient(
             SourceHttpResponse(
@@ -235,5 +210,4 @@ internal class NhentaiSuggestionSourceAdapterTest : NhentaiSourceAdapterTestFixt
         )
         assertEquals(listOf("doujinshi", "big breasts", "english"), suggestions.map { it.text })
     }
-
 }

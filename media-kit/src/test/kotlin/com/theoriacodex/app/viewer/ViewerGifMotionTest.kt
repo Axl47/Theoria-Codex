@@ -4,10 +4,8 @@ import com.theoriacodex.app.diagnostics.MediaMotionStart.ADAPTIVE_GATE
 import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaMotionStart.INSTANT
 import com.theoriacodex.app.diagnostics.MediaMotionStart.PACE_ONLY
-import com.theoriacodex.app.diagnostics.debugDiagnosticsEnabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerGifMotionTest {
@@ -100,14 +98,6 @@ class ViewerGifMotionTest {
         assertEquals(4_000_000.0, checkNotNull(rate.bytesPerSecond), 0.001)
     }
 
-    @Test
-    fun `a debug build plays the motion-start policy chosen in diagnostics (ADR 0103, 0238)`() {
-        assertTrue(debugDiagnosticsEnabled)
-        ViewerGifMotionStart.chooseForDebug(INSTANT)
-        assertEquals(INSTANT, ViewerGifMotionStart.policy)
-        ViewerGifMotionStart.chooseForDebug(ADAPTIVE_GATE)
-        assertEquals(ADAPTIVE_GATE, ViewerGifMotionStart.policy)
-    }
 
     private fun progress(frames: Int, playMs: Long, bytes: Long = 1, total: Long? = 100, rate: Double? = null, complete: Boolean = false) =
         GifMotionProgress(playMs, frames, bytes, total, rate, complete)

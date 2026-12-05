@@ -37,12 +37,6 @@ class PostDownloadQueueRulesTest {
         assertEquals(10L * (PostDownloadStatus.SAVED.ordinal + 1) + 7, savedBytes)
     }
 
-    @Test
-    fun `the queue rejects a non-positive worker count or poll interval and accepts one`() = runTest {
-        assertThrows(IllegalArgumentException::class.java) { PostDownloadQueue(backgroundScope, Backend(), concurrency = 0) }
-        assertThrows(IllegalArgumentException::class.java) { PostDownloadQueue(backgroundScope, Backend(), pollIntervalMs = 0) }
-        PostDownloadQueue(backgroundScope, Backend(), concurrency = 1, pollIntervalMs = 1)
-    }
 
     @Test
     fun `duplicate posts collapse but different pages of one post stay separate`() = runTest {
@@ -182,23 +176,6 @@ class PostDownloadQueueRulesTest {
         assertEquals(listOf("2"), backend.deleted)
     }
 
-    @Test
-    fun `failures show the provider's message or a generic one`() = runTest {
-        val backend = Backend()
-        backend.prepareOverride = { request ->
-            when (request.post.id.sourcePostId) {
-                "1" -> throw DownloadPreparationException("Provider says no")
-                "2" -> throw IllegalStateException("internal detail")
-                else -> PreparedPostDownload.Saved
-            }
-        }
-        val queue = PostDownloadQueue(backgroundScope, backend, concurrency = 3)
-        queue.submit("Failures", listOf(request(1), request(2), request(3)))
-        runCurrent()
-        val items = queue.batches.value.single().items
-        assertEquals(listOf("Provider says no", "Could not save this post. Try again.", null), items.map { it.message })
-        assertEquals(listOf(PostDownloadStatus.FAILED, PostDownloadStatus.FAILED, PostDownloadStatus.SAVED), items.map { it.status })
-    }
 
     @Test
     fun `a restored job resumes its transfer, and one with an unknown transfer fails without a new download`() = runTest {

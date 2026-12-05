@@ -44,9 +44,7 @@ indeterminate bar until the lock frees.
 
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/SeriesUpdateCheckTest.kt`: `progress counts each due series as it finishes, failures included and missing extensions left out (ADR 0219)`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabRefreshTest.kt`: `aRefreshShowsHowManySeriesAreCheckedAsEachFinishesThenItsResult_adr_0219`
-- `feature-series/src/test/kotlin/com/theoriacodex/app/series/FollowingRefreshTest.kt`: `pullingSaysWhatTheCheckLooksFor_adr_0219`
 - `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/PullRefreshTest.kt`: `a pull arms only past the threshold (ADR 0219)`
-- `feature-series/src/test/kotlin/com/theoriacodex/app/series/FollowingRefreshTest.kt`: `thePullNamesWhatTheCheckCovers_adr_0219`
+- `feature-series/src/test/kotlin/com/theoriacodex/app/series/FollowingRefreshPresentationTest.kt`: `pullingSaysWhatTheCheckLooksFor_adr_0219`, `thePullNamesWhatTheCheckCovers_adr_0219`, `aFinishedCheckSaysHowManySeriesItRefreshedAndWhatWasNew_adr_0219`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabRefreshTest.kt`: `aRefreshChecksOnlyTheFilteredKind_adr_0219`
-- `feature-series/src/test/kotlin/com/theoriacodex/app/series/FollowingRefreshTest.kt`: `aFinishedCheckSaysHowManySeriesItRefreshedAndWhatWasNew_adr_0219`
 - Left to prose: the pill floating over the grid while it scrolls, which needs a rendered screen.

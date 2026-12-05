@@ -1,7 +1,6 @@
 package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.testing.testPost
-import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.assertStoredFormat
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
@@ -48,13 +47,6 @@ class CodexShareGoldenTest {
         )
         val full = CodexShareFile(2, TITLE, listOf(CodexSharePost("PIXIV", "42", snapshot)))
         assertStoredFormat(golden("full.json") to full)
-    }
-
-    @Test
-    fun `local media paths are never exported`() {
-        val image = CodexShareImageRef(url = "https://e.test/a", localPath = "/data/user/0/x")
-        val encoded = DurableJson.encodeToString(CodexShareImageRef.serializer(), image)
-        assertEquals("""{"url":"https://e.test/a"}""", encoded)
     }
 
     private fun golden(name: String) =

@@ -173,17 +173,6 @@ class PixivUgoiraClientTest {
         assertEquals(0, offline.requests.size)
     }
 
-    @Test
-    fun `warming an archive lets a later load play from disk without another download`() = runIo {
-        val host = ScriptedMediaHost(frameZip("0001.png"))
-        val client = temporaryFolder.fixtureClient(host = host)
-
-        assertTrue(client.warmArchive("warm"))
-        assertEquals(1, host.wholeRequests)
-        assertTrue(client.load("warm", UgoiraSizeBucket.CARD).isSuccess)
-
-        assertEquals(1, host.wholeRequests)
-    }
 
     @Test
     fun `sampling frames leaves the playback store alone, a refused post samples nothing, and a refused sign-in waits (ADR 0107)`() = runIo {

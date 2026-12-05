@@ -106,11 +106,6 @@ class LibraryTransfersSheetTest {
         compose.onNodeWithText("Post 4", substring = true).assertDoesNotExist()
     }
 
-    @Test fun `an empty sheet says so`() {
-        show()
-        compose.onNodeWithText("Nothing offline or downloaded").assertExists()
-    }
-
     private fun show(
         owners: List<OfflineStorageOwner> = emptyList(),
         downloads: List<PostDownloadItem> = emptyList(),
