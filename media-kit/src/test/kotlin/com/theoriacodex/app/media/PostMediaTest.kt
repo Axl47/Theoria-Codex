@@ -289,6 +289,26 @@ class PostMediaTest {
     }
 
     @Test
+    fun `animated primary preview keeps its fallbacks as failure fallbacks instead of upgrading to static avif`() {
+        val animated = ref("a.webp", "image/webp").copy(
+            isAnimated = true,
+            fallbackUrls = listOf("https://example.test/a.webp", "https://example.test/a.avif"),
+        )
+        val hitomiGallery = post(SourceKey.HITOMI, animated).copy(preview = animated, media = listOf(animated, ref("page2.webp", "image/webp")))
+
+        val plan = previewMediaDeliveryPlan(hitomiGallery)
+
+        assertEquals(
+            listOf(
+                "https://example.test/a.webp" to MediaDeliveryActivation.PRIMARY,
+                "https://example.test/a.avif" to MediaDeliveryActivation.FAILURE_FALLBACK,
+            ),
+            plan.candidates.map { it.location to it.activation },
+        )
+        assertEquals(emptyList<Int>(), plan.upgradeIndicesAfter(0))
+    }
+
+    @Test
     fun `saved gif plays directly without waiting on a remote poster`() {
         val saved = ref("file.gif", "image/gif").copy(localPath = "/saved/file.gif")
 

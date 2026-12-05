@@ -132,7 +132,8 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     val animatedFull = post.full?.takeIf(::isAnimatedImageMediaRef)
     val hasLocalAnimation = !animatedFull?.localPath.isNullOrBlank()
     val preferred = if (hasLocalAnimation) animatedFull else postPreviewImageCandidate(post)?.ref
-    val animationUpgrade = animatedFull?.takeUnless { hasLocalAnimation || it.url.isNullOrBlank() }
+    val primaryAlreadyAnimated = preferred != null && isAnimatedImageMediaRef(preferred)
+    val animationUpgrade = animatedFull?.takeUnless { hasLocalAnimation || primaryAlreadyAnimated || it.url.isNullOrBlank() }
     val refs = buildList {
         preferred?.let(::add)
         add(post.preview)
@@ -309,4 +310,4 @@ private fun Post.candidate(
 private fun ImageRef.hasAnyLocation(): Boolean = !url.isNullOrBlank() || !localPath.isNullOrBlank() || streams.isNotEmpty()
 
 private val IMAGE_EXTENSIONS = setOf("gif", "png", "webp", "jpg", "jpeg", "bmp", "heic", "heif", "avif")
-private val STATIC_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "bmp")
+private val STATIC_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "bmp", "avif", "heic", "heif")
