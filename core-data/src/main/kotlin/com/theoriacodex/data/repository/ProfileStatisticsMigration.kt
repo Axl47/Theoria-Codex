@@ -8,16 +8,13 @@ internal fun migrateLegacyStatistics(
     primaryProfileId: String = DEFAULT_MAIN_PROFILE_ID,
 ): Map<String, ProfileStatisticsSnapshot> {
     val targetMain = when {
-        allowedProfileIds == null -> primaryProfileId
-        primaryProfileId in allowedProfileIds -> primaryProfileId
+        allowedProfileIds == null -> DEFAULT_MAIN_PROFILE_ID
         DEFAULT_MAIN_PROFILE_ID in allowedProfileIds -> DEFAULT_MAIN_PROFILE_ID
+        primaryProfileId in allowedProfileIds -> primaryProfileId
         else -> allowedProfileIds.firstOrNull()
     }
     val ownerOf: (String) -> String? = if (allowedProfileIds == null) {
-        { codexId ->
-            val raw = ProfileLibraryIds.ownerOf(codexId)
-            if (raw == DEFAULT_MAIN_PROFILE_ID || codexId.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX)) targetMain else raw
-        }
+        ProfileLibraryIds::ownerOf
     } else {
         { codexId ->
             ProfileLibraryIds.ownerOf(codexId, allowedProfileIds)
@@ -41,7 +38,8 @@ internal fun migrateLegacyStatistics(
             codexEntryCounts = entries[owner].orEmpty().associate { it.toPair() },
         )
         if (owner == targetMain) {
-            migrateMain(owner, legacy.copy(codexStatistics = owned.codexStatistics, codexEntryCounts = owned.codexEntryCounts))
+            val base = legacy.copy(codexStatistics = owned.codexStatistics, codexEntryCounts = owned.codexEntryCounts)
+            migrateMain(owner, if (owner == DEFAULT_MAIN_PROFILE_ID) base else base.remapOwnedCodicesTo(owner))
         } else {
             val flagged = owned.copy(hasUndatedLegacyActivity = owned.hasActivity())
             ProfileStatisticsSnapshot(

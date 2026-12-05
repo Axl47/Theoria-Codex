@@ -128,7 +128,8 @@ fun StatsScreen(
             val openPosts = rememberPostsOpener(actions.openPosts)
             WrappedRecapScreen(
                 open.recap, environment, openPosts, actions.openCreator, { comparingYear = it }, actions.recoverPostMedia,
-                initialPage = open.page, onPageChanged = { onAction(SettingsAction.SetWrappedPage(it)) },
+                canOpenCreator = actions.canOpenCreator, initialPage = open.page,
+                onPageChanged = { onAction(SettingsAction.SetWrappedPage(it)) },
             ) {
                 comparingYear = null
                 onAction(SettingsAction.SetOpenWrapped(null))

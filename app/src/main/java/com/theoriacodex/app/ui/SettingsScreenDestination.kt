@@ -35,6 +35,7 @@ internal fun SettingsScreenDestination(shell: TheoriaShell) {
                 pixivUgoiraClient = shell.container.sources.pixivUgoiraClient,
                 openPosts = shell::openStatisticsPosts,
                 openCreator = shell::launchOpenCreator,
+                canOpenCreator = shell.features.creatorProfile::supports,
                 resolveLivePost = shell::refreshStatisticsPost,
                 recoverPostMedia = shell::recoverStatisticsMedia,
             )

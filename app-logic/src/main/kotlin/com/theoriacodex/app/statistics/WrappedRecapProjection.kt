@@ -424,7 +424,10 @@ private fun seriesSlide(
         .entries.sortedWith(compareByDescending<Map.Entry<String, List<String>>> { it.value.size }.thenBy { it.key })
         .take(SERIES_GENRES).map { it.value.first() }
     val estimatedTimeMs = if (kind == SeriesKind.ANIME) {
-        ofKind.sumOf { item -> item.readEntriesInYear.sumOf { entry -> entry.length?.takeIf { ms -> ms > 0L } ?: 0L } }
+        ofKind.asSequence()
+            .flatMap { it.readEntriesInYear.asSequence() }
+            .mapNotNull { entry -> entry.length?.takeIf { ms -> ms in 1L..MAX_ANIME_EPISODE_MS } }
+            .fold(0L) { sum, ms -> if (sum > Long.MAX_VALUE - ms) Long.MAX_VALUE else sum + ms }
             .takeIf { it > 0L }
     } else {
         null
@@ -514,5 +517,6 @@ private const val TOP_SOURCES = 5
 private const val SOURCE_HIGHLIGHT_POSTS = 4
 private const val SERIES_RUNNERS_UP = 9
 private const val SERIES_GENRES = 4
+private const val MAX_ANIME_EPISODE_MS = 12L * 60L * 60L * 1_000L
 private const val SUMMARY_ART_POSTS = 4
 private const val SUMMARY_TAGS = 3

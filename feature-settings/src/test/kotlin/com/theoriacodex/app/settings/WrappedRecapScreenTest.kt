@@ -179,6 +179,15 @@ class WrappedRecapScreenTest {
     }
 
     @Test
+    fun `top creator card does not trigger click when creator source is unsupported`() {
+        val openedCreators = mutableListOf<CreatorProfile>()
+        show(recap(), onOpenCreator = { openedCreators += it }, canOpenCreator = { false })
+        compose.onNodeWithTag("wrapped-progress-7").performClick()
+        compose.onNodeWithText("ink_painter").performClick()
+        assertEquals(emptyList<CreatorProfile>(), openedCreators)
+    }
+
+    @Test
     fun `anime slide shows estimated watch time when tracked time is absent`() {
         val anime = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_2"), "/a/1"), "Starlight")
         val slide = WrappedSlide.SeriesHistory(
@@ -211,12 +220,13 @@ class WrappedRecapScreenTest {
         recap: WrappedRecap,
         onOpenPosts: (List<PostId>, Int) -> Unit = { _, _ -> },
         onOpenCreator: (CreatorProfile) -> Unit = {},
+        canOpenCreator: (CreatorProfile) -> Boolean = { true },
         onCompareYear: (Int) -> Unit = {},
     ) {
         compose.setContent {
             MaterialTheme {
                 val environment = rememberFeedCardEnvironment(null, emptySet(), emptyMap(), FeedDurations.NONE, null)
-                WrappedRecapScreen(recap, environment, onOpenPosts, onOpenCreator, onCompareYear, onBack = {})
+                WrappedRecapScreen(recap, environment, onOpenPosts, onOpenCreator, onCompareYear, onBack = {}, canOpenCreator = canOpenCreator)
             }
         }
     }

@@ -143,7 +143,7 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     return mediaDeliveryPlan(
         post = post,
         refs = refs,
-        qualityUpgradeRefs = if (post.id.source.presentation().cardsStayOnPreview) {
+        qualityUpgradeRefs = if (post.id.source.presentation().cardsStayOnPreview || primaryAlreadyAnimated) {
             emptySet()
         } else {
             refs.filterTo(linkedSetOf()) { ref -> ref != post.preview || ref == preferred }

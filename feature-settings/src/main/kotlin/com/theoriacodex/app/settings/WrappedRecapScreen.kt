@@ -71,6 +71,7 @@ fun WrappedRecapScreen(
     onOpenCreator: (CreatorProfile) -> Unit = {},
     onCompareYear: (Int) -> Unit,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
+    canOpenCreator: (CreatorProfile) -> Boolean = { true },
     initialPage: Int = 0,
     onPageChanged: (Int) -> Unit = {},
     onBack: () -> Unit,
@@ -85,7 +86,7 @@ fun WrappedRecapScreen(
     val goTo: (Int) -> Unit = { page -> scope.launch { pagerState.animateScrollToPage(page.coerceIn(0, slides.lastIndex)) } }
     WrappedPreloadEffect(slides, pagerState)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        WrappedDeck(recap, pagerState, feedEnvironment, onOpenPosts, onOpenCreator, onCompareYear, recoverPostMedia, onBack, goTo)
+        WrappedDeck(recap, pagerState, feedEnvironment, onOpenPosts, onOpenCreator, canOpenCreator, onCompareYear, recoverPostMedia, onBack, goTo)
     }
 }
 
@@ -96,6 +97,7 @@ private fun WrappedDeck(
     feedEnvironment: FeedCardEnvironment,
     onOpenPosts: (List<PostId>, Int) -> Unit,
     onOpenCreator: (CreatorProfile) -> Unit,
+    canOpenCreator: (CreatorProfile) -> Boolean,
     onCompareYear: (Int) -> Unit,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
     onBack: () -> Unit,
@@ -117,7 +119,7 @@ private fun WrappedDeck(
                     key = { page -> wrappedSlideKey(slides[page]) },
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
-                    WrappedSlideContent(slides[page], feedEnvironment, onOpenPosts, onOpenCreator, onCompareYear, recoverPostMedia)
+                    WrappedSlideContent(slides[page], feedEnvironment, onOpenPosts, onOpenCreator, canOpenCreator, onCompareYear, recoverPostMedia)
                 }
             }
         }
@@ -131,6 +133,7 @@ private fun WrappedSlideContent(
     environment: FeedCardEnvironment,
     onOpenPosts: (List<PostId>, Int) -> Unit,
     onOpenCreator: (CreatorProfile) -> Unit,
+    canOpenCreator: (CreatorProfile) -> Boolean,
     onCompareYear: (Int) -> Unit,
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
 ) {
@@ -142,7 +145,7 @@ private fun WrappedSlideContent(
         is WrappedSlide.TopCodex -> WrappedTopCodexSlide(slide, environment, onOpenPosts, recoverPostMedia)
         is WrappedSlide.MostRevisited -> WrappedMostRevisitedSlide(slide, environment, onOpenPosts, recoverPostMedia)
         is WrappedSlide.Sources -> WrappedSourcesSlide(slide, environment, onOpenPosts, recoverPostMedia)
-        is WrappedSlide.Tags -> WrappedTagsSlide(slide, onOpenCreator)
+        is WrappedSlide.Tags -> WrappedTagsSlide(slide, onOpenCreator, canOpenCreator)
         is WrappedSlide.SeriesHistory -> WrappedSeriesSlide(slide)
         is WrappedSlide.Summary -> WrappedSummarySlide(slide, onCompareYear)
     }

@@ -35,6 +35,7 @@ class StatsActions(
     val pixivUgoiraClient: PixivUgoiraClient? = null,
     val openPosts: suspend (List<PostId>, Int) -> Unit = { ids, index -> ids.getOrNull(index)?.let { openPost(it) } },
     val openCreator: (CreatorProfile) -> Unit = {},
+    val canOpenCreator: (CreatorProfile) -> Boolean = { true },
     val resolveLivePost: suspend (PostId) -> Post? = previewPost,
     val recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
 )

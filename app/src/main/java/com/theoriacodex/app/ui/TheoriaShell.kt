@@ -678,19 +678,36 @@ internal class TheoriaShell(
 
     suspend fun openStatisticsPosts(postIds: List<PostId>, startIndex: Int) {
         val targetId = postIds.getOrNull(startIndex) ?: postIds.firstOrNull() ?: return
-        val posts = postIds.distinct().mapNotNull { id ->
-            data.codexRepository.getPost(id) ?: if (id == targetId) {
-                runCatchingPreservingCancellation { viewerRouteWorkflow.resolvePost(id, ViewerStreamSource.RECENTS) }.getOrNull()
-            } else {
-                null
-            }
-        }
-        val selected = posts.indexOfFirst { it.id == targetId }
-        if (selected < 0) {
+        val targetPost = data.codexRepository.getPost(targetId)
+            ?: runCatchingPreservingCancellation { viewerRouteWorkflow.resolvePost(targetId, ViewerStreamSource.RECENTS) }.getOrNull()
+        if (targetPost == null) {
             snackbarHostState.showSnackbar("This post could not be opened. Try again.")
             return
         }
+        val posts = postIds.distinct().mapNotNull { id ->
+            when {
+                id == targetId -> targetPost
+                else -> data.codexRepository.getPost(id) ?: sparseRemotePostIfAvailable(id)
+            }
+        }
+        val selected = posts.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
         openViewerSession("stats-list:${statisticsPostKey(targetId)}", posts, startIndex = selected)
+    }
+
+    private fun sparseRemotePostIfAvailable(postId: PostId): Post? {
+        if (sources.registry.adapterFor(postId.source) == null) return null
+        return Post(
+            id = postId,
+            preview = com.theoriacodex.domain.model.ImageRef(null, null, null),
+            full = null,
+            pageUrl = null,
+            width = null,
+            height = null,
+            canonicalTags = emptyList(),
+            rawTags = emptyList(),
+            authorName = null,
+            createdAtEpochMs = null,
+        )
     }
 
     suspend fun previewStatisticsPost(postId: PostId): Post? = runCatchingPreservingCancellation {

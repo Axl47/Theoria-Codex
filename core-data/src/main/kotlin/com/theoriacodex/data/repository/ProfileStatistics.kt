@@ -149,18 +149,56 @@ internal fun claimOrphanedMainProfile(
     val current = profiles[primaryProfileId] ?: ProfileStatisticsSnapshot()
     val years = (current.years.keys + orphaned.years.keys).associateWith { year ->
         val mine = current.years[year]?.statistics
-        val theirs = orphaned.years[year]?.statistics?.remapLegacyLikesCodex(primaryProfileId)
-        if (mine != null && theirs != null) StatisticsPolicies.sum(mine, theirs) else mine ?: requireNotNull(theirs)
+        val theirs = orphaned.years[year]?.statistics?.remapOwnedCodicesTo(primaryProfileId)
+        if (mine != null && theirs != null) StatisticsPolicies.mergeRestored(mine, theirs) else mine ?: requireNotNull(theirs)
     }
-    val tags = StatisticsPolicies.sum(current.lifetime, orphaned.lifetime)
+    val tags = StatisticsPolicies.mergeRestored(current.lifetime, orphaned.lifetime)
     return (profiles - DEFAULT_MAIN_PROFILE_ID) + (primaryProfileId to profileSnapshotFromYears(primaryProfileId, years, tags))
 }
 
-private fun LifetimeStatistics.remapLegacyLikesCodex(primaryProfileId: String): LifetimeStatistics {
-    val likesId = ProfileLibraryIds.likes(primaryProfileId)
-    fun remap(id: String) = if (id == ProfileLibraryIds.LIKES_PREFIX) likesId else id
-    return copy(
-        codexStatistics = codexStatistics.mapKeys { (id, _) -> remap(id) },
-        codexEntryCounts = codexEntryCounts.mapKeys { (id, _) -> remap(id) },
-    )
+internal fun LifetimeStatistics.remapOwnedCodicesTo(targetProfileId: String): LifetimeStatistics {
+    val remappedStats = linkedMapOf<String, CodexStatistics>()
+    codexStatistics.forEach { (id, stats) ->
+        val nextId = remapOwnedCodexId(id, targetProfileId)
+        remappedStats[nextId] = remappedStats[nextId]?.let { existing -> mergeCodexStatisticsMax(existing, stats) } ?: stats
+    }
+    val remappedEntries = linkedMapOf<String, Long>()
+    codexEntryCounts.forEach { (id, count) ->
+        val nextId = remapOwnedCodexId(id, targetProfileId)
+        remappedEntries[nextId] = maxOf(remappedEntries[nextId] ?: 0L, count)
+    }
+    return copy(codexStatistics = remappedStats, codexEntryCounts = remappedEntries)
+}
+
+private fun mergeCodexStatisticsMax(first: CodexStatistics, second: CodexStatistics): CodexStatistics = CodexStatistics(
+    browsingMs = maxOf(first.browsingMs, second.browsingMs),
+    watchingMs = maxOf(first.watchingMs, second.watchingMs),
+    posts = (first.posts.keys + second.posts.keys).associateWith { key ->
+        val a = first.posts[key]
+        val b = second.posts[key]
+        if (a != null && b != null) {
+            CodexPostStatistics(
+                label = a.label.ifBlank { b.label },
+                opens = maxOf(a.opens, b.opens),
+                videoMs = maxOf(a.videoMs, b.videoMs),
+                imageMs = maxOf(a.imageMs, b.imageMs),
+            )
+        } else {
+            a ?: requireNotNull(b)
+        }
+    },
+    name = first.name ?: second.name,
+)
+
+private fun remapOwnedCodexId(codexId: String, targetProfileId: String): String {
+    if (codexId.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX) || ProfileLibraryIds.belongsTo(codexId, targetProfileId)) return codexId
+    if (codexId == ProfileLibraryIds.LIKES_PREFIX) return ProfileLibraryIds.likes(targetProfileId)
+    val prefix = "${ProfileLibraryIds.CODEX_PREFIX}_"
+    if (codexId.startsWith(prefix)) {
+        val tail = codexId.removePrefix(prefix)
+        val suffix = tail.substringAfterLast('_').takeIf { '_' in tail && it.isNotBlank() }
+        if (suffix != null) return ProfileLibraryIds.codex(targetProfileId, suffix)
+    }
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(codexId.toByteArray(Charsets.UTF_8)).toHexString().take(16)
+    return ProfileLibraryIds.codex(targetProfileId, "legacy-$digest")
 }

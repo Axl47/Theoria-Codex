@@ -98,6 +98,20 @@ class WrappedRecapTagsTest {
     }
 
     @Test
+    fun `distinct creator accounts with the same display name do not merge into one top creator`() {
+        val inputs = WrappedInputs()
+        val firstAccount = CreatorProfile(SourceKey.PIXIV, "A", profileId = "100")
+        val secondAccount = CreatorProfile(SourceKey.PIXIV, "A", profileId = "200")
+        inputs.save(
+            "c1",
+            still("p1", SourceKey.PIXIV).copy(creatorProfiles = listOf(firstAccount)) to at(2, 1),
+            still("p2", SourceKey.PIXIV).copy(creatorProfiles = listOf(secondAccount)) to at(2, 2),
+        )
+
+        assertNull(inputs.build().slide<WrappedSlide.Tags>())
+    }
+
+    @Test
     fun `sources slide lists watched and saved counts separately`() {
         val inputs = WrappedInputs(statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.PIXIV to 50L, SourceKey.GELBOORU to 10L)))
         inputs.save("c1", still("p1") to at(2, 1))

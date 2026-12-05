@@ -88,11 +88,17 @@ private fun rankTags(
 
 private data class RankedTag(val tag: WrappedTag, val weight: Double, val token: String)
 
-private data class CreatorMention(val name: String, val source: SourceKey, val profile: CreatorProfile, val realProfile: Boolean)
+private data class CreatorMention(
+    val key: String,
+    val name: String,
+    val source: SourceKey,
+    val profile: CreatorProfile,
+    val realProfile: Boolean,
+)
 
 internal fun wrappedTopCreator(posts: List<Post>): WrappedCreator? {
     val mentions = posts.flatMap(::postCreatorMentions)
-    val winner = mentions.groupBy { normalizeMatchToken(it.name) }.entries
+    val winner = mentions.groupBy(CreatorMention::key).entries
         .filter { it.value.size >= MIN_CREATOR_POSTS }
         .sortedWith(compareByDescending<Map.Entry<String, List<CreatorMention>>> { it.value.size }.thenBy { it.key })
         .firstOrNull() ?: return null
@@ -113,13 +119,18 @@ internal fun wrappedTopCreator(posts: List<Post>): WrappedCreator? {
 private fun postCreatorMentions(post: Post): List<CreatorMention> {
     val real = post.creatorProfiles.filter { it.role == CreatorRole.ARTIST }.mapNotNull { profile ->
         val name = profile.displayName.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
-        CreatorMention(name, profile.source, profile, realProfile = true)
+        val id = profile.profileId?.trim()?.takeIf(String::isNotBlank)
+        val key = if (id != null) "id:${profile.source.id}:${id.lowercase()}" else "name:${normalizeMatchToken(name)}"
+        CreatorMention(key, name, profile.source, profile, realProfile = true)
     }
+    val realNameTokens = real.mapTo(HashSet()) { normalizeMatchToken(it.name) }
     val terms = post.taxonomy.filter { it.facet == SearchFacet.ARTIST }.mapNotNull { term ->
         val name = term.value.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
-        CreatorMention(name, post.id.source, CreatorProfile(post.id.source, name, profileId = name, uploadsQuery = name), realProfile = false)
+        val token = normalizeMatchToken(name)
+        if (token in realNameTokens) return@mapNotNull null
+        CreatorMention("name:$token", name, post.id.source, CreatorProfile(post.id.source, name, uploadsQuery = name), realProfile = false)
     }
-    return (real + terms).distinctBy { normalizeMatchToken(it.name) }
+    return (real + terms).distinctBy(CreatorMention::key)
 }
 
 private fun List<String>.mostCommon(): String =

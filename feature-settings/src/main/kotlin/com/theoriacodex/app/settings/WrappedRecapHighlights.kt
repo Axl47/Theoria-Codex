@@ -341,7 +341,11 @@ private fun sourceHighlightCaption(item: WrappedSourceHighlight): String = listO
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WrappedTagsSlide(slide: WrappedSlide.Tags, onOpenCreator: (CreatorProfile) -> Unit) {
+internal fun WrappedTagsSlide(
+    slide: WrappedSlide.Tags,
+    onOpenCreator: (CreatorProfile) -> Unit,
+    canOpenCreator: (CreatorProfile) -> Boolean = { true },
+) {
     WrappedSlideColumn {
         WrappedSlideTitle("Tags & creators")
         if (slide.distinctiveTags.isNotEmpty()) {
@@ -358,7 +362,7 @@ internal fun WrappedTagsSlide(slide: WrappedSlide.Tags, onOpenCreator: (CreatorP
                 }
             }
         }
-        slide.topCreator?.let { WrappedTopCreatorCard(it, onOpenCreator) }
+        slide.topCreator?.let { WrappedTopCreatorCard(it, onOpenCreator, canOpenCreator) }
         if (slide.quarters.isNotEmpty()) {
             WrappedSlideTitle("Top tag by season")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2) {
@@ -376,14 +380,18 @@ internal fun WrappedTagsSlide(slide: WrappedSlide.Tags, onOpenCreator: (CreatorP
 }
 
 @Composable
-private fun WrappedTopCreatorCard(creator: WrappedCreator, onOpenCreator: (CreatorProfile) -> Unit) {
-    val profile = creator.profile
+private fun WrappedTopCreatorCard(
+    creator: WrappedCreator,
+    onOpenCreator: (CreatorProfile) -> Unit,
+    canOpenCreator: (CreatorProfile) -> Boolean,
+) {
+    val openable = creator.profile?.takeIf(canOpenCreator)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(WrappedTileShape)
             .background(MaterialTheme.colorScheme.surface)
-            .then(if (profile != null) Modifier.clickable(role = Role.Button) { onOpenCreator(profile) } else Modifier)
+            .then(if (openable != null) Modifier.clickable(role = Role.Button) { onOpenCreator(openable) } else Modifier)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -394,7 +402,7 @@ private fun WrappedTopCreatorCard(creator: WrappedCreator, onOpenCreator: (Creat
             Text(creator.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             WrappedCaption("${formatCount(creator.postCount)} ${plural(creator.postCount, "post")}")
         }
-        if (profile != null) {
+        if (openable != null) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

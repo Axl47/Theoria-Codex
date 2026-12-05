@@ -334,6 +334,20 @@ class WrappedRecapProjectionTest {
     }
 
     @Test
+    fun `anime estimated watch time ignores oversized corrupted episode lengths without overflowing`() {
+        val inputs = WrappedInputs(
+            series = listOf(
+                seriesActivity("custom_aniyomi_2", "/a/valid", "Valid", emptyList(), listOf(at(3, 1)), lengthMs = 1_440_000L),
+                seriesActivity("custom_aniyomi_2", "/a/bad", "Corrupt", emptyList(), listOf(at(3, 2)), lengthMs = Long.MAX_VALUE),
+            ),
+        )
+
+        val anime = inputs.build().slides.filterIsInstance<WrappedSlide.SeriesHistory>().single()
+
+        assertEquals(1_440_000L, anime.estimatedTimeMs)
+    }
+
+    @Test
     fun `series history keeps up to ten entries and sources slide ranks providers with top posts`() {
         val inputs = WrappedInputs(
             statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.PIXIV to 50L, SourceKey.GELBOORU to 10L)),

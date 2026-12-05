@@ -209,7 +209,7 @@ class ProfileStatisticsBackupTest {
         assertEquals(restored, codec.decode(codec.encode(remapped)).profileStatistics)
     }
 
-    @Test fun `v5 legacy backup without profile-main keeps app-wide statistics on the first profile`() {
+    @Test fun `v5 legacy backup without profile-main remaps legacy codices and keeps app-wide statistics on the first profile`() = runTest {
         val importedMain = "restored-old-0"
         val backup = ProfileBackup(
             createdAtEpochMs = 1L,
@@ -217,7 +217,14 @@ class ProfileStatisticsBackupTest {
                 AppSettings(recommendationProfiles = listOf(RecommendationProfile(importedMain, "Main")), activeProfileId = importedMain),
             ),
             library = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
-            statistics = LifetimeStatistics(appOpenCount = 12L, totalForegroundMs = 5_000L),
+            statistics = LifetimeStatistics(
+                appOpenCount = 12L,
+                totalForegroundMs = 5_000L,
+                codexStatistics = mapOf(
+                    ProfileLibraryIds.LIKES_PREFIX to CodexStatistics(browsingMs = 7L),
+                    "legacy-orphan" to CodexStatistics(browsingMs = 3L),
+                ),
+            ),
         )
 
         val remapped = backup.forLegacyRestore("op-no-main")
@@ -226,6 +233,40 @@ class ProfileStatisticsBackupTest {
 
         assertEquals(12L, restored.lifetime.appOpenCount)
         assertEquals(5_000L, restored.lifetime.totalForegroundMs)
+        assertEquals(7L, restored.lifetime.codexStatistics.getValue(ProfileLibraryIds.likes(targetId)).browsingMs)
+        assertEquals(remapped.profileStatistics, codec.decode(codec.encode(remapped)).profileStatistics)
+
+        val direct = InMemoryStatisticsRepository()
+        direct.mergeRestoredLegacy(requireNotNull(backup.statistics), linkedSetOf(importedMain))
+        val directSnapshot = direct.observeAllProfiles().first().getValue(importedMain)
+        assertEquals(7L, directSnapshot.lifetime.codexStatistics.getValue(ProfileLibraryIds.likes(importedMain)).browsingMs)
+        assertEquals(
+            mapOf(importedMain to directSnapshot),
+            codec.decode(codec.encode(backup.copy(statistics = null, profileStatistics = mapOf(importedMain to directSnapshot)))).profileStatistics,
+        )
+    }
+
+    @Test fun `v5 legacy backup with profile-main listed second still attributes app-wide counters to profile-main`() {
+        val backup = ProfileBackup(
+            createdAtEpochMs = 1L,
+            settings = RepositoryPolicies.normalizeSettings(
+                AppSettings(
+                    recommendationProfiles = listOf(RecommendationProfile(ALT, "Alt"), RecommendationProfile(MAIN, "Main")),
+                    activeProfileId = ALT,
+                ),
+            ),
+            library = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
+            statistics = LifetimeStatistics(appOpenCount = 9L, totalForegroundMs = 4_000L),
+        )
+
+        val remapped = backup.forLegacyRestore("op-reordered")
+        val altId = remapped.settings.recommendationProfiles[0].profileId
+        val mainId = remapped.settings.recommendationProfiles[1].profileId
+        val restored = requireNotNull(remapped.profileStatistics)
+
+        assertEquals(0L, restored[altId]?.lifetime?.appOpenCount ?: 0L)
+        assertEquals(9L, restored.getValue(mainId).lifetime.appOpenCount)
+        assertEquals(4_000L, restored.getValue(mainId).lifetime.totalForegroundMs)
     }
 
     private fun agedYear(profile: String, year: Int) = LifetimeStatistics(

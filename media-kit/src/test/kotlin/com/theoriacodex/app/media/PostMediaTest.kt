@@ -309,6 +309,20 @@ class PostMediaTest {
     }
 
     @Test
+    fun `animated gif with blank preview never upgrades to a static sample jpeg (ADR 0105)`() {
+        val gif = ref("file.gif", "image/gif").copy(
+            progressiveUrls = listOf("https://example.test/sample.jpg"),
+        )
+        val blankPreviewPost = post(SourceKey.DANBOORU, gif).copy(preview = ImageRef(url = null, localPath = null, mime = null))
+
+        val plan = previewMediaDeliveryPlan(blankPreviewPost)
+
+        assertEquals("https://example.test/file.gif", plan.primary?.location)
+        assertEquals(MediaDeliveryActivation.PRIMARY, plan.primary?.activation)
+        assertEquals(emptyList<Int>(), plan.upgradeIndicesAfter(0))
+    }
+
+    @Test
     fun `saved gif plays directly without waiting on a remote poster`() {
         val saved = ref("file.gif", "image/gif").copy(localPath = "/saved/file.gif")
 
