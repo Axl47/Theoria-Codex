@@ -15,6 +15,7 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
@@ -31,6 +32,8 @@ interface CodexRepository {
     suspend fun restoreDeletedCodex(snapshot: DeletedCodexSnapshot)
     suspend fun deleteCodexIfEmpty(codexId: String): Boolean
     fun observeCodexItems(codexId: String): Flow<List<CodexItem>>
+    suspend fun codexItems(codexIds: Set<String>): List<CodexItem> =
+        codexIds.sorted().flatMap { observeCodexItems(it).first() }
     fun observeCodexPosts(codexId: String, sort: CodexSortMode): Flow<List<Post>>
     fun observeLibraryPosts(codexIds: Set<String>): Flow<List<Post>> = if (codexIds.isEmpty()) flowOf(emptyList()) else
         combine(codexIds.sorted().map { observeCodexPosts(it, CodexSortMode.NEWEST_SAVED) }) { lists ->

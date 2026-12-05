@@ -6,6 +6,7 @@ import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
 import com.theoriacodex.data.repository.PageFraction
 import com.theoriacodex.data.repository.SeriesRepository
+import com.theoriacodex.data.repository.SeriesYearActivity
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
@@ -219,6 +220,17 @@ class RoomSeriesRepository(
             true
         }
     }
+
+    override suspend fun seriesActivityInRange(startEpochMs: Long, endEpochMs: Long): List<SeriesYearActivity> =
+        database.withTransaction {
+            val entries = dao.entriesReadInRange(startEpochMs, endEpochMs).groupBy { it.source to it.seriesAddress }
+            dao.seriesReadInRange(startEpochMs, endEpochMs).mapNotNull { series ->
+                val read = entries[series.source to series.address] ?: return@mapNotNull null
+                SeriesYearActivity(series.toStored(), read.map(SeriesEntryEntity::toStored))
+            }
+        }
+
+    override suspend fun readActivityTimestamps(): List<Long> = withContext(Dispatchers.IO) { dao.readActivityTimestamps() }
 
     private suspend fun update(id: SeriesId, change: (StoredSeries) -> StoredSeries) {
         database.withTransaction {

@@ -55,6 +55,11 @@ public interface CodexLikesDao {
             + "ORDER BY saved_at_epoch_ms DESC, source ASC, source_post_id ASC")
     Flow<List<CodexItemEntity>> observeCodexItems(String codexId);
 
+    @Query("SELECT codex_id, source, source_post_id, saved_at_epoch_ms FROM codex_items "
+            + "WHERE codex_id IN (:codexIds) "
+            + "ORDER BY saved_at_epoch_ms ASC, codex_id ASC, source ASC, source_post_id ASC")
+    List<CodexItemEntity> itemsForCodices(List<String> codexIds);
+
     @Query("SELECT posts.source, posts.source_post_id, posts.payload_json "
             + "FROM codex_items INNER JOIN posts "
             + "ON posts.source = codex_items.source "

@@ -1,0 +1,99 @@
+package com.theoriacodex.app.statistics
+
+import com.theoriacodex.app.recommend.TagAffinityInputs
+import com.theoriacodex.data.repository.LifetimeStatistics
+import com.theoriacodex.domain.model.SourceKey
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class WrappedRecapTagsTest {
+    @Test
+    fun `file and image text tags never win, even when searched for or without history`() {
+        val inputs = WrappedInputs()
+        val tags = listOf("2d", "highres", "long_hair", "signature", "artist_name")
+        inputs.save("c1", *(1..3).map { still("p$it", tags = tags) to at(2, it) }.toTypedArray())
+
+        assertEquals(listOf("long hair"), inputs.build().tags())
+
+        inputs.affinity = TagAffinityInputs(explicit = setOf("2d", "highres"), interest = mapOf("2d" to 3.0, "highres" to 3.0))
+        assertEquals(listOf("long hair"), inputs.build().tags())
+
+        inputs.affinity = history().copy(explicit = setOf("2d", "highres", "long hair"))
+        assertEquals(listOf("long hair"), inputs.build().tags())
+    }
+
+    @Test
+    fun `with watch history only informative, non-universal tags are distinctive`() {
+        val inputs = WrappedInputs(affinity = history())
+        inputs.save("c1", *(1..3).map { still("p$it", tags = listOf("1girl", "rare_tag", "common")) to at(2, it) }.toTypedArray())
+
+        assertEquals(listOf("rare tag"), inputs.build().tags())
+    }
+
+    @Test
+    fun `tags need three saved posts and merge across sources under the dominant spelling`() {
+        val inputs = WrappedInputs()
+        inputs.save(
+            "c1",
+            still("g1", tags = listOf("Long_Hair", "solo")) to at(2, 1),
+            still("g2", tags = listOf("Long_Hair", "solo")) to at(2, 2),
+            still("x1", SourceKey.PIXIV, tags = listOf("long hair")) to at(2, 3),
+        )
+
+        val tags = inputs.build().slide<WrappedSlide.Tags>()!!.distinctiveTags
+
+        assertEquals(listOf(WrappedTag("Long Hair", SourceKey.GELBOORU, 3)), tags)
+    }
+
+    @Test
+    fun `the top creator comes from creator profiles and artist terms, never the uploader`() {
+        val inputs = WrappedInputs()
+        inputs.save("c1", *(1..3).map { still("u$it").copy(authorName = "uploader") to at(2, it) }.toTypedArray())
+
+        assertNull(inputs.build().slide<WrappedSlide.Tags>())
+
+        inputs.save(
+            "c1",
+            still("a1").byArtist("Ink Wash") to at(3, 1),
+            still("a2").byArtist("Ink Wash").withArtistTerm("ink_wash") to at(3, 2),
+            still("a3").withArtistTerm("ink_wash") to at(3, 3),
+            still("a4").byArtist("Solo Artist") to at(3, 4),
+        )
+
+        assertEquals(WrappedCreator("Ink Wash", 3), inputs.build().slide<WrappedSlide.Tags>()!!.topCreator)
+    }
+
+    @Test
+    fun `watched and saved sources are contrasted when both exist`() {
+        val inputs = WrappedInputs(statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.PIXIV to 50L, SourceKey.GELBOORU to 10L)))
+        inputs.save("c1", still("p1") to at(2, 1))
+
+        val slide = inputs.build().slide<WrappedSlide.Tags>()!!
+
+        assertEquals(WrappedSourceContrast(watched = SourceKey.PIXIV, saved = SourceKey.GELBOORU), slide.sourceContrast)
+    }
+
+    @Test
+    fun `quarterly shifts need five saves in the quarter and a distinctive tag on two of them`() {
+        val inputs = WrappedInputs()
+        val winter = (1..5).map { i -> still("w$i", tags = listOfNotNull("highres", "snow".takeIf { i <= 2 }, "misc$i")) to at(2, i) }
+        val spring = (1..4).map { i -> still("s$i", tags = listOf("rain")) to at(5, i) }
+        val summer = (1..5).map { i -> still("u$i", tags = listOf("sun$i")) to at(8, i) }
+        inputs.save("c1", *(winter + spring + summer).toTypedArray())
+
+        val slide = inputs.build().slide<WrappedSlide.Tags>()!!
+
+        assertEquals(listOf(WrappedQuarterTag(1, "snow", 2)), slide.quarters)
+        assertEquals(listOf("rain"), slide.distinctiveTags.map(WrappedTag::tag))
+    }
+
+    private fun WrappedRecap.tags(): List<String> = slide<WrappedSlide.Tags>()!!.distinctiveTags.map(WrappedTag::tag)
+
+    private fun history(): TagAffinityInputs = TagAffinityInputs(
+        watchedBySource = mapOf(SourceKey.GELBOORU to 100L),
+        keptBySource = mapOf(SourceKey.GELBOORU to 30),
+        watchedByTag = mapOf(SourceKey.GELBOORU to mapOf("1girl" to 80L, "rare tag" to 2L, "common" to 20L, "long hair" to 2L)),
+        keptByTag = mapOf(SourceKey.GELBOORU to mapOf("1girl" to 25, "rare tag" to 10, "common" to 6, "long hair" to 10)),
+    )
+}

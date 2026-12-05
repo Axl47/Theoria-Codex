@@ -60,6 +60,11 @@ data class EntryProgressRestore(
     val isEmpty: Boolean get() = entries.isEmpty() && !restoreLastOpened
 }
 
+data class SeriesYearActivity(
+    val series: StoredSeries,
+    val readEntriesInYear: List<StoredSeriesEntry>,
+)
+
 interface SeriesRepository {
     fun observeFollowed(): Flow<List<FollowedSeries>>
 
@@ -107,6 +112,10 @@ interface SeriesRepository {
     suspend fun recordProgress(id: SeriesId, entryAddress: String, position: Long, length: Long?, pageOffset: Float? = null)
 
     suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>): Boolean
+
+    suspend fun seriesActivityInRange(startEpochMs: Long, endEpochMs: Long): List<SeriesYearActivity> = emptyList()
+
+    suspend fun readActivityTimestamps(): List<Long> = emptyList()
 }
 
 fun StoredSeriesEntry.withProgress(position: Long, length: Long, kind: SeriesKind, pageOffset: Float? = null): StoredSeriesEntry = when (kind) {

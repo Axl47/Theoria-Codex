@@ -132,26 +132,34 @@ fun isPixivUgoiraMedia(post: Post, media: ImageRef): Boolean {
 }
 
 fun isAnimatedPost(post: Post): Boolean {
-    if (
-        post.id.source == SourceKey.RULE34VIDEO ||
-        post.id.source == SourceKey.RULE34GEN ||
-        post.id.source == SourceKey.IWARA
-    ) {
-        return true
-    }
+    if (post.id.source in VIDEO_SOURCES) return true
     if (isPixivUgoiraPost(post)) return true
-    val refs = buildList {
-        add(post.preview)
-        post.full?.let { add(it) }
-        addAll(post.media)
-    }
-    return refs.any { ref ->
+    return post.mediaRefs().any { ref ->
         when (mediaKind(ref)) {
             PostMediaKind.UGOIRA, PostMediaKind.VIDEO -> true
             PostMediaKind.IMAGE -> isAnimatedImageMediaRef(ref)
             PostMediaKind.UNKNOWN -> false
         }
     }
+}
+
+enum class PostFormat { STILL, VIDEO, ANIMATED, GALLERY }
+
+fun postFormat(post: Post): PostFormat = when {
+    (post.mediaCount ?: post.media.size) > 1 || post.galleryLengthUnknown -> PostFormat.GALLERY
+    !isAnimatedPost(post) -> PostFormat.STILL
+    post.id.source in VIDEO_SOURCES -> PostFormat.VIDEO
+    isPixivUgoiraPost(post) -> PostFormat.ANIMATED
+    post.mediaRefs().any { mediaKind(it) == PostMediaKind.VIDEO } -> PostFormat.VIDEO
+    else -> PostFormat.ANIMATED
+}
+
+private val VIDEO_SOURCES = setOf(SourceKey.RULE34VIDEO, SourceKey.RULE34GEN, SourceKey.IWARA)
+
+private fun Post.mediaRefs(): List<ImageRef> = buildList {
+    add(preview)
+    full?.let { add(it) }
+    addAll(media)
 }
 
 fun animatedDurationMs(post: Post): Long? {
