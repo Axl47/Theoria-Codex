@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.storage.AtomicFileOperations
+import com.theoriacodex.data.storage.DefaultAtomicFileOperations
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostTaxonomyTerm
@@ -70,6 +72,31 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
             store.removeOwner("shared")
             assertEquals(mapOf("all" to ids), store.snapshot.value!!.postsByOwner)
         }
+    }
+
+    @Test
+    fun `a saved manifest is synced before it replaces the live one and its folder after (ADR 0032)`() = runTest {
+        val events = mutableListOf<String>()
+        val operations = object : AtomicFileOperations {
+            override fun createTempFile(target: File) = DefaultAtomicFileOperations.createTempFile(target)
+            override fun moveAtomically(tempFile: File, target: File) {
+                events += "move ${target.name}"
+                DefaultAtomicFileOperations.moveAtomically(tempFile, target)
+            }
+            override fun replace(tempFile: File, target: File) = DefaultAtomicFileOperations.replace(tempFile, target)
+            override fun writeAndSync(file: File, bytes: ByteArray) {
+                super.writeAndSync(file, bytes)
+                events += "sync ${file.name}"
+            }
+            override fun syncDirectory(directory: File) {
+                super.syncDirectory(directory)
+                events += "sync folder holding ${File(directory, "manifest.json").isFile}"
+            }
+        }
+        val post = gallery()
+        OfflineMediaStore(tempDir("synced-manifest"), Dispatchers.IO, OfflineManifest.serializer(), operations)
+            .save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
+        assertEquals(listOf("sync manifest.pending", "move manifest.json", "sync folder holding true"), events)
     }
 
     @Test

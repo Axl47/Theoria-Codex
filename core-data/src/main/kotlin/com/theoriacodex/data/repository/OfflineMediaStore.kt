@@ -1,18 +1,18 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.storage.AtomicFileOperations
+import com.theoriacodex.data.storage.DefaultAtomicFileOperations
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.mediaFileExtension
 import com.theoriacodex.data.storage.sha256
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.data.storage.PostStorageRecord
+import com.theoriacodex.data.storage.replaceSynced
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.UUID
 import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
@@ -48,6 +48,7 @@ class OfflineMediaStore internal constructor(
     private val directory: File,
     private val ioDispatcher: CoroutineDispatcher,
     private val manifests: KSerializer<OfflineManifest>,
+    private val fileOperations: AtomicFileOperations = DefaultAtomicFileOperations,
 ) {
     constructor(directory: File, ioDispatcher: CoroutineDispatcher = Dispatchers.IO) :
         this(directory, ioDispatcher, OfflineManifest.serializer())
@@ -330,9 +331,10 @@ class OfflineMediaStore internal constructor(
     private fun replaceManifest(folder: File, text: String) {
         val temporary = File(folder, "manifest.pending")
         try {
-            temporary.writeText(text)
-            if (temporary.length() > MAX_MANIFEST_BYTES) throw IOException("Offline gallery metadata is too large")
-            Files.move(temporary.toPath(), File(folder, MANIFEST_NAME).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            if (bytes.size > MAX_MANIFEST_BYTES) throw IOException("Offline gallery metadata is too large")
+            fileOperations.replaceSynced(temporary, File(folder, MANIFEST_NAME), bytes)
+            fileOperations.syncDirectoryIfSupported(folder)
         } finally {
             temporary.delete()
         }

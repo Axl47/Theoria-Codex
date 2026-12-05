@@ -90,13 +90,11 @@ class AtomicJsonFileStore internal constructor(
                     fileOperations.createTempFile(file).also { inFlightTempFiles += it.absolutePath }
                 }
                 try {
-                    writeTempPayload(tempFile, encode(), maxBytes)
-                    try {
-                        fileOperations.moveAtomically(tempFile, file)
-                    } catch (_: AtomicMoveNotSupportedException) {
-                        fileOperations.replace(tempFile, file)
-                    }
+                    val bytes = encode().toByteArray(Charsets.UTF_8)
+                    require(maxBytes == null || bytes.size <= maxBytes) { "${file.name} exceeds its intent size limit" }
+                    fileOperations.replaceSynced(tempFile, file, bytes)
                     if (maxBytes != null) syncIntentDirectories(parent, newParents)
+                    else fileOperations.syncDirectoryIfSupported(parent)
                 } finally {
                     if (tempFile.exists()) {
                         tempFile.delete()
@@ -111,14 +109,14 @@ class AtomicJsonFileStore internal constructor(
         fileOperations.syncDirectory(parent)
         newParents.forEach { fileOperations.syncDirectory(it.parentFile ?: File(".")) }
     }
+}
 
-    private fun writeTempPayload(file: File, text: String, maxBytes: Int?) {
-        if (maxBytes == null) file.writeText(text)
-        else {
-            val bytes = text.toByteArray(Charsets.UTF_8)
-            require(bytes.size <= maxBytes) { "${file.name} exceeds its intent size limit" }
-            fileOperations.writeAndSync(file, bytes)
-        }
+internal fun AtomicFileOperations.replaceSynced(tempFile: File, target: File, bytes: ByteArray) {
+    writeAndSync(tempFile, bytes)
+    try {
+        moveAtomically(tempFile, target)
+    } catch (_: AtomicMoveNotSupportedException) {
+        replace(tempFile, target)
     }
 }
 
@@ -152,6 +150,12 @@ internal interface AtomicFileOperations {
     }
     fun syncDirectory(directory: File) {
         FileChannel.open(directory.toPath(), READ).use { it.force(true) }
+    }
+    fun syncDirectoryIfSupported(directory: File) {
+        try {
+            syncDirectory(directory)
+        } catch (_: IOException) {
+        }
     }
     fun moveWithoutReplace(source: File, target: File) {
         Files.move(source.toPath(), target.toPath())
