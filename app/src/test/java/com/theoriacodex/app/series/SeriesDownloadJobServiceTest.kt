@@ -75,8 +75,8 @@ class SeriesDownloadJobServiceTest {
     fun `a failed drain takes down its lane's waiting notice and leaves the other lane's`() {
         activeNetwork(ConnectivityManager.TYPE_WIFI)
         application.container = { seriesContainer(unreadableQueue()) }
-        showDownloadsWaiting(application, automatic = false, waiting = 2, series = null)
-        showDownloadsWaiting(application, automatic = true, waiting = 1, series = null)
+        showDownloadsWaiting(application, automatic = false, waiting = 2, series = null, locked = false)
+        showDownloadsWaiting(application, automatic = true, waiting = 1, series = null, locked = false)
 
         run(AppJob.USER_DOWNLOAD)
 

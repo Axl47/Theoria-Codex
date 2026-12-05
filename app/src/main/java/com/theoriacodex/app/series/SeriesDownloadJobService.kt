@@ -1,5 +1,6 @@
 package com.theoriacodex.app.series
 
+import android.app.Notification
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
@@ -7,6 +8,7 @@ import android.app.job.JobService
 import android.content.Context
 import android.net.ConnectivityManager
 import com.theoriacodex.app.AppJob
+import com.theoriacodex.app.applock.appLockEnabled
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.media.UnsupportedMediaException
@@ -15,7 +17,6 @@ import com.theoriacodex.app.media.downloadMediaFile
 import com.theoriacodex.data.repository.CacheSettings
 import com.theoriacodex.data.repository.ChapterUnavailable
 import com.theoriacodex.data.repository.DownloadScheduler
-import com.theoriacodex.data.repository.DrainProgress
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.File
@@ -82,10 +83,10 @@ class SeriesDownloadJobService : JobService() {
     private val runs = ConcurrentHashMap<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
-        showProgress(params, null)
+        showProgress(params, downloadStartingNotification(this))
         runs[params.jobId] = scope.launch {
             val retry = runCatchingExceptionsPreservingCancellation { drain(params) }.getOrElse { error ->
-                showDownloadsWaiting(this@SeriesDownloadJobService, params.automatic, 0, null)
+                clearDownloadsWaiting(this@SeriesDownloadJobService, params.automatic)
                 val paused = error is IOException
                 Diagnostics.report("series", if (paused) "Chapter downloads paused" else "Chapter downloads stopped", error)
                 paused
@@ -101,10 +102,11 @@ class SeriesDownloadJobService : JobService() {
         val automatic = params.automatic
         if (automatic && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return true
         val series = (application as TheoriaAppContainerOwner).awaitAppContainer().series ?: return false
-        val result = series.downloads.drain(automatic) { showProgress(params, it) }
-        if (result.failed.isNotEmpty()) notifyDownloadsFailed(this, result.failed)
+        val locked = appLockEnabled(this)
+        val result = series.downloads.drain(automatic) { showProgress(params, downloadProgressNotification(this, it, locked)) }
+        if (result.failed.isNotEmpty()) notifyDownloadsFailed(this, result.failed, locked)
         val shared = result.waiting.map { it.series }.distinct().singleOrNull()?.let { series.repository.series(it)?.series }
-        showDownloadsWaiting(this, automatic, result.waiting.size, shared)
+        showDownloadsWaiting(this, automatic, result.waiting.size, shared, locked)
         return result.retry
     }
 
@@ -121,8 +123,7 @@ class SeriesDownloadJobService : JobService() {
         super.onDestroy()
     }
 
-    private fun showProgress(params: JobParameters, progress: DrainProgress?) {
-        val notification = downloadProgressNotification(this, progress)
+    private fun showProgress(params: JobParameters, notification: Notification) {
         if (params.isUserInitiatedJob) {
             setNotification(params, DOWNLOAD_PROGRESS_NOTIFICATION_ID, notification, JOB_END_NOTIFICATION_POLICY_REMOVE)
         } else {

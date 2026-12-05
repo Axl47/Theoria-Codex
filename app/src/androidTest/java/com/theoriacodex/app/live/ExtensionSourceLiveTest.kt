@@ -287,7 +287,7 @@ class ExtensionSourceLiveTest {
         live.openSeriesTab()
         live.tap("the first listed series", By.text(open.title), SeriesLiveDriver.RESULTS_TIMEOUT_MS)
         live.waitFor("the first series' chapter count", By.text(CHAPTER_COUNT), SeriesLiveDriver.RESULTS_TIMEOUT_MS)
-        notifySeriesUpdate(context, SeriesUpdate(announced, listOf(SeriesEntry("/chapter/none", "Ch.1"))))
+        runBlocking { notifySeriesUpdate(context, SeriesUpdate(announced, listOf(SeriesEntry("/chapter/none", "Ch.1")))) }
         device.openNotification()
         live.tap("the other series' notification", By.text(announced.title))
         live.waitFor("the announced series' page", By.text(announced.title), SeriesLiveDriver.RESULTS_TIMEOUT_MS)

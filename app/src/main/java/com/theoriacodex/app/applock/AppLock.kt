@@ -49,6 +49,15 @@ import kotlinx.coroutines.withContext
 
 internal const val APP_LOCK_GRACE_MS = 60_000L
 
+private const val APP_LOCK_PREFERENCES = "app_lock"
+private const val KEY_ENABLED = "enabled"
+
+private fun appLockPreferences(context: Context): SharedPreferences =
+    context.getSharedPreferences(APP_LOCK_PREFERENCES, Context.MODE_PRIVATE)
+
+internal suspend fun appLockEnabled(context: Context): Boolean =
+    withContext(Dispatchers.IO) { appLockPreferences(context).getBoolean(KEY_ENABLED, false) }
+
 internal class AppLockSession {
     var unlocked by mutableStateOf(false)
         private set
@@ -83,7 +92,7 @@ internal class AppLockViewModel @JvmOverloads constructor(
     init {
         viewModelScope.launch {
             val (loaded, stored) = withContext(io) {
-                val loaded = application.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
+                val loaded = appLockPreferences(application)
                 loaded to loaded.getBoolean(KEY_ENABLED, false)
             }
             preferences = loaded
@@ -96,10 +105,6 @@ internal class AppLockViewModel @JvmOverloads constructor(
         enabled = value
         session.unlock()
         loaded.edit { putBoolean(KEY_ENABLED, value) }
-    }
-
-    private companion object {
-        const val KEY_ENABLED = "enabled"
     }
 }
 
