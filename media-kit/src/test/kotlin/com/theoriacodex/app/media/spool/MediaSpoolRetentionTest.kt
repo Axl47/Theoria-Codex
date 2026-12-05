@@ -197,6 +197,7 @@ class MediaSpoolRetentionTest {
         val late = File(spool.directory, "${request.key}.1.1.part")
         try {
             copying.await()
+            assertTrue("a key preparing its first file is known to the spool", request.key in spool.knownKeys())
             seeding.cancel()
             seeding.join()
             val clearing = async { spool.clear() }
