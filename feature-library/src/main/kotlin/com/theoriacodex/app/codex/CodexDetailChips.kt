@@ -73,7 +73,7 @@ internal class CodexTagFilter(
 ) {
     val known: Boolean get() = index != null
     val ready: Boolean get() = known || selected.isEmpty()
-    val tags: List<TagCount> get() = index?.tags.orEmpty()
+    val tags: List<TagCount> get() = index?.let { known -> known.tags + known.missing(selected) }.orEmpty()
     val chipTags: List<TagCount> get() = index?.chipTags.orEmpty()
     val selectedTags: List<String> get() = selected.map { key -> index?.label(key) ?: key }
 
@@ -83,7 +83,7 @@ internal class CodexTagFilter(
 @Composable
 internal fun rememberCodexTagFilter(
     stateKey: String,
-    posts: List<Post>,
+    posts: List<Post>?,
     predicted: StateFlow<PredictedTagIndex>,
     sheetRequested: Boolean,
     onSheetRequestHandled: () -> Unit,
@@ -103,9 +103,11 @@ internal fun rememberCodexTagFilter(
 }
 
 @Composable
-internal fun rememberCodexTagIndex(posts: List<Post>, predicted: StateFlow<PredictedTagIndex>): CodexTagIndex? {
+internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<PredictedTagIndex>): CodexTagIndex? {
     val predictions by predicted.collectAsStateWithLifecycle()
-    val source by produceState<CodexSourceTags?>(null, posts) { value = withContext(Dispatchers.Default) { CodexSourceTags(posts) } }
+    val source by produceState<CodexSourceTags?>(null, posts) {
+        value = posts?.let { loaded -> withContext(Dispatchers.Default) { CodexSourceTags(loaded) } }
+    }
     val index by produceState<CodexTagIndex?>(null, source, predictions) {
         val built = source ?: return@produceState
         value = withContext(Dispatchers.Default) { CodexTagIndex(built, predictions) }

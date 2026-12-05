@@ -12,9 +12,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CodexTagFilterTest {
-    private val fog = testPost(sourcePostId = "1", canonicalTags = listOf("fog", "Boats", "sea"))
-    private val harbor = testPost(source = SourceKey.DANBOORU, sourcePostId = "2", canonicalTags = listOf("boats", "sea"))
-    private val field = testPost(sourcePostId = "3", canonicalTags = listOf("field", "sea"))
+    private val fog = testPost(sourcePostId = "1", canonicalTags = listOf("fog", "Boats", "sea"), authorName = null)
+    private val harbor = testPost(source = SourceKey.DANBOORU, sourcePostId = "2", canonicalTags = listOf("boats", "sea"), authorName = null)
+    private val field = testPost(sourcePostId = "3", canonicalTags = listOf("field", "sea"), authorName = null)
     private val posts = listOf(fog, harbor, field)
     private val index = CodexTagIndex(CodexSourceTags(posts))
 
@@ -37,9 +37,9 @@ class CodexTagFilterTest {
     }
 
     @Test fun `confident predicted tags find posts in English and join the list but not the chips (ADR 0243)`() {
-        val umbrella = testPost(sourcePostId = "4", canonicalTags = listOf("傘"))
-        val rain = testPost(source = SourceKey.IWARA, sourcePostId = "5", canonicalTags = listOf("雨"))
-        val custom = testPost(source = requireNotNull(SourceKey.parse("custom_example_org")), sourcePostId = "6", canonicalTags = listOf("Long_Hair"))
+        val umbrella = testPost(sourcePostId = "4", canonicalTags = listOf("傘"), authorName = null)
+        val rain = testPost(source = SourceKey.IWARA, sourcePostId = "5", canonicalTags = listOf("雨"), authorName = null)
+        val custom = testPost(source = requireNotNull(SourceKey.parse("custom_example_org")), sourcePostId = "6", canonicalTags = listOf("Long_Hair"), authorName = null)
         val predicted = PredictedTagIndex(
             mapOf(
                 umbrella.id to listOf(general("umbrella", 0.5f), general("rain", 0.49f)),
@@ -58,22 +58,27 @@ class CodexTagFilterTest {
         assertEquals(emptyList<String>(), tagged.chipTags.map { it.tag }.filter { it in setOf("rain", "umbrella") })
     }
 
-    @Test fun `translations and creators are keys too`() {
+    @Test fun `translations, creators and a site's author name are keys too, but not an exclusion's translation`() {
         val pixiv = testPost(sourcePostId = "7", canonicalTags = emptyList()).copy(
-            taxonomy = listOf(PostTaxonomyTerm("傘", translation = "umbrella")),
+            taxonomy = listOf(PostTaxonomyTerm("傘", translation = "umbrella"), PostTaxonomyTerm("-雨", translation = "rain")),
             creatorProfiles = listOf(CreatorProfile(SourceKey.PIXIV, "Mika Pikazo")),
         )
-        val other = testPost(sourcePostId = "8", canonicalTags = listOf("sea"))
+        val custom = requireNotNull(SourceKey.parse("custom_example_org"))
+        val other = testPost(source = custom, sourcePostId = "8", canonicalTags = listOf("sea"), authorName = "Booru Artist")
         val both = listOf(pixiv, other)
         val tagged = CodexTagIndex(CodexSourceTags(both))
         assertEquals(listOf(pixiv), tagged.filter(both, listOf("umbrella")))
         assertEquals(listOf(pixiv), tagged.filter(both, listOf("mika pikazo")))
         assertEquals(listOf(pixiv), tagged.filter(both, listOf("傘")))
+        assertEquals(emptyList<Any>(), tagged.filter(both, listOf("rain")))
+        assertEquals(listOf(other), tagged.filter(both, listOf("booru artist")))
     }
 
     @Test fun `a selected tag that no longer exists keeps its text and matches nothing (ADR 0243)`() {
         assertEquals("ghost", index.label("ghost"))
         assertEquals(emptyList<Any>(), index.filter(posts, listOf("ghost")))
+        val filter = CodexTagFilter(index, listOf("fog", "ghost"), {}, sheet = null, onSheetChange = {})
+        assertEquals("ghost" to 0, filter.tags.last().let { it.tag to it.count })
     }
 
     @Test fun `posts the index has not seen are keyed on the spot`() {

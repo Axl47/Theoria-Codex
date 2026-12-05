@@ -50,7 +50,8 @@ class CodexTagIndexModelTest {
             PostTaxonomyTerm(words.random(random), translation = words.random(random).takeIf { random.nextInt(4) == 0 })
         }
         val creators = List(random.nextInt(0, 2)) { CreatorProfile(source, words.random(random)) }
-        return testPost(source = source, sourcePostId = "${number % 7}", canonicalTags = emptyList(), taxonomy = taxonomy)
+        val author = words.random(random).takeIf { random.nextBoolean() }
+        return testPost(source = source, sourcePostId = "${number % 7}", canonicalTags = emptyList(), taxonomy = taxonomy, authorName = author)
             .copy(creatorProfiles = creators)
     }
 
@@ -69,8 +70,8 @@ class CodexTagIndexModelTest {
 
     private fun sourceKeysOf(post: Post): Set<String> = (
         post.taxonomy.map { it.value }.filterNot { it.trim().startsWith("-") } +
-            post.taxonomy.mapNotNull { it.translation } +
-            post.creatorProfiles.map { it.displayName }
+            post.taxonomy.filterNot { it.value.trim().startsWith("-") }.mapNotNull { it.translation } +
+            post.creatorProfiles.map { it.displayName }.ifEmpty { listOfNotNull(post.authorName) }
         ).map(::normalize).filter(String::isNotEmpty).toSet()
 
     private fun normalize(value: String): String = value.lowercase().replace('_', ' ').trim().split(Regex("\\s+")).filter(String::isNotEmpty).joinToString(" ")

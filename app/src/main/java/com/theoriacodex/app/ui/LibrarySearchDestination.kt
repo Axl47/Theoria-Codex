@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -15,27 +16,29 @@ import com.theoriacodex.app.codex.rememberSortedCodexPosts
 import com.theoriacodex.app.codex.storeOrder
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.app.media.MediaDurationRouteViewModel
-import com.theoriacodex.app.ui.components.FeedTraceSections
 import com.theoriacodex.app.ui.components.feedDurations
-import com.theoriacodex.app.ui.components.rememberComputedOffMain
 import com.theoriacodex.app.ui.routes.rememberCodexContentFlows
+import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import com.theoriacodex.app.ui.routes.rememberRetained
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.LibraryPost
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.Post
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
     BackHandler { shell.navController.popBackStack() }
     val profileId = requireNotNull(entry.arguments?.getString("profileId"))
-    val settings = shell.owners.settings.state.collectAsStateWithLifecycle().value
-    if (settings.activeProfile.profileId != profileId) {
+    val settings = rememberRetained("settings") { shell.data.settingsRepository.observeSettings() }.value ?: return
+    if (settings.activeRecommendationProfile().profileId != profileId) {
         LaunchedEffect(entry) { shell.navController.popBackStack(entry.destination.id, inclusive = true) }
         return
     }
@@ -44,9 +47,9 @@ internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEn
     val sortMode = fabRestoreState.sortMode?.let { encoded -> CodexSortMode.entries.firstOrNull { it.name == encoded } }
         ?: CodexSortMode.NEWEST_SAVED
     val rows by rememberRetained(libraryId, rememberCodexContentFlows()) { libraryFlow(shell.data.codexRepository, profileId) }
-    val stored = rows?.let { loaded ->
-        val storeSort = sortMode.storeOrder
-        rememberComputedOffMain(loaded, storeSort, section = FeedTraceSections.SORT) { libraryPosts(loaded, storeSort) }
+    val storeSort = sortMode.storeOrder
+    val stored by produceState<List<Post>?>(null, rows, storeSort) {
+        rows?.let { loaded -> value = withContext(Dispatchers.Default) { libraryPosts(loaded, storeSort) } }
     }
     val durationOwner = viewModel<MediaDurationRouteViewModel>(
         key = "library-duration-$profileId",
@@ -54,7 +57,7 @@ internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEn
     )
     val durationStates by durationOwner.states.collectAsStateWithLifecycle()
     val posts = rememberSortedCodexPosts(libraryId, stored, sortMode, emptyMap(), durationStates, profileId)
-    val resolveDurations = settings.settings.contentFilters.resolveUnknownAnimatedDurations
+    val resolveDurations = settings.contentFilters.resolveUnknownAnimatedDurations
     SideEffect { durationOwner.synchronize(identity = libraryId, posts = posts.orEmpty(), resolveInBackground = resolveDurations) }
     val available by shell.sources.availableSources.collectAsStateWithLifecycle()
     val tagSheet = entry.codexTagSheetRequest()

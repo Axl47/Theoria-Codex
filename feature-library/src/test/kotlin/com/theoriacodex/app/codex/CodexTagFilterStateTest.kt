@@ -1,6 +1,9 @@
 package com.theoriacodex.app.codex
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.theoriacodex.app.testing.testPost
@@ -27,8 +30,11 @@ class CodexTagFilterStateTest {
         val predicted = MutableStateFlow(PredictedTagIndex.Empty)
         val restoration = StateRestorationTester(compose)
         var filter: CodexTagFilter? = null
-        restoration.setContent { filter = rememberCodexTagFilter("library:main", posts, predicted, sheetRequested = false) {} }
+        var loaded by mutableStateOf<List<Post>?>(null)
+        restoration.setContent { filter = rememberCodexTagFilter("library:main", loaded, predicted, sheetRequested = false) {} }
         compose.runOnIdle { checkNotNull(filter).onSelectedChange(listOf("umbrella")) }
+        compose.runOnIdle { assertEquals(false, filter?.ready) }
+        loaded = posts
         restoration.emulateSavedInstanceStateRestore()
         fun shown(): List<Post>? = filter?.let { current -> current.index?.filter(posts, current.selected) }
 

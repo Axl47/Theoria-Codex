@@ -35,6 +35,11 @@ internal class CodexTagIndex(val source: CodexSourceTags, private val predicted:
 
     fun label(key: String): String = dictionary.id(key)?.let(dictionary::label) ?: key
 
+    fun missing(selected: Collection<String>): List<TagCount> {
+        val from = source.posts.firstOrNull() ?: return emptyList()
+        return selected.filter { dictionary.id(it) == null }.map { key -> TagCount(key, key, 0, from) }
+    }
+
     fun normalizedLabel(tag: TagCount): String = dictionary.id(tag.key)?.let(dictionary::normalizedLabel) ?: tag.tag.normalizedTagFilterText()
 
     fun filter(candidates: List<Post>, selected: Collection<String>): List<Post> {
@@ -111,8 +116,9 @@ private fun IntArray.holds(id: Int): Boolean = binarySearch(id) >= 0
 
 private fun sourceTagLabels(post: Post): List<Pair<String, String>> = buildList {
     postActionTerms(post).forEach { term -> if (!term.value.startsWith("-")) add(term.value) }
-    post.taxonomy.forEach { term -> term.translation?.let(::add) }
+    post.taxonomy.forEach { term -> if (!term.value.trim().startsWith("-")) term.translation?.let(::add) }
     post.creatorProfiles.forEach { creator -> add(creator.displayName) }
+    if (post.creatorProfiles.isEmpty()) post.authorName?.let(::add)
 }.mapNotNull { label -> normalizeMatchToken(label).takeIf(String::isNotBlank)?.let { it to label.trim() } }
 
 private fun predictedTagLabels(tags: List<PredictedTag>): List<Pair<String, String>> =
