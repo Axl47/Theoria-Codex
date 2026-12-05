@@ -149,7 +149,17 @@
       var url = webUrl((get(params, 'url') || '').trim(), true);
       return url ? { kind: 'repo', url: url, params: params } : { kind: 'invalid' };
     }
+    if (type === 'site') {
+      var site = siteUrl(get(params, 'url'));
+      return site ? { kind: 'site', host: site.host, params: { v: '1', t: 'site', url: site.value } } : { kind: 'invalid' };
+    }
     return { kind: 'update' };
+  }
+
+  function siteUrl(value) {
+    if (value === null || !HTTPS_PREFIX.test(value) || webUrl(value, true) === null) return null;
+    var host = new URL(value).host;
+    return host.charAt(0) === '[' ? null : { value: value, host: host };
   }
 
   function serialize(params) {
@@ -217,6 +227,12 @@
       nodes.push(element('span', 'badge', 'Extension repo'));
       nodes.push(element('h1', 'url', state.url));
       nodes.push(element('p', '', 'Only add repos you trust. Their extensions run on your device.'));
+      actions.appendChild(link('button primary', 'Open in Theoria Codex', appHref(state.params), false));
+      nodes.push(actions);
+    } else if (state.kind === 'site') {
+      nodes.push(element('span', 'badge', 'Custom Site'));
+      nodes.push(element('h1', 'url', state.host));
+      nodes.push(element('p', '', 'Only add sites you trust.'));
       actions.appendChild(link('button primary', 'Open in Theoria Codex', appHref(state.params), false));
       nodes.push(actions);
     } else if (state.kind === 'update') {
