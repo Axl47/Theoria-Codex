@@ -283,6 +283,7 @@ class AppUsageTrackerTest {
         assertEquals(StatisticsUsageCategory.ANIME, statisticsUsageCategory("viewer", "series", codices, watching))
         assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory("creator-profile", "library", codices))
         assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory("codex/detail/{codexId}", "search", codices))
+        assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory("library-search/{profileId}", "search", codices))
     }
 
     private fun session(stream: ViewerStreamSource, series: ViewerSeries? = null) =

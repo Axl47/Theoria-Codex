@@ -50,7 +50,7 @@ internal val CodexPostSortOptions: List<SortOption<CodexPostSortKey>> = CodexSor
     )
 }
 
-internal val CodexSortMode.usesUsage: Boolean
+val CodexSortMode.usesUsage: Boolean
     get() = choice.key == CodexPostSortKey.WATCH_TIME || choice.key == CodexPostSortKey.OPENS
 
 val CodexSortMode.usesDuration: Boolean

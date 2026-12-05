@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import kotlinx.coroutines.flow.flowOf
 import com.theoriacodex.app.library.LibrarySectionHeader
 import com.theoriacodex.app.ui.undo.SurfaceLeaveEffect
 import com.theoriacodex.app.ui.undo.UndoLeaveEffect
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +69,7 @@ private fun CodexListHeaderActions(
     state: CodexListUiState,
     actions: CodexListActions,
 ) {
+    CodexActionIcon(Icons.Default.Search, "Search Library", enabled = actions.searchLibrary != null) { actions.searchLibrary?.invoke() }
     CodexLibrarySortMenu(presentation.librarySort, actions.setLibrarySort)
     CodexActionIcon(Icons.Default.Add, "Create Codex") { state.showCreateDialog = true }
 }
@@ -101,11 +104,15 @@ private fun CodexCleaningOverlay(presentation: CodexListPresentation, state: Cod
         presentation.observeCleaningMatches(target.codexId, comparisonIds)
     }.collectAsStateWithLifecycle(emptyMap())
     val isLikesCodex = target.codexId == presentation.likesCodexId
+    val copies by remember(target.codexId, comparisonIds, presentation.observeCleaningCopies, isLikesCodex) {
+        if (isLikesCodex) flowOf(emptyMap()) else presentation.observeCleaningCopies(target.codexId, comparisonIds)
+    }.collectAsStateWithLifecycle(emptyMap())
     CodexCleaningSheet(
         target = target,
         codices = codices,
         isLikesCodex = isLikesCodex,
         matches = matches,
+        copies = copies,
         onDismiss = { state.cleaningTargetId = null },
         onClean = { comparisonIds ->
             state.cleaningTargetId = null

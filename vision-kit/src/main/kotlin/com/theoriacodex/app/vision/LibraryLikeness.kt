@@ -1,9 +1,10 @@
 package com.theoriacodex.app.vision
 
 import com.theoriacodex.data.repository.CodexSignatureRow
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.repository.SignaturePage
 import com.theoriacodex.data.repository.SignatureRow
 import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.domain.model.Post
@@ -18,6 +19,7 @@ import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.NEAR_COPY_LIKENESS
 import com.theoriacodex.domain.vision.NEAR_COPY_MAX_DISTANCE
 import com.theoriacodex.domain.vision.PictureLikeness
+import com.theoriacodex.domain.vision.SAVE_LIKENESS_PER_CODEX
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -35,15 +37,15 @@ class LibraryLikeness(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val pageSize: Int = PAGE_SIZE,
 ) : PictureLikeness {
-    override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>): LikenessSearch = withContext(dispatcher) {
+    override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>): LikenessSearch = withContext(dispatcher) {
         if (!ready.value || limit <= 0) return@withContext LikenessSearch.Failed
         val model = modelId()
         val stored = signatures.signature(post.id, model)
         when (val found = seed(post, stored, analyse)) {
             SeedLook.Failed -> LikenessSearch.Failed
             SeedLook.None -> LikenessSearch.Found(emptyList())
-            is SeedLook.Found -> rankLibrary(found.vector, model, exclude + post.id)
-                ?.let { LikenessSearch.Found(distinctPictures(it, stored?.hash, limit)) } ?: LikenessSearch.Failed
+            is SeedLook.Found -> rankLibrary(found.vector, model, scope, exclude + post.id)
+                ?.let { LikenessSearch.Found(distinctPictures(it, stored?.hash ?: post.pictureHash, limit)) } ?: LikenessSearch.Failed
         }
     }
 
@@ -52,55 +54,88 @@ class LibraryLikeness(
         val seed = embedding?.takeIf { ready.value && embeddingModelId == model }?.let(PictureVector::of)
         if (hash == null && seed == null) return@withContext emptyList()
         val found = ArrayList<RankedCopy>()
-        library(scope(), model) { row -> copyOf(row, hash, seed)?.let(found::add) }
-        found.sortedWith(COPIES_FIRST).map { it.copy }
+        library(scope(), model.takeIf { seed != null }) { row -> copyOf(row, hash, seed)?.let(found::add) }
+        val trusted = if (seed == null || isCurrent(model)) found else found.mapNotNull { it.withoutLikeness() }
+        trusted.sortedWith(COPIES_FIRST).map { it.copy }
     }
 
     override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int): Map<String, List<Float>> =
         withContext(dispatcher) {
-            if (!isCurrent(modelId) || codexIds.isEmpty() || perCodex <= 0) return@withContext emptyMap()
-            val seed = PictureVector.of(embedding) ?: return@withContext emptyMap()
-            val best = HashMap<String, MutableList<Float>>()
-            codices(codexIds, modelId) { row ->
-                PictureVector.of(row.embedding)?.let(seed::likeness)?.let { best.getOrPut(row.codexId, ::ArrayList).keepBest(it, perCodex) }
-            }
-            if (isCurrent(modelId)) best else emptyMap()
+            PictureVector.of(embedding)?.let { codexScores(it, modelId, codexIds, perCodex) }.orEmpty()
         }
 
-    override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Set<PostId> =
+    override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> =
+        withContext(dispatcher) {
+            if (!ready.value || posts.isEmpty() || codexIds.isEmpty()) return@withContext emptyMap()
+            val model = modelId()
+            val seed = posts.singleOrNull()?.let { post -> (seed(post, signatures.signature(post.id, model), analyse) as? SeedLook.Found)?.vector }
+                ?: meanOfKnown(posts.takeIf { it.size > 1 }.orEmpty(), model)
+            seed?.let { codexScores(it, model, codexIds, SAVE_LIKENESS_PER_CODEX) }.orEmpty()
+        }
+
+    override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Map<String, Set<PostId>> =
         withContext(dispatcher) {
             require((comparisonCodexIds + targetCodexId).all { ProfileLibraryIds.belongsTo(it, profileId) }) { "Codices outside the profile" }
-            if (comparisonCodexIds.isEmpty()) return@withContext emptySet()
-            val useVectors = ready.value
-            val (targets, comparisons) = hashedMembers(targetCodexId, comparisonCodexIds, modelId())
-            val found = LinkedHashSet<PostId>()
-            targets.forEachIndexed { index, target ->
-                if (index % CHECK_EVERY == 0) currentCoroutineContext().ensureActive()
-                if (target.hasCopyAmong(comparisons, useVectors)) found += target.postId
-            }
-            found
+            if (comparisonCodexIds.isEmpty()) return@withContext emptyMap()
+            val model = modelId()
+            val vectors = isCurrent(model)
+            val (targets, comparisons) = hashedMembers(targetCodexId, comparisonCodexIds, model.takeIf { vectors })
+            suspend fun found(useVectors: Boolean) = comparisonCodexIds.associateWith { copiesAmong(targets, comparisons[it].orEmpty(), useVectors) }
+            val found = found(vectors)
+            if (!vectors || isCurrent(model)) found else found(useVectors = false)
         }
+
+    private suspend fun copiesAmong(targets: List<Candidate>, comparisons: List<Candidate>, useVectors: Boolean): Set<PostId> {
+        val found = LinkedHashSet<PostId>()
+        targets.forEachIndexed { index, target ->
+            if (index % CHECK_EVERY == 0) currentCoroutineContext().ensureActive()
+            if (target.hasCopyAmong(comparisons, useVectors)) found += target.postId
+        }
+        return found
+    }
 
     private fun isCurrent(model: String) = ready.value && modelId() == model
 
-    private suspend fun rankLibrary(seed: PictureVector, model: String, skip: Set<PostId>): List<Scored>? {
+    private suspend fun codexScores(seed: PictureVector, model: String, codexIds: Set<String>, perCodex: Int): Map<String, List<Float>> {
+        if (!isCurrent(model) || codexIds.isEmpty() || perCodex <= 0) return emptyMap()
+        val best = HashMap<String, MutableList<Float>>()
+        codices(codexIds, model) { row ->
+            PictureVector.of(row.embedding)?.let(seed::likeness)?.let { best.getOrPut(row.codexId, ::ArrayList).keepBest(it, perCodex) }
+        }
+        return if (isCurrent(model)) best else emptyMap()
+    }
+
+    private suspend fun meanOfKnown(posts: List<Post>, model: String): PictureVector? {
+        val known = posts.mapNotNull { post ->
+            (signatures.signature(post.id, model)?.embedding ?: (remembered(post.id) as? PictureResult.Analysed)?.embedding)
+                ?.takeIf { PictureVector.of(it) != null }?.let(PictureEmbedding::decode)
+        }
+        val usable = known.filter { it.size == known.firstOrNull()?.size }
+        if (usable.isEmpty()) return null
+        return PictureVector.of(PictureEmbedding.encode(combineEmbeddings(usable, List(usable.size) { 1 })))
+    }
+
+    private suspend fun rankLibrary(seed: PictureVector, model: String, scope: LibraryScope, skip: Set<PostId>): List<Scored>? {
         val scored = ArrayList<Scored>()
-        library(scope(), model) { row ->
+        library(scope, model) { row ->
             if (row.postId in skip) return@library
             PictureVector.of(row.embedding)?.let(seed::likeness)?.let { scored += Scored(row.postId, row.hash, it) }
         }
         return if (isCurrent(model)) scored.sortedWith(BEST_FIRST) else null
     }
 
-    private suspend fun hashedMembers(targetCodexId: String, comparisonCodexIds: Set<String>, model: String): Pair<List<Candidate>, List<Candidate>> {
-        val targets = LinkedHashMap<PostId, Candidate>()
-        val others = LinkedHashMap<PostId, Candidate>()
+    private suspend fun hashedMembers(
+        targetCodexId: String,
+        comparisonCodexIds: Set<String>,
+        model: String?,
+    ): Pair<List<Candidate>, Map<String, List<Candidate>>> {
+        val known = HashMap<PostId, Candidate>()
+        val members = HashMap<String, LinkedHashSet<Candidate>>()
         codices(comparisonCodexIds + targetCodexId, model) { row ->
-            val into = if (row.codexId == targetCodexId) targets else others
             val hash = row.hash ?: return@codices
-            into.getOrPut(row.postId) { Candidate(row.postId, hash, row.embedding) }
+            members.getOrPut(row.codexId, ::LinkedHashSet) += known.getOrPut(row.postId) { Candidate(row.postId, hash, row.embedding) }
         }
-        return targets.values.toList() to others.values.toList()
+        return members[targetCodexId].orEmpty().toList() to (members - targetCodexId).mapValues { it.value.toList() }
     }
 
     private suspend fun seed(post: Post, stored: StoredSignature?, analyse: Boolean): SeedLook {
@@ -119,20 +154,20 @@ class LibraryLikeness(
         }
     }
 
-    private suspend fun library(scope: LibraryScope, model: String, each: (SignatureRow) -> Unit) =
-        pages({ after -> signatures.librarySignatures(scope, model, after, pageSize) }, SignatureRow::rowId, each)
+    private suspend fun library(scope: LibraryScope, model: String?, each: (SignatureRow) -> Unit) =
+        pages({ after -> signatures.librarySignatures(scope, model, after, pageSize) }, each)
 
-    private suspend fun codices(codexIds: Set<String>, model: String, each: (CodexSignatureRow) -> Unit) =
-        pages({ after -> signatures.codexSignatures(codexIds, model, after, pageSize) }, CodexSignatureRow::rowId, each)
+    private suspend fun codices(codexIds: Set<String>, model: String?, each: (CodexSignatureRow) -> Unit) =
+        pages({ after -> signatures.codexSignatures(codexIds, model, after, pageSize) }, each)
 
-    private suspend fun <T> pages(read: suspend (Long) -> List<T>, rowId: (T) -> Long, each: (T) -> Unit) {
-        var after = 0L
-        do {
+    private suspend fun <T> pages(read: suspend (Long) -> SignaturePage<T>, each: (T) -> Unit) {
+        var after: Long? = 0L
+        while (after != null) {
             val page = read(after)
             currentCoroutineContext().ensureActive()
-            page.forEach(each)
-            after = page.lastOrNull()?.let(rowId) ?: after
-        } while (page.size == pageSize)
+            page.rows.forEach(each)
+            after = page.next
+        }
     }
 
     private fun distinctPictures(ranked: List<Scored>, seedHash: Long?, limit: Int): List<LibraryMatch> {
@@ -154,14 +189,15 @@ class LibraryLikeness(
         val vector: PictureVector? by lazy { PictureVector.of(embedding) }
 
         fun hasCopyAmong(comparisons: List<Candidate>, useVectors: Boolean): Boolean {
+            val own = vector.takeIf { useVectors }
             val close = ArrayList<Pair<Int, Candidate>>()
             for (other in comparisons) {
                 if (other.postId == postId) continue
                 val distance = pictureDistance(hash, other.hash)
                 if (distance <= SAME_PICTURE_MAX_DISTANCE) return true
-                if (distance <= NEAR_COPY_MAX_DISTANCE) close += distance to other
+                if (own != null && distance <= NEAR_COPY_MAX_DISTANCE && other.vector != null) close += distance to other
             }
-            val own = vector.takeIf { useVectors } ?: return false
+            own ?: return false
             return close.sortedWith(compareBy<Pair<Int, Candidate>> { it.first }.thenBy { it.second.postId.key }).take(MAX_LIKENESS_CHECKS)
                 .any { (distance, other) -> isNearCopy(other.vector?.let(own::likeness), distance) }
         }
@@ -185,7 +221,9 @@ class LibraryLikeness(
     }
 }
 
-private class RankedCopy(val order: Int, val copy: LibraryCopy)
+private class RankedCopy(val order: Int, val copy: LibraryCopy) {
+    fun withoutLikeness(): RankedCopy? = takeIf { copy.kind == CopyKind.SamePicture }?.let { RankedCopy(order, copy.copy(likeness = null)) }
+}
 
 private fun copyOf(row: SignatureRow, hash: Long?, seed: PictureVector?): RankedCopy? {
     val rowHash = row.hash

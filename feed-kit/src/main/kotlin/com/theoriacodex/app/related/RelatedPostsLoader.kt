@@ -7,6 +7,8 @@ import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,3 +44,8 @@ object UnsupportedRelatedPostsLoader : RelatedPostsLoading {
 }
 
 val LocalRelatedPostsSupport = staticCompositionLocalOf<(SourceKey) -> Boolean> { { false } }
+
+val LocalLibraryLikenessReady = compositionLocalOf { false }
+
+@Composable
+fun similarTrailAvailable(source: SourceKey): Boolean = LocalRelatedPostsSupport.current(source) || LocalLibraryLikenessReady.current

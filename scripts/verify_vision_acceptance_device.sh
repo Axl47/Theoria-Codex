@@ -2,7 +2,7 @@
 # Picture tagger acceptance on an emulator, through the minified acceptance APK's own container:
 # download and verify the model, index the Library from stills in the charging-only job (and not on battery), video
 # frames read only by the idle-only job (refused while the device is in use), a predicted tag reaching For You, a hidden
-# tag catching an untagged post, and delete. See VisionAcceptanceActivity. Fixture videos are made from the fixture drawings with ffmpeg (libx264 and
+# tag catching an untagged post, Library likeness on a twin of one fixture saved as another post, Library likeness timing over 20k saved signatures, and delete. See VisionAcceptanceActivity. Fixture videos are made from the fixture drawings with ffmpeg (libx264 and
 # libvpx-vp9) and served with byte ranges; the bytes each sampled video cost are printed.
 #
 # Usage: scripts/verify_vision_acceptance_device.sh <model-dir> [apk]
@@ -132,6 +132,7 @@ first_bytes="$(video_bytes)"
 printf 'Bytes served per video: %s\n' "$first_bytes"
 phase check same
 : >"$served"
+phase similar same
 phase sample
 # Sampling writes nothing to the cache, so sampling again fetches what the job's run did.
 again_bytes="$(video_bytes)"
@@ -140,5 +141,6 @@ if [[ "$again_bytes" != "$first_bytes" ]]; then
   printf 'FAIL:cache:sampling again fetched other bytes than the job run\n'
   exit 1
 fi
+phase likeness
 phase delete
 printf 'Vision acceptance passed.\n'

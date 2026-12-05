@@ -48,7 +48,7 @@ class PictureEmbeddingTest {
     }
 
     @Test
-    fun `likeness of stored bytes is the cosine of what they encode and refuses unusable vectors (ADR 0243)`() {
+    fun `likeness of stored bytes is the cosine of what they encode and refuses unusable vectors (ADR 0245)`() {
         val random = Random(11)
         val a = FloatArray(768) { random.nextFloat() * 2f - 1f }
         val b = FloatArray(768) { a[it] + random.nextFloat() * 0.6f - 0.3f }

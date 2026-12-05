@@ -20,7 +20,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.data.repository.CodexRepository
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SettingsRepository
@@ -74,8 +74,10 @@ fun <S> appPictures(
     return AppPictures(model, tagger, hashes, tags, likeness, signatures.observeVisionProgress(model.id), signatures.observeLibraryTotal())
 }
 
-suspend fun activeLibraryScope(settings: SettingsRepository, codices: CodexRepository): LibraryScope {
-    val profileId = settings.observeSettings().first().activeProfileId
+suspend fun activeLibraryScope(settings: SettingsRepository, codices: CodexRepository): LibraryScope =
+    libraryScope(settings.observeSettings().first().activeProfileId, codices)
+
+suspend fun libraryScope(profileId: String, codices: CodexRepository): LibraryScope {
     val codexIds = codices.observeCodices().first().mapNotNullTo(HashSet()) { codex ->
         codex.codexId.takeIf { !it.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX) && ProfileLibraryIds.belongsTo(it, profileId) }
     }

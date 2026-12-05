@@ -53,6 +53,7 @@ internal object AppRoute {
     const val CreatorProfile = "creator-profile"
     const val Viewer = "viewer"
     const val CodexDetail = "codex/detail/{codexId}"
+    const val LibrarySearch = "library-search/{profileId}"
     const val Settings = "settings-screen"
 
     const val Extensions = "extensions?page={page}"
@@ -89,6 +90,8 @@ internal object AppRoute {
     fun codexDetail(codexId: String): String {
         return "codex/detail/$codexId"
     }
+
+    fun librarySearch(profileId: String): String = "library-search/${Uri.encode(profileId)}"
 
     fun triage(request: TriageRequest): String {
         val removal = request.mode as? TriageMode.RemoveFromCodex
@@ -228,7 +231,7 @@ internal fun statisticsUsageCategory(
         null -> StatisticsUsageCategory.WATCHING
     }
     AppRoute.CreatorProfile -> StatisticsUsageCategory.BROWSING
-    AppRoute.CodexDetail -> StatisticsUsageCategory.CODEX
+    AppRoute.CodexDetail, AppRoute.LibrarySearch -> StatisticsUsageCategory.CODEX
     AppRoute.Home -> when (homeTabRoute) {
         TopLevelDestination.Search.route,
         TopLevelDestination.ForYou.route,

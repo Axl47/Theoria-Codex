@@ -16,6 +16,7 @@ import com.theoriacodex.data.repository.CodexSummary
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.ProfileLibraryWriteGuard
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.LibraryPost
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
 import com.theoriacodex.data.repository.SourceLibraryPresence
@@ -253,6 +254,14 @@ class RoomCodexLikesRepository(
         val ids = codexIds.sorted()
         return dao.observeSavedPostIds(ids).flatMapLatest { dao.observeLibraryPosts(ids).take(1) }
             .decodePostSnapshots(retainedPayloads, "library:${ids.joinToString("\u0000")}")
+    }
+
+    override fun observeLibrary(codexIds: Set<String>): Flow<List<LibraryPost>> {
+        if (codexIds.isEmpty()) return flowOf(emptyList())
+        val ids = codexIds.sorted()
+        return dao.observeLibrary(ids).decodePostRows(retainedPayloads, "library-search:${ids.joinToString("\u0000")}", { it.post }) { row, post ->
+            LibraryPost(post, row.firstSavedAtEpochMs, row.lastSavedAtEpochMs)
+        }
     }
 
     override suspend fun hasLibraryData(source: SourceKey): Boolean =

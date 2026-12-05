@@ -14,6 +14,7 @@ import com.theoriacodex.app.codex.LocalQuickSave
 import com.theoriacodex.app.lift.LocalLiftUgoiraClient
 import com.theoriacodex.app.lift.rememberLiftSession
 import com.theoriacodex.app.recommend.LocalTagAffinityInputs
+import com.theoriacodex.app.related.LocalLibraryLikenessReady
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.series.LocalSeriesCovers
 import com.theoriacodex.app.series.LocalSeriesGenreSearch
@@ -45,6 +46,7 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
     val saveRelevanceLoader = rememberCodexSaveRelevanceLoader(shell)
     val watchPresentation = rememberPostWatchPresentation(shell.data.readingPositions, shell.data.recentsRepository)
     val relatedPostsSupport = remember(shell) { shell.features.relatedPosts::supports }
+    val libraryLikenessReady = shell.features.pictureLikeness.ready.collectAsStateWithLifecycle().value
     CompositionLocalProvider(
         LocalTrailOpener provides rememberTrailOpener(shell),
         LocalCodexPostIds provides rememberCodexPostIds(shell),
@@ -59,6 +61,7 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
         LocalNetworkOnline provides shell.sources.networkOnline,
         LocalSourceHealth provides rememberSourceHealth(shell),
         LocalRelatedPostsSupport provides relatedPostsSupport,
+        LocalLibraryLikenessReady provides libraryLikenessReady,
         LocalTriageOpener provides rememberTriageOpener(shell),
         LocalNewCodexOpener provides remember { NewCodexRequests() },
         LocalHiddenTagsOpener provides remember { HiddenTagsRequests() },
@@ -76,7 +79,7 @@ private fun rememberCodexSaveRelevanceLoader(shell: TheoriaShell): CodexSaveRele
     val source = CodexCollectionSource(shell.data.codexRepository, shell.data.storageDirectory, shell.data.cacheRepository)
     CodexSaveRelevanceLoader(
         shell.data.codexRepository, shell.scope, predicted = shell.features.pictureTags.library,
-        incoming = shell.features.pictureTags::known, observeLibrary = source::observeSavedLibrary,
+        incoming = shell.features.pictureTags::known, likeness = shell.features.pictureLikeness, observeLibrary = source::observeSavedLibrary,
     )
 }
 
@@ -95,3 +98,4 @@ private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remembe
         scope = shell.scope,
     )::onPress
 }
+
