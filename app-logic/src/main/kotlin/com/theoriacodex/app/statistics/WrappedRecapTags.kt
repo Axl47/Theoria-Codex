@@ -86,7 +86,10 @@ private fun topCreator(posts: List<Post>): WrappedCreator? {
         .firstOrNull()?.let { WrappedCreator(it.value.mostCommon(), it.value.size) }
 }
 
-private fun List<String>.mostCommon(): String = groupingBy { it }.eachCount().entries.maxBy { it.value }.key
+private fun List<String>.mostCommon(): String =
+    groupingBy { it }.eachCount().entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .first().key
 
 private const val TOP_TAGS = 5
 private const val MIN_TAG_POSTS = 3

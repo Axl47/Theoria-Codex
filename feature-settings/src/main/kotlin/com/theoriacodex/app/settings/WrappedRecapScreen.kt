@@ -28,7 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,7 @@ fun WrappedRecapScreen(
 ) {
     BackHandler(onBack = onBack)
     val slides = recap.slides
+    if (slides.isEmpty()) return
     val pagerState = rememberPagerState { slides.size }
     val scope = rememberCoroutineScope()
     val goTo: (Int) -> Unit = { page -> scope.launch { pagerState.animateScrollToPage(page.coerceIn(0, slides.lastIndex)) } }
@@ -172,11 +175,12 @@ private fun WrappedHeader(recap: WrappedRecap, onClose: () -> Unit) {
 
 @Composable
 private fun WrappedEdgeTap(modifier: Modifier, onTap: () -> Unit) {
+    val latestOnTap by rememberUpdatedState(onTap)
     Box(
         modifier
             .width(WrappedGutter)
             .fillMaxHeight()
-            .pointerInput(onTap) { detectTapGestures { onTap() } },
+            .pointerInput(Unit) { detectTapGestures { latestOnTap() } },
     )
 }
 

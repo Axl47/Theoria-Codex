@@ -207,7 +207,7 @@ private fun rhythmSlide(library: YearLibrary, statistics: LifetimeStatistics, ha
     val monthly = List(Month.entries.size) { month -> saveDates.count { it.monthValue == month + 1 } }
     val busiestMonth = monthly.indices.maxByOrNull { monthly[it] }?.takeIf { monthly[it] > 0 }?.let { Month.of(it + 1) }
     val busiestDay = saveDates.groupingBy { it }.eachCount().entries.sortedBy { it.key }.maxByOrNull { it.value }
-    val historyStart = statistics.history.keys.minOrNull()
+    val historyStart = statistics.history.keys.filter { it.year == library.year }.minOrNull()
     val partial = hasUndatedLegacyActivity || historyStart == null ||
         historyStart.isAfter(LocalDate.of(library.year, 1, COVERAGE_GRACE_DAY))
     return WrappedSlide.Rhythm(
