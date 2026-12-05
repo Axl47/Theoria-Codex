@@ -1,12 +1,14 @@
 package com.theoriacodex.app.codex
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import com.theoriacodex.app.ui.components.RetainedFrames
+import com.theoriacodex.app.ui.components.rememberComputedOffMain
 import com.theoriacodex.app.ui.components.FeedView
 import com.theoriacodex.app.ui.components.SecondaryScreenAppBar
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.LibraryPost
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 
 fun libraryPosts(rows: List<LibraryPost>, sort: CodexSortMode): List<Post> {
     val ties = compareBy<LibraryPost> { it.post.id.source }.thenBy { it.post.id.sourcePostId }
@@ -18,8 +20,15 @@ fun libraryPosts(rows: List<LibraryPost>, sort: CodexSortMode): List<Post> {
     return rows.sortedWith(order.then(ties)).map(LibraryPost::post)
 }
 
-fun refineLibraryPosts(stored: List<Post>, sort: CodexSortMode, durations: Map<PostId, Long>): List<Post> =
-    if (sort == sort.storeOrder) stored else sortCodexPosts(stored, sort, emptyMap(), durations)
+private val LibraryStoreFrames = RetainedFrames<LibraryPost, List<Post>>()
+
+@Composable
+fun rememberLibraryPosts(profileId: String, rows: List<LibraryPost>?, sort: CodexSortMode): List<Post>? = rows?.let { loaded ->
+    key(profileId) {
+        val storeSort = sort.storeOrder
+        rememberComputedOffMain(loaded, storeSort, retainKey = LibraryStoreFrames.at("library-store:$profileId")) { libraryPosts(loaded, storeSort) }
+    }
+}
 
 @Composable
 fun LibrarySearchHeader(feed: FeedView, total: Int, onBack: () -> Unit) {

@@ -29,7 +29,7 @@ Reads can observe the last committed state, not in-flight transactions. Changing
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`: series flow mapping
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/RecentsDao.java`: `raiseWatchedMediaProgress`
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/SeriesDao.java`: `observeHasFollowed`
-- `core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java`: `observeLibraryPosts`, `observeLibrary`
+- `core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java`: `observeLibraryPosts`
 
 ## Guarded by
 

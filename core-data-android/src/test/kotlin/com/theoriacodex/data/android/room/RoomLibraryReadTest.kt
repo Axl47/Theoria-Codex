@@ -10,14 +10,11 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,7 +31,7 @@ class RoomLibraryReadTest {
     @After fun tearDown() = database.close()
 
     @Test
-    fun `library search rereads on membership and on each visit, not on payload writes, with each post's first and last save (ADR 0243)`() = runBlocking {
+    fun `library search follows membership and payload writes, with each post's first and last save (ADR 0243)`() = runBlocking {
         val repository = repository()
         val first = repository.createCodex("First")
         val second = repository.createCodex("Second")
@@ -60,12 +57,9 @@ class RoomLibraryReadTest {
         assertEquals(start.getValue(x.id).firstSavedAtEpochMs, saved.getValue(x.id).firstSavedAtEpochMs)
         assertTrue(saved.getValue(x.id).lastSavedAtEpochMs > saved.getValue(otherX.id).lastSavedAtEpochMs)
         repository.updatePost(y.copy(title = "edited"))
-        assertNull(withTimeoutOrNull(QUIET_MS) { updates.receive() })
-        val revisit = repository.observeLibrary(setOf(first.codexId, second.codexId)).first()
-        assertEquals("edited", revisit.single { it.post.id == y.id }.post.title)
+        assertEquals("edited", next().getValue(y.id).post.title)
         repository.removeItems(first.codexId, setOf(x.id))
         val moved = next()
-        assertEquals("edited", moved.getValue(y.id).post.title)
         assertEquals(saved.getValue(x.id).lastSavedAtEpochMs, moved.getValue(x.id).firstSavedAtEpochMs)
         repository.removeItems(second.codexId, setOf(x.id))
         assertEquals(setOf(y.id, otherX.id), next().keys)
@@ -85,6 +79,5 @@ class RoomLibraryReadTest {
 
     private companion object {
         const val UPDATE_TIMEOUT_MS = 5_000L
-        const val QUIET_MS = 500L
     }
 }
