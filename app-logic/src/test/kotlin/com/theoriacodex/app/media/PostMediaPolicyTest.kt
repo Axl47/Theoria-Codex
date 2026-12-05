@@ -21,7 +21,7 @@ class PostMediaPolicyTest {
     }
 
     @Test
-    fun `animated policy covers videos gifs animated webp ugoira and unresolved video sources`() {
+    fun `animated policy covers videos gifs animated webp and ugoira`() {
         val animatedWebp = ImageRef("https://x/a.webp", null, "image/webp", isAnimated = true)
         assertTrue(isAnimatedImageMediaRef(animatedWebp))
         assertFalse(isGifMediaRef(animatedWebp))
@@ -29,7 +29,6 @@ class PostMediaPolicyTest {
         assertTrue(isAnimatedPost(post(SourceKey.AIBOORU, full = ref("file.gif", "image/gif"))))
         assertTrue(isPixivUgoiraPost(post(SourceKey.PIXIV, full = ref("file.zip", "image/ugoira"))))
         assertFalse(isPixivUgoiraPost(post(SourceKey.GELBOORU, full = ref("file.zip", "image/ugoira"))))
-        assertTrue(isAnimatedPost(post(SourceKey.IWARA, full = null)))
         assertFalse(isAnimatedPost(post(SourceKey.HITOMI, full = ref("file.webp", "image/webp"))))
     }
 
@@ -52,19 +51,16 @@ class PostMediaPolicyTest {
     }
 
     @Test
-    fun `an Iwara, Rule34Video or Rule34Gen listing post is animated before its media is known (ADR 0074)`() {
-        listOf(SourceKey.IWARA, SourceKey.RULE34VIDEO, SourceKey.RULE34GEN).forEach { source ->
-            assertTrue(source.id, isAnimatedPost(post(source, full = null)))
-        }
+    fun `a listing its source declares a video is animated before its media is known (ADR 0074)`() {
+        val listing = post(SourceKey.IWARA, full = null)
+        assertFalse(isAnimatedPost(listing))
+        assertTrue(isAnimatedPost(listing.copy(isVideo = true)))
     }
 
     @Test
-    fun `no other source key decides whether a post is animated (ADR 0074)`() {
-        val videoOnlySites = setOf(SourceKey.IWARA, SourceKey.RULE34VIDEO, SourceKey.RULE34GEN)
-        val others = SourceKey.builtIns.filterNot { it in videoOnlySites } +
-            requireNotNull(SourceKey.parse("custom_example_org"))
-        assertTrue(others.size > 1)
-        others.forEach { source ->
+    fun `no source key decides whether a post is animated (ADR 0074)`() {
+        val sources = SourceKey.builtIns + requireNotNull(SourceKey.parse("custom_example_org"))
+        sources.forEach { source ->
             assertFalse(source.id, isAnimatedPost(post(source, full = null)))
             assertFalse(source.id, isAnimatedPost(post(source, full = ref("file.jpg", "image/jpeg"))))
             assertTrue(source.id, isAnimatedPost(post(source, full = ref("file.mp4", "video/mp4"))))
@@ -142,9 +138,10 @@ class PostMediaPolicyTest {
 
     @Test
     fun `post format sorts every source into still, video, animated or gallery`() {
-        listOf(SourceKey.IWARA, SourceKey.RULE34VIDEO, SourceKey.RULE34GEN).forEach { source ->
-            assertEquals(source.id, PostFormat.VIDEO, postFormat(post(source, full = null)))
-        }
+        val listing = post(SourceKey.IWARA, full = null)
+        assertEquals(PostFormat.VIDEO, postFormat(listing.copy(isVideo = true)))
+        val animatedCover = ImageRef("https://x/cover.webp", null, "image/webp", isAnimated = true)
+        assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.HITOMI, full = null).copy(preview = animatedCover)))
         assertEquals(PostFormat.VIDEO, postFormat(post(SourceKey.GELBOORU, full = ref("file.webm", "video/webm"))))
         assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.PIXIV, full = ref("file.zip", "image/ugoira"))))
         assertEquals(PostFormat.ANIMATED, postFormat(post(SourceKey.AIBOORU, full = ref("file.gif", "image/gif"))))

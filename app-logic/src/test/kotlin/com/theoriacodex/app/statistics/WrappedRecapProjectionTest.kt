@@ -111,9 +111,9 @@ class WrappedRecapProjectionTest {
     @Test
     fun `media mix classifies video sources, ugoira, gifs and galleries and features each format's most opened post`() {
         val inputs = WrappedInputs()
-        val iwara = post("iw", SourceKey.IWARA, null)
-        val rule34Video = post("rv", SourceKey.RULE34VIDEO, null)
-        val rule34Gen = post("rg", SourceKey.RULE34GEN, null)
+        val iwara = post("iw", SourceKey.IWARA, null).copy(isVideo = true)
+        val rule34Video = post("rv", SourceKey.RULE34VIDEO, null).copy(isVideo = true)
+        val rule34Gen = post("rg", SourceKey.RULE34GEN, null).copy(isVideo = true)
         val ugoira = post("ug", SourceKey.PIXIV, ImageRef("https://x.test/ug.zip", null, "image/ugoira"))
         val gif = post("gf", SourceKey.AIBOORU, ImageRef("https://x.test/gf.gif", null, "image/gif"))
         val gallery = still("gal", SourceKey.HITOMI).copy(mediaCount = 12)

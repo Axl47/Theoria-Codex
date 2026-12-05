@@ -42,8 +42,10 @@ import java.io.IOException
 import java.util.Base64
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -174,7 +176,12 @@ private fun shippedBackupAsWrittenNow(): JsonObject {
         setOf("viewerAutomaticTextTranslationEnabled", "viewerEnabledOcrLanguages", "scenarioPreset", "viewerAutoRotateVideos")
     val statistics = shipped.getValue("statistics").jsonObject - setOf("translatedPhraseCount", "translatedSourceCharacterCount") +
         listOf("readingMs", "animeMs").associateWith { JsonPrimitive(0L) }
-    return JsonObject(shipped + ("settings" to JsonObject(settings)) + ("statistics" to JsonObject(statistics)))
+    val library = shipped.getValue("library").jsonObject
+    val posts = library.getValue("posts").jsonArray.map { post -> JsonObject(post.jsonObject + ("isVideo" to JsonPrimitive(true))) }
+    return JsonObject(
+        shipped + ("settings" to JsonObject(settings)) + ("statistics" to JsonObject(statistics)) +
+            ("library" to JsonObject(library + ("posts" to JsonArray(posts)))),
+    )
 }
 
 private fun acceptanceBackup(post: Post): ProfileBackup {

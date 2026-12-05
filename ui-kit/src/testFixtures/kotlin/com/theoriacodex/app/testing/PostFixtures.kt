@@ -34,6 +34,7 @@ fun testPost(
     mediaCount: Int? = null,
     taxonomy: List<PostTaxonomyTerm> = canonicalTags.map(::PostTaxonomyTerm),
     creatorProfiles: List<CreatorProfile> = listOfNotNull(creatorProfile),
+    isVideo: Boolean = false,
 ): Post {
     return Post(
         id = PostId(source = source, sourcePostId = sourcePostId),
@@ -53,6 +54,7 @@ fun testPost(
         mediaCount = mediaCount,
         taxonomy = taxonomy,
         creatorProfiles = creatorProfiles,
+        isVideo = isVideo,
     )
 }
 

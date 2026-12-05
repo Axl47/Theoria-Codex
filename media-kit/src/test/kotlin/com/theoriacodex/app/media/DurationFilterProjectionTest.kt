@@ -48,7 +48,7 @@ class DurationFilterProjectionTest {
     }
 
     @Test fun `a length that changes nothing shown keeps the presented list, and only an in-place length change renews its key (ADR 0106)`() {
-        val posts = List(12) { testPost(SourceKey.RULE34VIDEO, "v$it") }
+        val posts = List(12) { testPost(SourceKey.RULE34VIDEO, "v$it", isVideo = true) }
         val projection = DurationFilterProjection()
         fun known(vararg lengths: Pair<Int, Long>) = mediaDurationStates(posts, lengths.associate { (index, ms) ->
             mediaDurationKey(posts[index]) to MediaDurationState.Known(ms, MediaDurationProvenance.CONTAINER_PROBE)

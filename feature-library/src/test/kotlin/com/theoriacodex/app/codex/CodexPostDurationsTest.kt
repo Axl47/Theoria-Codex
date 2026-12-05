@@ -28,7 +28,7 @@ import org.robolectric.shadows.ShadowTrace
 class CodexPostDurationsTest {
     @get:Rule val compose = createComposeRule()
 
-    private val posts = List(4) { testPost(SourceKey.RULE34VIDEO, "c$it") }
+    private val posts = List(4) { testPost(SourceKey.RULE34VIDEO, "c$it", isVideo = true) }
     private val lengths = posts.withIndex().associate { (index, post) -> post.id to 1_000L * (index + 1) }
     private val states = mediaDurationStates(posts, posts.associate { post ->
         mediaDurationKey(post) to MediaDurationState.Known(lengths.getValue(post.id), MediaDurationProvenance.CONTAINER_PROBE)

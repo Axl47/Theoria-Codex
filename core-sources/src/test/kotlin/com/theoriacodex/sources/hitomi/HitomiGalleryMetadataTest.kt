@@ -4,7 +4,6 @@ import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.SearchFacet
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -122,7 +121,23 @@ class HitomiGalleryMetadataTest {
 
         assertTrue(gallery.files.isEmpty())
         assertTrue(gallery.hasPlayableVideo)
-        assertFalse(gallery.animated)
+    }
+
+    @Test
+    fun `flags animated pages per file, trusting the animated tag only for WebP (ADR 0043)`() {
+        val files = """
+            "files": [
+              {"hash": "$HASH", "name": "1.jpg"},
+              {"hash": "$HASH", "name": "2.GIF"},
+              {"hash": "$HASH", "name": "3.png"},
+              {"hash": "$HASH", "name": "4.WebP"}
+            ]
+        """
+        val tagged = parse("""{$files, "tags": [{"tag": "Animated"}]}""")
+        val untagged = parse("""{$files, "tags": [{"tag": "still"}]}""")
+
+        assertEquals(listOf(false, true, false, true), tagged.files.map(tagged::isAnimated))
+        assertEquals(listOf(false, true, false, false), untagged.files.map(untagged::isAnimated))
     }
 
     @Test

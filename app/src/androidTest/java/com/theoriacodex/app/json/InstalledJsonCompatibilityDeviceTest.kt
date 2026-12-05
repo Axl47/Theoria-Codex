@@ -93,6 +93,7 @@ class InstalledJsonCompatibilityDeviceTest {
             "durationMs",
             "mediaCount",
             "galleryLengthUnknown",
+            "isVideo",
             "taxonomy",
             "creatorProfiles",
             "contentHash",
@@ -210,6 +211,7 @@ class InstalledJsonCompatibilityDeviceTest {
             rawTags = emptyList(),
             authorName = null,
             createdAtEpochMs = null,
+            isVideo = true,
         )
 
         val encoded = DurableJson.encodeToString(PostStorageRecord.serializer(), PostStorageCodec.encode(post))
@@ -295,6 +297,7 @@ class InstalledJsonCompatibilityDeviceTest {
             rawTags = listOf("a&b"),
             authorName = null,
             createdAtEpochMs = 1L,
+            isVideo = true,
         )
         val backup = ProfileBackup(
             createdAtEpochMs = 1L,

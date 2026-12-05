@@ -33,7 +33,15 @@ internal data class ParsedHitomiGallery(
     val title: String,
 ) {
     val hasPlayableVideo: Boolean get() = type == HITOMI_ANIME_TYPE && videoFilename != null
-    val animated: Boolean get() = taxonomy.any { it.facet == SearchFacet.TAG && it.value.equals("animated", true) }
+    private val taggedAnimated: Boolean
+        get() = taxonomy.any { it.facet == SearchFacet.TAG && it.value.equals("animated", true) }
+
+    fun isAnimated(file: ParsedHitomiFile): Boolean =
+        when (file.name.substringAfterLast('.').lowercase(Locale.ROOT)) {
+            "gif" -> true
+            "webp" -> taggedAnimated
+            else -> false
+        }
 }
 
 internal fun parseHitomiGallery(json: JsonObject, fallbackGalleryId: Int): ParsedHitomiGallery = with(json) {

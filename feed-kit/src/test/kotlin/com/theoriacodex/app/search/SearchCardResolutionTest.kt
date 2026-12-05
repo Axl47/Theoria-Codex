@@ -72,6 +72,7 @@ class SearchCardResolutionTest {
         sourcePostId = "p1",
         full = null,
         media = emptyList(),
+        isVideo = source == SourceKey.IWARA,
     )
 
     private fun showCard(
