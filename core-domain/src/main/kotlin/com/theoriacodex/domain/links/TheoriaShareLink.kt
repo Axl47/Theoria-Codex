@@ -227,7 +227,7 @@ object TheoriaShareLinks {
     }
 
     private fun siteAddressOrNull(value: String?): SiteAddress? {
-        if (value == null || !value.startsWith("https://", ignoreCase = true)) return null
+        if (value == null || !value.startsWith("https://", ignoreCase = true) || value.any(Char::isISOControl)) return null
         return (SiteAddress.parse(value) as? SiteAddressParse.Valid)?.address
     }
 

@@ -334,7 +334,10 @@ class RoomCodexLikesRepository(
             CodexBulkImportResult(
                 codex = codex,
                 acceptedPosts = uniquePosts.size,
-                insertedMemberships = uniquePosts.count { post -> saveItem(codex.codexId, post, clock()) },
+                insertedMemberships = uniquePosts.count { post ->
+                    if (sharedPosts.restore(post)) rememberPicture(post)
+                    insertItem(codex.codexId, post.id, clock())
+                },
             )
         }
     }

@@ -242,6 +242,7 @@ class TheoriaShareLinkTest {
             "https%3A%2F%2Fme%40booru.example.org",
             "https%3A%2F%2F%5B%3A%3A1%5D",
             "https%3A%2F%2Fbooru.example.org%0A",
+            "https%3A%2F%2Fbooru.example.org%2Fa%C2%85b",
             "",
         ).forEach { assertEquals(it, TheoriaShareLinkParse.Invalid, parseParams("v=1&t=site&url=$it")) }
         assertEquals(TheoriaShareLinkParse.UnsupportedVersion, parseParams("v=2&t=site&url=https%3A%2F%2Fbooru.example.org"))

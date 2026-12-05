@@ -20,7 +20,7 @@ sealed interface CodexImportState {
     data object Idle : CodexImportState
     data class Reading(val request: Long) : CodexImportState
     data class Confirm(val request: Long, val title: String, val postCount: Int) : CodexImportState
-    data class Importing(val progress: CodexImportProgress? = null) : CodexImportState
+    data class Importing(val request: Long, val progress: CodexImportProgress? = null) : CodexImportState
 }
 
 data class CodexImportOutcome(val request: Long, val result: CodexImportResult)
@@ -104,8 +104,8 @@ class CodexImportViewModel(
         if (retained?.request == request) retained = null
     }
 
-    fun cancel() {
-        val importing = state.value as? CodexImportState.Importing ?: return
+    fun cancel(request: Long) {
+        val importing = (state.value as? CodexImportState.Importing)?.takeIf { it.request == request } ?: return
         if (importing.progress?.committing != true) job?.cancel()
     }
 
@@ -116,7 +116,7 @@ class CodexImportViewModel(
     }
 
     private fun launchImport(current: Long, document: CodexImportDocument, retainedTarget: String?) {
-        mutableState.value = CodexImportState.Importing()
+        mutableState.value = CodexImportState.Importing(current)
         job = scope.launch {
             try {
                 val target = runCatchingExceptionsPreservingCancellation { retainedTarget ?: newTargetCodexId() }.getOrElse {
@@ -128,7 +128,7 @@ class CodexImportViewModel(
                 val result = transfer.import(document, target) { progress ->
                     mutableState.update { state ->
                         val previous = (state as? CodexImportState.Importing)?.progress?.completed ?: 0
-                        CodexImportState.Importing(progress.copy(completed = maxOf(progress.completed, previous)))
+                        CodexImportState.Importing(current, progress.copy(completed = maxOf(progress.completed, previous)))
                     }
                 }
                 if (result == CodexImportResult.Failure || result == CodexImportResult.TimedOut) {

@@ -50,7 +50,7 @@ private fun CodexImportDialog(state: CodexImportState, owner: CodexImportViewMod
             confirmButton = { TextButton(onClick = { owner.confirm(state.request) }) { Text("Import") } },
             dismissButton = { TextButton(onClick = { owner.dismiss(state.request) }) { Text("Cancel") } },
         )
-        is CodexImportState.Importing -> ImportingDialog(state.progress, owner::cancel)
+        is CodexImportState.Importing -> ImportingDialog(state.progress) { owner.cancel(state.request) }
     }
 }
 
