@@ -7,16 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.theoriacodex.app.ui.navigation.TrailFork
 import com.theoriacodex.app.ui.navigation.TrailOutcome
+import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 @Stable
 internal class ViewerTrailForks(
@@ -35,28 +33,25 @@ internal class ViewerTrailForks(
         private set
 
     private var from: PostId? = null
-    private var job: Job? = null
+    private val job = SoleJob(scope)
 
     fun open(chip: TrailFork, post: PostId, start: suspend () -> TrailOutcome): Boolean {
         if (busy != null) return false
         from = post
         busy = chip
         failed = null
-        val launched = scope.launch(start = CoroutineStart.LAZY) {
-            val self = coroutineContext.job
+        job.launchReplacing {
             val outcome = try {
                 start()
             } finally {
-                if (job === self) busy = null
+                if (isActive) busy = null
             }
-            if (outcome == TrailOutcome.Opened || job !== self) return@launch
+            if (outcome == TrailOutcome.Opened || !isActive) return@launchReplacing
             failedEmpty = outcome == TrailOutcome.Empty
             failed = chip
             delay(FAILED_FORK_MS)
-            if (job === self) failed = null
+            failed = null
         }
-        job = launched
-        launched.start()
         return true
     }
 
@@ -72,8 +67,7 @@ internal class ViewerTrailForks(
     }
 
     fun leave() {
-        job?.cancel()
-        job = null
+        job.cancel()
         busy = null
         failed = null
     }

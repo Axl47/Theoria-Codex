@@ -30,13 +30,13 @@ import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.ui.components.AnnouncedText
 import com.theoriacodex.app.ui.components.BrowserPage
 import com.theoriacodex.app.ui.components.rememberBrowserState
+import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.BrowserCookieStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,10 +51,10 @@ data class SiteCheckTarget(
 )
 
 @Stable
-class OpenSiteCheck internal constructor(val target: SiteCheckTarget) {
+class OpenSiteCheck internal constructor(val target: SiteCheckTarget, scope: CoroutineScope) {
     var stillRefused by mutableStateOf(false)
         internal set
-    internal var job: Job? = null
+    internal val job = SoleJob(scope)
     internal var pending: PageLoad? = null
 
     internal var refusedCookies: Cookies? = null
@@ -92,12 +92,12 @@ class SiteChecks(
     fun open(target: SiteCheckTarget) {
         close()
         shown(target)
-        opened = OpenSiteCheck(target)
+        opened = OpenSiteCheck(target, scope)
     }
 
     fun close() {
         val check = opened ?: return
-        check.job?.cancel()
+        check.job.cancel()
         end(check)
         check.target.dismissed()
     }
@@ -105,8 +105,7 @@ class SiteChecks(
     fun pageLoaded(check: OpenSiteCheck, userAgent: String, letThrough: Boolean) {
         if (opened !== check) return
         check.pending = PageLoad(userAgent, letThrough)
-        if (check.job?.isActive == true) return
-        check.job = scope.launch {
+        check.job.launchIfIdle {
             while (opened === check) {
                 val load = check.pending ?: break
                 check.pending = null

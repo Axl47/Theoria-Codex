@@ -14,6 +14,7 @@ import com.theoriacodex.app.source.SiteCheckTarget
 import com.theoriacodex.app.source.SiteChecks
 import com.theoriacodex.app.sourceauth.parseCredentialSnippet
 import com.theoriacodex.app.ui.undo.DeferredRemovals
+import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.source.ProbeFailure
@@ -54,7 +55,7 @@ class CustomSitesViewModel(
 
     private var formJob: Job? = null
 
-    private var testAllJob: Job? = null
+    private val testingAll = SoleJob(scope)
 
     init {
         scope.launch {
@@ -404,11 +405,10 @@ class CustomSitesViewModel(
     }
 
     private fun testAll() {
-        if (testAllJob?.isActive == true) return
         val builtIns = state.value.builtInSites
         val added = state.value.shownSites
         val total = builtIns.size + added.size
-        testAllJob = scope.launch {
+        testingAll.launchIfIdle {
             val builtInResults = builtIns.mapIndexed { index, site ->
                 testing(site.source.id, SitesTestProgress(site.label, index + 1, total)) { runBuiltInTest(site) }
             }

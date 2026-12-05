@@ -46,15 +46,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.domain.coroutines.SoleJob
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
-class FeedScrollSignal(private val scope: CoroutineScope) {
+class FeedScrollSignal(scope: CoroutineScope) {
     var scrolling by mutableStateOf(false)
         private set
-    private var settle: Job? = null
+    private val settle = SoleJob(scope)
     private var scrollEvents = 0
 
     val connection = object : NestedScrollConnection {
@@ -62,7 +61,7 @@ class FeedScrollSignal(private val scope: CoroutineScope) {
             if (available.y != 0f) {
                 scrolling = true
                 scrollEvents++
-                if (settle?.isActive != true) settle = scope.launch { awaitSettle() }
+                settle.launchIfIdle { awaitSettle() }
             }
             return Offset.Zero
         }
