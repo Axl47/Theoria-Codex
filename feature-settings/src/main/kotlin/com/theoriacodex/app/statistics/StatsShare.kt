@@ -18,6 +18,7 @@ private const val MAX_LABEL_CHARS = 300
 private const val MAX_POST_KEY_CHARS = 256
 private const val MAX_STAT_VALUE = 1_000_000_000_000_000L
 private const val MAX_COMPARED_POSTS = 20
+private val STATS_SHARE_YEARS = 2020..2100
 
 @Serializable
 data class StatsShareFile(
@@ -26,6 +27,8 @@ data class StatsShareFile(
     @SerialName("name") val name: String? = null,
     @SerialName("codices") val codices: List<StatsShareCodex?>? = null,
     @SerialName("overall") val overall: StatsShareOverall? = null,
+    @SerialName("year") val year: Int? = null,
+    @SerialName("recap") val recap: StatsShareRecap? = null,
 )
 
 @Serializable
@@ -142,6 +145,8 @@ internal fun buildStatsShareForProfiles(
     excludedPostKeys: Set<String> = emptySet(),
     name: String? = null,
     includeOverall: Boolean = true,
+    year: Int? = null,
+    recap: StatsShareRecap? = null,
 ): StatsShareFile = StatsShareFile(
     format = STATS_SHARE_FORMAT,
     version = STATS_SHARE_VERSION,
@@ -152,6 +157,8 @@ internal fun buildStatsShareForProfiles(
         }.map { shareCodex(it, excludedPostKeys) }
     },
     overall = if (includeOverall) shareOverallForProfiles(profiles, includedProfileIds) else null,
+    year = year,
+    recap = recap,
 )
 
 fun encodeStatsShare(file: StatsShareFile): String = DurableJson.encodeToString(StatsShareFile.serializer(), file)
@@ -168,6 +175,8 @@ fun parseStatsShare(raw: String): StatsShareFile? {
         name = file.name?.cleanText(MAX_NAME_CHARS)?.takeIf(String::isNotEmpty),
         codices = file.codices.orEmpty().take(MAX_CODICES).mapNotNull(::sanitizedCodex),
         overall = file.overall?.let(::sanitizedOverall),
+        year = file.year?.takeIf { it in STATS_SHARE_YEARS },
+        recap = file.recap?.let(::sanitizedRecap),
     )
 }
 
@@ -207,7 +216,7 @@ private fun sanitizedPost(post: StatsSharePost?): StatsSharePost? {
     )
 }
 
-private fun String.cleanText(maxChars: Int): String = filterNot(Char::isISOControl).trim().take(maxChars)
+internal fun String.cleanText(maxChars: Int): String = filterNot(Char::isISOControl).trim().take(maxChars)
 
 private fun Long.boundedStat(): Long = coerceIn(0L, MAX_STAT_VALUE)
 
@@ -231,6 +240,7 @@ internal data class StatsComparison(
     val postsInCommon: List<ComparedPost>,
     val yourTopPosts: List<ComparedPost>,
     val theirTopPosts: List<ComparedPost>,
+    val recap: ComparedRecap? = null,
 )
 
 internal fun compareStats(yours: StatsShareFile, theirs: StatsShareFile): StatsComparison {
@@ -259,6 +269,7 @@ internal fun compareStats(yours: StatsShareFile, theirs: StatsShareFile): StatsC
         postsInCommon = ranked(yourPosts.keys intersect theirPosts.keys) { minOf(it.yourOpens, it.theirOpens) },
         yourTopPosts = ranked(yourPosts.keys) { it.yourOpens },
         theirTopPosts = ranked(theirPosts.keys) { it.theirOpens },
+        recap = compareRecaps(yours.recap, theirs.recap),
     )
 }
 

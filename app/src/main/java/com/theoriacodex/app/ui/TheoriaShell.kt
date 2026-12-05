@@ -497,7 +497,8 @@ internal class TheoriaShell(
 
     suspend fun downloadStats(file: StatsShareFile) = downloadExportDocument(statsDocument(file), "application/json")
 
-    private fun statsDocument(file: StatsShareFile) = ExportDocument("Theoria stats", "theoria-stats.json", encodeStatsShare(file))
+    private fun statsDocument(file: StatsShareFile) =
+        ExportDocument("Theoria stats", file.year?.let { "theoria-stats-$it.json" } ?: "theoria-stats.json", encodeStatsShare(file))
 
     suspend fun readStatsFile(document: String): StatsShareFile? {
         val file = runCatchingPreservingCancellation {

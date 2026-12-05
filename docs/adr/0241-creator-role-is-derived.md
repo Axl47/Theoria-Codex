@@ -17,7 +17,7 @@ A source that attaches an uploader must give it a `user:` uploads query or an ac
 ## Applies to
 
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`: `CreatorProfile.role`, `CreatorRole`
-- `app-logic/src/main/kotlin/com/theoriacodex/app/statistics/WrappedRecapTags.kt`: `topCreator`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/statistics/WrappedRecapTags.kt`: `wrappedTopCreator`
 
 ## Guarded by
 

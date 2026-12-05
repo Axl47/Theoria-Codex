@@ -3,6 +3,7 @@ package com.theoriacodex.app.statistics
 import com.theoriacodex.app.media.PostFormat
 import com.theoriacodex.app.media.postFormat
 import com.theoriacodex.app.recommend.TagAffinityInputs
+import com.theoriacodex.data.repository.CodexPostStatistics
 import com.theoriacodex.data.repository.DailyActivity
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.LikedPost
@@ -91,6 +92,30 @@ fun wrappedAvailableYears(
     return (statsYears.asSequence() + activity.map { localDate(it, zoneId).year }).toSortedSet(reverseOrder()).toList()
 }
 
+data class WrappedSavedHighlights(
+    val peakMonth: Month?,
+    val topTags: List<String>,
+    val topCreator: String?,
+    val topSource: SourceKey?,
+)
+
+fun wrappedSavedHighlights(
+    year: Int,
+    codexItems: List<CodexItem>,
+    postsById: Map<PostId, Post>,
+    tagAffinity: TagAffinityInputs,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): WrappedSavedHighlights {
+    val library = YearLibrary.fromItems(year, zoneId, codexItems, emptyList(), postsById, LifetimeStatistics())
+    val posts = library.rankedSavedPosts.mapNotNull(library.postsById::get)
+    return WrappedSavedHighlights(
+        peakMonth = busiestMonth(monthlySaves(organicSaveDates(library))),
+        topTags = wrappedTopTags(posts, tagAffinity).map(WrappedTag::tag),
+        topCreator = wrappedTopCreator(posts)?.name,
+        topSource = topSavedSource(library),
+    )
+}
+
 internal class YearLibrary(
     val year: Int,
     val zoneId: ZoneId,
@@ -104,6 +129,8 @@ internal class YearLibrary(
 ) {
     private val codexCounts: Map<PostId, Int> =
         itemsByCodex.values.flatMap { items -> items.map(CodexItem::postId).distinct() }.groupingBy { it }.eachCount()
+
+    val postsByKey: Map<String, Post> by lazy { postsById.values.associateBy { statisticsPostKey(it.id) } }
 
     val rankedSavedPosts: List<PostId> by lazy { savedAt.keys.sortedWith(postRanking) }
 
@@ -137,7 +164,17 @@ internal class YearLibrary(
             statistics: LifetimeStatistics,
         ): YearLibrary {
             val codexIds = codices.mapTo(HashSet(), Codex::codexId)
-            val items = codexItems.filter { it.codexId in codexIds }
+            return fromItems(year, zoneId, codexItems.filter { it.codexId in codexIds }, likes, postsById, statistics)
+        }
+
+        fun fromItems(
+            year: Int,
+            zoneId: ZoneId,
+            items: List<CodexItem>,
+            likes: List<LikedPost>,
+            postsById: Map<PostId, Post>,
+            statistics: LifetimeStatistics,
+        ): YearLibrary {
             val saves = items.map { it.postId to it.savedAtEpochMs } + likes.map { it.postId to it.likedAtEpochMs }
             val inYear = saves.filter { (_, at) -> localDate(at, zoneId).year == year }.groupBy({ it.first }, { it.second })
             return YearLibrary(
@@ -149,7 +186,7 @@ internal class YearLibrary(
                 itemsByCodex = items.groupBy(CodexItem::codexId),
                 postsById = postsById,
                 thumbnails = statistics.thumbnails,
-                postStatistics = mergedPostStatistics(codexIds, statistics),
+                postStatistics = mergedPostStatistics(statistics),
             )
         }
     }
@@ -157,8 +194,8 @@ internal class YearLibrary(
 
 internal data class MergedPostStatistics(val opens: Long, val viewingMs: Long, val label: String?)
 
-private fun mergedPostStatistics(codexIds: Set<String>, statistics: LifetimeStatistics): Map<String, MergedPostStatistics> =
-    statistics.codexStatistics.filterKeys { it in codexIds }.values
+private fun mergedPostStatistics(statistics: LifetimeStatistics): Map<String, MergedPostStatistics> =
+    statistics.codexStatistics.values
         .flatMap { it.posts.entries }
         .groupBy({ it.key }, { it.value })
         .mapValues { (_, rows) ->
@@ -207,23 +244,31 @@ private fun timeSlide(
 }
 
 private fun rhythmSlide(library: YearLibrary, statistics: LifetimeStatistics, hasUndatedLegacyActivity: Boolean): WrappedSlide.Rhythm? {
-    val saveDates = library.savedAt.filterKeys { it !in library.bulkImported }.values.map(library::date)
+    val saveDates = organicSaveDates(library)
     val streak = longestStreak(activeHistoryDays(statistics, library.year))?.takeIf { it.days >= MIN_STREAK_DAYS }
     if (saveDates.isEmpty() && streak == null) return null
-    val monthly = List(Month.entries.size) { month -> saveDates.count { it.monthValue == month + 1 } }
-    val busiestMonth = monthly.indices.maxByOrNull { monthly[it] }?.takeIf { monthly[it] > 0 }?.let { Month.of(it + 1) }
+    val monthly = monthlySaves(saveDates)
     val busiestDay = saveDates.groupingBy { it }.eachCount().entries.sortedBy { it.key }.maxByOrNull { it.value }
     val historyStart = statistics.history.keys.filter { it.year == library.year }.minOrNull()
     val partial = hasUndatedLegacyActivity || historyStart == null ||
         historyStart.isAfter(LocalDate.of(library.year, 1, COVERAGE_GRACE_DAY))
     return WrappedSlide.Rhythm(
         monthlySaves = monthly,
-        busiestMonth = busiestMonth,
+        busiestMonth = busiestMonth(monthly),
         busiestDay = busiestDay?.let { WrappedDayCount(it.key, it.value) },
         longestStreak = streak,
         streakFromPartialDailyHistory = streak != null && partial,
     )
 }
+
+private fun organicSaveDates(library: YearLibrary): List<LocalDate> =
+    library.savedAt.filterKeys { it !in library.bulkImported }.values.map(library::date)
+
+private fun monthlySaves(saveDates: List<LocalDate>): List<Int> =
+    List(Month.entries.size) { month -> saveDates.count { it.monthValue == month + 1 } }
+
+private fun busiestMonth(monthly: List<Int>): Month? =
+    monthly.indices.maxByOrNull { monthly[it] }?.takeIf { monthly[it] > 0 }?.let { Month.of(it + 1) }
 
 private fun archivingSlide(library: YearLibrary, codices: List<Codex>): WrappedSlide.Archiving? {
     if (library.savedAt.isEmpty()) return null
@@ -270,8 +315,12 @@ private fun mediaMixSlide(library: YearLibrary): WrappedSlide.MediaMix? {
 }
 
 private fun topCodexSlide(library: YearLibrary, codices: List<Codex>, statistics: LifetimeStatistics): WrappedSlide.TopCodex? {
-    val ranked = codices.filterNot { it.codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) }
-        .map { codex -> codexHighlight(library, codex, statistics) }
+    val liveIds = codices.mapTo(HashSet(), Codex::codexId)
+    val live = codices.filter { isCuratedCodex(it.codexId) }.map { it.codexId to it.name }
+    val deleted = statistics.codexStatistics.filter { (codexId, _) -> codexId !in liveIds && isCuratedCodex(codexId) }
+        .map { (codexId, stats) -> codexId to (stats.name?.takeIf(String::isNotBlank) ?: DELETED_CODEX_NAME) }
+    val ranked = (live + deleted)
+        .map { (codexId, name) -> codexHighlight(library, codexId, name, statistics) }
         .filter { it.watchingMs > 0L || it.opens > 0L || it.entries > 0L || it.savedInYear > 0 }
         .sortedWith(
             compareByDescending<WrappedCodexHighlight> { it.watchingMs }.thenByDescending { it.entries }.thenByDescending { it.savedInYear }
@@ -281,26 +330,29 @@ private fun topCodexSlide(library: YearLibrary, codices: List<Codex>, statistics
     return WrappedSlide.TopCodex(top, ranked.drop(1).take(CODEX_RUNNERS_UP))
 }
 
-private fun codexHighlight(library: YearLibrary, codex: Codex, statistics: LifetimeStatistics): WrappedCodexHighlight {
-    val stats = statistics.codexStatistics[codex.codexId]
-    val items = library.itemsByCodex[codex.codexId].orEmpty()
-    val opens = stats?.posts.orEmpty()
-    val cover = items.sortedWith(
+private fun isCuratedCodex(codexId: String): Boolean =
+    !codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) && !codexId.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX)
+
+private fun codexHighlight(library: YearLibrary, codexId: String, name: String, statistics: LifetimeStatistics): WrappedCodexHighlight {
+    val opens = statistics.codexStatistics[codexId]?.posts.orEmpty()
+    val items = library.itemsByCodex[codexId].orEmpty()
+    val savedCover = items.sortedWith(
         compareByDescending<CodexItem> { opens[statisticsPostKey(it.postId)]?.opens ?: 0L }.thenByDescending { it.savedAtEpochMs },
-    ).mapNotNull { library.postsById[it.postId] }.distinctBy(Post::id).take(CODEX_COVER_POSTS)
+    ).mapNotNull { library.postsById[it.postId] }
+    val openedCover = opens.entries.sortedWith(compareByDescending<Map.Entry<String, CodexPostStatistics>> { it.value.opens }.thenBy { it.key })
+        .mapNotNull { library.postsByKey[it.key] }
     return WrappedCodexHighlight(
-        codexId = codex.codexId,
-        name = codex.name,
-        watchingMs = stats?.watchingMs ?: 0L,
+        codexId = codexId,
+        name = name,
+        watchingMs = statistics.codexStatistics[codexId]?.watchingMs ?: 0L,
         opens = opens.values.sumOf { it.opens },
-        entries = statistics.codexEntryCounts[codex.codexId] ?: 0L,
+        entries = statistics.codexEntryCounts[codexId] ?: 0L,
         savedInYear = items.filter { library.date(it.savedAtEpochMs).year == library.year }.distinctBy(CodexItem::postId).size,
-        coverPosts = cover,
+        coverPosts = (savedCover + openedCover).distinctBy(Post::id).take(CODEX_COVER_POSTS),
     )
 }
 
 private fun mostRevisitedSlide(library: YearLibrary): WrappedSlide.MostRevisited? {
-    val postsByKey = library.postsById.values.associateBy { statisticsPostKey(it.id) }
     val posts = library.postStatistics.entries
         .filter { (_, stats) -> stats.opens > 0L || stats.viewingMs > 0L }
         .sortedWith(
@@ -308,7 +360,7 @@ private fun mostRevisitedSlide(library: YearLibrary): WrappedSlide.MostRevisited
                 .thenBy { it.key },
         )
         .take(REVISITED_POSTS)
-        .map { (key, stats) -> WrappedRevisitedPost(library.featured(key, postsByKey[key]), stats.opens, stats.viewingMs) }
+        .map { (key, stats) -> WrappedRevisitedPost(library.featured(key, library.postsByKey[key]), stats.opens, stats.viewingMs) }
     return posts.takeIf { it.isNotEmpty() }?.let(WrappedSlide::MostRevisited)
 }
 

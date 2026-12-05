@@ -39,6 +39,16 @@ import com.theoriacodex.app.statistics.CodexStatisticsSummary
 import com.theoriacodex.app.statistics.ProfileStatistics
 import com.theoriacodex.app.statistics.StatsShareFile
 import com.theoriacodex.app.statistics.StatsShareOverall
+import com.theoriacodex.app.statistics.StatsShareRecap
+import com.theoriacodex.app.statistics.StatsShareRecapInputs
+import com.theoriacodex.app.statistics.buildStatsShareRecap
+import com.theoriacodex.app.statistics.recapSaveCounts
+import com.theoriacodex.app.source.displayName
+import com.theoriacodex.domain.model.SourceKey
+import androidx.compose.ui.platform.LocalConfiguration
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
 import com.theoriacodex.app.statistics.StatsShareTotals
 import com.theoriacodex.app.statistics.buildStatsShareForProfiles
 import com.theoriacodex.app.statistics.compareStats
@@ -69,8 +79,11 @@ fun StatsSharePreview(
     actions: StatsActions,
     onOpenPost: (PostId) -> Unit,
     onBack: () -> Unit,
+    year: Int? = null,
+    recapInputs: Map<String, StatsShareRecapInputs> = emptyMap(),
 ) {
     var name by rememberSaveable { mutableStateOf("") }
+    var includeRecap by rememberSaveable { mutableStateOf(year != null) }
     var includedProfiles by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(setOf(activeProfileId)) }
     var includeOverall by rememberSaveable { mutableStateOf(true) }
     var excludedCodices by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
@@ -92,20 +105,19 @@ fun StatsSharePreview(
         return
     }
     val overall = remember(profiles, includedProfiles) { shareOverallForProfiles(profiles, includedProfiles) }
+    val recapYear = year?.takeIf { includeRecap }
     val buildFile = {
-        buildStatsShareForProfiles(profiles, includedProfiles, excludedCodices, excludedPosts, name, includeOverall)
+        val recap = recapYear?.let { buildStatsShareRecap(it, recapInputs, includedProfiles, excludedCodices, excludedPosts) }
+        buildStatsShareForProfiles(profiles, includedProfiles, excludedCodices, excludedPosts, name, includeOverall, year, recap)
     }
-    val file = rememberComputedOffMain(profiles, includedProfiles, excludedCodices, excludedPosts, name, includeOverall) {
+    val file = rememberComputedOffMain(profiles, includedProfiles, excludedCodices, excludedPosts, name, includeOverall, recapYear, recapInputs) {
         buildFile()
     }
     val totals = remember(file) { compareStats(file, StatsShareFile()).yours }
     val selected = profiles.firstOrNull { it.profileId == selectedProfileId } ?: profiles.firstOrNull()
     SettingsPageColumn {
-        SettingsHeader(SettingDestinations.ShareStats.title, onBack, SETTINGS_PATH)
-        StatsCaption(
-            "The file holds your overall time and counts, Codex names, time, open counts and your top posts. " +
-                "Uncheck anything you'd rather keep private.",
-        )
+        SettingsHeader(year?.let { "Share $it stats" } ?: SettingDestinations.ShareStats.title, onBack, SETTINGS_PATH)
+        StatsCaption(shareDisclosure(year, includeRecap))
         if (profiles.size > 1 && selected != null) {
             ShareProfileTabs(profiles, selected.profileId, includedProfiles) { selectedProfileId = it }
             ShareProfileToggle(selected, selected.profileId in includedProfiles) { included ->
@@ -114,11 +126,13 @@ fun StatsSharePreview(
         }
         ShareNameCard(name) { name = it.take(60) }
         if (overall != null) ShareOverall(overall, includeOverall) { includeOverall = it }
+        if (year != null) ShareRecapToggle(file.recap, includeRecap) { includeRecap = it }
         ShareTotalsCard(totals, codexCount = file.codices.orEmpty().size, profileCount = includedProfiles.size)
         StatTiles("Codex opens" to totals.entries, "Post opens" to totals.postOpens)
         if (selected != null) {
             ShareCodices(
                 selected, selected.profileId in includedProfiles, excludedCodices, excludedPosts,
+                recapInputs[selected.profileId].takeIf { recapYear != null },
                 onIncludedChange = { key, included -> excludedCodices = excludedCodices.withMember(key, !included) },
                 onOpen = { openCodexKey = it },
             )
@@ -171,7 +185,7 @@ private fun ShareProfileToggle(profile: ProfileStatistics, included: Boolean, on
 private fun ShareButtons(file: StatsShareFile, buildFile: () -> StatsShareFile, actions: StatsActions) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val enabled = !busy && (file.codices.orEmpty().isNotEmpty() || file.overall != null)
+    val enabled = !busy && (file.codices.orEmpty().isNotEmpty() || file.overall != null || file.recap != null)
     val run = { action: suspend (StatsShareFile) -> Unit ->
         busy = true
         scope.launch { try { action(withContext(Dispatchers.Default) { buildFile() }) } finally { busy = false } }
@@ -224,6 +238,42 @@ private fun ShareOverall(overall: StatsShareOverall, included: Boolean, onInclud
     }
 }
 
+private fun shareDisclosure(year: Int?, includeRecap: Boolean): String {
+    val scope = year?.let { "your $it" } ?: "your overall"
+    val recap = if (year != null && includeRecap) ", plus your peak month, top tags, top creator and top built-in source" else ""
+    return "The file holds $scope time and counts, Codex names, time, open counts and your top posts$recap. " +
+        "Uncheck anything you'd rather keep private."
+}
+
+@Composable
+private fun ShareRecapToggle(recap: StatsShareRecap?, included: Boolean, onIncludedChange: (Boolean) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val summary = recap?.let { recapSummary(it, locale) }?.takeIf(String::isNotEmpty)
+    SettingsGroup(null) {
+        SettingsRow(
+            "Include recap highlights",
+            if (included) summary ?: "Nothing to highlight yet" else null,
+            onClick = { onIncludedChange(!included) },
+            trailing = {
+                Checkbox(
+                    checked = included,
+                    onCheckedChange = onIncludedChange,
+                    modifier = Modifier.semantics { contentDescription = "Include recap highlights" },
+                )
+            },
+        )
+    }
+}
+
+internal fun recapSummary(recap: StatsShareRecap, locale: Locale): String = listOfNotNull(
+    recap.peakMonth?.let { Month.of(it).getDisplayName(TextStyle.FULL, locale) },
+    recap.topTags?.take(RECAP_SUMMARY_TAGS)?.joinToString(),
+    recap.topCreator,
+    recap.topSource?.let(SourceKey::parse)?.displayName(),
+).joinToString(" · ")
+
+private const val RECAP_SUMMARY_TAGS = 3
+
 @Composable
 private fun ShareTotalsCard(totals: StatsShareTotals, codexCount: Int, profileCount: Int) {
     val codexText = if (codexCount == 1) "1 Codex" else "$codexCount Codices"
@@ -233,8 +283,8 @@ private fun ShareTotalsCard(totals: StatsShareTotals, codexCount: Int, profileCo
         StatsCaption(if (profileCount > 1) "across $codexText from $profileCount profiles" else "across $codexText")
         TimeSplit(
             listOf(
-                TimeSegment("Browsing", totals.browsingMs, BrowsingColor),
-                TimeSegment("Watching", totals.watchingMs, WatchingColor),
+                TimeSegment("Browsing", totals.browsingMs, StatsPalette.Browsing),
+                TimeSegment("Watching", totals.watchingMs, StatsPalette.Watching),
             ),
         )
     }
@@ -246,10 +296,12 @@ private fun ShareCodices(
     available: Boolean,
     excludedCodices: Set<String>,
     excludedPosts: Set<String>,
+    recapInputs: StatsShareRecapInputs?,
     onIncludedChange: (String, Boolean) -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    val shareable = remember(profile) { profile.codices.filter { it.hasShareableActivity } }
+    val recapSaves = remember(recapInputs, excludedPosts) { recapSaveCounts(recapInputs, excludedPosts) }
+    val shareable = remember(profile, recapSaves) { profile.codices.filter { it.hasShareableActivity || it.codexId in recapSaves } }
     StatsSectionTitle("Codices")
     if (shareable.isEmpty()) {
         StatsCaption("No Codex activity to share yet.")
@@ -261,9 +313,14 @@ private fun ShareCodices(
             val key = profileCodexShareKey(profile.profileId, codex.codexId)
             val included = available && key !in excludedCodices
             val shared = remember(codex, excludedPosts) { shareCodex(codex, excludedPosts) }
+            val activity = if (codex.hasShareableActivity) {
+                "${shared.entries} opens · ${formatStatsDuration(shared.watchingMs)} watched"
+            } else {
+                "${recapSaves[codex.codexId] ?: 0} saved"
+            }
             SettingsRow(
                 codex.name,
-                if (included) "${shared.entries} opens · ${formatStatsDuration(shared.watchingMs)} watched" else "Left out",
+                if (included) activity else "Left out",
                 enabled = included,
                 onClick = { onOpen(key) },
                 trailing = {

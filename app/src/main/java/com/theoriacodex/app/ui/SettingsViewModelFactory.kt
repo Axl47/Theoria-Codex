@@ -28,6 +28,8 @@ internal fun settingsViewModelFactory(container: TheoriaAppContainer): ViewModel
                 ),
                 availableSources = container.sources.availableSources,
                 recoveredStores = container.data.recoveredStores,
+                seriesRepository = container.series?.repository,
+                sharedTagAffinity = container.features.tagAffinity,
             )
         )
     }

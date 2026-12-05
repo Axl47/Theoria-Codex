@@ -26,10 +26,13 @@ internal fun wrappedTagsSlide(library: YearLibrary, statistics: LifetimeStatisti
             if (inQuarter.size < MIN_QUARTER_POSTS) return@mapNotNull null
             rankTags(inQuarter, tagsByPost, affinity, MIN_QUARTER_TAG_POSTS).firstOrNull()?.let { WrappedQuarterTag(quarter, it.tag, it.postCount) }
         }
-    val creator = topCreator(posts)
+    val creator = wrappedTopCreator(posts)
     if (distinctive.isEmpty() && creator == null && contrast == null && quarters.isEmpty()) return null
     return WrappedSlide.Tags(distinctive, creator, contrast, quarters)
 }
+
+internal fun wrappedTopTags(posts: List<Post>, affinity: TagAffinityInputs): List<WrappedTag> =
+    rankTags(posts, distinctiveTagsByPost(posts, affinity), affinity, MIN_TAG_POSTS).take(TOP_TAGS)
 
 private data class PostTag(val token: String, val display: String)
 
@@ -88,7 +91,7 @@ private fun rankTags(
 
 private data class RankedTag(val tag: WrappedTag, val weight: Double, val token: String)
 
-private fun topCreator(posts: List<Post>): WrappedCreator? {
+internal fun wrappedTopCreator(posts: List<Post>): WrappedCreator? {
     val names = posts.flatMap { post ->
         val artists = post.creatorProfiles.filter { it.role == CreatorRole.ARTIST }.map { it.displayName } +
             post.taxonomy.filter { it.facet == SearchFacet.ARTIST }.map { it.value }

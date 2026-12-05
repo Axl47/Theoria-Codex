@@ -74,6 +74,19 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `a year share is scoped only while its share page is open`() = runTest {
+        val owner = settingsOwner()
+        runCurrent()
+
+        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026))
+        assertEquals(2026, owner.state.value.statsShareYear)
+        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS))
+        assertNull(owner.state.value.statsShareYear)
+        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS, statsShareYear = 2025))
+        assertNull(owner.state.value.statsShareYear)
+    }
+
+    @Test
     fun `preference actions mutate repositories and return through owner state`() = runTest {
         val settingsRepository = InMemorySettingsRepository()
         val owner = settingsOwner(settingsRepository = settingsRepository)

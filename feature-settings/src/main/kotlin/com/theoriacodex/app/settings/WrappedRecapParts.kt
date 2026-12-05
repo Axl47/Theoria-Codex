@@ -47,11 +47,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 internal object StatsPalette {
-    val Browsing = BrowsingColor
-    val Watching = WatchingColor
+    val Browsing = Color(0xFF5A99DD)
+    val Watching = Color(0xFFCC689C)
     val Codex = Color(0xFFA58C3A)
     val Reading = Color(0xFF22A39A)
     val Anime = Color(0xFF8E7FE0)
+    val Other = Color(0xFF6F7A8C)
 }
 
 internal val PostFormat.wrappedLabel: String

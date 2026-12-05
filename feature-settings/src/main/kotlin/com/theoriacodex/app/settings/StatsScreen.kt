@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,6 +32,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +67,14 @@ import com.theoriacodex.app.statistics.StatisticsSummary
 import com.theoriacodex.app.statistics.StatsShareOverall
 import com.theoriacodex.app.statistics.shareOverall
 import com.theoriacodex.app.statistics.TagStatistic
+import com.theoriacodex.app.statistics.WrappedEntryPlacement
+import com.theoriacodex.app.statistics.WrappedRecap
+import com.theoriacodex.app.statistics.wrappedEntryPlacement
+import com.theoriacodex.app.ui.components.FeedDurations
+import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
+import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.decodeViewerPostId
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.io.File
@@ -77,13 +86,6 @@ import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SettingsRow
 import com.theoriacodex.app.ui.components.SettingsPageColumn
 
-internal val BrowsingColor = Color(0xFF5A99DD)
-internal val WatchingColor = Color(0xFFCC689C)
-private val CodexColor = Color(0xFFA58C3A)
-private val ReadingColor = Color(0xFF22A39A)
-private val AnimeColor = Color(0xFF8E7FE0)
-private val OtherColor = Color(0xFF6F7A8C)
-
 internal data class TimeSegment(val label: String, val ms: Long, val color: Color)
 
 private enum class PostSourceView(val label: String) { WATCHED("Watched"), SAVED("Saved") }
@@ -91,15 +93,71 @@ private enum class TagView(val label: String) { WATCHED("Watched"), SAVED("Saved
 private enum class CodexPostView(val label: String) { OPENED("Opened"), VIDEOS("Videos"), IMAGES("Images") }
 
 @Composable
-fun StatsScreen(statistics: StatisticsSummary, onOpenPost: (PostId) -> Unit, onBack: () -> Unit) {
+fun StatsScreen(
+    statistics: StatisticsSummary,
+    onOpenPost: (PostId) -> Unit,
+    onBack: () -> Unit,
+    wrapped: StatsWrappedEntry = StatsWrappedEntry(),
+    pixivUgoiraClient: PixivUgoiraClient? = null,
+    onShareYear: (Int) -> Unit = {},
+    onCompareFile: () -> Unit = {},
+    today: LocalDate = LocalDate.now(),
+) {
     var selectedCodexId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = statistics.codices.firstOrNull { it.codexId == selectedCodexId }
-    if (selected != null) {
-        BackHandler { selectedCodexId = null }
-        CodexStatsDetail(selected, onOpenPost) { selectedCodexId = null }
-    } else {
-        StatsOverview(statistics, onBack) { selectedCodexId = it }
+    var openWrapped by remember { mutableStateOf<WrappedRecap?>(null) }
+    var comparingYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var loadingWrapped by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val openYear: (Int) -> Unit = { year ->
+        if (!loadingWrapped) {
+            loadingWrapped = true
+            scope.launch {
+                try {
+                    openWrapped = runCatchingPreservingCancellation { wrapped.loadRecap(year) }.getOrNull()
+                } finally {
+                    loadingWrapped = false
+                }
+            }
+        }
     }
+    val selected = statistics.codices.firstOrNull { it.codexId == selectedCodexId }
+    val recap = openWrapped
+    when {
+        recap != null -> {
+            val environment = rememberFeedCardEnvironment(pixivUgoiraClient, emptySet(), emptyMap(), FeedDurations.NONE, null)
+            WrappedRecapScreen(recap, environment, onOpenPost, onCompareYear = { comparingYear = it }) { openWrapped = null }
+        }
+        selected != null -> {
+            BackHandler { selectedCodexId = null }
+            CodexStatsDetail(selected, onOpenPost) { selectedCodexId = null }
+        }
+        else -> StatsOverview(statistics, onBack, wrappedEntryPlacement(today, wrapped.state.availableYears), wrapped.state, today, openYear) {
+            selectedCodexId = it
+        }
+    }
+    comparingYear?.let { year ->
+        CompareYearDialog(
+            year,
+            onShare = { comparingYear = null; onShareYear(year) },
+            onCompare = { comparingYear = null; onCompareFile() },
+            onDismiss = { comparingYear = null },
+        )
+    }
+}
+
+@Composable
+private fun CompareYearDialog(year: Int, onShare: () -> Unit, onCompare: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Compare $year") },
+        text = {
+            Column {
+                TextButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text("Share your $year file") }
+                TextButton(onClick = onCompare, modifier = Modifier.fillMaxWidth()) { Text("Compare with a friend's file") }
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 @Composable
@@ -115,17 +173,31 @@ fun rememberPostOpener(openPost: suspend (PostId) -> Unit): (PostId) -> Unit {
 }
 
 @Composable
-private fun StatsOverview(statistics: StatisticsSummary, onBack: () -> Unit, onOpenCodex: (String) -> Unit) {
+private fun StatsOverview(
+    statistics: StatisticsSummary,
+    onBack: () -> Unit,
+    placement: WrappedEntryPlacement,
+    entry: WrappedStatsEntryState,
+    today: LocalDate,
+    onOpenYear: (Int) -> Unit,
+    onOpenCodex: (String) -> Unit,
+) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val sections = listOf<Pair<String, @Composable () -> Unit>>(
-        "Time" to { TimeSection(statistics) },
+        "Time" to { TimeSection(statistics, today) },
         "Posts" to { PostsSection(statistics) },
         "Searches" to { SearchesSection(statistics) },
         "Tags" to { TagsSection(statistics) },
         "Codices" to { CodicesSection(statistics.codices, onOpenCodex) },
     )
-    val firstSectionIndex = 2
+    val keys = buildList {
+        add(HEADER_KEY)
+        add(CHIPS_KEY)
+        if (placement is WrappedEntryPlacement.SeasonalTop) add(SEASONAL_KEY)
+        addAll(sections.map { it.first })
+        if (placement is WrappedEntryPlacement.QuietBottom) add(QUIET_KEY)
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = list,
@@ -133,26 +205,42 @@ private fun StatsOverview(statistics: StatisticsSummary, onBack: () -> Unit, onO
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "header") { SettingsHeader("Stats", onBack, SETTINGS_PATH) }
-            item(key = "chips") {
+            item(key = HEADER_KEY) { SettingsHeader("Stats", onBack, SETTINGS_PATH) }
+            item(key = CHIPS_KEY) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(sections) { index, (label, _) ->
+                    itemsIndexed(sections) { _, (label, _) ->
                         AssistChip(
-                            onClick = { scope.launch { list.animateScrollToItem(firstSectionIndex + index) } },
+                            onClick = { scope.launch { list.animateScrollToItem(keys.indexOf(label)) } },
                             label = { Text(label) },
                         )
                     }
                 }
             }
+            if (placement is WrappedEntryPlacement.SeasonalTop) {
+                item(key = SEASONAL_KEY) {
+                    val preview = entry.preview?.takeIf { it.year == placement.featuredYear }
+                    SeasonalWrappedBannerCard(placement.featuredYear, preview?.subtitle.orEmpty(), preview?.coverPosts.orEmpty()) {
+                        onOpenYear(placement.featuredYear)
+                    }
+                }
+            }
             sections.forEach { (label, content) -> item(key = label) { Column { content() } } }
+            if (placement is WrappedEntryPlacement.QuietBottom) {
+                item(key = QUIET_KEY) { QuietWrappedRow(placement.availableYears, onOpenYear) }
+            }
         }
     }
 }
 
+private const val HEADER_KEY = "header"
+private const val CHIPS_KEY = "chips"
+private const val SEASONAL_KEY = "wrapped-seasonal"
+private const val QUIET_KEY = "wrapped-quiet"
+
 @Composable
-private fun TimeSection(statistics: StatisticsSummary) {
+private fun TimeSection(statistics: StatisticsSummary, today: LocalDate) {
     OverallTimeCard("All-time in Theoria", remember(statistics) { statistics.shareOverall() })
-    Box(Modifier.padding(top = 8.dp)) { TrendCard(statistics) }
+    Box(Modifier.padding(top = 8.dp)) { TrendCard(statistics, today) }
 }
 
 @Composable
@@ -164,21 +252,21 @@ internal fun OverallTimeCard(caption: String, overall: StatsShareOverall) {
         StatsCaption("across ${overall.appOpens} opens")
         TimeSplit(
             listOf(
-                TimeSegment("Browsing", overall.browsingMs, BrowsingColor),
-                TimeSegment("Watching", overall.watchingMs, WatchingColor),
-                TimeSegment("In Codices", overall.codexMs, CodexColor),
-                TimeSegment("Reading", overall.readingMs, ReadingColor),
-                TimeSegment("Anime", overall.animeMs, AnimeColor),
-                TimeSegment("Other", (overall.timeInAppMs - categorized).coerceAtLeast(0L), OtherColor),
+                TimeSegment("Browsing", overall.browsingMs, StatsPalette.Browsing),
+                TimeSegment("Watching", overall.watchingMs, StatsPalette.Watching),
+                TimeSegment("In Codices", overall.codexMs, StatsPalette.Codex),
+                TimeSegment("Reading", overall.readingMs, StatsPalette.Reading),
+                TimeSegment("Anime", overall.animeMs, StatsPalette.Anime),
+                TimeSegment("Other", (overall.timeInAppMs - categorized).coerceAtLeast(0L), StatsPalette.Other),
             ),
         )
     }
 }
 
 @Composable
-private fun TrendCard(statistics: StatisticsSummary) {
+private fun TrendCard(statistics: StatisticsSummary, today: LocalDate) {
     var range by rememberSaveable { mutableStateOf(StatsTrendRange.WEEK) }
-    val bars = remember(statistics.history, range) { statsTrendBars(statistics.history, LocalDate.now(), range) }
+    val bars = remember(statistics.history, range, today) { statsTrendBars(statistics.history, today, range) }
     val totalMs = bars.sumOf(StatsTrendBar::foregroundMs)
     val watched = bars.sumOf(StatsTrendBar::watchedPosts)
     StatsCard {
@@ -292,8 +380,8 @@ private fun CodexStatsDetail(codex: CodexStatisticsSummary, onOpenPost: (PostId)
             StatsHeadline(formatStatsDuration(codex.browsingMs + codex.watchingMs))
             TimeSplit(
                 listOf(
-                    TimeSegment("Browsing", codex.browsingMs, BrowsingColor),
-                    TimeSegment("Watching", codex.watchingMs, WatchingColor),
+                    TimeSegment("Browsing", codex.browsingMs, StatsPalette.Browsing),
+                    TimeSegment("Watching", codex.watchingMs, StatsPalette.Watching),
                 ),
             )
         }

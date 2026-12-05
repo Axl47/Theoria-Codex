@@ -220,7 +220,7 @@ class WrappedRecapProjectionTest {
     }
 
     @Test
-    fun `most revisited merges opens across this profile's codices and keeps a thumbnail for posts gone from the library`() {
+    fun `most revisited merges opens across every codex in this profile's statistics and keeps a thumbnail for posts gone from the library`() {
         val inputs = WrappedInputs(codices = listOf(codex("c1"), codex("c2")))
         val kept = still("a")
         val viewed = still("b")
@@ -241,7 +241,6 @@ class WrappedRecapProjectionTest {
                         statisticsPostKey(gone) to CodexPostStatistics(label = "Gone post", opens = 4L),
                     ),
                 ),
-                "foreign" to CodexStatistics(posts = mapOf(statisticsPostKey(viewed.id) to CodexPostStatistics(opens = 100L))),
             ),
         )
 
@@ -253,6 +252,40 @@ class WrappedRecapProjectionTest {
         assertNull(revisited[1].featured.post)
         assertEquals("/thumbs/gone.jpg", revisited[1].featured.fallbackThumbnailPath)
         assertEquals("Gone post", revisited[1].featured.label)
+    }
+
+    @Test
+    fun `a codex deleted mid-year keeps its snapshotted name in top codex and its posts in most revisited`() {
+        val inputs = WrappedInputs(codices = listOf(codex("c1", "Alive")))
+        val kept = still("a")
+        val gone = PostId(SourceKey.GELBOORU, "gone")
+        inputs.save("c1", kept to at(3, 1))
+        inputs.statistics = LifetimeStatistics(
+            codexStatistics = mapOf(
+                "c1" to CodexStatistics(watchingMs = 1_000L),
+                "profile_codex_profile-main_old" to CodexStatistics(
+                    watchingMs = 9_000L,
+                    name = "Old Favorites",
+                    posts = mapOf(
+                        statisticsPostKey(kept.id) to CodexPostStatistics(opens = 6L),
+                        statisticsPostKey(gone) to CodexPostStatistics(label = "Gone", opens = 2L),
+                    ),
+                ),
+                "system:saved" to CodexStatistics(watchingMs = 90_000L),
+                LIKES_CODEX to CodexStatistics(watchingMs = 80_000L),
+            ),
+        )
+
+        val recap = inputs.build()
+        val top = recap.slide<WrappedSlide.TopCodex>()!!
+        val revisited = recap.slide<WrappedSlide.MostRevisited>()!!.posts
+
+        assertEquals("Old Favorites", top.top.name)
+        assertEquals(8L, top.top.opens)
+        assertEquals(listOf(kept), top.top.coverPosts)
+        assertEquals(listOf("Alive"), top.runnersUp.map { it.name })
+        assertEquals(listOf(statisticsPostKey(kept.id), statisticsPostKey(gone)), revisited.map { it.featured.key })
+        assertEquals("Old Favorites", recap.slide<WrappedSlide.Summary>()!!.topCodexName)
     }
 
     @Test

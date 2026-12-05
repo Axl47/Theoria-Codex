@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import com.theoriacodex.app.backup.AutoBackupSummary
 import com.theoriacodex.app.diagnostics.DiagnosticSection
 import com.theoriacodex.app.statistics.StatsShareFile
+import com.theoriacodex.app.statistics.WrappedRecap
+import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CacheSnapshot
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
@@ -28,6 +30,13 @@ class StatsActions(
     val readFile: suspend (document: String) -> StatsShareFile? = { null },
     val previewPost: suspend (PostId) -> Post? = { null },
     val download: suspend (StatsShareFile) -> Unit = {},
+    val pixivUgoiraClient: PixivUgoiraClient? = null,
+)
+
+class StatsWrappedEntry(
+    val state: WrappedStatsEntryState = WrappedStatsEntryState(),
+    val loadRecap: suspend (year: Int) -> WrappedRecap? = { null },
+    val loadYearShare: suspend (year: Int) -> YearShareBundle? = { null },
 )
 
 class SettingsDiagnosticsEntry(
@@ -75,10 +84,11 @@ data class SettingsUiState(
     val profileDeleteTargetId: String? = null,
     val recoveredStores: List<CorruptionRecovery> = emptyList(),
     val statsComparison: StatsShareFile? = null,
+    val statsShareYear: Int? = null,
 )
 
 sealed interface SettingsAction {
-    data class OpenPage(val page: SettingsPage, val sheet: SettingsSheet? = null) : SettingsAction
+    data class OpenPage(val page: SettingsPage, val sheet: SettingsSheet? = null, val statsShareYear: Int? = null) : SettingsAction
     data class SetStatsComparison(val file: StatsShareFile?) : SettingsAction
     data class SetActiveProfile(val profileId: String) : SettingsAction
     data class AddProfile(val name: String) : SettingsAction

@@ -10,6 +10,7 @@ class StatsShareGoldenTest {
         assertEquals(shared, parseStatsShare(golden("gson-export.json")))
         assertEquals(shared.copy(name = null, overall = null), parseStatsShare(golden("gson-export-no-overall.json")))
         assertEquals(shared, parseStatsShare(encodeStatsShare(shared)))
+        assertEquals(yearly, parseStatsShare(golden("export-recap.json")))
     }
 
     @Test
@@ -20,7 +21,11 @@ class StatsShareGoldenTest {
             codices = emptyList(),
             overall = StatsShareOverall(timeInAppMs = 30L, readingMs = 10L, animeMs = 20L),
         )
-        assertStoredFormat(golden("gson-export.json") to shared, golden("export-series.json") to series)
+        assertStoredFormat(
+            golden("gson-export.json") to shared,
+            golden("export-series.json") to series,
+            golden("export-recap.json") to yearly,
+        )
     }
 
     private val shared = StatsShareFile(
@@ -38,6 +43,14 @@ class StatsShareGoldenTest {
             timeInAppMs = 10L, browsingMs = 11L, watchingMs = 12L, codexMs = 13L,
             appOpens = 14L, postsWatched = 15L, postsSaved = 16L, searches = 17L,
         ),
+    )
+
+    private val yearly = StatsShareFile(
+        format = "theoria-codex-stats",
+        version = 1,
+        codices = emptyList(),
+        year = 2026,
+        recap = StatsShareRecap(peakMonth = 3, topTags = listOf("cats", "blue sky"), topCreator = "Cat Artist", topSource = "GELBOORU"),
     )
 
     private fun golden(name: String) =

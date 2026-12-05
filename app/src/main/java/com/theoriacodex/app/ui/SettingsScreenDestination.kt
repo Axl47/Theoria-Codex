@@ -26,7 +26,10 @@ internal fun SettingsScreenDestination(shell: TheoriaShell) {
         backup = rememberSettingsBackupEntry(shell.transfers),
         pictures = shell.container.pictures?.let { rememberPictureTagsEntry(it, shell.container.applicationScope) },
         statsActions = remember(shell) {
-            StatsActions(shell::openStatisticsPost, shell::shareStats, shell::readStatsFile, shell::previewStatisticsPost, shell::downloadStats)
+            StatsActions(
+                shell::openStatisticsPost, shell::shareStats, shell::readStatsFile, shell::previewStatisticsPost, shell::downloadStats,
+                shell.container.sources.pixivUgoiraClient,
+            )
         },
         diagnostics = shell.diagnosticsEntry,
         storageTools = { LibraryTransferSettings(shell.transfers) },
