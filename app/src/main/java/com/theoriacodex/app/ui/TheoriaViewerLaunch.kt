@@ -73,6 +73,10 @@ internal fun TheoriaShell.openCodexViewer(codexId: String, visiblePosts: List<Po
     openStaticViewer(visiblePosts, ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0), saveContext = true)
 }
 
+internal fun TheoriaShell.openLibraryViewer(profileId: String, visiblePosts: List<Post>, index: Int) {
+    openStaticViewer(visiblePosts, ViewerLaunchContext(libraryViewerId(profileId), index, ViewerStreamSource.CODEX, 0), saveContext = true)
+}
+
 internal fun TheoriaShell.openRelatedViewer(seed: Post, shelfPosts: List<Post>, index: Int) {
     openStaticViewer(shelfPosts, relatedViewerContext(seed, index), saveContext = false)
 }

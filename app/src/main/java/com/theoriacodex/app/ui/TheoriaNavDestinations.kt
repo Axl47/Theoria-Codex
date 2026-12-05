@@ -113,6 +113,9 @@ internal fun NavGraphBuilder.theoriaDestinations(
     ) { entry ->
         CodexDetailEntry(shell, entry, sharedScope, this)
     }
+    opaqueScreen(AppRoute.LibrarySearch, listOf(navArgument("profileId") { type = NavType.StringType })) { entry ->
+        LibrarySearchDestination(shell, entry)
+    }
     opaqueScreen(AppRoute.CreatorProfile) { CreatorDestination(shell) }
     composable(AppRoute.Viewer) { entry ->
         val top by shell.navController.currentBackStackEntryAsState()
@@ -259,6 +262,7 @@ private fun CodexDetailContent(
         tagSheetRequested = tagSheet.requested,
         onTagSheetRequestHandled = tagSheet.onHandled,
         liveOwner = liveOwner,
+        predictedTags = shell.features.pictureTags.library,
     )
 }
 
@@ -435,7 +439,7 @@ private suspend fun TheoriaShell.viewerDownloadOrigin(): String {
     return when (launch?.streamSource) {
         ViewerStreamSource.SEARCH, ViewerStreamSource.TRAIL -> "Search"
         ViewerStreamSource.FOR_YOU -> "For You"
-        ViewerStreamSource.CODEX -> {
+        ViewerStreamSource.CODEX -> if (launch.queryHash.startsWith(LIBRARY_VIEWER_PREFIX)) "Library" else {
             val id = launch.queryHash.removePrefix("codex:")
             val name = data.codexRepository.observeCodices().first().firstOrNull { it.codexId == id }?.name
             "Codex · ${name ?: "Collection"}"

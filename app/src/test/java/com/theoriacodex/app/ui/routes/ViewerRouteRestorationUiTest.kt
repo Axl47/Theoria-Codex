@@ -160,6 +160,7 @@ class ViewerRouteRestorationUiTest {
         }
         fun codexContext(id: String) = ViewerLaunchContext("codex:$id", 0, ViewerStreamSource.CODEX, 0)
         listOf("system:saved", "system:followed", "system:saved-searches").forEach { id -> assertNull(codexContext(id).removableCodexId()) }
+        assertNull(ViewerLaunchContext("library:main", 0, ViewerStreamSource.CODEX, 0).removableCodexId())
     }
 
     @Test fun `shell-owned Creator exit clears owner without showing restoration UI`() {

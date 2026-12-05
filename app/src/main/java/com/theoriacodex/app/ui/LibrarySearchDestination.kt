@@ -1,0 +1,126 @@
+package com.theoriacodex.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import com.theoriacodex.app.codex.CodexDetailScreen
+import com.theoriacodex.app.codex.LibrarySearchHeader
+import com.theoriacodex.app.codex.usesUsage
+import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.app.media.MediaDurationRouteViewModel
+import com.theoriacodex.app.ui.components.feedDurations
+import com.theoriacodex.app.ui.routes.activeRecommendationProfile
+import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.data.repository.LibraryPost
+import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.repository.ViewerStreamSource
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import androidx.compose.runtime.SideEffect
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.theoriacodex.app.codex.rememberLibraryPosts
+import com.theoriacodex.app.codex.rememberSortedCodexPosts
+import com.theoriacodex.app.ui.routes.rememberCodexContentFlows
+import com.theoriacodex.app.ui.routes.rememberRetained
+
+@Composable
+internal fun LibrarySearchDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+    BackHandler { shell.navController.popBackStack() }
+    val profileId = requireNotNull(entry.arguments?.getString("profileId"))
+    val settings = shell.data.settingsRepository
+    val gate = viewModel(key = "library-access-$profileId") { LibraryAccessViewModel(profileId, settings.observeSettings()) }
+    val access = gate.access.collectAsStateWithLifecycle().value ?: return
+    if (access.open) LibrarySearchContent(shell, entry, profileId, access.resolveDurations) else LeaveWhenOnTop(shell, entry)
+}
+
+@Composable
+private fun LeaveWhenOnTop(shell: TheoriaShell, entry: NavBackStackEntry) {
+    val top by shell.navController.currentBackStackEntryAsState()
+    LaunchedEffect(top?.id) { if (shell.navController.currentBackStackEntry?.id == entry.id) shell.navController.popBackStack() }
+}
+
+@Composable
+private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, profileId: String, resolveDurations: Boolean) {
+    val libraryId = libraryViewerId(profileId)
+    val fabRestoreState = shell.feedFabRestoreRegistry.state(libraryId) ?: return
+    val sortMode = librarySort(fabRestoreState)
+    val rows by rememberRetained(libraryId, rememberCodexContentFlows()) { libraryFlow(shell.data.codexRepository, profileId) }
+    val stored = rememberLibraryPosts(profileId, rows, sortMode)
+    val durationOwner = viewModel<MediaDurationRouteViewModel>(
+        key = "library-duration-$profileId",
+        factory = MediaDurationRouteViewModel.factory(shell.features.mediaDurationCoordinator, libraryId),
+    )
+    val durationStates by durationOwner.states.collectAsStateWithLifecycle()
+    val posts = rememberSortedCodexPosts(libraryId, stored, sortMode, emptyMap(), durationStates, profileId)
+    SideEffect { durationOwner.synchronize(identity = libraryId, posts = posts.orEmpty(), resolveInBackground = resolveDurations) }
+    val available by shell.sources.availableSources.collectAsStateWithLifecycle()
+    val tagSheet = entry.codexTagSheetRequest()
+    CodexDetailScreen(
+        codexId = libraryId,
+        codexName = "Library",
+        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size) { shell.navController.popBackStack() } },
+        loading = posts == null,
+        posts = posts.orEmpty(),
+        sortMode = sortMode,
+        availableSources = available,
+        pixivUgoiraClient = shell.sources.pixivUgoiraClient,
+        durations = durationOwner.feedDurations(durationStates, resolveDurations),
+        resolvePostById = { postId -> shell.viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.CODEX) },
+        onOpenViewer = { shown, index -> shell.openLibraryViewer(profileId, shown, index) },
+        onRemovePosts = {},
+        onAddPostsToAnotherCodex = { shown -> shell.pendingSave.request(shown) },
+        onSavePostToDevice = { post ->
+            shell.transfers.downloads.submitPosts(listOf(post), originLabel = "Library")
+            shell.transfers.showDownloads = true
+        },
+        onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
+        onBack = { shell.navController.popBackStack() },
+        fabRestoreState = fabRestoreState,
+        onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(libraryId, updated) },
+        onSearchSites = shell::searchFromCodex,
+        tagSheetRequested = tagSheet.requested,
+        onTagSheetRequestHandled = tagSheet.onHandled,
+        predictedTags = shell.features.pictureTags.library,
+        usageSorts = false,
+    )
+}
+
+internal const val LIBRARY_VIEWER_PREFIX = "library:"
+
+internal fun libraryViewerId(profileId: String): String = "$LIBRARY_VIEWER_PREFIX$profileId"
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun libraryFlow(repository: CodexRepository, profileId: String): Flow<List<LibraryPost>> =
+    repository.observeCodices()
+        .map { codices ->
+            codices.mapTo(sortedSetOf(ProfileLibraryIds.likes(profileId))) { it.codexId }
+                .filterTo(LinkedHashSet()) { ProfileLibraryIds.belongsTo(it, profileId) }
+        }
+        .distinctUntilChanged()
+        .flatMapLatest(repository::observeLibrary)
+
+internal fun librarySort(restore: FeedFabRestoreState): CodexSortMode =
+    restore.sortMode?.let { encoded -> CodexSortMode.entries.firstOrNull { it.name == encoded } }?.takeUnless { it.usesUsage }
+        ?: CodexSortMode.NEWEST_SAVED
+
+internal data class LibraryAccess(val open: Boolean, val resolveDurations: Boolean)
+
+internal class LibraryAccessViewModel(profileId: String, settings: Flow<AppSettings>) : ViewModel() {
+    val access: StateFlow<LibraryAccess?> = settings
+        .map { stored -> LibraryAccess(stored.activeRecommendationProfile().profileId == profileId, stored.contentFilters.resolveUnknownAnimatedDurations) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+}

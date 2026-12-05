@@ -5,16 +5,21 @@
 ### Added
 
 - Share a Custom Site from its page in Settings → Sites as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
+- Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
+- Filtering a Codex by tags also finds posts by their on-device Picture Tags, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
+- Codex tag filtering also matches Pixiv's English tag translations and creator names.
 
 ### Changed
 
 - Opening or picking a Codex file now asks "Import “name”?" with its post count before anything is saved, and always adds it as a new Codex.
+- Chosen Codex tag filters stay selected when the Codex no longer has a matching post, instead of being silently removed.
 
 ### Fixed
 
 - Importing a Codex file no longer replaces the details of posts you had already saved in other Codices.
 - A Codex file that is too large, made by a newer version, or not a Codex file now says which, instead of always blaming the file size.
 - Codex files are no longer imported from plain file paths or untyped links, only from JSON files shared through Android's document providers.
+- Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 
 ## [2.3.0] - 2026-12-05
 

@@ -236,6 +236,8 @@ internal fun CodexLibraryDestination(
             deletes = CodexListDeletes(pendingDeletes, commands::actOnDelete, commands::commitDeletes),
             reorderFailures = commands.reorderFailures,
             renameInPlace = fromDetail,
+            onSearchLibrary = { shell.openLibrarySearch(state.activeProfile.profileId) }
+                .takeIf { state.visibleCodices.any { (state.itemCounts[it.codexId] ?: 0) > 0 } },
         )
     }
 }
