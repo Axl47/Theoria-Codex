@@ -148,6 +148,35 @@ class CodexImportWorkflowTest {
     }
 
     @Test
+    fun `another delivery withdraws a file still being read or awaiting confirmation, never a running import (ADR 0246)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        val service = service(repository, StandardTestDispatcher(testScheduler)) { awaitCancellation() }
+        var targets = 0
+        val owner = CodexImportViewModel(service, { legacy(2) }, { "codex-${++targets}" }, this)
+
+        owner.withdrawPrompt()
+        assertEquals(CodexImportState.Idle, owner.state.value)
+        owner.start("reading")
+        owner.withdrawPrompt()
+        advanceUntilIdle()
+        assertEquals(CodexImportState.Idle, owner.state.value)
+        owner.start("shown")
+        advanceUntilIdle()
+        val shown = owner.state.value as CodexImportState.Confirm
+        owner.withdrawPrompt()
+        owner.confirm(shown.request)
+        assertEquals(CodexImportState.Idle, owner.state.value)
+        assertEquals(0, targets)
+        owner.start("running")
+        advanceUntilIdle()
+        owner.confirm((owner.state.value as CodexImportState.Confirm).request)
+        runCurrent()
+        owner.withdrawPrompt()
+        assertTrue(owner.state.value is CodexImportState.Importing)
+        advanceUntilIdle()
+    }
+
+    @Test
     fun `retry imports the retained document into the same target only for its own failure (ADR 0243)`() = runTest {
         val repository = InMemoryCodexRepository()
         var reads = 0

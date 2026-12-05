@@ -45,22 +45,19 @@ class MainActivity : ViewerHostActivity() {
         enteringViewerPictureInPicture = false
     }
 
-    private var incomingUri by mutableStateOf<Uri?>(null)
-    private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(IncomingImages::offer) }
+    private val deliveries = IncomingDeliveries()
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(deliveries::image) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        incomingUri = intent?.routedPayloadUri(fresh = savedInstanceState == null)
+        if (savedInstanceState == null) intent?.let(deliveries::receive) else deliveries.restore(savedInstanceState)
         lifecycleScope.launch {
             IncomingImages.pickRequests.collect { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         }
         setContent {
             TheoriaApp(
-                incomingUri = incomingUri,
-                onIncomingUriConsumed = {
-                    incomingUri = null
-                    intent?.clearConsumedIncomingPayload()
-                },
+                incomingUri = deliveries.uri,
+                onIncomingUriConsumed = deliveries::consumed,
             )
         }
     }
@@ -68,7 +65,12 @@ class MainActivity : ViewerHostActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incomingUri = intent.routedPayloadUri(fresh = true)
+        deliveries.receive(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        deliveries.save(outState)
     }
 
     override fun onDestroy() {
@@ -77,11 +79,39 @@ class MainActivity : ViewerHostActivity() {
     }
 }
 
-internal fun Intent.routedPayloadUri(fresh: Boolean): Uri? {
-    if (!isImageShare()) return incomingPayloadUri()
-    if (fresh) sharedImageUri()?.let(IncomingImages::offer)
-    clearConsumedIncomingPayload()
-    return null
+internal class IncomingDeliveries {
+    var uri by mutableStateOf<Uri?>(null)
+        private set
+
+    fun receive(intent: Intent) {
+        if (intent.isImageShare()) {
+            intent.sharedImageUri()?.let(::image)
+            return
+        }
+        uri = intent.incomingPayloadUri() ?: return
+        IncomingImages.supersede()
+    }
+
+    fun image(picture: Uri) {
+        uri = null
+        IncomingImages.offer(picture)
+    }
+
+    fun consumed(handled: Uri) {
+        if (uri == handled) uri = null
+    }
+
+    fun save(state: Bundle) {
+        state.putParcelable(PENDING_URI_KEY, uri)
+    }
+
+    fun restore(state: Bundle) {
+        uri = state.getParcelable(PENDING_URI_KEY, Uri::class.java)
+    }
+
+    private companion object {
+        const val PENDING_URI_KEY = "incoming_delivery_uri"
+    }
 }
 
 internal fun Intent.incomingPayloadUri(): Uri? {
@@ -101,10 +131,3 @@ private val LINK_URL = Regex("""(?:https?|$THEORIA_SHARE_LINK_SCHEME)://\S+""", 
 internal fun firstLinkUrl(text: String): String? =
     text.lineSequence().map(String::trim).firstOrNull { TheoriaShareLinks.parse(it) !is TheoriaShareLinkParse.NotAShareLink }
         ?: LINK_URL.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '"', '\'')
-
-internal fun Intent.clearConsumedIncomingPayload() {
-    data = null
-    removeExtra(Intent.EXTRA_STREAM)
-    removeExtra(Intent.EXTRA_TEXT)
-    clipData = null
-}

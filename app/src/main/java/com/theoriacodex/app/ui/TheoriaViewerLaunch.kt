@@ -69,22 +69,32 @@ internal suspend fun TheoriaShell.openFeedViewer(
     launchViewer(session, saveContext, singleTop)
 }
 
-internal fun TheoriaShell.openCodexViewer(codexId: String, visiblePosts: List<Post>, index: Int) {
-    openStaticViewer(visiblePosts, ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0), saveContext = true)
+internal fun TheoriaShell.openCodexViewer(
+    codexId: String,
+    visiblePosts: List<Post>,
+    index: Int,
+    filters: SearchVisibilityFilters,
+) {
+    openStaticViewer(visiblePosts, ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0), saveContext = true, filters)
 }
 
-internal fun TheoriaShell.openLibraryViewer(profileId: String, visiblePosts: List<Post>, index: Int) {
-    openStaticViewer(visiblePosts, ViewerLaunchContext(libraryViewerId(profileId), index, ViewerStreamSource.CODEX, 0), saveContext = true)
+internal fun TheoriaShell.openLibraryViewer(profileId: String, visiblePosts: List<Post>, index: Int, filters: SearchVisibilityFilters) {
+    openStaticViewer(visiblePosts, ViewerLaunchContext(libraryViewerId(profileId), index, ViewerStreamSource.CODEX, 0), saveContext = true, filters)
 }
 
 internal fun TheoriaShell.openRelatedViewer(seed: Post, shelfPosts: List<Post>, index: Int) {
-    openStaticViewer(shelfPosts, relatedViewerContext(seed, index), saveContext = false)
+    openStaticViewer(shelfPosts, relatedViewerContext(seed, index), saveContext = false, SearchVisibilityFilters())
 }
 
-private fun TheoriaShell.openStaticViewer(visiblePosts: List<Post>, context: ViewerLaunchContext, saveContext: Boolean) {
+private fun TheoriaShell.openStaticViewer(
+    visiblePosts: List<Post>,
+    context: ViewerLaunchContext,
+    saveContext: Boolean,
+    filters: SearchVisibilityFilters,
+) {
     scope.launch {
         val session = viewerRouteWorkflow.prepareResumableSession(
-            ViewerSession(posts = visiblePosts, context = context, liveSearchBinding = false),
+            ViewerSession(posts = visiblePosts, context = context, liveSearchBinding = false, searchVisibilityFilters = filters),
         )
         launchViewer(session, saveContext, singleTop = false)
     }

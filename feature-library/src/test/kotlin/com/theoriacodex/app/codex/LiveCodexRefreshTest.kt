@@ -118,7 +118,7 @@ class LiveCodexRefreshTest {
     @Composable
     private fun LiveCollection(owner: LiveCodexFeedOwner, posts: List<Post>) = CodexDetailScreen(
         codexId = FOLLOWED_CODEX_ID, codexName = "Followed", posts = posts, sortMode = CodexSortMode.NEWEST_SAVED,
-        availableSources = emptySet(), onOpenViewer = { _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {},
+        availableSources = emptySet(), onOpenViewer = { _, _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {},
         onSavePostToDevice = {}, onBack = {}, customHeader = { _, _ -> Text("Followed") }, liveOwner = owner,
     )
 

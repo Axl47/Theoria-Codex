@@ -77,12 +77,8 @@ fun <S> appPictures(
 suspend fun activeLibraryScope(settings: SettingsRepository, codices: CodexRepository): LibraryScope =
     libraryScope(settings.observeSettings().first().activeProfileId, codices)
 
-suspend fun libraryScope(profileId: String, codices: CodexRepository): LibraryScope {
-    val codexIds = codices.observeCodices().first().mapNotNullTo(HashSet()) { codex ->
-        codex.codexId.takeIf { !it.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX) && ProfileLibraryIds.belongsTo(it, profileId) }
-    }
-    return LibraryScope(profileId, codexIds)
-}
+suspend fun libraryScope(profileId: String, codices: CodexRepository): LibraryScope =
+    ProfileLibraryIds.libraryScope(profileId, codices.observeCodices().first().map { it.codexId })
 
 private class AppPictureSource(
     private val context: Context,

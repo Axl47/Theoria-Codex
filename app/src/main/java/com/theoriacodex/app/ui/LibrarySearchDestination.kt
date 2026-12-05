@@ -80,7 +80,7 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
         pixivUgoiraClient = shell.sources.pixivUgoiraClient,
         durations = durationOwner.feedDurations(durationStates, resolveDurations),
         resolvePostById = { postId -> shell.viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.CODEX) },
-        onOpenViewer = { shown, index -> shell.openLibraryViewer(profileId, shown, index) },
+        onOpenViewer = { shown, index, filters -> shell.openLibraryViewer(profileId, shown, index, filters) },
         onRemovePosts = {},
         onAddPostsToAnotherCodex = { shown -> shell.pendingSave.request(shown) },
         onSavePostToDevice = { post ->
@@ -106,10 +106,7 @@ internal fun libraryViewerId(profileId: String): String = "$LIBRARY_VIEWER_PREFI
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun libraryFlow(repository: CodexRepository, profileId: String): Flow<List<LibraryPost>> =
     repository.observeCodices()
-        .map { codices ->
-            codices.mapTo(sortedSetOf(ProfileLibraryIds.likes(profileId))) { it.codexId }
-                .filterTo(LinkedHashSet()) { ProfileLibraryIds.belongsTo(it, profileId) }
-        }
+        .map { codices -> ProfileLibraryIds.libraryScope(profileId, codices.map { it.codexId }) }
         .distinctUntilChanged()
         .flatMapLatest(repository::observeLibrary)
 

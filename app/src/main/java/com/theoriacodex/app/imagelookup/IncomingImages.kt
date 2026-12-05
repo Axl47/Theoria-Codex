@@ -21,20 +21,28 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
-internal class ImageDelivery(val uri: Uri)
+internal sealed interface ImageLookupRequest {
+    class Open(val uri: Uri) : ImageLookupRequest
+
+    class Close : ImageLookupRequest
+}
 
 internal object IncomingImages {
-    private val pending = MutableStateFlow<ImageDelivery?>(null)
+    private val pending = MutableStateFlow<ImageLookupRequest?>(null)
     private val picks = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    val offered: StateFlow<ImageDelivery?> = pending.asStateFlow()
+    val offered: StateFlow<ImageLookupRequest?> = pending.asStateFlow()
     val pickRequests: SharedFlow<Unit> = picks.asSharedFlow()
 
     fun offer(uri: Uri) {
-        pending.value = ImageDelivery(uri)
+        pending.value = ImageLookupRequest.Open(uri)
     }
 
-    fun take(delivery: ImageDelivery): Boolean = pending.compareAndSet(delivery, null)
+    fun supersede() {
+        pending.value = ImageLookupRequest.Close()
+    }
+
+    fun take(request: ImageLookupRequest): Boolean = pending.compareAndSet(request, null)
 
     fun drop() {
         pending.value = null

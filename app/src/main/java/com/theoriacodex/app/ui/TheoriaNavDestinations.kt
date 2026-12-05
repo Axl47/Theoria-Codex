@@ -50,6 +50,7 @@ import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.RelatedShelfBinding
 import com.theoriacodex.app.related.requestOrNull
+import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.tags.LocalPostTagSearchActions
@@ -157,7 +158,7 @@ private fun CodexDetailEntry(
                 restoreRegistry = shell.feedFabRestoreRegistry,
                 header = { SavedBackHeader { shell.navController.popBackStack() } },
                 onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
-                onOpenViewer = shell::openCodexViewer,
+                onOpenViewer = { codexId, posts, index -> shell.openCodexViewer(codexId, posts, index, SearchVisibilityFilters()) },
                 onOpenCodexActions = shell.overlays::openCollectionActions,
                 resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
                 onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
@@ -247,7 +248,7 @@ private fun CodexDetailContent(
         pixivUgoiraClient = shell.sources.pixivUgoiraClient,
         durations = durationOwner.feedDurations(durationStates, state.resolveUnknownAnimatedDurations),
         resolvePostById = { postId -> shell.viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.CODEX) },
-        onOpenViewer = { posts, index -> shell.openCodexViewer(codexId, posts, index) },
+        onOpenViewer = { posts, index, filters -> shell.openCodexViewer(codexId, posts, index, filters) },
         onRemovePosts = { posts -> commands.remove(codexId, state.items, posts) },
         onAddPostsToAnotherCodex = { posts -> shell.pendingSave.request(posts, excludedCodexId = codexId) },
         onSavePostToDevice = { post ->

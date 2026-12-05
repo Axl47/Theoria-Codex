@@ -109,7 +109,7 @@ fun CodexDetailScreen(
     availableSources: Set<SourceKey>,
     pixivUgoiraClient: PixivUgoiraClient? = null,
     durations: FeedDurations = FeedDurations.NONE,
-    onOpenViewer: (List<Post>, Int) -> Unit,
+    onOpenViewer: (List<Post>, Int, SearchVisibilityFilters) -> Unit,
     resolvePostById: suspend (PostId) -> Post? = { null },
     onAddPostsToAnotherCodex: (List<Post>) -> Unit,
     onRemovePosts: (List<Post>) -> Unit,
@@ -235,7 +235,7 @@ private fun CodexDetailBody(
     pixivUgoiraClient: PixivUgoiraClient?,
     resolvePostById: suspend (PostId) -> Post?,
     durations: FeedDurations,
-    onOpenViewer: (List<Post>, Int) -> Unit,
+    onOpenViewer: (List<Post>, Int, SearchVisibilityFilters) -> Unit,
     onOpenPostActions: (Post) -> Unit,
     emptyMessage: String?,
     headerActions: CodexHeaderActions,
@@ -264,10 +264,11 @@ private fun CodexDetailBody(
         )
         val currentSelection by rememberUpdatedState(editSelection)
         val currentVisiblePosts by rememberUpdatedState(feed.visiblePosts)
+        val currentFilters by rememberUpdatedState(feed.filters)
         val grid = @Composable {
             CodexDetailGrid(
                 feed, cards, posts.isEmpty(), loading, editSelection, gridState, resolvePostById,
-                { index -> onOpenViewer(currentVisiblePosts, index) },
+                { index -> onOpenViewer(currentVisiblePosts, index, currentFilters) },
                 { postId -> onEditSelectionChange(currentSelection.toggle(postId)) },
                 onEditSelectionChange, onOpenPostActions, emptyMessage, related,
             )

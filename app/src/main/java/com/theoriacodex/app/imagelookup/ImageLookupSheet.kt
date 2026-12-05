@@ -58,6 +58,7 @@ import com.theoriacodex.app.ui.components.PostThumbnail
 import com.theoriacodex.app.ui.openSettings
 import com.theoriacodex.app.ui.openViewerSession
 import com.theoriacodex.app.vision.PictureResult
+import com.theoriacodex.app.ui.deliveries
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTermGroup
@@ -84,8 +85,7 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
     }
     val offered by IncomingImages.offered.collectAsStateWithLifecycle()
     LaunchedEffect(offered) {
-        val delivery = offered ?: return@LaunchedEffect
-        if (IncomingImages.take(delivery)) owner.start(delivery.uri)
+        offered?.takeIf(IncomingImages::take)?.let { shell.deliveries.present(it, owner) }
     }
     val profileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     var lookedUpFor by remember { mutableStateOf(profileId) }

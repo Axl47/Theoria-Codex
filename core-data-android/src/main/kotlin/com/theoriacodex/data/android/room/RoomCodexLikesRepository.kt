@@ -32,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import com.theoriacodex.domain.vision.LibraryScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -256,10 +257,10 @@ class RoomCodexLikesRepository(
             .decodePostSnapshots(retainedPayloads, "library:${ids.joinToString("\u0000")}")
     }
 
-    override fun observeLibrary(codexIds: Set<String>): Flow<List<LibraryPost>> {
-        if (codexIds.isEmpty()) return flowOf(emptyList())
-        val ids = codexIds.sorted()
-        return dao.observeLibrary(ids).decodePostRows(retainedPayloads, "library-search:${ids.joinToString("\u0000")}", { it.post }) { row, post ->
+    override fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> {
+        val ids = scope.codexIds.sorted()
+        val key = "library-search:${scope.profileId}\u0000${ids.joinToString("\u0000")}"
+        return dao.observeLibrary(scope.profileId, ids).decodePostRows(retainedPayloads, key, { it.post }) { row, post ->
             LibraryPost(post, row.firstSavedAtEpochMs, row.lastSavedAtEpochMs)
         }
     }

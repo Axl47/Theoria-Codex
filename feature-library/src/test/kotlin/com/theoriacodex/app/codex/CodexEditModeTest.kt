@@ -40,7 +40,7 @@ class CodexEditModeTest {
                     codexId = "mine",
                     codexName = "Mine", posts = posts, sortMode = CodexSortMode.NEWEST_SAVED,
                     availableSources = emptySet(),
-                    onOpenViewer = { _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {},
+                    onOpenViewer = { _, _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {},
                     onBack = {},
                 )
             }
