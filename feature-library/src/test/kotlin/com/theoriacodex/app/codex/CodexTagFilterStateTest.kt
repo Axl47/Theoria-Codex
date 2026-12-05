@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
@@ -31,15 +32,15 @@ class CodexTagFilterStateTest {
         restoration.emulateSavedInstanceStateRestore()
         fun shown(): List<Post>? = filter?.let { current -> current.index?.filter(posts, current.selected) }
 
-        compose.waitUntil(TIMEOUT_MS) { shown() != null }
+        compose.waitUntilSettled(TIMEOUT_MS) { shown() != null }
         compose.runOnIdle {
             assertEquals(listOf("umbrella"), filter?.selected)
             assertEquals(emptyList<Post>(), shown())
         }
         predicted.value = PredictedTagIndex(mapOf(umbrella.id to listOf(PredictedTag("umbrella", 0.9f, PredictedTag.Kind.GENERAL))))
-        compose.waitUntil(TIMEOUT_MS) { shown() == listOf(umbrella) }
+        compose.waitUntilSettled(TIMEOUT_MS) { shown() == listOf(umbrella) }
         predicted.value = PredictedTagIndex.Empty
-        compose.waitUntil(TIMEOUT_MS) { shown() == emptyList<Post>() }
+        compose.waitUntilSettled(TIMEOUT_MS) { shown() == emptyList<Post>() }
     }
 
     private companion object {
