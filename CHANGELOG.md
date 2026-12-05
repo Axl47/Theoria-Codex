@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Share an image from any app to Theoria Codex, or use Search by image in Search, to see the copies already saved in your Library and search every site, or one, using the picture's predicted tags. The image never leaves your phone; only the tags you pick are searched.
+
 ## [2.3.0] - 2026-12-05
 
 ### Added

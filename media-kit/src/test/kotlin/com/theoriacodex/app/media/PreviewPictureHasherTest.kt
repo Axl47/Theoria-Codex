@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media
 
 import android.app.Application
+import android.net.Uri
 import coil.Coil
 import coil.ImageLoader
 import coil.decode.BitmapFactoryDecoder
@@ -155,6 +156,41 @@ class PreviewPictureHasherTest {
                 assertEquals(false, request.allowHardware)
                 assertEquals(Dispatchers.Default, request.interceptorDispatcher)
             }
+        } finally {
+            Coil.reset()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0244)`() {
+        val context = RuntimeEnvironment.getApplication()
+        val requests = mutableListOf<Pair<ImageRequest, Size>>()
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Coil.setImageLoader(
+            ImageLoader.Builder(context).components {
+                add(Interceptor { chain ->
+                    synchronized(requests) { requests += chain.request to chain.size }
+                    ErrorResult(null, chain.request, IllegalStateException("not loaded"))
+                })
+            }.build(),
+        )
+        try {
+            val shared = Uri.parse("content://media/external/images/media/7")
+            runBlocking {
+                pictureHashAt(context, "https://gelbooru.com/images/card.jpg", SourceKey.GELBOORU)
+                localPictureHash(context, shared)
+            }
+
+            val (library, local) = requests.map { it.first }
+            assertEquals(shared, local.data)
+            assertEquals(requests[0].second, requests[1].second)
+            assertEquals(library.precision, local.precision)
+            assertEquals(library.allowHardware, local.allowHardware)
+            assertEquals(library.memoryCachePolicy, local.memoryCachePolicy)
+            assertEquals(library.interceptorDispatcher, local.interceptorDispatcher)
+            assertTrue(local.decoderFactory is BitmapFactoryDecoder.Factory)
+            assertEquals(CachePolicy.DISABLED, local.networkCachePolicy)
+            assertEquals(CachePolicy.DISABLED, local.diskCachePolicy)
         } finally {
             Coil.reset()
             Dispatchers.resetMain()

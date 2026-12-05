@@ -227,6 +227,22 @@ class LibraryVisionBackfillTest {
     }
 
     @Test
+    fun `a picture from outside the Library is analysed without being stored or remembered (ADR 0244)`() = runBlocking {
+        val library = Library(emptyList())
+        val analysed = mutableListOf<Pattern>()
+        val tagger = PictureTagger(readyStore(), library, Pictures(hasStill = { error("no post is read") }), scope, openModel = { _, _ -> PatternModel(analysed) })
+
+        val result = tagger.analyzePicture(Pattern.TOP.bitmap())
+
+        assertTrue(result is PictureResult.Analysed)
+        assertEquals(listOf("solo"), (result as PictureResult.Analysed).tags.map(PredictedTag::tag))
+        assertEquals(listOf(Pattern.TOP), analysed)
+        assertEquals(emptyList<PictureVision>(), library.stored)
+        assertFalse(backfill(tagger, library).drain())
+        assertEquals(emptyList<PictureVision>(), library.stored)
+    }
+
+    @Test
     fun `a playing post is stored from its still first, then upgraded with its frames, each repeated scene once (ADR 0094)`() = runBlocking {
         val library = Library(listOf(post("video"), post("plain")))
         val analysed = mutableListOf<Pattern>()

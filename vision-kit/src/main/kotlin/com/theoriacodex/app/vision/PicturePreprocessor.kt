@@ -25,11 +25,13 @@ internal class PicturePreprocessor {
     }
 
     companion object {
-        const val SIDE = 448
+        const val SIDE = PICTURE_INPUT_PX
         const val INPUT_SIZE = 3 * SIDE * SIDE
         private val FILTER = Paint(Paint.FILTER_BITMAP_FLAG)
     }
 }
+
+const val PICTURE_INPUT_PX = 448
 
 internal fun argbToBgrPlanes(pixels: IntArray, out: FloatArray) {
     val plane = pixels.size

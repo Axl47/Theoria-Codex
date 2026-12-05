@@ -107,6 +107,9 @@ import com.theoriacodex.app.tags.PostTagSearchActions
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SearchTerm
+import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -461,13 +464,15 @@ internal class TheoriaShell(
             toast("${source.displayName()} source is unavailable")
             return
         }
-        routes.dispatchOrQueue(
-            SearchAction.ApplyTagSearch(query.effectiveIncludeTermGroups, query.excludeTerms, query.mode),
-        )
-        navigation.goToTab(TopLevelDestination.Search)
+        searchTags(query.effectiveIncludeTermGroups, query.excludeTerms, query.mode)
         val tags = query.effectiveIncludeTermGroups.map { group -> group.terms.joinToString(" or ") { it.value } } +
             query.excludeTerms.map { "-${it.value}" }
         toast("Searching ${source.displayName()} Codex tags: ${tags.joinToString(separator = ", ")}")
+    }
+
+    fun searchTags(includeTermGroups: List<SearchTermGroup>, excludeTerms: List<SearchTerm>, mode: QueryMode) {
+        routes.dispatchOrQueue(SearchAction.ApplyTagSearch(includeTermGroups, excludeTerms, mode))
+        navigation.goToTab(TopLevelDestination.Search)
     }
 
     suspend fun downloadCodex(codexId: String) {

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.vision
 
+import android.graphics.Bitmap
 import com.theoriacodex.data.repository.PictureVision
 import com.theoriacodex.data.repository.VisionCommit
 import com.theoriacodex.data.repository.VisionFrames
@@ -109,6 +110,12 @@ class PictureTagger(
         return commits.withLock {
             if (current) result.also { session[post.id] = result } else PictureResult.Unavailable
         }
+    }
+
+    suspend fun analyzePicture(picture: Bitmap): PictureResult {
+        if (!ready.value) return PictureResult.Unavailable
+        val result = analyzePictures(listOf(WeightedPicture(picture, 1)))
+        return if (ready.value) result else PictureResult.Unavailable
     }
 
     suspend fun analyzeFrames(post: Post): PictureResult {

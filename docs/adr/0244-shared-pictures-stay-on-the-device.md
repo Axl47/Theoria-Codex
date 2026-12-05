@@ -1,0 +1,58 @@
+# 0244. Shared pictures stay on the device
+
+Status: Accepted
+
+## Context
+
+Sharing or picking an image to find where it came from could be done by uploading it to a reverse-image service.
+The owner's requirement is the opposite: find exact or near copies in the Library and search the enabled sites
+from the picture's predicted tags, without the image leaving the phone. The incoming image arrives as a content
+address whose read grant belongs to the activity that received it, and its bytes can be large, animated, or
+typed loosely by the sending app.
+
+Library picture hashes are computed from a small still decoded through Coil's `BitmapFactoryDecoder`; a hash
+taken through a different decoder or size can differ by more bits than the same-picture threshold.
+
+## Decision
+
+An image arrives only through `SEND` with an `image/*` type, or through the system photo picker. `MainActivity`
+takes it before the link and Codex-import routes, offers it to `IncomingImages`, and clears the intent, so it is
+never classified as a link or an import and never stored in saved state: a lookup that the process outlives is
+dropped rather than replayed. The shell reads it after App Lock opens, inside the activity that holds the grant.
+
+`readIncomingPicture` opens only `content` addresses, decodes at most `PICTURE_INPUT_PX` on its longest side
+(animated images give their first frame where the platform decoder reads them), and hashes the same address with
+`localPictureHash`, which uses the Library's own still decode, so identical bytes give identical hashes. The
+bitmap goes only to that hash and to `PictureTagger.analyzePicture`, which runs the local model without storing
+or remembering anything. The hash and embedding go only to the Library similarity engine. Only the predicted
+tags the person selects leave the device, as an ordinary tag search; per-site term limits decide which single
+sites are offered, and character tags lead so a trimmed unified search keeps them.
+
+## Consequences
+
+Matching depends on what the Library has indexed; sites that do not use the tagger's vocabulary may return
+little for its tags, as for any unified tag search. Process death during a lookup loses it, and the person
+shares again. Holding the shared picture in code that has a network client or image loader would need this
+record revisited.
+
+## Applies to
+
+- `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `routedPayloadUri`, `imagePicker`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `sharedImageUri`, `readIncomingPicture`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `ImageLookupViewModel`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupTags.kt`: `lookupTags`, `sourcesFitting`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/PreviewPictureHasher.kt`: `localPictureHash`, `stillDecoding`
+- `vision-kit/src/main/kotlin/com/theoriacodex/app/vision/PictureTagger.kt`: `analyzePicture`
+- `detekt-rules/src/main/kotlin/com/theoriacodex/detekt/PlatformFreeImportRule.kt`: `OnDeviceImageImportRule`
+
+## Guarded by
+
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0244)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `the reader opens only content addresses, never a file path (ADR 0244)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupViewModelTest.kt`: `a second picture replaces the first, and the first's late answer is never shown (ADR 0244)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PreviewPictureHasherTest.kt`: `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0244)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture from outside the Library is analysed without being stored or remembered (ADR 0244)`
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/OnDeviceImageImportRuleTest.kt`: `a network client, image loader or source adapter import is reported (ADR 0244)`
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/TheoriaRuleSetProviderTest.kt`: `the Theoria rule set runs every Theoria rule once (ADR 0002, 0032, 0033, 0244)`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel(`
+- Left to prose: that the similarity engine and the search stack keep the hash, embedding and unselected tags local; they are other records' code.
