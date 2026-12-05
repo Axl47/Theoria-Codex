@@ -168,7 +168,7 @@ class ProfileBackupService(
                 imported.profileStatistics != null -> statistics?.mergeRestored(imported.profileStatistics)
                 imported.statistics != null -> statistics?.mergeRestoredLegacy(
                     imported.statistics,
-                    imported.settings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId },
+                    imported.settings.recommendationProfiles.mapTo(linkedSetOf()) { it.profileId },
                 )
             }
             val repos = extensionRepos?.takeIf { imported.extensionRepos.isNotEmpty() }?.restoreFromBackup(imported.extensionRepos)

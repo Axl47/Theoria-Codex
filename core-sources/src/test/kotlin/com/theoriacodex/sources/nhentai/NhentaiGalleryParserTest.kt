@@ -24,4 +24,24 @@ class NhentaiGalleryParserTest {
         assertEquals(12, post.mediaCount)
         assertFalse(post.galleryLengthUnknown)
     }
+
+    @Test
+    fun `a gallery whose first page has no size takes its cover's size, then its thumbnail's (ADR 0048)`() {
+        val coverSized = """
+            {"id":1,"media_id":"9","images":{"thumbnail":{"t":"w","w":350,"h":500},
+             "cover":{"t":"w","w":700,"h":1000},"pages":[{"t":"w"}]}}
+        """
+        val thumbnailSized = """
+            {"id":1,"media_id":"9","thumbnail":{"path":"galleries/9/thumb.webp","width":250,"height":353},
+             "pages":[{"number":1,"path":"galleries/9/1.webp"}]}
+        """
+
+        assertEquals(700 to 1000, gallerySize(coverSized))
+        assertEquals(250 to 353, gallerySize(thumbnailSized))
+    }
+
+    private fun gallerySize(json: String): Pair<Int?, Int?> {
+        val post = requireNotNull(parseNhentaiGallery(JsonParser.parseString(json).asJsonObject))
+        return post.width to post.height
+    }
 }

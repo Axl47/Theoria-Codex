@@ -68,7 +68,7 @@ class VideoStartTimingTest {
         val warm = play(streamed)
         runBlocking { infrastructure.prefetch(prefetched, maxBytes = 64L * 1024L) }
         val fromPrefetch = play(prefetched)
-        play(replayed)
+        play(replayed) { runBlocking { infrastructure.cachedBytes(replayed.location, replayed.headers) } == movie.size.toLong() }
         runBlocking { infrastructure.prefetch(replayed, maxBytes = 64L * 1024L) }
         val fromCache = play(replayed)
 
@@ -94,12 +94,12 @@ class VideoStartTimingTest {
 
     private fun request(path: String) = VideoPlaybackRequest("${server.base}$path", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
 
-    private fun play(request: VideoPlaybackRequest, tappedMsAgo: Long? = null): MediaTimingEvent {
+    private fun play(request: VideoPlaybackRequest, tappedMsAgo: Long? = null, settled: () -> Boolean = { true }): MediaTimingEvent {
         val seen = MediaTimings.log.snapshot().toSet()
         val pool = infrastructure.viewerVideoPlayerPool
         val lease = pool.acquire(request)
         tappedMsAgo?.let { lease.player.noteMediaDemand(demandedAtMs = SystemClock.elapsedRealtime() - it) }
-        until { lease.player.playbackState == Player.STATE_READY }
+        until { lease.player.playbackState == Player.STATE_READY && settled() }
         pool.recycle(lease)
         return MediaTimings.log.snapshot().filterNot { it in seen }.single().event
     }

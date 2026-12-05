@@ -14,10 +14,13 @@ import com.theoriacodex.app.viewer.testViewerOwner
 import com.theoriacodex.data.repository.FileBackedReadingPositionRepository
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.RecentPostSection
+import com.theoriacodex.data.repository.SettingsRepository
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -31,7 +34,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -55,20 +60,27 @@ class ViewerRestorationWorkflowTest {
     fun `a Viewer exit flush waits for a view still being recorded (ADR 0215)`() = runTest {
         val post = testPost(SourceKey.PIXIV, "closing")
         val held = CompletableDeferred<Unit>()
-        withGraph(listOf(post), data = { graph -> graph.data.copy(readingPositions = heldUntil(held, graph.data.readingPositions)) }) { graph, workflow ->
+        withGraph(listOf(post), data = { graph -> heldUntil(held, graph.data) }) { graph, workflow ->
             val launch = ViewerSession(listOf(post), context(ViewerStreamSource.RECENTS, "recents:watched"))
             val viewerScope = CoroutineScope(Job())
-            viewerScope.launch(start = CoroutineStart.UNDISPATCHED) { workflow.recordVisiblePost(post, 1, launch) }
-            viewerScope.cancel()
-            val flushed = async {
-                workflow.awaitRecordings()
-                graph.data.flushPendingWrites()
-            }
-            runCurrent()
-            assertFalse(flushed.isCompleted)
+            val recording = viewerScope.launch(start = CoroutineStart.UNDISPATCHED) { workflow.recordVisiblePost(post, 1, launch) }
+            try {
+                viewerScope.cancel()
+                val recordingsAwaited = CompletableDeferred<Unit>()
+                val flushed = async {
+                    workflow.awaitRecordings()
+                    recordingsAwaited.complete(Unit)
+                    graph.data.flushPendingWrites()
+                }
+                runCurrent()
+                assertFalse(recordingsAwaited.isCompleted)
 
-            held.complete(Unit)
-            flushed.await()
+                held.complete(Unit)
+                flushed.await()
+            } finally {
+                held.complete(Unit)
+                recording.join()
+            }
 
             assertEquals(1, FileBackedReadingPositionRepository(graph.data.storageDirectory).get(post.id, RecentPostSection.WATCHED)?.mediaNumber)
             val stored = graph.data.storageDirectory.resolve(DATASTORE_STATISTICS_FILE_NAME).readText()
@@ -76,13 +88,25 @@ class ViewerRestorationWorkflowTest {
         }
     }
 
-    private fun heldUntil(held: CompletableDeferred<Unit>, positions: ReadingPositionRepository) =
-        object : ReadingPositionRepository by positions {
+    private fun heldUntil(held: CompletableDeferred<Unit>, data: DataDependencies) = data.copy(
+        settingsRepository = object : SettingsRepository by data.settingsRepository {
+            override fun observeSettings() = flow {
+                held.await()
+                emitAll(data.settingsRepository.observeSettings())
+            }
+
+            override suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+                held.await()
+                data.settingsRepository.updateSettings(transform)
+            }
+        },
+        readingPositions = object : ReadingPositionRepository by data.readingPositions {
             override suspend fun record(position: ReadingPosition) {
                 held.await()
-                positions.record(position)
+                data.readingPositions.record(position)
             }
-        }
+        },
+    )
 
     @Test
     fun `cold reconstruction preserves filtered order and canonical selection without a live route`() = runTest {
@@ -128,6 +152,25 @@ class ViewerRestorationWorkflowTest {
             assertEquals(listOf(selected), restored.posts)
             assertEquals(0, restored.context.startIndex)
             assertFalse(restored.liveSearchBinding)
+        }
+    }
+
+    @Test
+    fun `stats-list restoration preserves remote siblings as sparse placeholders when their source adapter is available`() = runTest {
+        val selected = testPost(SourceKey.PIXIV, "selected")
+        val remoteSibling = testPost(SourceKey.PIXIV, "remote-sibling")
+        val unavailableSibling = PostId(SourceKey.DANBOORU, "offline-only")
+        withGraph(listOf(selected, remoteSibling)) { _, workflow ->
+            val restored = requireNotNull(workflow.restoreSession(ViewerRestorationRequest(
+                session = ViewerSessionIdentity("stats", "${STATS_LIST_QUERY_HASH_PREFIX}PIXIV:selected", ViewerStreamSource.RECENTS.name),
+                selectedPostId = selected.id,
+                orderedPostIds = listOf(remoteSibling.id, selected.id, unavailableSibling),
+                selectedMediaIndex = 0,
+                recentsSection = null,
+            )))
+            assertEquals(listOf(remoteSibling.id, selected.id), restored.posts.map(Post::id))
+            assertEquals(1, restored.context.startIndex)
+            assertEquals(null, restored.posts[0].preview.url)
         }
     }
 

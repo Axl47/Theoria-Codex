@@ -36,10 +36,10 @@ class LazyMediaResolutionTest {
     @Test
     fun `each source decides whether a post whose listing named no media address is resolved when opened (ADR 0105)`() {
         val unnamed = ImageRef(url = null, localPath = null, mime = "image/jpeg")
-        val resolves = setOf(SourceKey.NHENTAI, SourceKey.HITOMI, SourceKey.IWARA, SourceKey.RULE34VIDEO, SourceKey.RULE34GEN)
+        val resolves = setOf(SourceKey.NHENTAI, SourceKey.HITOMI)
         val keeps = setOf(
             SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.AIBOORU, SourceKey.DANBOORU,
-            SourceKey.RULE34XXX, SourceKey.RULE34PAHEAL, customSite,
+            SourceKey.RULE34XXX, SourceKey.RULE34PAHEAL, SourceKey.IWARA, SourceKey.RULE34VIDEO, SourceKey.RULE34GEN, customSite,
         )
 
         assertEquals("Every source needs a decision", sources, resolves + keeps)
@@ -48,6 +48,7 @@ class LazyMediaResolutionTest {
             sources.associateWith { it in resolves },
             sources.associateWith { source -> requiresLazyMediaResolution(post(source, unnamed)) },
         )
+        assertEquals(sources.associateWith { true }, sources.associateWith { requiresLazyMediaResolution(post(it, unnamed).copy(isVideo = true)) })
     }
 
     @Test

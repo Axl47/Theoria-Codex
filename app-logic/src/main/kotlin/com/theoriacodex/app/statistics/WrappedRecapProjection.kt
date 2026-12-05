@@ -48,16 +48,17 @@ object WrappedRecapProjection {
         val readDates = seriesActivityInYear.filter { it.series.series.id.source.seriesKind in shownKinds }
             .flatMap { it.readEntriesInYear.mapNotNull { entry -> entry.lastReadAtEpochMs?.let(library::date) } }
         val time = timeSlide(statistics, year, firstDatedActivity, hasUndatedLegacyActivity)
-        val rhythm = rhythmSlide(library, statistics, hasUndatedLegacyActivity)
+        val archivingRhythm = archivingRhythmSlide(library, codices, statistics, hasUndatedLegacyActivity)
         val topCodex = topCodexSlide(library, codices, statistics)
-        val tags = wrappedTagsSlide(library, statistics, lifetimeTagAffinity)
+        val sources = sourcesSlide(library, statistics)
+        val tags = wrappedTagsSlide(library, lifetimeTagAffinity)
         val body = listOfNotNull(
             time,
-            rhythm,
-            archivingSlide(library, codices),
+            archivingRhythm,
             mediaMixSlide(library),
             topCodex,
             mostRevisitedSlide(library),
+            sources,
             tags,
         ) + series
         val cover = coverSlide(library, profileName, statistics, readDates).takeIf { body.isNotEmpty() }
@@ -242,16 +243,28 @@ private fun timeSlide(
     )
 }
 
-private fun rhythmSlide(library: YearLibrary, statistics: LifetimeStatistics, hasUndatedLegacyActivity: Boolean): WrappedSlide.Rhythm? {
+private fun archivingRhythmSlide(
+    library: YearLibrary,
+    codices: List<Codex>,
+    statistics: LifetimeStatistics,
+    hasUndatedLegacyActivity: Boolean,
+): WrappedSlide.ArchivingRhythm? {
     val saveDates = organicSaveDates(library)
     val streak = longestStreak(activeHistoryDays(statistics, library.year))?.takeIf { it.days >= MIN_STREAK_DAYS }
-    if (saveDates.isEmpty() && streak == null) return null
+    if (library.savedAt.isEmpty() && streak == null) return null
     val monthly = monthlySaves(saveDates)
     val busiestDay = saveDates.groupingBy { it }.eachCount().entries.sortedBy { it.key }.maxByOrNull { it.value }
     val historyStart = statistics.history.keys.filter { it.year == library.year }.minOrNull()
     val partial = hasUndatedLegacyActivity || historyStart == null ||
         historyStart.isAfter(LocalDate.of(library.year, 1, COVERAGE_GRACE_DAY))
-    return WrappedSlide.Rhythm(
+    val created = codices.count { codex ->
+        !codex.codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) && library.date(codex.createdAtEpochMs).year == library.year
+    }
+    return WrappedSlide.ArchivingRhythm(
+        savedPostCount = library.savedAt.size,
+        likedPostCount = library.likedIds.size,
+        codicesCreated = created,
+        bookends = bookends(library),
         monthlySaves = monthly,
         busiestMonth = busiestMonth(monthly),
         busiestDay = busiestDay?.let { WrappedDayCount(it.key, it.value) },
@@ -268,14 +281,6 @@ private fun monthlySaves(saveDates: List<LocalDate>): List<Int> =
 
 private fun busiestMonth(monthly: List<Int>): Month? =
     monthly.indices.maxByOrNull { monthly[it] }?.takeIf { monthly[it] > 0 }?.let { Month.of(it + 1) }
-
-private fun archivingSlide(library: YearLibrary, codices: List<Codex>): WrappedSlide.Archiving? {
-    if (library.savedAt.isEmpty()) return null
-    val created = codices.count { codex ->
-        !codex.codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) && library.date(codex.createdAtEpochMs).year == library.year
-    }
-    return WrappedSlide.Archiving(library.savedAt.size, library.likedIds.size, created, bookends(library))
-}
 
 private fun bookends(library: YearLibrary): WrappedBookends? {
     if (library.savesInOrder.size < 2) return null
@@ -364,6 +369,43 @@ private fun mostRevisitedSlide(library: YearLibrary): WrappedSlide.MostRevisited
     return posts.takeIf { it.isNotEmpty() }?.let(WrappedSlide::MostRevisited)
 }
 
+private fun sourcesSlide(library: YearLibrary, statistics: LifetimeStatistics): WrappedSlide.Sources? {
+    val savedBySource = library.savedAt.keys.groupingBy(PostId::source).eachCount()
+    val watchedRows = rankedSourceCounts(statistics.watchedBySource)
+    val savedRows = rankedSourceCounts(savedBySource.mapValues { it.value.toLong() })
+    if (watchedRows.isEmpty() && savedRows.isEmpty()) return null
+    val topPostsBySource = library.rankedSavedPosts
+        .groupBy(PostId::source)
+        .entries
+        .sortedWith(
+            compareByDescending<Map.Entry<SourceKey, List<PostId>>> {
+                saturatingAdd((statistics.watchedBySource[it.key] ?: 0L).coerceAtLeast(0L), it.value.size.toLong())
+            }
+                .thenByDescending { it.value.size }
+                .thenBy { it.key.id },
+        )
+        .take(SOURCE_HIGHLIGHT_POSTS)
+        .map { (source, ids) ->
+            WrappedSourceHighlight(
+                source = source,
+                topPost = library.featured(ids.first()),
+                savedCount = savedBySource[source] ?: ids.size,
+                watchedCount = statistics.watchedBySource[source] ?: 0L,
+            )
+        }
+    return WrappedSlide.Sources(watchedRows, savedRows, topPostsBySource)
+}
+
+private fun rankedSourceCounts(counts: Map<SourceKey, Long>): List<WrappedSourceCount> {
+    val positive = counts.filterValues { it > 0L }
+    val total = positive.values.sumOf(Long::toDouble)
+    if (total <= 0.0) return emptyList()
+    return positive.entries
+        .sortedWith(compareByDescending<Map.Entry<SourceKey, Long>> { it.value }.thenBy { it.key.id })
+        .take(TOP_SOURCES)
+        .map { (source, count) -> WrappedSourceCount(source, count, ((count.toDouble() * 100.0) / total).roundToInt()) }
+}
+
 private fun seriesSlide(
     kind: SeriesKind,
     activity: List<SeriesYearActivity>,
@@ -383,6 +425,15 @@ private fun seriesSlide(
         .groupBy(String::lowercase)
         .entries.sortedWith(compareByDescending<Map.Entry<String, List<String>>> { it.value.size }.thenBy { it.key })
         .take(SERIES_GENRES).map { it.value.first() }
+    val estimatedTimeMs = if (kind == SeriesKind.ANIME) {
+        ofKind.asSequence()
+            .flatMap { it.readEntriesInYear.asSequence() }
+            .mapNotNull { entry -> entry.length?.takeIf { ms -> ms in 1L..MAX_ANIME_EPISODE_MS } }
+            .fold(0L, ::saturatingAdd)
+            .takeIf { it > 0L }
+    } else {
+        null
+    }
     return WrappedSlide.SeriesHistory(
         kind = kind,
         entriesRead = entriesRead,
@@ -391,6 +442,7 @@ private fun seriesSlide(
         runnersUp = ranked.drop(1).take(SERIES_RUNNERS_UP),
         topGenres = genres,
         timeMs = timeMs.takeIf { it > 0L },
+        estimatedTimeMs = estimatedTimeMs,
         sharedAcrossProfiles = !isPrimaryProfile,
     )
 }
@@ -453,15 +505,20 @@ internal fun localDate(epochMs: Long, zoneId: ZoneId): LocalDate = Instant.ofEpo
 
 private fun percentageOf(count: Int, total: Int): Int = if (total <= 0) 0 else (count * 100.0 / total).roundToInt()
 
+private fun saturatingAdd(first: Long, second: Long): Long = if (first > Long.MAX_VALUE - second) Long.MAX_VALUE else first + second
+
 private const val COVER_POSTS = 6
 private const val COVERAGE_GRACE_DAY = 15
 private const val MIN_STREAK_DAYS = 3
 private const val BULK_WINDOW_MS = 60_000L
 private const val BULK_IMPORT_MIN_ITEMS = 20
-private const val CODEX_RUNNERS_UP = 3
+private const val CODEX_RUNNERS_UP = 4
 private const val CODEX_COVER_POSTS = 3
 private const val REVISITED_POSTS = 4
-private const val SERIES_RUNNERS_UP = 3
+private const val TOP_SOURCES = 5
+private const val SOURCE_HIGHLIGHT_POSTS = 4
+private const val SERIES_RUNNERS_UP = 9
 private const val SERIES_GENRES = 4
+private const val MAX_ANIME_EPISODE_MS = 12L * 60L * 60L * 1_000L
 private const val SUMMARY_ART_POSTS = 4
 private const val SUMMARY_TAGS = 3

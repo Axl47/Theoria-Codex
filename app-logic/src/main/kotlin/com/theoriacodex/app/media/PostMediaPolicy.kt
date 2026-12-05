@@ -132,8 +132,7 @@ fun isPixivUgoiraMedia(post: Post, media: ImageRef): Boolean {
 }
 
 fun isAnimatedPost(post: Post): Boolean {
-    if (post.id.source in VIDEO_SOURCES) return true
-    if (isPixivUgoiraPost(post)) return true
+    if (post.isVideo || isPixivUgoiraPost(post)) return true
     return post.mediaRefs().any { ref ->
         when (mediaKind(ref)) {
             PostMediaKind.UGOIRA, PostMediaKind.VIDEO -> true
@@ -148,13 +147,11 @@ enum class PostFormat { STILL, VIDEO, ANIMATED, GALLERY }
 fun postFormat(post: Post): PostFormat = when {
     (post.mediaCount ?: post.media.size) > 1 || post.galleryLengthUnknown -> PostFormat.GALLERY
     !isAnimatedPost(post) -> PostFormat.STILL
-    post.id.source in VIDEO_SOURCES -> PostFormat.VIDEO
+    post.isVideo -> PostFormat.VIDEO
     isPixivUgoiraPost(post) -> PostFormat.ANIMATED
     post.mediaRefs().any { mediaKind(it) == PostMediaKind.VIDEO } -> PostFormat.VIDEO
     else -> PostFormat.ANIMATED
 }
-
-private val VIDEO_SOURCES = setOf(SourceKey.RULE34VIDEO, SourceKey.RULE34GEN, SourceKey.IWARA)
 
 private fun Post.mediaRefs(): List<ImageRef> = buildList {
     add(preview)

@@ -75,7 +75,7 @@ private fun parseNhentaiImages(raw: JsonObject, mediaId: String): NhentaiGallery
     val oldCover = oldImages?.optionalJsonObject("cover")
     val oldPages = oldImages?.optionalJsonArray("pages").elementsOrEmpty()
     val newPages = raw.optionalJsonArray("pages").elementsOrEmpty()
-    val pages = if (newPages.isNotEmpty()) newPages else oldPages
+    val pages = (if (newPages.isNotEmpty()) newPages else oldPages).sortedWithPageNumber()
 
     val oldThumbExt = imageExtension(oldThumbnail?.get("t").asStringOrNull())
     val oldCoverExt = imageExtension(oldCover?.get("t").asStringOrNull())
@@ -95,10 +95,13 @@ private fun parseNhentaiImages(raw: JsonObject, mediaId: String): NhentaiGallery
         localPath = null,
         mime = mimeFromFileExt(newCoverPath?.substringAfterLast('.') ?: oldCoverExt),
     )
+    val hasCover = raw.has("cover") || oldCover != null
 
     val mediaRefs = when {
+        pageRefs.isNotEmpty() && hasCover ->
+            listOf(pageRefs.first().copy(progressiveUrls = listOf(coverUrl))) + pageRefs.drop(1)
         pageRefs.isNotEmpty() -> pageRefs
-        raw.has("cover") || oldCover != null -> listOf(fallbackCoverRef)
+        hasCover -> listOf(fallbackCoverRef)
         else -> emptyList()
     }
 
@@ -117,21 +120,31 @@ private fun parseNhentaiImages(raw: JsonObject, mediaId: String): NhentaiGallery
         else -> null
     }
 
+    val size = pages.firstOrNull(JsonElement::isJsonObject)?.asJsonObject.imageSize()
+        ?: (raw.optionalJsonObject("cover") ?: oldCover).imageSize()
+        ?: (raw.optionalJsonObject("thumbnail") ?: oldThumbnail).imageSize()
+        ?: imageSize(raw.get("thumbnail_width"), raw.get("thumbnail_height"))
+
     return NhentaiGalleryImages(
         preview = previewRef,
         media = mediaRefs,
         count = mediaCount,
-        width = raw.get("thumbnail_width").asIntOrNull()
-            ?: oldThumbnail?.get("w").asIntOrNull()
-            ?: oldCover?.get("w").asIntOrNull(),
-        height = raw.get("thumbnail_height").asIntOrNull()
-            ?: oldThumbnail?.get("h").asIntOrNull()
-            ?: oldCover?.get("h").asIntOrNull(),
+        width = size?.first,
+        height = size?.second,
     )
 }
 
+private fun JsonObject?.imageSize(): Pair<Int, Int>? =
+    this?.let { image -> imageSize(image.get("width") ?: image.get("w"), image.get("height") ?: image.get("h")) }
+
+private fun imageSize(width: JsonElement?, height: JsonElement?): Pair<Int, Int>? {
+    val parsedWidth = width.asIntOrNull()?.takeIf { it > 0 } ?: return null
+    val parsedHeight = height.asIntOrNull()?.takeIf { it > 0 } ?: return null
+    return parsedWidth to parsedHeight
+}
+
 private fun parseNhentaiPages(pages: List<JsonElement>, mediaId: String): List<ImageRef> {
-    return pages.sortedWithPageNumber().mapIndexedNotNull { index, pageElement ->
+    return pages.mapIndexedNotNull { index, pageElement ->
         val page = pageElement.takeIf(JsonElement::isJsonObject)?.asJsonObject ?: return@mapIndexedNotNull null
         val path = page.get("path").asStringOrNull()
         val ext = imageExtension(path?.substringAfterLast('.') ?: page.get("t").asStringOrNull())

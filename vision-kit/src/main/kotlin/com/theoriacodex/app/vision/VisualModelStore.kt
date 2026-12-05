@@ -59,6 +59,12 @@ class VisualModelStore(
     private val lock = Mutex()
     private var download: Job? = null
 
+    init {
+        scope.launch(Dispatchers.IO) {
+            root.listFiles { file -> file.isDirectory && file != directory }?.forEach(File::deleteRecursively)
+        }
+    }
+
     val id: String get() = spec.id
     val totalBytes: Long get() = spec.totalBytes
     val states: StateFlow<ModelState> = state.asStateFlow()

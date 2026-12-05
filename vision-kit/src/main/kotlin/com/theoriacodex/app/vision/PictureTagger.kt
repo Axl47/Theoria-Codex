@@ -4,6 +4,7 @@ import com.theoriacodex.data.repository.PictureVision
 import com.theoriacodex.data.repository.VisionCommit
 import com.theoriacodex.data.repository.VisionFrames
 import com.theoriacodex.data.repository.VisualSignatureRepository
+import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.Post
@@ -55,6 +56,7 @@ class PictureTagger(
     private var vocabulary: TagVocabulary? = null
     private val holder = PictureModelHolder(scope) { openModel(store.modelFile, checkNotNull(vocabulary).size) }
     private val session = SessionAnalyses()
+    private val looks = SharedFlights<PostId, PictureResult>(scope)
 
     private val commits = Mutex()
     private val current: Boolean get() = store.states.value == ModelState.Ready
@@ -95,8 +97,15 @@ class PictureTagger(
     suspend fun analyze(post: Post, remember: Boolean = true): PictureResult {
         session[post.id]?.let { return it }
         if (!ready.value) return PictureResult.Unavailable
-        val result = if (!pictures.hasStill(post)) PictureResult.Unanalysable else read(post)
-        if (!remember || result == PictureResult.Unavailable || result == PictureResult.Unreachable) return result
+        return when {
+            !pictures.hasStill(post) -> if (remember) remember(post, PictureResult.Unanalysable) else PictureResult.Unanalysable
+            remember -> looks.share(post.id) { session[post.id] ?: remember(post, read(post)) }
+            else -> read(post)
+        }
+    }
+
+    private suspend fun remember(post: Post, result: PictureResult): PictureResult {
+        if (result == PictureResult.Unavailable || result == PictureResult.Unreachable) return result
         return commits.withLock {
             if (current) result.also { session[post.id] = result } else PictureResult.Unavailable
         }

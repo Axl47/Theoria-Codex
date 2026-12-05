@@ -12,6 +12,7 @@ Source ids, query hashes and post records are stored in Room, JSON stores, backu
 - `QueryHash` adds the media part only when set, so queries stored before the field keep their hash; the `v3` hash format must not change.
 - `Query.minScore` is a retired filter kept so stored queries still decode and hash; sources ignore it, and reading it needs `@OptIn(RetiredQueryField::class)`, taken only by the query stores and the hash. `includeTerms` is derived during construction so `copy` cannot change it independently of the groups.
 - `withInferredGalleryLength` sets the unknown-length flag on nhentai/Hitomi records and Codex shares that predate it.
+- `withInferredVideo` sets `isVideo` on Iwara, Rule34Video and Rule34Gen records and Codex shares that predate it, since those sites list only videos ([0074](0074-media-quality-and-kind.md)).
 
 ## Consequences
 
@@ -22,7 +23,7 @@ Removing a legacy field needs a migration of stored queries and a new hash versi
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/SourceKey.kt`: `SourceKey`, `parse`, `parseOrThrow`, `of`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/query/QueryHash.kt`: `QueryHash`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Query.kt`: `Query.minScore`, `includeTerms`
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`: `withInferredGalleryLength`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`: `withInferredGalleryLength`, `withInferredVideo`
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/query/QueryHashTest.kt`: stored-hash test
 
 ## Guarded by
@@ -32,5 +33,5 @@ Removing a legacy field needs a migration of stored queries and a new hash versi
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/query/QueryHashTest.kt`: `media filter adds to the hash only when animated (ADR 0009)`, `a stored query with a retired minimum score keeps its hash (ADR 0009)`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Query.kt`: `@RetiredQueryField val minScore: Int?,`, `level = RequiresOptIn.Level.ERROR`
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/model/FacetedDomainModelsTest.kt`: `copying a query's groups recomputes its include terms (ADR 0009)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/storage/PostStorageRecordsTest.kt`: `nhentai and hitomi listings saved before the gallery flag read as galleries of unknown length (ADR 0009)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/storage/PostStorageRecordsTest.kt`: `nhentai and hitomi listings saved before the gallery flag read as galleries of unknown length (ADR 0009)`, `iwara and kvs listings saved before the video flag read as videos, and other records stay as they were (ADR 0009)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexShareModelsTest.kt`: `a shared gallery listing with no pages reads as a gallery of unknown length (ADR 0009)`

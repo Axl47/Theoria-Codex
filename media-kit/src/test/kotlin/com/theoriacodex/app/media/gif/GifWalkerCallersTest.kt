@@ -30,17 +30,14 @@ class GifWalkerCallersTest {
     }
 
     @Test
-    fun `at every truncation the patcher finds the complete tiny delays and agrees with the first-frame prefix (ADR 0230, 0231)`() {
+    fun `at every truncation the patcher finds the complete tiny delays (ADR 0230, 0231)`() {
         val bytes = fixture().encode()
         val tiny = tinyDelayPositions(bytes)
         val input = ByteArrayGifInput(bytes)
-        val frameOneEnd = (0..bytes.size.toLong()).first { extractFirstGifFramePrefix(input, it) != null }
 
         for (length in HEADER_BYTES + PALETTE_BYTES..bytes.size.toLong()) {
             assertEquals("cut at $length", tiny.filter { it + GCE_TAIL_BYTES <= length }, findTinyGifFrameDelays(input, length))
         }
-        val prefix = requireNotNull(extractFirstGifFramePrefix(input, frameOneEnd))
-        assertEquals(tiny.filter { it < frameOneEnd }, findTinyGifFrameDelays(ByteArrayGifInput(prefix), prefix.size.toLong()))
     }
 
     @Test

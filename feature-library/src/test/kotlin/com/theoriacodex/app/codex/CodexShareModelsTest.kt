@@ -138,6 +138,8 @@ class CodexShareModelsTest {
 
         assertTrue(restored("nhentai").galleryLengthUnknown)
         assertFalse(restored("gelbooru").galleryLengthUnknown)
+        assertTrue(restored("iwara").isVideo)
+        assertFalse(restored("gelbooru").isVideo)
     }
 
     @Test

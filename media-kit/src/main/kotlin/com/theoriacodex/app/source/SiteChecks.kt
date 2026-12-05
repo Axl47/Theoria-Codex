@@ -30,13 +30,13 @@ import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.ui.components.AnnouncedText
 import com.theoriacodex.app.ui.components.BrowserPage
 import com.theoriacodex.app.ui.components.rememberBrowserState
+import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.BrowserCookieStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,10 +51,10 @@ data class SiteCheckTarget(
 )
 
 @Stable
-class OpenSiteCheck internal constructor(val target: SiteCheckTarget) {
+class OpenSiteCheck internal constructor(val target: SiteCheckTarget, scope: CoroutineScope) {
     var stillRefused by mutableStateOf(false)
         internal set
-    internal var job: Job? = null
+    internal val job = SoleJob(scope)
     internal var pending: PageLoad? = null
 
     internal var refusedCookies: Cookies? = null
@@ -77,9 +77,13 @@ class SiteChecks(
     var opened by mutableStateOf<OpenSiteCheck?>(null)
         private set
 
-    fun open(source: SourceKey, then: suspend (userAgent: String) -> Unit = {}) {
-        val target = targetFor(source) ?: return
-        open(
+    private var request = 0
+
+    suspend fun open(source: SourceKey, then: suspend (userAgent: String) -> Unit = {}): OpenSiteCheck? {
+        val requested = ++request
+        val target = withContext(io) { targetFor(source) } ?: return null
+        if (requested != request) return null
+        return open(
             target.copy(
                 complete = { userAgent ->
                     target.complete(userAgent)
@@ -89,15 +93,16 @@ class SiteChecks(
         )
     }
 
-    fun open(target: SiteCheckTarget) {
+    fun open(target: SiteCheckTarget): OpenSiteCheck {
         close()
         shown(target)
-        opened = OpenSiteCheck(target)
+        return OpenSiteCheck(target, scope).also { opened = it }
     }
 
     fun close() {
+        request++
         val check = opened ?: return
-        check.job?.cancel()
+        check.job.cancel()
         end(check)
         check.target.dismissed()
     }
@@ -105,8 +110,7 @@ class SiteChecks(
     fun pageLoaded(check: OpenSiteCheck, userAgent: String, letThrough: Boolean) {
         if (opened !== check) return
         check.pending = PageLoad(userAgent, letThrough)
-        if (check.job?.isActive == true) return
-        check.job = scope.launch {
+        check.job.launchIfIdle {
             while (opened === check) {
                 val load = check.pending ?: break
                 check.pending = null

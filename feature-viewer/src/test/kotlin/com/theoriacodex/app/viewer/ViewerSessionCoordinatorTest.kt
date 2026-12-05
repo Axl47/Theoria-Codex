@@ -24,9 +24,9 @@ class ViewerSessionCoordinatorTest {
     fun `requires lazy media resolution for unresolved gallery and video source posts`() {
         assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.NHENTAI, full = null, media = emptyList())))
         assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.HITOMI, full = null, media = emptyList())))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.IWARA, full = null, media = emptyList())))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34VIDEO, full = null, media = emptyList())))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34GEN, full = null, media = emptyList())))
+        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.IWARA, full = null, media = emptyList()).copy(isVideo = true)))
+        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34VIDEO, full = null, media = emptyList()).copy(isVideo = true)))
+        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34GEN, full = null, media = emptyList()).copy(isVideo = true)))
     }
 
     @Test
@@ -252,7 +252,10 @@ class ViewerSessionCoordinatorTest {
         val episode = samplePost(SourceKey.PIXIV, preview = blank, full = blank.copy(mime = "video/mp4", streams = listOf(MediaStream("https://example.test/e.m3u8", "A"))))
 
         assertTrue(listOf(local, remote, progressive, preview, episode).all(::hasUsableViewerMedia))
-        assertFalse(hasUsableViewerMedia(samplePost(SourceKey.PIXIV, preview = blank, full = null)))
+        val mediaLess = samplePost(SourceKey.PIXIV, preview = blank, full = null)
+        assertFalse(hasUsableViewerMedia(mediaLess))
+        assertTrue(requiresViewerPostResolution(mediaLess, ViewerStreamSource.RECENTS))
+        assertTrue(requiresViewerPostResolution(mediaLess.copy(id = PostId(SourceKey.DANBOORU, "2")), ViewerStreamSource.RECENTS))
     }
 
     @Test

@@ -44,6 +44,7 @@ class CodexShareGoldenTest {
             creatorProfiles = listOf(profile),
             durationMs = 4L,
             mediaCount = 5,
+            isVideo = true,
         )
         val full = CodexShareFile(2, TITLE, listOf(CodexSharePost("PIXIV", "42", snapshot)))
         assertStoredFormat(golden("full.json") to full)

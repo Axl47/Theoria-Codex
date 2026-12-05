@@ -13,6 +13,8 @@ import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.SettingChoice
 import com.theoriacodex.data.repository.SettingToggle
 import com.theoriacodex.data.storage.CorruptionRecovery
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -31,6 +33,11 @@ class StatsActions(
     val previewPost: suspend (PostId) -> Post? = { null },
     val download: suspend (StatsShareFile) -> Unit = {},
     val pixivUgoiraClient: PixivUgoiraClient? = null,
+    val openPosts: suspend (List<PostId>, Int) -> Unit = { ids, index -> ids.getOrNull(index)?.let { openPost(it) } },
+    val openCreator: (CreatorProfile) -> Unit = {},
+    val canOpenCreator: (CreatorProfile) -> Boolean = { true },
+    val resolveLivePost: suspend (PostId) -> Post? = previewPost,
+    val recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
 )
 
 class StatsWrappedEntry(

@@ -1,6 +1,7 @@
 package com.theoriacodex.app.statistics
 
 import com.theoriacodex.app.media.PostFormat
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
@@ -38,19 +39,16 @@ sealed interface WrappedSlide {
         val coverage: WrappedCoverage,
     ) : WrappedSlide
 
-    data class Rhythm(
+    data class ArchivingRhythm(
+        val savedPostCount: Int,
+        val likedPostCount: Int,
+        val codicesCreated: Int,
+        val bookends: WrappedBookends?,
         val monthlySaves: List<Int>,
         val busiestMonth: Month?,
         val busiestDay: WrappedDayCount?,
         val longestStreak: WrappedStreak?,
         val streakFromPartialDailyHistory: Boolean,
-    ) : WrappedSlide
-
-    data class Archiving(
-        val savedPostCount: Int,
-        val likedPostCount: Int,
-        val codicesCreated: Int,
-        val bookends: WrappedBookends?,
     ) : WrappedSlide
 
     data class MediaMix(
@@ -65,10 +63,15 @@ sealed interface WrappedSlide {
 
     data class MostRevisited(val posts: List<WrappedRevisitedPost>) : WrappedSlide
 
+    data class Sources(
+        val watchedSources: List<WrappedSourceCount>,
+        val savedSources: List<WrappedSourceCount>,
+        val topPostsBySource: List<WrappedSourceHighlight>,
+    ) : WrappedSlide
+
     data class Tags(
         val distinctiveTags: List<WrappedTag>,
         val topCreator: WrappedCreator?,
-        val sourceContrast: WrappedSourceContrast?,
         val quarters: List<WrappedQuarterTag>,
     ) : WrappedSlide
 
@@ -80,6 +83,7 @@ sealed interface WrappedSlide {
         val runnersUp: List<WrappedSeriesHighlight>,
         val topGenres: List<String>,
         val timeMs: Long?,
+        val estimatedTimeMs: Long? = null,
         val sharedAcrossProfiles: Boolean,
     ) : WrappedSlide
 
@@ -149,9 +153,21 @@ data class WrappedRevisitedPost(
 
 data class WrappedTag(val tag: String, val source: SourceKey, val postCount: Int)
 
-data class WrappedCreator(val name: String, val postCount: Int)
+data class WrappedCreator(
+    val name: String,
+    val postCount: Int,
+    val source: SourceKey? = null,
+    val profile: CreatorProfile? = null,
+)
 
-data class WrappedSourceContrast(val watched: SourceKey, val saved: SourceKey)
+data class WrappedSourceCount(val source: SourceKey, val count: Long, val percentage: Int)
+
+data class WrappedSourceHighlight(
+    val source: SourceKey,
+    val topPost: WrappedFeaturedPost,
+    val savedCount: Int,
+    val watchedCount: Long,
+)
 
 data class WrappedQuarterTag(val quarter: Int, val tag: String, val postCount: Int)
 

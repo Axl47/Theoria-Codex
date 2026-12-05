@@ -88,6 +88,7 @@ import com.theoriacodex.app.ui.routes.PendingRouteActions
 import com.theoriacodex.app.ui.routes.RouteOwnerSlot
 import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.series.openShareLink
+import com.theoriacodex.app.ui.routes.STATS_LIST_QUERY_HASH_PREFIX
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerSession
@@ -676,9 +677,34 @@ internal class TheoriaShell(
         }
     }
 
+    suspend fun openStatisticsPosts(postIds: List<PostId>, startIndex: Int) {
+        val targetId = postIds.getOrNull(startIndex) ?: postIds.firstOrNull() ?: return
+        val targetPost = data.codexRepository.getPost(targetId)
+            ?: runCatchingPreservingCancellation { viewerRouteWorkflow.resolvePost(targetId, ViewerStreamSource.RECENTS) }.getOrNull()
+        if (targetPost == null) {
+            snackbarHostState.showSnackbar("This post could not be opened. Try again.")
+            return
+        }
+        val posts = postIds.distinct().mapNotNull { id ->
+            when {
+                id == targetId -> targetPost
+                else -> data.codexRepository.getPost(id) ?: viewerRouteWorkflow.sparseRemotePost(id)
+            }
+        }
+        val selected = posts.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
+        openViewerSession("$STATS_LIST_QUERY_HASH_PREFIX${statisticsPostKey(targetId)}", posts, startIndex = selected)
+    }
+
     suspend fun previewStatisticsPost(postId: PostId): Post? = runCatchingPreservingCancellation {
         data.codexRepository.getPost(postId) ?: viewerRouteWorkflow.resolvePostWithoutSaving(postId)
     }.getOrNull()
+
+    suspend fun refreshStatisticsPost(postId: PostId): Post? = runCatchingPreservingCancellation {
+        viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.RECENTS)
+    }.getOrNull()
+
+    suspend fun recoverStatisticsMedia(post: Post, failed: com.theoriacodex.domain.model.ImageRef): Post? =
+        viewerRouteWorkflow.recoverMedia(post, failed, ViewerStreamSource.RECENTS)
 }
 
 @Composable
