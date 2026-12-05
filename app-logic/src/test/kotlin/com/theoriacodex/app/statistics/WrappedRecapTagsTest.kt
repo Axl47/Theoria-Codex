@@ -70,7 +70,11 @@ class WrappedRecapTagsTest {
             still("a4").byArtist("Solo Artist") to at(3, 4),
         )
 
-        assertEquals(WrappedCreator("Ink Wash", 3), inputs.build().slide<WrappedSlide.Tags>()!!.topCreator)
+        val creator = inputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals("Ink Wash", creator.name)
+        assertEquals(3, creator.postCount)
+        assertEquals(SourceKey.GELBOORU, creator.source)
+        assertEquals(CreatorProfile(SourceKey.GELBOORU, "Ink Wash"), creator.profile)
     }
 
     @Test
@@ -86,19 +90,22 @@ class WrappedRecapTagsTest {
             still("g4").copy(creatorProfiles = listOf(legacy)) to at(2, 4),
         )
 
-        assertEquals(WrappedCreator("ink_wash", 2), inputs.build().slide<WrappedSlide.Tags>()!!.topCreator)
+        val creator = inputs.build().slide<WrappedSlide.Tags>()!!.topCreator!!
+        assertEquals("ink_wash", creator.name)
+        assertEquals(2, creator.postCount)
+        assertEquals(SourceKey.GELBOORU, creator.source)
+        assertEquals("ink_wash", creator.profile?.uploadsQuery)
     }
 
     @Test
-    fun `watched and saved sources are contrasted when both exist`() {
+    fun `sources slide lists watched and saved counts separately`() {
         val inputs = WrappedInputs(statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.PIXIV to 50L, SourceKey.GELBOORU to 10L)))
         inputs.save("c1", still("p1") to at(2, 1))
 
-        val slide = inputs.build().slide<WrappedSlide.Tags>()!!
+        val slide = inputs.build().slide<WrappedSlide.Sources>()!!
 
-        assertEquals(WrappedSourceContrast(watched = SourceKey.PIXIV, saved = SourceKey.GELBOORU), slide.sourceContrast)
-
-        inputs.statistics = LifetimeStatistics(watchedBySource = mapOf(SourceKey.GELBOORU to 10L))
+        assertEquals(SourceKey.PIXIV, slide.watchedSources.first().source)
+        assertEquals(SourceKey.GELBOORU, slide.savedSources.first().source)
         assertNull(inputs.build().slide<WrappedSlide.Tags>())
     }
 

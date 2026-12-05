@@ -123,13 +123,12 @@ fun StatsScreen(
     when {
         open != null -> {
             val environment = rememberFeedCardEnvironment(
-                actions.pixivUgoiraClient, emptySet(), emptyMap(), FeedDurations.NONE, null, resolvePostById = actions.previewPost,
+                actions.pixivUgoiraClient, emptySet(), emptyMap(), FeedDurations.NONE, null, resolvePostById = actions.resolveLivePost,
             )
+            val openPosts = rememberPostsOpener(actions.openPosts)
             WrappedRecapScreen(
-                open.recap, environment, onOpenPost,
-                onCompareYear = { comparingYear = it },
-                initialPage = open.page,
-                onPageChanged = { onAction(SettingsAction.SetWrappedPage(it)) },
+                open.recap, environment, openPosts, actions.openCreator, { comparingYear = it }, actions.recoverPostMedia,
+                initialPage = open.page, onPageChanged = { onAction(SettingsAction.SetWrappedPage(it)) },
             ) {
                 comparingYear = null
                 onAction(SettingsAction.SetOpenWrapped(null))
@@ -182,6 +181,18 @@ fun rememberPostOpener(openPost: suspend (PostId) -> Unit): (PostId) -> Unit {
         if (!opening) {
             opening = true
             scope.launch { try { openPost(postId) } finally { opening = false } }
+        }
+    }
+}
+
+@Composable
+private fun rememberPostsOpener(openPosts: suspend (List<PostId>, Int) -> Unit): (List<PostId>, Int) -> Unit {
+    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf(false) }
+    return { postIds, index ->
+        if (!opening) {
+            opening = true
+            scope.launch { try { openPosts(postIds, index) } finally { opening = false } }
         }
     }
 }

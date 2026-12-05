@@ -676,9 +676,33 @@ internal class TheoriaShell(
         }
     }
 
+    suspend fun openStatisticsPosts(postIds: List<PostId>, startIndex: Int) {
+        val targetId = postIds.getOrNull(startIndex) ?: postIds.firstOrNull() ?: return
+        val posts = postIds.distinct().mapNotNull { id ->
+            data.codexRepository.getPost(id) ?: if (id == targetId) {
+                runCatchingPreservingCancellation { viewerRouteWorkflow.resolvePost(id, ViewerStreamSource.RECENTS) }.getOrNull()
+            } else {
+                null
+            }
+        }
+        val selected = posts.indexOfFirst { it.id == targetId }
+        if (selected < 0) {
+            snackbarHostState.showSnackbar("This post could not be opened. Try again.")
+            return
+        }
+        openViewerSession("stats-list:${statisticsPostKey(targetId)}", posts, startIndex = selected)
+    }
+
     suspend fun previewStatisticsPost(postId: PostId): Post? = runCatchingPreservingCancellation {
         data.codexRepository.getPost(postId) ?: viewerRouteWorkflow.resolvePostWithoutSaving(postId)
     }.getOrNull()
+
+    suspend fun refreshStatisticsPost(postId: PostId): Post? = runCatchingPreservingCancellation {
+        viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.RECENTS)
+    }.getOrNull()
+
+    suspend fun recoverStatisticsMedia(post: Post, failed: com.theoriacodex.domain.model.ImageRef): Post? =
+        viewerRouteWorkflow.recoverMedia(post, failed, ViewerStreamSource.RECENTS)
 }
 
 @Composable

@@ -119,7 +119,12 @@ internal suspend fun TheoriaShell.openSinglePostViewer(queryHash: String, initia
     openViewerSession(queryHash, listOf(post), initialMediaIndex)
 }
 
-internal suspend fun TheoriaShell.openViewerSession(queryHash: String, posts: List<Post>, initialMediaIndex: Int = 0) {
+internal suspend fun TheoriaShell.openViewerSession(
+    queryHash: String,
+    posts: List<Post>,
+    initialMediaIndex: Int = 0,
+    startIndex: Int = 0,
+) {
     data.fileMirrors.learn(posts)
     if (navigation.currentRoute == AppRoute.Viewer) {
         routes.viewer.current?.clearSession(retainPresentation = true)
@@ -128,11 +133,12 @@ internal suspend fun TheoriaShell.openViewerSession(queryHash: String, posts: Li
             val popped = navController.popBackStack()
         } while (popped && navController.currentDestination?.route == AppRoute.Viewer)
     }
+    val selected = startIndex.coerceIn(0, posts.lastIndex.coerceAtLeast(0))
     val session = ViewerSession(
         posts = posts,
-        context = ViewerLaunchContext(queryHash, 0, ViewerStreamSource.RECENTS, 0),
+        context = ViewerLaunchContext(queryHash, selected, ViewerStreamSource.RECENTS, 0),
         liveSearchBinding = false,
-        initialMediaIndices = posts.firstOrNull()?.let { first -> mapOf(first.id to initialMediaIndex) }.orEmpty(),
+        initialMediaIndices = posts.getOrNull(selected)?.let { current -> mapOf(current.id to initialMediaIndex) }.orEmpty(),
     )
     launchViewer(session, saveContext = true, singleTop = false)
 }

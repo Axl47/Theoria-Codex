@@ -1,6 +1,7 @@
 package com.theoriacodex.app.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -26,6 +31,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,6 +44,8 @@ import com.theoriacodex.app.statistics.WrappedFeaturedPost
 import com.theoriacodex.app.statistics.WrappedFormatShare
 import com.theoriacodex.app.statistics.WrappedSlide
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.time.LocalDate
 import java.time.Month
@@ -123,22 +134,38 @@ internal fun coverageLabel(coverage: WrappedCoverage): String? = when (coverage)
 }
 
 @Composable
-internal fun WrappedRhythmSlide(slide: WrappedSlide.Rhythm) {
+internal fun WrappedArchivingRhythmSlide(
+    slide: WrappedSlide.ArchivingRhythm,
+    environment: FeedCardEnvironment,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
+) {
+    var selectedMonth by rememberSaveable(slide.busiestMonth) { mutableStateOf(slide.busiestMonth) }
+    val locale = LocalConfiguration.current.locales[0]
     WrappedSlideColumn {
-        WrappedSlideTitle("Saving rhythm")
-        slide.busiestMonth?.let { month ->
-            val locale = LocalConfiguration.current.locales[0]
-            val saves = slide.monthlySaves.getOrElse(month.value - 1) { 0 }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "Busiest in ${month.getDisplayName(DateTextStyle.FULL, locale)}",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                WrappedCaption("${formatCount(saves)} ${plural(saves, "save")}")
+        WrappedSlideTitle("Saving rhythm & archive")
+        if (slide.savedPostCount > 0) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WrappedStatTile(formatCount(slide.savedPostCount), "Saved", Modifier.weight(1f))
+                WrappedStatTile(formatCount(slide.likedPostCount), "Liked, of saved", Modifier.weight(1f))
+                WrappedStatTile(formatCount(slide.codicesCreated), "New Codices", Modifier.weight(1f))
             }
         }
-        if (slide.monthlySaves.any { it > 0 }) WrappedMonthChart(slide.monthlySaves, slide.busiestMonth)
+        if (slide.monthlySaves.any { it > 0 }) {
+            selectedMonth?.let { month ->
+                val saves = slide.monthlySaves.getOrElse(month.value - 1) { 0 }
+                val heading = if (month == slide.busiestMonth) {
+                    "Busiest in ${month.getDisplayName(DateTextStyle.FULL, locale)}"
+                } else {
+                    month.getDisplayName(DateTextStyle.FULL, locale)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(heading, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                    WrappedCaption("${formatCount(saves)} ${plural(saves, "save")}")
+                }
+            }
+            WrappedMonthChart(slide.monthlySaves, slide.busiestMonth, selectedMonth) { selectedMonth = it }
+        }
         Column {
             slide.busiestDay?.let { day ->
                 WrappedHairlineRow("Busiest day", "${day.date.wrappedShortDate()} · ${formatCount(day.count)} ${plural(day.count, "save")}")
@@ -150,29 +177,53 @@ internal fun WrappedRhythmSlide(slide: WrappedSlide.Rhythm) {
         if (slide.longestStreak != null && slide.streakFromPartialDailyHistory) {
             WrappedCaption("Daily history covers part of the year")
         }
+        slide.bookends?.let { WrappedBookendsRow(it, environment, onOpenPosts, recoverPostMedia) }
     }
 }
 
 @Composable
-private fun WrappedMonthChart(monthlySaves: List<Int>, peak: Month?) {
+private fun WrappedMonthChart(
+    monthlySaves: List<Int>,
+    peak: Month?,
+    selectedMonth: Month?,
+    onSelect: (Month) -> Unit,
+) {
     val locale = LocalConfiguration.current.locales[0]
     val max = monthlySaves.maxOrNull()?.coerceAtLeast(1) ?: 1
     Row(Modifier.fillMaxWidth().height(MONTH_CHART_HEIGHT), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Month.entries.forEach { month ->
             val saves = monthlySaves.getOrElse(month.value - 1) { 0 }
-            val color = if (month == peak) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            val isSelected = month == selectedMonth
+            val barColor = when {
+                isSelected -> MaterialTheme.colorScheme.primary
+                month == peak -> MaterialTheme.colorScheme.primary.copy(alpha = PEAK_UNSELECTED_ALPHA)
+                else -> MaterialTheme.colorScheme.surfaceVariant
+            }
+            val labelColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("wrapped-month-${month.value}")
+                    .semantics {
+                        contentDescription = "${month.getDisplayName(DateTextStyle.FULL, locale)}: $saves ${plural(saves, "save")}"
+                        selected = isSelected
+                    }
+                    .clickable(role = Role.Tab) { onSelect(month) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                     Box(
                         Modifier.fillMaxWidth().fillMaxHeight((saves.toFloat() / max).coerceAtLeast(MIN_BAR_FRACTION))
-                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(color),
+                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(barColor),
                     )
                 }
                 Text(
                     month.getDisplayName(DateTextStyle.NARROW, locale),
                     Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (month == peak) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = labelColor,
                 )
             }
         }
@@ -180,23 +231,22 @@ private fun WrappedMonthChart(monthlySaves: List<Int>, peak: Month?) {
 }
 
 @Composable
-internal fun WrappedArchivingSlide(slide: WrappedSlide.Archiving, environment: FeedCardEnvironment, onOpenPost: (PostId) -> Unit) {
-    WrappedSlideColumn {
-        WrappedSlideTitle("What you archived")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WrappedStatTile(formatCount(slide.savedPostCount), "Saved", Modifier.weight(1f))
-            WrappedStatTile(formatCount(slide.likedPostCount), "Liked, of saved", Modifier.weight(1f))
-            WrappedStatTile(formatCount(slide.codicesCreated), "New Codices", Modifier.weight(1f))
-        }
-        slide.bookends?.let { WrappedBookendsRow(it, environment, onOpenPost) }
-    }
-}
-
-@Composable
-private fun WrappedBookendsRow(bookends: WrappedBookends, environment: FeedCardEnvironment, onOpenPost: (PostId) -> Unit) {
+private fun WrappedBookendsRow(
+    bookends: WrappedBookends,
+    environment: FeedCardEnvironment,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
+) {
+    val posts = listOf(bookends.first, bookends.latest)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        WrappedBookend("First save", bookends.first, bookends.firstSavedOn, environment, onOpenPost, Modifier.weight(1f))
-        WrappedBookend("Latest save", bookends.latest, bookends.latestSavedOn, environment, onOpenPost, Modifier.weight(1f))
+        WrappedBookend(
+            "First save", bookends.first, bookends.firstSavedOn, environment,
+            wrappedOpenAction(posts, 0, onOpenPosts), recoverPostMedia, Modifier.weight(1f),
+        )
+        WrappedBookend(
+            "Latest save", bookends.latest, bookends.latestSavedOn, environment,
+            wrappedOpenAction(posts, 1, onOpenPosts), recoverPostMedia, Modifier.weight(1f),
+        )
     }
 }
 
@@ -206,19 +256,29 @@ private fun WrappedBookend(
     featured: WrappedFeaturedPost,
     savedOn: LocalDate,
     environment: FeedCardEnvironment,
-    onOpenPost: (PostId) -> Unit,
+    onOpen: (() -> Unit)?,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
     modifier: Modifier,
 ) {
-    val postId = wrappedPostId(featured)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        WrappedPostMedia(featured, environment, postId?.let { { onOpenPost(it) } }, Modifier.fillMaxWidth().aspectRatio(BOOKEND_ASPECT))
+        WrappedPostMedia(
+            featured, environment, onOpen,
+            Modifier.fillMaxWidth().aspectRatio(BOOKEND_ASPECT),
+            recoverPostMedia = recoverPostMedia,
+        )
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
         WrappedCaption(savedOn.wrappedShortDate())
     }
 }
 
 @Composable
-internal fun WrappedMediaMixSlide(slide: WrappedSlide.MediaMix, environment: FeedCardEnvironment, onOpenPost: (PostId) -> Unit) {
+internal fun WrappedMediaMixSlide(
+    slide: WrappedSlide.MediaMix,
+    environment: FeedCardEnvironment,
+    onOpenPosts: (List<PostId>, Int) -> Unit,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
+) {
+    val featuredPosts = slide.formats.map(WrappedFormatShare::topPost)
     WrappedSlideColumn {
         WrappedSlideTitle("Media mix")
         WrappedSegmentedBar(slide.formats.map { it.format.wrappedColor to it.count.toLong() })
@@ -232,9 +292,14 @@ internal fun WrappedMediaMixSlide(slide: WrappedSlide.MediaMix, environment: Fee
         }
         val columns = if (slide.formats.size == 1) 1 else 2
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            slide.formats.chunked(columns).forEach { row ->
+            slide.formats.withIndex().toList().chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { share -> WrappedFormatCard(share, environment, onOpenPost, Modifier.weight(1f), columns == 1) }
+                    row.forEach { (index, share) ->
+                        WrappedFormatCard(
+                            share, environment, wrappedOpenAction(featuredPosts, index, onOpenPosts),
+                            recoverPostMedia, Modifier.weight(1f), columns == 1,
+                        )
+                    }
                     if (row.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
@@ -246,17 +311,18 @@ internal fun WrappedMediaMixSlide(slide: WrappedSlide.MediaMix, environment: Fee
 private fun WrappedFormatCard(
     share: WrappedFormatShare,
     environment: FeedCardEnvironment,
-    onOpenPost: (PostId) -> Unit,
+    onOpen: (() -> Unit)?,
+    recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
     modifier: Modifier,
     wide: Boolean,
 ) {
-    val postId = wrappedPostId(share.topPost)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         WrappedPostMedia(
             share.topPost,
             environment,
-            postId?.let { { onOpenPost(it) } },
+            onOpen,
             Modifier.fillMaxWidth().aspectRatio(if (wide) WIDE_FORMAT_ASPECT else 1f).testTag("wrapped-format-${share.format.name}"),
+            recoverPostMedia = recoverPostMedia,
         )
         Text(share.format.wrappedLabel, style = MaterialTheme.typography.labelLarge, color = share.format.wrappedColor)
         share.topPost.label?.let {
@@ -273,7 +339,8 @@ private fun WrappedFormatCard(
 
 private const val COVER_TILES = 6
 private const val COVER_MOSAIC_ALPHA = 0.45f
+private const val PEAK_UNSELECTED_ALPHA = 0.45f
 private const val MIN_BAR_FRACTION = 0.02f
 private const val BOOKEND_ASPECT = 3f / 4f
 private const val WIDE_FORMAT_ASPECT = 4f / 3f
-private val MONTH_CHART_HEIGHT = 140.dp
+private val MONTH_CHART_HEIGHT = 128.dp

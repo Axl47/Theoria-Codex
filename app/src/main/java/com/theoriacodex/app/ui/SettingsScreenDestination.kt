@@ -27,8 +27,16 @@ internal fun SettingsScreenDestination(shell: TheoriaShell) {
         pictures = shell.container.pictures?.let { rememberPictureTagsEntry(it, shell.container.applicationScope) },
         statsActions = remember(shell) {
             StatsActions(
-                shell::openStatisticsPost, shell::shareStats, shell::readStatsFile, shell::previewStatisticsPost, shell::downloadStats,
-                shell.container.sources.pixivUgoiraClient,
+                openPost = shell::openStatisticsPost,
+                share = shell::shareStats,
+                readFile = shell::readStatsFile,
+                previewPost = shell::previewStatisticsPost,
+                download = shell::downloadStats,
+                pixivUgoiraClient = shell.container.sources.pixivUgoiraClient,
+                openPosts = shell::openStatisticsPosts,
+                openCreator = shell::launchOpenCreator,
+                resolveLivePost = shell::refreshStatisticsPost,
+                recoverPostMedia = shell::recoverStatisticsMedia,
             )
         },
         diagnostics = shell.diagnosticsEntry,

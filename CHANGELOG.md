@@ -4,7 +4,7 @@
 
 ### Added
 
-- Revisit your year in Stats with a profile-scoped Yearly Recap covering time in app, saving rhythm, media mix with autoplaying top posts per format, top Codices and revisited posts, distinctive tags and quarterly shifts, top creators, separate manga and anime highlights, and a screenshot-ready summary card with a Hide artwork toggle.
+- Revisit your year in Stats with a profile-scoped Yearly Recap covering time in app, an interactive saving rhythm and archive view, media mix, expandable top Codices, visual most-revisited and top-sources showcases (opening as swipeable Viewer lists), distinctive tags and seasonal shifts, clickable top creators with source icons, top-10 manga and anime highlights (including estimated anime watch time from episode lengths), and a screenshot-ready summary card with a Hide artwork toggle.
 - Yearly Recap appears as a prominent card at the top of Stats in December and January and tucks quietly into a Yearly recaps row at the bottom of Stats the rest of the year.
 - Share and compare year-scoped stats files (with an optional recap highlights toggle that recalculates from the Codices and posts you leave in) side by side with a friend for the same year.
 
@@ -17,6 +17,8 @@
 
 - Sharing stats no longer includes unchecked profiles' overall time, counts, or shared system Codices (Saved, Followed, Saved Searches), and comparing stats now compares against the active profile.
 - For You tag recommendations and Search tag suggestions no longer mix watched or searched tags from another profile.
+- Upgrading or restoring legacy statistics when the original main profile was deleted and replaced by an imported profile now preserves and recovers app-wide usage totals onto the primary profile.
+- Animated WebP previews (such as animated Hitomi galleries) no longer get replaced by a static AVIF fallback after starting to play.
 
 ## [2.2.0] - 2026-12-03
 
