@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal fun viewerGifPageRole(current: Boolean): AdmissionRole = if (current) AdmissionRole.ACTIVE else AdmissionRole.NEXT_SWIPE
@@ -81,14 +82,16 @@ private suspend fun completeViewerGif(lease: SpoolLease): File =
 private fun gifRequest(source: SourceKey, location: String): SpoolRequest =
     SpoolRequest(normalizeMediaUrl(source, location) ?: location, source.requestHeaders())
 
-internal fun viewerSpool(context: Context): MediaSpool = synchronized(spools) {
+internal suspend fun viewerSpool(context: Context): MediaSpool = withContext(Dispatchers.IO) {
     val directory = File(context.cacheDir, "media-spool")
-    spools.getOrPut(directory) {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        scope.launch { File(context.cacheDir, "viewer-gif-bytes").deleteRecursively() }
-        MediaSpool(directory, context.appHttpClients.downloads, SpoolPolicy(maxBytes = MAX_VIEWER_GIF_BYTES), scope = scope)
-    }.also {
-        while (spools.size > MAX_SPOOLS) spools.remove(spools.keys.first())
+    synchronized(spools) {
+        spools.getOrPut(directory) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            scope.launch { File(context.cacheDir, "viewer-gif-bytes").deleteRecursively() }
+            MediaSpool(directory, context.appHttpClients.downloads, SpoolPolicy(maxBytes = MAX_VIEWER_GIF_BYTES), scope = scope)
+        }.also {
+            while (spools.size > MAX_SPOOLS) spools.remove(spools.keys.first())
+        }
     }
 }
 
