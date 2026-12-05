@@ -161,7 +161,7 @@
   var SITE_PAGE_SEGMENTS = ['index.php', 'posts', 'post', 'tags', 'pools', 'wiki_pages', 'artists', 'comments'];
 
   function siteUrl(value) {
-    var match = value === null || value.length > 2048 || /[\s\u0085]$/.test(value) ? null : SITE_ADDRESS.exec(value);
+    var match = value === null || value.length > 2048 || /[^\S\uFEFF]$/.test(value) ? null : SITE_ADDRESS.exec(value);
     if (!match || !match[1].split('.').every(function (label) { return SITE_HOST_LABEL.test(label); })) return null;
     var host = match[1], port = match[2], path = match[3];
     if (port && (Number(port) > 65535 || port === '443')) return null;
