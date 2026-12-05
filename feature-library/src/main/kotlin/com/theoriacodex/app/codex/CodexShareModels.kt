@@ -159,7 +159,7 @@ fun readCodexShareFile(raw: String): CodexShareRead {
         .getOrNull() as? JsonObject
         ?: return CodexShareRead.Invalid
     val version = if ("version" in root) root.numberOrNull("version")?.toIntOrNull() else 1
-    if (version != null && version > CODEX_SHARE_VERSION) return CodexShareRead.Newer
+    if (version != null && version > CODEX_SHARE_VERSION && root["posts"] is JsonArray) return CodexShareRead.Newer
     if (version !in 1..CODEX_SHARE_VERSION) return CodexShareRead.Invalid
     val posts = root["posts"] as? JsonArray ?: return CodexShareRead.Invalid
     if (posts.size > CODEX_SHARE_MAX_POSTS || !boundedShareValue(root, root = true)) return CodexShareRead.Invalid

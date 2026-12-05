@@ -42,8 +42,9 @@ class CodexImportWorkflowTest {
         assertEquals(0, calls)
         assertEquals(CodexImportRead.NewerVersion, service.read(raw.replace("\"version\":2", "\"version\":3")))
         assertEquals(CodexImportRead.Invalid, service.read("[".repeat(65) + "]".repeat(65)))
+        assertEquals(CodexImportRead.Invalid, service.read("{\"version\":3,\"title\":\"Not a Codex\"}"))
         assertEquals(CodexImportRead.Invalid, service.read(raw.replace("\"title\":\"Saved\"", "\"title\":\"\\u202E\\n\"")))
-        assertEquals("a b", ready(service, raw.replace("\"title\":\"Saved\"", "\"title\":\"a\\u202Eb\\n\"")).title)
+        assertEquals("a b c", ready(service, raw.replace("\"title\":\"Saved\"", "\"title\":\"a\\u202Eb\\u2028c\\u0085\"")).title)
     }
 
     @Test
@@ -87,18 +88,22 @@ class CodexImportWorkflowTest {
 
         owner.start("a")
         advanceUntilIdle()
-        assertEquals(CodexImportState.Confirm("Legacy", 3), owner.state.value)
-        owner.dismiss()
+        val shown = owner.state.value as CodexImportState.Confirm
+        assertEquals(CodexImportState.Confirm(shown.request, "Legacy", 3), shown)
+        owner.dismiss(shown.request)
         advanceUntilIdle()
         assertEquals(CodexImportState.Idle, owner.state.value)
-        owner.confirm()
+        owner.confirm(shown.request)
         advanceUntilIdle()
         assertEquals(0, targets)
         assertTrue(repository.observeCodices().first().isEmpty())
 
         owner.start("b")
         advanceUntilIdle()
-        owner.confirm()
+        owner.confirm(shown.request)
+        owner.dismiss(shown.request)
+        assertTrue(owner.state.value is CodexImportState.Confirm)
+        owner.confirm((owner.state.value as CodexImportState.Confirm).request)
         advanceUntilIdle()
         assertEquals(CodexImportResult.Success("codex-1", 3, 0), owner.effects.first().result)
         assertEquals(CodexImportState.Idle, owner.state.value)
@@ -122,9 +127,10 @@ class CodexImportWorkflowTest {
         advanceUntilIdle()
         firstRead.complete(legacy(9))
         advanceUntilIdle()
-        assertEquals(CodexImportState.Confirm("Legacy", 2), owner.state.value)
+        val shown = owner.state.value as CodexImportState.Confirm
+        assertEquals(2, shown.postCount)
 
-        owner.confirm()
+        owner.confirm(shown.request)
         runCurrent()
         owner.start("during import")
         runCurrent()
@@ -146,7 +152,7 @@ class CodexImportWorkflowTest {
 
         owner.start("a")
         advanceUntilIdle()
-        owner.confirm()
+        owner.confirm((owner.state.value as CodexImportState.Confirm).request)
         advanceUntilIdle()
         val failed = owner.effects.first()
         assertEquals(CodexImportResult.TimedOut, failed.result)
@@ -167,6 +173,24 @@ class CodexImportWorkflowTest {
         assertEquals(CodexImportState.Idle, owner.state.value)
         assertEquals(1, reads)
         assertEquals(1, targets)
+    }
+
+    @Test
+    fun `retry after the destination could not be chosen picks it again (ADR 0243)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        val service = service(repository, StandardTestDispatcher(testScheduler)) { testPost(sourcePostId = it.sourcePostId) }
+        var attempts = 0
+        val owner = CodexImportViewModel(service, { legacy(2) }, { if (++attempts == 1) error("profile unavailable") else "codex" }, this)
+
+        owner.start("a")
+        advanceUntilIdle()
+        owner.confirm((owner.state.value as CodexImportState.Confirm).request)
+        advanceUntilIdle()
+        val failed = owner.effects.first()
+        assertEquals(CodexImportResult.Failure, failed.result)
+        owner.retry(failed.request)
+        advanceUntilIdle()
+        assertEquals(CodexImportResult.Success("codex", 2, 0), owner.effects.first().result)
     }
 
     @Test

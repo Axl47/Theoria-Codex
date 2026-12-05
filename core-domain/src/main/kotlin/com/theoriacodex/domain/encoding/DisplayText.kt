@@ -6,7 +6,6 @@ fun cleanDisplayText(value: String, maxLength: Int): String {
     return whole.trim()
 }
 
-private fun isUnsafeDisplayCharacter(character: Char): Boolean =
-    character < ' ' || character == '\u007F' || character in BIDI_CONTROLS
+private fun isUnsafeDisplayCharacter(character: Char): Boolean = character.isISOControl() || character in INVISIBLE_LAYOUT
 
-private val BIDI_CONTROLS = setOf('؜', '‎', '‏') + ('‪'..'‮') + ('⁦'..'⁩')
+private val INVISIBLE_LAYOUT = setOf('؜', '‎', '‏', ' ', ' ') + ('‪'..'‮') + ('⁦'..'⁩')

@@ -1,6 +1,7 @@
 package com.theoriacodex.app.codex.transfer
 
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -23,7 +24,7 @@ fun CodexImportHost(owner: CodexImportViewModel, snackbar: SnackbarHostState, on
             else -> null
         }
         try {
-            if (snackbar.showSnackbar(result.feedbackMessage(), actionLabel = actionLabel) == SnackbarResult.ActionPerformed) {
+            if (snackbar.showSnackbar(result.feedbackMessage(), actionLabel = actionLabel, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
                 if (retryable) owner.retry(request) else missingSite?.let(onSetUpSite)
             }
         } finally {
@@ -37,17 +38,17 @@ fun CodexImportHost(owner: CodexImportViewModel, snackbar: SnackbarHostState, on
 private fun CodexImportDialog(state: CodexImportState, owner: CodexImportViewModel) {
     when (state) {
         CodexImportState.Idle -> Unit
-        CodexImportState.Reading -> AlertDialog(
-            onDismissRequest = owner::dismiss,
+        is CodexImportState.Reading -> AlertDialog(
+            onDismissRequest = { owner.dismiss(state.request) },
             title = { Text("Reading Codex file…") },
-            confirmButton = { TextButton(onClick = owner::dismiss) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { owner.dismiss(state.request) }) { Text("Cancel") } },
         )
         is CodexImportState.Confirm -> AlertDialog(
-            onDismissRequest = owner::dismiss,
+            onDismissRequest = { owner.dismiss(state.request) },
             title = { Text("Import “${state.title}”?", maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = { Text(if (state.postCount == 1) "1 post" else "${state.postCount} posts") },
-            confirmButton = { TextButton(onClick = owner::confirm) { Text("Import") } },
-            dismissButton = { TextButton(onClick = owner::dismiss) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { owner.confirm(state.request) }) { Text("Import") } },
+            dismissButton = { TextButton(onClick = { owner.dismiss(state.request) }) { Text("Cancel") } },
         )
         is CodexImportState.Importing -> ImportingDialog(state.progress, owner::cancel)
     }

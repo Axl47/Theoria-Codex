@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
 
 sealed interface CodexImportState {
     data object Idle : CodexImportState
-    data object Reading : CodexImportState
-    data class Confirm(val title: String, val postCount: Int) : CodexImportState
+    data class Reading(val request: Long) : CodexImportState
+    data class Confirm(val request: Long, val title: String, val postCount: Int) : CodexImportState
     data class Importing(val progress: CodexImportProgress? = null) : CodexImportState
 }
 
@@ -41,7 +41,7 @@ class CodexImportViewModel(
     private var shown: CodexImportDocument? = null
     private var retained: Retained? = null
 
-    private class Retained(val request: Long, val document: CodexImportDocument, val target: String)
+    private class Retained(val request: Long, val document: CodexImportDocument, val target: String?)
 
     fun start(document: String) {
         if (state.value is CodexImportState.Importing) return
@@ -49,7 +49,7 @@ class CodexImportViewModel(
         shown = null
         retained = null
         val current = ++request
-        mutableState.value = CodexImportState.Reading
+        mutableState.value = CodexImportState.Reading(current)
         job = scope.launch {
             val read = try {
                 readDocument(document)?.let { transfer.read(it) }
@@ -69,20 +69,25 @@ class CodexImportViewModel(
                 is CodexImportRead.Ready -> {
                     currentCoroutineContext().ensureActive()
                     shown = read.document
-                    mutableState.value = CodexImportState.Confirm(read.document.title, read.document.postCount)
+                    mutableState.value = CodexImportState.Confirm(current, read.document.title, read.document.postCount)
                 }
             }
         }
     }
 
-    fun confirm() {
-        val document = shown?.takeIf { state.value is CodexImportState.Confirm } ?: return
+    fun confirm(request: Long) {
+        val document = shown?.takeIf { (state.value as? CodexImportState.Confirm)?.request == request } ?: return
         shown = null
         launchImport(request, document, null)
     }
 
-    fun dismiss() {
-        if (state.value !is CodexImportState.Reading && state.value !is CodexImportState.Confirm) return
+    fun dismiss(request: Long) {
+        val shownRequest = when (val current = state.value) {
+            is CodexImportState.Reading -> current.request
+            is CodexImportState.Confirm -> current.request
+            else -> null
+        }
+        if (shownRequest != request) return
         job?.cancel()
         shown = null
         mutableState.value = CodexImportState.Idle
@@ -115,6 +120,7 @@ class CodexImportViewModel(
         job = scope.launch {
             try {
                 val target = runCatchingExceptionsPreservingCancellation { retainedTarget ?: newTargetCodexId() }.getOrElse {
+                    retained = Retained(current, document, null)
                     mutableState.value = CodexImportState.Idle
                     messages.send(CodexImportOutcome(current, CodexImportResult.Failure))
                     return@launch
