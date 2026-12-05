@@ -9,6 +9,7 @@ import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.vision.LibraryCopy
 import com.theoriacodex.domain.vision.PredictedTag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,7 +37,7 @@ internal sealed interface ImageLookupState {
 internal class ImageLookupViewModel(
     private val read: suspend (Uri) -> IncomingPicture?,
     private val analyse: suspend (Bitmap) -> PictureResult,
-    private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<PostId>,
+    private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>,
     private val resolve: suspend (PostId) -> Post?,
     private val baseRates: () -> Map<String, Double>,
     private val modelId: () -> String?,
@@ -58,6 +59,7 @@ internal class ImageLookupViewModel(
             val analysis = analyse(picture.bitmap)
             val analysed = analysis as? PictureResult.Analysed
             val matches = runCatchingPreservingCancellation { copies(picture.hash, analysed?.embedding, analysed?.let { modelId() }) }.getOrDefault(emptyList())
+                .map(LibraryCopy::postId)
                 .distinct()
                 .mapNotNull { id -> runCatchingPreservingCancellation { resolve(id) }.getOrNull() }
             publish(

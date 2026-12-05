@@ -10,6 +10,8 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.query.SearchTermLimit
+import com.theoriacodex.domain.vision.CopyKind
+import com.theoriacodex.domain.vision.LibraryCopy
 import com.theoriacodex.domain.vision.PredictedTag
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -52,7 +54,7 @@ class ImageLookupViewModelTest {
 
     private fun lookup(
         analyse: suspend (Bitmap) -> PictureResult = { PictureResult.Analysed(listOf(solo), byteArrayOf(1)) },
-        copies: suspend (Long?, ByteArray?, String?) -> List<PostId> = { _, _, _ -> emptyList() },
+        copies: suspend (Long?, ByteArray?, String?) -> List<LibraryCopy> = { _, _, _ -> emptyList() },
     ) = ImageLookupViewModel(
         read = { uri: Uri -> pictures[uri]?.let { IncomingPicture(it, uri.hashCode().toLong()) } },
         analyse = analyse,
@@ -99,14 +101,18 @@ class ImageLookupViewModelTest {
         val asked = mutableListOf<Triple<Long?, ByteArray?, String?>>()
         val viewModel = lookup(analyse = { PictureResult.Unavailable }, copies = { hash, embedding, model ->
             asked += Triple(hash, embedding, model)
-            listOf(PostId(SourceKey.DANBOORU, "copy"), PostId(SourceKey.DANBOORU, "copy"))
+            listOf(
+                LibraryCopy(PostId(SourceKey.DANBOORU, "copy"), CopyKind.SamePicture, null),
+                LibraryCopy(PostId(SourceKey.DANBOORU, "near"), CopyKind.NearCopy, 0.97f),
+                LibraryCopy(PostId(SourceKey.DANBOORU, "copy"), CopyKind.NearCopy, 0.96f),
+            )
         })
 
         viewModel.start(first)
 
         val found = viewModel.state.value as ImageLookupState.Found
         assertEquals(listOf(Triple(first.hashCode().toLong(), null, null)), asked)
-        assertEquals(listOf("copy"), found.matches.map { it.id.sourcePostId })
+        assertEquals(listOf("copy", "near"), found.matches.map { it.id.sourcePostId })
         assertTrue(found.tagsNeedModel)
         assertTrue(found.tags.isEmpty())
     }
