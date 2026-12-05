@@ -254,6 +254,7 @@ internal class MediaSpool(
 
     private fun startClear(callerJob: Job?): Job? = locked(SpoolLockSite.CLEAR) {
         if (callerJob?.isActive == false) return@locked null
+        val published = entries.filterValues { it.finalFile.value != null }.keys
         val byKey = files.onDisk(::doomedOwnsLocked).groupBy(files::keyOf)
         val known = entries.keys + byKey.keys + ops.keys
         val deletions = ArrayList<Job>(burials)
@@ -263,7 +264,8 @@ internal class MediaSpool(
             if (existingOp != null) {
                 busy += key to existingOp
             } else if (entries[key]?.state?.value?.held != true) {
-                deletions += startPurgeLocked(key, entries.remove(key)).job
+                val entry = entries.remove(key)
+                deletions += startPurgeLocked(key, entry, byKey[key].orEmpty().takeIf { entry == null || key in published }).job
             }
         }
         if (deletions.isEmpty() && busy.isEmpty()) return@locked null
@@ -455,12 +457,12 @@ internal class MediaSpool(
         return burial
     }
 
-    private fun startPurgeLocked(key: String, entry: SpoolEntry?): KeyOp {
+    private fun startPurgeLocked(key: String, entry: SpoolEntry?, listed: List<File>? = null): KeyOp {
         files.claimInherited(key)
         val doomedHere = doomedOf(key)
         return launchOpLocked(key, KeyOpKind.PURGE, ArrayList(), entry) { op ->
             try {
-                purge(key, entry, doomedHere)
+                purge(key, entry, doomedHere, listed)
             } finally {
                 enterStateLock { finishNonPrepareOpLocked(key, op, scheduleRetention = false) }
             }
@@ -617,9 +619,9 @@ internal class MediaSpool(
         stop(entry, driver)
     }
 
-    private fun purge(key: String, entry: SpoolEntry?, doomedHere: List<SpoolEntry>) {
+    private fun purge(key: String, entry: SpoolEntry?, doomedHere: List<SpoolEntry>, listed: List<File>?) {
         entry?.let { timed(SpoolLockSite.FENCE) { it.retire() } }
-        files.ofKey(key) { file -> doomedHere.any { it.owns(file) } }.forEach(File::delete)
+        (listed ?: files.ofKey(key) { file -> doomedHere.any { it.owns(file) } }).forEach(File::delete)
     }
 
     private fun bury(entry: SpoolEntry) {
