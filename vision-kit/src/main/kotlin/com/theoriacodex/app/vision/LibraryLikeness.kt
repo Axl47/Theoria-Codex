@@ -1,7 +1,7 @@
 package com.theoriacodex.app.vision
 
 import com.theoriacodex.data.repository.CodexSignatureRow
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SignaturePage
@@ -37,14 +37,14 @@ class LibraryLikeness(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val pageSize: Int = PAGE_SIZE,
 ) : PictureLikeness {
-    override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>): LikenessSearch = withContext(dispatcher) {
+    override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>): LikenessSearch = withContext(dispatcher) {
         if (!ready.value || limit <= 0) return@withContext LikenessSearch.Failed
         val model = modelId()
         val stored = signatures.signature(post.id, model)
         when (val found = seed(post, stored, analyse)) {
             SeedLook.Failed -> LikenessSearch.Failed
             SeedLook.None -> LikenessSearch.Found(emptyList())
-            is SeedLook.Found -> rankLibrary(found.vector, model, exclude + post.id)
+            is SeedLook.Found -> rankLibrary(found.vector, model, scope, exclude + post.id)
                 ?.let { LikenessSearch.Found(distinctPictures(it, stored?.hash ?: post.pictureHash, limit)) } ?: LikenessSearch.Failed
         }
     }
@@ -115,9 +115,9 @@ class LibraryLikeness(
         return PictureVector.of(PictureEmbedding.encode(combineEmbeddings(usable, List(usable.size) { 1 })))
     }
 
-    private suspend fun rankLibrary(seed: PictureVector, model: String, skip: Set<PostId>): List<Scored>? {
+    private suspend fun rankLibrary(seed: PictureVector, model: String, scope: LibraryScope, skip: Set<PostId>): List<Scored>? {
         val scored = ArrayList<Scored>()
-        library(scope(), model) { row ->
+        library(scope, model) { row ->
             if (row.postId in skip) return@library
             PictureVector.of(row.embedding)?.let(seed::likeness)?.let { scored += Scored(row.postId, row.hash, it) }
         }

@@ -12,6 +12,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.LibraryCopy
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.vision.LibraryMatch
 import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.PictureLikeness
@@ -28,6 +29,7 @@ class LibrarySimilarTrailTest {
     private val seed = post("seed")
     private val similar = TrailRequest.Similar(seed)
     private val library = TrailRequest.LibrarySimilar(seed)
+    private val scope = LibraryScope("profile-main", setOf("mine"))
 
     @Test fun `Similar falls back to the Library when online Similar fails, finds nothing or is too slow, and then reports the Library's answer (ADR 0245)`() = runTest {
         val opened = ArrayList<TrailRequest>()
@@ -73,17 +75,18 @@ class LibrarySimilarTrailTest {
             val likeness = FakeLikeness(LikenessSearch.Found(saved.keys.map { LibraryMatch(it, 0.9f) } + LibraryMatch(PostId(SourceKey.PIXIV, "gone"), 0.8f)))
             val mirrors = FileMirrorIndex().apply { learnPictures(mapOf(seed.id to 7L, PostId(SourceKey.PIXIV, "p1") to 7L)) }
 
-            val all = librarySimilarTrailPager(likeness, seed, libraryTrailFilters(SearchVisibilityFilters()), saved::get, mirrors).next()
-            val animated = librarySimilarTrailPager(likeness, seed, SearchVisibilityFilters(animatedOnly = true), saved::get, FileMirrorIndex()).next().posts
+            val all = librarySimilarTrailPager(likeness, seed, scope, libraryTrailFilters(SearchVisibilityFilters()), saved::get, mirrors).next()
+            val animated = librarySimilarTrailPager(likeness, seed, scope, SearchVisibilityFilters(animatedOnly = true), saved::get, FileMirrorIndex()).next().posts
 
             assertEquals((0..30).map { "p$it" } - "p1", all.posts.map { it.id.sourcePostId })
             assertEquals(false, all.canLoadMore)
             assertEquals(Triple(seed, mirrors.copiesOf(seed), true), likeness.asked.first())
+            assertEquals(scope, likeness.scopes.first())
             assertTrue(PostId(SourceKey.PIXIV, "p1") in likeness.asked.first().second)
             assertEquals((0 until 40 step 2).map { "p$it" }, animated.map { it.id.sourcePostId })
             likeness.answer = LikenessSearch.Failed
             assertThrows(IllegalStateException::class.java) {
-                kotlinx.coroutines.runBlocking { librarySimilarTrailPager(likeness, seed, SearchVisibilityFilters(), saved::get, FileMirrorIndex()).next() }
+                kotlinx.coroutines.runBlocking { librarySimilarTrailPager(likeness, seed, scope, SearchVisibilityFilters(), saved::get, FileMirrorIndex()).next() }
             }
         }
 
@@ -113,9 +116,11 @@ class LibrarySimilarTrailTest {
 
     private class FakeLikeness(var answer: LikenessSearch) : PictureLikeness {
         val asked = ArrayList<Triple<Post, Set<PostId>, Boolean>>()
+        val scopes = ArrayList<LibraryScope>()
         override val ready = MutableStateFlow(true)
 
-        override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>): LikenessSearch {
+        override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>): LikenessSearch {
+            scopes += scope
             asked += Triple(post, exclude, analyse)
             return answer
         }

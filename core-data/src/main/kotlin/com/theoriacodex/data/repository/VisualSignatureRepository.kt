@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.vision.PredictedTag
@@ -54,8 +55,6 @@ interface LibrarySignatures {
 
     suspend fun signature(postId: PostId, modelId: String): StoredSignature?
 }
-
-data class LibraryScope(val profileId: String, val codexIds: Set<String>)
 
 class SignaturePage<T>(val rows: List<T>, val next: Long?)
 

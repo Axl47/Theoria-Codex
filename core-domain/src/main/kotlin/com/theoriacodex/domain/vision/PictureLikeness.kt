@@ -12,6 +12,8 @@ data class LibraryMatch(val postId: PostId, val likeness: Float)
 
 data class LibraryCopy(val postId: PostId, val kind: CopyKind, val likeness: Float?)
 
+data class LibraryScope(val profileId: String, val codexIds: Set<String>)
+
 sealed interface LikenessSearch {
     data class Found(val matches: List<LibraryMatch>) : LikenessSearch
 
@@ -21,7 +23,7 @@ sealed interface LikenessSearch {
 interface PictureLikeness {
     val ready: StateFlow<Boolean>
 
-    suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId> = emptySet()): LikenessSearch
+    suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId> = emptySet()): LikenessSearch
 
     suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?): List<LibraryCopy>
 
@@ -34,7 +36,7 @@ interface PictureLikeness {
     object None : PictureLikeness {
         override val ready: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
 
-        override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
+        override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
 
         override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
 

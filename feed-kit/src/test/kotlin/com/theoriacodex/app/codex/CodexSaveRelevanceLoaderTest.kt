@@ -6,6 +6,7 @@ import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.vision.LibraryCopy
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PredictedTag
@@ -220,7 +221,7 @@ class CodexSaveRelevanceLoaderTest {
 
     private fun likeness(ready: MutableStateFlow<Boolean> = MutableStateFlow(true), answer: suspend (Boolean) -> Map<String, List<Float>>) = object : PictureLikeness {
         override val ready = ready
-        override suspend fun similar(post: Post, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
+        override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
         override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
         override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
         override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) = emptyMap<String, Set<PostId>>()

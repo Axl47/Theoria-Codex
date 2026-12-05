@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui.trails
 
+import com.theoriacodex.domain.vision.LibraryScope
+import com.theoriacodex.app.vision.libraryScope
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -77,8 +79,8 @@ private suspend fun TheoriaShell.openTrail(
 ): TrailOutcome {
     val origin = navController.currentBackStackEntry
     val replay = origin?.savedStateHandle?.trailReplayAfter(request).orEmpty()
-    val profile = activeProfileId()
-    val open: suspend (TrailRequest) -> TrailOutcome = { level -> openLevel(level, handoff, marks, Origin(origin, replay, profile)) }
+    val library = libraryScope(activeProfileId(), data.codexRepository)
+    val open: suspend (TrailRequest) -> TrailOutcome = { level -> openLevel(level, handoff, marks, Origin(origin, replay, library)) }
     val opened = if (request is TrailRequest.Similar) {
         openSimilar(
             request, online = features.relatedPosts.supports(request.from.id.source),
@@ -104,7 +106,7 @@ internal suspend fun openSimilar(
     return if (found == TrailOutcome.Opened || !library()) found else open(fallback)
 }
 
-private class Origin(val entry: NavBackStackEntry?, val replay: List<CrumbTag>, val profile: String)
+private class Origin(val entry: NavBackStackEntry?, val replay: List<CrumbTag>, val library: LibraryScope)
 
 private suspend fun TheoriaShell.openLevel(
     request: TrailRequest,
@@ -114,7 +116,7 @@ private suspend fun TheoriaShell.openLevel(
 ): TrailOutcome {
     val parent = routes.viewer.current?.session?.value?.searchVisibilityFilters
         ?.takeIf { origin.entry?.destination?.route == AppRoute.Viewer } ?: SearchVisibilityFilters()
-    val spec = trailSpec(request, shellTrailSources(), parent) ?: return TrailOutcome.Failed
+    val spec = trailSpec(request, shellTrailSources(origin.library), parent) ?: return TrailOutcome.Failed
     val filters = if (request is TrailRequest.LibrarySimilar) {
         libraryTrailFilters(parent)
     } else {
@@ -136,7 +138,7 @@ private suspend fun TheoriaShell.openLevel(
         )
         if (session != null) {
             val launched = launchViewer(session, saveContext = false, singleTop = false) {
-                (stillOver(origin.entry, request.from) && activeProfileId() == origin.profile).also { current ->
+                (stillOver(origin.entry, request.from) && activeProfileId() == origin.library.profileId).also { current ->
                     if (current) handoff.hand(session.sessionId, TrailLevel(spec.label, request.trailKey(), feed, request.crumbTag(), origin.replay))
                 }
             }
@@ -167,7 +169,7 @@ private fun TheoriaShell.stillOver(origin: NavBackStackEntry?, from: Post): Bool
 
 private fun TheoriaShell.activeProfileId(): String = owners.settings.state.value.activeProfile.profileId
 
-internal suspend fun TheoriaShell.shellTrailSources(): TrailSources {
+internal suspend fun TheoriaShell.shellTrailSources(library: LibraryScope? = null): TrailSources {
     val available = sources.availableSources.value
     val runtime = data.settingsRepository.observeSettings().first().runtime
     val tagLoader = SavedSearchFeedLoader(features.search).apply {
@@ -179,8 +181,8 @@ internal suspend fun TheoriaShell.shellTrailSources(): TrailSources {
             ?.takeIf { creator.source in available }
             ?.let { adapter -> creatorTrailPager(adapter, creator, data.fileMirrors::learn) }
         override fun similar(seed: Post) = similarTrailPager(features.relatedPosts, seed)
-        override fun librarySimilar(seed: Post, filters: SearchVisibilityFilters) = features.pictureLikeness.takeIf { it.ready.value }
-            ?.let { likeness -> librarySimilarTrailPager(likeness, seed, filters, data.codexRepository::getPost, data.fileMirrors) }
+        override fun librarySimilar(seed: Post, filters: SearchVisibilityFilters) = library?.takeIf { features.pictureLikeness.ready.value }
+            ?.let { scope -> librarySimilarTrailPager(features.pictureLikeness, seed, scope, filters, data.codexRepository::getPost, data.fileMirrors) }
         override fun termLimit(source: SourceKey) = sources.registry.adapterFor(source)?.capabilities?.searchTermLimit
     }
 }

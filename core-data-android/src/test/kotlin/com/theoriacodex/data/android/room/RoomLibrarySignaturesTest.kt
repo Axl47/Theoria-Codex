@@ -3,7 +3,7 @@ package com.theoriacodex.data.android.room
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.PictureVision
 import com.theoriacodex.data.repository.VisionCommit
 import com.theoriacodex.domain.model.ImageRef

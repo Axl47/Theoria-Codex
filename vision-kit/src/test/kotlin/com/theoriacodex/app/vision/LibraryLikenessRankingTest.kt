@@ -1,6 +1,6 @@
 package com.theoriacodex.app.vision
 
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -42,7 +42,7 @@ class LibraryLikenessRankingTest {
                 { LibraryScope("profile-main", emptySet()) }, Dispatchers.Unconfined, pageSize = random.nextInt(1, 50),
             )
 
-            val found = (engine.similar(post("seed"), limit, analyse = false, exclude = excluded) as LikenessSearch.Found).matches
+            val found = (engine.similar(post("seed"), LibraryScope("main", emptySet()), limit, analyse = false, exclude = excluded) as LikenessSearch.Found).matches
 
             val expected = oracle(seed, seedHash, rows.filter { id(it.first) !in excluded }, limit)
             assertEquals("round $round", expected.map { it.first }, found.map { it.postId.sourcePostId })

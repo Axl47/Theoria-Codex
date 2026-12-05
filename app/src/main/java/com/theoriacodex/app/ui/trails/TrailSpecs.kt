@@ -29,6 +29,7 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.query.SearchTermLimit
 import com.theoriacodex.domain.query.withinTermLimit
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import kotlin.coroutines.CoroutineContext
@@ -124,11 +125,12 @@ internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post): TrailPa
 internal fun librarySimilarTrailPager(
     likeness: PictureLikeness,
     seed: Post,
+    scope: LibraryScope,
     filters: SearchVisibilityFilters,
     saved: suspend (PostId) -> Post?,
     mirrors: FileMirrorIndex,
 ): TrailPager = TrailPager {
-    val found = likeness.similar(seed, LIBRARY_CANDIDATES, analyse = true, mirrors.copiesOf(seed)) as? LikenessSearch.Found ?: error("Library likeness unavailable")
+    val found = likeness.similar(seed, scope, LIBRARY_CANDIDATES, analyse = true, mirrors.copiesOf(seed)) as? LikenessSearch.Found ?: error("Library likeness unavailable")
     val shown = ArrayList<Post>(LIBRARY_LEVEL_SIZE)
     for (match in found.matches) {
         val post = saved(match.postId)?.takeUnless { mirrors.isCopy(it, seed) } ?: continue

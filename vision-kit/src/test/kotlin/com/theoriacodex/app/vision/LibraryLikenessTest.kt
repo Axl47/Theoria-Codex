@@ -1,7 +1,7 @@
 package com.theoriacodex.app.vision
 
 import com.theoriacodex.data.repository.CodexSignatureRow
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.SignaturePage
 import com.theoriacodex.data.repository.SignatureRow
@@ -46,8 +46,8 @@ class LibraryLikenessTest {
             remembered[id("unsaved")] = PictureResult.Analysed(emptyList(), vector(1f, 0f, 0f))
             val engine = engine(pageSize = 2)
 
-            val found = engine.similar(post("seed"), limit = 10, analyse = false, exclude = setOf(id("excluded")))
-            val unsaved = engine.similar(post("unsaved").copy(pictureHash = 0xFF00L), limit = 10, analyse = false, exclude = setOf(id("excluded")))
+            val found = engine.similar(post("seed"), LIBRARY, limit = 10, analyse = false, exclude = setOf(id("excluded")))
+            val unsaved = engine.similar(post("unsaved").copy(pictureHash = 0xFF00L), LIBRARY, limit = 10, analyse = false, exclude = setOf(id("excluded")))
 
             assertEquals(listOf("same-picture-as-a", "far"), (found as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
             assertEquals(listOf("seed", "far"), (unsaved as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
@@ -59,16 +59,16 @@ class LibraryLikenessTest {
         remembered[id("seen")] = PictureResult.Analysed(emptyList(), vector(1f, 0f))
         val engine = engine()
 
-        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("unreadable"), 5, analyse = true))
-        assertEquals(listOf("other"), (engine.similar(post("seen"), 5, analyse = true) as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
-        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("new"), 5, analyse = false))
+        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("unreadable"), LIBRARY, 5, analyse = true))
+        assertEquals(listOf("other"), (engine.similar(post("seen"), LIBRARY, 5, analyse = true) as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
+        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("new"), LIBRARY, 5, analyse = false))
         assertTrue(analysed.isEmpty())
 
-        assertEquals(LikenessSearch.Failed, engine.similar(post("new"), 5, analyse = true))
+        assertEquals(LikenessSearch.Failed, engine.similar(post("new"), LIBRARY, 5, analyse = true))
         analysis = PictureResult.Unanalysable
-        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("new"), 5, analyse = true))
+        assertEquals(LikenessSearch.Found(emptyList()), engine.similar(post("new"), LIBRARY, 5, analyse = true))
         analysis = PictureResult.Analysed(emptyList(), vector(1f, 0f))
-        assertEquals(1, (engine.similar(post("new"), 5, analyse = true) as LikenessSearch.Found).matches.size)
+        assertEquals(1, (engine.similar(post("new"), LIBRARY, 5, analyse = true) as LikenessSearch.Found).matches.size)
         assertEquals(3, analysed.size)
     }
 
@@ -76,11 +76,24 @@ class LibraryLikenessTest {
         signatures.stored[id("seed")] = StoredSignature(null, true, vector(1f, 0f))
         signatures.library("other", null, vector(1f, 0f))
         ready.value = false
-        assertEquals(LikenessSearch.Failed, engine().similar(post("seed"), 5, analyse = true))
+        assertEquals(LikenessSearch.Failed, engine().similar(post("seed"), LIBRARY, 5, analyse = true))
 
         ready.value = true
         signatures.onRead = { model = "replaced" }
-        assertEquals(LikenessSearch.Failed, engine().similar(post("seed"), 5, analyse = true))
+        assertEquals(LikenessSearch.Failed, engine().similar(post("seed"), LIBRARY, 5, analyse = true))
+    }
+
+    @Test fun `similar reads the Library of the scope it was asked with, even when the active profile changes during the scan (ADR 0245)`() = runTest {
+        signatures.stored[id("seed")] = StoredSignature(null, true, vector(1f, 0f))
+        repeat(3) { signatures.library("p$it", null, vector(1f, it.toFloat())) }
+        var active = LIBRARY
+        signatures.onRead = { active = LibraryScope("profile-other", setOf("theirs")) }
+        val engine = LibraryLikeness(signatures, ready, { model }, { null }, { analysis }, { active }, kotlinx.coroutines.Dispatchers.Unconfined, pageSize = 1)
+
+        engine.similar(post("seed"), LIBRARY, limit = 10, analyse = false)
+
+        assertEquals(4, signatures.scopes.size)
+        assertTrue(signatures.scopes.all { it == LIBRARY })
     }
 
     @Test fun `copies lists the same picture by hash distance, then near copies by likeness, and only trusts an embedding of the current model (ADR 0245)`() =
@@ -186,13 +199,13 @@ class LibraryLikenessTest {
         val gate = CompletableDeferred<Unit>()
         signatures.onRead = { if (signatures.reads == 2) gate.await() }
         val engine = engine(pageSize = 2, dispatcher = StandardTestDispatcher(scope.testScheduler))
-        val first = scope.launch { engine.similar(post("seed"), 10, analyse = false) }
+        val first = scope.launch { engine.similar(post("seed"), LIBRARY, 10, analyse = false) }
         scope.advanceUntilIdle()
         first.cancel()
         scope.advanceUntilIdle()
         signatures.onRead = {}
         var answer: LikenessSearch? = null
-        scope.launch { answer = engine.similar(post("seed"), 10, analyse = false) }
+        scope.launch { answer = engine.similar(post("seed"), LIBRARY, 10, analyse = false) }
         scope.advanceUntilIdle()
 
         assertTrue(first.isCancelled)
@@ -212,6 +225,7 @@ class LibraryLikenessTest {
 
     private companion object {
         const val MAIN = "profile-main"
+        val LIBRARY = LibraryScope(MAIN, setOf("profile-main-codex"))
     }
 }
 
@@ -225,6 +239,7 @@ internal class FakeLibrarySignatures : LibrarySignatures {
     private val libraryRows = ArrayList<SignatureRow>()
     private val codexRows = ArrayList<CodexSignatureRow>()
     val stored = HashMap<PostId, StoredSignature>()
+    val scopes = ArrayList<LibraryScope>()
     var reads = 0
     var onRead: suspend () -> Unit = {}
 
@@ -237,6 +252,7 @@ internal class FakeLibrarySignatures : LibrarySignatures {
     }
 
     override suspend fun librarySignatures(scope: LibraryScope, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<SignatureRow> {
+        scopes += scope
         reads++
         onRead()
         return page(libraryRows.filter { it.rowId > afterRowId }, limit, SignatureRow::rowId)

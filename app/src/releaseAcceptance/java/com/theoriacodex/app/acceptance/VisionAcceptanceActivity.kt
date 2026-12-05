@@ -23,10 +23,11 @@ import com.theoriacodex.app.vision.LibraryLikeness
 import com.theoriacodex.app.vision.ModelState
 import com.theoriacodex.app.vision.PictureEmbedding
 import com.theoriacodex.app.vision.PictureResult
+import com.theoriacodex.app.vision.libraryScope
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomVisualSignatureRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.data.repository.ProfileLibraryIds
@@ -201,7 +202,7 @@ private class VisionPhases(
                 )
                 repeat(LIKENESS_WARM_RUNS + 1) { run ->
                     val started = SystemClock.elapsedRealtime()
-                    val found = engine.similar(posts[run], LIKENESS_LIMIT, analyse = false)
+                    val found = engine.similar(posts[run], LibraryScope("likeness", setOf(LIKENESS_CODEX)), LIKENESS_LIMIT, analyse = false)
                     (if (run == 0) cold else warm) += SystemClock.elapsedRealtime() - started
                     check((found as? LikenessSearch.Found)?.matches?.size == LIKENESS_LIMIT) { "similar gave $found" }
                 }
@@ -235,7 +236,7 @@ private class VisionPhases(
         check(likeness.copies(stored.hash, null, null).map { it.postId }.containsAll(listOf(seed.id, twin.id))) { "hash-only copies" }
         val byLook = likeness.copies(null, stored.embedding, model)
         check(byLook.any { it.postId == twin.id && it.kind == CopyKind.NearCopy }) { "vector-only copies $byLook" }
-        val found = likeness.similar(seed, LIKENESS_SHOWN, analyse = false)
+        val found = likeness.similar(seed, libraryScope(activeProfile(), container.data.codexRepository), LIKENESS_SHOWN, analyse = false)
         val matches = (found as? LikenessSearch.Found)?.matches ?: error("similar $found")
         check(matches.isNotEmpty() && matches.none { it.postId == seed.id || it.postId == twin.id }) { "similar $matches" }
         val candidates = likeness.copyCandidates(activeProfile(), twinCodexId(), setOf(codexId()))[codexId()].orEmpty()

@@ -3,7 +3,7 @@ package com.theoriacodex.app.vision
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

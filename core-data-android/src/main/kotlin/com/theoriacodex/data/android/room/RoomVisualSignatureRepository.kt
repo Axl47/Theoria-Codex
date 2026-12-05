@@ -2,7 +2,7 @@ package com.theoriacodex.data.android.room
 
 import androidx.room.withTransaction
 import com.theoriacodex.data.repository.CodexSignatureRow
-import com.theoriacodex.data.repository.LibraryScope
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.MAX_FRAME_ATTEMPTS
 import com.theoriacodex.data.repository.PictureVision
