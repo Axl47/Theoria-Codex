@@ -89,7 +89,7 @@ internal class IncomingDeliveries {
             intent.retireIncomingPayload()
             return
         }
-        uri = intent.incomingPayloadUri() ?: return
+        uri = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
         IncomingImages.supersede()
     }
 

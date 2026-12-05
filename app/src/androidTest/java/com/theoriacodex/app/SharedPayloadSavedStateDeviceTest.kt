@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 class SavedStateProbe(val handle: SavedStateHandle) : ViewModel()
 
 @RunWith(AndroidJUnit4::class)
-class SharedPictureSavedStateDeviceTest {
+class SharedPayloadSavedStateDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -35,6 +35,7 @@ class SharedPictureSavedStateDeviceTest {
     private val device = UiDevice.getInstance(instrumentation)
     private val component = "${application.packageName}/${MainActivity::class.java.name}"
     private val picture = "content://com.theoriacodex.test/shared/picture.png"
+    private var watched = picture
     private val open = CopyOnWriteArrayList<MainActivity>()
     private val saves = CopyOnWriteArrayList<Boolean>()
     private val callbacks = object : Application.ActivityLifecycleCallbacks {
@@ -42,7 +43,7 @@ class SharedPictureSavedStateDeviceTest {
             if (activity is MainActivity) open += activity
         }
         override fun onActivityPostSaveInstanceState(activity: Activity, outState: Bundle) {
-            if (activity is MainActivity) saves += outState.mentions(picture)
+            if (activity is MainActivity) saves += outState.mentions(watched)
         }
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) {
@@ -77,12 +78,36 @@ class SharedPictureSavedStateDeviceTest {
         assertEquals(listOf(false), savedAfterLeaving())
     }
 
+    @Test
+    fun aLinkTheShellAcceptedLeavesNothingForLaterSavedState_adr_0194() {
+        watched = "https://example.test/post/7"
+        sendText(watched)
+        assertEquals(listOf(false), savedAfterLeaving())
+    }
+
+    @Test
+    fun aRejectedTextShareLeavesNothingForLaterSavedState_adr_0194() {
+        watched = "nothing-worth-opening"
+        sendText(watched)
+        assertEquals(listOf(false), savedAfterLeaving())
+    }
+
+    private fun sendText(text: String) {
+        device.executeShellCommand("am start -W -n $component")
+        awaitShell()
+        device.executeShellCommand("am start -W -n $component -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT $text")
+        compose.waitForIdle()
+        probe()
+    }
+
+    private fun probe() = instrumentation.runOnMainSync { ViewModelProvider(open.single())[SavedStateProbe::class.java] }
+
     private fun share() {
         device.executeShellCommand("am start -W -n $component -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM $picture")
         awaitShell()
         compose.waitUntil(timeoutMillis = 30_000L) { compose.onAllNodesWithContentDescription("Close sheet").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        instrumentation.runOnMainSync { ViewModelProvider(open.single())[SavedStateProbe::class.java] }
+        probe()
     }
 
     private fun awaitShell() {
