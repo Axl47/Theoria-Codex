@@ -2,6 +2,7 @@ package com.theoriacodex.app.search
 
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.app.media.MediaDeliveryActivation
+import com.theoriacodex.app.media.fileComesFromDetails
 import com.theoriacodex.app.media.previewMediaDeliveryPlan
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -26,12 +27,14 @@ class SearchScreenMediaBehaviorTest {
     }
 
     @Test
-    fun `only providers whose list results lack the video url resolve details for it`() {
-        listOf(SourceKey.IWARA, SourceKey.RULE34VIDEO, SourceKey.RULE34GEN).forEach { source ->
-            assertTrue(source.videoUrlComesFromPostDetails())
-        }
-        listOf(SourceKey.HITOMI, SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.NHENTAI).forEach { source ->
-            assertFalse(source.videoUrlComesFromPostDetails())
+    fun `an animated listing without its file resolves details for it, whatever its source`() {
+        SourceKey.builtIns.forEach { source ->
+            val listing = samplePost(source)
+            assertFalse(source.id, listing.fileComesFromDetails)
+            assertTrue(source.id, listing.copy(preview = listing.preview.copy(isAnimated = true)).fileComesFromDetails)
+            assertTrue(source.id, listing.copy(durationMs = 30_000L).fileComesFromDetails)
+            val video = ImageRef("https://example.com/1.mp4", null, "video/mp4")
+            assertFalse(source.id, listing.copy(full = video, media = listOf(video)).fileComesFromDetails)
         }
     }
 

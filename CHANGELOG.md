@@ -27,6 +27,8 @@
 - A GIF or animation downloaded again while still on screen stays cached after the app restarts instead of downloading once more.
 - A Pixiv animation cached just before the app closed now plays offline after a restart instead of needing a sign-in and network.
 - Still pages in Hitomi galleries tagged animated load like other stills, with a quick thumbnail first and no space held for a video timeline.
+- Rule34Video and Rule34Gen cards take their video's shape instead of a square.
+- nhentai cards load a lighter cover image first instead of the full first page.
 
 ## [2.2.0] - 2026-12-03
 

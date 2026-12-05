@@ -54,6 +54,7 @@ import coil.request.SuccessResult
 import com.theoriacodex.app.media.MediaDeliveryActivation
 import com.theoriacodex.app.media.MediaDeliveryCandidate
 import com.theoriacodex.app.media.animatedDurationLabel
+import com.theoriacodex.app.media.fileComesFromDetails
 import com.theoriacodex.app.media.isAuthoritativeDurationMedia
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isHttpNotFound
@@ -253,9 +254,8 @@ private class SearchCardResolution(private val postId: PostId) {
     private var attempted = false
     private val recoveryAttemptedUrls = mutableSetOf<String>()
 
-    fun requestPreview(scope: CoroutineScope, resolver: (suspend (PostId) -> Post?)?, force: Boolean = false) {
+    fun requestPreview(scope: CoroutineScope, resolver: (suspend (PostId) -> Post?)?) {
         if (attempted || resolver == null) return
-        if (!force && !postId.source.videoUrlComesFromPostDetails()) return
         attempted = true
         scope.launch {
             resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
@@ -384,7 +384,7 @@ private fun SearchCardContent(
     val scope = rememberCoroutineScope()
     val currentResolvePostById by rememberUpdatedState(resolvePostById)
     LaunchedEffect(effectivePost.id, videoRef?.url, videoRef?.localPath, resolvePostById != null, playbackActive) {
-        if (playbackActive && videoRef == null && resolution.resolvedPost == null) {
+        if (playbackActive && videoRef == null && resolution.resolvedPost == null && effectivePost.fileComesFromDetails) {
             resolution.requestPreview(scope, currentResolvePostById)
         }
     }
@@ -561,7 +561,9 @@ private fun SearchCardMedia(
             modifier = Modifier.fillMaxSize(),
             onPlaybackError = {
                 videoPlaybackFailed = true
-                if (resolution.resolvedPost == null) resolution.requestPreview(scope, resolvePostById, force = refreshOnPreviewError)
+                if (resolution.resolvedPost == null && (refreshOnPreviewError || post.fileComesFromDetails)) {
+                    resolution.requestPreview(scope, resolvePostById)
+                }
             },
             onDurationKnown = { durationMs ->
                 if (isAuthoritativeDurationMedia(post, videoRef)) onAuthoritativeDurationKnown(durationMs)
@@ -631,7 +633,7 @@ private fun handleSearchCardImageError(
     } else if (canAdvance) {
         progress.displayedIndex += 1
     } else if (resolution.resolvedPost == null && refreshOnPreviewError) {
-        resolution.requestPreview(scope, resolvePostById, force = true)
+        resolution.requestPreview(scope, resolvePostById)
     }
 }
 
@@ -665,9 +667,6 @@ fun postMediaCount(post: Post): Int {
 private fun resolveCardVideoRef(post: Post): ImageRef? {
     return postPlaybackMediaCandidate(post)?.ref
 }
-
-internal fun SourceKey.videoUrlComesFromPostDetails(): Boolean =
-    this == SourceKey.RULE34VIDEO || this == SourceKey.RULE34GEN || this == SourceKey.IWARA
 
 fun previewAspectRatio(post: Post): Float {
     val width = post.width ?: return 1f

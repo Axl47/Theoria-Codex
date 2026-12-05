@@ -108,8 +108,11 @@ fun postMotion(post: Post): PostMotion? {
     return PostMotion.Video(normalizeMediaUrl(post.id.source, location) ?: location, video.requestHeaders)
 }
 
+val Post.fileComesFromDetails: Boolean
+    get() = full == null && isAnimatedPost(this)
+
 val Post.awaitsVideoStream: Boolean
-    get() = full == null && media.isEmpty() && (durationMs ?: 0L) > 0L
+    get() = media.isEmpty() && fileComesFromDetails
 
 fun postDownloadMediaCandidate(post: Post): PostMediaCandidate? {
     return post.orderedPlayableRefs().firstNotNullOfOrNull { (ref, reason) ->
