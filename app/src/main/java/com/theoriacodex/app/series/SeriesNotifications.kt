@@ -11,7 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.R
-import com.theoriacodex.app.media.appLockEnabled
+import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.data.repository.ChapterName
 import com.theoriacodex.data.repository.DrainProgress
 import com.theoriacodex.data.repository.QueuedChapter
@@ -31,7 +31,10 @@ private const val SUMMARY_NOTIFICATION_ID = 2
 internal suspend fun notifySeriesUpdate(context: Context, update: SeriesUpdate) {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
-    val locked = appLockEnabled(context)
+    postPrivately(context) { locked -> postSeriesUpdate(context, manager, update, locked) }
+}
+
+private fun postSeriesUpdate(context: Context, manager: NotificationManager, update: SeriesUpdate, locked: Boolean) {
     manager.createNotificationChannel(NotificationChannel(NEW_CHAPTERS_CHANNEL, "New chapters and episodes", NotificationManager.IMPORTANCE_DEFAULT))
     fun notification() = Notification.Builder(context, NEW_CHAPTERS_CHANNEL)
         .setSmallIcon(R.drawable.ic_notification_series)

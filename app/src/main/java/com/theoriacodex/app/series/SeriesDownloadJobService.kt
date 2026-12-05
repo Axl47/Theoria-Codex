@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.media.MediaHttpException
+import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.app.media.appLockEnabled
 import com.theoriacodex.app.media.UnsupportedMediaException
 import com.theoriacodex.app.media.decodableImageType
@@ -103,9 +104,9 @@ class SeriesDownloadJobService : JobService() {
         if (automatic && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return true
         val series = (application as TheoriaAppContainerOwner).awaitAppContainer().series ?: return false
         val result = series.downloads.drain(automatic) { showProgress(params, downloadProgressNotification(this, it, appLockEnabled(this))) }
-        if (result.failed.isNotEmpty()) notifyDownloadsFailed(this, result.failed, appLockEnabled(this))
+        if (result.failed.isNotEmpty()) postPrivately(this) { notifyDownloadsFailed(this, result.failed, it) }
         val shared = result.waiting.map { it.series }.distinct().singleOrNull()?.let { series.repository.series(it)?.series }
-        showDownloadsWaiting(this, automatic, result.waiting.size, shared, appLockEnabled(this))
+        postPrivately(this) { showDownloadsWaiting(this, automatic, result.waiting.size, shared, it) }
         return result.retry
     }
 

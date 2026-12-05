@@ -1,6 +1,5 @@
 package com.theoriacodex.extensionhost
 
-import androidx.preference.PreferenceScreen
 import com.theoriacodex.domain.series.ExtensionChoiceStore
 import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionLanguage
@@ -11,17 +10,8 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SourceOff
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
-import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
-import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
-import eu.kanade.tachiyomi.source.online.HttpSource
-import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -31,6 +21,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -182,6 +173,22 @@ class ExtensionRegistryTest {
         assertEquals("b", store.choices.owners["custom_mihon_2"])
         assertEquals(listOf("custom_mihon_1", "custom_mihon_2"), registry.loadedSources().map { it.key.id })
         assertEquals("custom_mihon_2", registry.source(MihonKind.sourceKey(2))?.key?.id)
+    }
+
+    @Test
+    fun `a full load stopped midway keeps which extension offers what it already loaded (ADR 0062)`() = runBlocking {
+        twoExtensionsOn()
+        val loadingB = CountDownLatch(1)
+        sourcesOf = {
+            if (it.packageName == "b") loadingB.countDown().also { Thread.sleep(30_000) }
+            listOf(StubSource(if (it.packageName == "a") 1 else 2, "en"))
+        }
+
+        val full = launch(Dispatchers.Default) { registry.sources() }
+        check(loadingB.await(5, TimeUnit.SECONDS))
+        full.cancelAndJoin()
+
+        assertEquals(mapOf("custom_mihon_1" to "a"), store.choices.owners)
     }
 
     @Test
@@ -662,39 +669,4 @@ class ExtensionRegistryTest {
         packageName = name, name = name, versionName = "1.0", versionCode = 1, signer = signer, apk = File(apk), origin = origin,
         kind = MihonKind, sourceClasses = listOf(".Source"),
     )
-}
-
-internal open class StubSource(override val id: Long, override val lang: String) : Source {
-    override val name = "Stub"
-    override val supportsLatest = false
-
-    override suspend fun getPopularManga(page: Int): MangasPage = error("Not asked in these tests")
-
-    override suspend fun getLatestUpdates(page: Int): MangasPage = error("Not asked in these tests")
-
-    override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage = error("Not asked in these tests")
-
-    override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate =
-        error("Not asked in these tests")
-
-    override suspend fun getPageList(chapter: SChapter): List<Page> = error("Not asked in these tests")
-}
-
-internal class StubAnimeSource(override val id: Long, override val lang: String) : AnimeHttpSource() {
-    override val name = "Stub"
-    override val baseUrl = "https://anime.example"
-    override val supportsLatest = false
-}
-
-internal class StubHttpSource(override val id: Long, override val lang: String) : HttpSource() {
-    override val name = "Stub"
-    override val baseUrl = "https://stub.test"
-    override val supportsLatest = false
-    override val client: OkHttpClient = OkHttpClient.Builder().addInterceptor(answering { cannedResponse(it, body = "source") }).build()
-
-    override fun headersBuilder() = Headers.Builder()
-}
-
-internal class ConfigurableStub(private val setup: (PreferenceScreen) -> Unit) : StubSource(7, "en"), ConfigurableSource {
-    override fun setupPreferenceScreen(screen: PreferenceScreen) = setup(screen)
 }

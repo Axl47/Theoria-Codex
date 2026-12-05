@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.os.SystemClock
 import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.R
+import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -69,8 +70,8 @@ class EpisodeClipService : Service() {
 
     private suspend fun notifyClipOutcome(downloads: PostDownloads, item: PostDownloadItem) {
         when (item.status) {
-            PostDownloadStatus.SAVED -> downloads.localFile(item)?.let { file -> notifyClipSaved(this, item, file, appLockEnabled(this)) }
-            PostDownloadStatus.FAILED -> notifyClipFailed(this, item, appLockEnabled(this))
+            PostDownloadStatus.SAVED -> downloads.localFile(item)?.let { file -> postPrivately(this) { notifyClipSaved(this, item, file, it) } }
+            PostDownloadStatus.FAILED -> postPrivately(this) { notifyClipFailed(this, item, it) }
             else -> Unit
         }
     }

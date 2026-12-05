@@ -113,8 +113,7 @@ internal class AndroidPostDownloadBackend(
             val pages = galleryDownloadPages(post)
             if (pages.isNotEmpty()) return PreparedPostDownload.Gallery(pages)
         }
-        val private = appLockEnabled(context)
-        return PreparedPostDownload.Transfer { enqueueResolved(request, post, settings, private) }
+        return PreparedPostDownload.Transfer { enqueueResolved(request, post, settings, appLockOn(context)) }
     }
 
     private suspend fun prepareClip(request: PostDownloadRequest, clip: EpisodeClipRequest): PreparedPostDownload {

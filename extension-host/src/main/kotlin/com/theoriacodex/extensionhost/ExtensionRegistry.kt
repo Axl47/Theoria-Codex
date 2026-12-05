@@ -215,37 +215,40 @@ class ExtensionRegistry(
         val on = LinkedHashMap<String, List<HostedSource>>()
         val learned = HashMap<String, String>()
         loaded.keys.retainAll(onDevice.toSet())
-        val listed = onDevice.map { extension ->
-            val trusted = choices.trusts(extension.identity, extension.signer)
-            val listing = InstalledExtension(
-                id = extension.id,
-                name = extension.label,
-                versionName = extension.versionName,
-                signer = extension.signer,
-                on = trusted,
-                problem = extension.unsupported ?: NOT_SIGNED.takeIf { extension.signer == null },
-                kind = extension.kind.seriesKind,
-                removable = extension.origin == ExtensionOrigin.PRIVATE,
-                icon = ApkIcon(extension.packageName, extension.versionCode, extension.apk.path, extension.modified, extension.size),
-            )
-            if (!trusted || extension.unsupported != null) return@map listing
-            val code = loaded[extension] ?: if (all || extension.identity in wanted) {
-                load(extension).also { code ->
-                    loaded[extension] = code
-                    code.sources.forEach { learned.putIfAbsent(it.key.id, extension.identity) }
+        val listed = try {
+            onDevice.map { extension ->
+                val trusted = choices.trusts(extension.identity, extension.signer)
+                val listing = InstalledExtension(
+                    id = extension.id,
+                    name = extension.label,
+                    versionName = extension.versionName,
+                    signer = extension.signer,
+                    on = trusted,
+                    problem = extension.unsupported ?: NOT_SIGNED.takeIf { extension.signer == null },
+                    kind = extension.kind.seriesKind,
+                    removable = extension.origin == ExtensionOrigin.PRIVATE,
+                    icon = ApkIcon(extension.packageName, extension.versionCode, extension.apk.path, extension.modified, extension.size),
+                )
+                if (!trusted || extension.unsupported != null) return@map listing
+                val code = loaded[extension] ?: if (all || extension.identity in wanted) {
+                    load(extension).also { code ->
+                        loaded[extension] = code
+                        code.sources.forEach { learned.putIfAbsent(it.key.id, extension.identity) }
+                    }
+                } else {
+                    return@map listing
                 }
-            } else {
-                return@map listing
+                val languages = code.sources.map { it.language }.distinct()
+                val chosen = choices.languages[extension.packageName] ?: defaultLanguages(languages, device)
+                on[listing.id] = code.sources.filter { it.language in chosen && taken.add(it.key) }
+                listing.copy(problem = code.problem, languages = languages.map { ExtensionLanguage(it, it in chosen) })
             }
-            val languages = code.sources.map { it.language }.distinct()
-            val chosen = choices.languages[extension.packageName] ?: defaultLanguages(languages, device)
-            on[listing.id] = code.sources.filter { it.language in chosen && taken.add(it.key) }
-            listing.copy(problem = code.problem, languages = languages.map { ExtensionLanguage(it, it in chosen) })
-        }
-        if (learned.isNotEmpty()) {
-            withContext(NonCancellable) {
-                runCatchingPreservingCancellation { this@ExtensionRegistry.choices.update { it.copy(owners = it.owners + learned) } }
-                    .onFailure { Diagnostics.report(LOG_AREA, "Which extension offers each source could not be kept", it) }
+        } finally {
+            if (learned.isNotEmpty()) {
+                withContext(NonCancellable) {
+                    runCatchingPreservingCancellation { this@ExtensionRegistry.choices.update { it.copy(owners = it.owners + learned) } }
+                        .onFailure { Diagnostics.report(LOG_AREA, "Which extension offers each source could not be kept", it) }
+                }
             }
         }
         active = on

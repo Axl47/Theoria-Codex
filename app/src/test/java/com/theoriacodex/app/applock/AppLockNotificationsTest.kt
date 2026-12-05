@@ -74,6 +74,19 @@ class AppLockNotificationsTest {
     }
 
     @Test
+    fun `a titled notice posted as the app lock turns on is cleared once it shows`() = runBlocking {
+        val item = PostDownloadItem(7, PostDownloadRequest(testPost(title = "Private Post")))
+        lock(false)
+
+        postPrivately(context) { locked ->
+            lock(true)
+            notifyClipSaved(context, item, DownloadedPostFile(Uri.parse("content://clips/7"), "video/mp4"), locked)
+        }
+
+        assertEquals(emptyList<Int>(), manager.activeNotifications.map { it.id })
+    }
+
+    @Test
     fun `download notices name their series and chapter only while the app lock is off`() {
         val progress = DrainProgress("Private Series", "Chapter 5", series.id, 1, 3, 0, 10)
         assertEquals("Private Series" to "Chapter 5 · 1 of 3", downloadProgressNotification(context, progress, locked = false).shown())

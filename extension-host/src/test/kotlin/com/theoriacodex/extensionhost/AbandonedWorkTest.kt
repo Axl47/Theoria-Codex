@@ -1,10 +1,15 @@
 package com.theoriacodex.extensionhost
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -68,6 +73,29 @@ class AbandonedWorkTest {
             withContext(workers.coroutineContext) { assertFalse(Thread.currentThread().isInterrupted) }
         } finally {
             release.countDown()
+        }
+    }
+
+    @Test(timeout = 10_000)
+    fun `the run limit counts from when the work starts, not from when the caller gets to wait (ADR 0060)`() = runBlocking {
+        val workers = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        val busy = CountDownLatch(1)
+        workers.launch { busy.await() }
+        val caller = Executors.newSingleThreadExecutor()
+        try {
+            val result = async(caller.asCoroutineDispatcher()) {
+                abandonAfter(runMs = 600, waitMs = 5_000, workers) { Thread.sleep(900).let { "done" } }
+            }
+            delay(100)
+            caller.execute {
+                busy.countDown()
+                Thread.sleep(600)
+            }
+
+            assertNull(result.await())
+        } finally {
+            busy.countDown()
+            caller.shutdownNow()
         }
     }
 }

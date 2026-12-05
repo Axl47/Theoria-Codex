@@ -1,5 +1,6 @@
 package com.theoriacodex.extensionhost
 
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
@@ -11,15 +12,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal suspend fun <T : Any> abandonAfter(runMs: Long, waitMs: Long, scope: CoroutineScope, block: suspend () -> T): T? {
     val interrupter = Interrupter(scope.coroutineContext[ContinuationInterceptor])
-    val started = CompletableDeferred<Unit>()
+    val started = CompletableDeferred<Long>()
     val work = scope.async(interrupter) {
-        started.complete(Unit)
+        started.complete(System.nanoTime())
         block()
     }
-    work.invokeOnCompletion { started.complete(Unit) }
+    work.invokeOnCompletion { started.complete(System.nanoTime()) }
     try {
-        withTimeoutOrNull(waitMs) { started.await() } ?: return null
-        return withTimeoutOrNull(runMs) { work.await() }
+        val startedAt = withTimeoutOrNull(waitMs) { started.await() } ?: return null
+        val left = runMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+        return withTimeoutOrNull(left.coerceAtLeast(1)) { work.await() }
     } finally {
         if (!work.isCompleted) {
             interrupter.stop()

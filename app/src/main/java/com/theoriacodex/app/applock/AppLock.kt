@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import android.app.Notification
 import android.app.NotificationManager
 import com.theoriacodex.app.media.APP_LOCK_ENABLED_KEY
+import com.theoriacodex.app.media.appLockEnabled
 import com.theoriacodex.app.media.CLIPS_CHANNEL
 import com.theoriacodex.app.media.appLockPreferences
 import com.theoriacodex.app.series.DOWNLOADS_CHANNEL
@@ -57,6 +58,11 @@ import kotlinx.coroutines.withContext
 internal const val APP_LOCK_GRACE_MS = 60_000L
 
 private val PRIVATE_NOTICE_CHANNELS = setOf(NEW_CHAPTERS_CHANNEL, DOWNLOADS_CHANNEL, CLIPS_CHANNEL)
+
+internal suspend fun <T> postPrivately(context: Context, post: suspend (locked: Boolean) -> T): T {
+    val locked = appLockEnabled(context)
+    return post(locked).also { if (!locked && appLockEnabled(context)) hidePrivateNotices(context) }
+}
 
 internal fun hidePrivateNotices(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java)

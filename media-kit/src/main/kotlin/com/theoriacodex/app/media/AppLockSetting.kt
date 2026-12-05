@@ -9,5 +9,6 @@ const val APP_LOCK_ENABLED_KEY = "enabled"
 
 fun appLockPreferences(context: Context): SharedPreferences = context.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
 
-suspend fun appLockEnabled(context: Context): Boolean =
-    withContext(Dispatchers.IO) { appLockPreferences(context).getBoolean(APP_LOCK_ENABLED_KEY, false) }
+fun appLockOn(context: Context): Boolean = appLockPreferences(context).getBoolean(APP_LOCK_ENABLED_KEY, false)
+
+suspend fun appLockEnabled(context: Context): Boolean = withContext(Dispatchers.IO) { appLockOn(context) }
