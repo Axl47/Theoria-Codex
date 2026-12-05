@@ -363,7 +363,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `metadata and archive requests retry an I-O failure, 429 and 5xx with growing waits, then stop (ADR 0112)`() = runIo {
+    fun `metadata requests retry an I-O failure, 429 and 5xx with growing waits, archive requests leave 429 and 5xx to the spool, and both stop (ADR 0112)`() = runIo {
         val metadataAt = mutableListOf<Long>()
         val zipAt = mutableListOf<Long>()
         val metadataAnswers = ArrayDeque(listOf<() -> TextResponse>({ throw IOException("reset") }, { TextResponse(503, "") }))

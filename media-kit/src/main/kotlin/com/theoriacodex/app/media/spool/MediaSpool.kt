@@ -174,9 +174,9 @@ internal class MediaSpool(
 
     suspend fun byteCount(): Long = withContext(Dispatchers.IO) { files.byteCount() }
 
-    fun knownKeys(): Set<String> = locked(SpoolLockSite.KNOWN) { knownKeysLocked(files.onDisk(::doomedOwnsLocked).groupBy(files::keyOf)) }
+    fun knownKeys(): Set<String> = locked(SpoolLockSite.KNOWN) { knownKeysLocked(files.onDisk(::doomedOwnsLocked).map(files::keyOf)) }
 
-    private fun knownKeysLocked(byKey: Map<String, List<File>>): Set<String> = entries.keys + ops.keys + byKey.keys
+    private fun knownKeysLocked(diskKeys: Collection<String>): Set<String> = entries.keys + ops.keys + diskKeys
 
     private fun join(key: String, role: AdmissionRole): Pair<AdmissionTransfer, AdmissionConsumer> = synchronized(transfers) {
         transfers.getOrPut(key, admission::transfer).let { transfer -> transfer to transfer.join(role) }
@@ -257,10 +257,9 @@ internal class MediaSpool(
     private fun startClear(callerJob: Job?): Job? = locked(SpoolLockSite.CLEAR) {
         if (callerJob?.isActive == false) return@locked null
         val published = entries.filterValues { it.finalFile.value != null }.keys
-        val listing = files.onDisk(::doomedOwnsLocked)
-        files.inheritFrom(listing)
-        val byKey = listing.groupBy(files::keyOf)
-        val known = knownKeysLocked(byKey)
+        files.forgetInherited()
+        val byKey = files.onDisk(::doomedOwnsLocked).groupBy(files::keyOf)
+        val known = knownKeysLocked(byKey.keys)
         val deletions = ArrayList<Job>(burials)
         val busy = ArrayList<Pair<String, KeyOp>>()
         known.forEach { key ->

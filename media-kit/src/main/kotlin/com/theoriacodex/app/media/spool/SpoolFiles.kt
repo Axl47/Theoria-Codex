@@ -16,10 +16,9 @@ internal class SpoolFiles(
 
     fun inherits(key: String): Boolean = key in inherited()
 
-    fun inheritFrom(listing: List<File>) {
-        if (listed) return
+    fun forgetInherited() {
         listed = true
-        inherited += adoptable(listing)
+        inherited.clear()
     }
 
     fun prepare(
@@ -35,7 +34,7 @@ internal class SpoolFiles(
         val othersGone = ofKey(key) { file -> file == candidate || doomedHere.any { it.owns(file) } }.map(File::delete).all { it }
         val adoptable = candidate != null && othersGone && (candidate == plain || candidate.renameTo(plain))
         if (candidate != null && !adoptable) candidate.delete()
-        val plainFree = doomedHere.none { it.owns(plain) || it.final.exists() } && !plain.exists()
+        val plainFree = doomedHere.none { it.finalFile.value != null } && !plain.exists()
         val final = if (adoptable || plainFree) plain else File(directory, "$key.$generation$FINAL_SUFFIX")
         var seededNow = false
         if (!final.exists()) {
@@ -71,7 +70,10 @@ internal class SpoolFiles(
     }
 
     private fun inherited(): MutableMap<String, File> {
-        if (!listed) inheritFrom(onDisk())
+        if (!listed) {
+            listed = true
+            inherited += adoptable(onDisk())
+        }
         return inherited
     }
 
