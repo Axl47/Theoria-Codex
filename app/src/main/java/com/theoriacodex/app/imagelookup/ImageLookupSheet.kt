@@ -2,6 +2,7 @@ package com.theoriacodex.app.imagelookup
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,9 +174,10 @@ private fun FoundContent(
             itemsIndexed(state.matches, key = { _, post -> post.id.toString() }) { index, post ->
                 Box(
                     modifier = Modifier.size(THUMBNAIL).clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                         .semantics { contentDescription = "Saved match ${index + 1}" }
                         .clickable { onOpen(state.matches, index) },
-                ) { PostThumbnail(post, Modifier.size(THUMBNAIL)) }
+                ) { PostThumbnail(post, Modifier.size(THUMBNAIL), cachedOnly = true) }
             }
         }
     }
