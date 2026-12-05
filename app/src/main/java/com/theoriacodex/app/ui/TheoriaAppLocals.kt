@@ -14,6 +14,7 @@ import com.theoriacodex.app.codex.LocalQuickSave
 import com.theoriacodex.app.lift.LocalLiftUgoiraClient
 import com.theoriacodex.app.lift.rememberLiftSession
 import com.theoriacodex.app.recommend.LocalTagAffinityInputs
+import com.theoriacodex.app.related.LocalLibraryLikenessReady
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.series.LocalSeriesCovers
 import com.theoriacodex.app.series.LocalSeriesGenreSearch
@@ -37,6 +38,8 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.series.SeriesCovers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -45,6 +48,7 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
     val saveRelevanceLoader = rememberCodexSaveRelevanceLoader(shell)
     val watchPresentation = rememberPostWatchPresentation(shell.data.readingPositions, shell.data.recentsRepository)
     val relatedPostsSupport = remember(shell) { shell.features.relatedPosts::supports }
+    val libraryLikenessReady = (shell.container.pictures?.likeness?.ready ?: NotReady).collectAsStateWithLifecycle().value
     CompositionLocalProvider(
         LocalTrailOpener provides rememberTrailOpener(shell),
         LocalCodexPostIds provides rememberCodexPostIds(shell),
@@ -59,6 +63,7 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
         LocalNetworkOnline provides shell.sources.networkOnline,
         LocalSourceHealth provides rememberSourceHealth(shell),
         LocalRelatedPostsSupport provides relatedPostsSupport,
+        LocalLibraryLikenessReady provides libraryLikenessReady,
         LocalTriageOpener provides rememberTriageOpener(shell),
         LocalNewCodexOpener provides remember { NewCodexRequests() },
         LocalHiddenTagsOpener provides remember { HiddenTagsRequests() },
@@ -95,3 +100,5 @@ private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remembe
         scope = shell.scope,
     )::onPress
 }
+
+private val NotReady: StateFlow<Boolean> = MutableStateFlow(false)

@@ -127,6 +127,7 @@ internal class FakeTrails(
         gate?.await()
         return when (request) {
             is TrailRequest.Similar -> similar?.let { spec("Similar", null, it) }
+            is TrailRequest.LibrarySimilar -> null
             is TrailRequest.Creator -> creator?.let { spec(request.creator.displayName, null, it) }
             is TrailRequest.Tag -> tag?.let { spec(request.tag, forYouSourceQuery(request.source, listOf(request.tag), SortMode.NEWEST), it) }
         }

@@ -7,6 +7,7 @@ import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.post.PostTagSelection
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.search.filterSearchResults
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.trails.TrailPage
 import com.theoriacodex.app.trails.TrailPager
@@ -18,6 +19,7 @@ import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
@@ -26,6 +28,8 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.query.SearchTermLimit
 import com.theoriacodex.domain.query.withinTermLimit
+import com.theoriacodex.domain.vision.LikenessSearch
+import com.theoriacodex.domain.vision.PictureLikeness
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,6 +39,7 @@ internal interface TrailSources {
     fun tag(query: Query): TrailPager
     fun creator(creator: CreatorProfile): TrailPager?
     fun similar(seed: Post): TrailPager?
+    fun librarySimilar(seed: Post, filters: SearchVisibilityFilters): TrailPager? = null
 
     fun termLimit(source: SourceKey): SearchTermLimit? = null
 }
@@ -51,7 +56,10 @@ internal fun trailSpec(
     }
     is TrailRequest.Creator -> sources.creator(request.creator)?.let { TrailSpec(request.creator.displayName, null, it) }
     is TrailRequest.Similar -> sources.similar(request.from)?.let { TrailSpec("Similar", null, it) }
+    is TrailRequest.LibrarySimilar -> sources.librarySimilar(request.from, libraryTrailFilters(parent))?.let { TrailSpec(LIBRARY_SIMILAR_LABEL, null, it) }
 }
+
+internal fun libraryTrailFilters(parent: SearchVisibilityFilters) = SearchVisibilityFilters(animatedOnly = parent.animatedOnly)
 
 internal fun trailTagQuery(
     tag: String,
@@ -112,4 +120,25 @@ internal fun creatorTrailPager(
 internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post): TrailPager? =
     if (loader.supports(seed.id.source)) TrailPager { TrailPage(loader.load(seed.id).filter { it.id != seed.id }, canLoadMore = false) } else null
 
+internal fun librarySimilarTrailPager(
+    likeness: PictureLikeness,
+    seed: Post,
+    exclude: Set<PostId>,
+    filters: SearchVisibilityFilters,
+    saved: suspend (PostId) -> Post?,
+): TrailPager = TrailPager {
+    val found = likeness.similar(seed, LIBRARY_CANDIDATES, analyse = true, exclude) as? LikenessSearch.Found ?: error("Library likeness unavailable")
+    val shown = ArrayList<Post>(LIBRARY_LEVEL_SIZE)
+    for (match in found.matches) {
+        val post = saved(match.postId) ?: continue
+        if (filterSearchResults(listOf(post), filters, emptySet(), emptySet()).isNotEmpty()) shown += post
+        if (shown.size == LIBRARY_LEVEL_SIZE) break
+    }
+    TrailPage(shown, canLoadMore = false)
+}
+
+internal const val LIBRARY_SIMILAR_LABEL = "Similar in Library"
+
+private const val LIBRARY_CANDIDATES = 120
+private const val LIBRARY_LEVEL_SIZE = 30
 private const val TRAIL_PAGE_TIMEOUT_MS = 15_000L

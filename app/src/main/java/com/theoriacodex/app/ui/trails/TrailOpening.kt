@@ -32,6 +32,7 @@ import com.theoriacodex.domain.model.SourceKey
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal class TrailLevel(
     val label: String,
@@ -76,9 +77,37 @@ private suspend fun TheoriaShell.openTrail(
 ): TrailOutcome {
     val origin = navController.currentBackStackEntry
     val replay = origin?.savedStateHandle?.trailReplayAfter(request).orEmpty()
-    val opened = openLevel(request, handoff, marks, origin, replay)
+    val open: suspend (TrailRequest) -> TrailOutcome = { level -> openLevel(level, handoff, marks, origin, replay) }
+    val opened = if (request is TrailRequest.Similar) {
+        openSimilar(
+            request, online = features.relatedPosts.supports(request.from.id.source),
+            library = container.pictures?.likeness?.ready?.value == true, open = open,
+        )
+    } else {
+        open(request)
+    }
     origin?.savedStateHandle?.clearTrailReplay()
     return opened
+}
+
+internal suspend fun openSimilar(
+    request: TrailRequest.Similar,
+    online: Boolean,
+    library: Boolean,
+    open: suspend (TrailRequest) -> TrailOutcome,
+    onlineTimeoutMs: Long = ONLINE_SIMILAR_TIMEOUT_MS,
+): TrailOutcome {
+    if (!library) return open(request)
+    val fallback = TrailRequest.LibrarySimilar(request.from)
+    if (!online) return open(fallback)
+    val found = withTimeoutOrNull(onlineTimeoutMs) { open(request) } ?: TrailOutcome.Failed
+    if (found == TrailOutcome.Opened) return found
+    val saved = open(fallback)
+    return when {
+        saved == TrailOutcome.Opened -> saved
+        TrailOutcome.Empty in listOf(found, saved) -> TrailOutcome.Empty
+        else -> TrailOutcome.Failed
+    }
 }
 
 private suspend fun TheoriaShell.openLevel(
@@ -90,8 +119,13 @@ private suspend fun TheoriaShell.openLevel(
 ): TrailOutcome {
     val parent = routes.viewer.current?.session?.value?.searchVisibilityFilters
         ?.takeIf { origin?.destination?.route == AppRoute.Viewer } ?: SearchVisibilityFilters()
+    val profile = activeProfileId()
     val spec = trailSpec(request, shellTrailSources(), parent) ?: return TrailOutcome.Failed
-    val filters = trailVisibilityFilters(parent, spec.query, System.currentTimeMillis())
+    val filters = if (request is TrailRequest.LibrarySimilar) {
+        libraryTrailFilters(parent)
+    } else {
+        trailVisibilityFilters(parent, spec.query, System.currentTimeMillis())
+    }
     val feed = TrailFeed("trail:${UUID.randomUUID()}", spec.pager, features.relatedPosts)
     var opened = false
     try {
@@ -108,6 +142,7 @@ private suspend fun TheoriaShell.openLevel(
         )
         if (session != null) {
             if (!stillOver(origin, request.from)) throw CancellationException("The screen or post this trail was opened from is gone")
+            if (activeProfileId() != profile) throw CancellationException("The profile changed while the trail opened")
             handoff.hand(session.sessionId, TrailLevel(spec.label, request.trailKey(), feed, request.crumbTag(), replay))
             launchViewer(session, saveContext = false, singleTop = false)
             opened = true
@@ -134,6 +169,8 @@ private fun TheoriaShell.stillOver(origin: NavBackStackEntry?, from: Post): Bool
     return routes.viewer.current?.state?.value?.currentPage?.post?.id == from.id
 }
 
+private suspend fun TheoriaShell.activeProfileId(): String = data.settingsRepository.observeSettings().first().activeProfileId
+
 internal suspend fun TheoriaShell.shellTrailSources(): TrailSources {
     val available = sources.availableSources.value
     val runtime = data.settingsRepository.observeSettings().first().runtime
@@ -146,6 +183,10 @@ internal suspend fun TheoriaShell.shellTrailSources(): TrailSources {
             ?.takeIf { creator.source in available }
             ?.let { adapter -> creatorTrailPager(adapter, creator, data.fileMirrors::learn) }
         override fun similar(seed: Post) = similarTrailPager(features.relatedPosts, seed)
+        override fun librarySimilar(seed: Post, filters: SearchVisibilityFilters) = container.pictures?.likeness?.takeIf { it.ready.value }
+            ?.let { likeness -> librarySimilarTrailPager(likeness, seed, data.fileMirrors.copiesOf(seed), filters, data.codexRepository::getPost) }
         override fun termLimit(source: SourceKey) = sources.registry.adapterFor(source)?.capabilities?.searchTermLimit
     }
 }
+
+private const val ONLINE_SIMILAR_TIMEOUT_MS = 15_000L

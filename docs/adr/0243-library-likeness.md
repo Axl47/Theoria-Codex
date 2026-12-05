@@ -14,6 +14,8 @@ The vision tagger stores a picture vector beside each post's perceptual hash. Th
 - `copies` lists same-picture posts (hash within `SAME_PICTURE_MAX_DISTANCE`) first, by distance, then near copies. A near copy needs likeness of at least `NEAR_COPY_LIKENESS`, and its hash within `NEAR_COPY_MAX_DISTANCE` when both posts have one. It trusts a vector only from the current, ready model.
 - Codex cleaning never removes a post on likeness. `copyCandidates` only names posts to review. A target post qualifies when another Codex holds the same picture by hash, or a hash-close post that passes the near-copy likeness. Each target checks at most `MAX_LIKENESS_CHECKS` neighbours, nearest hash first, so a Library full of similar hashes cannot make the scan quadratic in vector work. Posts without a hash are never candidates. Every Codex passed in must belong to the profile.
 - `codexLikeness` keeps each Codex's best few likenesses to a picture, crediting every Codex that holds a post.
+- Similar in Library is a trail level (`TrailRequest.LibrarySimilar`, labelled `LIBRARY_SIMILAR_LABEL`). The Viewer's trail opener tries online Similar first, for at most `ONLINE_SIMILAR_TIMEOUT_MS`, and opens the Library level when that fails, finds nothing or times out; on a source without online Similar it opens the Library directly (`openSimilar`). The fallback lives only in the opener: For You builds its levels with `trailSpec`, so its Similar stays online and never deals saved posts back. The Similar chip and Lift's Similar target show when either answer is possible (`similarTrailAvailable`). The Library can also be asked for explicitly: by holding the Similar chip or from the info sheet's More menu.
+- A Library level asks the engine for `LIBRARY_CANDIDATES` matches, leaving out the seed's known file mirrors, and shows the first `LIBRARY_LEVEL_SIZE` that are still saved and pass Animated only. It never hides liked, saved or watched posts (`libraryTrailFilters`), because every post on it is saved. Any trail level opened while the active profile changed is dropped, not shown.
 - The thresholds live in `PictureLikeness.kt` and were set without the owner's Library. Checking near-copy and Similar quality on a real Library is a manual step before release.
 
 ## Consequences
@@ -29,6 +31,11 @@ A Library scan reads every saved signature, so cost grows with the Library. The 
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/VisualSignatureDao.java`: `librarySignatures`, `codexSignatures`, `signature`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomVisualSignatureRepository.kt`: `RoomVisualSignatureRepository`
 - `app/src/main/java/com/theoriacodex/app/vision/AppPictures.kt`: `appPictures`, `activeLibraryScope`
+- `app/src/main/java/com/theoriacodex/app/ui/trails/TrailOpening.kt`: `openSimilar`, `openLevel`, `ONLINE_SIMILAR_TIMEOUT_MS`
+- `app/src/main/java/com/theoriacodex/app/ui/trails/TrailSpecs.kt`: `librarySimilarTrailPager`, `libraryTrailFilters`, `LIBRARY_SIMILAR_LABEL`, `LIBRARY_CANDIDATES`, `LIBRARY_LEVEL_SIZE`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/related/RelatedPostsLoader.kt`: `LocalLibraryLikenessReady`, `similarTrailAvailable`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailRow.kt`: `rememberLibrarySimilarFork`, `ViewerForkChip`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerInfoSheet.kt`: `ViewerInfoActions`
 
 ## Guarded by
 
@@ -46,4 +53,12 @@ A Library scan reads every saved signature, so cost grows with the Library. The 
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `Codex rows come once per membership with the Codex they belong to (ADR 0243)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a stored signature says whether the current model already looked at the post (ADR 0243)`
 - `app/src/test/java/com/theoriacodex/app/vision/ActiveLibraryScopeTest.kt`: `the Library is the active profile's own Codices and likes, never another profile's or a virtual Codex (ADR 0243)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `Similar falls back to the Library when online Similar fails, finds nothing or is too slow (ADR 0243)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `without online Similar the Library opens directly, and without a ready model Similar stays online only (ADR 0243)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `the Library level lists saved look-alikes in order, skips posts no longer saved, honours Animated only and stops at thirty (ADR 0243)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `a Library level keeps Animated only and never hides liked, saved or watched posts, and Similar specs such as For You's stay online (ADR 0243)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `a source without online Similar shows the Similar chip once the Library can answer (ADR 0243)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `without online Similar or a ready model there is no Similar chip (ADR 0243)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLibrarySimilarTest.kt`: `holding the Similar chip offers the Library explicitly (ADR 0243)`
+- Left to prose: the profile re-check before a trail level shows, which needs the whole shell and navigation graph to exercise.
 - Left to prose: threshold quality on a real Library, which needs the owner's saved posts on a phone.
