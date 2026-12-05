@@ -1,6 +1,6 @@
 package com.theoriacodex.domain.source
 
-import java.net.IDN
+import com.theoriacodex.domain.encoding.asciiHost
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -104,9 +104,8 @@ class SiteAddress private constructor(
 
         private fun normalizeHost(raw: String): String {
             if (raw.isEmpty()) fail(SiteAddressError.MALFORMED)
-            val ascii = runCatching { IDN.toASCII(raw) }.getOrNull()?.lowercase(Locale.ROOT)?.removeSuffix(".")
-                ?: fail(SiteAddressError.UNSUPPORTED_HOST)
-            val valid = ascii.isNotEmpty() && ascii.length <= MAX_HOST_LENGTH && ascii.split('.').all(HOST_LABEL::matches)
+            val ascii = asciiHost(raw) ?: fail(SiteAddressError.UNSUPPORTED_HOST)
+            val valid = ascii.length <= MAX_HOST_LENGTH && ascii.split('.').all(HOST_LABEL::matches)
             return if (valid) ascii else fail(SiteAddressError.UNSUPPORTED_HOST)
         }
 

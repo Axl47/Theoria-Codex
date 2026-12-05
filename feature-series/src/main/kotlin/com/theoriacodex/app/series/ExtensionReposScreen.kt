@@ -60,6 +60,7 @@ import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.languageName
 import com.theoriacodex.domain.series.languagePart
+import com.theoriacodex.domain.series.repoHost
 
 internal const val REPOS_TITLE = "Repos"
 internal const val BROWSE_TITLE = "Get extensions"
@@ -129,11 +130,12 @@ private fun AddRepoDialog(ask: AddRepo, onDismiss: () -> Unit, onAdd: (String) -
                     label = { Text("Repo URL") },
                     isError = ask.problem != null,
                     supportingText = ask.problem?.let { { Text(it) } },
-                    singleLine = true,
+                    maxLines = 4,
                     enabled = !ask.busy,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                 )
+                repoHost(url)?.let { Text("Host: $it", style = MaterialTheme.typography.titleSmall) }
                 Text("Extensions you install from it run inside this app and can read its data.", style = MaterialTheme.typography.bodyMedium)
             }
         },

@@ -10,8 +10,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -69,6 +71,22 @@ class ExtensionsScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("No extensions installed").assertExists()
         compose.onNodeWithText("Add repo").assertDoesNotExist()
+    }
+
+    @Test fun `the add repo dialog wraps the address and names its real host`() {
+        val linked = "https://raw.githubusercontent.com.mirror-cdn.attacker.dev/keiyoushi/extensions/repo/index.min.json"
+        val vm = ExtensionsViewModel(Device(), FakeRepos(), initialRepoUrl = linked)
+        compose.setContent {
+            TheoriaNightTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { ExtensionsScreen(vm, onBack = {}) } }
+        }
+        compose.waitUntilSettled { vm.state.value.addRepo != null }
+
+        compose.onNodeWithText("Host: raw.githubusercontent.com.mirror-cdn.attacker.dev").assertIsDisplayed()
+        val field = compose.onNode(hasSetTextAction())
+        assertTrue(field.fetchSemanticsNode().size.height > with(compose.density) { 80.dp.roundToPx() })
+
+        field.performTextReplacement("https://attacker.dev\\@raw.githubusercontent.com/index.min.json")
+        compose.onNodeWithText("Host: attacker.dev").assertIsDisplayed()
     }
 
     @Test fun `the repo page opened directly goes back to where it was opened from`() {
