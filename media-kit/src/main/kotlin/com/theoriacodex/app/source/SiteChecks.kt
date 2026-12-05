@@ -77,8 +77,8 @@ class SiteChecks(
     var opened by mutableStateOf<OpenSiteCheck?>(null)
         private set
 
-    fun open(source: SourceKey, then: suspend (userAgent: String) -> Unit = {}) {
-        val target = targetFor(source) ?: return
+    suspend fun open(source: SourceKey, then: suspend (userAgent: String) -> Unit = {}) {
+        val target = withContext(io) { targetFor(source) } ?: return
         open(
             target.copy(
                 complete = { userAgent ->

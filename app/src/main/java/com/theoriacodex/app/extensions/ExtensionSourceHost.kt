@@ -38,6 +38,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.io.File
 import okhttp3.CookieJar
 import okhttp3.Interceptor
@@ -124,7 +125,10 @@ internal class ExtensionSourceHost : ExtensionSites {
 
     fun bind(choices: ExtensionChoiceStore) {
         this.choices.complete(choices)
-        scope.launch(Dispatchers.IO) { imageKey.value }
+    }
+
+    suspend fun warmImageKey() {
+        withContext(Dispatchers.IO) { imageKey.value }
     }
 
     fun repos(client: OkHttpClient): ExtensionRepos = ExtensionCatalog(

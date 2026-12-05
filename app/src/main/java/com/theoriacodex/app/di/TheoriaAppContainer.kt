@@ -637,12 +637,14 @@ internal class DefaultTheoriaAppContainer(
         val statisticsReady = async { statisticsStore.awaitReady() }
         val uiRestoreReady = async { uiRestoreRepository.awaitReady() }
         val contentReady = async { openProfileLibrary(contentDatabase) }
+        val imageKeyReady = async { extensionHost?.warmImageKey() }
         settingsReady.await()
         statisticsReady.await()
         activeProfileUsage = activeProfileUsage
             ?: appUsageTracker.followActiveProfile(settingsRepository.observeSettings().map { it.activeProfileId }, durableStoreScope)
         uiRestoreReady.await()
         contentReady.await()
+        imageKeyReady.await()
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()

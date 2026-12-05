@@ -139,8 +139,10 @@ class CustomSitesViewModel(
         val source = state.value.sites.firstOrNull { it.host == host }?.let { SourceKey.parse(it.sourceId) }
             ?: state.value.builtInSites.firstOrNull { it.host == host }?.source
         if (source != null) {
-            checks.open(source) { userAgent -> verified(source.id, userAgent) }
-            ownCheck = checks.opened
+            scope.launch {
+                checks.open(source) { userAgent -> verified(source.id, userAgent) }
+                ownCheck = checks.opened
+            }
             return
         }
         if (state.value.form !is SiteForm.Add) return
