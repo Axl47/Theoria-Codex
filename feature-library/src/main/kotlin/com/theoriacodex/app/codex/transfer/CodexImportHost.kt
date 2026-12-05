@@ -30,7 +30,12 @@ fun CodexImportHost(owner: CodexImportViewModel, snackbar: SnackbarHostState, on
             owner.releaseRetry(request)
         }
     }
-    when (val current = state) {
+    CodexImportDialog(state, owner)
+}
+
+@Composable
+private fun CodexImportDialog(state: CodexImportState, owner: CodexImportViewModel) {
+    when (state) {
         CodexImportState.Idle -> Unit
         CodexImportState.Reading -> AlertDialog(
             onDismissRequest = owner::dismiss,
@@ -39,27 +44,27 @@ fun CodexImportHost(owner: CodexImportViewModel, snackbar: SnackbarHostState, on
         )
         is CodexImportState.Confirm -> AlertDialog(
             onDismissRequest = owner::dismiss,
-            title = { Text("Import “${current.title}”?", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = { Text(if (current.postCount == 1) "1 post" else "${current.postCount} posts") },
+            title = { Text("Import “${state.title}”?", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = { Text(if (state.postCount == 1) "1 post" else "${state.postCount} posts") },
             confirmButton = { TextButton(onClick = owner::confirm) { Text("Import") } },
             dismissButton = { TextButton(onClick = owner::dismiss) { Text("Cancel") } },
         )
-        is CodexImportState.Importing -> {
-            val progress = current.progress
-            AlertDialog(
-                onDismissRequest = owner::cancel,
-                title = { Text("Importing Codex") },
-                text = { Text(when {
-                    progress == null -> "Preparing…"
-                    progress.committing -> "Saving ${progress.total} posts…"
-                    else -> "Prepared ${progress.completed} of ${progress.total} posts"
-                }) },
-                confirmButton = {
-                    TextButton(onClick = owner::cancel, enabled = progress?.committing != true) { Text("Cancel") }
-                },
-            )
-        }
+        is CodexImportState.Importing -> ImportingDialog(state.progress, owner::cancel)
     }
+}
+
+@Composable
+private fun ImportingDialog(progress: CodexImportProgress?, cancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = cancel,
+        title = { Text("Importing Codex") },
+        text = { Text(when {
+            progress == null -> "Preparing…"
+            progress.committing -> "Saving ${progress.total} posts…"
+            else -> "Prepared ${progress.completed} of ${progress.total} posts"
+        }) },
+        confirmButton = { TextButton(onClick = cancel, enabled = progress?.committing != true) { Text("Cancel") } },
+    )
 }
 
 private fun CodexImportResult.feedbackMessage(): String = when (this) {

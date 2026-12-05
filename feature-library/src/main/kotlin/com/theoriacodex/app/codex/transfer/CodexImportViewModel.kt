@@ -3,6 +3,7 @@ package com.theoriacodex.app.codex.transfer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.data.repository.DocumentTooLargeException
+import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -113,11 +114,7 @@ class CodexImportViewModel(
         mutableState.value = CodexImportState.Importing()
         job = scope.launch {
             try {
-                val target = try {
-                    retainedTarget ?: newTargetCodexId()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
+                val target = runCatchingExceptionsPreservingCancellation { retainedTarget ?: newTargetCodexId() }.getOrElse {
                     mutableState.value = CodexImportState.Idle
                     messages.send(CodexImportOutcome(current, CodexImportResult.Failure))
                     return@launch
