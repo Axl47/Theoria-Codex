@@ -23,6 +23,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,14 +101,16 @@ fun <T> rememberCollectTargetsState(): CollectTargetsState<T> = remember { Colle
 @Composable
 fun <T> CollectTargets(
     targets: List<CollectTarget<T>>,
-    pointer: Offset?,
+    pointer: () -> Offset?,
     layout: CollectTargetsLayout,
     modifier: Modifier = Modifier,
     state: CollectTargetsState<T> = rememberCollectTargetsState(),
     pick: (hovered: CollectTarget<T>?) -> CollectTarget<T>? = { it },
 ) {
     val slop = with(LocalDensity.current) { HIT_SLOP.toPx() }
-    val armed = pick(pointer?.let { state.targetAt(targets, it, slop) })
+    val armed by remember(targets, pointer, state, slop, pick) {
+        derivedStateOf { pick(pointer()?.let { state.targetAt(targets, it, slop) }) }
+    }
     SideEffect { state.armed = armed }
     DisposableEffect(state) { onDispose { state.armed = null } }
     val haptics = LocalHapticFeedback.current

@@ -18,8 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -30,8 +29,7 @@ import com.theoriacodex.app.ui.components.armedColors
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun BoxScope.TriageEdgeCue(icon: ImageVector, label: String, alignment: Alignment, progress: Float, armed: Boolean) {
-    if (progress <= 0f) return
+internal fun BoxScope.TriageEdgeCue(icon: ImageVector, label: String, alignment: Alignment, progress: () -> Float, armed: Boolean) {
     val fill = armedColors(armed)
     Surface(
         shape = CircleShape,
@@ -42,8 +40,12 @@ internal fun BoxScope.TriageEdgeCue(icon: ImageVector, label: String, alignment:
             .align(alignment)
             .padding(16.dp)
             .height(56.dp)
-            .alpha(progress)
-            .scale(CUE_MIN_SCALE + (1f - CUE_MIN_SCALE) * progress),
+            .graphicsLayer {
+                val shown = progress()
+                alpha = shown
+                scaleX = CUE_MIN_SCALE + (1f - CUE_MIN_SCALE) * shown
+                scaleY = scaleX
+            },
     ) {
         Row(
             Modifier.padding(horizontal = 20.dp),

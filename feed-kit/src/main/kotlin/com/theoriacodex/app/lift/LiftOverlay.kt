@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -170,7 +171,8 @@ private fun LiftTargetEdges(
     saveState: CollectTargetsState<LiftAction>,
     appear: Animatable<Float, *>,
 ) {
-    val pointer = if (settling == null) session.hoverPointer else settling.at.takeIf { settling.action != null }
+    val pointer = { liftPointer(session, settling) }
+    val savePointer = { if (suggestionsReady || settling != null) pointer() else null }
     val confirmed = settling?.action as? LiftAction.Save
     val save = remember(targets.save, confirmed) {
         targets.save.map { if (it.payload == confirmed) it.copy(visual = CollectTargetVisual.Icon(Icons.Default.Check)) else it }
@@ -186,11 +188,14 @@ private fun LiftTargetEdges(
             Modifier.graphicsLayer { translationX = -slide * (1f - appear.value) }, quickState,
         )
         CollectTargets(
-            save, pointer.takeIf { suggestionsReady || settling != null }, CollectTargetsLayout.EdgeColumn(atEnd = true),
+            save, savePointer, CollectTargetsLayout.EdgeColumn(atEnd = true),
             Modifier.graphicsLayer { translationX = slide * (1f - appear.value) }, saveState,
         )
     }
 }
+
+private fun liftPointer(session: LiftSession, settling: LiftPhase.Settling?): Offset? =
+    if (settling == null) session.hoverPointer else settling.at.takeIf { settling.action != null }
 
 private val TARGET_SLIDE = 96.dp
 private const val SCRIM_ALPHA = 0.45f

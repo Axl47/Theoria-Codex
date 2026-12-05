@@ -29,6 +29,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -145,6 +146,7 @@ class SavedSearchesCodexJourneyTest {
 
 
     private fun verifySavedRouteReentry(graph: JourneyAppContainer, first: String, second: String, roots: Int): Unit {
+        compose.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f) }
         compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(librarySectionTag(LibrarySection.Codices)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(librarySectionTag(LibrarySection.Codices)).performClick()
         compose.onNodeWithTag(librarySectionTag(LibrarySection.Saved)).performClick()

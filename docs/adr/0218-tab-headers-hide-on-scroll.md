@@ -40,6 +40,12 @@ button) must stay put. The Viewer has its own chrome rules and is out of scope.
   `HomePager`, because the pager can keep a page's state across a switch), while the screen is stopped (under the
   Viewer), while touch exploration is on (`rememberTouchExplorationEnabled`), and while a hideable holds keyboard
   focus. So TalkBack and keyboard focus never rest on an off-screen control.
+- A hideable whose whole height is shifted off screen leaves the accessibility tree
+  (`clearAndSetSemantics { hideFromAccessibility() }`) until any part of it returns, so Voice Access and Switch
+  Access cannot target a control nobody can see, such as Library's Settings. The focus tree is untouched, so
+  keyboard focus still reaches a hidden control and brings the header back. Revealing the header on
+  accessibility focus instead was rejected: Voice Access and Switch Access act on a node without moving
+  accessibility focus to it.
 - Wired screens: Series (view switch, Following controls, Browse header), For You in grid mode (bar,
   crumbs, failure row), and Library (the shared `LibraryHeader`). Search keeps its existing collapse into the
   corner strip, and the bottom navigation bar stays pinned at the owner's choice.
@@ -78,4 +84,6 @@ is why it was left out.
 - `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a short section that fits once the header hides keeps its last row in view at the end (ADR 0218)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a section that shrinks to fit under the shown header brings a hidden header back (ADR 0218)`
 - `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a list that fits even with the header shown is at its top, so a hidden header returns (ADR 0218)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a hideable is off screen only once the shift covers it, and never while focused or inactive (ADR 0218)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a hidden header leaves the accessibility tree and returns with its controls (ADR 0218)`
 - Left to prose: that a list's viewport equals its visible area is a layout property, covered by the Library journey reaching its header and lists on a device rather than by a host test.
