@@ -2,7 +2,7 @@ package com.theoriacodex.app.search.omnibox
 
 import com.theoriacodex.app.codex.CodexCoverCandidate
 
-enum class OmniboxKind { CODEX, SERIES, CREATOR, SAVED_SEARCH, RECENT_SEARCH, COMMAND }
+enum class OmniboxKind { CODEX, SERIES, CREATOR, SAVED_SEARCH, RECENT_SEARCH, COMMAND, IMAGE_SEARCH }
 
 sealed interface OmniboxEntry {
     val kind: OmniboxKind

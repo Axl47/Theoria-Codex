@@ -67,7 +67,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 internal fun imageLookupOmniboxEntry(): OmniboxEntry =
-    OmniboxEntry.Action(OmniboxKind.COMMAND, "Search by image", keywords = listOf("image", "picture", "photo")) { IncomingImages.requestPick() }
+    OmniboxEntry.Action(OmniboxKind.IMAGE_SEARCH, "Search by image", keywords = listOf("image", "picture", "photo")) { IncomingImages.requestPick() }
 
 @Composable
 internal fun ImageLookupHost(shell: TheoriaShell) {
