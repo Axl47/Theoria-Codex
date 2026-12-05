@@ -14,7 +14,7 @@ A restore can be interrupted by a crash or repeated by the user, and it touches 
   - An imported pinned search replaces an ordinary local pin with the same id.
   - A newer Recents entry or reading position replaces an older one (an older Recents entry only raises media progress), and Recents are pruned to their caps afterwards.
 - The journal is only written after checks that recovery would also pass: the metadata limit is enforced before writing (a journal `readJournal` would refuse could not be finished), and the site limit is preflighted only before the journal exists, since a site added later must never make recovery fail (the limit may be slightly exceeded).
-- A journal from before 1.2, which carries an `operationId` and may already have committed rows under remapped IDs, is refused and kept untouched instead of being finished under the backup's own IDs; the remapping that finished it was retired with that release's support window.
+- A journal in the pre-identity-merge format, which carries an `operationId` (last written by v1.2.0) and may already have committed rows under remapped IDs, is refused and kept untouched instead of being finished under the backup's own IDs; the remapping that finished it was retired with that release's support window.
 - The pinned-search limit is checked against the merged result, counting For You pins as they will convert.
 - A profile deleted earlier in the process is reinstated in the write guard when its restore commits, so it is usable before a restart.
 - Settings are validated against the backup frame instead of going through legacy migration, whose fallbacks lose data.
@@ -28,8 +28,7 @@ Any new restore step must be idempotent and safe to run during startup recovery.
 
 ## Applies to
 
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupService.kt`: `restore`, `importSeries`, `preflightSites`, `newRepos`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupRestorePlan.kt`: `mergeRestoredSettings`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupService.kt`: `restore`, `importSeries`, `preflightSites`, `newRepos`, `readJournal`, `mergeRestoredSettings`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupSettingsValidation.kt`: `validateBackupSettings`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupModels.kt`: `ProfileBackupStore.merge`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ReadOnlyProfileBackupFiles.kt`: `ReadOnlyProfileBackupFiles`

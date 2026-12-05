@@ -218,7 +218,7 @@ class ProfileBackupService(
             .decode(ByteBuffer.wrap(journalFile.readBytes())).toString()
         checkDocumentDepth(raw)
         val record = parseBackupObject(raw)
-        require("operationId" !in record) { "This restore was started by a version older than 1.2 and can no longer be finished" }
+        require("operationId" !in record) { "This restore was started by version 1.2 or older and can no longer be finished" }
         val preferences = requireNotNull(record["applyPreferences"])
         require(preferences.isBackupBoolean())
         val backup = codec.decodeDocument(record.backupObject("backup"))
@@ -227,6 +227,32 @@ class ProfileBackupService(
         return PendingRestore(preferences.isTrue(), backup, selection?.isTrue() ?: false)
     }
 }
+
+private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPreferences: Boolean): AppSettings {
+    val existingProfileIds = recommendationProfiles.mapTo(mutableSetOf()) { it.profileId }
+    val follows = (followedCreators + imported.followedCreators).distinctBy { it.creator.followKey() }
+    require(follows.size <= MAX_FOLLOWED_CREATORS) { "Restore would exceed the followed-creator limit" }
+    val preferences = if (applyPreferences) imported else this
+    return copy(
+        oldSearchBar = preferences.oldSearchBar,
+        codexLibrarySort = preferences.codexLibrarySort,
+        runtime = preferences.runtime,
+        cache = preferences.cache,
+        contentFilters = preferences.contentFilters,
+        viewer = preferences.viewer,
+        recommendationProfiles = recommendationProfiles + imported.recommendationProfiles.filterNot {
+            it.profileId in existingProfileIds
+        },
+        favoriteTagsByProfile = favoriteTagsByProfile.unionByProfile(imported.favoriteTagsByProfile),
+        forYouBlacklistByProfile = forYouBlacklistByProfile.unionByProfile(imported.forYouBlacklistByProfile),
+        followedCreators = follows,
+    ).requireSettingsCapacity()
+}
+
+private fun <T> Map<String, List<T>>.unionByProfile(imported: Map<String, List<T>>): Map<String, List<T>> =
+    (keys + imported.keys).associateWith { profileId ->
+        (this[profileId].orEmpty() + imported[profileId].orEmpty()).distinct()
+    }
 
 private const val MAX_JOURNAL_BYTES = PROFILE_BACKUP_MAX_BYTES + 4_096L
 
