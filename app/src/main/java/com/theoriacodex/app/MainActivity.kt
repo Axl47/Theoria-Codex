@@ -110,7 +110,7 @@ internal class IncomingDeliveries {
 
     fun restore(state: Bundle, intent: Intent?) {
         uri = state.getParcelable(PENDING_URI_KEY, Uri::class.java)
-        intent?.takeIf(Intent::isImageShare)?.retireIncomingPayload()
+        intent?.retireIncomingPayload()
     }
 
     private companion object {

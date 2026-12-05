@@ -6,7 +6,11 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -20,6 +24,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+class SavedStateProbe(val handle: SavedStateHandle) : ViewModel()
+
 @RunWith(AndroidJUnit4::class)
 class SharedPictureSavedStateDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -29,7 +35,7 @@ class SharedPictureSavedStateDeviceTest {
     private val device = UiDevice.getInstance(instrumentation)
     private val component = "${application.packageName}/${MainActivity::class.java.name}"
     private val picture = "content://com.theoriacodex.test/shared/picture.png"
-    private val open = CopyOnWriteArrayList<Activity>()
+    private val open = CopyOnWriteArrayList<MainActivity>()
     private val saves = CopyOnWriteArrayList<Boolean>()
     private val callbacks = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
@@ -40,7 +46,7 @@ class SharedPictureSavedStateDeviceTest {
         }
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) {
-            open -= activity
+            open.removeIf { it === activity }
         }
         override fun onActivityStarted(activity: Activity) = Unit
         override fun onActivityResumed(activity: Activity) = Unit
@@ -74,8 +80,9 @@ class SharedPictureSavedStateDeviceTest {
     private fun share() {
         device.executeShellCommand("am start -W -n $component -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM $picture")
         awaitShell()
-        compose.waitUntil(timeoutMillis = 30_000L) { IncomingImages.offered.value == null }
+        compose.waitUntil(timeoutMillis = 30_000L) { compose.onAllNodesWithContentDescription("Close sheet").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
+        instrumentation.runOnMainSync { ViewModelProvider(open.single())[SavedStateProbe::class.java] }
     }
 
     private fun awaitShell() {

@@ -108,6 +108,16 @@ class IncomingDeliveryRuleTest {
         assertEquals(newer, deliveries.uri)
     }
 
+    @Test
+    fun `a restored activity takes its waiting link from saved state and clears what the system redelivers (ADR 0246)`() {
+        val waiting = "https://example.test/post/2".toUri()
+        val state = Bundle().also { IncomingDeliveries().apply { receive(Intent(Intent.ACTION_VIEW, waiting)) }.save(it) }
+        val redelivered = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://example.test/post/1")
+        val restored = IncomingDeliveries().also { it.restore(state, redelivered) }
+        assertEquals(waiting, restored.uri)
+        assertTrue(redelivered.extras?.isEmpty ?: true)
+    }
+
     private fun observed(): Expected = when (val request = IncomingImages.offered.value) {
         null -> Expected.Nothing
         is ImageLookupRequest.Open -> Expected.Image(request.uri)
