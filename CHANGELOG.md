@@ -15,6 +15,11 @@
 
 ### Fixed
 
+- Cancelling a Pixiv animation save stops it instead of still adding the video to your gallery.
+- Scrolling away from a video that stalls while preloading no longer holds up loading of the next videos.
+- Feed scrolling no longer pauses on repeated mobile-data checks.
+- Long browsing sessions use less memory.
+- Old visual search model files are removed after an update instead of taking up storage.
 - Sharing stats no longer includes unchecked profiles' overall time, counts, or shared system Codices (Saved, Followed, Saved Searches), and comparing stats now compares against the active profile.
 - For You tag recommendations and Search tag suggestions no longer mix watched or searched tags from another profile.
 - Upgrading or restoring legacy statistics when the original main profile was deleted and replaced by an imported profile now preserves and recovers app-wide usage totals onto the primary profile.

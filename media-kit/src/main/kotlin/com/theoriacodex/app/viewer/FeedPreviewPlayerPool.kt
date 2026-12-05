@@ -33,9 +33,11 @@ class FeedPreviewPlayerPool(
         maxIdleResources = FEED_PREVIEW_MAX_IDLE_PLAYERS,
         idleTimeoutMs = FEED_PREVIEW_IDLE_TIMEOUT_MS,
         clock = clock,
+        releasesExcessWhileActive = true,
         createResource = ::createPlayer,
     )
     private var cleanupScheduled = false
+    private var cleanupAtMs = 0L
     private var coolingScheduled = false
     private var prepareScheduled = false
     private val pendingPrepares = LinkedHashMap<ExoPlayer, ReusableVideoSlotPool.Lease<ExoPlayer>>()
@@ -165,14 +167,13 @@ class FeedPreviewPlayerPool(
     }
 
     private fun scheduleCleanup(minimumDelayMs: Long = 0L) {
-        val nextDelayMs = slots.nextCleanupDelayMs() ?: run {
-            if (cleanupScheduled) handler.removeCallbacks(cleanupRunnable)
-            cleanupScheduled = false
-            return
-        }
+        val nextDelayMs = slots.nextCleanupDelayMs() ?: return
+        val atMs = SystemClock.uptimeMillis() + maxOf(minimumDelayMs, nextDelayMs)
+        if (cleanupScheduled && cleanupAtMs <= atMs) return
         if (cleanupScheduled) handler.removeCallbacks(cleanupRunnable)
         cleanupScheduled = true
-        handler.postDelayed(cleanupRunnable, maxOf(minimumDelayMs, nextDelayMs))
+        cleanupAtMs = atMs
+        handler.postAtTime(cleanupRunnable, atMs)
     }
 
     private fun scheduleCooling(minimumDelayMs: Long = 0L) {
@@ -235,6 +236,7 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
     private val maxIdleResources: Int,
     private val idleTimeoutMs: Long,
     private val clock: () -> Long,
+    private val releasesExcessWhileActive: Boolean = false,
     private val createResource: () -> Resource,
 ) {
     data class Lease<Resource : Any>(
@@ -301,9 +303,10 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
     }
 
     fun pollExpired(nowMs: Long = clock()): Resource? {
-        if (activeResourceCount > 0) return null
         val candidate = when {
+            activeResourceCount > 0 && !releasesExcessWhileActive -> null
             idleSlots.size > maxIdleResources -> idleSlots.pollFirst()
+            activeResourceCount > 0 -> null
             idleSlots.firstOrNull()?.let { nowMs - it.idleSinceMs >= idleTimeoutMs } == true ->
                 idleSlots.pollFirst()
             else -> null
@@ -356,8 +359,9 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
     }
 
     fun nextCleanupDelayMs(nowMs: Long = clock()): Long? {
-        if (idleSlots.isEmpty() || activeResourceCount > 0) return null
+        if (activeResourceCount > 0 && !releasesExcessWhileActive) return null
         if (idleSlots.size > maxIdleResources) return FEED_PREVIEW_EXCESS_RELEASE_DELAY_MS
+        if (idleSlots.isEmpty() || activeResourceCount > 0) return null
         val oldest = idleSlots.first()
         return (idleTimeoutMs - (nowMs - oldest.idleSinceMs)).coerceAtLeast(0L)
     }

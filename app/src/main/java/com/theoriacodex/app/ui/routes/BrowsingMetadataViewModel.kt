@@ -71,7 +71,12 @@ internal class BrowsingMetadataViewModel(
     }.shareIn(scope, started, replay = 1)
 
     private val mirrorLinks = channelFlow {
-        launch { mirrors.learn(recentsRepository.observeWatchedPosts().first().map(RecentPostEntry::post)) }
+        launch {
+            val taught = HashSet<PostId>()
+            recentsRepository.observeWatchedPosts().collect { watched ->
+                mirrors.learn(watched.map(RecentPostEntry::post).filter { taught.add(it.id) }, stored = true)
+            }
+        }
         launch { pictureHashes.collect(mirrors::learnPictures) }
         launch {
             val taught = HashSet<PostId>()
@@ -80,6 +85,7 @@ internal class BrowsingMetadataViewModel(
                 mirrors.learn(
                     if (fresh.size > SINGLE_READS) codices.observeLibraryPosts(codexIds.first()).first()
                     else fresh.mapNotNull { codices.getPost(it) },
+                    stored = true,
                 )
             }
         }

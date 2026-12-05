@@ -94,6 +94,22 @@ class SharedFlightsTest {
         assertTrue("the request outlived its last waiter", cancelled)
     }
 
+    @Test
+    fun `a request its owner runs keeps running after every waiter left, and a later caller joins it (ADR 0002)`() = runTest {
+        val flights = SharedFlights<String, Int>(backgroundScope)
+        var fetches = 0
+        val release = CompletableDeferred<Unit>()
+        val leaving = launch { flights.share(KEY) { fetches++; release.await(); fetches } }
+        runCurrent()
+        leaving.cancelAndJoin()
+
+        val later = async { flights.share(KEY) { ++fetches } }
+        runCurrent()
+        release.complete(Unit)
+
+        assertEquals(listOf(1, 1), listOf(later.await(), fetches))
+    }
+
     private companion object {
         const val KEY = "post"
     }

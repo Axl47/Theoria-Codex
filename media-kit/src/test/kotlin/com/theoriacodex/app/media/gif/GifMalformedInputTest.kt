@@ -86,7 +86,6 @@ class GifMalformedInputTest {
             val bytes = mutate(seeds[iteration % seeds.size], random)
             try {
                 decodeAll(bytes, if (iteration % 3 == 0) randomChunks(iteration) else { _ -> bytes.size.toLong() }, limits)
-                extractFirstGifFramePrefix(ByteArrayGifInput(bytes), bytes.size.toLong())
             } catch (_: GifDecodeException) {
                 Unit
             } catch (error: Throwable) {

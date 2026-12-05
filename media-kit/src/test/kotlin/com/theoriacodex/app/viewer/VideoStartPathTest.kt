@@ -43,6 +43,7 @@ class VideoStartPathTest {
             "/stale-ranges.mov" to FixtureRoute.HeadRangesOnly(movie, FixtureRoute.TailAnswer.HEAD_BYTES),
             "/wrong-total.mov" to FixtureRoute.HeadRangesOnly(movie, FixtureRoute.TailAnswer.WRONG_TOTAL),
             "/stalled-tail.mov" to FixtureRoute.HeadRangesOnly(movie, FixtureRoute.TailAnswer.STALL),
+            "/stalled-head.mov" to FixtureRoute.Stall,
         ),
         keepAlive = true,
     )
@@ -121,6 +122,17 @@ class VideoStartPathTest {
         val stalled = clip.copy(location = "${server.base}/stalled-tail.mov")
         val prefetch = CoroutineScope(Dispatchers.IO).launch { infrastructure.prefetch(stalled, maxBytes = 64L * 1024L) }
         until { server.ranges.size == 2 }
+
+        val started = System.nanoTime()
+        runBlocking { prefetch.cancelAndJoin() }
+
+        assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(1))
+    }
+
+    @Test fun `cancelling a prefetch abandons its head read at once, even while the server stalls (ADR 0229)`() {
+        val stalled = clip.copy(location = "${server.base}/stalled-head.mov")
+        val prefetch = CoroutineScope(Dispatchers.IO).launch { infrastructure.prefetch(stalled, maxBytes = 64L * 1024L) }
+        until { server.ranges.size == 1 }
 
         val started = System.nanoTime()
         runBlocking { prefetch.cancelAndJoin() }

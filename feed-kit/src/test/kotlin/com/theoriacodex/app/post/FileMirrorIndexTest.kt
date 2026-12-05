@@ -87,6 +87,34 @@ class FileMirrorIndexTest {
         assertEquals(setOf(testPost(SourceKey.PIXIV, "3").id), index.copiesOf(testPost(SourceKey.PIXIV, "3")))
     }
 
+    @Test
+    fun `listed posts past the cap are forgotten oldest first, with their hashes, while stored posts stay and their sets announce the change (ADR 0125)`() {
+        val index = FileMirrorIndex(maxListed = 2)
+        val liked = filePost(SourceKey.DANBOORU, "1", HASH)
+        index.learn(listOf(liked), stored = true)
+        val mirror = filePost(SourceKey.GELBOORU, "9", HASH)
+        val pictured = testPost(SourceKey.PIXIV, "2").copy(pictureHash = PICTURE)
+        index.learn(listOf(mirror, pictured))
+        assertEquals(setOf(liked.id, mirror.id), index.withCopies(setOf(liked.id)))
+
+        val listed = (10..1_000).map { filePost(SourceKey.RULE34XXX, "$it", "%032x".format(it)) }
+        val links = index.links.value
+        index.learn(listed)
+
+        assertEquals(setOf(liked.id), index.withCopies(setOf(liked.id)))
+        assertEquals(links + 1, index.links.value)
+        val repost = testPost(SourceKey.PIXIV, "3").copy(pictureHash = PICTURE)
+        assertEquals(setOf(repost.id), index.copiesOf(repost))
+        assertEquals(setOf(mirror.id, liked.id), index.copiesOf(mirror))
+        val early = filePost(SourceKey.GELBOORU, "8", "%032x".format(10))
+        assertEquals(setOf(early.id), index.copiesOf(early))
+        val late = filePost(SourceKey.GELBOORU, "7", "%032x".format(1_000))
+        assertEquals(setOf(late.id, listed.last().id), index.copiesOf(late))
+
+        index.learn(listOf(mirror))
+        assertEquals(setOf(liked.id, mirror.id), index.withCopies(setOf(liked.id)))
+    }
+
     private companion object {
         const val PICTURE = 0x0F0F_3C3C_5A5A_9669L
     }

@@ -10,7 +10,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlin.coroutines.CoroutineContext
 
-class SharedFlights<K : Any, V> {
+class SharedFlights<K : Any, V>(private val owner: CoroutineScope? = null) {
     private class Flight<V>(val request: Deferred<V>, var waiters: Int)
 
     private val lock = Any()
@@ -28,7 +28,7 @@ class SharedFlights<K : Any, V> {
         } finally {
             synchronized(lock) {
                 flight.waiters -= 1
-                if (flight.waiters == 0) {
+                if (flight.waiters == 0 && owner == null) {
                     if (flights[key] === flight) flights.remove(key)
                     flight.request.cancel()
                 }
@@ -37,7 +37,8 @@ class SharedFlights<K : Any, V> {
     }
 
     private fun startFlight(key: K, context: CoroutineContext, fetch: suspend () -> V): Flight<V> {
-        val scope = CoroutineScope(context + SupervisorJob())
+        val scope = owner?.let { CoroutineScope(it.coroutineContext + SupervisorJob(it.coroutineContext[Job])) }
+            ?: CoroutineScope(context + SupervisorJob())
         val request = scope.async(start = CoroutineStart.LAZY) { fetch() }
         val flight = Flight(request, waiters = 1)
         flights[key] = flight

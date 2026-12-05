@@ -31,6 +31,7 @@ import com.theoriacodex.app.media.UndecodableImageEviction
 import com.theoriacodex.app.network.AppHttpClients
 import com.theoriacodex.app.network.AppHttpClientsOwner
 import com.theoriacodex.app.network.WebViewChallengeBrowser
+import com.theoriacodex.app.media.MediaNetworkOwner
 import com.theoriacodex.app.media.NetworkMonitor
 import com.theoriacodex.sources.http.ChallengeBrowsers
 import com.theoriacodex.sources.http.ChallengePass
@@ -53,7 +54,8 @@ class TheoriaApplication :
     TheoriaAppContainerOwner,
     AppHttpClientsOwner,
     VideoPlaybackInfrastructureOwner,
-    SiteCookieBridgeOwner {
+    SiteCookieBridgeOwner,
+    MediaNetworkOwner {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var readiness: ApplicationDataReadiness<TheoriaAppContainer>
     private var initializingContainer: DefaultTheoriaAppContainer? = null
@@ -63,6 +65,9 @@ class TheoriaApplication :
     private val networkMonitor = lazy { NetworkMonitor(this) }
 
     private val networkOnline by lazy { networkMonitor.value.online }
+
+    override val mediaNetworkMetered: Boolean
+        get() = networkMonitor.value.metered ?: true
 
     private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }) }
 

@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -153,6 +154,25 @@ class VisualModelStoreTest {
         first.vocabularyFile.writeBytes(vocabularyBytes)
 
         assertEquals(ModelState.Ready, storeOver(serving()).states.value)
+    }
+
+    @Test
+    fun `a store removes the folders of other models and keeps its own files (ADR 0101)`() = runBlocking {
+        val first = storeOver(serving())
+        first.modelFile.parentFile!!.mkdirs()
+        first.modelFile.writeBytes(modelBytes)
+        first.vocabularyFile.writeBytes(vocabularyBytes)
+        val previous = File(folder.root, "test-model-0").apply { mkdirs() }
+        File(previous, "model.tflite").writeBytes(modelBytes)
+        val stray = File(folder.root, "notes.txt").apply { writeText("kept") }
+
+        val store = storeOver(serving())
+        withTimeout(10_000) { while (previous.exists()) delay(10) }
+
+        assertEquals(ModelState.Ready, store.states.value)
+        assertArrayEquals(modelBytes, store.modelFile.readBytes())
+        assertArrayEquals(vocabularyBytes, store.vocabularyFile.readBytes())
+        assertTrue(stray.isFile)
     }
 
     @Test

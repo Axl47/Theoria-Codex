@@ -214,12 +214,13 @@ class VideoPlaybackInfrastructure(
                 .setLength(maxBytes)
                 .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
                 .build()
+            val headCalls = CancellableCalls(videoClient)
             val dataSource = cacheDataSourceFactory(
-                headers, blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES,
+                headers, blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES, http = AbandoningHttpDataSourceFactory(headCalls),
             ).createDataSource()
             val alreadyCached = sharedFactories.cache.getCachedBytes(cacheKey, 0L, Long.MAX_VALUE)
             val writer = CacheWriter(dataSource, dataSpec, null, null)
-            writer.cacheCancellable()
+            runCancellable({ writer.cancel(); headCalls.cancel() }, writer::cache)
             currentCoroutineContext().ensureActive()
             cachedTrailingMovieSpan(sharedFactories.cache, cacheKey)?.let { tail ->
                 val tailSpec = dataSpec.buildUpon().setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
@@ -334,18 +335,22 @@ suspend fun copyFullyCachedVideo(cache: Cache, cacheKey: String, destination: Fi
     if (length <= 0L || !cache.isCached(cacheKey, 0L, length)) return false
     val cacheOnly = CacheDataSource(cache, null)
     return runCatchingPreservingCancellation {
-        cacheOnly.open(DataSpec.Builder().setUri(cacheKey).setKey(cacheKey).build())
-        destination.outputStream().use { output ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val read = cacheOnly.read(buffer, 0, buffer.size)
-                if (read == C.RESULT_END_OF_INPUT) break
-                output.write(buffer, 0, read)
+        try {
+            cacheOnly.open(DataSpec.Builder().setUri(cacheKey).setKey(cacheKey).build())
+            destination.outputStream().use { output ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = cacheOnly.read(buffer, 0, buffer.size)
+                    if (read == C.RESULT_END_OF_INPUT) break
+                    output.write(buffer, 0, read)
+                }
             }
+            destination.length() == length
+        } finally {
+            cacheOnly.close()
         }
-        destination.length() == length
-    }.also { cacheOnly.close() }.getOrDefault(false)
+    }.getOrDefault(false)
 }
 
 fun videoCacheDataSourceFactory(
@@ -361,8 +366,6 @@ fun videoCacheDataSourceFactory(
             (if (blockOnCache) CacheDataSource.FLAG_BLOCK_ON_CACHE else 0),
     )
     .apply { if (NetworkUsage.enabled) setEventListener(NetworkUsage.videoCacheListener) }
-
-private suspend fun CacheWriter.cacheCancellable() = runCancellable(::cancel, ::cache)
 
 private suspend fun runCancellable(cancel: () -> Unit, block: () -> Unit) {
     suspendCancellableCoroutine<Unit> { continuation ->
