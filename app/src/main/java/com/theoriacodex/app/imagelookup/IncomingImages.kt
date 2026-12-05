@@ -21,19 +21,23 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
+internal class ImageDelivery(val uri: Uri)
+
 internal object IncomingImages {
-    private val pending = MutableStateFlow<Uri?>(null)
+    private val pending = MutableStateFlow<ImageDelivery?>(null)
     private val picks = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    val offered: StateFlow<Uri?> = pending.asStateFlow()
+    val offered: StateFlow<ImageDelivery?> = pending.asStateFlow()
     val pickRequests: SharedFlow<Unit> = picks.asSharedFlow()
 
     fun offer(uri: Uri) {
-        pending.value = uri
+        pending.value = ImageDelivery(uri)
     }
 
-    fun take(uri: Uri) {
-        pending.compareAndSet(uri, null)
+    fun take(delivery: ImageDelivery): Boolean = pending.compareAndSet(delivery, null)
+
+    fun drop() {
+        pending.value = null
     }
 
     fun requestPick() {
@@ -41,8 +45,10 @@ internal object IncomingImages {
     }
 }
 
+internal fun Intent.isImageShare(): Boolean = action == Intent.ACTION_SEND && type?.startsWith("image/") == true
+
 internal fun Intent.sharedImageUri(): Uri? {
-    if (action != Intent.ACTION_SEND || type?.startsWith("image/") != true) return null
+    if (!isImageShare()) return null
     return getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         ?: clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
 }

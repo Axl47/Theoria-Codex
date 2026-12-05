@@ -29,7 +29,7 @@ class PlatformFreeImportRule(config: Config) : ForbiddenImportRule(
 
 class OnDeviceImageImportRule(config: Config) : ForbiddenImportRule(
     config,
-    "Code holding a shared picture imports no network client, image loader or source adapter types.",
-    listOf("okhttp3", "java.net", "javax.net", "android.net.http", "io.ktor", "retrofit2", "coil", "com.theoriacodex.app.network", "com.theoriacodex.sources"),
+    "Code holding a shared picture imports no network client, image loader, app container or source adapter types.",
+    listOf("okhttp3", "java.net", "javax.net", "android.net.http", "io.ktor", "retrofit2", "coil", "com.theoriacodex.app.network", "com.theoriacodex.app.di", "com.theoriacodex.sources"),
     "code that holds a shared picture",
 )

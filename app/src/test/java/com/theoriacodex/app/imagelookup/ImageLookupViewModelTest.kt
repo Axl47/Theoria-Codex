@@ -97,14 +97,32 @@ class ImageLookupViewModelTest {
     }
 
     @Test
+    fun `a profile change looks the open picture up again, and a dismissed one stays closed`() {
+        var lookups = 0
+        val viewModel = lookup(copies = { _, _, _ ->
+            lookups++
+            emptyList()
+        })
+
+        viewModel.start(first)
+        viewModel.refresh()
+        assertEquals(2, lookups)
+        assertTrue(viewModel.state.value is ImageLookupState.Found)
+
+        viewModel.dismiss()
+        viewModel.refresh()
+        assertEquals(2, lookups)
+        assertEquals(ImageLookupState.Idle, viewModel.state.value)
+    }
+
+    @Test
     fun `without the model the Library is still searched by picture hash and tags ask for the model`() {
         val asked = mutableListOf<Triple<Long?, ByteArray?, String?>>()
         val viewModel = lookup(analyse = { PictureResult.Unavailable }, copies = { hash, embedding, model ->
             asked += Triple(hash, embedding, model)
             listOf(
                 LibraryCopy(PostId(SourceKey.DANBOORU, "copy"), CopyKind.SamePicture, null),
-                LibraryCopy(PostId(SourceKey.DANBOORU, "near"), CopyKind.NearCopy, 0.97f),
-                LibraryCopy(PostId(SourceKey.DANBOORU, "copy"), CopyKind.NearCopy, 0.96f),
+                LibraryCopy(PostId(SourceKey.DANBOORU, "twin"), CopyKind.SamePicture, null),
             )
         })
 
@@ -112,7 +130,7 @@ class ImageLookupViewModelTest {
 
         val found = viewModel.state.value as ImageLookupState.Found
         assertEquals(listOf(Triple(first.hashCode().toLong(), null, null)), asked)
-        assertEquals(listOf("copy", "near"), found.matches.map { it.id.sourcePostId })
+        assertEquals(listOf("copy", "twin"), found.matches.map { it.id.sourcePostId })
         assertTrue(found.tagsNeedModel)
         assertTrue(found.tags.isEmpty())
     }

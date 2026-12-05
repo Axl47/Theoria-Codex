@@ -31,7 +31,7 @@ class ImageLookupIntakeTest {
 
     @After
     fun tearDown() {
-        IncomingImages.offered.value?.let(IncomingImages::take)
+        IncomingImages.drop()
     }
 
     private fun send(type: String, configure: Intent.() -> Unit) = Intent(Intent.ACTION_SEND).setType(type).apply(configure)
@@ -42,7 +42,7 @@ class ImageLookupIntakeTest {
             .putExtra(Intent.EXTRA_STREAM, stream)
 
         assertNull(intent.routedPayloadUri(fresh = true))
-        assertEquals(stream, IncomingImages.offered.value)
+        assertEquals(stream, IncomingImages.offered.value?.uri)
         assertNull(intent.data)
         assertNull(intent.sharedImageUri())
     }
@@ -56,7 +56,27 @@ class ImageLookupIntakeTest {
 
         val again = send("image/jpeg") { clipData = ClipData.newRawUri("shared", stream) }
         assertNull(again.routedPayloadUri(fresh = true))
-        assertEquals(stream, IncomingImages.offered.value)
+        assertEquals(stream, IncomingImages.offered.value?.uri)
+    }
+
+    @Test
+    fun `each delivery is claimed once, even when the same picture is shared again`() {
+        IncomingImages.offer(stream)
+        val earlier = checkNotNull(IncomingImages.offered.value)
+        IncomingImages.offer(stream)
+        val later = checkNotNull(IncomingImages.offered.value)
+
+        assertFalse(IncomingImages.take(earlier))
+        assertTrue(IncomingImages.take(later))
+        assertFalse(IncomingImages.take(later))
+    }
+
+    @Test
+    fun `an image share without a picture never falls through to the link route`() {
+        val intent = send("image/png") { putExtra(Intent.EXTRA_TEXT, "https://example.test/post/1") }
+
+        assertNull(intent.routedPayloadUri(fresh = true))
+        assertNull(IncomingImages.offered.value)
     }
 
     @Test

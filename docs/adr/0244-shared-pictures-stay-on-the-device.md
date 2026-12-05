@@ -18,7 +18,10 @@ taken through a different decoder or size can differ by more bits than the same-
 An image arrives only through `SEND` with an `image/*` type, or through the system photo picker. `MainActivity`
 takes it before the link and Codex-import routes, offers it to `IncomingImages`, and clears the intent, so it is
 never classified as a link or an import and never stored in saved state: a lookup that the process outlives is
-dropped rather than replayed. The shell reads it after App Lock opens, inside the activity that holds the grant.
+dropped rather than replayed. An `image/*` share without a picture goes nowhere. Each offer is its own delivery,
+claimed once, and an offer still waiting when the activity finishes is dropped with the grant. The shell reads it
+after App Lock opens, inside the activity that holds the grant; a profile change looks the open picture up again
+in the new profile.
 
 `readIncomingPicture` opens only `content` addresses, decodes at most `PICTURE_INPUT_PX` on its longest side
 (animated images give their first frame where the platform decoder reads them), and hashes the same address with
@@ -37,8 +40,8 @@ record revisited.
 
 ## Applies to
 
-- `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `routedPayloadUri`, `imagePicker`
-- `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `sharedImageUri`, `readIncomingPicture`
+- `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `routedPayloadUri`, `imagePicker`, `onDestroy`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `isImageShare`, `sharedImageUri`, `readIncomingPicture`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `ImageLookupViewModel`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupTags.kt`: `lookupTags`, `sourcesFitting`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PreviewPictureHasher.kt`: `localPictureHash`, `stillDecoding`
@@ -53,5 +56,5 @@ record revisited.
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/PreviewPictureHasherTest.kt`: `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0244)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture from outside the Library is analysed without being stored or remembered (ADR 0244)`
 - `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/OnDeviceImageImportRuleTest.kt`: `a network client, image loader or source adapter import is reported (ADR 0244)`
-- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel( private val read: suspend (Uri) -> IncomingPicture?, private val analyse: suspend (Bitmap) -> PictureResult, private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>, private val resolve: suspend (PostId) -> Post?, private val baseRates: () -> Map<String, Double>, private val modelId: () -> String?, scopeOverride: CoroutineScope? = null, ) : ViewModel()`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel( private val read: suspend (Uri) -> IncomingPicture?, private val analyse: suspend (Bitmap) -> PictureResult, private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>, private val resolve: suspend (PostId) -> Post?, private val baseRates: suspend () -> Map<String, Double>, private val modelId: () -> String?, scopeOverride: CoroutineScope? = null, ) : ViewModel()`
 - Left to prose: that the similarity engine and the search stack keep the hash, embedding and unselected tags local; they are other records' code.

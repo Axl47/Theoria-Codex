@@ -19,6 +19,7 @@ class OnDeviceImageImportRuleTest {
             "import retrofit2.Retrofit",
             "import coil.imageLoader",
             "import com.theoriacodex.app.network.AppHttpClients",
+            "import com.theoriacodex.app.di.AppContainer",
             "import com.theoriacodex.sources.pixiv.PixivSourceAdapter",
         )
 

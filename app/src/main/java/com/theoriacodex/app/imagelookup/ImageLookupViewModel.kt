@@ -39,16 +39,18 @@ internal class ImageLookupViewModel(
     private val analyse: suspend (Bitmap) -> PictureResult,
     private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>,
     private val resolve: suspend (PostId) -> Post?,
-    private val baseRates: () -> Map<String, Double>,
+    private val baseRates: suspend () -> Map<String, Double>,
     private val modelId: () -> String?,
     scopeOverride: CoroutineScope? = null,
 ) : ViewModel() {
     private val lookup = SoleJob(scopeOverride ?: viewModelScope)
     private val mutableState = MutableStateFlow<ImageLookupState>(ImageLookupState.Idle)
+    private var looking: Uri? = null
 
     val state: StateFlow<ImageLookupState> = mutableState.asStateFlow()
 
     fun start(uri: Uri) {
+        looking = uri
         mutableState.value = ImageLookupState.Reading
         lookup.launchReplacing {
             val picture = read(uri)
@@ -59,9 +61,7 @@ internal class ImageLookupViewModel(
             val analysis = analyse(picture.bitmap)
             val analysed = analysis as? PictureResult.Analysed
             val matches = runCatchingPreservingCancellation { copies(picture.hash, analysed?.embedding, analysed?.let { modelId() }) }.getOrDefault(emptyList())
-                .map(LibraryCopy::postId)
-                .distinct()
-                .mapNotNull { id -> runCatchingPreservingCancellation { resolve(id) }.getOrNull() }
+                .mapNotNull { copy -> runCatchingPreservingCancellation { resolve(copy.postId) }.getOrNull() }
             publish(
                 ImageLookupState.Found(
                     picture = picture.bitmap,
@@ -77,7 +77,12 @@ internal class ImageLookupViewModel(
         mutableState.update { current -> if (current is ImageLookupState.Found) current.copy(tags = current.tags.toggled(tag)) else current }
     }
 
+    fun refresh() {
+        if (mutableState.value != ImageLookupState.Idle) looking?.let(::start)
+    }
+
     fun dismiss() {
+        looking = null
         lookup.cancel()
         mutableState.value = ImageLookupState.Idle
     }

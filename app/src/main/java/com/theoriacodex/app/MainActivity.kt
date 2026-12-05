@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.isImageShare
 import com.theoriacodex.app.imagelookup.sharedImageUri
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
@@ -69,11 +70,16 @@ class MainActivity : ViewerHostActivity() {
         setIntent(intent)
         incomingUri = intent.routedPayloadUri(fresh = true)
     }
+
+    override fun onDestroy() {
+        if (isFinishing) IncomingImages.drop()
+        super.onDestroy()
+    }
 }
 
 internal fun Intent.routedPayloadUri(fresh: Boolean): Uri? {
-    val image = sharedImageUri() ?: return incomingPayloadUri()
-    if (fresh) IncomingImages.offer(image)
+    if (!isImageShare()) return incomingPayloadUri()
+    if (fresh) sharedImageUri()?.let(IncomingImages::offer)
     clearConsumedIncomingPayload()
     return null
 }

@@ -115,7 +115,7 @@ class PictureTagger(
     suspend fun analyzePicture(picture: Bitmap): PictureResult {
         if (!ready.value) return PictureResult.Unavailable
         val result = analyzePictures(listOf(WeightedPicture(picture, 1)))
-        return if (ready.value) result else PictureResult.Unavailable
+        return if (current) result else PictureResult.Unavailable
     }
 
     suspend fun analyzeFrames(post: Post): PictureResult {
@@ -142,7 +142,7 @@ class PictureTagger(
 
     fun remembered(postId: PostId): PictureResult? = session[postId]
 
-    private suspend fun baseRates(): Map<String, Double> =
+    suspend fun baseRates(): Map<String, Double> =
         if (!ready.value) emptyMap() else runCatchingPreservingCancellation { vocabulary().baseRates().mapKeys { normalizeMatchToken(it.key) } }.getOrDefault(emptyMap())
 
     suspend fun release() = holder.release()

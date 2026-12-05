@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Button
@@ -60,6 +62,7 @@ import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PredictedTag
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 internal fun imageLookupOmniboxEntry(): OmniboxEntry =
@@ -74,22 +77,23 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
             analyse = { picture -> pictures?.tagger?.analyzePicture(picture) ?: PictureResult.Unavailable },
             copies = { hash, embedding, modelId -> pictures?.likeness?.copies(hash, embedding, modelId).orEmpty() },
             resolve = { id -> shell.data.codexRepository.getPost(id) },
-            baseRates = { pictures?.tagger?.library?.value?.baseRates.orEmpty() },
+            baseRates = { pictures?.tagger?.baseRates().orEmpty() },
             modelId = { pictures?.tagger?.modelId },
         )
     }
     val offered by IncomingImages.offered.collectAsStateWithLifecycle()
     LaunchedEffect(offered) {
-        val uri = offered ?: return@LaunchedEffect
-        IncomingImages.take(uri)
-        owner.start(uri)
+        val delivery = offered ?: return@LaunchedEffect
+        if (IncomingImages.take(delivery)) owner.start(delivery.uri)
     }
     val profileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     var lookedUpFor by remember { mutableStateOf(profileId) }
     LaunchedEffect(profileId) {
-        if (profileId != lookedUpFor) owner.dismiss()
+        if (profileId != lookedUpFor) owner.refresh()
         lookedUpFor = profileId
     }
+    val enabled by remember { shell.data.settingsRepository.observeSettings().map { it.runtime.enabledSources } }
+        .collectAsStateWithLifecycle(emptySet())
     val activity = LocalActivity.current
     DisposableEffect(owner) {
         onDispose { if (activity?.isChangingConfigurations != true) owner.dismiss() }
@@ -99,7 +103,7 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
     ImageLookupSheet(
         state = state,
         sources = { count ->
-            sourcesFitting(count, registry.availableSources().sortedBy { it.displayName() }) { registry.adapterFor(it)?.capabilities?.searchTermLimit }
+            sourcesFitting(count, registry.availableSources().filter(enabled::contains).sortedBy { it.displayName() }) { registry.adapterFor(it)?.capabilities?.searchTermLimit }
         },
         onDismiss = owner::dismiss,
         onToggle = owner::toggle,
@@ -135,7 +139,7 @@ private fun ImageLookupSheet(
     if (state == ImageLookupState.Idle) return
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (state) {
