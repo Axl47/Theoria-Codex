@@ -5,6 +5,9 @@ import android.app.Application
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -21,9 +24,9 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,6 +40,8 @@ import kotlinx.coroutines.runBlocking
 
 @RunWith(AndroidJUnit4::class)
 class TheoriaAppContainerDeviceTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
     @Test
     fun applicationOwnsOneStableContainerAndFeatureGraphAcrossConfigurationNotification() {
         val application = InstrumentationRegistry.getInstrumentation()
@@ -111,8 +116,7 @@ class TheoriaAppContainerDeviceTest {
 
     @Test
     fun anAcceptedLinkReachesTheShellOnceAcrossRecreation() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val application = instrumentation.targetContext.applicationContext as Application
+        val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val streamUri = "content://com.theoriacodex.test/stream.json"
         val launchIntent = Intent(application, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -142,10 +146,11 @@ class TheoriaAppContainerDeviceTest {
         application.registerActivityLifecycleCallbacks(callbacks)
         try {
             ActivityScenario.launch<MainActivity>(launchIntent).use { scenario ->
-                assertTrue("The shell never accepted the link", waitUntil { accepted.get() == 1 && scenario.pendingIsEmpty() })
+                compose.waitUntil("the shell accepts the link once and hands it on", timeoutMillis = 30_000L) { accepted.get() == 1 && scenario.pendingIsEmpty() }
                 scenario.recreate()
-                instrumentation.waitForIdleSync()
-                assertFalse("The recreated Activity handed the link to the shell again", waitUntil(timeoutMs = 5_000L) { accepted.get() > 1 })
+                compose.waitUntil(timeoutMillis = 30_000L) { compose.onNodeWithContentDescription("Search").isDisplayed() }
+                compose.waitForIdle()
+                assertEquals("The recreated Activity handed the link to the shell again", 1, accepted.get())
                 assertTrue(scenario.pendingIsEmpty())
             }
         } finally {
@@ -160,12 +165,4 @@ class TheoriaAppContainerDeviceTest {
         return empty
     }
 
-    private fun waitUntil(timeoutMs: Long = 20_000L, condition: () -> Boolean): Boolean {
-        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMs
-        while (android.os.SystemClock.uptimeMillis() < deadline) {
-            if (condition()) return true
-            Thread.sleep(25L)
-        }
-        return false
-    }
 }
