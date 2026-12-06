@@ -95,9 +95,7 @@ fun PostTagActionSection(
     onSearch: (() -> Unit)? = null,
     sheetExtras: PostTagSheetExtras? = null,
 ) {
-    val termGroups = remember(post.taxonomy, post.canonicalTags, post.rawTags) {
-        postActionTermGroups(post)
-    }
+    val termGroups = remember(post.taxonomy, post.canonicalTags, post.rawTags) { postActionTermGroups(post) }
     val translations = remember(post.taxonomy) { post.tagTranslations() }
     val draft = draftQuery ?: LocalSearchDraftSelection.current.collectAsStateWithLifecycle(initialValue = null).value
     val selection = remember(post.id.source, draft) {
@@ -124,6 +122,7 @@ fun PostTagActionSection(
         onAddAlternative = { groupIndex, term -> searchActions.addAlternative(post, groupIndex, term) },
         onConfirmSwitch = { pendingSwitch = it },
         extras = sheetExtras,
+        findSeries = LocalSeriesTitleSearch.current,
     )
 
     Column(Modifier.fillMaxWidth()) {
@@ -229,6 +228,7 @@ private class PostTagEditor(
     val onAddAlternative: (Int, SearchTerm) -> Boolean,
     val onConfirmSwitch: (PendingSourceSwitch) -> Unit,
     private val extras: PostTagSheetExtras?,
+    private val findSeries: ((String) -> Unit)?,
 ) {
     val onFork: ((SearchTerm) -> Unit)? get() = extras?.onFork
 
@@ -259,9 +259,11 @@ private class PostTagEditor(
     fun canTap(term: SearchTerm): Boolean = targetGroup == null || selection.chipState(term) != TagChipState.NONE ||
         draft?.let { SearchDraftReducer.postTermForGroup(it, post.id.source, targetGroup, term) } != null
 
+    fun hasSeriesActions(term: SearchTerm): Boolean = seriesTitleActions(term, findSeries).isNotEmpty()
+
     fun alternateActions(term: SearchTerm): List<TagChipAction> {
         val name = searchTermChipLabel(term, excluded = false)
-        return when (selection.chipState(term)) {
+        val stateActions = when (selection.chipState(term)) {
             TagChipState.NONE -> listOf(TagChipAction("Exclude $name from Search") { add(term, excluded = true) })
             TagChipState.REQUIRED -> listOf(
                 TagChipAction("Remove $name from Search") { selection.included(term)?.let(onRemoveInclude) },
@@ -272,6 +274,7 @@ private class PostTagEditor(
                 },
             )
         }
+        return stateActions + seriesTitleActions(term, findSeries)
     }
 }
 
@@ -303,20 +306,26 @@ private fun PostTagChip(
         TagForkChip(name, postTagChipLabel(term.value, translation), shownCount, compact, active, icon, "saved".takeIf { saved }, moves) { fork(term) }
         return
     }
-    TagPickerChip(
-        label = postTagChipLabel(term.value, translation),
-        count = shownCount,
-        compact = compact,
-        state = state,
-        enabled = editor.canTap(term),
-        tapLabel = tagTapLabel(name, state),
-        onTap = { editor.tap(term) },
-        alternateActions = editor.alternateActions(term),
-        onLongPress = toggleSaved,
-        longPressLabel = savedLabel,
-        leadingIcon = icon,
-        stateSuffix = "saved".takeIf { saved },
-    )
+    val alternateActions = editor.alternateActions(term)
+    val opensMenu = editor.hasSeriesActions(term)
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        TagPickerChip(
+            label = postTagChipLabel(term.value, translation),
+            count = shownCount,
+            compact = compact,
+            state = state,
+            enabled = editor.canTap(term),
+            tapLabel = tagTapLabel(name, state),
+            onTap = { editor.tap(term) },
+            alternateActions = alternateActions,
+            onLongPress = if (opensMenu) ({ menuOpen = true }) else toggleSaved,
+            longPressLabel = savedLabel.takeUnless { opensMenu },
+            leadingIcon = icon,
+            stateSuffix = "saved".takeIf { saved },
+        )
+        if (opensMenu) TagActionMenu(menuOpen, alternateActions) { menuOpen = false }
+    }
 }
 
 @Composable

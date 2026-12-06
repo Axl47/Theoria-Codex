@@ -1,6 +1,9 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -63,6 +66,16 @@ class ViewerSeriesShareTest {
             pick(at)
             assertEquals(listOf(null, offered), shared)
         }
+    }
+
+    @Test fun `Look up shows in the chapter and episode sheet only when the picture engine exists`() {
+        var looked = 0
+        var lookUp by mutableStateOf<(() -> Unit)?>(null)
+        compose.setContent { ViewerChapterActions(POST, { null }, null, lookUp, onStartOver = {}) }
+        compose.onNodeWithContentDescription("Look up").assertDoesNotExist()
+        lookUp = { looked += 1 }
+        compose.onNodeWithContentDescription("Look up").performClick()
+        assertEquals(1, looked)
     }
 
     private fun show(spot: () -> SeriesShareSpot?) {

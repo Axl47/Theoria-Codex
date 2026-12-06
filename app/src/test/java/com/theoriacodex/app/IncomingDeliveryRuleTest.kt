@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import com.theoriacodex.app.imagelookup.ImageLookupRequest
 import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.LookupPicture
 import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,7 +28,7 @@ class IncomingDeliveryRuleTest {
 
     private sealed interface Expected {
         data object Nothing : Expected
-        data class Image(val uri: Uri) : Expected
+        data class Image(val picture: LookupPicture) : Expected
         data object Close : Expected
     }
 
@@ -60,7 +61,7 @@ class IncomingDeliveryRuleTest {
                     0, 1 -> "content://com.example.chat/shared/$step".toUri().let { picture ->
                         activity.newIntent(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture))
                         link = null
-                        image = Expected.Image(picture)
+                        image = Expected.Image(LookupPicture.Shared(picture))
                     }
                     2 -> "theoriacodex://site?base=https%3A%2F%2Fbooru$step.example".let { site ->
                         activity.newIntent(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Add $site"))
@@ -120,7 +121,7 @@ class IncomingDeliveryRuleTest {
 
     private fun observed(): Expected = when (val request = IncomingImages.offered.value) {
         null -> Expected.Nothing
-        is ImageLookupRequest.Open -> Expected.Image(request.uri)
+        is ImageLookupRequest.Open -> Expected.Image(request.picture)
         is ImageLookupRequest.Close -> Expected.Close
     }
 }

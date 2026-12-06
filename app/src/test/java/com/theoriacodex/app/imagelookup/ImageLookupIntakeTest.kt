@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
@@ -42,7 +43,9 @@ class ImageLookupIntakeTest {
         return deliveries.uri
     }
 
-    private fun offeredUri() = (IncomingImages.offered.value as? ImageLookupRequest.Open)?.uri
+    private fun offered() = (IncomingImages.offered.value as? ImageLookupRequest.Open)?.picture
+
+    private fun offeredUri() = (offered() as? LookupPicture.Shared)?.uri
 
     private fun send(type: String, configure: Intent.() -> Unit) = Intent(Intent.ACTION_SEND).setType(type).apply(configure)
 
@@ -71,9 +74,9 @@ class ImageLookupIntakeTest {
 
     @Test
     fun `each delivery is claimed once, even when the same picture is shared again`() {
-        IncomingImages.offer(stream)
+        IncomingImages.offer(LookupPicture.Shared(stream))
         val earlier = checkNotNull(IncomingImages.offered.value)
-        IncomingImages.offer(stream)
+        IncomingImages.offer(LookupPicture.Shared(stream))
         val later = checkNotNull(IncomingImages.offered.value)
 
         assertFalse(IncomingImages.take(earlier))
@@ -106,6 +109,18 @@ class ImageLookupIntakeTest {
         assertTrue(isSharedContent(stream))
         assertFalse(isSharedContent(Uri.fromFile(File(context.filesDir, "picture.png"))))
         assertFalse(isSharedContent("https://example.test/picture.png".toUri()))
-        assertNull(readIncomingPicture(context, "https://example.test/picture.png".toUri()))
+        assertNull(readIncomingPicture(context, LookupPicture.Shared("https://example.test/picture.png".toUri())))
+    }
+
+    @Test
+    fun `a grabbed page or frame takes the image route and clears a link still waiting in the activity (ADR 0246)`() {
+        val link = Intent(Intent.ACTION_VIEW, "https://example.test/post/1".toUri())
+        assertEquals("https://example.test/post/1".toUri(), link.routed())
+        val grabbed = LookupPicture.Grabbed(byteArrayOf(1, 2, 3))
+
+        deliveries.image(grabbed)
+
+        assertNull(deliveries.uri)
+        assertSame(grabbed, offered())
     }
 }

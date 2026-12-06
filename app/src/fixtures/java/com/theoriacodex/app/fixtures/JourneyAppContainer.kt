@@ -6,7 +6,9 @@ import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.app.creator.CreatorProfileCoordinator
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.FeatureDependencies
+import com.theoriacodex.app.di.SeriesDependencies
 import com.theoriacodex.app.di.SourceDependencies
+import com.theoriacodex.app.fixtures.series.FixtureSeriesStack
 import com.theoriacodex.app.network.AndroidBrowserCookieStore
 import com.theoriacodex.app.customsites.BuiltInAgentStore
 import com.theoriacodex.app.customsites.CustomSitesController
@@ -97,6 +99,7 @@ class JourneyAppContainer(
     realWriteTimers: Boolean = false,
     private val feed: UpdateFeedClient = NoUpdateFeed,
     updaterEnabled: Boolean = false,
+    episodeVideo: File? = null,
 ) : TheoriaAppContainer, AutoCloseable {
     private val appContext = context.applicationContext
     private val ownerJob = SupervisorJob(scope.coroutineContext[Job])
@@ -142,6 +145,8 @@ class JourneyAppContainer(
             }
         },
     )
+    private val seriesStack = episodeVideo?.let { FixtureSeriesStack(database, offline.store, ownerScope, storageDirectory, it) }
+    override val series: SeriesDependencies? = seriesStack?.dependencies
     override val data = DataDependencies(
         storageDirectory, content, content, FileBackedQueryRepository(storageDirectory),
         RoomRecentsRepository(database), settings, statistics,
@@ -226,6 +231,7 @@ class JourneyAppContainer(
         workflows.profileDeletion.recoverPendingDeletion()
         settings.setEnabledSources(registry.availableSources())
         settings.setResolveUnknownAnimatedDurations(false)
+        seriesStack?.seed()
         ready.complete(Unit)
     }
     suspend fun shutdown() = withContext(Dispatchers.IO) {

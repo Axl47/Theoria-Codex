@@ -75,7 +75,7 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
     val pictures = shell.container.pictures
     val owner = viewModel(key = "image-lookup") {
         ImageLookupViewModel(
-            read = { uri -> readIncomingPicture(shell.appContext, uri) },
+            read = { picture -> readIncomingPicture(shell.appContext, picture) },
             analyse = { picture -> pictures?.tagger?.analyzePicture(picture) ?: PictureResult.Unavailable },
             copies = { hash, embedding, modelId -> pictures?.likeness?.copies(hash, embedding, modelId).orEmpty() },
             resolve = { id -> shell.features.offlineMedia.store.find(id) ?: shell.data.codexRepository.getPost(id) },

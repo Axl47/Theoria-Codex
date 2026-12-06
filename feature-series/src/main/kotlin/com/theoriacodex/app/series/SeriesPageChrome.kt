@@ -99,6 +99,7 @@ internal fun SeriesPageTopBar(
     onDownload: (DownloadChoice) -> Unit,
     onDeleteDownloads: () -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
+    onFindArt: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = searchOpen, onBack = onCloseSearch)
@@ -135,6 +136,7 @@ internal fun SeriesPageTopBar(
                         onDownload = onDownload,
                         onDeleteDownloads = onDeleteDownloads,
                         onDownloadNewChapters = onDownloadNewChapters,
+                        onFindArt = onFindArt,
                     )
                 }
                 if (state.refreshing && !state.userRefreshing && state.entries.isNotEmpty()) {
@@ -158,6 +160,7 @@ private fun SeriesTopBarNormalRow(
     onDownload: (DownloadChoice) -> Unit,
     onDeleteDownloads: () -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
+    onFindArt: ((String) -> Unit)?,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = SERIES_TOP_BAR_HEIGHT).padding(horizontal = 4.dp),
@@ -191,6 +194,7 @@ private fun SeriesTopBarNormalRow(
                 onMarkAllRead = onMarkAllRead,
                 onRefresh = onRefresh,
                 onSwitchSource = { switchSource.open(stored.series.title) },
+                onFindArt = onFindArt?.let { find -> { find(stored.series.title) } },
             )
         }
     }
@@ -291,6 +295,7 @@ private fun SeriesOverflowMenu(
     onMarkAllRead: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onSwitchSource: () -> Unit,
+    onFindArt: (() -> Unit)?,
 ) {
     val canSwitchSource = switchSource.state.collectAsStateWithLifecycle().value.others.isNotEmpty()
     var open by remember { mutableStateOf(false) }
@@ -303,8 +308,8 @@ private fun SeriesOverflowMenu(
                 open = false
                 action()
             }
-            val handlers = SeriesActionHandlers(onMarkAllRead, onRefresh, onSwitchSource)
-            SeriesActionItems(state.actions(canSwitchSource)) { action -> choose { handlers.run(action) } }
+            val handlers = SeriesActionHandlers(onMarkAllRead, onRefresh, onSwitchSource, onFindArt ?: {})
+            SeriesActionItems(state.actions(canSwitchSource, canFindArt = onFindArt != null)) { action -> choose { handlers.run(action) } }
         }
     }
 }
