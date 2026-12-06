@@ -15,9 +15,10 @@ class TriageDeckViewModel(
     writeScope: CoroutineScope,
     removal: TriageRemoval? = null,
     pictures: PictureTags = PictureTags.None,
+    onDecision: (TriageDecisionEvent) -> Unit = {},
 ) : ViewModel() {
     val deck = TriageDeck(
-        viewModelScope, feed, actions, quickSave, query, fromForYou = false, writeScope, removal, pictures = pictures,
+        viewModelScope, feed, actions, quickSave, query, fromForYou = false, writeScope, removal, onDecision = onDecision, pictures = pictures,
     )
 
     override fun onCleared() = deck.close()

@@ -3,6 +3,7 @@ package com.theoriacodex.app.codex
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +15,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.ui.navigation.LocalTriageOpener
+import com.theoriacodex.app.ui.navigation.TriageMode
+import com.theoriacodex.app.ui.navigation.TriageOpener
+import com.theoriacodex.app.ui.navigation.TriageRequest
+import com.theoriacodex.app.ui.navigation.TriageSeed
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.domain.vision.PictureTags
@@ -110,10 +116,51 @@ class CodexTagFilterSheetTest {
         var opened = false
         compose.setContent {
             MaterialTheme {
-                CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter) { opened = true })
+                CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, onTriage = { opened = true }))
             }
         }
         compose.onNodeWithText("Swipe").performClick()
         compose.runOnIdle { assertEquals(true, opened) }
+    }
+
+    @Test fun `sort unfiled shows only when there is something to sort and hands the unfiled likes to the deck (ADR 0248)`() {
+        val likes = listOf(testPost(sourcePostId = "a"), testPost(sourcePostId = "b"), testPost(sourcePostId = "c"))
+        var request: TriageRequest? = null
+        var seed: TriageSeed? = null
+        val opener = TriageOpener { asked, handed -> request = asked; seed = handed }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalTriageOpener provides opener,
+                    LocalCodexPostIds provides mutableStateOf(setOf(likes[1].id)),
+                ) {
+                    CodexDetailChipRow(
+                        CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null, rememberSortUnfiledAction(LIKES_CODEX_ID_PREFIX + "_p", likes)),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Sort unfiled").performClick()
+        compose.runOnIdle {
+            assertEquals(TriageRequest.codex(LIKES_CODEX_ID_PREFIX + "_p", TriageMode.Browse), request)
+            assertEquals(listOf(likes[0].id, likes[2].id), seed?.posts?.map { it.id })
+        }
+    }
+
+    @Test fun `sort unfiled is absent when every like is filed`() {
+        val likes = listOf(testPost(sourcePostId = "a"))
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalTriageOpener provides TriageOpener { _, _ -> },
+                    LocalCodexPostIds provides mutableStateOf(setOf(likes[0].id)),
+                ) {
+                    CodexDetailChipRow(
+                        CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null, rememberSortUnfiledAction(LIKES_CODEX_ID_PREFIX + "_p", likes)),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Sort unfiled").assertDoesNotExist()
     }
 }

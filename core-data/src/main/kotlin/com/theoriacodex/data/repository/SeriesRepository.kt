@@ -55,6 +55,8 @@ data class FollowedSeries(
     val entryCount: Int = 0,
 )
 
+data class ResumableSeries(val series: Series, val entry: StoredSeriesEntry, val lastReadAtEpochMs: Long)
+
 data class EntryProgressRestore(
     val entries: List<StoredSeriesEntry> = emptyList(),
     val restoreLastOpened: Boolean = false,
@@ -81,6 +83,10 @@ interface SeriesRepository {
             SeriesCheckInput(item.series.id, item.series.title, stored.count { it.read }, stored.map { SeriesArrival(it.firstSeenAtEpochMs, it.read || it.sourceOrder < 0) })
         }
     }
+
+    fun observeResumable(): Flow<ResumableSeries?> = flowOf(null)
+
+    fun observeLastReadAt(): Flow<Long?> = flowOf(null)
 
     fun observeSeries(id: SeriesId): Flow<StoredSeries?>
 

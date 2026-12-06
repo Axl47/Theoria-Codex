@@ -72,7 +72,7 @@ internal fun LibraryDestination(shell: TheoriaShell) {
     val header: LibrarySectionHeader = { actions ->
         LibraryHeader(
             section, store::select, onOpenSettings = { shell.openSettings() }, marked = marked, extensionAlerts = alerts,
-            transfers = { LibraryTransfersHeaderButton(shell.transfers) }, actions = actions,
+            transfers = { LibraryTransfersHeaderButton(shell.transfers) }, strip = { ContinueStrip(shell) }, actions = actions,
         )
     }
     val sectionStates = rememberSaveableStateHolder()

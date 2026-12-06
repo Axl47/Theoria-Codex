@@ -87,6 +87,17 @@ class UnitsTest {
         assertTrue(seriesUnits(listOf(SeriesCheckInput(id, "S", 1, arrivals)), alerts).single().comeback)
     }
 
+    @Test fun `marking posts seen, as Swipe new does, moves a creator's witness, which a search shares, and clears the ignored count (ADR 0250)`() {
+        val creator = profile(SourceKey.PIXIV, "1")
+        val marks = NewPostMarks(latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1L)
+        val ignored = UnitAlert(baselineAt = 0L, witness = null, pending = 3, since = 0L)
+        fun unit(m: NewPostMarks) = creatorUnits(listOf(follow(creator, "m1", m))).single()
+        val creatorBefore = unit(marks)
+        val creatorAfter = unit(marks.seen { it == "a" })
+        assertNotEquals(creatorBefore.witness, creatorAfter.witness)
+        assertEquals(0, UnitAlertRules.effective(ignored.copy(witness = creatorBefore.witness), creatorAfter.witness).pending)
+    }
+
     @Test fun `a series without an alert has nothing new until it is baselined`() {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val unit = seriesUnits(listOf(SeriesCheckInput(id, "S", 0, listOf(SeriesArrival(5L, false)))), emptyMap()).single()

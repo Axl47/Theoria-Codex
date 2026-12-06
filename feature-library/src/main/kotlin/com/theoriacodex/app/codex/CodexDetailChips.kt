@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AssistChip
@@ -36,7 +37,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.ui.navigation.LocalTriageOpener
 import com.theoriacodex.app.ui.navigation.TriageMode
+import com.theoriacodex.app.ui.navigation.TriageOpener
 import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.app.ui.navigation.TriageSeed
 import com.theoriacodex.app.ui.navigation.rememberTriageAction
@@ -60,6 +63,7 @@ internal class CodexDetailChips(
     val onSortChange: (CodexSortMode) -> Unit,
     val tagFilter: CodexTagFilter,
     val onTriage: (() -> Unit)?,
+    val onSortUnfiled: (() -> Unit)? = null,
 )
 
 internal class CodexTagFilter(
@@ -133,6 +137,19 @@ internal fun rememberCodexTriageAction(codexId: String, real: Boolean, seed: Tri
     return rememberTriageAction(request.source, request.feedKey.takeIf { real }, seed, request.mode)
 }
 
+@Composable
+internal fun rememberSortUnfiledAction(codexId: String, likes: List<Post>): (() -> Unit)? {
+    val opener = LocalTriageOpener.current
+    val filed = LocalCodexPostIds.current.value
+    val unfiled = remember(codexId, likes, filed) {
+        if (codexId.startsWith(LIKES_CODEX_ID_PREFIX)) unfiledLikes(likes, filed) else emptyList()
+    }
+    return remember(opener, codexId, unfiled) {
+        if (opener === TriageOpener.None || unfiled.isEmpty()) null
+        else ({ opener.openTriage(TriageRequest.codex(codexId, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unfiled)) })
+    }
+}
+
 internal fun codexSortOptions(
     hasAnimatedPosts: Boolean,
     current: CodexSortMode,
@@ -158,6 +175,15 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
                     onClick = triage,
                     label = { Text("Swipe") },
                     leadingIcon = { Icon(Icons.Default.Style, contentDescription = null, Modifier.size(18.dp)) },
+                )
+            }
+        }
+        chips.onSortUnfiled?.let { sort ->
+            item(key = "sort-unfiled") {
+                AssistChip(
+                    onClick = sort,
+                    label = { Text("Sort unfiled") },
+                    leadingIcon = { Icon(Icons.Default.CollectionsBookmark, contentDescription = null, Modifier.size(18.dp)) },
                 )
             }
         }

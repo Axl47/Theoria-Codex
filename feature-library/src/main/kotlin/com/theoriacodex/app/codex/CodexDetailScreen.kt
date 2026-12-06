@@ -159,6 +159,7 @@ fun CodexDetailScreen(
         { updatedSort -> onFabRestoreStateChange(fabRestoreState.copy(sortMode = updatedSort.name)) },
         tagFilter,
         rememberCodexTriageAction(codexId, real = customHeader == null, seed = feed.triageSeed()),
+        rememberSortUnfiledAction(codexId, posts),
     )
     Scaffold(
         modifier = Modifier.nestedScroll(filterScroll.connection),

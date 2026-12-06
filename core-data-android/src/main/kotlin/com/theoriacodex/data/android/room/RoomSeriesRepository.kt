@@ -7,11 +7,13 @@ import com.theoriacodex.data.repository.EntryProgressRestore
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
 import com.theoriacodex.data.repository.PageFraction
+import com.theoriacodex.data.repository.ResumableSeries
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesYearActivity
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
+import com.theoriacodex.data.repository.continueEntry
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.SourceKey
@@ -23,6 +25,8 @@ import com.theoriacodex.domain.series.SeriesStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -50,6 +54,26 @@ class RoomSeriesRepository(
             }
         }
         .distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    override fun observeResumable(): Flow<ResumableSeries?> =
+        combine(dao.observeResumable().map<SeriesEntity?, SeriesEntity?> { it }, dao.observeResumableEntries()) { row, rows ->
+            val stored = row?.toStored()
+            when {
+                stored == null -> Resolved(null)
+                rows.isEmpty() || rows.any { it.entry.source != row.source || it.entry.seriesAddress != row.address } -> null
+                else -> {
+                    val entries = rows.map { it.entry.toStored() }
+                    Resolved(
+                        continueEntry(stored.copy(lastOpenedEntry = rows.first().openedEntry), entries)?.takeIf { !it.read }
+                            ?.let { entry -> ResumableSeries(stored.series, entry, entries.mapNotNull { it.lastReadAtEpochMs }.max()) },
+                    )
+                }
+            }
+        }.filterNotNull().map { it.resumable }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    private class Resolved(val resumable: ResumableSeries?)
+
+    override fun observeLastReadAt(): Flow<Long?> = dao.observeLastReadAt().map<Long?, Long?> { it }.distinctUntilChanged()
 
     override fun observeHasFollowed(): Flow<Boolean> = dao.observeHasFollowed().distinctUntilChanged()
 
