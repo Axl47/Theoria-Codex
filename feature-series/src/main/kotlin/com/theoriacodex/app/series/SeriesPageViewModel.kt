@@ -10,6 +10,7 @@ import com.theoriacodex.data.repository.DownloadChoice
 import com.theoriacodex.data.repository.EntryProgressRestore
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesRepository
+import com.theoriacodex.data.repository.SeriesShelfRepository
 import com.theoriacodex.data.repository.SeriesUpdate
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
@@ -73,10 +74,11 @@ data class SeriesPageState(
     val sharedWebUrl: String? = null,
     val addressRefused: Boolean = false,
     val fromLink: Boolean = false,
+    val positions: ChapterPositions = ChapterPositions(),
 ) {
     fun canOpen(entry: String): Boolean = !sourceMissing || downloads[entry] == ChapterDownload.OnDevice
 
-    val continueWith: StoredSeriesEntry? get() = stored?.let { continueEntry(it, entries) }
+    val continueWith: StoredSeriesEntry? get() = stored?.let { continueEntry(it, entries, downloads.onDevice()) }
 
     val started: Boolean get() = entries.any { it.read || it.position > 0 }
 
@@ -104,6 +106,7 @@ class SeriesPageViewModel(
     private val chapterPreferences: SeriesChapterPreferences = NoOpSeriesChapterPreferences,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val link: SeriesPageLink? = null,
+    val shelves: SeriesShelfRepository = NoSeriesShelves,
 ) : ViewModel() {
     private val kind = id.source.seriesKind
     private val refresh = MutableStateFlow(SeriesPageState(kind = kind, sharedWebUrl = link?.webUrl, fromLink = link != null))
@@ -116,6 +119,8 @@ class SeriesPageViewModel(
         private set
     var chapterSearchInput: String by mutableStateOf("")
         private set
+    var shelvesOpen: Boolean by mutableStateOf(false)
+        private set
 
     val state: StateFlow<SeriesPageState> = combine(
         repository.observeSeries(id),
@@ -124,10 +129,12 @@ class SeriesPageViewModel(
         downloadStates,
         chapterOptions,
     ) { stored, entries, refresh, downloads, options ->
+        val positions = chapterPositions(stored, entries, downloads)
         refresh.copy(
             stored = stored,
             entries = entries,
-            visibleEntries = applyChapterOptions(entries, downloads, options),
+            positions = positions,
+            visibleEntries = applyChapterOptions(entries, downloads, options, positions),
             downloads = downloads,
             chapterSort = options.sort,
             sortDescending = options.descending,
@@ -228,6 +235,14 @@ class SeriesPageViewModel(
         chapterPreferences.write(id, ChapterDisplayPreferences(next.sort, next.descending, next.filter))
     }
 
+    fun openShelves() {
+        shelvesOpen = true
+    }
+
+    fun closeShelves() {
+        shelvesOpen = false
+    }
+
     fun openChapterSearch() {
         chapterSearchOpen = true
     }
@@ -243,17 +258,20 @@ class SeriesPageViewModel(
     }
 
     fun setEntryRead(entryAddress: String, read: Boolean) {
-        viewModelScope.launch { repository.setEntriesRead(id, listOf(entryAddress), read) }
+        val addresses = if (read) listOf(entryAddress) else state.value.positions.copiesOf(entryAddress)
+        viewModelScope.launch { repository.setEntriesRead(id, addresses, read) }
+    }
+
+    fun setPreferredGroup(group: String?) {
+        viewModelScope.launch { repository.setPreferredGroup(id, group) }
     }
 
     fun markPreviousRead(entryAddress: String, onUndo: (BulkReadUndo) -> Unit) {
-        val current = state.value
-        val target = current.entries.firstOrNull { it.entry.address == entryAddress } ?: return
-        val previousAddresses = current.entries.filter { it.sourceOrder > target.sourceOrder && !it.read }.map { it.entry.address }
-        if (previousAddresses.isEmpty()) return
+        val previous = state.value.positions.previousUnread(entryAddress)
+        if (previous.isEmpty()) return
         viewModelScope.launch {
-            val restore = repository.setEntriesRead(id, previousAddresses, read = true)
-            if (!restore.isEmpty) onUndo(BulkReadUndo("Marked ${kind.words.count(restore.entries.size)} as ${kind.words.done}", restore))
+            val restore = repository.setEntriesRead(id, previous.flatMap { it.addresses }, read = true)
+            if (!restore.isEmpty) onUndo(BulkReadUndo("Marked ${kind.words.count(previous.size)} as ${kind.words.done}", restore))
         }
     }
 
@@ -311,21 +329,23 @@ private fun applyChapterOptions(
     entries: List<StoredSeriesEntry>,
     downloads: Map<String, ChapterDownload>,
     options: ChapterViewOptions,
+    positions: ChapterPositions,
 ): List<StoredSeriesEntry> {
     val needle = options.query.trim()
-    val filtered = entries.filter { entry ->
-        matchesFilter(entry, downloads, options.filter) && matchesQuery(entry, needle)
+    val filtered = positions.shown(entries).filter { entry ->
+        matchesFilter(entry, downloads, options.filter, positions) && matchesQuery(entry, needle)
     }
-    return filtered.sortedWith(chapterComparator(options.sort, options.descending))
+    return filtered.sortedWith(chapterComparator(options.sort, options.descending, positions::newestFirst))
 }
 
 private fun matchesFilter(
     entry: StoredSeriesEntry,
     downloads: Map<String, ChapterDownload>,
     filter: ChapterFilter,
+    positions: ChapterPositions,
 ): Boolean = when (filter) {
     ChapterFilter.ALL -> true
-    ChapterFilter.UNREAD -> !entry.read
+    ChapterFilter.UNREAD -> !positions.done(entry)
     ChapterFilter.DOWNLOADED -> downloads[entry.entry.address] == ChapterDownload.OnDevice
 }
 
@@ -334,8 +354,8 @@ private fun matchesQuery(entry: StoredSeriesEntry, needle: String): Boolean =
         entry.entry.name.contains(needle, ignoreCase = true) ||
         entry.entry.translatorGroup?.contains(needle, ignoreCase = true) == true
 
-private fun chapterComparator(sort: ChapterSort, descending: Boolean): Comparator<StoredSeriesEntry> = when (sort) {
-    ChapterSort.SOURCE_ORDER -> if (descending) compareBy { it.sourceOrder } else compareByDescending { it.sourceOrder }
+private fun chapterComparator(sort: ChapterSort, descending: Boolean, newestFirst: (StoredSeriesEntry) -> Int): Comparator<StoredSeriesEntry> = when (sort) {
+    ChapterSort.SOURCE_ORDER -> if (descending) compareBy(newestFirst).thenBy { it.sourceOrder } else compareByDescending(newestFirst).thenByDescending { it.sourceOrder }
     ChapterSort.CHAPTER_NUMBER -> if (descending) {
         compareBy<StoredSeriesEntry>({ it.entry.number == null }, { -(it.entry.number ?: 0f) }, { it.sourceOrder })
     } else {

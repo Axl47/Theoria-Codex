@@ -28,21 +28,30 @@ internal class TachiyomiImport(
     val series: List<BackupSeries>,
     val repos: List<ExtensionRepo>,
     val sourceNames: Map<SourceKey, String>,
+    val shelves: List<String> = emptyList(),
 )
 
 internal fun decodeTachiyomiBackup(bytes: ByteArray, now: Long): TachiyomiImport {
     require(isTachiyomiBackup(bytes)) { "This is not a Mihon or Aniyomi backup." }
     val backup = rejectMalformedBackup { ProtoBuf.decodeFromByteArray<TachiyomiBackup>(gunzip(bytes)) }
-    val series = (backup.manga.mapNotNull { it.toBackup(SeriesKind.MANGA, now) } + (backup.anime + backup.aniyomiAnime).mapNotNull { it.toBackup(SeriesKind.ANIME, now) })
+    val mangaCategories = backup.categories.named()
+    val animeCategories = backup.animeCategories.named()
+    val legacyAnimeCategories = backup.aniyomiAnimeCategories.named()
+    val series = (
+        backup.manga.mapNotNull { it.toBackup(SeriesKind.MANGA, now, mangaCategories) } +
+            backup.anime.mapNotNull { it.toBackup(SeriesKind.ANIME, now, animeCategories) } +
+            backup.aniyomiAnime.mapNotNull { it.toBackup(SeriesKind.ANIME, now, legacyAnimeCategories) }
+        )
         .distinctBy { it.series.series.id }
         .writable()
+    val shelves = (mangaCategories.values + animeCategories.values + legacyAnimeCategories.values).distinct()
     require(series.isNotEmpty()) { "This backup has no series to import." }
     validateBackupSeries(series)
     val listed = (backup.repos + backup.animeRepos).filter { it.url.trim().startsWith("https://") && it.signingKey.isNotBlank() }
         .distinctBy { storedRepoAddress(it.url) }
     val repos = listed.map { ExtensionRepo(it.url.trim(), it.name.trim().ifBlank { it.url.trim() }, it.signingKey.trim()) }
     val names = backup.sources.named(SeriesKind.MANGA) + backup.animeSources.named(SeriesKind.ANIME)
-    return TachiyomiImport(series, repos, names)
+    return TachiyomiImport(series, repos, names, shelves)
 }
 
 internal fun TachiyomiImport.importPreview(): SeriesImportPreview {
@@ -67,6 +76,9 @@ internal fun TachiyomiImport.preview(sources: SourceAvailability, newRepos: List
     )
 }
 
+private fun List<TachiyomiCategory>.named(): Map<Long, String> =
+    mapNotNull { category -> shelfName(category.name.trim().take(MAX_SHELF_NAME_LENGTH))?.let { category.order to it } }.toMap()
+
 private fun List<TachiyomiSource>.named(kind: SeriesKind): Map<SourceKey, String> =
     filter { it.id > 0 && it.name.isNotBlank() }.associate { kind.extensionSourceKey(it.id) to it.name.trim() }
 
@@ -82,7 +94,7 @@ private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStr
     output.toByteArray()
 }
 
-private fun TachiyomiSeries.toBackup(kind: SeriesKind, now: Long): BackupSeries? {
+private fun TachiyomiSeries.toBackup(kind: SeriesKind, now: Long, categoryNames: Map<Long, String>): BackupSeries? {
     if (source <= 0) return null
     val readAt = history.filter { it.lastRead > 0 }.groupBy({ it.url }, { it.lastRead }).mapValues { (_, times) -> times.max() }
     val stored = entries.filter { it.url.isNotBlank() }.distinctBy { it.url }.map { it.toStored(kind, now, readAt[it.url]) }
@@ -105,6 +117,7 @@ private fun TachiyomiSeries.toBackup(kind: SeriesKind, now: Long): BackupSeries?
     return BackupSeries(
         StoredSeries(series, followed = favorite, readingMode = readingMode, lastOpenedEntry = lastOpened, followedAtEpochMs = followedAt),
         stored,
+        shelves = categories.mapNotNull(categoryNames::get).distinct(),
     )
 }
 
@@ -138,12 +151,21 @@ private fun storedMemo(bytes: ByteArray): String? = bytes.takeIf(ByteArray::isNo
 @Serializable
 private class TachiyomiBackup(
     @ProtoNumber(1) val manga: List<TachiyomiSeries> = emptyList(),
+    @ProtoNumber(2) val categories: List<TachiyomiCategory> = emptyList(),
     @ProtoNumber(3) val aniyomiAnime: List<TachiyomiSeries> = emptyList(),
+    @ProtoNumber(4) val aniyomiAnimeCategories: List<TachiyomiCategory> = emptyList(),
     @ProtoNumber(101) val sources: List<TachiyomiSource> = emptyList(),
     @ProtoNumber(106) val repos: List<TachiyomiRepo> = emptyList(),
     @ProtoNumber(501) val anime: List<TachiyomiSeries> = emptyList(),
+    @ProtoNumber(502) val animeCategories: List<TachiyomiCategory> = emptyList(),
     @ProtoNumber(503) val animeSources: List<TachiyomiSource> = emptyList(),
     @ProtoNumber(505) val animeRepos: List<TachiyomiRepo> = emptyList(),
+)
+
+@Serializable
+private class TachiyomiCategory(
+    @ProtoNumber(1) val name: String = "",
+    @ProtoNumber(2) val order: Long = 0,
 )
 
 @Serializable
@@ -172,6 +194,7 @@ private class TachiyomiSeries(
     @ProtoNumber(13) val dateAdded: Long = 0,
     @ProtoNumber(14) val viewer: Int = 0,
     @ProtoNumber(16) val entries: List<TachiyomiEntry> = emptyList(),
+    @ProtoNumber(17) val categories: List<Long> = emptyList(),
     @ProtoNumber(100) val favorite: Boolean = true,
     @ProtoNumber(103) val viewerFlags: Int? = null,
     @ProtoNumber(104) val history: List<TachiyomiHistory> = emptyList(),

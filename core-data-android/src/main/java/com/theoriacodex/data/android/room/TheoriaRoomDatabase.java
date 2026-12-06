@@ -28,9 +28,11 @@ import org.json.JSONObject;
                 ForYouVerdictEntity.class,
                 VisualSignatureEntity.class,
                 SeriesEntity.class,
-                SeriesEntryEntity.class
+                SeriesEntryEntity.class,
+                SeriesShelfEntity.class,
+                SeriesShelfMemberEntity.class
         },
-        version = 25,
+        version = 26,
         exportSchema = true
 )
 public abstract class TheoriaRoomDatabase extends RoomDatabase {
@@ -160,6 +162,21 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
         }
     };
 
+    public static final Migration MIGRATION_25_26 = new Migration(25, 26) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `series` ADD COLUMN `preferred_group` TEXT");
+            database.execSQL("ALTER TABLE `series` ADD COLUMN `page_layout` TEXT");
+            database.execSQL("CREATE TABLE IF NOT EXISTS `series_shelves` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "
+                    + "`name` TEXT NOT NULL)");
+            database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_series_shelves_name` ON `series_shelves` (`name`)");
+            database.execSQL("CREATE TABLE IF NOT EXISTS `series_shelf_members` (`shelf_id` INTEGER NOT NULL, `source` TEXT NOT NULL, "
+                    + "`address` TEXT NOT NULL, PRIMARY KEY(`shelf_id`, `source`, `address`), "
+                    + "FOREIGN KEY(`shelf_id`) REFERENCES `series_shelves`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , "
+                    + "FOREIGN KEY(`source`, `address`) REFERENCES `series`(`source`, `address`) ON UPDATE NO ACTION ON DELETE CASCADE )");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_series_shelf_members_source_address` ON `series_shelf_members` (`source`, `address`)");
+        }
+    };
+
     public static final Migration[] MIGRATIONS = new Migration[] {
             MIGRATION_12_13,
             MIGRATION_13_14,
@@ -173,7 +190,8 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
             MIGRATION_21_22,
             MIGRATION_22_23,
             MIGRATION_23_24,
-            MIGRATION_24_25
+            MIGRATION_24_25,
+            MIGRATION_25_26
     };
 
     public abstract CodexLikesDao codexLikesDao();
@@ -182,6 +200,7 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
     public abstract ForYouVerdictDao forYouVerdictDao();
     abstract VisualSignatureDao visualSignatureDao();
     public abstract SeriesDao seriesDao();
+    public abstract SeriesShelfDao seriesShelfDao();
 
     @NonNull
     public static TheoriaRoomDatabase create(@NonNull Context context) {

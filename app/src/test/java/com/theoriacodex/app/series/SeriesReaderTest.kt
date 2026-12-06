@@ -118,6 +118,19 @@ class SeriesReaderTest {
     }
 
     @Test
+    fun `a session holds one copy of each chapter, the opened one or else a downloaded one, so finishing 2A turns to 4 (ADR 0253)`() = runTest {
+        val entries = listOf("/c4" to "A", "/c2b" to "B", "/c2a" to "A", "/c1" to "A").mapIndexed { order, (address, group) ->
+            StoredSeriesEntry(SeriesEntry(address, address, number = address[2].digitToInt().toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0)
+        }
+        val store = store()
+        download("/c2b", store)
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), entries), sources = { emptyList() }, store = store))
+
+        assertEquals(listOf("/c1", "/c2a", "/c4"), reader.session(id, "/c2a")?.posts?.map { it.id.sourcePostId })
+        assertEquals(listOf("/c1", "/c2b", "/c4"), reader.session(id, "/c1")?.posts?.map { it.id.sourcePostId })
+    }
+
+    @Test
     fun aSessionKnowsItsReadingModeWithoutLoadingAnExtension() = runTest {
         val webtoon = StoredSeries(Series(id, "Title", genres = listOf("Long Strip")))
         fun reader(stored: StoredSeries) =

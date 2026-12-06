@@ -23,6 +23,9 @@
 - A Continue row at the top of Library picks up the last gallery, chapter, episode or search you left unfinished in the past two weeks, and is hidden when there is none.
 - Link a creator's profiles across sources from ⋮ › Linked profiles on a Creator page. A linked creator opens one page with their posts from every profile, follows and unfollows as one, and shows as one entry in Followed with one new-post count. Unlinking separates the profiles again, and links are kept in backups. The Share icon on a Creator page moved into the same ⋮ menu.
 - Download anime episodes from the Series page, the Following tab's hold menu and the download menu (Next 5 unwatched, All unwatched, All), at your Download quality, with the subtitle files the source offers. If one of the source's streams is down, the next one is used. A downloaded episode plays offline, even with its extension disabled, shows in Library › Offline storage as episodes offline, and counts in the storage chart.
+- Shelves for followed series: hold a series in Following, or use ⋮ › Shelves on its page, to put it on your own shelves or make a new one, then tap the shelf's chip in Following to see only its series; hold a chip to rename or delete it. Shelves are kept in backups.
+- Importing a Mihon, TachiyomiJ2K, Aniyomi or Anikku backup turns its categories into shelves.
+- When a chapter is released by several groups, pick the group you prefer under Group in a Series page's Sort & filter: the list then shows one copy of each chapter, and Continue, downloads and the reader use that group's copy.
 
 ### Changed
 
@@ -42,6 +45,7 @@
 
 ### Fixed
 
+- Finishing a chapter from one group no longer leaves another group's copy of the same chapter as next: Continue, the reader's next chapter, Next unread downloads and unread counts treat them as one chapter. New-chapter notices and auto-download still treat another group's copy as new.
 - A link opened while App Lock is on is no longer lost when you return to the app from its icon before unlocking.
 - Importing a Codex file no longer replaces the details of posts you had already saved in other Codices.
 - A Codex file that is too large, made by a newer version, or not a Codex file now says which, instead of always blaming the file size.

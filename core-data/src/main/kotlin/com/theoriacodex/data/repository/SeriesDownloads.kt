@@ -148,9 +148,8 @@ class SeriesDownloads(
 
     fun states(id: SeriesId): Flow<Map<String, ChapterDownload>> = flow {
         lock.withLock { load() }
-        val downloaded = store.scannedSnapshots.map { it.chapters(id) }.distinctUntilChanged()
         emitAll(
-            combine(downloaded, queue, fetching) { downloaded, queued, current ->
+            combine(onDevice(id), queue, fetching) { downloaded, queued, current ->
                 downloaded.associateWith<String, ChapterDownload> { ChapterDownload.OnDevice } +
                     queued.filter { it.series == id }.associate { chapter ->
                         chapter.entry to ChapterDownload.Queued(current?.takeIf { it.first == chapter }?.second)
@@ -165,6 +164,8 @@ class SeriesDownloads(
         store.scannedSnapshots.map { it.leadPages(id) }.distinctUntilChanged()
 
     suspend fun downloaded(id: SeriesId): Set<String> = store.load().chapters(id)
+
+    fun onDevice(id: SeriesId): Flow<Set<String>> = store.scannedSnapshots.map { it.chapters(id) }.distinctUntilChanged()
 
     fun downloadedCounts(): Flow<Map<SeriesId, Int>> = store.scannedSnapshots.map { snapshot ->
         snapshot.postsByOwner.mapNotNull { (owner, posts) -> seriesIdOfOfflineOwner(owner)?.takeIf { posts.isNotEmpty() }?.let { it to posts.size } }.toMap()
@@ -204,7 +205,7 @@ class SeriesDownloads(
             val id = seriesIdOfOfflineOwner(owner) ?: return@forEach
             val chapters = posts.mapTo(HashSet()) { it.sourcePostId }
             val series = repository.series(id) ?: return@forEach
-            val read = repository.entries(id).filter { it.read }.mapTo(HashSet()) { it.entry.address }
+            val read = repository.entries(id).readingChapters(series).filter { it.done }.flatMapTo(HashSet()) { it.addresses }
             (chapters intersect read).minus(setOfNotNull(series.lastOpenedEntry)).forEach {
                 if (!noReaderOpen()) return
                 delete(id, it)
@@ -465,16 +466,17 @@ private class Held(var changes: Int) {
 private class SourceOff : IOException("The series' source is not on")
 
 fun chaptersToDownload(choice: DownloadChoice, series: StoredSeries, entries: List<StoredSeriesEntry>, present: Set<String>): List<String> {
-    val ordered = entries.inReadingOrder()
+    val ordered = entries.readingChapters(series, present = present)
+    val missing = { chapter: ReadingChapter -> chapter.addresses.none(present::contains) }
     val picked = when (choice) {
         DownloadChoice.ALL -> ordered
-        DownloadChoice.ALL_UNREAD -> ordered.filter { !it.read }
+        DownloadChoice.ALL_UNREAD -> ordered.filter { !it.done }
         DownloadChoice.NEXT_UNREAD -> {
-            val from = continueEntry(series, entries)?.let(ordered::indexOf)?.coerceAtLeast(0) ?: 0
-            ordered.drop(from).filter { !it.read && it.entry.address !in present }.take(SeriesDownloads.NEXT_UNREAD_COUNT)
+            val from = continueChapter(series, entries, present)?.let { next -> ordered.indexOfFirst { next.entry.entry.address in it.addresses } }?.coerceAtLeast(0) ?: 0
+            ordered.drop(from).filter { !it.done && missing(it) }.take(SeriesDownloads.NEXT_UNREAD_COUNT)
         }
     }
-    return picked.map { it.entry.address }.filter { it !in present }
+    return picked.filter(missing).map { it.entry.entry.address }
 }
 
 @Serializable

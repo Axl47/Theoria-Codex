@@ -5,6 +5,9 @@ import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.data.storage.assertStoredFormat
+import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -13,12 +16,17 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.Series
+import com.theoriacodex.domain.series.SeriesEntry
+import com.theoriacodex.domain.series.SeriesId
+import com.theoriacodex.domain.series.SeriesStatus
 import com.theoriacodex.domain.source.SiteAddress
 import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteProfile
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -34,6 +42,17 @@ class BackupGoldenTest {
 
     @Test fun `version 2 backup decodes to its source values`() {
         assertEquals(goldenBackup(), codec.decode(golden("backup-v2.json")))
+    }
+
+    @Test fun `version 8 backup decodes to its shelves, group, layout and every series property (ADR 0034)`() {
+        val golden = golden("backup-v8-series-shelves.json")
+        assertEquals(goldenShelfBackup(), codec.decode(golden))
+        val series = DurableJson.parseToJsonElement(golden.decodeToString()).jsonObject
+            .getValue("library").jsonObject.getValue("series").jsonArray.single()
+        assertStoredFormat(
+            BackupSeriesRecord.serializer(),
+            series.toString() to BackupSeriesRecord.fromDomain(goldenShelfBackup().library.series.single()),
+        )
     }
 
     @Test fun `version 1 backup decodes to the same values minus custom sources`() {
@@ -188,4 +207,28 @@ internal fun goldenBackup(): ProfileBackup {
             SiteProfile(address.derivedSourceId, address, "Safe & 'sound' <site>", "GELBOORU_02", addedAtEpochMs = 1L),
         ),
     )
+}
+
+internal fun goldenShelfBackup(): ProfileBackup {
+    val base = goldenBackup()
+    val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
+    val series = BackupSeries(
+        StoredSeries(
+            Series(
+                id, "Series & 'Title'", "https://example.test/cover.jpg", "Author", listOf("Drama", "a&b"), "en", "Synopsis <b>",
+                SeriesStatus.ONGOING, """{"slug":"t"}""",
+            ),
+            followed = true, readingMode = GalleryReadingMode.VERTICAL, lastOpenedEntry = "/chapter/2", downloadNewChapters = true,
+            followedAtEpochMs = 11L, preferredGroup = "Group A", pageLayout = PageLayout.SPREAD_COVER_ALONE,
+        ),
+        listOf(
+            StoredSeriesEntry(
+                SeriesEntry("/chapter/2", "Ch.2", 2f, "Group A", 5L, """{"id":2}"""),
+                sourceOrder = 0, firstSeenAtEpochMs = 6L, read = true, position = 3, length = 20, lastReadAtEpochMs = 9L,
+                pageFraction = PageFraction(3, 0.4f),
+            ),
+        ),
+        listOf("Reading", "Later & 'soon'"),
+    )
+    return base.copy(library = base.library.copy(series = listOf(series), shelves = listOf("Reading", "Later & 'soon'", "Empty")))
 }

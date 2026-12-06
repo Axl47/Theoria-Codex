@@ -304,6 +304,85 @@ class TachiyomiBackupTest {
     }
 
     @Test
+    fun `categories become shelves in backup order, and each series joins the ones it names by order (ADR 0039)`() {
+        val imported = decodeTachiyomiBackup(backup {
+            message(1) {
+                long(1, 1); string(2, "/a"); string(3, "A")
+                long(17, 5); long(17, 2); long(17, 99); long(17, 5)
+            }
+            message(1) { long(1, 1); string(2, "/b"); string(3, "B"); long(17, 3) }
+            message(1) { long(1, 1); string(2, "/c"); string(3, "C") }
+            message(2) { string(1, " Reading "); long(2, 5) }
+            message(2) { string(1, "Done"); long(2, 2) }
+            message(2) { string(1, "   "); long(2, 3) }
+            message(2) { string(1, "Empty"); long(2, 7) }
+        }, now = 0)
+
+        assertEquals(listOf("Reading", "Done", "Empty"), imported.shelves)
+        assertEquals(listOf(listOf("Reading", "Done"), emptyList(), emptyList()), imported.series.map { it.shelves })
+    }
+
+    @Test
+    fun `manga and anime categories resolve inside their own list, and equal names share one shelf (ADR 0039)`() {
+        val imported = decodeTachiyomiBackup(backup {
+            message(1) { long(1, 1); string(2, "/m"); string(3, "M"); long(17, 1) }
+            message(501) { long(1, 9); string(2, "/w"); string(3, "W"); long(17, 1); long(17, 2) }
+            message(2) { string(1, "Favorites"); long(2, 1) }
+            message(502) { string(1, "Watching"); long(2, 2) }
+            message(502) { string(1, "Favorites"); long(2, 1) }
+        }, now = 0)
+
+        assertEquals(listOf("Favorites", "Watching"), imported.shelves)
+        assertEquals(
+            mapOf("/m" to listOf("Favorites"), "/w" to listOf("Favorites", "Watching")),
+            imported.series.associate { it.series.series.id.address to it.shelves },
+        )
+        val crossed = decodeTachiyomiBackup(backup {
+            message(1) { long(1, 1); string(2, "/m"); string(3, "M"); long(17, 2) }
+            message(2) { string(1, "Manga only"); long(2, 1) }
+            message(502) { string(1, "Anime only"); long(2, 2) }
+        }, now = 0)
+        assertEquals(listOf(emptyList<String>()), crossed.series.map { it.shelves })
+    }
+
+    @Test
+    fun `the legacy Aniyomi layout keeps its anime in field 3 and their categories in field 4 (ADR 0039)`() {
+        val imported = decodeTachiyomiBackup(backup {
+            message(3) { long(1, 9); string(2, "/y"); string(3, "Y"); long(17, 4) }
+            message(4) { string(1, "Old shelf"); long(2, 4) }
+            message(2) { string(1, "Manga shelf"); long(2, 4) }
+        }, now = 0)
+
+        assertEquals(listOf("Manga shelf", "Old shelf"), imported.shelves)
+        assertEquals(listOf("Old shelf"), imported.series.single().shelves)
+    }
+
+    @Test
+    fun `a backup of only categories has no series to import (ADR 0039)`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            decodeTachiyomiBackup(backup { message(2) { string(1, "Shelf"); long(2, 1) } }, now = 0)
+        }
+    }
+
+    @Test
+    fun `importing hands the shelf names to the store beside the series (ADR 0039)`() = runTest {
+        val store = RecordingStore()
+        val directory = temporary.newFolder()
+        val service = ProfileBackupService(InMemorySettingsRepository(), store, InMemorySavedSearchRepository(),
+            FileBackedReadingPositionRepository(directory), directory.resolve("restore.json"))
+
+        service.importSeries(backup {
+            message(1) { long(1, 1); string(2, "/m"); string(3, "M"); long(17, 1) }
+            message(2) { string(1, "Shelf"); long(2, 1) }
+            message(2) { string(1, "Empty"); long(2, 2) }
+        })
+
+        val merged = store.merged.single()
+        assertEquals(listOf("Shelf", "Empty"), merged.shelves)
+        assertEquals(listOf("Shelf"), merged.series.single().shelves)
+    }
+
+    @Test
     fun `a file that is not a Mihon-family backup, or holds no series, is refused (ADR 0039)`() {
         assertThrows(IllegalArgumentException::class.java) { decodeTachiyomiBackup("{}".toByteArray(), 0) }
         assertThrows(IllegalArgumentException::class.java) { decodeTachiyomiBackup(backup { message(101) { string(1, "Source") } }, 0) }

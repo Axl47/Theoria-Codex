@@ -1,5 +1,7 @@
 package com.theoriacodex.app.series
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.theoriacodex.app.ui.components.hidesOnScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -21,6 +24,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +46,7 @@ import com.theoriacodex.app.ui.undo.UndoAnchor
 import com.theoriacodex.app.ui.undo.UndoOffer
 import com.theoriacodex.data.repository.DownloadChoice
 import com.theoriacodex.data.repository.FollowedSeries
+import com.theoriacodex.data.repository.SeriesShelfRepository
 import com.theoriacodex.data.repository.CheckProgress
 import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.domain.model.SortChoice
@@ -75,6 +80,7 @@ internal fun FollowingBody(
     var optionsOpen by rememberSaveable { mutableStateOf(false) }
     var failuresOpen by rememberSaveable { mutableStateOf(false) }
     var switching by remember { mutableStateOf<Series?>(null) }
+    var shelving by remember { mutableStateOf<SeriesId?>(null) }
     val failed = failedCheck?.stillFollowed(content.followedIds)?.takeIf { it.failed > 0 }
     ScrollToTopOnSortChange(content.library.sort.takeIf { content.following != null }, grid)
     OffScreenFailuresNotice(checkRun, failed, grid, failureTools.snackbar)
@@ -83,6 +89,7 @@ internal fun FollowingBody(
             FollowingControls(
                 content,
                 onChooseKind,
+                hold.shelfTools,
                 onReverse = { onChooseLibrary(content.library.reversed()) },
                 onOpenOptions = { optionsOpen = true },
                 Modifier.hidesOnScroll().padding(horizontal = 16.dp),
@@ -102,7 +109,7 @@ internal fun FollowingBody(
                         CheckFailedCard(failed.message, onOpen = { failuresOpen = true }, onRetry = onRefresh, onDismiss = onDismissFailures)
                     }
                 }
-                followingCards(content, onShowAll, onSearchAll, onBrowse, onOpenSeries, hold) { switching = it }
+                followingCards(content, onShowAll, onSearchAll, onBrowse, onOpenSeries, hold, onShelve = { shelving = it }) { switching = it }
             }
         }
     }
@@ -121,6 +128,7 @@ internal fun FollowingBody(
             onRetryFailed(ids)
         }) { failuresOpen = false }
     }
+    shelving?.let { id -> ShelfSheet(id, hold.shelves) { shelving = null } }
     if (optionsOpen) {
         LibraryOptionsSheet(content.library, content.words, onChoose = onChooseLibrary, onDismiss = { optionsOpen = false })
     }
@@ -133,6 +141,7 @@ private fun LazyGridScope.followingCards(
     onBrowse: () -> Unit,
     onOpenSeries: (Series) -> Unit,
     hold: SeriesHold,
+    onShelve: (SeriesId) -> Unit,
     onSwitchSource: (Series) -> Unit,
 ) {
     val following = content.following
@@ -143,7 +152,7 @@ private fun LazyGridScope.followingCards(
         !content.followsAny -> fullWidth("following-none") { EmptyState("Nothing followed", actionLabel = SeriesView.BROWSE.label, onAction = onBrowse) }
         following.isEmpty() -> fullWidth("following-no-match") { NoMatches(content.followingQuery, onShowAll, onSearchAll) }
         else -> items(following, key = { it.series.id.toString() }) { item ->
-            HeldSeriesCard(item, content.marked, hold, item.cardCounts(content.library.show, content.downloads), onOpen = { onOpenSeries(item.series) }, onSwitchSource = { onSwitchSource(item.series) })
+            HeldSeriesCard(item, content.marked, hold, item.cardCounts(content.library.show, content.downloads), onOpen = { onOpenSeries(item.series) }, onShelve = { onShelve(item.series.id) }, onSwitchSource = { onSwitchSource(item.series) })
         }
     }
 }
@@ -154,6 +163,8 @@ internal class SeriesHold(
     val onMarkAllRead: (SeriesId, Boolean) -> Unit,
     val onRefresh: (SeriesId) -> Unit,
     val onDownload: (SeriesId, DownloadChoice) -> Unit,
+    val shelves: SeriesShelfRepository,
+    val shelfTools: ShelfTools,
 )
 
 @Composable
@@ -164,7 +175,8 @@ internal fun rememberSeriesHold(
     canSwitchSource: Boolean,
 ): SeriesHold {
     val undo = LocalUndoSlot.current
-    return remember(sources, checking, viewModel, canSwitchSource, undo) {
+    val shelfTools = rememberShelfTools(viewModel)
+    return remember(sources, checking, viewModel, canSwitchSource, undo, shelfTools) {
         SeriesHold(
             actions = { item ->
                 val actions = item.actions(sources, checking)
@@ -178,12 +190,22 @@ internal fun rememberSeriesHold(
             },
             onRefresh = { id -> viewModel.retry(setOf(id)) },
             onDownload = viewModel::download,
+            shelves = viewModel.shelves,
+            shelfTools = shelfTools,
         )
     }
 }
 
 @Composable
-private fun HeldSeriesCard(item: FollowedSeries, marked: Boolean, hold: SeriesHold, counts: CardCounts, onOpen: () -> Unit, onSwitchSource: () -> Unit) {
+private fun HeldSeriesCard(
+    item: FollowedSeries,
+    marked: Boolean,
+    hold: SeriesHold,
+    counts: CardCounts,
+    onOpen: () -> Unit,
+    onShelve: () -> Unit,
+    onSwitchSource: () -> Unit,
+) {
     var held by remember { mutableStateOf(false) }
     val id = item.series.id
     Box {
@@ -193,7 +215,7 @@ private fun HeldSeriesCard(item: FollowedSeries, marked: Boolean, hold: SeriesHo
             actions = hold.actions(item),
             canDownload = hold.canDownload(item),
             words = id.source.seriesKind.words,
-            onChoose = SeriesActionHandlers({ hold.onMarkAllRead(id, it) }, { hold.onRefresh(id) }, onSwitchSource)::run,
+            onChoose = SeriesActionHandlers({ hold.onMarkAllRead(id, it) }, { hold.onRefresh(id) }, onSwitchSource, shelves = onShelve)::run,
             onDownload = { hold.onDownload(id, it) },
             onDismiss = { held = false },
         )
@@ -218,28 +240,37 @@ private fun ScrollToTopOnSortChange(sort: SortChoice<LibrarySort>?, grid: LazyGr
 private fun FollowingControls(
     content: SeriesTabContent,
     onChooseKind: (SeriesKind?) -> Unit,
+    shelfTools: ShelfTools,
     onReverse: () -> Unit,
     onOpenOptions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val filtered = content.library.show != LibraryShow.ALL
     val sort = content.library.sort
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (content.offersFilter) KindFilter(content.filter, onChooseKind, spacing = 4.dp)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            val name = sort.key.label(content.words)
-            SortLabel(
-                sort.key.shortLabel(content.words),
-                sort.direction,
-                onReverse,
-                modifier = Modifier.semantics { contentDescription = name },
-                contentPadding = PaddingValues(start = 4.dp),
-            )
-        }
-        IconButton(onClick = onOpenOptions, modifier = Modifier.semantics { if (filtered) stateDescription = "Filtered" }) {
-            BadgedBox(badge = { if (filtered) Badge() }) {
-                Icon(Icons.Default.FilterList, contentDescription = SORT_AND_FILTER)
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            if (content.offersFilter) KindFilter(content.filter, onChooseKind, spacing = 4.dp)
+            if (content.shelves.isNotEmpty()) {
+                if (content.offersFilter) VerticalDivider(Modifier.height(24.dp).padding(horizontal = 8.dp))
+                ShelfChips(content, shelfTools)
             }
+        }
+        val name = sort.key.label(content.words)
+        SortLabel(
+            sort.key.shortLabel(content.words),
+            sort.direction,
+            onReverse,
+            modifier = Modifier.semantics { contentDescription = name },
+            contentPadding = PaddingValues(start = 4.dp),
+        )
+        OptionsButton(filtered = content.library.show != LibraryShow.ALL, onOpenOptions)
+    }
+}
+
+@Composable
+private fun OptionsButton(filtered: Boolean, onOpenOptions: () -> Unit) {
+    IconButton(onClick = onOpenOptions, modifier = Modifier.semantics { if (filtered) stateDescription = "Filtered" }) {
+        BadgedBox(badge = { if (filtered) Badge() }) {
+            Icon(Icons.Default.FilterList, contentDescription = SORT_AND_FILTER)
         }
     }
 }
@@ -262,7 +293,7 @@ private fun LibraryOptionsSheet(options: LibraryOptions, words: EntryWords, onCh
         sorts = LibrarySort.entries.map { SortOption(it, it.label(words)) },
         sort = options.sort,
         onSort = { onChoose(options.picking(it)) },
-        onReset = { onChoose(LibraryOptions()) }.takeUnless { options.isDefault },
+        onReset = { onChoose(LibraryOptions(shelf = options.shelf)) }.takeUnless { options.isDefault },
         onDismiss = onDismiss,
     )
 }

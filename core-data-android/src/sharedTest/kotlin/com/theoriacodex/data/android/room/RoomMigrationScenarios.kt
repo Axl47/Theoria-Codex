@@ -32,6 +32,7 @@ object RoomMigrationScenarios {
         22 to ::checkTimeReturnsEmpty,
         23 to ::pageOffsetsArriveEmpty,
         24 to ::previewFailuresArriveEmpty,
+        25 to ::groupsAndLayoutsArriveEmpty,
     )
 
     fun verdictsAndSignaturesArrive(helper: MigrationTestHelper) {
@@ -159,6 +160,10 @@ object RoomMigrationScenarios {
 
     fun previewFailuresArriveEmpty(helper: MigrationTestHelper) = step(helper, 24, listOf("post_visual_signatures"), { seedSignatures() }) { _, row ->
         row + ("preview_failed_at_epoch_ms" to null)
+    }
+
+    fun groupsAndLayoutsArriveEmpty(helper: MigrationTestHelper) = step(helper, 25, SERIES_TABLES, { seedSeries() }) { table, row ->
+        if (table == "series") row + ("preferred_group" to null) + ("page_layout" to null) else row
     }
 
     private fun step(

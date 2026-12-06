@@ -1,11 +1,13 @@
 package com.theoriacodex.app.di
 
 import com.theoriacodex.app.series.ChapterPictures
+import com.theoriacodex.app.series.NoSeriesShelves
 import com.theoriacodex.app.series.observeExtensionAlerts
 import com.theoriacodex.data.repository.CheckProgress
 import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesRepository
+import com.theoriacodex.data.repository.SeriesShelfRepository
 import com.theoriacodex.data.repository.SeriesUpdate
 import com.theoriacodex.data.repository.checkFollowed
 import com.theoriacodex.data.repository.switchSource
@@ -40,6 +42,7 @@ class SeriesDependencies(
     val pictures: ChapterPictures = ChapterPictures(repository),
     val log: (String) -> Unit,
     val loadedSources: () -> List<SeriesSource> = { emptyList() },
+    val shelves: SeriesShelfRepository = NoSeriesShelves,
 ) {
     private val checking = Mutex()
 

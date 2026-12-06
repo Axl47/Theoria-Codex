@@ -24,6 +24,8 @@ public final class SeriesEntity {
     @Nullable @ColumnInfo(name = "followed_at_epoch_ms") private final Long followedAtEpochMs;
     @Nullable @ColumnInfo(name = "memo") private final String memo;
     @Nullable @ColumnInfo(name = "checked_at_epoch_ms") private final Long checkedAtEpochMs;
+    @Nullable @ColumnInfo(name = "preferred_group") private final String preferredGroup;
+    @Nullable @ColumnInfo(name = "page_layout") private final String pageLayout;
 
     public SeriesEntity(
             @NonNull String source,
@@ -42,7 +44,9 @@ public final class SeriesEntity {
             boolean chaptersShareFirstPage,
             @Nullable Long followedAtEpochMs,
             @Nullable String memo,
-            @Nullable Long checkedAtEpochMs
+            @Nullable Long checkedAtEpochMs,
+            @Nullable String preferredGroup,
+            @Nullable String pageLayout
     ) {
         this.source = source;
         this.address = address;
@@ -61,6 +65,8 @@ public final class SeriesEntity {
         this.followedAtEpochMs = followedAtEpochMs;
         this.memo = memo;
         this.checkedAtEpochMs = checkedAtEpochMs;
+        this.preferredGroup = preferredGroup;
+        this.pageLayout = pageLayout;
     }
 
     @NonNull public String getSource() { return source; }
@@ -80,4 +86,6 @@ public final class SeriesEntity {
     @Nullable public Long getFollowedAtEpochMs() { return followedAtEpochMs; }
     @Nullable public String getMemo() { return memo; }
     @Nullable public Long getCheckedAtEpochMs() { return checkedAtEpochMs; }
+    @Nullable public String getPreferredGroup() { return preferredGroup; }
+    @Nullable public String getPageLayout() { return pageLayout; }
 }

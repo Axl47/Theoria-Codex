@@ -97,7 +97,7 @@ class ProfileBackupService(
         val backup = mutex.withLock {
             check(!journalFile.exists()) { "Finish the pending restore first" }
             decodeTachiyomiBackup(bytes, clock()).also {
-                store.merge(BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList(), series = it.series))
+                store.merge(BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList(), series = it.series, shelves = it.shelves))
             }
         }
         val imported = backup.importPreview()
