@@ -36,7 +36,7 @@ A store that can fail to open must be registered with the startup gate. Changing
 
 ## Guarded by
 
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/ForYouLaneDialsRepositoryTest.kt`: `an unreadable file is set aside and reads as no dials (ADR 0032)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/ForYouLaneDialsRepositoryTest.kt`: `an unreadable file is set aside and reads as no dials (ADR 0032)`, `a file a newer build wrote in a shape this build cannot read is refused and left as it was (ADR 0032)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/storage/ApplicationDataReadinessTest.kt`: `construction is lazy and concurrent awaiters share one initialization (ADR 0032)`, `failure is sticky until explicit retry and retry publishes the recovered value (ADR 0032)`, `cancelling one waiter does not cancel process initialization (ADR 0032)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/DataStoreRepositoriesTest.kt`: `constructors perform no file reads or writes (ADR 0032)`, `settings corruption is backed up and resets to defaults (ADR 0032)`, `a second corruption keeps the first set-aside file (ADR 0032)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/DataStoreOpenFailureTest.kt`: `a store a newer build wrote fails to open, keeps its file, and opens on retry once readable (ADR 0021, 0032, 0033)`, `a store whose unreadable file cannot be set aside fails to open and keeps its file (ADR 0032)`, `a set-aside file that no longer matches its name is left unlisted and its store still opens (ADR 0032)`

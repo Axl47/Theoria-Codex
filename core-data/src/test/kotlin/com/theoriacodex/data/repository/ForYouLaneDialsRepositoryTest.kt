@@ -96,7 +96,7 @@ class ForYouLaneDialsRepositoryTest {
     }
 
     @Test
-    fun `a failed first read keeps the observation alive so a later write still reaches the same screen`() = runTest {
+    fun `a failed first read keeps the observation alive so a later write still reaches the same screen (ADR 0248)`() = runTest {
         var failing = true
         val cell = FileStateCell(load = { if (failing) throw IOException("busy") else emptyMap<String, ForYouLaneDials>() }, write = {})
         val repository = CellForYouLaneDialsRepository(cell, { false }, { now })

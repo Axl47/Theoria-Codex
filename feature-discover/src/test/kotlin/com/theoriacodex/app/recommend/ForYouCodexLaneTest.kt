@@ -1,6 +1,7 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.triage.TriageChoice
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.vision.PictureLikeness
@@ -191,7 +192,10 @@ class ForYouCodexLaneTest {
         owner.synchronize(deckEnvironment(hiding("x")))
         gate.complete(Unit)
         owner.synchronize(deckEnvironment())
+        val deck = owner.levels.value.last().deck
+        repeat(10) { deck.state.value.current?.let { card -> deck.decide(TriageChoice.Skip, card.id) } }
 
+        assertTrue(owner.posts.any { it.lane() == "x" })
         assertTrue(owner.posts.none { it.id.sourcePostId.startsWith("x-0-") })
     }
 

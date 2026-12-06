@@ -364,4 +364,16 @@ class ForYouLaneControlsTest {
         assertEquals(first, owner.current.id)
         assertTrue(first in owner.posts.map { it.id })
     }
+
+    @Test fun `a snooze that lands while the lanes are being planned keeps the lane out, and Reset brings it back (ADR 0248)`() = runTest {
+        engine.planGate = CompletableDeferred()
+        val owner = owner()
+
+        snoozeAtStart("b")
+        checkNotNull(engine.planGate).complete(Unit)
+        assertEquals(listOf("a", "c"), owner.labels)
+
+        owner.warmLanes()
+        assertEquals(listOf("a", "c", "b"), owner.labels)
+    }
 }
