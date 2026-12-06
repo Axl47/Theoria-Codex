@@ -46,7 +46,7 @@ Post tag chips:
 ## Consequences
 
 Builds without extensions show no Series or Extensions rows and need no series dependencies in feature-settings.
-Adding a second choice to the Series updates sheet means it should stop closing on choice. Changing the tag-term
+Adding a second choice to the Check for updates sheet means it should stop closing on choice. Changing the tag-term
 normalization means changing it for both the chips and the supplied counts.
 
 ## Applies to

@@ -249,21 +249,18 @@ class ExtensionSourceLiveTest {
     }
 
     @Test
-    fun pullingDownOnFollowingNotifiesTheNewChapter() {
+    fun theBackgroundCheckNotifiesTheNewChapter() {
         val followed = runBlocking { series.repository.observeFollowed().first() }.first().series
         val before = runBlocking { series.repository.entries(followed.id) }.size
         val notifications = context.getSystemService(NotificationManager::class.java)
         notifications.cancel(followed.id.toString(), SERIES_NOTIFICATION_ID)
-        live.openSeriesTab(By.text(followed.title), view = SeriesLiveDriver.FOLLOWING)
-        val shelved = live.waitFor("the followed series", By.text(followed.title))
-        val x = device.displayWidth / 2
-        device.swipe(x, shelved.visibleBounds.top, x, device.displayHeight * 3 / 4, SWIPE_STEPS)
+        device.executeShellCommand("cmd jobscheduler run -f ${context.packageName} ${AppJob.SERIES_UPDATE.id}")
         val after = live.await("the forgotten chapter stored again", { series.repository.entries(followed.id).size }) { it > before }
         val posted = live.await("the series' notification", { notifications.activeNotifications.filter { it.tag == followed.id.toString() } }) {
             it.isNotEmpty()
         }
         val text = posted.single().notification.extras.getCharSequence(Notification.EXTRA_TEXT)
-        live.report("pulled", "chapters $before -> $after; \"${followed.title}\" notified \"$text\"")
+        live.report("checked", "chapters $before -> $after; \"${followed.title}\" notified \"$text\"")
     }
 
     @Test
