@@ -21,6 +21,7 @@ data class ViewerRendererControls(
     val repeatsAtEnd: Boolean = loopPlayback,
     val clipping: Boolean = false,
     val clip: EpisodeClipRange? = null,
+    val chromeVisible: Boolean = false,
 ) {
     companion object {
         fun feedCard(isActive: Boolean) = ViewerRendererControls(

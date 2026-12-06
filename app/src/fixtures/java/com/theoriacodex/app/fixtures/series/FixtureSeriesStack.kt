@@ -12,6 +12,7 @@ import com.theoriacodex.data.repository.HlsPlaylist
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesTransport
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -64,6 +65,7 @@ internal class FixtureSeriesStack(
     suspend fun seed() {
         repository.store(FixtureSeries.manga, FixtureSeries.chapters.map { it.entry })
         repository.setFollowed(FixtureSeries.manga.id, true)
+        repository.setReadingMode(FixtureSeries.manga.id, GalleryReadingMode.LEFT_TO_RIGHT)
         repository.store(FixtureSeries.anime, listOf(FixtureSeries.episode))
         repository.setFollowed(FixtureSeries.anime.id, true)
         downloads.download(FixtureSeries.manga.id, FixtureSeries.chapters.map { it.address })

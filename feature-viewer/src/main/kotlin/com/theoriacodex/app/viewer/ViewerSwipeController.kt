@@ -129,6 +129,13 @@ internal class ViewerSwipeController(
 
     fun navigateTo(target: ViewerHorizontalSwipeTarget) = settleTo(target, 0f, commits = true)
 
+    fun turn(direction: ViewerHorizontalSwipeDirection) {
+        val origin = origin()
+        val target = context.target(origin, direction)
+        if (target != null) return navigateTo(target)
+        context.onLimit()
+    }
+
     fun reset() {
         settleJob?.cancel()
         recoilJob?.cancel()

@@ -192,7 +192,6 @@ internal class ViewerSelection(
     val isSeekable = kind?.seekable == true
     val canDownload = kind == ViewerMediaKind.UGOIRA || !media?.url.isNullOrBlank()
     val reservesTimeline get() = kind != null && media != null && imageSession.isAnimated(kind, media)
-    val overviewAvailable = viewerMediaOverviewAvailable(overviewItems)
 }
 
 @Composable

@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer.state
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.hasPendingGalleryMedia
+import com.theoriacodex.app.viewer.viewerOverviewAvailable
 import com.theoriacodex.app.media.isAnimatedImageMediaRef
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isPixivUgoiraMedia
@@ -32,7 +33,7 @@ fun createViewerUiState(
         controls = ViewerControlsState(
             playback = playbackControlsFor(currentPage?.selectedMedia),
         ),
-        overview = overviewFor(currentPage),
+        overview = overviewFor(currentPage, series),
     )
 }
 
@@ -402,7 +403,7 @@ private fun ViewerUiState.selectPage(pageIndex: Int): ViewerReduction {
                     playbackRate = controls.playback.playbackRate,
                 ),
             ),
-            overview = overviewFor(page),
+            overview = overviewFor(page, series),
             mediaError = null,
         ),
     )
@@ -434,7 +435,7 @@ private fun ViewerUiState.selectMedia(mediaIndex: Int): ViewerReduction {
                     playbackRate = controls.playback.playbackRate,
                 ),
             ),
-            overview = overviewFor(updatedPage),
+            overview = overviewFor(updatedPage, series),
             mediaError = null,
         ),
     )
@@ -593,7 +594,7 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
         controls = controls.copy(
             playback = if (recovered && playback.available) controls.playback.copy(available = true) else playback,
         ),
-        overview = overviewFor(replacement, visible = overview.visible),
+        overview = overviewFor(replacement, series, visible = overview.visible),
         mediaError = null,
     )
 }
@@ -726,9 +727,10 @@ private fun playbackControlsFor(
 
 private fun overviewFor(
     page: ViewerPageState?,
+    series: ViewerSeries?,
     visible: Boolean = false,
 ): ViewerOverviewState {
-    val available = (page?.media?.size ?: 0) > 1
+    val available = viewerOverviewAvailable(page, series)
     return ViewerOverviewState(visible = visible && available, available = available)
 }
 

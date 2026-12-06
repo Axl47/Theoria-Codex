@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import android.graphics.drawable.Drawable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.size
@@ -59,7 +60,7 @@ internal fun ViewerAnimatedWebPPlayer(
     onLoading: () -> Unit,
     onSuccess: () -> Unit,
     onError: (Throwable) -> Unit,
-    onStill: () -> Unit,
+    onStill: (Drawable) -> Unit,
     controls: ViewerRendererControls,
     events: ViewerRendererEvents,
 ) {
@@ -89,7 +90,7 @@ internal fun ViewerAnimatedWebPPlayer(
             modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
             onLoading = { onLoading() },
             onSuccess = {
-                if (state.loaded(it.result.drawable.unwrapWebPDrawable(), it.result.dataSource) == null) onStill()
+                if (state.loaded(it.result.drawable.unwrapWebPDrawable(), it.result.dataSource) == null) onStill(it.result.drawable)
                 onSuccess()
             },
             onError = {

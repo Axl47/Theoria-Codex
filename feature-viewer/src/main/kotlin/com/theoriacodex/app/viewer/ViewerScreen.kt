@@ -221,7 +221,7 @@ private fun ViewerContentSurface(
     config: ViewerScreenConfig,
     scope: kotlinx.coroutines.CoroutineScope,
 ) {
-    if (frame.mediaOverviewVisible && frame.selection.overviewAvailable) {
+    if (frame.mediaOverviewVisible && frame.uiState.overview.available) {
         ViewerOverview(frame, config, controls, host)
     } else {
         ViewerPostPagerSurface(
