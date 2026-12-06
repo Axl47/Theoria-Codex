@@ -47,6 +47,7 @@ private fun RecentSearchEntry.replay() = SearchReplay(
 interface SavedSearchRepository {
     fun observeSavedSearches(): Flow<List<SavedSearchEntry>>
     suspend fun save(name: String, search: RecentSearchEntry): SavedSearchEntry
+    suspend fun saveUnlessReplayed(name: String, search: RecentSearchEntry): SavedSearchEntry?
     suspend fun rename(id: String, name: String)
     suspend fun update(id: String, search: RecentSearchEntry): Boolean
     suspend fun remove(id: String)
@@ -119,7 +120,13 @@ private class MutableSavedSearchRepository(
 
     override fun observeSavedSearches(): Flow<List<SavedSearchEntry>> = savedSearches.asStateFlow()
 
-    override suspend fun save(name: String, search: RecentSearchEntry): SavedSearchEntry = mutex.withLock {
+    override suspend fun save(name: String, search: RecentSearchEntry): SavedSearchEntry = mutex.withLock { saved(name, search) }
+
+    override suspend fun saveUnlessReplayed(name: String, search: RecentSearchEntry): SavedSearchEntry? = mutex.withLock {
+        if (savedSearches.value.any { it.search.replaysAs(search) }) null else saved(name, search)
+    }
+
+    private suspend fun saved(name: String, search: RecentSearchEntry): SavedSearchEntry {
         val normalizedName = validateSavedSearchName(name)
         val existing = savedSearches.value.savedFor(search)
         require(existing != null || savedSearches.value.size < MAX_SAVED_SEARCHES) {
@@ -134,7 +141,7 @@ private class MutableSavedSearchRepository(
         val next = if (existing == null) listOf(entry) + savedSearches.value
         else savedSearches.value.map { if (it.id == existing.id) entry else it }
         persist(next)
-        entry
+        return entry
     }
 
     override suspend fun rename(id: String, name: String) = mutex.withLock {

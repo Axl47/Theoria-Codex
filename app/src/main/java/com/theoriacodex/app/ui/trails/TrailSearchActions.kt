@@ -23,9 +23,8 @@ internal fun List<SavedSearchEntry>.isTrailSearchSaved(query: Query): Boolean {
 }
 
 internal fun TheoriaShell.saveTrailSearch(query: Query) {
-    if (savedSearches.isTrailSearchSaved(query)) return
     val entry = trailSearchEntry(query)
-    owners.savedSearches.save(recentSearchPresentation(entry).title.take(MAX_SAVED_SEARCH_NAME_LENGTH), entry)
+    owners.savedSearches.saveOnce(recentSearchPresentation(entry).title.take(MAX_SAVED_SEARCH_NAME_LENGTH), entry)
 }
 
 internal fun openTrailSearch(query: Query, available: Set<SourceKey>, open: (RecentSearchEntry) -> Unit, toast: (String) -> Unit) {

@@ -86,6 +86,11 @@ class ForYouDeckViewModel(
     private var codexSeed: CodexLaneSeed? = null
 
     private var plannedUnder: List<ForYouBlacklistEntry> = emptyList()
+    private var eligibility = 0
+
+    internal val eligibilityRevision: Int get() = eligibility
+    internal var plannedRevision = -1
+        private set
 
     private val hiddenTokens = MutableStateFlow(emptyMap<SourceKey, Set<String>>())
     private var kept: Set<PostId> = emptySet()
@@ -155,7 +160,7 @@ class ForYouDeckViewModel(
         viewModelScope.launch {
             engine.codexSeeds.collect { launched ->
                 val profileId = inputs?.profileId
-                if (launched != null && profileId != null) engine.takeCodexSeed(profileId)?.let(::launchCodexLane)
+                if (launched != null && launched.profileId == profileId) engine.takeCodexSeed(launched.profileId)?.let(::launchCodexLane)
             }
         }
         viewModelScope.launch {
@@ -198,6 +203,7 @@ class ForYouDeckViewModel(
         val hiddenChanged = blacklist != hidden
         val unhidden = hidden - blacklist.toSet()
         if (hiddenChanged) {
+            eligibility++
             val vetted = vetsPictures
             hidden = blacklist
             hiddenTokens.value = blacklist.filter { it.tags.size == 1 }
@@ -216,11 +222,7 @@ class ForYouDeckViewModel(
             }
             hiddenChanged -> {
                 dropHidden()
-                if (unhidden.any { it in plannedUnder }) {
-                    restoreLanes({ unhidden.hidesSeed(it.source, it.tags) }) {
-                        plannedUnder = plannedUnder - unhidden.filterNot(hidden::contains).toSet()
-                    }
-                }
+                restoreUnhidden()
             }
         }
         keepUpcoming()
@@ -241,12 +243,13 @@ class ForYouDeckViewModel(
         if (!keepSeed) codexSeed = null
         val request = request() ?: return
         val profileId = request.settings.activeProfileId
+        eligibility++
         work.cancelChildren()
         asking.clear()
         mix = null
         controls.reset()
         steeredFrom.clear()
-        plannedUnder = hidden
+        plannedUnder = emptyList()
         heldAsks.clear()
         resetLevels()
         ui.update { it.copy(mix = ForYouMixState.Dealing, failure = null, lanes = emptyList(), failures = emptyList()) }
@@ -259,40 +262,52 @@ class ForYouDeckViewModel(
             val dials = async { controls.ready() }
             val painted = if (restoring) async { paintLastDeck(request, skips, dials) } else null
             dials.await()
-            val planned = runCatchingPreservingCancellation { currentPlan() }.getOrElse { error ->
+            val planned = runCatchingPreservingCancellation { settledPlan(skips, painted) }.getOrElse { error ->
                 painted?.await()
                 Diagnostics.report("for-you", "For You could not build its lanes", error)
                 return@launch settle(ForYouMixState.Failed, error.message)
             } ?: return@launch
-            val lanes = planned.lanes
-            skips.await()
-            controls.planned(planned.snoozed)
-            if (lanes.isEmpty()) {
-                painted?.await()
-                return@launch settle(ForYouMixState.NoLanes)
-            }
-            val leading = painted?.await().orEmpty()
-            val built = ForYouMix(lanes, wiring.copiesOf, leading)
-            mix = built
-            lastKept = request.deckKey() to leading
-            reconcile(built)
-            opening = true
-            refill(built)
-            opening = false
-            if (built.wanted) makeUp(built)
-            heldAsks.values.forEach { post -> askForMore(built, post) }
-            heldAsks.clear()
-            vet(built)
+            if (planned.lanes.isEmpty() && !planned.current) return@launch rebuild(keepSeed = true)
+            install(planned, request, painted?.await().orEmpty())
         }
     }
 
-    private suspend fun currentPlan(): PlannedLanes? {
-        while (true) {
-            val request = request() ?: return null
-            val lanes = engine.lanes(request)
-            if (request.snoozed == controls.snoozed() && request.blocked() == hidden) return PlannedLanes(lanes, request.snoozed)
-        }
+    private suspend fun install(planned: PlannedLanes, request: ForYouFeedRequest, leading: List<Post>) {
+        controls.planned(planned.inputs.request.snoozed)
+        plannedUnder = planned.inputs.request.blocked()
+        plannedRevision = planned.inputs.revision
+        if (planned.lanes.isEmpty()) return settle(ForYouMixState.NoLanes)
+        val built = ForYouMix(planned.lanes, wiring.copiesOf, leading)
+        mix = built
+        lastKept = request.deckKey() to leading
+        reconcile(built)
+        restoreUnhidden()
+        opening = true
+        refill(built)
+        opening = false
+        if (built.wanted) makeUp(built)
+        heldAsks.values.forEach { post -> askForMore(built, post) }
+        heldAsks.clear()
+        vet(built)
     }
+
+    private suspend fun settledPlan(skips: Deferred<Unit>, painted: Deferred<List<Post>>?): PlannedLanes? {
+        var latest: PlannedLanes? = null
+        repeat(MAX_PLANS) {
+            val inputs = planInputs() ?: return null
+            val lanes = engine.lanes(inputs.request)
+            skips.await()
+            painted?.await()
+            val plan = PlannedLanes(lanes, inputs, current = !outdated(inputs))
+            if (plan.current) return plan
+            latest = plan
+        }
+        return latest
+    }
+
+    private fun planInputs(): PlanInputs? = request()?.let { PlanInputs(it, eligibility) }
+
+    private fun outdated(inputs: PlanInputs): Boolean = inputs.revision != eligibility || inputs.request.snoozed != controls.snoozed()
 
     private suspend fun paintLastDeck(request: ForYouFeedRequest, skips: Deferred<Unit>, dials: Deferred<Unit>): List<Post> {
         val saved = runCatchingPreservingCancellation { engine.lastDeck(request) }.getOrDefault(emptyList())
@@ -356,6 +371,7 @@ class ForYouDeckViewModel(
     }
 
     fun warmLanes() {
+        eligibility++
         inputs?.profileId?.let(controls::wake)
         val mix = mix ?: return if (ui.value.mix == ForYouMixState.NoLanes) rebuild(keepSeed = true) else Unit
         mix.steering = mix.steering.warmed()
@@ -374,7 +390,7 @@ class ForYouDeckViewModel(
 
     private fun resume(level: ForYouLevel) {
         val deck = level.deck.state.value
-        val decided = (seen - level.leftWith) + deck.posts.drop(deck.index).filter { it.copyOfAny(seen::contains) }.map(Post::id)
+        val decided = (seen - level.leftWith) + deck.posts.filter { it.copyOfAny(seen::contains) }.map(Post::id)
         level.deck.passOver(decided, forgetUndo = seen != level.leftWith)
     }
 
@@ -516,14 +532,21 @@ class ForYouDeckViewModel(
         if (mix.wanted) makeUp(mix) else refill(mix)
     }
 
+    private fun restoreUnhidden() {
+        val unhidden = plannedUnder.filterNot(hidden::contains)
+        if (unhidden.isEmpty()) return
+        restoreLanes({ unhidden.hidesSeed(it.source, it.tags) }) { plannedUnder = plannedUnder - unhidden.filterNot(hidden::contains).toSet() }
+    }
+
     private fun followDials() {
+        eligibility++
         val mix = mix ?: return if (ui.value.mix == ForYouMixState.NoLanes && controls.woke().isNotEmpty()) rebuild(keepSeed = true) else Unit
         reconcile(mix)
         if (mix.wanted) makeUp(mix) else refill(mix)
     }
 
     private fun reconcile(mix: ForYouMix) {
-        val woke = controls.reconcile(mix, stack.value.first().deck)
+        val woke = controls.reconcile(mix)
         if (woke.isNotEmpty()) restoreLanes({ it.tags.matchesDial(it.source, woke) }) { controls.restored(woke) }
     }
 
@@ -582,7 +605,6 @@ class ForYouDeckViewModel(
             record(event)
             if (level == sequence) {
                 steer(event)
-                if (event is TriageDecisionEvent.Reverted) controls.passOver(stack.value.first().deck)
             }
         }
     }
@@ -614,24 +636,25 @@ class ForYouDeckViewModel(
         pageAhead: Int = TRAIL_PAGE_AHEAD,
         scope: CoroutineScope = levelScope(),
         lead: Post? = null,
-        withdrawn: Flow<Set<PostId>> = flowOf(emptySet()),
+        withdrawn: Flow<(Post) -> Boolean> = flowOf(NOTHING_WITHDRAWN),
         onDecision: (TriageDecisionEvent) -> Unit,
     ): ForYouLevel {
         val resolved = MutableStateFlow(emptyMap<PostId, Post>())
         val fuller = combine(source.snapshots, resolved) { snapshot, fuller ->
             if (fuller.isEmpty()) snapshot else snapshot.copy(posts = snapshot.posts.map { fuller[it.id] ?: it })
         }
-        val feed = combine(fuller, hiddenTokens, wiring.pictures.library, withdrawn) { snapshot, hidden, _, gone ->
-            snapshot.copy(posts = snapshot.posts.filter { media.admits(it) && !it.hiddenBy(hidden, wiring.pictures) && it.id !in gone })
+        val leaving = withdrawn.map { gone -> { post: Post -> !media.admits(post) || gone(post) } }
+        val feed = combine(fuller, hiddenTokens, wiring.pictures.library, leaving) { snapshot, hidden, _, gone ->
+            snapshot.copy(posts = snapshot.posts.filter { !gone(it) && !it.hiddenBy(hidden, wiring.pictures) })
         }.stateIn(scope, SharingStarted.Eagerly, LOADING_FEED)
         val shared = paging(feed, source)
         val deck = TriageDeck(
             scope, paging(fuller, source), wiring.actions, wiring.quickSave, query, fromForYou = true, wiring.writeScope,
-            pageAhead = pageAhead, onDecision = onDecision, ownerHidden = hiddenTokens, pictures = wiring.pictures, lead = lead,
+            pageAhead = pageAhead, onDecision = onDecision, ownerHidden = hiddenTokens, withdrawn = leaving,
+            pictures = wiring.pictures, lead = lead,
         )
         return ForYouLevel(id, label, fork, query, deck, feed, shared, scope, { resolved.value }) { post ->
             resolved.update { it + (post.id to post) }
-            if (!media.admits(post)) deck.reject(setOf(post.id))
             keepUpcoming()
         }
     }
@@ -737,6 +760,7 @@ class ForYouDeckViewModel(
 
     private companion object {
         const val DECK_DEAL = 4
+        const val MAX_PLANS = 3
 
         const val BLIND_RETRY_MS = 5_000L
         const val GRID_DEAL = 12

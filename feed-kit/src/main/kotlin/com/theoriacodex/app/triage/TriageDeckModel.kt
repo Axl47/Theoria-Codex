@@ -99,7 +99,8 @@ data class TriageDeckState(
     val restored: PostId? = null,
     val removed: Set<PostId> = emptySet(),
     val elsewhere: Set<PostId> = emptySet(),
-    val rejected: Set<PostId> = emptySet(),
+    val decided: Set<PostId> = emptySet(),
+    val withdrawn: (Post) -> Boolean = { false },
 ) {
     val current: Post? get() = posts.getOrNull(index)
     val next: Post? get() = posts.getOrNull(shownFrom(index + 1))
@@ -120,8 +121,16 @@ data class TriageDeckState(
     }
 
     private fun passesOver(post: Post): Boolean {
-        if (post.id == restored) return false
-        return post.id in elsewhere || post.hiddenBy(passedOverTags, pictures) || post.hiddenBy(ownerHiddenTags, pictures)
+        if (post.id == restored && !withdrawn(post)) return false
+        return post.id in elsewhere || withdrawn(post) || post.hiddenBy(passedOverTags, pictures) || post.hiddenBy(ownerHiddenTags, pictures)
+    }
+
+    internal fun reinstated(): TriageDeckState {
+        val behind = posts.take(index).filter { it.id !in decided && !passesOver(it) }
+        if (behind.isEmpty()) return this
+        val head = posts.take(index).filterNot { post -> behind.any { it.id == post.id } }
+        val ahead = posts.drop(index)
+        return copy(posts = head + ahead.take(1) + behind + ahead.drop(1), index = head.size)
     }
 }
 

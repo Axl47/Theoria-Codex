@@ -151,11 +151,15 @@ internal class ForYouMix(
 
     fun addLanes(plan: List<ForYouLane>): Boolean {
         val known = all.mapTo(mutableSetOf()) { it.lane.id }
-        val fresh = plan.filter { known.add(it.id) }
+        val owned = all.filter { it.lane.codexId != null }.mapTo(mutableSetOf()) { it.lane.queryKey() }
+        val fresh = plan.filter { known.add(it.id) && (it.codexId != null || it.queryKey() !in owned) }
+        val taken = fresh.filter { it.codexId != null }.mapTo(mutableSetOf()) { it.queryKey() }
+        val displaced = all.filter { it.lane.codexId == null && it.lane.queryKey() in taken }
         val every = all.map(MixLane::lane) + fresh
         val added = fresh.map { lane -> MixLane(lane, lane.labelAmong(every)) }
-        all = all + added
-        lanes = lanes + added
+        all = all - displaced.toSet() + added
+        lanes = lanes - displaced.toSet() + added
+        if (displaced.isNotEmpty()) steering = steering.keeping(lanes.mapTo(mutableSetOf()) { it.origin.laneId })
         return added.isNotEmpty()
     }
 

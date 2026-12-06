@@ -153,13 +153,13 @@ class ForYouCodexLaneTest {
         assertEquals("x-0-3", owner.posts.first().id.sourcePostId)
     }
 
-    @Test fun `a Codex launched while For You is already up is taken without another synchronize (ADR 0248)`() {
+    @Test fun `a Codex launched while For You is already up is taken without another synchronize, and a seed for another profile is left alone (ADR 0248)`() {
         val owner = owner().also { it.synchronize(deckEnvironment()) }
         assertEquals(listOf("a", "b"), owner.labels)
 
         lanes.pendingSeed = seed(profileId = "someone else")
         assertEquals(listOf("a", "b"), owner.labels)
-        assertNull(lanes.pendingSeed)
+        assertEquals(seed(profileId = "someone else"), lanes.pendingSeed)
 
         lanes.pendingSeed = seed()
         assertEquals(listOf("Foxes", "a", "b"), owner.labels)

@@ -2,6 +2,7 @@ package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.triage.TriageChoice
+import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouLaneDials
@@ -40,6 +41,7 @@ import org.junit.Test
 
 internal val NOON: Long = LocalDate.of(2026, 12, 6).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 internal val NEXT_MIDNIGHT: Long = LocalDate.of(2026, 12, 7).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+private const val HOUR_MS = 3_600_000L
 internal val DIAL_PROFILE = AppSettings().activeProfileId
 
 internal fun dialKey(tag: String) = ForYouLaneDialKey.of(DECK_SOURCE, tag)
@@ -69,6 +71,7 @@ internal class FlakyDials(private val inner: ForYouLaneDialsRepository) : ForYou
 @OptIn(ExperimentalCoroutinesApi::class)
 class ForYouLaneControlsTest {
     private val engine = FakeForYouEngine(listOf("a", "b", "c"))
+    private val trails = FakeTrails()
     private val actions = FakeDeckActions()
     private val verdicts = InMemoryForYouVerdictRepository()
     private var now = NOON
@@ -84,7 +87,7 @@ class ForYouLaneControlsTest {
     }
 
     private fun owner(environment: ForYouEnvironment = deckEnvironment(), engine: ForYouRouteEngine = this.engine) =
-        ForYouDeckViewModel(engine, deckWiring(writeScope, actions = actions, verdicts = verdicts, clock = { now }, dials = dials))
+        ForYouDeckViewModel(engine, deckWiring(writeScope, trails = trails, actions = actions, verdicts = verdicts, clock = { now }, dials = dials))
             .also { it.synchronize(environment) }
 
     private val ForYouDeckViewModel.top get() = levels.value.last()
@@ -313,6 +316,21 @@ class ForYouLaneControlsTest {
         assertTrue(owner.posts.any { it.lane() == "b" })
     }
 
+    @Test fun `a wall clock that moves back while a snooze is armed does not end it early, and it still ends at its deadline (ADR 0248)`() = runTest {
+        val owner = owner()
+        owner.snooze(laneId("b"))
+        now = NOON - 3 * HOUR_MS
+
+        testScheduler.advanceTimeBy(NEXT_MIDNIGHT - NOON)
+        testScheduler.runCurrent()
+        assertEquals(listOf("a", "c"), owner.labels)
+
+        now = NEXT_MIDNIGHT
+        testScheduler.advanceTimeBy(15 * HOUR_MS)
+        testScheduler.runCurrent()
+        assertEquals(listOf("a", "b", "c"), owner.labels)
+    }
+
     @Test fun `a lane restore that fails keeps the wake for the next event (ADR 0248)`() = runTest {
         snoozeAtStart("b")
         val owner = owner()
@@ -335,12 +353,12 @@ class ForYouLaneControlsTest {
         assertTrue(ofB.size > 1)
 
         owner.snooze(laneId("b"))
-        assertTrue(owner.deck.elsewhere.containsAll(ofB))
+        assertTrue(owner.deck.posts.filter { it.id in ofB }.all(owner.deck.withdrawn))
         assertTrue(owner.posts.none { it.id in ofB })
         assertNotEquals("b", owner.current.lane())
 
         owner.warmLanes()
-        assertTrue(owner.deck.elsewhere.none { it in ofB })
+        assertTrue(owner.deck.posts.filter { it.id in ofB }.none(owner.deck.withdrawn))
         assertTrue(owner.posts.map { it.id }.containsAll(ofB))
         val upcoming = mutableListOf<PostId>()
         repeat(20) {
@@ -350,6 +368,44 @@ class ForYouLaneControlsTest {
             }
         }
         assertTrue(upcoming.containsAll(ofB))
+    }
+
+    @Test fun `the deck and the grid hold the same cards before a snooze, during it and after the wake (ADR 0248)`() {
+        val owner = owner(deckEnvironment(grid = true))
+        fun upcoming() = owner.deck.posts.indices.filter { owner.deck.shownFrom(it) == it && it >= owner.deck.index }.map { owner.deck.posts[it].id }.toSet()
+        val before = owner.posts.map { it.id }.toSet()
+        assertEquals(before, upcoming())
+
+        owner.snooze(laneId("b"))
+        assertTrue(owner.posts.none { it.lane() == "b" })
+        assertEquals(owner.posts.map { it.id }.toSet(), upcoming())
+
+        owner.warmLanes()
+        assertEquals(before, owner.posts.map { it.id }.toSet())
+        assertEquals(before, upcoming())
+    }
+
+    @Test fun `a card decided in another trail while its lane was snoozed stays decided after the wake (ADR 0248)`() {
+        val owner = owner()
+        val card = owner.deck.posts.drop(owner.deck.index + 1).first { it.lane() == "b" }
+        trails.tag = listOf(card)
+        owner.fork(TrailRequest.Tag("sea", DECK_SOURCE, context = null, from = owner.current))
+        owner.skip(1)
+        assertEquals(card.id, owner.current.id)
+        owner.skip(1)
+        owner.snooze(laneId("b"))
+        owner.popTo(0)
+        owner.warmLanes()
+
+        val upcoming = mutableListOf<PostId>()
+        repeat(20) {
+            owner.deck.current?.let { next ->
+                upcoming += next.id
+                owner.top.deck.decide(TriageChoice.Skip, next.id)
+            }
+        }
+        assertTrue(upcoming.any { it.sourcePostId.startsWith("b-") })
+        assertFalse(card.id in upcoming)
     }
 
     @Test fun `hiding the only lane's tag and showing it again leaves its undecided cards in the deck`() {
