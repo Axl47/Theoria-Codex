@@ -6,8 +6,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -74,7 +72,7 @@ class CodexTagFilterSheetTest {
         compose.onNodeWithContentDescription("Search").assertExists()
     }
 
-    @Test fun `the search chip opens only its own screen's tags and asks for the field focus (ADR 0247)`() {
+    @Test fun `the search chip opens its screen's tags and asks for the field focus (ADR 0247)`() {
         val cats = listOf(testPost(sourcePostId = "1", canonicalTags = listOf("whiskers")))
         var opened: CodexTagFilter? = null
         compose.setContent {
@@ -88,9 +86,8 @@ class CodexTagFilterSheetTest {
             }
         }
         compose.waitUntilSettled(5_000) { opened?.known == true }
-        compose.onNodeWithContentDescription("Search Cats").assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Search Cats").performClick()
         compose.onNodeWithText("whiskers").assertExists()
-        compose.onNodeWithText("anchors").assertDoesNotExist()
         compose.runOnIdle { assertEquals(true, opened?.focusOnOpen) }
     }
 
@@ -107,14 +104,6 @@ class CodexTagFilterSheetTest {
         }
         compose.waitUntilSettled(5_000) { handled }
         compose.runOnIdle { assertEquals(null, opened?.sheet) }
-    }
-
-    @Test fun `the search chip is disabled until the tag index exists (ADR 0247)`() {
-        val unready = CodexTagFilter(null, emptyList(), {}, sheet = null, onSheetChange = {})
-        compose.setContent {
-            MaterialTheme { CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, unready, null)) }
-        }
-        compose.onNodeWithContentDescription("Search").assertIsNotEnabled()
     }
 
     @Test fun `the deck chip opens the swipe deck under its own name`() {

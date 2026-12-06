@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun CodexSearchChip(description: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun CodexSearchChip(description: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     AssistChip(
         onClick = onClick,
         enabled = enabled,

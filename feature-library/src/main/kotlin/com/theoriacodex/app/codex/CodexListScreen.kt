@@ -68,7 +68,7 @@ private fun CodexListHeaderActions(
     state: CodexListUiState,
     actions: CodexListActions,
 ) {
-    CodexSearchChip("Search Library", actions.searchLibrary != null, onClick = { actions.searchLibrary?.invoke() })
+    CodexSearchChip("Search Library", onClick = { actions.searchLibrary?.invoke() }, enabled = actions.searchLibrary != null)
     CodexLibrarySortMenu(presentation.librarySort, actions.setLibrarySort)
     CodexActionIcon(Icons.Default.Add, "Create Codex") { state.showCreateDialog = true }
 }

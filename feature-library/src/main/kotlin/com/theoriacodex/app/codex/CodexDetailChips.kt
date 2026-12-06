@@ -175,7 +175,7 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
 private fun CodexTagFilterChip(filter: CodexTagFilter) {
     val selectedTags = filter.selectedTags
     if (selectedTags.isEmpty()) {
-        CodexSearchChip(filter.searchLabel, filter.known, filter.openFocused)
+        CodexSearchChip(filter.searchLabel, filter.openFocused)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
