@@ -136,7 +136,7 @@ class EpisodePlaylistsTest {
         assertArrayEquals(iv, hlsIv(hex, 99))
         assertArrayEquals(ByteArray(15) + byteArrayOf(0x0f), hlsIv("0x0f", 99))
         assertArrayEquals(ByteArray(16) { 0xFF.toByte() }, hlsIv("0x" + "ff".repeat(16), 99))
-        listOf("0x-1", "0xzz", "0x" + "f".repeat(33)).forEach { bad -> assertTrue(bad, runCatching { hlsIv(bad, 99) }.exceptionOrNull() is NotDownloadable) }
+        listOf("0x", "0x-1", "0xzz", "0x" + "f".repeat(33)).forEach { bad -> assertTrue(bad, runCatching { hlsIv(bad, 99) }.exceptionOrNull() is NotDownloadable) }
     }
 
     @Test fun `with no IV the media sequence is the IV, big-endian in 16 bytes`() {

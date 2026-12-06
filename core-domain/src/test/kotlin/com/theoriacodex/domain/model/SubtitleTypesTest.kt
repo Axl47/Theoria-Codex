@@ -35,6 +35,9 @@ class SubtitleTypesTest {
         assertNull(downloadedSubtitleMimeType("<!DOCTYPE html><html>Sign in</html>".encodeToByteArray(), "https://subs.test/en.vtt"))
         assertNull(downloadedSubtitleMimeType("<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\">Error</html>".encodeToByteArray(), "https://subs.test/en.ttml"))
         assertNull(downloadedSubtitleMimeType("{\"error\":\"expired\"}".encodeToByteArray(), "https://subs.test/en.vtt"))
+        assertNull(downloadedSubtitleMimeType("[{\"error\":\"expired\"}]".encodeToByteArray(), "https://subs.test/en.srt"))
+        assertNull(downloadedSubtitleMimeType("<html><tt>Expired</tt></html>".encodeToByteArray(), "https://subs.test/en.ttml"))
+        assertEquals(TTML_MIME, downloadedSubtitleMimeType("<?xml version=\"1.0\"?><!-- made by a tool -->\n<tt:tt xmlns:tt=\"http://www.w3.org/ns/ttml\"/>".encodeToByteArray(), "https://subs.test/track"))
         assertEquals(TTML_MIME, downloadedSubtitleMimeType("<?xml version=\"1.0\"?>\n<tt xmlns=\"http://www.w3.org/ns/ttml\"></tt>".encodeToByteArray(), "https://subs.test/track"))
         assertNull(downloadedSubtitleMimeType("plain text".encodeToByteArray(), "https://subs.test/track"))
     }

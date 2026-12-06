@@ -207,7 +207,7 @@ class EpisodeDownloadsTest {
         assertNull(harness.downloads.chapter(id, "/e1"))
     }
 
-    @Test fun `a full disk fails the rest of the queue before fetching anything, where the base went on filling it (ADR 0252)`() = runTest {
+    @Test fun `a full disk fails the rest of the queue before asking the source or fetching anything, where the base went on filling it (ADR 0252)`() = runTest {
         val harness = Harness(this, FakeSeriesTransport(free = 10L * MIB))
         harness.transport.bodies["$HOST/1.mp4"] = FakeSeriesTransport.MP4
         harness.streams = { listOf(fileStream("$HOST/1.mp4")) }
@@ -218,26 +218,32 @@ class EpisodeDownloadsTest {
 
         assertEquals(emptyMap<String, ChapterDownload>(), harness.downloads.states(id).first())
         assertTrue(harness.transport.requests.isEmpty())
+        assertEquals(0, harness.mediaCalls)
     }
 
-    @Test fun `a segment answered with a web page skips its stream for the next one that is saved (ADR 0252)`() = runTest {
-        val harness = Harness(this)
-        harness.transport.serve("$HOST/index.m3u8", media(segment("s1.ts"), segment("s2.ts", sequence = 1)))
-        harness.transport.bodies["$HOST/s1.ts"] = ByteArray(10) { 1 }
-        harness.transport.bodies["$HOST/s2.ts"] = "<html>Rate limited</html>".encodeToByteArray()
-        harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
-        harness.streams = { listOf(hlsStream("$HOST/index.m3u8"), fileStream("$HOST/good.mp4")) }
+    @Test fun `a later segment answered with a web page or JSON skips its stream for the next one that is saved (ADR 0252)`() = runTest {
+        listOf("\uFEFF<html>Expired</html>", "  [{\"error\":\"expired\"}]").forEach { body ->
+            val harness = Harness(this)
+            harness.transport.serve("$HOST/index.m3u8", media(segment("s1.ts"), segment("s2.ts", sequence = 1)))
+            harness.transport.bodies["$HOST/s1.ts"] = ByteArray(10) { 1 }
+            harness.transport.bodies["$HOST/s2.ts"] = body.encodeToByteArray()
+            harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
+            harness.streams = { listOf(hlsStream("$HOST/index.m3u8"), fileStream("$HOST/good.mp4")) }
 
-        assertEquals(DrainResult(downloaded = 1), harness.drain())
+            assertEquals(body, DrainResult(downloaded = 1), harness.drain())
 
-        assertArrayEquals(FakeSeriesTransport.MP4, harness.saved().media.single().file().readBytes())
+            assertArrayEquals(FakeSeriesTransport.MP4, harness.saved().media.single().file().readBytes())
+            harness.downloads.delete(id, "/e1")
+        }
     }
 
-    @Test fun `a transport stream is named only by sync bytes a packet apart, so a text body starting with G is not one`() {
+    @Test fun `a transport stream is named only by sync bytes a packet apart, and an MP4 by its file-type box after any padding boxes`() {
         val packets = ByteArray(189).also { it[0] = 0x47; it[188] = 0x47 }
 
         assertEquals("video/mp2t", containerMime(packets))
         assertNull(containerMime("Gateway Timeout".encodeToByteArray()))
+        assertEquals("video/mp4", containerMime(byteArrayOf(0, 0, 0, 8) + "free".encodeToByteArray() + FakeSeriesTransport.MP4))
+        assertNull(containerMime(byteArrayOf(0, 0, 0, 8) + "junk".encodeToByteArray() + FakeSeriesTransport.MP4))
         assertNull(containerMime("G".repeat(189).encodeToByteArray().also { it[188] = 'x'.code.toByte() }))
     }
 

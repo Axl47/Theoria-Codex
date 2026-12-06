@@ -93,11 +93,11 @@ class SeriesHttpTransportTest {
 
     @Test fun `a whole file or text answered with only part of it is refused, and a stream's own Range header is not sent with it, where the base saved the part as complete (ADR 0252)`() = runTest {
         val sent = mutableListOf<String?>()
-        fun partial(contentRange: String) = SeriesHttpTransport(
+        fun partial(contentRange: String, size: Int = 100) = SeriesHttpTransport(
             OkHttpClient.Builder().addInterceptor { chain ->
                 sent += chain.request().header("Range")
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(206).message("Partial")
-                    .header("Content-Range", contentRange).body(ByteArray(100).toResponseBody()).build()
+                    .header("Content-Range", contentRange).body(ByteArray(size).toResponseBody()).build()
             }.build(),
             folder.root,
         )
@@ -108,10 +108,12 @@ class SeriesHttpTransportTest {
             runCatching { partial("bytes 0-999/1000").file("https://video.test/e.mp4", range, folder.newFile()) },
             runCatching { partial("bytes 0-99/1000").text("https://video.test/e.m3u8", range, 10_000) },
             runCatching { partial("bytes 0-999/1000").text("https://video.test/e.m3u8", range, 10_000) },
+            runCatching { partial("bytes 0-99/100", size = 120).file("https://video.test/e.mp4", emptyMap(), folder.newFile()) },
+            runCatching { partial("bytes 0-49/1000").file("https://video.test/s.ts", emptyMap(), folder.newFile(), range = 0L until 100L) },
         ).map { it.exceptionOrNull() }
 
         failures.forEach { assertTrue(it.toString(), it is TransitFailed) }
-        assertEquals(List<String?>(4) { null }, sent)
+        assertEquals(List<String?>(5) { null } + "bytes=0-99", sent)
     }
 
     @Test fun `only network failures count as transit, so a caller's own failure and a page's status pass through untouched (ADR 0252)`() = runTest {
@@ -156,6 +158,26 @@ class SeriesHttpTransportTest {
         assertEquals(
             listOf(
                 HlsRendition("https://cdn.test/show/audio/ja.m3u8", "aud", "Japanese", default = true),
+                HlsRendition("https://cdn.test/show/audio/en.m3u8", "aud", "English", default = false),
+            ),
+            parsed.audio,
+        )
+    }
+
+    @Test fun `an audio rendition muxed into the video keeps its place and default flag without an address (ADR 0252)`() {
+        val text = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Japanese",DEFAULT=YES,AUTOSELECT=YES
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",URI="audio/en.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="aud"
+            720/index.m3u8
+        """.trimIndent()
+
+        val parsed = transport().playlist(text, "https://cdn.test/show/master.m3u8") as HlsMultivariant
+
+        assertEquals(
+            listOf(
+                HlsRendition(null, "aud", "Japanese", default = true),
                 HlsRendition("https://cdn.test/show/audio/en.m3u8", "aud", "English", default = false),
             ),
             parsed.audio,

@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.playable
 import com.theoriacodex.domain.series.EntryMedia
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
@@ -147,7 +148,7 @@ internal class EpisodeDownloads(
                 val part = layout.files[index]
                 tasks[ref] = { file ->
                     segment(stream, part, file, keys)
-                    if (file.head(1).firstOrNull() in TEXT_STARTS) throw NotDownloadable()
+                    if (looksLikeDocument(file.head(DOCUMENT_SNIFF_BYTES))) throw NotDownloadable()
                     checks[index]?.let { wanted -> verify(file, wanted) }
                     progress.report(done.incrementAndGet().toFloat() / files.size)
                     part.mime
@@ -273,7 +274,7 @@ internal class EpisodeDownloads(
         const val PLAYLIST_MAX_BYTES = 4 * 1024 * 1024
         private const val KEY_MAX_BYTES = 64
         private const val AES_KEY_BYTES = 16
-        private const val HEAD_BYTES = TS_PACKET_BYTES + 1
+        private const val HEAD_BYTES = 512
         private const val PARALLEL_SEGMENTS = 3
         private const val PROGRESS_STEP = 0.01f
     }
@@ -281,8 +282,12 @@ internal class EpisodeDownloads(
 
 internal class NotDownloadable : IOException("This stream can't be downloaded")
 
-internal suspend fun <T> spaceChecked(transport: SeriesTransport, block: suspend () -> T): T {
+internal fun requireSpace(transport: SeriesTransport) {
     if (transport.freeBytes() < EpisodeDownloads.SPACE_MARGIN_BYTES) throw NoSpaceLeft()
+}
+
+internal suspend fun <T> spaceChecked(transport: SeriesTransport, block: suspend () -> T): T {
+    requireSpace(transport)
     return try {
         block()
     } catch (error: IOException) {
@@ -330,7 +335,7 @@ private fun ByteArray.isPlaylist(): Boolean = copyOfRange(0, minOf(size, PLAYLIS
 private const val PLAYLIST_SNIFF_BYTES = 64
 
 internal fun containerMime(head: ByteArray): String? {
-    if (head.size >= 8 && head.copyOfRange(4, 8).decodeToString() == "ftyp") return "video/mp4"
+    if (mp4FileType(head)) return "video/mp4"
     if (head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()) {
         return if ("webm" in head.decodeToString()) "video/webm" else "video/x-matroska"
     }
@@ -338,9 +343,32 @@ internal fun containerMime(head: ByteArray): String? {
     return null
 }
 
+private fun mp4FileType(head: ByteArray): Boolean {
+    var offset = 0
+    while (offset + BOX_HEADER_BYTES <= head.size) {
+        val size = ByteBuffer.wrap(head, offset, Int.SIZE_BYTES).int
+        when (head.copyOfRange(offset + Int.SIZE_BYTES, offset + BOX_HEADER_BYTES).decodeToString()) {
+            "ftyp" -> return true
+            !in LEADING_BOXES -> return false
+        }
+        if (size < BOX_HEADER_BYTES || size > head.size - offset) return false
+        offset += size
+    }
+    return false
+}
+
+internal fun looksLikeDocument(head: ByteArray): Boolean {
+    val text = head.dropWhile { it.toInt().toChar().isWhitespace() || it in UTF8_BOM }
+    return text.firstOrNull()?.toInt()?.toChar() in DOCUMENT_STARTS
+}
+
 private const val TS_SYNC: Byte = 0x47
 private const val TS_PACKET_BYTES = 188
-private val TEXT_STARTS = setOf('<'.code.toByte(), '{'.code.toByte())
+private const val BOX_HEADER_BYTES = 8
+private const val DOCUMENT_SNIFF_BYTES = 64
+private val LEADING_BOXES = setOf("free", "skip", "wide")
+private val UTF8_BOM = setOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+private val DOCUMENT_STARTS = setOf('<', '{', '[')
 
 fun offlineEntryMedia(media: List<ImageRef>): EntryMedia {
     val playable = media.firstOrNull()?.takeIf { it.isPlayableFile() } ?: return EntryMedia.Pages(media)

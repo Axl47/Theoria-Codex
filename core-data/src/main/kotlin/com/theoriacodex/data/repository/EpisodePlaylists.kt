@@ -133,7 +133,7 @@ private fun localMultivariant(choice: HlsChoice, video: String, audio: String): 
 private val HEX_IV = Regex("[0-9A-Fa-f]{1,32}")
 
 internal fun hlsIv(iv: String?, sequence: Long): ByteArray {
-    val digits = iv?.trim()?.let { if (it.startsWith("0x", ignoreCase = true)) it.drop(2) else it }?.takeIf { it.isNotEmpty() }
+    val digits = iv?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.startsWith("0x", ignoreCase = true)) it.drop(2) else it }
     if (digits != null && !HEX_IV.matches(digits)) throw NotDownloadable()
     val value = digits?.let { BigInteger(it, 16) } ?: BigInteger.valueOf(sequence)
     val bytes = value.toByteArray().takeLast(AES_BLOCK)

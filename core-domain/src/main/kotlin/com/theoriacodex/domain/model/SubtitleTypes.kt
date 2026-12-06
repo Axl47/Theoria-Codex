@@ -9,8 +9,9 @@ const val TTML_MIME = "application/ttml+xml"
 
 val SUBTITLE_MIMES = setOf(VTT_MIME, SUBRIP_MIME, SSA_MIME, TTML_MIME)
 
-private const val SUBTITLE_SNIFF_BYTES = 512
-private val TTML_ROOT = Regex("""<(\w+:)?tt[\s>/]""")
+private const val SUBTITLE_SNIFF_BYTES = 4096
+private val TTML_ROOT = Regex("""^(?:<\?.*?\?>|<!--.*?-->|\s)*<(\w+:)?tt[\s>/]""", RegexOption.DOT_MATCHES_ALL)
+private val JSON_ARRAY = Regex("""^\[\s*[\[{"\]]""")
 private val SRT_FIRST_CUE = Regex("""^\d+[ \t]*\R\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}[ \t]*-->""")
 
 fun subtitleMimeType(location: String): String? =
@@ -28,14 +29,14 @@ private fun sniffedFromHead(head: String): String? =
     when {
         head.startsWith("WEBVTT") -> VTT_MIME
         head.startsWith("[Script Info]", ignoreCase = true) -> SSA_MIME
-        head.startsWith("<") && TTML_ROOT.containsMatchIn(head) -> TTML_MIME
+        TTML_ROOT.containsMatchIn(head) -> TTML_MIME
         SRT_FIRST_CUE.containsMatchIn(head) -> SUBRIP_MIME
         else -> null
     }
 
 fun downloadedSubtitleMimeType(data: ByteArray, vararg locations: String): String? {
     val head = subtitleHead(data, data.size)
-    if (head.isEmpty() || head.startsWith("{")) return null
+    if (head.isEmpty() || head.startsWith("{") || JSON_ARRAY.containsMatchIn(head)) return null
     return sniffedFromHead(head) ?: locations.takeUnless { head.startsWith("<") }?.firstNotNullOfOrNull(::subtitleMimeType)
 }
 

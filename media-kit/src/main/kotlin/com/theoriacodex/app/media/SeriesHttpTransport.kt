@@ -95,7 +95,7 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
             return null
         }
         return when (parsed) {
-            is HlsMultivariantPlaylist -> parsed.toModel()
+            is HlsMultivariantPlaylist -> parsed.toModel(text)
             is HlsMediaPlaylist -> parsed.toModel(unsupportedKeys = KEY_LINE.findAll(text).any { !it.value.supportedKey() })
             else -> null
         }
@@ -124,7 +124,7 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
                 pump(input, output, window.total, onBytes).also { own { output.fd.sync() } }
             } finally {
                 own { output.close() }
-            }
+            }.also { if (window.exact && window.total != null && input.read() != -1) throw IOException("The server sent more than it declared") }
         }
         own { onBytes(written, window.total) }
         return written
@@ -184,8 +184,8 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
             return Window(skip = 0L, total = answered.size)
         }
         val length = range.last - range.first + 1
-        if (!partial) return Window(skip = range.first, total = length)
-        if (answered?.first != range.first) throw IOException("The server answered a different byte range")
+        if (!partial) return Window(skip = range.first, total = length, exact = false)
+        if (answered?.first != range.first || answered.last != range.last) throw IOException("The server answered a different byte range")
         return Window(skip = 0L, total = length)
     }
 
@@ -197,7 +197,7 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
 
     private class ContentRange(val first: Long, val last: Long, val size: Long?)
 
-    private class Window(val skip: Long, val total: Long?)
+    private class Window(val skip: Long, val total: Long?, val exact: Boolean = true)
 
     private companion object {
         const val HTTP_PARTIAL = 206
@@ -209,6 +209,8 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
 private val KEY_LINE = Regex("""#EXT-X-KEY:[^\r\n]*""")
 private val KEY_METHOD = Regex("""METHOD=([A-Za-z0-9-]+)""")
 private val KEY_FORMAT = Regex("""KEYFORMAT="([^"]*)"""")
+private val MEDIA_LINE = Regex("""#EXT-X-MEDIA:[^\r\n]*""")
+private val ATTRIBUTE = Regex("""([A-Z0-9-]+)=("[^"]*"|[^,]*)""")
 private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
 
 private fun String.supportedKey(): Boolean = when (KEY_METHOD.find(this)?.groupValues?.get(1)) {
@@ -217,7 +219,7 @@ private fun String.supportedKey(): Boolean = when (KEY_METHOD.find(this)?.groupV
     else -> false
 }
 
-private fun HlsMultivariantPlaylist.toModel() = HlsMultivariant(
+private fun HlsMultivariantPlaylist.toModel(text: String) = HlsMultivariant(
     variants = variants.filter { it.format.roleFlags and C.ROLE_FLAG_TRICK_PLAY == 0 }.map { variant ->
         val format = variant.format
         HlsVariant(
@@ -228,14 +230,18 @@ private fun HlsMultivariantPlaylist.toModel() = HlsMultivariant(
             resolution = if (format.width > 0 && format.height > 0) "${format.width}x${format.height}" else null,
         )
     },
-    audio = audios.map { rendition ->
-        HlsRendition(
-            url = rendition.url?.toString(),
-            group = rendition.groupId,
-            name = rendition.name,
-            default = rendition.format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0,
-        )
-    },
+    audio = MEDIA_LINE.findAll(text).map { line -> ATTRIBUTE.findAll(line.value).associate { it.groupValues[1] to it.groupValues[2].removeSurrounding("\"") } }
+        .filter { it["TYPE"] == "AUDIO" }
+        .map { attributes ->
+            val group = attributes["GROUP-ID"].orEmpty()
+            val name = attributes["NAME"].orEmpty()
+            HlsRendition(
+                url = attributes["URI"]?.let { audios.firstOrNull { it.groupId == group && it.name == name }?.url?.toString() },
+                group = group,
+                name = name,
+                default = attributes["DEFAULT"] == "YES",
+            )
+        }.toList(),
 )
 
 private fun HlsMediaPlaylist.toModel(unsupportedKeys: Boolean): HlsMedia {
