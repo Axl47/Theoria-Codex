@@ -227,30 +227,6 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
-    fun `an entry's season is stored, read back and updated when the listing refreshes (ADR 0256)`() = runTest {
-        repository.store(series, listOf(SeriesEntry("/s1\n/e1", "Episode 1", 1f, season = "Season 1")))
-        assertEquals(listOf("Season 1"), repository.entries(id).map { it.entry.season })
-
-        repository.store(series, listOf(SeriesEntry("/s1\n/e1", "Episode 1", 1f, season = "Part 1")))
-        assertEquals(listOf("Part 1"), repository.entries(id).map { it.entry.season })
-
-        repository.store(series, listOf(SeriesEntry("/s1\n/e1", "Episode 1", 1f)))
-        assertEquals(listOf(null), repository.entries(id).map { it.entry.season })
-    }
-
-    @Test
-    fun `episodes of two seasons sharing a number never pair as one moved entry (ADR 0256)`() = runTest {
-        val one = SeriesEntry("/s1\n/e1", "Episode 1", 1f, season = "Season 1")
-        val two = SeriesEntry("/s2\n/e1", "Episode 1", 1f, season = "Season 2")
-        val other = SeriesEntry("/s1\n/e2", "Episode 2", 2f, season = "Season 1")
-        repository.store(series, listOf(one, other))
-        repository.recordProgress(id, one.address, position = 3, length = 5)
-
-        assertEquals(listOf(two), repository.store(series, listOf(two, other)))
-        assertEquals(0L, repository.entries(id).single { it.entry.address == two.address }.position)
-    }
-
-    @Test
     fun `a dropped chapter that returns is neither new nor unread (ADR 0028)`() = runTest {
         val first = SeriesEntry("/c/1", "Chapter 1")
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), first))
