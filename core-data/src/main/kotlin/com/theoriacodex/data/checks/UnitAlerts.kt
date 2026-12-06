@@ -54,7 +54,7 @@ class UnitAlerts(private val store: UnitAlertStore) {
     suspend fun sync(units: List<CheckedUnit>, now: Long) = mutex.withLock {
         store.updateUnitAlerts { current ->
             units.associate { unit ->
-                unit.id.value to (current[unit.id.value]?.let { UnitAlertRules.effective(it, unit.witness).let { alert -> if (alert.baselineAt == null) alert.copy(baselineAt = now) else alert } }
+                unit.id.value to (current[unit.id.value]?.let { (if (unit.kind == CheckUnitKind.CREATOR) UnitAlertRules.effective(it, unit.witness) else it).let { alert -> if (alert.baselineAt == null) alert.copy(baselineAt = now) else alert } }
                     ?: UnitAlert(baselineAt = now, witness = unit.witness))
             }
         }

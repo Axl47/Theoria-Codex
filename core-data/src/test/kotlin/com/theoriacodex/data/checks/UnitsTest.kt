@@ -71,6 +71,20 @@ class UnitsTest {
         assertEquals(0, stored.getValue(alone.id.value).pending)
     }
 
+    @Test fun `syncing placeholder series and search units keeps their ignored state (ADR 0249)`() = kotlinx.coroutines.runBlocking {
+        val series = seriesUnits(listOf(SeriesCheckInput(SeriesId(SourceKey.PIXIV, "s"), "", 0, emptyList())), emptyMap()).single()
+        val search = unit("search:x", unread = 0, activity = 0L)
+        val ignored = UnitAlert(baselineAt = 0L, witness = "old", pending = 3, since = 0L, listed = true)
+        var stored = mapOf(series.id.value to ignored, search.id.value to ignored)
+        val store = object : UnitAlertStore {
+            override fun observeUnitAlerts() = kotlinx.coroutines.flow.flowOf(stored)
+            override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) { stored = transform(stored) }
+        }
+        UnitAlerts(store).sync(listOf(series, search), 5L)
+        assertEquals(ignored, stored.getValue(series.id.value))
+        assertEquals(ignored, stored.getValue(search.id.value))
+    }
+
     @Test fun `a comeback from either member makes the unit a comeback`() {
         val a = profile(SourceKey.PIXIV, "1")
         val b = profile(SourceKey.DANBOORU, "2")

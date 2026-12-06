@@ -73,4 +73,6 @@ internal fun TheoriaAppContainer.observeUnitIds(): Flow<List<CheckedUnit>> = com
     val placeholders = ids.map { SeriesCheckInput(it, "", 0, emptyList()) }
     val alerts = ids.associate { seriesUnitId(it) to UnitAlert(baselineAt = 0L) }
     buildUnits(placeholders, creators, aliases, searches, SavedSearchNewPosts(), alerts).units
-}.distinctUntilChangedBy { units -> units.map { it.id } }
+}.distinctUntilChangedBy { units -> units.syncKey() }
+
+internal fun List<CheckedUnit>.syncKey(): List<Pair<CheckUnitId, List<String>>> = map { unit -> unit.id to unit.members.map { it.key } }
