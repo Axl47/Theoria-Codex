@@ -123,7 +123,7 @@ class CodexTagFilterSheetTest {
         compose.runOnIdle { assertEquals(true, opened) }
     }
 
-    @Test fun `sort unfiled shows only when there is something to sort and hands the unfiled likes to the deck (ADR 0247)`() {
+    @Test fun `sort unfiled shows only when there is something to sort and hands the unfiled likes to the deck (ADR 0248)`() {
         val likes = listOf(testPost(sourcePostId = "a"), testPost(sourcePostId = "b"), testPost(sourcePostId = "c"))
         var request: TriageRequest? = null
         var seed: TriageSeed? = null

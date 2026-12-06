@@ -87,7 +87,7 @@ class TriageDeckTest {
         assertSame(posts[2], deck.state.value.current)
     }
 
-    @Test fun `every decided card is reported to the marker once and Undo does not unreport it (ADR 0247)`() = runTest {
+    @Test fun `every decided card is reported to the marker once and Undo does not unreport it (ADR 0248)`() = runTest {
         val marked = mutableListOf<Set<PostId>>()
         val listener = markDecidedPosts(deckScope) { marked += it }
         val deck = TriageDeck(deckScope, feed, actions, quickSave, null, false, writeScope, onDecision = { listener(it); events.add(it) })

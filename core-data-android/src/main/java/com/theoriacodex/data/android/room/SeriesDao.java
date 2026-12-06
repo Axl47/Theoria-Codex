@@ -34,13 +34,21 @@ public interface SeriesDao {
     @Query("SELECT EXISTS (SELECT 1 FROM series WHERE followed = 1)")
     Flow<Boolean> observeHasFollowed();
 
-    @Query("SELECT series.* FROM series WHERE EXISTS (SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.last_read_at_epoch_ms IS NOT NULL) "
+    String RESUMABLE_SERIES = "SELECT series.source AS source, series.address AS address FROM series WHERE EXISTS "
+            + "(SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
+            + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0 "
+            + "AND series_entries.last_read_at_epoch_ms IS NOT NULL) "
             + "AND EXISTS (SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND series_entries.read = 0 AND series_entries.source_order >= 0) "
             + "ORDER BY (SELECT MAX(last_read_at_epoch_ms) FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address) DESC LIMIT 1")
+            + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0) DESC LIMIT 1";
+
+    @Query("SELECT * FROM series WHERE (source, address) = (" + RESUMABLE_SERIES + ")")
     Flow<SeriesEntity> observeResumable();
+
+    @Query("SELECT * FROM series_entries WHERE source_order >= 0 AND (source, series_address) = (" + RESUMABLE_SERIES + ") "
+            + "ORDER BY source_order ASC")
+    Flow<List<SeriesEntryEntity>> observeResumableEntries();
 
     @Query("SELECT * FROM series WHERE source = :source AND address = :address LIMIT 1")
     Flow<SeriesEntity> observeSeries(String source, String address);

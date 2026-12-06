@@ -585,7 +585,7 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
-    fun `resumable is the newest read series with an unread entry, followed or not (ADR 0247)`() = runTest {
+    fun `resumable is the newest read series with an unread entry, followed or not (ADR 0248)`() = runTest {
         val other = Series(SeriesId(id.source, "/series/b"), "Other")
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         repository.store(other, listOf(SeriesEntry("/d/1", "One")))
@@ -604,6 +604,23 @@ class RoomSeriesRepositoryTest {
 
         repository.setEntriesRead(id, listOf("/c/2"), read = true)
         assertNull(repository.observeResumable().first())
+    }
+
+    @Test
+    fun `a delisted read chapter neither crashes nor ranks the resumable series (ADR 0248)`() = runTest {
+        val other = Series(SeriesId(id.source, "/series/b"), "Other")
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        repository.store(other, listOf(SeriesEntry("/d/2", "Two"), SeriesEntry("/d/1", "One")))
+        now = 200L
+        repository.recordProgress(other.id, "/d/1", position = 3, length = 9)
+        now = 300L
+        repository.recordProgress(id, "/c/1", position = 3, length = 9)
+        assertEquals("/series/a", repository.observeResumable().first()?.series?.id?.address)
+
+        repository.storeEntries(id, listOf(SeriesEntry("/c/2", "Chapter 2")))
+        val resumable = repository.observeResumable().first()
+        assertEquals("/series/b", resumable?.series?.id?.address)
+        assertEquals(200L, resumable?.lastReadAtEpochMs)
     }
 }
 

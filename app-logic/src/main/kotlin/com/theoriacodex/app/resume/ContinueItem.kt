@@ -1,5 +1,6 @@
 package com.theoriacodex.app.resume
 
+import com.theoriacodex.data.repository.ReadingPosition
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.ResumableSeries
@@ -8,9 +9,7 @@ import com.theoriacodex.domain.model.Post
 sealed interface ContinueItem {
     val atEpochMs: Long
 
-    data class Gallery(val entry: RecentPostEntry) : ContinueItem {
-        override val atEpochMs: Long get() = entry.viewedAtEpochMs
-    }
+    data class Gallery(val entry: RecentPostEntry, override val atEpochMs: Long) : ContinueItem
 
     data class Chapter(val resumable: ResumableSeries) : ContinueItem {
         override val atEpochMs: Long get() = resumable.lastReadAtEpochMs
@@ -25,12 +24,16 @@ const val CONTINUE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000L
 
 fun continueItem(
     watched: List<RecentPostEntry>,
+    positions: List<ReadingPosition>,
     series: ResumableSeries?,
     searches: List<RecentSearchEntry>,
     nowEpochMs: Long,
 ): ContinueItem? {
     val since = nowEpochMs - CONTINUE_WINDOW_MS
-    val galleries = watched.filter { it.inProgress() }.map(ContinueItem::Gallery)
+    val lastViewed = positions.associate { (it.postId to it.section) to it.lastViewedAt }
+    val galleries = watched.filter { it.inProgress() }.mapNotNull { entry ->
+        lastViewed[entry.post.id to entry.section]?.let { at -> ContinueItem.Gallery(entry, at) }
+    }
     val newestWatched = watched.maxOfOrNull(RecentPostEntry::viewedAtEpochMs) ?: Long.MIN_VALUE
     val search = searches.filterNot { it.isRetiredForYouSearch || it.searchedAtEpochMs < newestWatched }
         .maxByOrNull(RecentSearchEntry::searchedAtEpochMs)?.let(ContinueItem::Search)

@@ -74,6 +74,8 @@ internal class TriageHandOffViewModel : ViewModel() {
     fun seedFor(request: TriageRequest): TriageSeed? = handed?.takeIf { it.first == request }?.second
 }
 
+internal class ClaimedTriageSeed(val seed: TriageSeed?) : ViewModel()
+
 @Composable
 internal fun rememberTriageHandOff(): TriageHandOffViewModel =
     viewModel(viewModelStoreOwner = LocalContext.current.findActivity() as ComponentActivity)
@@ -102,7 +104,7 @@ private suspend fun TheoriaShell.openTriage(request: TriageRequest, seed: Triage
 @Composable
 internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
     val handOff = rememberTriageHandOff()
-    val seed = remember(request) { handOff.seedFor(request) }
+    val seed = viewModel<ClaimedTriageSeed>(key = "triage-seed") { ClaimedTriageSeed(handOff.seedFor(request)) }.seed
     val feed = remember(request, seed) { seed?.let { shell.triageFeed(request, it) } }
     if (seed == null || feed == null) {
         LaunchedEffect(request) { shell.navController.popBackStack() }

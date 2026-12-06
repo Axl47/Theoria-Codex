@@ -35,7 +35,7 @@ import com.theoriacodex.data.repository.RecentPostSection
 @Composable
 internal fun ContinueStrip(shell: TheoriaShell) {
     val owner = viewModel<ContinueViewModel>(key = "continue-strip") {
-        ContinueViewModel(shell.data.recentsRepository, shell.container.series?.repository)
+        ContinueViewModel(shell.data.recentsRepository, shell.data.readingPositions, shell.container.series?.repository)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(owner, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { owner.refresh() } }
