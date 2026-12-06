@@ -131,6 +131,18 @@ class SeriesReaderTest {
     }
 
     @Test
+    fun `a session hands the Viewer the chapters missing before each one, never naming a number the series lists (ADR 0254)`() = runTest {
+        fun entry(number: Float, order: Int) = StoredSeriesEntry(SeriesEntry("/c$number", "Ch. $number", number = number), sourceOrder = order, firstSeenAtEpochMs = 0)
+        suspend fun missing(entries: List<StoredSeriesEntry>) =
+            (checkNotNull(SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), entries), sources = { emptyList() })).session(id, "/c1.0")).series as ViewerSeries.Reading)
+                .missingBefore.mapKeys { it.key.sourcePostId }
+
+        assertEquals(mapOf("/c5.0" to 3..4), missing(listOf(entry(5f, 0), entry(2f, 1), entry(1f, 2))))
+        assertEquals(mapOf("/c6.0" to 4..5), missing(listOf(entry(3f, 0), entry(6f, 1), entry(2f, 2), entry(1f, 3))))
+        assertEquals(emptyMap<String, IntRange>(), missing(listOf(entry(2.5f, 0), entry(2f, 1), entry(1f, 2))))
+    }
+
+    @Test
     fun aSessionKnowsItsReadingModeWithoutLoadingAnExtension() = runTest {
         val webtoon = StoredSeries(Series(id, "Title", genres = listOf("Long Strip")))
         fun reader(stored: StoredSeries) =

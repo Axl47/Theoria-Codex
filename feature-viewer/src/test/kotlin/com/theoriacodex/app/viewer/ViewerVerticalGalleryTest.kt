@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -336,6 +337,34 @@ class ViewerVerticalGalleryTest {
         assertEquals(1, number)
         assertEquals("measured before the page painted", null, reported.first().second)
         assertTrue("reported $reported", offset != null && offset > TOP_OF_PAGE && offset < 1f)
+    }
+
+    @Config(qualifiers = "w411dp-h891dp")
+    @Test fun `the last chapter ends on a no-next-chapter card and a push up there opens nothing (ADR 0168, 0254)`() {
+        state.value = createViewerUiState(ViewerSessionIdentity("last"), listOf(gallery), series = ViewerSeries.Reading(GalleryReadingMode.VERTICAL))
+        show()
+        repeat(10) { compose.onRoot().performTouchInput { swipeUp(startY = centerY + height / 4f, endY = centerY - height / 4f) } }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("No next chapter").assertExists()
+        assertEquals(null, state.value.controls.panel)
+        assertEquals(0, state.value.currentPageIndex)
+    }
+
+    @Config(qualifiers = "w411dp-h891dp")
+    @Test fun `the Next card names the chapters missing before it (ADR 0254)`() {
+        val reading = ViewerSeries.Reading(GalleryReadingMode.VERTICAL, missingBefore = mapOf(next.id to 3..4))
+        state.value = createViewerUiState(ViewerSessionIdentity("missing"), listOf(gallery, next), series = reading)
+        show(mapOf(gallery.id to GalleryReadingMode.VERTICAL, next.id to GalleryReadingMode.VERTICAL))
+        repeat(10) {
+            if (compose.onAllNodesWithText("Next").fetchSemanticsNodes().isEmpty()) {
+                compose.onRoot().performTouchInput { swipeUp(startY = centerY + height / 4f, endY = centerY - height / 4f) }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Next").assertExists()
+        compose.onNodeWithText("Missing chapters 3–4").assertExists()
     }
 
     @Config(qualifiers = "w411dp-h891dp")

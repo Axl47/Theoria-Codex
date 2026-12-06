@@ -84,6 +84,11 @@ internal fun rememberViewerSwipe(
             controls.markPassiveInteraction()
         },
         onLimit = { haptics.performHapticFeedback(TheoriaHaptics.Limit) },
+        onBlocked = { origin, direction ->
+            val page = pages.getOrNull(origin.postIndex)
+            val paged = config.readingModeOf(page, frame.uiState.series) != GalleryReadingMode.VERTICAL
+            screen.chapterTransitions.blocked(origin, direction, pages, frame.uiState.series, paged)
+        },
         flingVelocity = flingVelocity,
     )
     val swipeContextState = rememberUpdatedState(swipeContext)
@@ -158,6 +163,7 @@ internal fun ViewerFrameEffects(
     ViewerUnlockPeekEffect(frame, screen)
     ViewerDwellEffect(frame, screen, onAction)
     ViewerPendingPostEffect(frame, screen, swipe, postPagerState, pendingPostId, config)
+    ViewerChapterTransitionEffect(frame, screen, config)
 }
 
 @Composable
@@ -429,6 +435,7 @@ private fun advanceToPendingPost(
         return
     }
     if (screen.pendingDismiss || frame.returning) return
+    screen.chapterTransitions.jump(frame.posts[index].id)
     swipe.navigateTo(ViewerHorizontalSwipeTarget(index, config.entryMediaIndex(frame.navigation.pages[index], frame.uiState.series)))
 }
 

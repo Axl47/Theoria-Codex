@@ -1,0 +1,177 @@
+package com.theoriacodex.app.viewer
+
+import android.app.Application
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import coil.Coil
+import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerPageState
+import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
+import com.theoriacodex.app.viewer.state.createViewerUiState
+import com.theoriacodex.app.viewer.state.reduceViewerState
+import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class ViewerChapterTransitionTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val image = ImageRef(url = null, localPath = "/missing/page.jpg", mime = "image/jpeg")
+    private fun chapter(id: String, pages: Int = 2) = Post(
+        id = PostId(SourceKey.NHENTAI, id), preview = image, full = image, media = List(pages) { image.copy(localPath = "/missing/$id-$it.jpg") },
+        pageUrl = null, width = 800, height = 1000, canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+        title = "Series · $id",
+    )
+    private val ids = listOf("c1", "c2", "c4")
+    private val chapters = ids.map { chapter(it) }
+    private val session = ViewerSessionIdentity("chapters")
+    private val reading = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT, missingBefore = mapOf(chapters[2].id to 3..3))
+    private val state = mutableStateOf(createViewerUiState(session, chapters, series = reading))
+
+    @Before fun failImageLoads() { installFailingLoader() }
+    @After fun resetCoil() = Coil.reset()
+
+    private fun spot(post: Int, media: Int, count: Int = 2, complete: Boolean = true) =
+        ViewerChapterSpot(chapters[post].id, post, media, count - 1, complete)
+
+    @Test fun `only a forward step from a chapter's last page into the next chapter starts a card (ADR 0254)`() {
+        val transitions = ViewerChapterTransitions()
+        transitions.moved(spot(0, 0), paged = true)
+        transitions.moved(spot(0, 1), paged = true)
+        assertNull(transitions.pending)
+        transitions.moved(spot(1, 0), paged = true)
+        assertEquals(ViewerTransition.Crossed(chapters[0].id, chapters[1].id), transitions.pending)
+        transitions.moved(spot(1, 1), paged = true)
+        assertNull("a step inside the chapter clears it", transitions.pending)
+        transitions.moved(spot(1, 0), paged = true)
+        transitions.moved(spot(0, 1), paged = true)
+        assertNull("a backward move shows nothing", transitions.pending)
+        transitions.moved(spot(2, 0), paged = true)
+        assertNull("skipping a chapter shows nothing", transitions.pending)
+    }
+
+    @Test fun `a jump from the strip, scrubber or overview starts no card, and the next swipe still does (ADR 0254)`() {
+        val transitions = ViewerChapterTransitions()
+        transitions.moved(spot(0, 1), paged = true)
+        transitions.jump(chapters[1].id)
+        transitions.moved(spot(1, 0), paged = true)
+        assertNull(transitions.pending)
+        transitions.moved(spot(1, 1), paged = true)
+        transitions.moved(spot(2, 0), paged = true)
+        assertNotNull(transitions.pending)
+    }
+
+    @Test fun `the chapter reached by a swipe finishing its own load keeps the card, and a vertical reader gets none (ADR 0254)`() {
+        val transitions = ViewerChapterTransitions()
+        transitions.moved(spot(0, 1), paged = true)
+        transitions.moved(spot(1, 0, count = 1, complete = false), paged = true)
+        val crossing = transitions.pending
+        transitions.moved(spot(1, 0, count = 5), paged = true)
+        assertEquals(crossing, transitions.pending)
+        transitions.moved(spot(1, 4, count = 5), paged = true)
+        transitions.moved(spot(1, 4, count = 5), paged = false)
+        transitions.moved(spot(2, 0), paged = false)
+        assertNull(transitions.pending)
+    }
+
+    @Test fun `the card waits while the next chapter loads and appears once its pages arrive or fail (ADR 0254)`() {
+        val loading = createViewerUiState(session, chapters, requiresResolution = { it.id == chapters[1].id }, series = reading)
+            .pages.map { page -> if (page.post.id == chapters[1].id) page.copy(media = page.media.take(1), post = page.post.copy(media = emptyList(), full = null, galleryLengthUnknown = true)) else page }
+        val crossing = ViewerTransition.Crossed(chapters[0].id, chapters[1].id)
+        assertNull(viewerChapterCard(crossing, loading, reading))
+
+        val failed = reduceViewerState(
+            createViewerUiState(session, chapters, requiresResolution = { it.id == chapters[1].id }, series = reading),
+            ViewerAction.ResolutionFailed(session, chapters[1].id, "offline", recoverable = true),
+        ).state.pages
+        assertEquals(ViewerChapterCard("Series · c1", "Series · c2", null), viewerChapterCard(crossing, failed, reading))
+
+        val resolved = state.value.pages
+        assertEquals(
+            ViewerChapterCard("Series · c2", "Series · c4", 3..3),
+            viewerChapterCard(ViewerTransition.Crossed(chapters[1].id, chapters[2].id), resolved, reading),
+        )
+    }
+
+    @Test fun `a forward turn past the last page of the last chapter says the series ends, and only then (ADR 0254)`() {
+        val pages = state.value.pages
+        val last = ViewerHorizontalSwipeTarget(2, 1)
+        val transitions = ViewerChapterTransitions()
+        transitions.blocked(ViewerHorizontalSwipeTarget(2, 0), ViewerHorizontalSwipeDirection.Next, pages, reading, paged = true)
+        transitions.blocked(ViewerHorizontalSwipeTarget(1, 1), ViewerHorizontalSwipeDirection.Next, pages, reading, paged = true)
+        transitions.blocked(last, ViewerHorizontalSwipeDirection.Previous, pages, reading, paged = true)
+        transitions.blocked(last, ViewerHorizontalSwipeDirection.Next, pages, reading, paged = false)
+        transitions.blocked(last, ViewerHorizontalSwipeDirection.Next, pages, null, paged = true)
+        assertNull(transitions.pending)
+        val pendingPages = createViewerUiState(session, chapters, requiresResolution = { it.id == chapters[2].id }, series = reading).pages
+        transitions.blocked(ViewerHorizontalSwipeTarget(2, 0), ViewerHorizontalSwipeDirection.Next, pendingPages, reading, paged = true)
+        assertNull("pages still arriving", transitions.pending)
+        transitions.blocked(last, ViewerHorizontalSwipeDirection.Next, pages, reading, paged = true)
+        assertEquals(ViewerTransition.SeriesEnd(chapters[2].id), transitions.pending)
+        assertEquals(ViewerChapterCard("Series · c4", null, null), viewerChapterCard(transitions.pending!!, pages, reading))
+    }
+
+    @Test fun `missing chapters read as one number or a range`() {
+        assertEquals("Missing chapter 13", (13..13).missingChaptersLabel())
+        assertEquals("Missing chapters 13–14", (13..14).missingChaptersLabel())
+    }
+
+    @Test fun `a swipe from a chapter's last page shows the card with the missing chapter, which then fades (ADR 0254)`() {
+        state.value = createViewerUiState(
+            session, chapters, initialPageIndex = 1, initialMediaIndices = mapOf(chapters[1].id to 1), series = reading,
+        )
+        show()
+        compose.onRoot().performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(2, state.value.currentPageIndex)
+        compose.onNodeWithText("Finished").assertIsDisplayed()
+        compose.onNodeWithText("Missing chapter 3").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(3_000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Missing chapter 3").assertDoesNotExist()
+    }
+
+    @Test fun `a swipe past the last chapter says there is no next chapter (ADR 0254)`() {
+        state.value = createViewerUiState(
+            session, chapters, initialPageIndex = 2, initialMediaIndices = mapOf(chapters[2].id to 1), series = reading,
+        )
+        show()
+        compose.onRoot().performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(2, state.value.currentPageIndex)
+        compose.onNodeWithText("No next chapter").assertIsDisplayed()
+    }
+
+    private fun show() {
+        compose.setContent {
+            MaterialTheme {
+                ViewerScreen(
+                    uiState = state.value,
+                    host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }),
+                    config = ViewerScreenConfig(galleryReadingModes = chapters.associate { it.id to GalleryReadingMode.LEFT_TO_RIGHT }),
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+}

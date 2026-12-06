@@ -28,6 +28,7 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
+import com.theoriacodex.domain.series.missingChapters
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.seriesReadingMode
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -65,7 +66,8 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         forcePeek: Boolean = false,
     ): ViewerSession? {
         val stored = series.repository.series(id) ?: return null
-        val entries = series.repository.entries(id).readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
+        val listed = series.repository.entries(id)
+        val entries = listed.readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
         val start = entries.indexOfFirst { it.entry.address == entryAddress }.takeIf { it >= 0 } ?: return null
         val explicitStart = sessionId == null || forcePeek
         val trackProgress = !forcePeek && !(peekIfStarted && series.repository.hasAnyProgress(id))
@@ -86,7 +88,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                     entry.resumePageOffset()?.let { postId(entry) to ViewerPageFraction(entry.resumePageIndex(), it) }
                 }.toMap() - setOfNotNull(picked)
                 ViewerSession(
-                    posts, context, initialMediaIndices = resume, series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions),
+                    posts, context, initialMediaIndices = resume, series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions, missingBefore(entries, listed, id.source)),
                     stripMarks = marks,
                 )
             }
@@ -207,6 +209,13 @@ internal class SeriesReader(private val series: SeriesDependencies) {
 
     private suspend fun source(key: SourceKey) =
         checkNotNull(series.source(key)) { "The extension for this series is not installed" }
+}
+
+private fun missingBefore(chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>, source: SourceKey): Map<PostId, IntRange> {
+    val numbers = listed.filter { it.sourceOrder >= 0 }.mapNotNull { it.entry.number }.toSet()
+    return chapters.zipWithNext().mapNotNull { (before, after) ->
+        missingChapters(before.entry.number, after.entry.number, numbers)?.let { PostId(source, after.entry.address) to it }
+    }.toMap()
 }
 
 private fun withPictures(marks: Map<PostId, ViewerStripMark>, posts: List<Post>, downloads: Map<String, List<ImageRef>>, lead: Int) =

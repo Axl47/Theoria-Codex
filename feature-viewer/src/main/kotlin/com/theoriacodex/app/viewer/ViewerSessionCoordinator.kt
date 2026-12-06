@@ -31,7 +31,11 @@ data class ViewerSession(
 data class ViewerPageFraction(val page: Int, val fraction: Float)
 
 sealed interface ViewerSeries {
-    data class Reading(val mode: GalleryReadingMode, val pageFractions: Map<PostId, ViewerPageFraction> = emptyMap()) : ViewerSeries
+    data class Reading(
+        val mode: GalleryReadingMode,
+        val pageFractions: Map<PostId, ViewerPageFraction> = emptyMap(),
+        val missingBefore: Map<PostId, IntRange> = emptyMap(),
+    ) : ViewerSeries
 
     data class Watching(
         val startPositionsMs: Map<PostId, Long> = emptyMap(),

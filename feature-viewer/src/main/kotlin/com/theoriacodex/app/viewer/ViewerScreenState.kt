@@ -50,6 +50,8 @@ internal class ViewerScreenState {
 
     val saveFan = ViewerSaveFanState()
 
+    val chapterTransitions = ViewerChapterTransitions()
+
     val trailForks = ViewerTrailForks()
 
     var infoSheetTarget by mutableStateOf(InfoSheetTarget.Top)
@@ -185,6 +187,7 @@ internal class ViewerSelection(
     val mediaIndex: Int,
     val canPlayUgoira: Boolean,
     val overviewItems: List<ViewerMediaOverviewItem>,
+    val overviewAvailable: Boolean = overviewItems.size > 1,
     private val imageSession: ViewerImageSession = ViewerImageSession(),
 ) {
     val media: ImageRef? = mediaItems.getOrNull(mediaIndex)
@@ -192,7 +195,6 @@ internal class ViewerSelection(
     val isSeekable = kind?.seekable == true
     val canDownload = kind == ViewerMediaKind.UGOIRA || !media?.url.isNullOrBlank()
     val reservesTimeline get() = kind != null && media != null && imageSession.isAnimated(kind, media)
-    val overviewAvailable = viewerMediaOverviewAvailable(overviewItems)
 }
 
 @Composable
@@ -206,8 +208,9 @@ internal fun rememberViewerSelection(
     val mediaItems = remember(post) { page.media.map(ViewerMediaState::ref) }
     val mediaIndex = uiState.currentPage?.selectedMediaIndex?.coerceIn(0, mediaItems.lastIndex) ?: 0
     val overviewItems = remember(post) { viewerMediaOverviewItems(page) }
-    return remember(post, mediaItems, mediaIndex, canPlayUgoira, overviewItems, imageSession) {
-        ViewerSelection(post, mediaItems, mediaIndex, canPlayUgoira, overviewItems, imageSession)
+    val overviewAvailable = viewerOverviewAvailable(page, uiState.series)
+    return remember(post, mediaItems, mediaIndex, canPlayUgoira, overviewItems, overviewAvailable, imageSession) {
+        ViewerSelection(post, mediaItems, mediaIndex, canPlayUgoira, overviewItems, overviewAvailable, imageSession)
     }
 }
 
