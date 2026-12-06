@@ -3,7 +3,6 @@ package com.theoriacodex.app.journeys
 import com.theoriacodex.app.library.LIBRARY_SETTINGS_TAG
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.library.librarySectionTag
-import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
@@ -73,12 +72,6 @@ abstract class AppJourneyFixture {
     fun prepareFixture() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName == "com.theoriacodex.debug")
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        if (grantsNotifications) automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        else {
-            automation.revokeRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-            automation.executeShellCommand("pm clear-permission-flags ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS} user-set user-fixed").close()
-        }
         directory = File(context.cacheDir, "journey-${UUID.randomUUID()}").apply { mkdirs() }
         posts = fixturePosts(solidImage("landscape", Color.CYAN))
         openGraph()
@@ -98,8 +91,6 @@ abstract class AppJourneyFixture {
                 ).let { customizePost(index, it) }
             }
         }
-
-    protected open val grantsNotifications: Boolean = true
 
     protected open val providerShapedSources: Set<SourceKey> = emptySet()
 
