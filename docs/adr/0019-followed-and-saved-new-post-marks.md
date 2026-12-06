@@ -15,7 +15,7 @@ Likes and creator follows are local actions with no remote bookmarks. New-post b
 - Seen ids stay in the order they were seen; when the list passes `MAX_NEW_POST_MARK_IDS` the cap evicts the oldest ids the latest check does not list (`NewPostMarks.including`), so a seen post the latest check lists is never dropped, whatever order it was seen in.
 - Each follow and each saved search is stamped as attempted when its own request starts (`claimCheck`, `SavedSearchNewPostsChecker.claim`), in the same write that tests it is due, which is one settings write per creator checked. A check that fails, or is cancelled by leaving the app, therefore waits out the check interval, restarts included, and overlapping checks send each request once. Follows and saved searches a cancelled run never started stay due.
 - `CreatorFollowsViewModel.refreshIfStale` (the app-open check) refreshes only follows whose own last check or attempt, both saved with the follow, is older than the check interval.
-- Results are recorded in batches of `WRITE_BATCH_SIZE` (25) creators per settings write; a batch cut short by leaving the app still records the creators it finished (`NonCancellable`), since their attempts are already stamped.
+- Results are recorded in batches of `WRITE_BATCH_SIZE` (25) creators per settings write (`CreatorChecks`, shared by the foreground refresh and the background job, ADR 0250); a batch cut short by leaving the app still records the creators it finished (`NonCancellable`), since their attempts are already stamped.
 - `cancelAutomaticRefresh` stops the automatic check when the app leaves the foreground; a refresh the user started carries on. A refresh the user asks for during the automatic check replaces it and covers every follow rather than only the stale ones; the checks the automatic run already recorded stay. An automatic check never replaces a running refresh.
 - `toggleFollow` and `unfollowGroup` unfollow at once, `offerUndo` offers an Undo that restores the same records, so nothing the creator posted meanwhile counts as seen.
 - `NewPostsCheckEffect` checks followed creators and saved searches whenever the app comes to the foreground (`repeatOnLifecycle(STARTED)`), once the first frame is drawn and only when the last check is stale (`checkIfStale`, `refreshIfStale`). Leaving the app cancels checks in flight (`cancelAutomaticRefresh`); what they already started is not sent again until the interval passes, so going to Recents and back repeatedly costs no more than one check. Saved searches run read-only (`retry = false`), on the sources and settings their collection uses.
@@ -33,8 +33,10 @@ Never add server-side follows or notifications. Only the source HTTP transports 
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/NewPostMarks.kt`: `NewPostMarks`, `SavedSearchNewPosts`, `newPostsCheckDue`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/Repositories.kt`: `observeSavedSearchNewPosts`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedSearchNewPosts.kt`: `SavedSearchNewPostsChecker`, `checkIfStale`, `claim`
-- `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/CreatorFollowsViewModel.kt`: `refreshIfStale`, `cancelAutomaticRefresh`, `startRefresh`, `WRITE_BATCH_SIZE`, `offerUndo`
-- `app/src/main/java/com/theoriacodex/app/ui/NewPostsEffects.kt`: `NewPostsCheckEffect`, `savedSearchChecker`, `newPostsSeenHandler`, `markNewPostsSeen`, `markViewedNewPost`, `newPostsCollection`, `NewPostsSeen`, `rememberNewPostsSeen`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/CreatorFollowsViewModel.kt`: `refreshIfStale`, `cancelAutomaticRefresh`, `startRefresh`, `offerUndo`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/CreatorChecks.kt`: `CreatorChecks`, `WRITE_BATCH_SIZE`
+- `app/src/main/java/com/theoriacodex/app/checks/SavedSearchChecks.kt`: `savedSearchChecker`
+- `app/src/main/java/com/theoriacodex/app/ui/NewPostsEffects.kt`: `NewPostsCheckEffect`, `newPostsSeenHandler`, `markNewPostsSeen`, `markViewedNewPost`, `newPostsCollection`, `NewPostsSeen`, `rememberNewPostsSeen`
 
 ## Guarded by
 

@@ -16,7 +16,7 @@ data class NewPostMarks(
 ) {
     val newPostIds: List<String> get() = latestPostIds.filter { it !in seenPostIds }
     val newPostCount: Int get() = newPostIds.size
-    val unannounced: Boolean get() = unannouncedPostIds.any { it !in seenPostIds }
+    val unannounced: Boolean get() = unannouncedPostIds.any { it in newPostIds }
 
     fun checked(ids: List<String>, atEpochMs: Long, sourceOf: (String) -> String = { "" }): NewPostMarks {
         val page = ids.distinct().take(MAX_NEW_POST_MARK_IDS)
@@ -43,13 +43,17 @@ data class NewPostMarks(
         )
     }
 
-    fun announced(through: Long): NewPostMarks =
-        if (unannouncedPostIds.isNotEmpty() && (addedAtEpochMs ?: 0L) <= through) copy(unannouncedPostIds = emptyList(), comeback = false) else this
+    fun announced(ids: Set<String>): NewPostMarks {
+        val remaining = unannouncedPostIds.filter { it !in ids }
+        val next = copy(unannouncedPostIds = remaining)
+        return if (next.unannounced) next else next.copy(unannouncedPostIds = emptyList(), comeback = false)
+    }
 
     fun seen(shown: (String) -> Boolean = { true }): NewPostMarks = including(latestPostIds.filter(shown))
 
     fun including(ids: Collection<String>): NewPostMarks {
-        val seen = (ids + seenPostIds).distinct()
+        val already = seenPostIds.toHashSet()
+        val seen = (ids.filter { it !in already } + seenPostIds).distinct()
         val excess = seen.size - MAX_NEW_POST_MARK_IDS
         if (excess <= 0) return copy(seenPostIds = seen)
         val current = latestPostIds.toSet()

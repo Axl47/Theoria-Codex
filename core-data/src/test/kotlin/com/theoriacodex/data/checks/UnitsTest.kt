@@ -48,14 +48,14 @@ class UnitsTest {
     @Test fun `a comeback from either member makes the unit a comeback`() {
         val a = profile(SourceKey.PIXIV, "1")
         val b = profile(SourceKey.DANBOORU, "2")
-        val back = NewPostMarks().checked(listOf("p"), 0L).checked(listOf("n", "p"), 1L).announced(1L)
+        val back = NewPostMarks().checked(listOf("p"), 0L).checked(listOf("n", "p"), 1L).let { it.announced(it.unannouncedPostIds.toSet()) }
             .checked(listOf("m", "n", "p"), 100 * day)
         val unit = creatorUnits(listOf(follow(a, "ma"), follow(b, "mb", back)), listOf(listOf(a, b))).single()
         assertTrue(unit.comeback)
         assertEquals(100 * day, unit.unannouncedThrough)
     }
 
-    @Test fun `series new means unread arrivals after the baseline and a backlog is never new`() {
+    @Test fun `series new means unread arrivals after the baseline and a backlog is never new (ADR 0250)`() {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val unitId = seriesUnitId(id)
         val backlog = List(300) { SeriesArrival(10L, read = false) }
@@ -69,7 +69,7 @@ class UnitsTest {
         assertFalse(after.comeback)
     }
 
-    @Test fun `a series arrival after sixty quiet days is a comeback and the batch itself is not its own previous arrival`() {
+    @Test fun `a series arrival after sixty quiet days is a comeback and the batch itself is not its own previous arrival (ADR 0250)`() {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val alerts = mapOf(seriesUnitId(id) to UnitAlert(baselineAt = 50L, announcedAt = 100L))
         val arrivals = listOf(SeriesArrival(100L, true), SeriesArrival(100L + 70 * day, false), SeriesArrival(100L + 70 * day, false))
@@ -78,6 +78,36 @@ class UnitsTest {
         assertEquals(2, unit.unread)
         val weekly = listOf(SeriesArrival(100L, true), SeriesArrival(100L + 7 * day, false))
         assertFalse(seriesUnits(listOf(SeriesCheckInput(id, "S", 1, weekly)), alerts).single().comeback)
+    }
+
+    @Test fun `a series arrival after sixty quiet days is a comeback even when an earlier pending arrival is recent (ADR 0250)`() {
+        val id = SeriesId(SourceKey.PIXIV, "s")
+        val alerts = mapOf(seriesUnitId(id) to UnitAlert(baselineAt = 50L, announcedAt = 100L))
+        val arrivals = listOf(SeriesArrival(100L, true), SeriesArrival(100L + 3 * day, false), SeriesArrival(100L + 80 * day, false))
+        assertTrue(seriesUnits(listOf(SeriesCheckInput(id, "S", 1, arrivals)), alerts).single().comeback)
+    }
+
+    @Test fun `marking one member's posts seen moves a linked creator's witness and its one unit stays one (ADR 0249)`() {
+        val first = profile(SourceKey.PIXIV, "1")
+        val second = profile(SourceKey.IWARA, "2")
+        val marks = NewPostMarks(latestPostIds = listOf("a", "b"), checkedAtEpochMs = 1L)
+        fun units(secondMarks: NewPostMarks) =
+            creatorUnits(listOf(follow(first, "m1", marks), follow(second, "m2", secondMarks)), listOf(listOf(first, second)))
+        val before = units(marks).single()
+        val after = units(marks.seen { it == "a" }).single()
+        assertNotEquals(before.witness, after.witness)
+        assertEquals(before.id, after.id)
+    }
+
+    @Test fun `marking posts seen, as Swipe new does, moves a creator's witness, which a search shares, and clears the ignored count (ADR 0250)`() {
+        val creator = profile(SourceKey.PIXIV, "1")
+        val marks = NewPostMarks(latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1L)
+        val ignored = UnitAlert(baselineAt = 0L, witness = null, pending = 3, since = 0L)
+        fun unit(m: NewPostMarks) = creatorUnits(listOf(follow(creator, "m1", m))).single()
+        val creatorBefore = unit(marks)
+        val creatorAfter = unit(marks.seen { it == "a" })
+        assertNotEquals(creatorBefore.witness, creatorAfter.witness)
+        assertEquals(0, UnitAlertRules.effective(ignored.copy(witness = creatorBefore.witness), creatorAfter.witness).pending)
     }
 
     @Test fun `a series without an alert has nothing new until it is baselined`() {

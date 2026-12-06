@@ -33,7 +33,7 @@ object UnitAlertRules {
         else -> alert
     }
 
-    fun skipped(unit: CheckedUnit, alert: UnitAlert?, now: Long): Boolean = unit.unread > 0 && ignored(alert, now)
+    fun skipped(unit: CheckedUnit, alert: UnitAlert?, now: Long): Boolean = unit.unread > 0 && ignored(effective(alert, unit.witness), now)
 
     fun skippedCheckDue(checkedAt: Long?, now: Long): Boolean =
         checkedAt == null || now - checkedAt !in 0 until SKIPPED_CHECK_WAIT_MS

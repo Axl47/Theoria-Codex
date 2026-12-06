@@ -53,7 +53,6 @@ import com.theoriacodex.app.update.GitHubReleaseFeedClient
 import com.theoriacodex.app.update.AppUpdater
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
-import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.CacheRepository
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.FirstPageStore
@@ -142,13 +141,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.theoriacodex.app.checks.observeUnitIds
+import com.theoriacodex.app.series.anythingToCheck
 import com.theoriacodex.app.series.keepSeriesUpdatesScheduled
 import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.series.clearIdleWaitingNotices
+import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.app.series.downloadChapterPage
 import com.theoriacodex.data.repository.SeriesDownloads
 
@@ -169,12 +172,12 @@ data class DataDependencies(
     val savedSearches: SavedSearchRepository = InMemorySavedSearchRepository(),
     val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
     val librarySections: LibrarySectionStore = LibrarySectionStore(uiRestoreRepository),
-    val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
     val homeTabs: HomeTabStore = HomeTabStore(uiRestoreRepository, librarySections),
     val forYouVerdicts: ForYouVerdictRepository,
     val visualSignatures: VisualSignatureRepository,
     private val writeBehind: WriteBehind,
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
+    val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
 ) {
     suspend fun flushPendingWrites() = writeBehind.flushAll()
 }
@@ -240,6 +243,8 @@ interface TheoriaAppContainer {
     val pictures: AppPictures? get() = null
 
     val applicationScope: CoroutineScope
+
+    suspend fun awaitSources() {}
 }
 
 interface TheoriaAppContainerOwner {
@@ -265,6 +270,8 @@ internal class DefaultTheoriaAppContainer(
     private val durableStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeBehind = WriteBehind(durableStoreScope)
     override val applicationScope: CoroutineScope get() = durableStoreScope
+
+    override suspend fun awaitSources() = sourceReadiness.await()
     private val offlineStore = OfflineMediaStore(File(storageDirectory, "offline_media"))
     private val fileStoreRecoveryRegistry = FileStoreRecoveryRegistry()
     private val savedSearches = FileBackedSavedSearchRepository(
@@ -606,6 +613,7 @@ internal class DefaultTheoriaAppContainer(
     override val extensionSites: ExtensionSites? get() = extensionHost
 
     private var seriesScheduling: Job? = null
+    private var checksScheduling: Job? = null
     private var activeProfileUsage: Job? = null
 
     override val customSites: CustomSitesController = CustomSitesControllerImpl(
@@ -679,11 +687,9 @@ internal class DefaultTheoriaAppContainer(
                     runCatchingPreservingCancellation { series.downloads.queuedLanes().collect { clearIdleWaitingNotices(appContext, it) } }
                         .onFailure { Diagnostics.report("series", "Waiting download notices stopped following the queue", it) }
                 }
-                durableStoreScope.launch {
-                    keepSeriesUpdatesScheduled(appContext, series.repository.observeHasFollowed(), settingsRepository.observeSettings())
-                }
             }
         }
+        startBackgroundChecks()
         durableStoreScope.launch {
             runCatchingPreservingCancellation { keepLibraryPicturesScheduled(appContext, pictures) }
                 .onFailure { Diagnostics.report("similarity", "The Library's picture indexing could not be scheduled", it) }
@@ -691,6 +697,23 @@ internal class DefaultTheoriaAppContainer(
         durableStoreScope.launch {
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
+        }
+    }
+
+    private fun startBackgroundChecks() {
+        if (checksScheduling != null) return
+        checksScheduling = durableStoreScope.launch {
+            val anySeries = series?.repository?.observeHasFollowed() ?: flowOf(false)
+            keepSeriesUpdatesScheduled(
+                appContext,
+                anythingToCheck(anySeries, settingsRepository.observeSettings(), savedSearches.observeSavedSearches()),
+                settingsRepository.observeSettings(),
+            )
+        }
+        durableStoreScope.launch {
+            runCatchingPreservingCancellation {
+                observeUnitIds().collect { units -> data.unitAlerts.sync(units, System.currentTimeMillis()) }
+            }.onFailure { Diagnostics.report("checks", "Unit alerts stopped following the followed items", it) }
         }
     }
 

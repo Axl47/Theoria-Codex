@@ -12,6 +12,8 @@ import com.theoriacodex.app.media.appLockEnabled
 import com.theoriacodex.app.media.CLIPS_CHANNEL
 import com.theoriacodex.app.media.appLockPreferences
 import com.theoriacodex.app.series.DOWNLOADS_CHANNEL
+import com.theoriacodex.app.checks.NEW_POSTS_CHANNEL
+import com.theoriacodex.app.checks.SKIPPED_CHANNEL
 import com.theoriacodex.app.series.NEW_CHAPTERS_CHANNEL
 import com.theoriacodex.app.series.SeriesDownloadJobService
 import android.hardware.biometrics.BiometricManager
@@ -59,7 +61,7 @@ import kotlinx.coroutines.withContext
 
 internal const val APP_LOCK_GRACE_MS = 60_000L
 
-private val PRIVATE_NOTICE_CHANNELS = setOf(NEW_CHAPTERS_CHANNEL, DOWNLOADS_CHANNEL, CLIPS_CHANNEL)
+private val PRIVATE_NOTICE_CHANNELS = setOf(NEW_CHAPTERS_CHANNEL, DOWNLOADS_CHANNEL, CLIPS_CHANNEL, NEW_POSTS_CHANNEL, SKIPPED_CHANNEL)
 
 internal suspend fun <T> postPrivately(
     context: Context,

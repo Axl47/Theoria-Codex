@@ -37,7 +37,7 @@ class UnitAlertsTest {
 
     private suspend fun InMemoryUiRestoreRepository.alert() = observeUnitAlerts().first().getValue(id.value)
 
-    @Test fun `the third counted notification is the last one before thirty days then the unit goes silent`() = runTest {
+    @Test fun `the third counted notification is the last one before thirty days then the unit goes silent (ADR 0250)`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val alerts = UnitAlerts(store)
         alerts.sync(listOf(unit()), now = 0L)
@@ -59,7 +59,7 @@ class UnitAlertsTest {
         assertTrue(alerts.pass(40 * day, unit()).posted.isNotEmpty())
     }
 
-    @Test fun `a comeback notifies even when ignored and restarts the count at one`() = runTest {
+    @Test fun `a comeback notifies even when ignored and restarts the count at one (ADR 0250)`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val alerts = UnitAlerts(store)
         alerts.sync(listOf(unit()), 0L)
@@ -71,7 +71,32 @@ class UnitAlertsTest {
         assertEquals(200 * day, store.alert().since)
     }
 
-    @Test fun `a witness change, engage or nothing left unread re-enables the unit`() = runTest {
+    @Test fun `a counter write that fails after a comeback is consumed has already restarted the count (ADR 0250)`() = runTest {
+        val store = InMemoryUiRestoreRepository()
+        val alerts = UnitAlerts(store)
+        alerts.sync(listOf(unit()), 0L)
+        repeat(3) { alerts.pass(it * day, unit()) }
+        val failing = object : UnitAlertStore by store {
+            var failWrites = false
+            override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) {
+                if (failWrites) throw IllegalStateException("crash") else store.updateUnitAlerts(transform)
+            }
+        }
+        try {
+            UnitAlerts(failing).announce(200 * day, { listOf(unit(comeback = true)) }, { it.mapTo(HashSet()) { u -> u.id } }, { failing.failWrites = true })
+            fail()
+        } catch (_: IllegalStateException) { }
+        assertEquals(1, store.alert().pending)
+        assertEquals(200 * day, store.alert().since)
+    }
+
+    @Test fun `a unit first met by a pass gets a baseline so a later series arrival can count (ADR 0250)`() = runTest {
+        val store = InMemoryUiRestoreRepository()
+        UnitAlerts(store).pass(5L, unit(unread = 0, unannounced = false))
+        assertEquals(5L, store.alert().baselineAt)
+    }
+
+    @Test fun `a witness change, engage or nothing left unread re-enables the unit (ADR 0250)`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val alerts = UnitAlerts(store)
         alerts.sync(listOf(unit()), 0L)
@@ -87,7 +112,7 @@ class UnitAlertsTest {
         assertEquals(0, store.alert().pending)
     }
 
-    @Test fun `a post that credits nothing leaves the evidence and the counters alone`() = runTest {
+    @Test fun `a post that credits nothing leaves the evidence and the counters alone (ADR 0250)`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val alerts = UnitAlerts(store)
         alerts.sync(listOf(unit()), 0L)
@@ -97,7 +122,7 @@ class UnitAlertsTest {
         assertEquals(null, store.alert().announcedAt)
     }
 
-    @Test fun `a crash after the post re-announces and a crash between consume and counters lags the counter`() = runTest {
+    @Test fun `a crash after the post re-announces and a crash between consume and counters lags the counter (ADR 0250)`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val alerts = UnitAlerts(store)
         alerts.sync(listOf(unit()), 0L)

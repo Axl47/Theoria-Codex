@@ -107,18 +107,19 @@ class CreatorFollowsRepository(internal val settings: SettingsRepository) {
         if (results.isEmpty()) return
         settings.updateSettings { current -> current.copy(followedCreators = current.followedCreators.map { follow ->
             if (!results.containsKey(follow.membershipId)) return@map follow
+            if ((follow.attemptedAtEpochMs ?: 0L) > at) return@map follow
             val posts = results[follow.membershipId] ?: return@map follow.copy(attemptedAtEpochMs = at)
             val ids = posts.filter { it.id.source == follow.creator.source }.map { it.id.sourcePostId }
             follow.withMarks(follow.marks.checked(ids, at))
         }) }
     }
 
-    suspend fun markAnnounced(through: Map<String, Long>) {
-        if (through.isEmpty()) return
+    suspend fun markAnnounced(announced: Map<String, Set<String>>) {
+        if (announced.isEmpty()) return
         settings.updateSettings { current ->
             current.copy(followedCreators = current.followedCreators.map { follow ->
-                val limit = through[follow.membershipId] ?: return@map follow
-                follow.withMarks(follow.marks.announced(limit))
+                val ids = announced[follow.membershipId] ?: return@map follow
+                follow.withMarks(follow.marks.announced(ids))
             })
         }
     }

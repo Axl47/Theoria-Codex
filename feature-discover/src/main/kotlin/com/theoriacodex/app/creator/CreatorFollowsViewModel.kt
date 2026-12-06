@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.theoriacodex.app.ui.undo.UndoAnchor
 import com.theoriacodex.app.ui.undo.UndoOffer
 import com.theoriacodex.app.ui.undo.UndoSlot
+import com.theoriacodex.data.repository.CheckLanes
+import com.theoriacodex.data.repository.CreatorChecks
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.RemovedFollows
@@ -18,16 +20,12 @@ import com.theoriacodex.data.repository.unlinkCreator
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.newPostsCheckDue
-import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
-import java.util.Collections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,14 +38,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 class CreatorFollowsViewModel(
     private val settings: SettingsRepository,
     private val registry: SourceAdapterRegistry,
 ) : ViewModel() {
     private val repository = CreatorFollowsRepository(settings)
+    private val checks = CreatorChecks(repository, registry)
     val follows = repository.observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val aliases = settings.observeSettings().map { it.creatorAliases }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -124,15 +121,8 @@ class CreatorFollowsViewModel(
             mutableErrors.value = emptyMap()
             try {
                 val due = { follow: FollowedCreator -> !automatic || follow.checkDue(at) }
-                repository.observe().first().filter(due).chunked(WRITE_BATCH_SIZE).forEach { batch ->
-                    val results = Collections.synchronizedMap(LinkedHashMap<String, List<Post>?>())
-                    try {
-                        batch.mapConcurrent(concurrency = 2) { listed ->
-                            repository.claimCheck(listed.membershipId, at, due)?.let { follow -> results[follow.membershipId] = checkCreator(follow) }
-                        }
-                    } finally {
-                        withContext(NonCancellable) { repository.recordChecks(results.toMap(), at) }
-                    }
+                checks.run(at, due, CheckLanes(perSource = 2, overall = 2)) { follow, message ->
+                    mutableErrors.update { it + (follow.creator.followKey() to message) }
                 }
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { messageChannel.send("Could not load followed creators") }
@@ -140,21 +130,9 @@ class CreatorFollowsViewModel(
         }
     }
 
-    private suspend fun checkCreator(follow: FollowedCreator): List<Post>? = runCatchingExceptionsPreservingCancellation {
-        val adapter = registry.adapterFor(follow.creator.source) as? CreatorPostsSourceAdapter
-            ?: error("Source unavailable; check source accounts")
-        withTimeoutOrNull(15_000L) { adapter.searchCreatorPosts(follow.creator, null) }?.items
-            ?: error("Source timed out; check again")
-    }.getOrElse { error ->
-        mutableErrors.update { it + (follow.creator.followKey() to (error.message ?: "Could not check creator")) }
-        null
-    }
-
     private fun FollowedCreator.checkDue(nowEpochMs: Long) = newPostsCheckDue(listOf(checkedAtEpochMs, attemptedAtEpochMs), nowEpochMs)
 
     companion object {
-        private const val WRITE_BATCH_SIZE = 25
-
         fun factory(settings: SettingsRepository, registry: SourceAdapterRegistry) = viewModelFactory {
             initializer { CreatorFollowsViewModel(settings, registry) }
         }

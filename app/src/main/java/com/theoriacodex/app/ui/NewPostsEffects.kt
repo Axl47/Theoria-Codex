@@ -10,11 +10,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.theoriacodex.app.checks.savedSearchChecker
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
-import com.theoriacodex.app.codex.SavedSearchBranch
-import com.theoriacodex.app.codex.SavedSearchFeedLoader
-import com.theoriacodex.app.codex.SavedSearchNewPostsChecker
 import com.theoriacodex.app.codex.markSavedSearchPostsSeen
 import com.theoriacodex.app.codex.savedNewPosts
 import com.theoriacodex.app.di.DataDependencies
@@ -38,7 +36,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun NewPostsCheckEffect(shell: TheoriaShell) {
     val follows = shell.owners.follows
-    val searches = remember(shell) { savedSearchChecker(shell) }
+    val searches = remember(shell) { savedSearchChecker(shell.container) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(follows, searches, lifecycle) {
         withFrameNanos {}
@@ -52,17 +50,6 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
                 follows.cancelAutomaticRefresh()
             }
         }
-    }
-}
-
-private fun savedSearchChecker(shell: TheoriaShell): SavedSearchNewPostsChecker {
-    val loader = SavedSearchFeedLoader(shell.features.search)
-    val saved = shell.data.savedSearches.observeSavedSearches()
-    return SavedSearchNewPostsChecker(shell.data.uiRestoreRepository, { saved.first() }) { entry ->
-        val runtime = shell.data.settingsRepository.observeSettings().first().runtime
-        val sources = shell.sources.availableSources.value
-        loader.updateEnvironment(sources, runtime.copy(enabledSources = runtime.enabledSources.intersect(sources)))
-        loader.load(SavedSearchBranch(entry), retry = false).takeIf { it.error == null }?.posts
     }
 }
 

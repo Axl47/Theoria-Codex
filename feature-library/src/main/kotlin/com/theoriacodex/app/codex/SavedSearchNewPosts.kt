@@ -14,12 +14,12 @@ class SavedSearchNewPostsChecker(
     private val savedSearches: suspend () -> List<SavedSearchEntry>,
     private val firstPage: suspend (SavedSearchEntry) -> List<Post>?,
 ) {
-    suspend fun checkIfStale(nowEpochMs: Long) {
+    suspend fun checkIfStale(nowEpochMs: Long, due: (SavedSearchEntry) -> Boolean = { true }) {
         val entries = savedSearches()
         val recent = entries.sortedByDescending { it.savedAtEpochMs }.take(MAX_CHECKED_SAVED_SEARCHES)
         val saved = entries.mapTo(mutableSetOf()) { it.id }
         recent.mapConcurrent(concurrency = 2) { entry ->
-            if (!claim(entry.id, saved, nowEpochMs)) return@mapConcurrent
+            if (!due(entry) || !claim(entry.id, saved, nowEpochMs)) return@mapConcurrent
             val ids = firstPage(entry.newestFirst())?.map { it.id.markKey() }
             val unchanged = savedSearches().any { it.id == entry.id && it.search == entry.search }
             store.updateSavedSearchNewPosts { state ->
@@ -29,7 +29,7 @@ class SavedSearchNewPostsChecker(
                     ids == null -> state
                     else -> {
                         val kept = state.marks.filterKeys { it in saved }
-                        state.copy(marks = kept + (entry.id to (kept[entry.id] ?: NewPostMarks()).checked(ids, nowEpochMs)))
+                        state.copy(marks = kept + (entry.id to (kept[entry.id] ?: NewPostMarks()).checked(ids, nowEpochMs) { it.substringBefore(':') }))
                     }
                 }
             }

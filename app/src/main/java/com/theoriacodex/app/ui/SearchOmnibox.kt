@@ -2,6 +2,7 @@ package com.theoriacodex.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import com.theoriacodex.app.checks.engageSearch
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.codexBelongsToProfile
 import com.theoriacodex.app.codex.codexPostCount
@@ -145,5 +146,6 @@ internal fun recentCreators(
 }
 
 internal fun TheoriaShell.openSavedSearch(entry: SavedSearchEntry) {
+    container.applicationScope.launch { data.engageSearch(entry.id) }
     openHistoricalSearch(entry.search)
 }

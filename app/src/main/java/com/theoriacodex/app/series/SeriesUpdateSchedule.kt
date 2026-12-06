@@ -5,10 +5,15 @@ import android.app.job.JobScheduler
 import android.content.Context
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.SavedSearchEntry
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+
+internal fun anythingToCheck(anySeries: Flow<Boolean>, settings: Flow<AppSettings>, searches: Flow<List<SavedSearchEntry>>): Flow<Boolean> =
+    combine(anySeries, settings, searches) { series, current, saved -> series || current.followedCreators.isNotEmpty() || saved.isNotEmpty() }
+        .distinctUntilChanged()
 
 internal suspend fun keepSeriesUpdatesScheduled(context: Context, anyFollowed: Flow<Boolean>, settings: Flow<AppSettings>) {
     combine(anyFollowed, settings) { followed, current -> current.seriesUpdateInterval.hours.takeIf { followed } }

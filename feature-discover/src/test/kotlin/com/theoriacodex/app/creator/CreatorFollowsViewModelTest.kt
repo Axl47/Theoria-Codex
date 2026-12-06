@@ -189,7 +189,7 @@ class CreatorFollowsViewModelTest {
             owner.refreshIfStale(60 * 60 * 1000L)
             runCurrent()
             assertEquals(listOf("1", "2", "3", "4"), asked.sortedBy { it })
-        } finally { store.clear(); Dispatchers.resetMain() }
+        } finally { store.clear(); runCurrent(); Dispatchers.resetMain() }
     }
 
     @Test fun `app-open checks wait out the interval even after a failure (ADR 0019)`() = runTest {
