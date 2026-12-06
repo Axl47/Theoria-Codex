@@ -253,16 +253,17 @@ goes after those. `ExtensionsLiveTest#aCopySignedWithAnotherKeyIsOff` runs after
 
 Followed series are checked for new chapters, in the sources of extensions that are on, by pulling down on the Series
 tab and by a periodic background job
-(`SeriesUpdateJobService`, every 12 hours unless Settings > Check for new chapters says otherwise), scheduled only
-while a series is followed. A chapter is new when its address was not stored before; each series that gained some
-gets one local notification that opens its page, whichever check found them. The same test class proves it, with the
-job run by hand in between (or `run ExtensionSourceLiveTest#pullingDownOnFollowingNotifiesTheNewChapter` in its place):
+(`SeriesUpdateJobService`, every 12 hours unless Settings > Check for updates says otherwise), scheduled while a
+series, a followed creator or a saved search exists. A chapter is new when its address was not stored before. Pulling
+down only stores what it finds; the background job's announce pass (ADR 0250) posts one local notification per series
+that gained some, which opens its page. The same test class proves it; `theBackgroundCheckNotifiesTheNewChapter` runs the
+job itself:
 
 ```sh
 run ExtensionSourceLiveTest#followingASeriesAsksToNotifyAndSchedulesTheCheck
 run ExtensionSourceLiveTest#aFollowedSeriesForgetsItsNewestChapter
 adb -s <emulator> shell dumpsys jobscheduler com.theoriacodex.debug | grep SeriesUpdateJobService
-adb -s <emulator> shell cmd jobscheduler run -f com.theoriacodex.debug 3101
+run ExtensionSourceLiveTest#theBackgroundCheckNotifiesTheNewChapter
 adb -s <emulator> shell dumpsys notification --noredact | grep -E "android.(title|text)="
 run ExtensionSourceLiveTest#aNewChapterNotificationOpensItsSeries
 run ExtensionSourceLiveTest#unfollowingTheLastSeriesCancelsTheCheck

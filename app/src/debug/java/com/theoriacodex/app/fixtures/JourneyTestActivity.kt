@@ -56,10 +56,11 @@ class JourneyTestActivity : ViewerHostActivity() {
     private val declinedNotificationAsks = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
             override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
-                if (contract is ActivityResultContracts.RequestPermission && input == Manifest.permission.POST_NOTIFICATIONS) {
-                    notificationAsks.incrementAndGet()
-                    dispatchResult(requestCode, false)
+                check(contract is ActivityResultContracts.RequestPermission && input == Manifest.permission.POST_NOTIFICATIONS) {
+                    "The journey host answers only the notification request, not ${contract::class.java.name} with $input"
                 }
+                notificationAsks.incrementAndGet()
+                dispatchResult(requestCode, false)
             }
         }
     }

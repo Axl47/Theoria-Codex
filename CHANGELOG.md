@@ -22,6 +22,7 @@
 
 ### Changed
 
+- The Settings row that sets how often Theoria checks for new chapters is now Check for updates, under Sources, because it also covers followed creators and saved searches.
 - Updates you have not opened for 30 days after three notifications stop notifying and collect in one Skipped notification and in the Inbox, where Resume updates turns them back on; a return after 60 quiet days always notifies.
 - Refreshing the Series tab no longer posts new-chapter notifications itself; the next background check does.
 - Search is one icon button at the start of every Codex's chip row (Codices, Likes, Followed, Searches and Library search), replacing the Tags chip, and sits in Library › Codices' header as the same button, searching that Codex or your whole Library. Library › Codices' Sort is now an icon.
