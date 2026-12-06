@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +87,7 @@ import com.theoriacodex.domain.series.Series
 internal fun SeriesPageTopBar(
     state: SeriesPageState,
     visible: Boolean,
-    scrolled: Boolean,
+    listState: LazyListState,
     searchOpen: Boolean,
     searchQuery: String,
     canDownload: Boolean,
@@ -104,6 +106,7 @@ internal fun SeriesPageTopBar(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = searchOpen, onBack = onCloseSearch)
+    val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48 } }
     val containerColor by animateColorAsState(
         targetValue = if (scrolled || searchOpen) MaterialTheme.colorScheme.surface.copy(alpha = 0.96f) else Color.Transparent,
         animationSpec = tween(TheoriaMotion.SHORT_MS),

@@ -49,7 +49,6 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,7 +124,6 @@ fun SeriesPageScreen(
     var topBarVisible by rememberSaveable { mutableStateOf(true) }
     var optionsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var coverLightboxOpen by rememberSaveable { mutableStateOf(false) }
-    val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48 } }
     LaunchedEffect(listState) { snapshotFlow { !listState.canScrollBackward }.collectLatest { atTop -> if (atTop) topBarVisible = true } }
     val quickReturn = rememberQuickReturn { revealed -> topBarVisible = revealed }
     var missingSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -153,7 +151,7 @@ fun SeriesPageScreen(
         SeriesPageTopBar(
             state = state,
             visible = topBarVisible,
-            scrolled = scrolled,
+            listState = listState,
             searchOpen = viewModel.chapterSearchOpen,
             searchQuery = viewModel.chapterSearchInput,
             canDownload = viewModel.canDownload,
