@@ -29,8 +29,6 @@ data class SeriesSeasons(
     val addresses: Set<String>? = null,
 ) {
     fun holds(entry: StoredSeriesEntry): Boolean = addresses == null || entry.entry.address in addresses
-
-    fun holds(address: String): Boolean = addresses == null || address in addresses
 }
 
 internal fun seriesSeasons(entries: List<StoredSeriesEntry>, continueWith: StoredSeriesEntry?, chosen: String?): SeriesSeasons {
