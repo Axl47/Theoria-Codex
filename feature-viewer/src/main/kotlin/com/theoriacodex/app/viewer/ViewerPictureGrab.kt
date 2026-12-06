@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -18,6 +20,7 @@ import com.theoriacodex.app.media.viewerMediaDeliveryPlan
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
@@ -30,16 +33,16 @@ val LocalPictureLookUp = staticCompositionLocalOf<((ByteArray) -> Unit)?> { null
 
 internal class ViewerPictureGrabber(
     private val job: SoleJob,
-    private val page: suspend (Post, Int) -> Bitmap?,
+    private val page: suspend (Post, ImageRef) -> Bitmap?,
     private val frame: suspend (ViewerMediaKey) -> Bitmap?,
     private val lookUp: (ByteArray) -> Unit,
     private val failed: (String) -> Unit,
     private val encoding: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    fun grab(series: ViewerSeries, post: Post, mediaIndex: Int) {
+    fun grab(series: ViewerSeries, post: Post, media: ImageRef?) {
         job.launchReplacing {
             val picture = when (series) {
-                is ViewerSeries.Reading -> page(post, mediaIndex)
+                is ViewerSeries.Reading -> media?.let { page(post, it) }
                 is ViewerSeries.Watching -> frame(ViewerMediaKey(post.id, mediaIndex = 0))
             }
             val png = picture?.let { withContext(encoding) { it.lookUpPng() } }
@@ -50,31 +53,36 @@ internal class ViewerPictureGrabber(
             }
         }
     }
+
+    fun cancel() = job.cancel()
 }
 
 @Composable
-internal fun rememberViewerPictureGrabber(positions: ViewerVideoPositions): ViewerPictureGrabber? {
+internal fun rememberViewerPictureGrabber(positions: ViewerVideoPositions, dismissing: Boolean): ViewerPictureGrabber? {
     val lookUp = LocalPictureLookUp.current ?: return null
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    return remember(scope, positions, lookUp, context) {
+    val grabber = remember(scope, positions, lookUp, context) {
         ViewerPictureGrabber(
             SoleJob(scope),
-            page = { post, index -> cachedPagePicture(context, post, index) },
+            page = { post, media -> cachedPagePicture(context, post, media) },
             frame = { key -> positions.grabFrame(key)?.asAndroidBitmap() },
             lookUp = lookUp,
             failed = { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() },
         )
     }
+    DisposableEffect(grabber) { onDispose(grabber::cancel) }
+    LaunchedEffect(grabber, dismissing) { if (dismissing) grabber.cancel() }
+    return grabber
 }
 
-internal fun pageGrabLocations(post: Post, mediaIndex: Int): List<String> {
-    val media = post.media.getOrNull(mediaIndex) ?: return emptyList()
+internal fun pageGrabLocations(post: Post, media: ImageRef): List<String> {
+    if (media == post.preview) return emptyList()
     return viewerMediaDeliveryPlan(post, media).candidates.filter { it.ref == media }.map { it.location }
 }
 
-internal suspend fun cachedPagePicture(context: Context, post: Post, mediaIndex: Int): Bitmap? =
-    pageGrabLocations(post, mediaIndex).asSequence()
+internal suspend fun cachedPagePicture(context: Context, post: Post, media: ImageRef): Bitmap? =
+    pageGrabLocations(post, media).asSequence()
         .firstNotNullOfOrNull { location ->
             val request = buildViewerImageRequest(context, location, post.id.source, targetWidthPx = GRAB_EDGE_PX, targetHeightPx = GRAB_EDGE_PX)
                 .newBuilder()

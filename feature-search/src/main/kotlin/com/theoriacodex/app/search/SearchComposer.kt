@@ -374,12 +374,18 @@ private fun ComposerField(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ComposerTargetButton(target, onToggleTarget)
+        var focused by remember { mutableStateOf(false) }
         OutlinedTextField(
             modifier = Modifier
                 .weight(1f)
                 .testTag("Search query input")
                 .focusRequester(inputRequester)
-                .onFocusChanged { onFocusChanged(it.isFocused) },
+                .onFocusChanged { change ->
+                    if (change.isFocused != focused) {
+                        focused = change.isFocused
+                        onFocusChanged(focused)
+                    }
+                },
             value = input,
             onValueChange = onValueChange,
             shape = RoundedCornerShape(28.dp),

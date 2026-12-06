@@ -160,7 +160,7 @@ internal fun ViewerInfoSheet(
         AdaptiveViewerInfo(onDismiss = { controls.setInfoSheetVisible(false) }) {
             val onLookUp = grabber?.let { grab ->
                 {
-                    grab.grab(series, post, selection.mediaIndex)
+                    grab.grab(series, post, selection.media)
                     controls.setInfoSheetVisible(false)
                 }
             }

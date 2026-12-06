@@ -80,20 +80,22 @@ class ViewerPictureGrabTest {
         val first = CompletableDeferred<Bitmap?>()
         val looked = mutableListOf<ByteArray>()
         val failures = mutableListOf<String>()
-        val pages = mutableMapOf(0 to first)
+        val pageOne = chapterPage("page-1")
+        val pageTwo = chapterPage("page-2")
+        val pages = mutableMapOf(pageOne to first)
         val grabber = ViewerPictureGrabber(
             SoleJob(scope),
-            page = { _, index -> pages.getValue(index).await() },
+            page = { _, media -> pages.getValue(media).await() },
             frame = { null },
             lookUp = { looked += it },
             failed = { failures += it },
             encoding = dispatcher,
         )
         val reading = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT)
-        grabber.grab(reading, CHAPTER, 0)
+        grabber.grab(reading, CHAPTER, pageOne)
         scope.runCurrent()
-        pages[1] = CompletableDeferred(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
-        grabber.grab(reading, CHAPTER, 1)
+        pages[pageTwo] = CompletableDeferred(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+        grabber.grab(reading, CHAPTER, pageTwo)
         first.complete(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
         scope.runCurrent()
 
@@ -106,11 +108,11 @@ class ViewerPictureGrabTest {
         val failures = mutableListOf<String>()
         val asked = mutableListOf<ViewerMediaKey>()
         val grabber = ViewerPictureGrabber(SoleJob(scope), page = { _, _ -> null }, frame = { asked += it; null }, lookUp = {}, failed = { failures += it })
-        grabber.grab(ViewerSeries.Watching(), EPISODE, 3)
-        grabber.grab(ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT), CHAPTER, 0)
+        grabber.grab(ViewerSeries.Watching(), EPISODE, null)
+        grabber.grab(ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT), CHAPTER, CHAPTER.media.first())
         scope.runCurrent()
         assertEquals(listOf("Couldn't capture this page"), failures)
-        grabber.grab(ViewerSeries.Watching(), EPISODE, 3)
+        grabber.grab(ViewerSeries.Watching(), EPISODE, null)
         scope.runCurrent()
         assertEquals(listOf(key), asked)
         assertEquals("Couldn't capture this frame", failures.last())
@@ -119,11 +121,11 @@ class ViewerPictureGrabTest {
     @Test fun `a page grab reads only that page's own addresses, never the series cover (ADR 0246)`() {
         val first = chapterPage("page-1")
         val chapter = CHAPTER.copy(media = listOf(first, chapterPage("page-2")))
-        val locations = pageGrabLocations(chapter, 0)
+        val locations = pageGrabLocations(chapter, first)
         assertTrue(locations.isNotEmpty())
         assertTrue(locations.none { "cover" in it })
-        assertTrue(pageGrabLocations(chapter, 1).all { "page-2" in it })
-        assertTrue(pageGrabLocations(chapter, 5).isEmpty())
+        assertTrue(pageGrabLocations(chapter, chapter.media[1]).all { "page-2" in it })
+        assertTrue(pageGrabLocations(chapter, COVER).isEmpty())
     }
 
     private companion object {

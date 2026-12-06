@@ -23,6 +23,7 @@ import com.theoriacodex.app.search.state.openScrollRequestId
 import com.theoriacodex.app.search.state.withResolvedPosts
 import com.theoriacodex.app.search.state.withSuggestionInput
 import com.theoriacodex.app.search.state.SearchSourceScope
+import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
@@ -371,9 +372,7 @@ class SearchViewModel(
         draftStaged = false
         firstSearchSuperseded = false
         endSavedSearchEdit()
-        val unified = SearchDraftReducer.selectMode(mutableState.value, QueryMode.Unified).state
-        mutableState.value = SearchDraftReducer.clearDraft(unified).state
-        persistDraftQuery()
+        if (!restoreDraft(emptySearchQuery(), SearchSourceScope.GlobalUnified)) return
         suggestionRefresh.refreshAutocomplete(input)
         effectChannel.trySend(SearchEffect.OpenComposer)
     }
