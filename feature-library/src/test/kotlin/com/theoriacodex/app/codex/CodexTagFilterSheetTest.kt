@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.domain.vision.PictureTags
 import org.junit.Assert.assertEquals
@@ -88,7 +89,7 @@ class CodexTagFilterSheetTest {
                 }
             }
         }
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Search Cats").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithContentDescription("Search Cats").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Search Cats").performClick()
         compose.onNodeWithText("whiskers").assertExists()
         compose.onNodeWithText("anchors").assertDoesNotExist()
