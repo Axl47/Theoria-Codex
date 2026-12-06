@@ -137,9 +137,9 @@ class SeriesReaderTest {
             (checkNotNull(SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), entries), sources = { emptyList() })).session(id, "/c1.0")).series as ViewerSeries.Reading)
                 .missingBefore.mapKeys { it.key.sourcePostId }
 
-        assertEquals(mapOf("/c5.0" to 3..4), missing(listOf(entry(5f, 0), entry(2f, 1), entry(1f, 2))))
-        assertEquals(mapOf("/c6.0" to 4..5), missing(listOf(entry(3f, 0), entry(6f, 1), entry(2f, 2), entry(1f, 3))))
-        assertEquals(emptyMap<String, IntRange>(), missing(listOf(entry(2.5f, 0), entry(2f, 1), entry(1f, 2))))
+        assertEquals(mapOf("/c5.0" to listOf(3..4)), missing(listOf(entry(5f, 0), entry(2f, 1), entry(1f, 2))))
+        assertEquals(mapOf("/c6.0" to listOf(4..5)), missing(listOf(entry(3f, 0), entry(6f, 1), entry(2f, 2), entry(1f, 3))))
+        assertEquals(emptyMap<String, List<IntRange>>(), missing(listOf(entry(2.5f, 0), entry(2f, 1), entry(1f, 2))))
     }
 
     @Test

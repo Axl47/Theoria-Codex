@@ -71,3 +71,39 @@ internal class ViewerTapZonesTest(private val row: Row) {
         )
     }
 }
+
+class ViewerConfirmedTapTest {
+    private val size = IntSize(400, 800)
+    private val press = ViewerTapPress(Offset(360f, 400f), 0f, chromeVisible = false, backInsetLeft = 0f, backInsetRight = 0f)
+
+    private fun confirm(press: ViewerTapPress?, at: Offset = Offset(360f, 400f), chromeNow: Boolean = false) =
+        viewerConfirmedTap(press, at, size, 8f, zoomed = false, turnable = true, mode = GalleryReadingMode.LEFT_TO_RIGHT, chromeVisibleNow = chromeNow)
+
+    @Test fun `a press that is not the confirmed tap only toggles the chrome (ADR 0254)`() {
+        assertEquals(ViewerTapAction.Next, confirm(press))
+        assertEquals(ViewerTapAction.ToggleChrome, confirm(press, at = Offset(40f, 400f)))
+        assertEquals(ViewerTapAction.ToggleChrome, confirm(null))
+    }
+
+    @Test fun `a press that began with the chrome shown never shows it again (ADR 0254)`() {
+        val shown = press.copy(chromeVisible = true)
+        assertEquals(ViewerTapAction.ToggleChrome, confirm(shown, chromeNow = true))
+        assertEquals(null, confirm(shown, chromeNow = false))
+    }
+
+    @Test fun `a feed gallery gets tap zones only with two or more declared or resolved pages, a series always (ADR 0254)`() {
+        val image = com.theoriacodex.domain.model.ImageRef("https://example.test/1.jpg", null, "image/jpeg")
+        val post = com.theoriacodex.app.testing.testPost(full = image, media = listOf(image))
+        fun page(media: Int, declared: Int?) = com.theoriacodex.app.viewer.state.ViewerPageState(
+            post.copy(mediaCount = declared, galleryLengthUnknown = declared == null), List(media) { com.theoriacodex.app.viewer.state.ViewerMediaState(
+                com.theoriacodex.app.viewer.state.ViewerMediaKey(post.id, it), image, com.theoriacodex.app.viewer.state.ViewerMediaKind.IMAGE, null,
+            ) },
+        )
+        val reading = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT)
+        org.junit.Assert.assertFalse(viewerTapTurnable(page(1, null), null))
+        org.junit.Assert.assertFalse(viewerTapTurnable(page(1, 1), null))
+        org.junit.Assert.assertTrue(viewerTapTurnable(page(1, 3), null))
+        org.junit.Assert.assertTrue(viewerTapTurnable(page(2, null), null))
+        org.junit.Assert.assertTrue(viewerTapTurnable(page(1, null), reading))
+    }
+}

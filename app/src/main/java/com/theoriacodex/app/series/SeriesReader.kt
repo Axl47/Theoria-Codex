@@ -211,10 +211,10 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         checkNotNull(series.source(key)) { "The extension for this series is not installed" }
 }
 
-private fun missingBefore(chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>, source: SourceKey): Map<PostId, IntRange> {
+private fun missingBefore(chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>, source: SourceKey): Map<PostId, List<IntRange>> {
     val numbers = listed.filter { it.sourceOrder >= 0 }.mapNotNull { it.entry.number }.toSet()
     return chapters.zipWithNext().mapNotNull { (before, after) ->
-        missingChapters(before.entry.number, after.entry.number, numbers)?.let { PostId(source, after.entry.address) to it }
+        missingChapters(before.entry.number, after.entry.number, numbers).takeIf { it.isNotEmpty() }?.let { PostId(source, after.entry.address) to it }
     }.toMap()
 }
 

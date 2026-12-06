@@ -34,7 +34,7 @@ sealed interface ViewerSeries {
     data class Reading(
         val mode: GalleryReadingMode,
         val pageFractions: Map<PostId, ViewerPageFraction> = emptyMap(),
-        val missingBefore: Map<PostId, IntRange> = emptyMap(),
+        val missingBefore: Map<PostId, List<IntRange>> = emptyMap(),
     ) : ViewerSeries
 
     data class Watching(

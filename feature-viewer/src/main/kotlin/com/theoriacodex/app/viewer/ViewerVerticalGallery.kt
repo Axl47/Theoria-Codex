@@ -450,7 +450,7 @@ private fun VerticalGalleryEndCard(modifier: Modifier) {
 }
 
 @Composable
-private fun VerticalGalleryNextCard(next: Post?, missing: IntRange?, modifier: Modifier, onOpen: () -> Unit) {
+private fun VerticalGalleryNextCard(next: Post?, missing: List<IntRange>?, modifier: Modifier, onOpen: () -> Unit) {
     next ?: return
     val context = LocalContext.current
     val location = next.preview.localPath ?: next.preview.url

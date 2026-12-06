@@ -54,13 +54,15 @@ internal fun Modifier.viewerMediaGestures(
     val currentZoomed by rememberUpdatedState(zoomed)
     val currentActive by rememberUpdatedState(active)
     val currentMode by rememberUpdatedState(readingMode)
+    val currentChrome by rememberUpdatedState(chromeVisible)
     val tracker = remember { ViewerTapTracker() }
     val gestures = viewerTapTracking(tracker, chromeVisible).pointerInput(mediaKey, seekable, touchExplorationEnabled) {
         detectTapGestures(
             onDoubleTap = { offset -> currentActions.doubleTap(offset, size, seekable, currentZoomed) },
-            onTap = {
+            onTap = { offset ->
                 if (!touchExplorationEnabled) {
-                    currentActions.tap(tracker.lastPress(), size, viewConfiguration.touchSlop, currentZoomed, currentActive, currentMode)
+                    val press = tracker.lastPress()
+                    currentActions.tap(press, offset, size, viewConfiguration.touchSlop, currentZoomed, currentActive, currentMode, currentChrome)
                 }
             },
             onLongPress = { currentActions.hold?.invoke(true) ?: currentActions.showInfo() },
@@ -92,17 +94,19 @@ internal fun viewerGestureColumn(x: Float, size: IntSize): ViewerGestureColumn {
 
 private fun ViewerMediaGestureActions.tap(
     press: ViewerTapPress?,
+    tapAt: Offset,
     size: IntSize,
     touchSlop: Float,
     zoomed: Boolean,
     active: Boolean,
     mode: GalleryReadingMode,
+    chromeVisible: Boolean,
 ) {
-    val action = press?.let { viewerTapAction(it, size, touchSlop, reservedBottom = 0f, zoomed, turnable = active && turn != null, mode) }
-    when (action) {
+    when (viewerConfirmedTap(press, tapAt, size, touchSlop, zoomed, active && turn != null, mode, chromeVisible)) {
         ViewerTapAction.Previous -> turn?.invoke(ViewerHorizontalSwipeDirection.Previous)
         ViewerTapAction.Next -> turn?.invoke(ViewerHorizontalSwipeDirection.Next)
-        ViewerTapAction.ToggleChrome, null -> toggleControls()
+        ViewerTapAction.ToggleChrome -> toggleControls()
+        null -> Unit
     }
 }
 

@@ -45,6 +45,7 @@ internal data class ViewerChapterSpot(
     val mediaIndex: Int,
     val lastMediaIndex: Int,
     val complete: Boolean,
+    val paged: Boolean = true,
 ) {
     val onLastPage: Boolean get() = complete && mediaIndex == lastMediaIndex
 }
@@ -66,15 +67,15 @@ internal class ViewerChapterTransitions {
         jumpTo = to
     }
 
-    fun moved(to: ViewerChapterSpot, paged: Boolean) {
+    fun moved(to: ViewerChapterSpot) {
         val from = spot
         spot = to
-        if (!paged) pending = null
-        if (from == null || !paged || (from.postId == to.postId && from.mediaIndex == to.mediaIndex)) return
+        if (!to.paged) pending = null
+        if (from == null || !to.paged || (from.postId == to.postId && (from.mediaIndex == to.mediaIndex || !from.complete))) return
         val jumped = jumpTo == to.postId
         if (from.postId != to.postId) jumpTo = null
         pending = ViewerTransition.Crossed(from.postId, to.postId)
-            .takeIf { !jumped && from.onLastPage && to.postIndex == from.postIndex + 1 }
+            .takeIf { !jumped && from.paged && from.onLastPage && to.postIndex == from.postIndex + 1 }
     }
 
     fun blocked(
@@ -96,7 +97,7 @@ internal class ViewerChapterTransitions {
     }
 }
 
-internal data class ViewerChapterCard(val finished: String, val next: String?, val missing: IntRange?)
+internal data class ViewerChapterCard(val finished: String, val next: String?, val missing: List<IntRange>?)
 
 internal fun viewerChapterCard(transition: ViewerTransition, pages: List<ViewerPageState>, series: ViewerSeries.Reading): ViewerChapterCard? {
     val finished = pages.firstOrNull { it.post.id == transition.finished }?.post ?: return null
@@ -110,8 +111,11 @@ internal fun viewerChapterCard(transition: ViewerTransition, pages: List<ViewerP
 
 internal fun Post.chapterLabel(): String = title ?: id.source.displayName()
 
-internal fun IntRange.missingChaptersLabel(): String =
-    if (first == last) "Missing chapter $first" else "Missing chapters $first–$last"
+internal fun List<IntRange>.missingChaptersLabel(): String {
+    val single = singleOrNull()?.takeIf { it.first == it.last }
+    if (single != null) return "Missing chapter ${single.first}"
+    return "Missing chapters " + joinToString(", ") { if (it.first == it.last) "${it.first}" else "${it.first}–${it.last}" }
+}
 
 @Composable
 internal fun ViewerChapterTransitionEffect(frame: ViewerFrame, screen: ViewerScreenState, config: ViewerScreenConfig) {
@@ -122,9 +126,9 @@ internal fun ViewerChapterTransitionEffect(frame: ViewerFrame, screen: ViewerScr
     val page = frame.navigation.pages[frame.navigation.currentIndex]
     val spot = ViewerChapterSpot(
         page.post.id, frame.navigation.currentIndex, frame.selection.mediaIndex, page.media.lastIndex, !page.hasPendingGalleryMedia(),
+        config.readingModeOf(page, series) != GalleryReadingMode.VERTICAL,
     )
-    val paged = config.readingModeOf(page, series) != GalleryReadingMode.VERTICAL
-    LaunchedEffect(spot, paged) { transitions.moved(spot, paged) }
+    LaunchedEffect(spot) { transitions.moved(spot) }
 }
 
 @Composable

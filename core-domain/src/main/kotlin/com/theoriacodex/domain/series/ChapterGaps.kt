@@ -3,16 +3,20 @@ package com.theoriacodex.domain.series
 import kotlin.math.ceil
 import kotlin.math.floor
 
-fun missingChapters(previous: Float?, next: Float?): IntRange? {
-    if (previous == null || next == null || !previous.isFinite() || !next.isFinite() || next <= previous) return null
-    val from = floor(previous).toInt() + 1
-    val to = ceil(next).toInt() - 1
-    return (from..to).takeUnless { it.isEmpty() }
-}
+const val MAX_MISSING_CHAPTERS = 50
 
-fun missingChapters(previous: Float?, next: Float?, listed: Set<Float>): IntRange? {
-    val range = missingChapters(previous, next) ?: return null
-    val absent = range.filter { it.toFloat() !in listed }
-    if (absent.isEmpty() || absent.size != absent.last() - absent.first() + 1) return null
-    return absent.first()..absent.last()
+fun missingChapters(previous: Float?, next: Float?, listed: Collection<Float> = emptyList()): List<IntRange> {
+    if (previous == null || next == null || !previous.isFinite() || !next.isFinite() || next <= previous) return emptyList()
+    val low = floor(previous.toDouble()) + 1
+    val high = ceil(next.toDouble()) - 1
+    if (high < low) return emptyList()
+    val present = listed.filter { it.isFinite() && it >= low && it <= high && it == floor(it) }.mapTo(sortedSetOf()) { it.toInt() }
+    if (high - low + 1 - present.size > MAX_MISSING_CHAPTERS) return emptyList()
+    val ranges = mutableListOf<IntRange>()
+    var start = low.toInt()
+    for (number in present + (high.toInt() + 1)) {
+        if (number > start) ranges += start until number
+        start = number + 1
+    }
+    return ranges
 }

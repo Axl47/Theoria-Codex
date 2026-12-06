@@ -45,52 +45,52 @@ class ViewerChapterTransitionTest {
     private val ids = listOf("c1", "c2", "c4")
     private val chapters = ids.map { chapter(it) }
     private val session = ViewerSessionIdentity("chapters")
-    private val reading = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT, missingBefore = mapOf(chapters[2].id to 3..3))
+    private val reading = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT, missingBefore = mapOf(chapters[2].id to listOf(3..3)))
     private val state = mutableStateOf(createViewerUiState(session, chapters, series = reading))
 
     @Before fun failImageLoads() { installFailingLoader() }
     @After fun resetCoil() = Coil.reset()
 
-    private fun spot(post: Int, media: Int, count: Int = 2, complete: Boolean = true) =
-        ViewerChapterSpot(chapters[post].id, post, media, count - 1, complete)
+    private fun spot(post: Int, media: Int, count: Int = 2, complete: Boolean = true, paged: Boolean = true) =
+        ViewerChapterSpot(chapters[post].id, post, media, count - 1, complete, paged)
 
     @Test fun `only a forward step from a chapter's last page into the next chapter starts a card (ADR 0254)`() {
         val transitions = ViewerChapterTransitions()
-        transitions.moved(spot(0, 0), paged = true)
-        transitions.moved(spot(0, 1), paged = true)
+        transitions.moved(spot(0, 0))
+        transitions.moved(spot(0, 1))
         assertNull(transitions.pending)
-        transitions.moved(spot(1, 0), paged = true)
+        transitions.moved(spot(1, 0))
         assertEquals(ViewerTransition.Crossed(chapters[0].id, chapters[1].id), transitions.pending)
-        transitions.moved(spot(1, 1), paged = true)
+        transitions.moved(spot(1, 1))
         assertNull("a step inside the chapter clears it", transitions.pending)
-        transitions.moved(spot(1, 0), paged = true)
-        transitions.moved(spot(0, 1), paged = true)
+        transitions.moved(spot(1, 0))
+        transitions.moved(spot(0, 1))
         assertNull("a backward move shows nothing", transitions.pending)
-        transitions.moved(spot(2, 0), paged = true)
+        transitions.moved(spot(2, 0))
         assertNull("skipping a chapter shows nothing", transitions.pending)
     }
 
     @Test fun `a jump from the strip, scrubber or overview starts no card, and the next swipe still does (ADR 0254)`() {
         val transitions = ViewerChapterTransitions()
-        transitions.moved(spot(0, 1), paged = true)
+        transitions.moved(spot(0, 1))
         transitions.jump(chapters[1].id)
-        transitions.moved(spot(1, 0), paged = true)
+        transitions.moved(spot(1, 0))
         assertNull(transitions.pending)
-        transitions.moved(spot(1, 1), paged = true)
-        transitions.moved(spot(2, 0), paged = true)
+        transitions.moved(spot(1, 1))
+        transitions.moved(spot(2, 0))
         assertNotNull(transitions.pending)
     }
 
     @Test fun `the chapter reached by a swipe finishing its own load keeps the card, and a vertical reader gets none (ADR 0254)`() {
         val transitions = ViewerChapterTransitions()
-        transitions.moved(spot(0, 1), paged = true)
-        transitions.moved(spot(1, 0, count = 1, complete = false), paged = true)
+        transitions.moved(spot(0, 1))
+        transitions.moved(spot(1, 0, count = 1, complete = false))
         val crossing = transitions.pending
-        transitions.moved(spot(1, 0, count = 5), paged = true)
+        transitions.moved(spot(1, 0, count = 5))
         assertEquals(crossing, transitions.pending)
-        transitions.moved(spot(1, 4, count = 5), paged = true)
-        transitions.moved(spot(1, 4, count = 5), paged = false)
-        transitions.moved(spot(2, 0), paged = false)
+        transitions.moved(spot(1, 4, count = 5))
+        transitions.moved(spot(1, 4, count = 5, paged = false))
+        transitions.moved(spot(2, 0, paged = false))
         assertNull(transitions.pending)
     }
 
@@ -108,7 +108,7 @@ class ViewerChapterTransitionTest {
 
         val resolved = state.value.pages
         assertEquals(
-            ViewerChapterCard("Series · c2", "Series · c4", 3..3),
+            ViewerChapterCard("Series · c2", "Series · c4", listOf(3..3)),
             viewerChapterCard(ViewerTransition.Crossed(chapters[1].id, chapters[2].id), resolved, reading),
         )
     }
@@ -131,9 +131,29 @@ class ViewerChapterTransitionTest {
         assertEquals(ViewerChapterCard("Series · c4", null, null), viewerChapterCard(transitions.pending!!, pages, reading))
     }
 
+    @Test fun `a crossing survives its destination restoring a saved page beyond the first (ADR 0254)`() {
+        val transitions = ViewerChapterTransitions()
+        transitions.moved(spot(0, 1))
+        transitions.moved(spot(1, 0, count = 1, complete = false))
+        val crossing = transitions.pending
+        assertNotNull(crossing)
+        transitions.moved(spot(1, 3, count = 6))
+        assertEquals(crossing, transitions.pending)
+        transitions.moved(spot(1, 4, count = 6))
+        assertNull(transitions.pending)
+    }
+
+    @Test fun `leaving a vertical chapter into a paged one shows no card (ADR 0254)`() {
+        val transitions = ViewerChapterTransitions()
+        transitions.moved(spot(0, 1, paged = false))
+        transitions.moved(spot(1, 0))
+        assertNull(transitions.pending)
+    }
+
     @Test fun `missing chapters read as one number or a range`() {
-        assertEquals("Missing chapter 13", (13..13).missingChaptersLabel())
-        assertEquals("Missing chapters 13–14", (13..14).missingChaptersLabel())
+        assertEquals("Missing chapter 13", listOf(13..13).missingChaptersLabel())
+        assertEquals("Missing chapters 13–14", listOf(13..14).missingChaptersLabel())
+        assertEquals("Missing chapters 13, 15–16", listOf(13..13, 15..16).missingChaptersLabel())
     }
 
     @Test fun `a swipe from a chapter's last page shows the card with the missing chapter, which then fades (ADR 0254)`() {

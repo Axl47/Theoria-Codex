@@ -223,7 +223,7 @@ private fun ViewerPostPage(
     }
     ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
     val mode = config.readingModeOf(pageState, frame.uiState.series)
-    val turnable = pageState.swipeMediaCount() > 1 || frame.uiState.series is ViewerSeries.Reading
+    val turnable = viewerTapTurnable(pageState, frame.uiState.series)
     val pageTurn = remember(swipe, mode, turnable) { ViewerPageTurn(mode, swipe::turn).takeIf { turnable } }
     HorizontalPager(
         state = mediaPagerState,

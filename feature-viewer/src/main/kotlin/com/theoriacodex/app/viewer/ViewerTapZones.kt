@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
+import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.domain.model.GalleryReadingMode
 
 internal enum class ViewerTapAction { ToggleChrome, Previous, Next }
@@ -44,6 +45,24 @@ internal fun viewerTapAction(
         ViewerGestureColumn.Trailing -> if (mode.reversed) ViewerTapAction.Previous else ViewerTapAction.Next
     }
 }
+
+internal fun viewerConfirmedTap(
+    press: ViewerTapPress?,
+    tapAt: Offset,
+    size: IntSize,
+    touchSlop: Float,
+    zoomed: Boolean,
+    turnable: Boolean,
+    mode: GalleryReadingMode,
+    chromeVisibleNow: Boolean,
+): ViewerTapAction? {
+    val bound = press?.takeIf { (it.down - tapAt).getDistance() <= touchSlop } ?: return ViewerTapAction.ToggleChrome
+    val action = viewerTapAction(bound, size, touchSlop, reservedBottom = 0f, zoomed = zoomed, turnable = turnable, mode = mode)
+    return action.takeUnless { it == ViewerTapAction.ToggleChrome && bound.chromeVisible && !chromeVisibleNow }
+}
+
+internal fun viewerTapTurnable(page: ViewerPageState, series: ViewerSeries?): Boolean =
+    series is ViewerSeries.Reading || maxOf(page.media.size, page.post.mediaCount ?: 0) >= 2
 
 internal class ViewerTapTracker {
     private var down = Offset.Zero
@@ -87,9 +106,12 @@ internal fun Modifier.viewerTapTracking(tracker: ViewerTapTracker, chromeVisible
             )
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                val pressed = event.changes.filter { it.pressed }
-                pressed.firstOrNull()?.let { tracker.follow(it.position, pressed.size) }
-            } while (pressed.isNotEmpty())
+                val pressed = event.changes.count { it.pressed }
+                event.changes.firstOrNull { it.id == down.id }?.let { change ->
+                    change.historical.forEach { tracker.follow(it.position, maxOf(pressed, 1)) }
+                    tracker.follow(change.position, maxOf(pressed, 1))
+                }
+            } while (pressed > 0)
             tracker.finish()
         }
     }

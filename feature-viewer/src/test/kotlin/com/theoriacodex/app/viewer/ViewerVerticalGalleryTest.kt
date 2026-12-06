@@ -353,7 +353,7 @@ class ViewerVerticalGalleryTest {
 
     @Config(qualifiers = "w411dp-h891dp")
     @Test fun `the Next card names the chapters missing before it (ADR 0254)`() {
-        val reading = ViewerSeries.Reading(GalleryReadingMode.VERTICAL, missingBefore = mapOf(next.id to 3..4))
+        val reading = ViewerSeries.Reading(GalleryReadingMode.VERTICAL, missingBefore = mapOf(next.id to listOf(3..4)))
         state.value = createViewerUiState(ViewerSessionIdentity("missing"), listOf(gallery, next), series = reading)
         show(mapOf(gallery.id to GalleryReadingMode.VERTICAL, next.id to GalleryReadingMode.VERTICAL))
         repeat(10) {

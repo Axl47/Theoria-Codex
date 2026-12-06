@@ -112,6 +112,26 @@ class ViewerTapEdgeGesturesTest {
         }
     }
 
+    @Test fun `a page behind an extensionless address still turns by tap and by TalkBack (ADR 0254)`() {
+        showGallery(url = "https://example.test/pages/1234")
+        tapAt(0.9f)
+        compose.runOnIdle { assertEquals(listOf(ViewerHorizontalSwipeDirection.Next), turns) }
+        val labels = compose.onNodeWithContentDescription("Media actions").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].map { it.label }
+        assertTrue("Next page" in labels && "Previous page" in labels)
+    }
+
+    @Test fun `a move that first passes the touch slop on the lift does not turn (ADR 0254)`() {
+        showGallery()
+        compose.onNodeWithContentDescription("Media actions").performTouchInput {
+            down(Offset(width * 0.9f, height * 0.5f))
+            updatePointerTo(0, Offset(width * 0.9f - 40f, height * 0.5f - 36f))
+            up()
+        }
+        settle()
+        compose.runOnIdle { assertEquals(emptyList<ViewerHorizontalSwipeDirection>(), turns) }
+    }
+
     private fun tapAt(x: Float) {
         compose.onNodeWithContentDescription("Media actions").performTouchInput { click(Offset(width * x, height * 0.5f)) }
         settle()
@@ -122,8 +142,8 @@ class ViewerTapEdgeGesturesTest {
         compose.waitForIdle()
     }
 
-    private fun showGallery(turnable: Boolean = true) {
-        val media = ImageRef("https://example.test/media.jpg", null, "image/jpeg")
+    private fun showGallery(turnable: Boolean = true, url: String = "https://example.test/media.jpg") {
+        val media = ImageRef(url, null, if (url.endsWith(".jpg")) "image/jpeg" else null)
         val post = testPost(full = media, media = listOf(media, media))
         val events = viewerRendererEvents(null, ViewerMediaKey(post.id, 0), 0L, {}, {}, {})
         compose.setContent {

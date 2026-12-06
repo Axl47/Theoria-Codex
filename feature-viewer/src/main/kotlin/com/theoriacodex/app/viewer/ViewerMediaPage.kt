@@ -52,7 +52,6 @@ import com.theoriacodex.app.media.awaitsVideoStream
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
-import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.domain.model.ImageRef
@@ -157,7 +156,7 @@ internal fun ViewerMediaPage(
             FittedSeekJumpFeedbackOverlay(interactions.feedback, overlayAspectRatio, interactions::clearFeedback, Modifier.matchParentSize())
         }
         ViewerMediaGestureLayer(key, kind.seekable, animated, interactions, holdScrub, controls, transform, transformBounds, onTransformChanged, layout,
-            onAction, onInteraction, onToggleChrome, onPassiveInteraction, pageTurn.takeIf { kind == ViewerMediaKind.IMAGE && !animated })
+            onAction, onInteraction, onToggleChrome, onPassiveInteraction, pageTurn.takeIf { !animated && !(mediaIndex == 0 && post.awaitsVideoStream) })
         if (controls.isActive && !layout.pictureInPicture && levelControls != null) {
             ViewerLevelFeedbackOverlay(levelControls, Modifier.matchParentSize())
         }
