@@ -55,15 +55,24 @@ internal class EpisodeDownloads(
         suspend fun first(streams: List<MediaStream>) {
             var held: Throwable? = null
             for (stream in streams.playable().filterNot { it.isDash() }) {
-                progress = Progress(request.onProgress)
                 val failure = runCatchingExceptionsPreservingCancellation { saveStream(stream) }.exceptionOrNull() ?: return
                 when {
-                    failure is NoSpaceLeft || failure is HttpStatusException && failure.expired && !reresolved -> throw failure
-                    failure is NotDownloadable || failure is BodyTooLarge || failure is IllegalArgumentException -> Unit
+                    failure.endsAttempt() -> throw failure
+                    failure.skipsStream() -> Unit
                     else -> held = held ?: failure
                 }
+                progress = Progress(request.onProgress)
             }
             throw held ?: ChapterUnavailable("This episode can't be downloaded")
+        }
+
+        private fun Throwable.endsAttempt(): Boolean =
+            this is NoSpaceLeft || this is SubtitleHeld || this is HttpStatusException && expired && !reresolved
+
+        private fun Throwable.skipsStream(): Boolean = when (this) {
+            is NotDownloadable, is BodyTooLarge, is UnsupportedAddress -> true
+            is HttpStatusException -> permanent && (!expired || gone)
+            else -> false
         }
 
         private suspend fun saveStream(stream: MediaStream) {
@@ -106,8 +115,7 @@ internal class EpisodeDownloads(
                 throw TurnedOutPlaylist(FetchedText(fetched.url, file.readBytes()))
             }
             val mime = containerMime(head) ?: throw NotDownloadable()
-            val tracks = transport.tracks(file) ?: throw NotDownloadable()
-            if (!tracks.video || !tracks.audio && stream.audioTracks.isNotEmpty()) throw NotDownloadable()
+            verify(file, Tracks(video = true, audio = stream.audioTracks.isNotEmpty()))
             return mime
         }
 
@@ -158,18 +166,15 @@ internal class EpisodeDownloads(
         }
 
         private suspend fun segment(stream: MediaStream, part: HlsFile, file: File, keys: Keys) {
-            val (url, range, key, sequence) = when (part) {
-                is HlsFile.Init -> Quad(part.init.url, part.init.range, part.init.key, 0L)
-                is HlsFile.Segment -> Quad(part.segment.url, part.segment.range, part.segment.key, part.segment.sequence)
-            }
+            val key = part.key
             retried {
                 file.delete()
                 if (key == null) {
-                    transport.file(url, stream.headers, file, range)
+                    transport.file(part.url, stream.headers, file, part.range)
                 } else {
                     val raw = File(file.parentFile, "${file.name}.encrypted").apply { delete() }
-                    transport.file(url, stream.headers, raw, range)
-                    decryptAes128(raw, file, keys.bytes(key.url), hlsIv(key.iv, sequence))
+                    transport.file(part.url, stream.headers, raw, part.range)
+                    decryptAes128(raw, file, keys.bytes(key.url), hlsIv(key.iv, part.sequence))
                     raw.delete()
                 }
             }
@@ -195,15 +200,17 @@ internal class EpisodeDownloads(
             retried { transport.text(track.url, stream.headers, SUBTITLE_MAX_BYTES) }
         } catch (error: HttpStatusException) {
             when {
-                !error.expired || !reresolved -> throw error
-                error.code == HTTP_NOT_FOUND || error.code == HTTP_GONE -> null
-                else -> throw IOException("A subtitle is still refused after resolving the episode again", error)
+                error.expired && !reresolved -> throw error
+                error.gone || error.permanent && !error.expired -> null
+                else -> throw SubtitleHeld(error)
             }
         } catch (_: BodyTooLarge) {
             Diagnostics.report("series", "A subtitle was too large to save")
             null
-        } catch (_: IllegalArgumentException) {
+        } catch (_: UnsupportedAddress) {
             null
+        } catch (failure: TransitFailed) {
+            throw SubtitleHeld(failure)
         }
 
         private suspend fun save(media: List<ImageRef>, subtitles: List<Subtitle>, tasks: IdentityHashMap<ImageRef, suspend (File) -> String>, parallel: Int) {
@@ -249,11 +256,11 @@ internal class EpisodeDownloads(
 
     private class Tracks(val video: Boolean, val audio: Boolean)
 
-    private data class Quad(val url: String, val range: LongRange?, val key: HlsKey?, val sequence: Long)
-
     private class Subtitle(val track: MediaTrack, val mime: String, val bytes: ByteArray)
 
     private class TurnedOutPlaylist(val body: FetchedText) : IOException("The stream is a playlist")
+
+    private class SubtitleHeld(cause: IOException) : IOException("A subtitle could not be fetched", cause)
 
     companion object {
         const val SPACE_MARGIN_BYTES = 64L * 1024 * 1024
@@ -265,19 +272,23 @@ internal class EpisodeDownloads(
         private const val HEAD_BYTES = 64
         private const val PARALLEL_SEGMENTS = 3
         private const val PROGRESS_STEP = 0.01f
-        private const val HTTP_NOT_FOUND = 404
-        private const val HTTP_GONE = 410
     }
 }
 
 internal class NotDownloadable : IOException("This stream can't be downloaded")
 
-internal suspend fun <T> spaceChecked(transport: SeriesTransport, block: suspend () -> T): T = try {
-    block()
-} catch (full: NoSpaceLeft) {
-    throw full
-} catch (error: IOException) {
-    if (transport.freeBytes() < EpisodeDownloads.SPACE_MARGIN_BYTES) throw NoSpaceLeft() else throw error
+internal suspend fun <T> spaceChecked(transport: SeriesTransport, block: suspend () -> T): T {
+    if (transport.freeBytes() < EpisodeDownloads.SPACE_MARGIN_BYTES) throw NoSpaceLeft()
+    return try {
+        block()
+    } catch (error: IOException) {
+        if (error.mayBeFullDisk() && transport.freeBytes() < EpisodeDownloads.SPACE_MARGIN_BYTES) throw NoSpaceLeft() else throw error
+    }
+}
+
+private fun IOException.mayBeFullDisk(): Boolean = when (this) {
+    is NoSpaceLeft, is TransitFailed, is HttpStatusException, is ChapterUnavailable, is NotDownloadable, is BodyTooLarge, is UnsupportedAddress -> false
+    else -> true
 }
 
 internal suspend fun <T> downloadAttempts(retryDelay: Duration, retryable: (Throwable) -> Boolean, block: suspend () -> T): T {
@@ -291,8 +302,8 @@ internal suspend fun <T> downloadAttempts(retryDelay: Duration, retryable: (Thro
 internal const val DOWNLOAD_ATTEMPTS = 3
 
 internal fun retryableDownloadFailure(error: Throwable): Boolean = when (error) {
-    is HttpStatusException -> !error.expired
-    is NoSpaceLeft, is NotDownloadable, is BodyTooLarge, is ChapterUnavailable, is IllegalArgumentException -> false
+    is HttpStatusException -> !error.expired && !error.permanent
+    is NoSpaceLeft, is NotDownloadable, is BodyTooLarge, is ChapterUnavailable, is UnsupportedAddress -> false
     else -> true
 }
 

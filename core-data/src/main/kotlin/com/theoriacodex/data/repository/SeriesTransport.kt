@@ -34,10 +34,22 @@ class FetchedText(val url: String, val bytes: ByteArray) {
 class HttpStatusException(val code: Int, url: String) : IOException("HTTP $code for $url") {
     val expired: Boolean get() = code in EXPIRED_STATUSES
 
+    val gone: Boolean get() = code == NOT_FOUND || code == GONE
+
+    val permanent: Boolean get() = code in CLIENT_ERRORS && code !in TRANSIENT_CLIENT_ERRORS
+
     private companion object {
-        val EXPIRED_STATUSES = setOf(401, 403, 404, 410)
+        const val NOT_FOUND = 404
+        const val GONE = 410
+        val EXPIRED_STATUSES = setOf(401, 403, NOT_FOUND, GONE)
+        val CLIENT_ERRORS = 400..499
+        val TRANSIENT_CLIENT_ERRORS = setOf(408, 429)
     }
 }
+
+class TransitFailed(cause: IOException) : IOException(cause.message, cause)
+
+class UnsupportedAddress(url: String) : IOException("$url can't be fetched")
 
 class NoSpaceLeft : IOException("There is not enough free space")
 

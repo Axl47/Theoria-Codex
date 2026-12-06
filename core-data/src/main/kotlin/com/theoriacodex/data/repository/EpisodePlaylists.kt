@@ -42,13 +42,25 @@ internal fun HlsMedia.downloadable(): Boolean = ended && !protected && !gaps && 
 
 internal sealed interface HlsFile {
     val mime: String
+    val url: String
+    val range: LongRange?
+    val key: HlsKey?
+    val sequence: Long
 
     data class Init(val init: HlsInit) : HlsFile {
         override val mime: String get() = INIT_MIME
+        override val url: String get() = init.url
+        override val range: LongRange? get() = init.range
+        override val key: HlsKey? get() = init.key
+        override val sequence: Long get() = 0L
     }
 
     data class Segment(val segment: HlsSegment) : HlsFile {
         override val mime: String get() = segmentMime(segment)
+        override val url: String get() = segment.url
+        override val range: LongRange? get() = segment.range
+        override val key: HlsKey? get() = segment.key
+        override val sequence: Long get() = segment.sequence
     }
 }
 

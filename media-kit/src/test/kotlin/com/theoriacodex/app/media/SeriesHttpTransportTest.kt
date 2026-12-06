@@ -185,7 +185,7 @@ class SeriesHttpTransportTest {
         assertEquals(first.discontinuity + 1, second.discontinuity)
     }
 
-    @Test fun `a live, sample-encrypted, foreign-key or gapped playlist says so (ADR 0252)`() {
+    @Test fun `a live, VOD, sample-encrypted, foreign-key or gapped playlist says so (ADR 0252)`() {
         val live = transport().playlist("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n", "https://cdn.test/live.m3u8") as HlsMedia
         val sampled = transport().playlist(
             "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://key\",KEYFORMAT=\"identity\"\n#EXTINF:4.0,\na.ts\n#EXT-X-ENDLIST\n",
@@ -201,7 +201,10 @@ class SeriesHttpTransportTest {
             "https://cdn.test/gap.m3u8",
         ) as HlsMedia
 
+        val vod = transport().playlist("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n", "https://cdn.test/vod.m3u8") as HlsMedia
+
         assertFalse(live.ended)
+        assertTrue(vod.ended)
         assertTrue(sampled.protected)
         assertTrue(foreign.protected)
         assertTrue(gapped.gaps)

@@ -282,6 +282,7 @@ class SeriesDownloads(
                     Outcome.NO_SPACE -> {
                         failed += chapter
                         noSpace = true
+                        break
                     }
                     Outcome.SOURCE_OFF -> {
                         held.sources += source

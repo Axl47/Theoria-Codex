@@ -26,15 +26,19 @@ import com.theoriacodex.data.repository.HlsSegment
 import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
 import com.theoriacodex.data.repository.SeriesTransport
+import com.theoriacodex.data.repository.TransitFailed
+import com.theoriacodex.data.repository.UnsupportedAddress
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 
 class SeriesHttpTransport(private val client: OkHttpClient, private val storage: File) : SeriesTransport {
@@ -57,10 +61,10 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         range: LongRange?,
         onBytes: suspend (done: Long, total: Long?) -> Unit,
     ): FetchedFile = withContext(Dispatchers.IO) {
-        val request = mediaRequest(url, headers.filterKeys { !it.equals("Range", ignoreCase = true) }).newBuilder()
+        val request = request(url, headers.filterKeys { !it.equals("Range", ignoreCase = true) }).newBuilder()
             .apply { range?.let { header("Range", "bytes=${it.first}-${it.last}") } }
             .build()
-        client.withResponse(request) { response ->
+        transit(request) { response ->
             if (!response.isSuccessful) throw HttpStatusException(response.code, url)
             val window = window(response, range)
             onBytes(0L, window.total)
@@ -71,7 +75,7 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     }
 
     override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText = withContext(Dispatchers.IO) {
-        client.withResponse(mediaRequest(url, headers)) { response ->
+        transit(request(url, headers)) { response ->
             if (!response.isSuccessful) throw HttpStatusException(response.code, url)
             if (response.body.contentLength() > maxBytes) throw BodyTooLarge(url)
             val bytes = response.body.byteStream().use { it.readNBytes(maxBytes + 1) }
@@ -111,8 +115,8 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     private suspend fun copy(body: InputStream, into: File, window: Window, onBytes: suspend (Long, Long?) -> Unit): Long {
         val written = body.use { input ->
             if (window.skip > 0L) input.skipNBytes(window.skip)
-            FileOutputStream(into).use { output ->
-                pump(input, output, window.total, onBytes).also { output.fd.sync() }
+            local { FileOutputStream(into) }.use { output ->
+                pump(input, output, window.total, onBytes).also { local { output.fd.sync() } }
             }
         }
         onBytes(written, window.total)
@@ -128,7 +132,7 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
             val limit = total?.let { minOf(buffer.size.toLong(), it - written).toInt() } ?: buffer.size
             val count = input.read(buffer, 0, limit)
             if (count <= 0) break
-            output.write(buffer, 0, count)
+            local { output.write(buffer, 0, count) }
             written += count
             if (written - reported >= REPORT_BYTES) {
                 reported = written
@@ -137,6 +141,32 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         }
         return written
     }
+
+    private suspend fun <T> transit(request: Request, block: suspend CoroutineScope.(Response) -> T): T = try {
+        client.withResponse(request, block)
+    } catch (write: LocalWrite) {
+        throw write.failure
+    } catch (status: HttpStatusException) {
+        throw status
+    } catch (large: BodyTooLarge) {
+        throw large
+    } catch (failure: IOException) {
+        throw TransitFailed(failure)
+    }
+
+    private fun request(url: String, headers: Map<String, String>): Request = try {
+        mediaRequest(url, headers)
+    } catch (_: IllegalArgumentException) {
+        throw UnsupportedAddress(url)
+    }
+
+    private inline fun <T> local(block: () -> T): T = try {
+        block()
+    } catch (failure: IOException) {
+        throw LocalWrite(failure)
+    }
+
+    private class LocalWrite(val failure: IOException) : IOException(failure)
 
     private fun window(response: Response, range: LongRange?): Window {
         val partial = response.code == HTTP_PARTIAL
@@ -219,7 +249,7 @@ private fun HlsMediaPlaylist.toModel(unsupportedKeys: Boolean): HlsMedia {
                 key = key(segment),
             )
         },
-        ended = hasEndTag,
+        ended = hasEndTag || playlistType == HlsMediaPlaylist.PLAYLIST_TYPE_VOD,
         protected = unsupportedKeys || protectionSchemes != null || segments.any { it.drmInitData != null },
         gaps = segments.any { it.hasGapTag },
     )

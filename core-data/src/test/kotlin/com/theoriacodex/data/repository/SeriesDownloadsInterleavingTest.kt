@@ -96,7 +96,6 @@ class SeriesDownloadsInterleavingTest {
                     onBytes: suspend (done: Long, total: Long?) -> Unit,
                 ): FetchedFile {
                     val body = body(url)
-                    free = Long.MAX_VALUE
                     onBytes(0L, body.size.toLong())
                     append(into, body.copyOfRange(0, body.size / 2))
                     val gate = Gate(entryOf(url)).also { gates += it }
@@ -114,7 +113,7 @@ class SeriesDownloadsInterleavingTest {
                     return FetchedFile(url)
                 }
 
-                override fun freeBytes(): Long = free
+                override fun freeBytes(): Long = free.also { free = Long.MAX_VALUE }
             }
             val downloads = SeriesDownloads(
                 store = store,
