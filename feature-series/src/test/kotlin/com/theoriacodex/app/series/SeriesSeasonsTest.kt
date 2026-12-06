@@ -127,6 +127,25 @@ class SeriesSeasonsTest {
     }
 
     @Test
+    fun `Next unwatched in the season Continue is in starts at Continue, not at an episode started earlier (ADR 0256)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val finale = episode("/s/1\n/e/3", "Season 1", order = 6, number = 3f, read = true)
+        val later = (1..6).map { number -> episode("/s/2\n/e/$number", "Season 2", order = 6 - number, number = number.toFloat(), position = if (number == 4) 30 else 0) }
+        val repository = Restored(StoredSeries(Series(id, "Show"), followed = true, lastOpenedEntry = finale.entry.address), later.reversed() + finale)
+        val downloads = testDownloads(folder, repository, StandardTestDispatcher(testScheduler))
+        val page = page(SavedStateHandle(), downloads, repository)
+        val collecting = launch { page.state.collect {} }
+        advanceUntilIdle()
+
+        page.selectSeason("Season 2")
+        advanceUntilIdle()
+        page.download(DownloadChoice.NEXT_UNREAD, page.state.value.seasons.addresses)
+        advanceUntilIdle()
+        assertEquals(later.take(5).addresses().toSet(), downloads.states(id).first().keys)
+        collecting.cancel()
+    }
+
+    @Test
     fun `a delete acts on the season its menu showed even if the selection changes before the tap (ADR 0256)`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val downloads = testDownloads(folder, repository, StandardTestDispatcher(testScheduler))
