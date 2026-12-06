@@ -5,7 +5,6 @@ import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
-import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.InMemoryLikesRepository
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
@@ -139,27 +138,13 @@ class ForYouCoordinatorTest {
         assertEquals(SortMode.POPULAR, query.sort)
     }
 
-    @Test fun `a snoozed tag leaves out every interest and trending seed that holds it, and Stills only asks for any media`() = runTest {
-        val interests = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
-        val snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "Cloud"))
-        val lanes = interests.lanes(request(interests).copy(snoozed = snoozed, media = ForYouMedia.Stills))
-        assertTrue(lanes.isNotEmpty() && lanes.none { "cloud" in it.tags })
-        assertEquals(MediaFilter.ANY, lanes.first().let { requireNotNull(it.cursor.queriesBySource[it.source]) }.media)
+    @Test fun `Stills only asks every lane's query for any media (ADR 0249)`() = runTest {
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
 
-        val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf("sky", "sea", "sand", "snow").map { TagSuggestion(it, "tag", null) } }
-        val cold = testForYouCoordinator(registryOf(adapter))
-        val trending = cold.lanes(request(cold).copy(snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "sea"))))
-        assertEquals(listOf(listOf("sky"), listOf("sand")), trending.map { it.tags })
-    }
+        val lanes = service.lanes(request(service).copy(media = ForYouMedia.Stills))
 
-    @Test fun `snoozing every interest lane gives no lanes, not the trending ones (ADR 0249)`() = runTest {
-        val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf(TagSuggestion("sky", "tag", null)) }
-        val service = testForYouCoordinator(registryOf(adapter), likesRepository = liked(SourceKey.GELBOORU, "cloud"))
-
-        val lanes = service.lanes(request(service).copy(snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "cloud"))))
-
-        assertTrue(lanes.isEmpty())
-        assertEquals(0, adapter.trendingRequests)
+        assertTrue(lanes.isNotEmpty())
+        assertTrue(lanes.all { requireNotNull(it.cursor.queriesBySource[it.source]).media == MediaFilter.ANY })
     }
 
     @Test fun `a Codex lane owns the query an interest lane would also run (ADR 0249)`() = runTest {

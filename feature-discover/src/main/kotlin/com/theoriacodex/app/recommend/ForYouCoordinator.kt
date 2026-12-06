@@ -49,7 +49,7 @@ class ForYouCoordinator(
     }
 
     override fun takeCodexSeed(profileId: String): CodexLaneSeed? =
-        pendingCodexSeed.getAndUpdate { null }?.takeIf { it.profileId == profileId }
+        pendingCodexSeed.getAndUpdate { pending -> pending.takeUnless { it?.profileId == profileId } }?.takeIf { it.profileId == profileId }
 
     override suspend fun lanes(request: ForYouFeedRequest): List<ForYouLane> = lanes.load(request)
 

@@ -4,6 +4,7 @@ import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.app.source.inPresentationOrder
+import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.mapConcurrent
@@ -35,24 +36,22 @@ internal class ForYouLanesLoader(
             .inPresentationOrder()
         val profile = request.settings.activeProfileId
         val blocked = request.blocked()
-        val hiddenTag = { seed: LaneSeed -> blocked.hidesSeed(seed.source, seed.tags) }
-        val snoozed = { seed: LaneSeed -> seed.tags.matchesDial(seed.source, request.snoozed) }
-        val codex = codexLanes(request.codex, sources, { hiddenTag(it) || snoozed(it) }, request)
+        val codex = codexLanes(request.codex, sources, blocked, request)
         val owned = codex.mapTo(mutableSetOf()) { it.queryKey() }
-        val interests = interestSeeds(sources, profile, hiddenTag)
-        val seeds = interests.ifEmpty { trendingSeeds(sources, hiddenTag) }
+        val interests = interestSeeds(sources, profile, blocked)
+        val seeds = interests.ifEmpty { trendingSeeds(sources, blocked) }
         val planned = seeds.filterNot { LaneKey(it.source, it.tags.mapTo(mutableSetOf(), ::normalizeMatchToken)) in owned }
-            .inTurnBySource().take(LANE_LIMIT).filterNot(snoozed).map { (source, tags) -> lane(source, tags, request) }
+            .inTurnBySource().take(LANE_LIMIT).map { (source, tags) -> lane(source, tags, request) }
         codex + planned
     }
 
     private suspend fun codexLanes(
         seed: CodexLaneSeed?,
         sources: List<SourceKey>,
-        skipped: (LaneSeed) -> Boolean,
+        blocked: List<ForYouBlacklistEntry>,
         request: ForYouFeedRequest,
     ): List<ForYouLane> {
-        val wanted = seed?.lanes.orEmpty().filter { it.source in sources && !skipped(LaneSeed(it.source, listOf(it.tag))) }
+        val wanted = seed?.lanes.orEmpty().filter { it.source in sources && !blocked.hidesSeed(it.source, listOf(it.tag)) }
         val providerCounts = wanted.groupBy({ it.source }, { it.tag }).entries.toList()
             .mapConcurrent { (source, tags) -> source to counts.fetch(source, tags) }.toMap()
         return wanted.filter { providerCounts[it.source]?.get(it.tag) != 0 }
@@ -62,14 +61,14 @@ internal class ForYouLanesLoader(
     private suspend fun interestSeeds(
         sources: List<SourceKey>,
         profile: String,
-        skipped: (LaneSeed) -> Boolean,
+        blocked: List<ForYouBlacklistEntry>,
     ): List<LaneSeed> {
         val affinity = tagAffinity(profile).agedTo(clock())
         if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return emptyList()
         val training = crossSourceTraining(affinity.liked, store)
         return sources.mapConcurrent { source ->
             availableInterests(source, training, affinity).map { LaneSeed(source, it.tags) }
-        }.flatten().filterNot(skipped)
+        }.flatten().filterNot { blocked.hidesSeed(it.source, it.tags) }
     }
 
     private suspend fun availableInterests(source: SourceKey, training: CrossSourceTraining, affinity: TagAffinityInputs): List<ForYouInterest> {
@@ -91,10 +90,10 @@ internal class ForYouLanesLoader(
         return emptyList()
     }
 
-    private suspend fun trendingSeeds(sources: List<SourceKey>, skipped: (LaneSeed) -> Boolean): List<LaneSeed> =
+    private suspend fun trendingSeeds(sources: List<SourceKey>, blocked: List<ForYouBlacklistEntry>): List<LaneSeed> =
         sources.mapConcurrent { source ->
             trendingTags(source).filterNot { isFileTag(normalizeMatchToken(it)) }.map { LaneSeed(source, listOf(it)) }
-                .filterNot(skipped).take(TRENDING_LANES_PER_SOURCE)
+                .filterNot { blocked.hidesSeed(it.source, it.tags) }.take(TRENDING_LANES_PER_SOURCE)
         }.flatten()
 
     private suspend fun trendingTags(source: SourceKey): List<String> {

@@ -3,7 +3,6 @@ package com.theoriacodex.app.recommend
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.data.repository.AppSettings
-import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
@@ -18,7 +17,6 @@ data class ForYouFeedRequest(
     val selectedSource: SourceKey?,
     val sortMode: SortMode,
     val media: ForYouMedia = ForYouMedia.Any,
-    val snoozed: Set<ForYouLaneDialKey> = emptySet(),
     val codex: CodexLaneSeed? = null,
 )
 

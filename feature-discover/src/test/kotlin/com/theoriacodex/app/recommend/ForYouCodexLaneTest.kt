@@ -69,12 +69,12 @@ class ForYouCodexLaneTest {
         assertEquals(0, engine.remembered)
     }
 
-    @Test fun `the seed is taken once and a seed for another profile is dropped (ADR 0249)`() {
+    @Test fun `the seed is taken once, and a seed for another profile stays pending for that profile (ADR 0249)`() {
         lanes.pendingSeed = seed(profileId = "someone else")
         val owner = owner().also { it.synchronize(deckEnvironment()) }
 
         assertEquals(listOf("a", "b"), owner.labels)
-        assertNull(lanes.pendingSeed)
+        assertEquals(seed(profileId = "someone else"), lanes.pendingSeed)
 
         lanes.pendingSeed = seed()
         owner.synchronize(deckEnvironment())
@@ -120,16 +120,14 @@ class ForYouCodexLaneTest {
         assertEquals(listOf("Bears", "a", "b"), owner.labels)
     }
 
-    @Test fun `Show less softens a Codex lane to a quarter of its weight and Snooze removes it, without a hidden tag`() {
+    @Test fun `Show less softens a Codex lane to a quarter of its weight, without a hidden tag`() {
         lanes.pendingSeed = seed()
         val owner = owner().also { it.synchronize(deckEnvironment()) }
         assertEquals(false, owner.state.value.lanes.first().softened)
 
         owner.showLess(codexLaneId)
         assertEquals(true, owner.state.value.lanes.first { it.laneId == codexLaneId }.softened)
-
-        owner.snooze(codexLaneId)
-        assertEquals(listOf("a", "b"), owner.labels)
+        assertEquals(listOf("Foxes", "a", "b"), owner.labels)
     }
 
     @Test fun `the pill opens the tag trail named after the tag, not the Codex`() {

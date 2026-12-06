@@ -39,16 +39,7 @@ data class ForYouLaneDialKey(val source: SourceKey, val tag: String) {
     }
 }
 
-data class ForYouLaneDials(
-    val showLess: Set<ForYouLaneDialKey> = emptySet(),
-    val snoozedUntil: Map<ForYouLaneDialKey, Long> = emptyMap(),
-) {
-    fun snoozedAt(now: Long): Set<ForYouLaneDialKey> = snoozedUntil.filterValues { it > now }.keys
-
-    internal fun at(now: Long) = copy(snoozedUntil = snoozedUntil.filterValues { it > now })
-
-    internal val empty: Boolean get() = showLess.isEmpty() && snoozedUntil.isEmpty()
-}
+data class ForYouLaneDials(val showLess: Set<ForYouLaneDialKey> = emptySet())
 
 interface ForYouLaneDialsRepository {
     fun observe(profileId: String): Flow<ForYouLaneDials>
@@ -69,19 +60,17 @@ class FileBackedForYouLaneDialsRepository private constructor(repository: ForYou
     constructor(
         baseDirectory: File,
         isRetired: (profileId: String) -> Boolean = { false },
-        now: () -> Long = System::currentTimeMillis,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         recoveryRegistry: FileStoreRecoveryRegistry = FileStoreRecoveryRegistry(),
-    ) : this(fileBackedDials(baseDirectory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME), isRetired, now, ioDispatcher, recoveryRegistry))
+    ) : this(fileBackedDials(baseDirectory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME), isRetired, ioDispatcher, recoveryRegistry))
 }
 
-class InMemoryForYouLaneDialsRepository(now: () -> Long = System::currentTimeMillis) :
-    ForYouLaneDialsRepository by CellForYouLaneDialsRepository(MemoryStateCell(emptyMap()), { false }, now)
+class InMemoryForYouLaneDialsRepository :
+    ForYouLaneDialsRepository by CellForYouLaneDialsRepository(MemoryStateCell(emptyMap()), { false })
 
 private fun fileBackedDials(
     file: File,
     isRetired: (String) -> Boolean,
-    now: () -> Long,
     ioDispatcher: CoroutineDispatcher,
     recoveryRegistry: FileStoreRecoveryRegistry,
 ): ForYouLaneDialsRepository {
@@ -93,13 +82,12 @@ private fun fileBackedDials(
         },
         write = { profiles -> store.write(file, encodeLaneDials(profiles), ForYouLaneDialsFile.serializer()) },
     )
-    return CellForYouLaneDialsRepository(cell, isRetired, now)
+    return CellForYouLaneDialsRepository(cell, isRetired)
 }
 
 internal class CellForYouLaneDialsRepository(
     private val cell: StateCell<Map<String, ForYouLaneDials>>,
     private val isRetired: (String) -> Boolean,
-    private val now: () -> Long,
 ) : ForYouLaneDialsRepository {
     private val written = MutableStateFlow(0)
 
@@ -116,9 +104,8 @@ internal class CellForYouLaneDialsRepository(
     override suspend fun update(profileId: String, transform: (ForYouLaneDials) -> ForYouLaneDials) = changing {
         cell.update { profiles ->
             if (isRetired(profileId)) return@update profiles
-            val at = now()
             val changed = profiles + (profileId to transform(profiles[profileId] ?: ForYouLaneDials()))
-            changed.mapValues { (_, dials) -> dials.at(at) }.filterValues { !it.empty }
+            changed.filterValues { it.showLess.isNotEmpty() }
         }
     }
 
@@ -144,20 +131,12 @@ internal data class ForYouLaneDialsFile(
 @Serializable
 internal data class ForYouLaneDialsRecord(
     @SerialName("showLess") val showLess: List<ForYouLaneDialRecord> = emptyList(),
-    @SerialName("snoozed") val snoozed: List<ForYouLaneSnoozeRecord> = emptyList(),
 )
 
 @Serializable
 internal data class ForYouLaneDialRecord(
     @SerialName("source") val source: String,
     @SerialName("tag") val tag: String,
-)
-
-@Serializable
-internal data class ForYouLaneSnoozeRecord(
-    @SerialName("source") val source: String,
-    @SerialName("tag") val tag: String,
-    @SerialName("until") val until: Long,
 )
 
 internal object VersionedLaneDialsFile : KSerializer<ForYouLaneDialsFile> {
@@ -178,11 +157,8 @@ internal object VersionedLaneDialsFile : KSerializer<ForYouLaneDialsFile> {
 
 internal fun decodeLaneDials(file: ForYouLaneDialsFile): Map<String, ForYouLaneDials> {
     return file.profiles.mapValues { (_, record) ->
-        ForYouLaneDials(
-            showLess = record.showLess.mapNotNullTo(mutableSetOf()) { dialKey(it.source, it.tag) },
-            snoozedUntil = record.snoozed.mapNotNull { dial -> dialKey(dial.source, dial.tag)?.let { it to dial.until } }.toMap(),
-        )
-    }.filterValues { !it.empty }
+        ForYouLaneDials(showLess = record.showLess.mapNotNullTo(mutableSetOf()) { dialKey(it.source, it.tag) })
+    }.filterValues { it.showLess.isNotEmpty() }
 }
 
 private fun dialKey(source: String, tag: String): ForYouLaneDialKey? =
@@ -192,8 +168,6 @@ private fun encodeLaneDials(profiles: Map<String, ForYouLaneDials>) = ForYouLane
     profiles = profiles.toSortedMap().mapValues { (_, dials) ->
         ForYouLaneDialsRecord(
             showLess = dials.showLess.sortedWith(KEY_ORDER).map { ForYouLaneDialRecord(it.source.id, it.tag) },
-            snoozed = dials.snoozedUntil.entries.sortedWith(compareBy(KEY_ORDER) { it.key })
-                .map { (key, until) -> ForYouLaneSnoozeRecord(key.source.id, key.tag, until) },
         )
     },
 )

@@ -91,7 +91,8 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
             codexSeeds.value = seed
         }
 
-    override fun takeCodexSeed(profileId: String): CodexLaneSeed? = codexSeeds.getAndUpdate { null }?.takeIf { it.profileId == profileId }
+    override fun takeCodexSeed(profileId: String): CodexLaneSeed? =
+        codexSeeds.getAndUpdate { pending -> pending.takeUnless { it?.profileId == profileId } }?.takeIf { it.profileId == profileId }
 
     override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = lastDeck
 
@@ -104,9 +105,9 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
         val hidden = request.settings.forYouBlacklistByProfile[request.settings.activeProfileId].orEmpty()
         planned += request
         val codex = request.codex?.lanes.orEmpty().map { listOf(it.tag) }
-            .filterNot { hidden.hidesSeed(DECK_SOURCE, it) || it.matchesDial(DECK_SOURCE, request.snoozed) }
+            .filterNot { hidden.hidesSeed(DECK_SOURCE, it) }
             .map { tags -> lane(tags).copy(codexId = request.codex?.codexId, codexName = request.codex?.name) }
-        return codex + tags.map { it.split('+') }.filterNot { hidden.hidesSeed(DECK_SOURCE, it) || it.matchesDial(DECK_SOURCE, request.snoozed) }.map(::lane)
+        return codex + tags.map { it.split('+') }.filterNot { hidden.hidesSeed(DECK_SOURCE, it) }.map(::lane)
     }
 
     private fun lane(tags: List<String>): ForYouLane {
@@ -216,11 +217,10 @@ internal fun deckWiring(
     pictures: PictureTags = PictureTags.None,
     clock: () -> Long = AtomicLong()::incrementAndGet,
     reconnections: Flow<Unit> = emptyFlow(),
-    dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(clock),
-    related: RelatedPostsLoading = NoRelatedPosts,
+    dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
     likeness: PictureLikeness = PictureLikeness.None,
 ) = ForYouDeckWiring(
-    actions, quickSave, trails::open, related, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
+    actions, quickSave, trails::open, NoRelatedPosts, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
     copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials, likeness = likeness,
 )
 
