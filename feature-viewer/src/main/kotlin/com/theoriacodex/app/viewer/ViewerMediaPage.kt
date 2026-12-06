@@ -52,9 +52,13 @@ import com.theoriacodex.app.media.awaitsVideoStream
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
+import com.theoriacodex.app.viewer.state.ViewerMediaKind
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+
+internal class ViewerPageTurn(val mode: GalleryReadingMode, val go: (ViewerHorizontalSwipeDirection) -> Unit)
 
 internal data class ViewerMediaLayout(
     val edgeToEdge: Boolean,
@@ -104,6 +108,7 @@ internal fun ViewerMediaPage(
     returnProgress: () -> Float = { 0f },
     dismissDrag: ViewerDismissDrag? = null,
     onPassiveInteraction: () -> Unit = {},
+    pageTurn: ViewerPageTurn? = null,
 ) {
     val key = ViewerMediaKey(post.id, mediaIndex)
     val kind = remember(post, media, pixivUgoiraClient != null) { viewerRendererMediaKind(post, media, pixivUgoiraClient != null) }
@@ -151,8 +156,8 @@ internal fun ViewerMediaPage(
             }
             FittedSeekJumpFeedbackOverlay(interactions.feedback, overlayAspectRatio, interactions::clearFeedback, Modifier.matchParentSize())
         }
-        ViewerMediaGestureLayer(key, kind.seekable, animated, interactions, holdScrub, controls,
-            transform, transformBounds, onTransformChanged, layout, onAction, onInteraction, onToggleChrome, onPassiveInteraction)
+        ViewerMediaGestureLayer(key, kind.seekable, animated, interactions, holdScrub, controls, transform, transformBounds, onTransformChanged, layout,
+            onAction, onInteraction, onToggleChrome, onPassiveInteraction, pageTurn.takeIf { kind == ViewerMediaKind.IMAGE && !animated })
         if (controls.isActive && !layout.pictureInPicture && levelControls != null) {
             ViewerLevelFeedbackOverlay(levelControls, Modifier.matchParentSize())
         }
@@ -204,7 +209,7 @@ private fun ViewerMediaGestureLayer(
     interactions: ViewerMediaInteractions, holdScrub: ViewerHoldScrub?, controls: ViewerRendererControls,
     transform: State<ViewerTransformState>, bounds: ViewerTransformBounds, onTransformChanged: (ViewerTransformState) -> Unit,
     layout: ViewerMediaLayout, onAction: (ViewerAction) -> Unit, onInteraction: () -> Unit,
-    onToggleChrome: () -> Unit, onPassiveInteraction: () -> Unit,
+    onToggleChrome: () -> Unit, onPassiveInteraction: () -> Unit, pageTurn: ViewerPageTurn?,
 ) {
     val zoomed by remember(transform) { derivedStateOf { transform.value.isZoomed } }
     val currentOnTransformChanged by rememberUpdatedState(onTransformChanged)
@@ -241,7 +246,9 @@ private fun ViewerMediaGestureLayer(
                 interactions.holdingSpeed = holding
                 holdScrub?.holding = holding
             } else null,
+            turn = pageTurn?.go,
         ),
+        readingMode = pageTurn?.mode ?: GalleryReadingMode.LEFT_TO_RIGHT,
     )
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()

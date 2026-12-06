@@ -86,6 +86,7 @@ internal fun ViewerPostPagerSurface(
                 viewerGestureHandler(
                     swipe, dismissDrag, screen, controls, haptics, flingVelocity, scope, frame.uiState.controls.slideshow,
                     openNextChapter = nextPostOpener(frame.navigation.currentIndex, frame, swipe, config).takeIf { vertical && frame.reading },
+                    verticalSeries = vertical && frame.reading,
                 ),
             )
             .graphicsLayer { translationX = swipe.edgeOffset },
@@ -120,6 +121,7 @@ private fun viewerGestureHandler(
     scope: CoroutineScope,
     slideshowRunning: Boolean,
     openNextChapter: (() -> Unit)?,
+    verticalSeries: Boolean,
 ) = object : ViewerGestureHandler {
     override fun onPress() {
         if (slideshowRunning) controls.stopSlideshow()
@@ -136,7 +138,10 @@ private fun viewerGestureHandler(
         if (viewerDismissCommits(dismissDrag.progress, velocityY, flingVelocity)) controls.requestDismiss()
     }
     override fun onInfoSwipe() {
-        if (openNextChapter != null) return openNextChapter()
+        if (verticalSeries) {
+            openNextChapter?.invoke()
+            return
+        }
         controls.setInfoSheetVisible(true)
         controls.markInteraction()
     }
@@ -217,10 +222,13 @@ private fun ViewerPostPage(
         onDispose { if (screen.mediaPagers[post.id] === mediaPagerState) screen.mediaPagers.remove(post.id) }
     }
     ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
+    val mode = config.readingModeOf(pageState, frame.uiState.series)
+    val turnable = pageState.swipeMediaCount() > 1 || frame.uiState.series is ViewerSeries.Reading
+    val pageTurn = remember(swipe, mode, turnable) { ViewerPageTurn(mode, swipe::turn).takeIf { turnable } }
     HorizontalPager(
         state = mediaPagerState,
         userScrollEnabled = false,
-        reverseLayout = config.readingModeOf(pageState, frame.uiState.series).reversed,
+        reverseLayout = mode.reversed,
         modifier = Modifier.fillMaxSize(),
     ) { mediaPage ->
         val media = postMedia[mediaPage].ref
@@ -255,6 +263,7 @@ private fun ViewerPostPage(
             onToggleChrome = { controls.toggleChrome() },
             imageSession = screen.imageSession,
             onRequestMediaRecovery = host.onRequestMediaRecovery,
+            pageTurn = pageTurn,
         )
     }
 }

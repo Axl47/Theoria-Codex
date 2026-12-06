@@ -170,7 +170,7 @@ internal fun WarmViewerPageThumbnails(postId: PostId, items: List<ViewerMediaOve
     val context = LocalContext.current
     val currentPage by rememberUpdatedState(mediaIndex)
     LaunchedEffect(postId, items) {
-        if (!viewerMediaOverviewAvailable(items)) return@LaunchedEffect
+        if (items.size <= 1) return@LaunchedEffect
         delay(VIEWER_SHARP_SETTLE_MS)
         warmViewerPageThumbnails(context, postId.source, items, currentPage)
     }
@@ -266,8 +266,9 @@ fun viewerMediaOverviewItems(page: ViewerPageState): List<ViewerMediaOverviewIte
     }
 }
 
-internal fun viewerMediaOverviewAvailable(items: List<ViewerMediaOverviewItem>): Boolean {
-    return items.size > 1
+internal fun viewerOverviewAvailable(page: ViewerPageState?, series: ViewerSeries?): Boolean {
+    val pages = page?.media?.size ?: 0
+    return pages > 1 || (pages == 1 && series is ViewerSeries.Reading && page?.hasPendingGalleryMedia() == false)
 }
 
 private fun viewerMediaOverviewPosterLocation(post: Post, media: ImageRef, kind: ViewerMediaKind): String? {

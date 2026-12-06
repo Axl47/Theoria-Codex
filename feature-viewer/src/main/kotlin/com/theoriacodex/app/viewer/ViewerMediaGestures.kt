@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
+import com.theoriacodex.domain.model.GalleryReadingMode
 import kotlin.math.abs
 
 internal data class ViewerMediaGestureActions(
@@ -34,6 +36,7 @@ internal data class ViewerMediaGestureActions(
     val toggleControls: () -> Unit,
     val showInfo: () -> Unit,
     val hold: ((Boolean) -> Unit)? = null,
+    val turn: ((ViewerHorizontalSwipeDirection) -> Unit)? = null,
 )
 
 @Composable
@@ -45,13 +48,21 @@ internal fun Modifier.viewerMediaGestures(
     chromeVisible: Boolean,
     touchExplorationEnabled: Boolean,
     actions: ViewerMediaGestureActions,
+    readingMode: GalleryReadingMode = GalleryReadingMode.LEFT_TO_RIGHT,
 ): Modifier {
     val currentActions by rememberUpdatedState(actions)
     val currentZoomed by rememberUpdatedState(zoomed)
-    val gestures = pointerInput(mediaKey, seekable, touchExplorationEnabled) {
+    val currentActive by rememberUpdatedState(active)
+    val currentMode by rememberUpdatedState(readingMode)
+    val tracker = remember { ViewerTapTracker() }
+    val gestures = viewerTapTracking(tracker, chromeVisible).pointerInput(mediaKey, seekable, touchExplorationEnabled) {
         detectTapGestures(
             onDoubleTap = { offset -> currentActions.doubleTap(offset, size, seekable, currentZoomed) },
-            onTap = { if (!touchExplorationEnabled) currentActions.toggleControls() },
+            onTap = {
+                if (!touchExplorationEnabled) {
+                    currentActions.tap(tracker.lastPress(), size, viewConfiguration.touchSlop, currentZoomed, currentActive, currentMode)
+                }
+            },
             onLongPress = { currentActions.hold?.invoke(true) ?: currentActions.showInfo() },
             onPress = {
                 tryAwaitRelease()
@@ -79,6 +90,22 @@ internal fun viewerGestureColumn(x: Float, size: IntSize): ViewerGestureColumn {
     }
 }
 
+private fun ViewerMediaGestureActions.tap(
+    press: ViewerTapPress?,
+    size: IntSize,
+    touchSlop: Float,
+    zoomed: Boolean,
+    active: Boolean,
+    mode: GalleryReadingMode,
+) {
+    val action = press?.let { viewerTapAction(it, size, touchSlop, reservedBottom = 0f, zoomed, turnable = active && turn != null, mode) }
+    when (action) {
+        ViewerTapAction.Previous -> turn?.invoke(ViewerHorizontalSwipeDirection.Previous)
+        ViewerTapAction.Next -> turn?.invoke(ViewerHorizontalSwipeDirection.Next)
+        ViewerTapAction.ToggleChrome, null -> toggleControls()
+    }
+}
+
 private fun ViewerMediaGestureActions.doubleTap(offset: Offset, size: IntSize, seekable: Boolean, zoomed: Boolean) {
     if (zoomed || !seekable) return zoom(offset)
     when (viewerGestureColumn(offset.x, size)) {
@@ -100,6 +127,10 @@ internal fun mediaAccessibilityActions(
         add(CustomAccessibilityAction("Forward 10 seconds") { actions.seek(10_000L); true })
     }
     add(CustomAccessibilityAction(if (zoomed) "Reset zoom" else "Zoom in") { actions.zoom(null); true })
+    actions.turn?.takeUnless { zoomed }?.let { turn ->
+        add(CustomAccessibilityAction("Next page") { turn(ViewerHorizontalSwipeDirection.Next); true })
+        add(CustomAccessibilityAction("Previous page") { turn(ViewerHorizontalSwipeDirection.Previous); true })
+    }
     if (!touchExplorationEnabled) {
         add(CustomAccessibilityAction(if (chromeVisible) "Hide controls" else "Show controls") {
             actions.toggleControls(); true
