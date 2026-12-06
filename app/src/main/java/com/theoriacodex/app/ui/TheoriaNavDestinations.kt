@@ -225,6 +225,7 @@ private fun CodexDetailContent(
         { shell.overlays.showSavedSearchManagement = true }, shell.savedSearchActions, shell::moreLikeCodex,
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
+    liveOwner?.state?.collectAsStateWithLifecycle()?.value?.let { AbsorbedMarksEffect(shell.data, codexId, it.absorbed) }
     CodexDetailScreen(
         codexId = codexId,
         codexName = state.codex?.name,

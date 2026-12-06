@@ -14,9 +14,11 @@ import com.theoriacodex.data.repository.SourceRuntimeSettings
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.model.distinctByFile
+import com.theoriacodex.domain.model.foldedByFile
+import com.theoriacodex.domain.model.mergedWith
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,7 +32,9 @@ data class SavedSearchBranch(
     val requestError: String? = null,
 ) : LiveCodexBranch {
     override val id get() = entry.id
-    override val posts get() = parts.flatMap { it.posts }.distinctByFile()
+    private val fold by lazy { parts.flatMap { it.posts }.foldedByFile() }
+    override val posts get() = fold.kept
+    override val absorbed get() = parts.fold(emptyMap<PostId, Post>()) { all, part -> all + part.absorbed }.mergedWith(fold.absorbed)
     override val canLoadMore get() = requestError == null && parts.any { it.canLoadMore }
     override val error get() = requestError ?: parts.mapNotNull { it.error }.takeIf { it.isNotEmpty() }?.joinToString("; ")
 }
@@ -39,6 +43,7 @@ data class SavedSearchQueryBranch(
     val query: Query,
     val scope: SearchSourceScope,
     val posts: List<Post> = emptyList(),
+    val absorbed: Map<PostId, Post> = emptyMap(),
     val continuation: SearchContinuation? = null,
     val started: Boolean = false,
     val failures: Map<SourceKey, String> = emptyMap(),
@@ -93,10 +98,10 @@ class SavedSearchFeedLoader(
         return if (!part.started) {
             val sources = sourcesFor(part.scope)
             when (val result = if (listingOnly) coordinator.listInitial(part.query, part.scope, sources) else coordinator.executeInitial(part.query, part.scope, sources)) {
-                is SearchExecutionResult.Success -> part.copy(
-                    posts = result.posts.keptByMedia(part.query).distinctByFile(), continuation = result.continuation,
+                is SearchExecutionResult.Success -> result.posts.keptByMedia(part.query).foldedByFile().let { fold -> part.copy(
+                    posts = fold.kept, absorbed = fold.absorbed, continuation = result.continuation,
                     started = true, failures = failures(emptyMap(), result.statuses), requestError = null,
-                )
+                ) }
                 is SearchExecutionResult.Failure -> part.copy(
                     continuation = result.continuation, started = result.continuation != null,
                     failures = failures(part.failures, result.statuses), requestError = result.message,
@@ -136,7 +141,8 @@ class SavedSearchFeedLoader(
                         failedSources = before.failedSources - retriedSource,
                     )
                 }
-                copy(posts = (posts + result.posts.keptByMedia(query)).distinctByFile(), continuation = next,
+                val fold = (posts + result.posts.keptByMedia(query)).foldedByFile()
+                copy(posts = fold.kept, absorbed = absorbed.mergedWith(fold.absorbed), continuation = next,
                     failures = failures(failures, result.statuses), requestError = null)
             }
         }

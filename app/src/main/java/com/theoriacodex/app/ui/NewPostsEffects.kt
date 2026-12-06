@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.checks.savedSearchChecker
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
+import com.theoriacodex.app.codex.absorbSavedSearchPosts
 import com.theoriacodex.app.codex.markSavedSearchPostsSeen
 import com.theoriacodex.app.codex.savedNewPosts
 import com.theoriacodex.app.di.DataDependencies
@@ -59,10 +60,8 @@ internal fun newPostsSeenHandler(data: DataDependencies, codexId: String, everyw
         if (everywhere) data.markKeysSeen(keys) else data.markNewPostsSeen(codexId, keys)
     }
 
-internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, represents: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
-    newPostsSeenHandler(data, codexId, everywhere = true)?.let { mark ->
-        { decided -> mark(decided + decided.flatMap { represents[it].orEmpty() }) }
-    }
+internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String): (suspend (Set<PostId>) -> Unit)? =
+    newPostsSeenHandler(data, codexId, everywhere = true)
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 
@@ -113,6 +112,19 @@ internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: Vie
         viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + key) }
     }
     markKeysSeen(setOf(key))
+}
+
+@Composable
+internal fun AbsorbedMarksEffect(data: DataDependencies, codexId: String, absorbed: Map<PostId, Post>) {
+    val unread = rememberSavedNewPosts(data)[codexId].orEmpty()
+    val pending = remember(absorbed, unread) { absorbed.keys.any { it.markKey() in unread } }
+    LaunchedEffect(absorbed, pending) {
+        if (!pending) return@LaunchedEffect
+        when (codexId) {
+            FOLLOWED_CODEX_ID -> CreatorFollowsRepository(data.settingsRepository).absorb(absorbed)
+            SAVED_SEARCHES_CODEX_ID -> data.uiRestoreRepository.absorbSavedSearchPosts(absorbed)
+        }
+    }
 }
 
 private class OpenedNewPosts(val markKeys: Set<String>) : ViewModel()

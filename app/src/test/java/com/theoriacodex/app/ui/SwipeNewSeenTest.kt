@@ -39,31 +39,11 @@ class SwipeNewSeenTest {
     }
     private val hash = "0123456789abcdef0123456789abcdef"
     private val first = CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1")
-    private val second = CreatorProfile(SourceKey.IWARA, "Artist", "2", uploadsQuery = "user:2")
     private val pixiv = testPost(SourceKey.PIXIV, "p1").copy(contentHash = hash)
-    private val iwara = testPost(SourceKey.IWARA, "w1").copy(contentHash = hash)
 
     @After fun cleanup() {
         runBlocking(Dispatchers.IO) { graph.shutdown() }
         scope.cancel()
-    }
-
-    @Test
-    fun `deciding the card of a mirrored file clears the mark of every profile that posted it (ADR 0248)`() = runBlocking {
-        val data = graph.data
-        data.settingsRepository.updateSettings { current ->
-            current.copy(
-                followedCreators = listOf(
-                    FollowedCreator(first, "a", latestPostIds = listOf("p1"), checkedAtEpochMs = 1),
-                    FollowedCreator(second, "b", latestPostIds = listOf("w1"), checkedAtEpochMs = 1),
-                ),
-                creatorAliases = listOf(listOf(first, second)),
-            )
-        }
-
-        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID, mapOf(pixiv.id to setOf(iwara.id))))(setOf(pixiv.id))
-
-        assertEquals(emptyMap<String, Set<String>>(), followedUnread())
     }
 
     @Test
@@ -76,7 +56,7 @@ class SwipeNewSeenTest {
             SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = listOf(pixiv.id.markKey()), checkedAtEpochMs = 1)))
         }
 
-        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID, emptyMap()))(setOf(pixiv.id))
+        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID))(setOf(pixiv.id))
 
         assertEquals(emptyMap<String, Set<String>>(), followedUnread())
         assertEquals(emptyList<String>(), data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.values.flatMap { it.newPostIds })

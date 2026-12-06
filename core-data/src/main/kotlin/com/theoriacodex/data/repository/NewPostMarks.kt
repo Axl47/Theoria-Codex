@@ -54,6 +54,17 @@ data class NewPostMarks(
         return if (next.unannounced) next else next.copy(unannouncedPostIds = emptyList(), comeback = false)
     }
 
+    fun absorbing(ids: Set<String>): NewPostMarks {
+        val dropped = newPostIds.filterTo(HashSet()) { it in ids }
+        if (dropped.isEmpty()) return this
+        return copy(latestPostIds = latestPostIds.filter { it !in dropped }).announced(dropped)
+    }
+
+    fun adopting(id: String, unannounced: Boolean): NewPostMarks = copy(
+        latestPostIds = (listOf(id) + latestPostIds).distinct().take(MAX_NEW_POST_MARK_IDS),
+        unannouncedPostIds = if (unannounced) (listOf(id) + unannouncedPostIds).distinct().take(MAX_NEW_POST_MARK_IDS) else unannouncedPostIds,
+    )
+
     fun seen(shown: (String) -> Boolean = { true }): NewPostMarks = including(latestPostIds.filter(shown))
 
     fun including(ids: Collection<String>): NewPostMarks {

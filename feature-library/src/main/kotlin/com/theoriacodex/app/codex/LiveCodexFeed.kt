@@ -16,7 +16,8 @@ import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.groupedByFile
+import com.theoriacodex.domain.model.foldedByFile
+import com.theoriacodex.domain.model.mergedWith
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +35,7 @@ data class LiveCodexFeedState(
     val refreshFailedOnly: Boolean = false,
     val generation: Long = 0,
     val loadedAtEpochMs: Long? = null,
-    val represents: Map<PostId, Set<PostId>> = emptyMap(),
+    val absorbed: Map<PostId, Post> = emptyMap(),
 )
 
 fun LiveCodexFeedState.predates(marks: Collection<NewPostMarks>): Boolean = predates(marks.newestCheck())
@@ -80,6 +81,7 @@ internal interface LiveCodexBranch {
     val posts: List<Post>
     val canLoadMore: Boolean
     val error: String?
+    val absorbed: Map<PostId, Post> get() = emptyMap()
 }
 
 internal class LiveCodexFeedController<B : LiveCodexBranch>(
@@ -229,8 +231,11 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
 
     private fun publish(loading: Boolean) {
         val shown = slots.keys.withIndex().associate { (rank, id) -> id to rank }
-        val grouped = branches.values.flatMap { it.posts }.sortedBy { shown[it.id] ?: Int.MAX_VALUE }.groupedByFile()
-        val posts = grouped.kept
+        val fold = branches.values.flatMap { it.posts }.sortedBy { shown[it.id] ?: Int.MAX_VALUE }.foldedByFile()
+        val posts = fold.kept
+        val shownIds = posts.mapTo(HashSet()) { it.id }
+        val absorbed = branches.values.fold(emptyMap<PostId, Post>()) { all, branch -> all + branch.absorbed }
+            .mergedWith(fold.absorbed).filterKeys { it !in shownIds }
         posts.forEach { post -> slots.getOrPut(post.id) { FeedSlot(batch, post.createdAtEpochMs) } }
         val loadErrors = branches.values.mapNotNull { branch -> branch.error?.let { branch.id to it } }.toMap()
         val errors = loadErrors + refreshErrors.filterKeys { it in branches }
@@ -244,7 +249,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
             refreshFailedOnly = loadErrors.isEmpty() && errors.isNotEmpty() && errors.keys.all(loadedOnce::contains),
             generation = generation,
             loadedAtEpochMs = loadedAt,
-            represents = grouped.folded,
+            absorbed = absorbed,
         )
     }
 

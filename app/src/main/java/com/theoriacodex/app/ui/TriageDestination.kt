@@ -158,7 +158,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
 }
 
 private fun TheoriaShell.markSeenOnDecision(request: TriageRequest, seed: TriageSeed, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
-    val markSeen = request.codexId?.let { newPostsDecisionHandler(data, it, seed.represents) } ?: return {}
+    val markSeen = request.codexId?.let { newPostsDecisionHandler(data, it) } ?: return {}
     return markDecidedPosts(scope, markSeen)
 }
 

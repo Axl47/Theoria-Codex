@@ -52,11 +52,11 @@ import com.theoriacodex.app.codex.newFirst
 import com.theoriacodex.app.ui.components.newPostsLabel
 import com.theoriacodex.app.ui.rememberSavedNewPosts
 import com.theoriacodex.app.ui.ReportLaunchContent
+import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.data.repository.followedUnitCount
 import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.savedCollectionFilters
 import com.theoriacodex.app.codex.savedCodexChildren
-import com.theoriacodex.app.codex.standsForUnread
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.di.FeatureDependencies
@@ -197,10 +197,9 @@ private fun SavedCodexSection(
     val metadata = rememberDurationFilterMetadata(state.posts, durationStates, !filters.animatedDurationRange.isFullRange)
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val feed = liveOwner?.state?.collectAsStateWithLifecycle()?.value
-    val represents = feed?.represents.orEmpty()
-    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, news, represents) {
+    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, news) {
         filterCodexCollectionPosts(state.posts, filters, metadata.knownDurationMsByPostId)
-            .sortedByDescending { it.standsForUnread(news, represents) }
+            .sortedByDescending { it.id.markKey() in news }
     }
     SideEffect { owner.onFilterChanged(!filters.animatedDurationRange.isFullRange || sort.usesDuration) }
     val cardWidth = POST_SHELF_CARD_WIDTH
@@ -220,10 +219,10 @@ private fun SavedCodexSection(
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
     val triage = LocalTriageOpener.current
-    val swipeNew = remember(triage, id, posts, news, represents) {
-        val unread = posts.filter { it.standsForUnread(news, represents) }
+    val swipeNew = remember(triage, id, posts, news) {
+        val unread = posts.filter { it.id.markKey() in news }
         if (unread.isEmpty()) null
-        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, represents = represents)) })
+        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread)) })
     }
     ViewerReturnShelf(ViewerReturnShelfId.Saved(id), postIds, row) {
         PostShelfSection(title, count, posts, state.loading, feed?.shelfFailure(),

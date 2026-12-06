@@ -137,6 +137,13 @@ class CreatorFollowsRepository(internal val settings: SettingsRepository) {
         }
     }
 
+    suspend fun absorb(absorbed: Map<PostId, Post>) {
+        settings.updateSettings { current ->
+            val next = current.followedCreators.absorbing(absorbed)
+            if (next == current.followedCreators) current else current.copy(followedCreators = next)
+        }
+    }
+
     suspend fun markSeen(shown: Set<String>) {
         settings.updateSettings { current ->
             if (current.followedCreators.none { follow -> follow.newPostIds.any { it.markKey() in shown } }) current

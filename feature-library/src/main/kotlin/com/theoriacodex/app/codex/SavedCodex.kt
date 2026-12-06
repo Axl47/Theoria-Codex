@@ -22,9 +22,6 @@ fun savedNewPosts(follows: List<FollowedCreator>, searches: Collection<NewPostMa
         SAVED_SEARCHES_CODEX_ID to searches.flatMapTo(mutableSetOf()) { it.newPostIds },
     ).filterValues { it.isNotEmpty() }
 
-fun Post.standsForUnread(news: Set<String>, represents: Map<PostId, Set<PostId>> = emptyMap()): Boolean =
-    id.markKey() in news || represents[id].orEmpty().any { it.markKey() in news }
-
 fun List<Codex>.newFirst(news: Map<String, Set<String>>): List<Codex> = sortedByDescending { it.codexId in news }
 
 fun FeedFabRestoreState.savedCollectionFilters() = CodexCollectionFilters(

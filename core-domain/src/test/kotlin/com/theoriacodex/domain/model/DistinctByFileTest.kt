@@ -94,7 +94,7 @@ class DistinctByFileTest {
     }
 
     @Test
-    fun `every hidden copy is reported under the one post that kept its place (ADR 0248)`() {
+    fun `every copy a fold hides is reported with the card that kept its place (ADR 0248)`() {
         val kept = post(SourceKey.DANBOORU, "1", HASH_A)
         val sameFile = post(SourceKey.GELBOORU, "9", HASH_A)
         val samePicture = post(SourceKey.PIXIV, "3", HASH_B, picture = PICTURE)
@@ -102,12 +102,26 @@ class DistinctByFileTest {
         val far = post(SourceKey.RULE34XXX, "5", picture = PICTURE xor 0xFFL)
         val between = post(SourceKey.GELBOORU, "6", picture = PICTURE xor 0x0FL)
 
-        val groups = listOf(kept, sameFile, samePicture, pictureTwin, far, between).groupedByFile()
+        val fold = listOf(kept, sameFile, samePicture, pictureTwin, far, between, sameFile).foldedByFile()
 
-        assertEquals(listOf(kept, samePicture, far).map { it.id }, groups.kept.map { it.id })
-        assertEquals(setOf(sameFile.id), groups.folded[kept.id])
-        assertTrue(pictureTwin.id in groups.folded.getValue(samePicture.id))
-        assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.folded[it].orEmpty() })
+        assertEquals(listOf(kept, samePicture, far).map { it.id }, fold.kept.map { it.id })
+        assertEquals(setOf(sameFile.id, pictureTwin.id, between.id), fold.absorbed.keys)
+        assertEquals(kept, fold.absorbed.getValue(sameFile.id))
+        assertEquals(samePicture, fold.absorbed.getValue(pictureTwin.id))
+        assertTrue(fold.absorbed.getValue(between.id) in listOf(samePicture, far))
+    }
+
+    @Test
+    fun `a later fold carries an earlier hidden copy to the card that now owns its file (ADR 0248)`() {
+        val a = post(SourceKey.DANBOORU, "1", HASH_A)
+        val b = post(SourceKey.GELBOORU, "2", HASH_A)
+        val c = post(SourceKey.PIXIV, "3", HASH_B)
+        val d = post(SourceKey.IWARA, "4", HASH_B)
+        val first = listOf(a, b).foldedByFile()
+        val second = listOf(a, c, d).foldedByFile()
+        val merged = first.absorbed.mergedWith(second.absorbed)
+        assertEquals(a, merged.getValue(b.id))
+        assertEquals(c, merged.getValue(d.id))
     }
 
     private companion object {

@@ -3,10 +3,12 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.UiRestoreRepository
+import com.theoriacodex.data.repository.absorbing
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.data.repository.newPostsCheckDue
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
 
 class SavedSearchNewPostsChecker(
@@ -54,6 +56,13 @@ suspend fun UiRestoreRepository.markSavedSearchPostsSeen(shown: Set<String>) {
     updateSavedSearchNewPosts { state ->
         if (state.marks.values.none { marks -> marks.newPostIds.any { it in shown } }) state
         else state.copy(marks = state.marks.mapValues { (_, marks) -> marks.seen { it in shown } })
+    }
+}
+
+suspend fun UiRestoreRepository.absorbSavedSearchPosts(absorbed: Map<PostId, Post>) {
+    updateSavedSearchNewPosts { state ->
+        val next = state.marks.absorbing(absorbed)
+        if (next == state.marks) state else state.copy(marks = next)
     }
 }
 

@@ -147,14 +147,17 @@ fun Post.keepingListingDataOf(listed: Post): Post {
     return copy(commentHint = hint, contentHash = hash, originUrl = origin, pictureHash = picture)
 }
 
-fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
+fun Iterable<Post>.distinctByFile(): List<Post> = foldedByFile().kept
 
-class FileGroups(val kept: List<Post>, val folded: Map<PostId, Set<PostId>>)
+class FileFold(val kept: List<Post>, val absorbed: Map<PostId, Post>)
 
-fun Iterable<Post>.groupedByFile(): FileGroups {
+fun Map<PostId, Post>.mergedWith(later: Map<PostId, Post>): Map<PostId, Post> =
+    mapValues { (_, card) -> later[card.id] ?: card } + later
+
+fun Iterable<Post>.foldedByFile(): FileFold {
     val sieve = FileSieve()
     val kept = filter(sieve::admit)
-    return FileGroups(kept, sieve.folded)
+    return FileFold(kept, sieve.absorbed)
 }
 
 fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
@@ -167,14 +170,15 @@ private class FileSieve {
     private val ids = HashSet<PostId>()
     private val owners = HashMap<String, PostId>()
     private val pictures = PictureHashIndex<PostId>()
-    val folded = LinkedHashMap<PostId, MutableSet<PostId>>()
+    private val cards = HashMap<PostId, Post>()
+    val absorbed = LinkedHashMap<PostId, Post>()
 
     fun admit(post: Post): Boolean {
         if (!ids.add(post.id)) return false
         val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
         if (owner != null) {
             post.contentHash?.let { owners.putIfAbsent(it, owner) }
-            folded.getOrPut(owner) { LinkedHashSet() } += post.id
+            absorbed[post.id] = cards.getValue(owner)
             return false
         }
         remember(post)
@@ -183,6 +187,7 @@ private class FileSieve {
 
     fun remember(post: Post) {
         ids += post.id
+        cards[post.id] = post
         post.contentHash?.let { owners.putIfAbsent(it, post.id) }
         post.pictureHash?.let { pictures.add(post.id, it) }
     }
