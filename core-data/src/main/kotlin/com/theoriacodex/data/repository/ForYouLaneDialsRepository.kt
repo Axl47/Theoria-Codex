@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -125,6 +126,7 @@ internal class CellForYouLaneDialsRepository(
 
     override suspend fun awaitReady() {
         cell.value()
+        written.update { it + 1 }
     }
 
     private suspend fun changing(write: suspend () -> Unit) {
@@ -167,15 +169,14 @@ internal object VersionedLaneDialsFile : KSerializer<ForYouLaneDialsFile> {
 
     override fun deserialize(decoder: Decoder): ForYouLaneDialsFile {
         val tree = (decoder as JsonDecoder).decodeJsonElement()
-        tree.storedVersion("schemaVersion")?.takeIf { it > LANE_DIALS_SCHEMA }?.let { stored ->
-            throw UnsupportedStoreSchemaException(LOGICAL_STORE, stored, LANE_DIALS_SCHEMA)
-        }
+        val stored = tree.storedVersion("schemaVersion")
+        if (stored != null && stored > LANE_DIALS_SCHEMA) throw UnsupportedStoreSchemaException(LOGICAL_STORE, stored, LANE_DIALS_SCHEMA)
+        if (stored != null && stored < LANE_DIALS_SCHEMA) throw SerializationException("Unsupported For You lane dials schema $stored")
         return DurableJson.decodeFromJsonElement(plain, tree)
     }
 }
 
 internal fun decodeLaneDials(file: ForYouLaneDialsFile): Map<String, ForYouLaneDials> {
-    require(file.schemaVersion == LANE_DIALS_SCHEMA) { "Unsupported For You lane dials schema ${file.schemaVersion}" }
     return file.profiles.mapValues { (_, record) ->
         ForYouLaneDials(
             showLess = record.showLess.mapNotNullTo(mutableSetOf()) { dialKey(it.source, it.tag) },

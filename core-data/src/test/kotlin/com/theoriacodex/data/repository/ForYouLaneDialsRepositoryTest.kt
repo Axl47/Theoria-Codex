@@ -112,6 +112,39 @@ class ForYouLaneDialsRepositoryTest {
     }
 
     @Test
+    fun `a well-shaped file with a schema version below the first is set aside, so a retry reads it as no dials (ADR 0248)`() = runTest {
+        val directory = temporary.newFolder()
+        val file = directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME)
+        file.writeText("""{"schemaVersion":0,"profiles":{}}""")
+        val registry = FileStoreRecoveryRegistry()
+        val repository = FileBackedForYouLaneDialsRepository(
+            directory, ioDispatcher = UnconfinedTestDispatcher(testScheduler), recoveryRegistry = registry,
+        )
+
+        repository.awaitReady()
+
+        assertEquals(ForYouLaneDials(), repository.observe("main").first())
+        assertEquals(listOf("For You lane dials"), registry.recoveries.value.map { it.logicalStore })
+    }
+
+    @Test
+    fun `an observer that saw a failed read recovers when the store opens, without waiting for a write (ADR 0248)`() = runTest {
+        var failing = true
+        val stored = mapOf("main" to ForYouLaneDials(showLess = setOf(cat)))
+        val cell = FileStateCell(load = { if (failing) throw IOException("busy") else stored }, write = {})
+        val repository = CellForYouLaneDialsRepository(cell, { false }, { now })
+        val seen = mutableListOf<ForYouLaneDials>()
+        val watching = launch(UnconfinedTestDispatcher(testScheduler)) { repository.observe("main").collect { seen += it } }
+        assertEquals(listOf(ForYouLaneDials()), seen)
+
+        failing = false
+        repository.awaitReady()
+
+        assertEquals(ForYouLaneDials(showLess = setOf(cat)), seen.last())
+        watching.cancel()
+    }
+
+    @Test
     fun `a file a newer build wrote in a shape this build cannot read is refused and left as it was (ADR 0032)`() = runTest {
         val directory = temporary.newFolder()
         val file = directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME)
