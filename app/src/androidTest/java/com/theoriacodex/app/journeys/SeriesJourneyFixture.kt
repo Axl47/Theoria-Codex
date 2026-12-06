@@ -1,6 +1,11 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,6 +42,11 @@ abstract class SeriesJourneyFixture : AppJourneyFixture() {
         activate(row)
         awaitViewer()
     }
+
+    protected fun timelineFraction(): Float? = compose.onAllNodes(
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo) and hasAnyAncestor(hasTestTag("viewer-timeline-track")),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current }
 
     private fun awaitViewer() {
         waitFor("the Viewer opens", timeoutMillis = 20_000) { compose.onNodeWithContentDescription("Media actions", useUnmergedTree = true).isDisplayed() }

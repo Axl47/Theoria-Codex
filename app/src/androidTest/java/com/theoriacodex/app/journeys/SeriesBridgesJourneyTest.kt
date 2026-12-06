@@ -159,11 +159,6 @@ class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
     private fun editableText(tag: String): String? = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().firstOrNull()
         ?.config?.getOrNull(SemanticsProperties.EditableText)?.text
 
-    private fun timelineFraction(): Float? = compose.onAllNodes(
-        SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo) and hasAnyAncestor(hasTestTag("viewer-timeline-track")),
-        useUnmergedTree = true,
-    ).fetchSemanticsNodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current }
-
     private fun skippingTheEmulatorDecoder(journey: () -> Unit) = try {
         journey()
     } catch (failure: Throwable) {

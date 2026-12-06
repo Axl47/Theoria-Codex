@@ -30,6 +30,8 @@ object FixtureSeries {
 
     val episode = SeriesEntry("/fixture-tales/episode-1", EPISODE_NAME, 1f)
 
+    @Volatile var animeSourceDown = false
+
     fun chapter(number: Int, group: String? = null): Chapter =
         chapters.first { it.number == number && (group == null || it.group == group) }
 

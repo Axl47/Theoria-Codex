@@ -10,6 +10,7 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesFilter
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
+import java.io.IOException
 
 internal class FixtureSeriesSource(
     override val key: SourceKey,
@@ -41,4 +42,7 @@ internal fun fixtureMangaSource() = FixtureSeriesSource(
 
 internal fun fixtureAnimeSource(episodeUrl: String) = FixtureSeriesSource(
     FixtureSeries.ANIME_SOURCE, "Fixture Anime", FixtureSeries.anime, listOf(FixtureSeries.episode),
-) { EntryMedia.Streams(listOf(MediaStream(episodeUrl, "Fixture", mime = "video/mp4"))) }
+) {
+    if (FixtureSeries.animeSourceDown) throw IOException("The fixture anime source is down")
+    EntryMedia.Streams(listOf(MediaStream(episodeUrl, "Fixture", mime = "video/mp4")))
+}

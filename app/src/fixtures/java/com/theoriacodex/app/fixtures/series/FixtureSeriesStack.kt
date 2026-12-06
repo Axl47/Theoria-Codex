@@ -93,13 +93,19 @@ private class FixturePages(private val write: suspend (String, File) -> String) 
         into: File,
         range: LongRange?,
         onBytes: suspend (done: Long, total: Long?) -> Unit,
-    ): FetchedFile = error("Fixture series serve pages only")
+    ): FetchedFile = withContext(Dispatchers.IO) {
+        val source = File(url)
+        onBytes(0L, source.length())
+        source.copyTo(into, overwrite = true)
+        onBytes(source.length(), source.length())
+        FetchedFile(url)
+    }
 
-    override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText = error("Fixture series serve pages only")
+    override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText = FetchedText(url, ByteArray(0))
 
     override fun playlist(text: String, baseUrl: String): HlsPlaylist? = null
 
-    override fun tracks(file: File) = FileTracks(video = false, audio = false)
+    override fun tracks(file: File): FileTracks? = null
 
     override fun freeBytes(): Long = Long.MAX_VALUE
 }

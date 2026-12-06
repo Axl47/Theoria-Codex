@@ -20,7 +20,7 @@ An anime episode resolves to streams whose addresses and headers expire, arrive 
 
 ## Consequences
 
-A downloaded episode plays with its extension disabled or uninstalled, counts in the storage chart and the Library listing, and goes with the series' other copies. In-manifest HLS subtitles, extra audio tracks, automatic episode downloads and resuming across attempts are not supported. Adding any of them means a change here, not a second store.
+A downloaded episode plays with its extension disabled or uninstalled, counts in the storage chart and the Library listing, and goes with the series' other copies. In-manifest HLS subtitles, extra audio tracks, automatic episode downloads and resuming across attempts are not supported. Adding any of them means a change here, not a second store. Saved files and subtitles are recognised by hand-written checks on their first bytes, so a rare valid file can be refused, or an error page kept as an empty subtitle, until those checks move to Media3's own probing (#860).
 
 ## Applies to
 
@@ -42,5 +42,6 @@ A downloaded episode plays with its extension disabled or uninstalled, counts in
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/model/SubtitleTypesTest.kt`: `a downloaded subtitle is kept by its content or address, but an empty body or a web page at a subtitle address is not (ADR 0252)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/SeriesHttpTransportTest.kt`: `a live, VOD, sample-encrypted, foreign-key or gapped playlist says so (ADR 0252)`, `an audio rendition muxed into the video keeps its place and default flag without an address (ADR 0252)`, `a whole file or text answered with only part of it is refused, and a stream's own Range header is not sent with it, where the base saved the part as complete (ADR 0252)`, `only network failures count as transit, so a caller's own failure and a page's status pass through untouched (ADR 0252)`
 - `app/src/test/java/com/theoriacodex/app/series/SeriesReaderTest.kt`: `aDownloadedEpisodeOpensAsItsLocalStreamWithSubtitlesWhileItsExtensionIsGoneWhereTheBaseServedItAsPages_adr_0252`
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/EpisodeDownloadJourneyTest.kt`: `anEpisodeDownloadedFromItsSeriesPageShowsOfflineAndInStoragePlaysWithItsSourceDownAndDeletes_adr_0252`
 - `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/EpisodeDownloadDeviceTest.kt`: `anEncryptedPlaylistWithSeparateAudioDownloadsThenPlaysAndSeeksOfflineWithItsSubtitle_adr_0252`, `aSilentPlaylistOfAStreamWithSeparateAudioIsSkippedForADirectFileThatPlaysOffline_adr_0252`, `aFragmentedPlaylistWhoseInitSegmentCarriesVideoAndAudioPassesTheTrackCheckAndPlaysOffline_adr_0252`
 - Left to prose: notification wording under App Lock, the storage reason included, is pinned by `AppLockNotificationsTest` without a tag because that test belongs to the App Lock records.
