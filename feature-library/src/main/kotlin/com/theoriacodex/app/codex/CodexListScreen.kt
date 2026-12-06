@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,7 +68,7 @@ private fun CodexListHeaderActions(
     state: CodexListUiState,
     actions: CodexListActions,
 ) {
-    CodexActionIcon(Icons.Default.Search, "Search Library", enabled = actions.searchLibrary != null) { actions.searchLibrary?.invoke() }
+    CodexSearchChip("Search Library", onClick = { actions.searchLibrary?.invoke() }, enabled = actions.searchLibrary != null)
     CodexLibrarySortMenu(presentation.librarySort, actions.setLibrarySort)
     CodexActionIcon(Icons.Default.Add, "Create Codex") { state.showCreateDialog = true }
 }
