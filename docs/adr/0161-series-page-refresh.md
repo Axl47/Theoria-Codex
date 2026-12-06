@@ -13,7 +13,7 @@ A series page shows what is stored and refreshes from an extension source that c
 - `RefreshFailure.retryable` is false for `UnsupportedEntriesException`: trying again cannot list a series the source cannot list, so the page offers no Retry and shows the exception's text, written for the user.
 - A refresh queues the new chapters for download as the followed check would, but announces none.
 - `whileMoving` cancels the running refresh and refuses new ones while the move runs, and for good once it moved, because a refresh finishing after the move would store the old series again.
-- Downloads are offered for manga and anime when a downloader is given; "Download new" stays manga-only (ADR 0252). A disk refusal (a full disk) is reported and changes nothing on screen.
+- Downloads are offered for manga and anime when a downloader is given; "Download new" stays manga-only (ADR 0255). A disk refusal (a full disk) is reported and changes nothing on screen.
 - Each series keeps its chapter sort, direction and filter across launches (`SeriesChapterPreferences`, read once at the start unless the user has already changed them). The chapter search text and whether the search bar is open live in the view model only: they survive rotation and reset on process death.
 - `userRefreshing` is separate from `refreshing` so the pull indicator is not stuck on fast failures.
 - The view model takes an `ioDispatcher` for reading preferences and for filtering and sorting off the main thread; tests pass their own because on the real one the work can finish after a test and fail the next.

@@ -91,7 +91,7 @@ class SeriesHttpTransportTest {
         }
     }
 
-    @Test fun `a whole file or text answered with only part of it is refused, and a stream's own Range header is not sent with it, where the base saved the part as complete (ADR 0252)`() = runTest {
+    @Test fun `a whole file or text answered with only part of it is refused, and a stream's own Range header is not sent with it, where the base saved the part as complete (ADR 0255)`() = runTest {
         val sent = mutableListOf<String?>()
         fun partial(contentRange: String, size: Int = 100) = SeriesHttpTransport(
             OkHttpClient.Builder().addInterceptor { chain ->
@@ -116,7 +116,7 @@ class SeriesHttpTransportTest {
         assertEquals(List<String?>(5) { null } + "bytes=0-99", sent)
     }
 
-    @Test fun `only network failures count as transit, so a caller's own failure and a page's status pass through untouched (ADR 0252)`() = runTest {
+    @Test fun `only network failures count as transit, so a caller's own failure and a page's status pass through untouched (ADR 0255)`() = runTest {
         fun answering(code: Int) = SeriesHttpTransport(
             OkHttpClient.Builder().addInterceptor { chain ->
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("Fixture").body(ByteArray(100).toResponseBody()).build()
@@ -164,7 +164,7 @@ class SeriesHttpTransportTest {
         )
     }
 
-    @Test fun `an audio rendition muxed into the video keeps its place and default flag without an address (ADR 0252)`() {
+    @Test fun `an audio rendition muxed into the video keeps its place and default flag without an address (ADR 0255)`() {
         val text = """
             #EXTM3U
             #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Japanese",DEFAULT=YES,AUTOSELECT=YES
@@ -219,7 +219,7 @@ class SeriesHttpTransportTest {
         assertEquals(first.discontinuity + 1, second.discontinuity)
     }
 
-    @Test fun `a live, VOD, sample-encrypted, foreign-key or gapped playlist says so (ADR 0252)`() {
+    @Test fun `a live, VOD, sample-encrypted, foreign-key or gapped playlist says so (ADR 0255)`() {
         val live = transport().playlist("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n", "https://cdn.test/live.m3u8") as HlsMedia
         val sampled = transport().playlist(
             "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://key\",KEYFORMAT=\"identity\"\n#EXTINF:4.0,\na.ts\n#EXT-X-ENDLIST\n",

@@ -197,7 +197,7 @@ class SeriesDownloadsTest {
         assertEquals(mapOf("/c3" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
     }
 
-    @Test fun `an episode saves its direct file and subtitle and opens offline as a stream, where the base failed it as unavailable (ADR 0252)`() = runTest {
+    @Test fun `an episode saves its direct file and subtitle and opens offline as a stream, where the base failed it as unavailable (ADR 0255)`() = runTest {
         val harness = Harness(this)
         val subtitle = MediaTrack("https://video.test/en.vtt", "English")
         val stream = MediaStream("https://video.test/1.mp4", "1080p", headers = mapOf("Referer" to "https://site.test"), subtitles = listOf(subtitle))
@@ -241,7 +241,7 @@ class SeriesDownloadsTest {
         assertEquals(mapOf("/c1" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
     }
 
-    @Test fun `an episode with no downloadable stream leaves the queue as unavailable (ADR 0252)`() = runTest {
+    @Test fun `an episode with no downloadable stream leaves the queue as unavailable (ADR 0255)`() = runTest {
         val harness = Harness(this)
         harness.mediaOf = { entry ->
             if (entry.address == "/c1") EntryMedia.Streams(listOf(MediaStream("https://video.test/1.mpd", "DASH"))) else EntryMedia.Pages(twoPages(entry))

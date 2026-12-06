@@ -43,7 +43,7 @@ class SeriesDownloadsInterleavingTest {
     private val id = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/anime")
     private val entries = (1..ENTRIES).map { "/e$it" }
 
-    @Test fun `queue, copies and staging stay consistent under random interleavings, removals and process death (ADR 0027, 0252)`() {
+    @Test fun `queue, copies and staging stay consistent under random interleavings, removals and process death (ADR 0027, 0255)`() {
         SEEDS.forEach { seed -> runTest { World(this, folder.newFolder("seed$seed"), seed).run() } }
     }
 

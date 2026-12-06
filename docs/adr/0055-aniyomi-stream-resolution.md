@@ -16,7 +16,7 @@ An Aniyomi episode names servers (`getHosterList`), then each resolves to videos
 - `declaresServerList` decides as Aniyomi does: some class of the extension's own, from the source type up to the host classes, declares one of its steps. The declared interface version does not tell, and calling the host default would fetch the episode page, which sources keeping an id or full address cannot answer. An uninspectable class is taken to have it. Without it the older single call answers as one `NO_HOSTER_LIST` server.
 - Interface 14's constructor stores a missing address as the text "null"; those are treated as no address. A stream without headers gets the source's, including its browser agent, since some hosts refuse requests without them. The manifest type comes from the address first (a server named "HLS" can offer a plain file), else the quality name.
 - An anime whose source groups into seasons is refused with words the series page shows as they are; only its details tell, so an anime not opened in this process is opened first (one extra request).
-- The series download queue resolves an episode through the same `of` when its fetch starts, so a server answering after `SERVER_LIMIT_MS` is missing from a download as from playback (ADR 0252).
+- The series download queue resolves an episode through the same `of` when its fetch starts, so a server answering after `SERVER_LIMIT_MS` is missing from a download as from playback (ADR 0255).
 - The interface version is the major part of the version name; one host serves 14 and 16 because nearly every 14 extension is built against 16's server-list API. Torrent extensions need an engine the app lacks.
 
 ## Consequences
