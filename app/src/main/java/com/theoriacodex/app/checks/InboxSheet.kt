@@ -61,43 +61,56 @@ internal fun InboxSheet(shell: TheoriaShell, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val units by remember(container) { container.observeUnits() }.collectAsStateWithLifecycle(null)
-    var skippedOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { cancelSkipped(context) }
-    val rows = units?.let { inboxRows(it.units, it.alerts, System.currentTimeMillis()) }.orEmpty()
-    val (skipped, fresh) = rows.partition { it.skipped }
-    fun open(unit: CheckedUnit) = scope.launch {
-        val destination: (() -> Unit)? = when (unit.kind) {
-            CheckUnitKind.SERIES -> units?.series?.get(unit.id)?.let { { shell.navController.navigate(AppRoute.series(it.id)) } }
-            CheckUnitKind.CREATOR -> container.data.settingsRepository.observeSettings().first().followedCreators
-                .firstOrNull { it.membershipId == unit.members.first().key }?.let { { shell.launchOpenCreator(it.creator) } }
-            CheckUnitKind.SEARCH -> container.data.savedSearches.observeSavedSearches().first()
-                .firstOrNull { it.id == unit.members.first().key }?.let { { shell.openSavedSearch(it) } }
-        }
-        onDismiss()
-        destination?.invoke()
-    }
+    val rows = units?.let { inboxRows(it.units, it.alerts, System.currentTimeMillis()) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        if (units == null) Unit
-        else if (rows.isEmpty()) Text("Nothing new", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
-        else LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            items(fresh, key = { it.unit.id.value }) { row -> InboxItem(row, onClick = { open(row.unit) }) }
-            if (skipped.isNotEmpty()) {
-                item("skipped-heading") {
-                    Text(
-                        "Skipped (${skipped.size})",
-                        Modifier.fillMaxWidth().clickable { skippedOpen = !skippedOpen }.padding(horizontal = 16.dp, vertical = 12.dp)
-                            .semantics { stateDescription = if (skippedOpen) "Expanded" else "Collapsed" },
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                }
-                if (skippedOpen) items(skipped, key = { it.unit.id.value }) { row ->
-                    InboxItem(row, onClick = { open(row.unit) }) {
-                        TextButton(onClick = { scope.launch { container.data.unitAlerts.engage(row.unit.id) } }) { Text("Resume updates") }
+        when {
+            rows == null -> Unit
+            rows.isEmpty() -> Text("Nothing new", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
+            else -> InboxList(
+                rows,
+                onOpen = { unit ->
+                    scope.launch {
+                        val destination = shell.destinationOf(unit, units)
+                        onDismiss()
+                        destination?.invoke()
                     }
-                }
+                },
+                onResume = { unit -> scope.launch { container.data.unitAlerts.engage(unit.id) } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun InboxList(rows: List<InboxRow>, onOpen: (CheckedUnit) -> Unit, onResume: (CheckedUnit) -> Unit) {
+    var skippedOpen by rememberSaveable { mutableStateOf(false) }
+    val (skipped, fresh) = rows.partition { it.skipped }
+    LazyColumn(Modifier.fillMaxWidth()) {
+        items(fresh, key = { it.unit.id.value }) { row -> InboxItem(row, onClick = { onOpen(row.unit) }) }
+        if (skipped.isEmpty()) return@LazyColumn
+        item("skipped-heading") {
+            Text(
+                "Skipped (${skipped.size})",
+                Modifier.fillMaxWidth().clickable { skippedOpen = !skippedOpen }.padding(horizontal = 16.dp, vertical = 12.dp)
+                    .semantics { stateDescription = if (skippedOpen) "Expanded" else "Collapsed" },
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+        if (skippedOpen) items(skipped, key = { it.unit.id.value }) { row ->
+            InboxItem(row, onClick = { onOpen(row.unit) }) {
+                TextButton(onClick = { onResume(row.unit) }) { Text("Resume updates") }
             }
         }
     }
+}
+
+private suspend fun TheoriaShell.destinationOf(unit: CheckedUnit, units: LiveUnits?): (() -> Unit)? = when (unit.kind) {
+    CheckUnitKind.SERIES -> units?.series?.get(unit.id)?.let { { navController.navigate(AppRoute.series(it.id)) } }
+    CheckUnitKind.CREATOR -> container.data.settingsRepository.observeSettings().first().followedCreators
+        .firstOrNull { it.membershipId == unit.members.first().key }?.let { { launchOpenCreator(it.creator) } }
+    CheckUnitKind.SEARCH -> container.data.savedSearches.observeSavedSearches().first()
+        .firstOrNull { it.id == unit.members.first().key }?.let { { openSavedSearch(it) } }
 }
 
 @Composable
