@@ -53,6 +53,25 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun aTagTrailSavesItsSearchAndOpensItInSearch() {
+        openSearchPost(ORIGINAL_POST, RECENT_SEARCH)
+        waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
+        activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
+        waitFor("fork crumb is displayed", timeoutMillis = 15_000) { compose.onNodeWithTag("viewer-trail-crumb-1").isDisplayed() }
+
+        val save = compose.onNodeWithTag("viewer-trail-save-search")
+        activate(save)
+        waitFor("the trail's search is saved") { io { container.data.savedSearches.observeSavedSearches().first() }.isNotEmpty() }
+        waitFor("the save button reads Saved") { save.description() == "Saved" }
+
+        activate(compose.onNodeWithTag("viewer-trail-open-search"))
+        waitFor("the Viewer is gone and Search shows the trail's query", timeoutMillis = 15_000) {
+            compose.onAllNodes(hasTestTag("viewer-trail-row")).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(hasText("1 filter", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
     fun anAddedTagBecomesAStepAndRemovingAnEarlierStepReRunsIt() {
         openSearchPost(ORIGINAL_POST, ADD_REMOVE_SEARCH, tags = listOf("landscape"))
         waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
