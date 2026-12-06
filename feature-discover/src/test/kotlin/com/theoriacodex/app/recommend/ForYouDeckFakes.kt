@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
@@ -81,6 +82,9 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
     val planned = mutableListOf<ForYouFeedRequest>()
     var builds = 0
     var lastDeck: List<Post> = emptyList()
+    var pendingSeed: CodexLaneSeed? = null
+
+    override fun takeCodexSeed(profileId: String): CodexLaneSeed? = pendingSeed.also { pendingSeed = null }?.takeIf { it.profileId == profileId }
 
     override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = lastDeck
 
@@ -92,10 +96,15 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
         check(!failLanes) { "down" }
         val hidden = request.settings.forYouBlacklistByProfile[request.settings.activeProfileId].orEmpty()
         planned += request
-        return tags.map { it.split('+') }.filterNot { hidden.hidesSeed(DECK_SOURCE, it) || it.matchesDial(DECK_SOURCE, request.snoozed) }.map { tags ->
-            val query = forYouSourceQuery(DECK_SOURCE, tags, SortMode.NEWEST)
-            ForYouLane(DECK_SOURCE, tags, FeedCursor(query, mapOf(DECK_SOURCE to query), pageTokens = mapOf(DECK_SOURCE to null)))
-        }
+        val codex = request.codex?.lanes.orEmpty().map { listOf(it.tag) }
+            .filterNot { hidden.hidesSeed(DECK_SOURCE, it) || it.matchesDial(DECK_SOURCE, request.snoozed) }
+            .map { tags -> lane(tags).copy(codexId = request.codex?.codexId, codexName = request.codex?.name) }
+        return codex + tags.map { it.split('+') }.filterNot { hidden.hidesSeed(DECK_SOURCE, it) || it.matchesDial(DECK_SOURCE, request.snoozed) }.map(::lane)
+    }
+
+    private fun lane(tags: List<String>): ForYouLane {
+        val query = forYouSourceQuery(DECK_SOURCE, tags, SortMode.NEWEST)
+        return ForYouLane(DECK_SOURCE, tags, FeedCursor(query, mapOf(DECK_SOURCE to query), pageTokens = mapOf(DECK_SOURCE to null)))
     }
 
     override suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult {
@@ -202,9 +211,10 @@ internal fun deckWiring(
     reconnections: Flow<Unit> = emptyFlow(),
     dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(clock),
     related: RelatedPostsLoading = NoRelatedPosts,
+    likeness: PictureLikeness = PictureLikeness.None,
 ) = ForYouDeckWiring(
     actions, quickSave, trails::open, related, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
-    copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials,
+    copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials, likeness = likeness,
 )
 
 internal class FakePictureTags(ready: Boolean = true, private val predicted: Map<String, List<PredictedTag>> = emptyMap()) : PictureTags {

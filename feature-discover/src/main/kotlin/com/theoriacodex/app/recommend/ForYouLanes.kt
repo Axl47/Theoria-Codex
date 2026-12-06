@@ -38,7 +38,21 @@ internal class ForYouLanesLoader(
         val skipped = { seed: LaneSeed -> blocked.hidesSeed(seed.source, seed.tags) || seed.tags.matchesDial(seed.source, request.snoozed) }
         val interests = interestSeeds(sources, profile, skipped)
         val seeds = interests.ifEmpty { trendingSeeds(sources, skipped) }
-        seeds.inTurnBySource().take(LANE_LIMIT).map { (source, tags) -> lane(source, tags, request) }
+        val planned = seeds.inTurnBySource().take(LANE_LIMIT).map { (source, tags) -> lane(source, tags, request) }
+        codexLanes(request.codex, sources, skipped, request) + planned
+    }
+
+    private suspend fun codexLanes(
+        seed: CodexLaneSeed?,
+        sources: List<SourceKey>,
+        skipped: (LaneSeed) -> Boolean,
+        request: ForYouFeedRequest,
+    ): List<ForYouLane> {
+        val wanted = seed?.lanes.orEmpty().filter { it.source in sources && !skipped(LaneSeed(it.source, listOf(it.tag))) }
+        val providerCounts = wanted.groupBy({ it.source }, { it.tag }).entries.toList()
+            .mapConcurrent { (source, tags) -> source to counts.fetch(source, tags) }.toMap()
+        return wanted.filter { providerCounts[it.source]?.get(it.tag) != 0 }
+            .map { lane(it.source, listOf(it.tag), request).copy(codexId = seed?.codexId, codexName = seed?.name) }
     }
 
     private suspend fun interestSeeds(

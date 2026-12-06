@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Recommend
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -245,6 +246,9 @@ private fun CodexActionRows(
 ) {
     val close = { state.actionTarget = null }
     ActionMenuRow(Icons.Default.Sell, "Filter by tag", hasPosts) { close(); actions.filterByTag(codex.codexId) }
+    actions.moreLikeCodex?.let { moreLike ->
+        ActionMenuRow(Icons.Default.Recommend, "More like this Codex", hasPosts) { close(); moreLike(codex.codexId) }
+    }
     ActionMenuRow(Icons.Default.Share, "Share") { close(); actions.shareCodex(codex.codexId) }
     ActionMenuDivider()
     ActionMenuRow(Icons.Default.Download, "Download") { close(); actions.downloadCodex(codex.codexId) }

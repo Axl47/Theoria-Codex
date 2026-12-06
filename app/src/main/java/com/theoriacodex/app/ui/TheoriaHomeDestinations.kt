@@ -186,6 +186,7 @@ private fun TheoriaShell.forYouWiring(quickSave: QuickSave, writeScope: Coroutin
     copiesOf = data.fileMirrors::copiesOf,
     pictures = features.pictureTags,
     dials = data.forYouLaneDials,
+    likeness = features.pictureLikeness,
 )
 
 private fun TheoriaShell.openForYouPost(level: ForYouLevel, post: PostId, scrollOffsetHint: Int) {

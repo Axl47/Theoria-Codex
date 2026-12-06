@@ -55,12 +55,24 @@ class ForYouLaneInterleavingTest {
         private val held = mutableSetOf<String>()
         private val owner = ForYouDeckViewModel(engine, deckWiring(writeScope, actions = actions, clock = { now }, dials = dials))
         private val log = mutableListOf<String>()
+        private var pending: String? = null
+        private var active: String? = null
+        private var synced: String? = null
+        private var snoozedCodexTag = false
 
         init {
             synchronize()
         }
 
         private fun synchronize() {
+            val taken = pending?.takeIf { it == profile }
+            pending = null
+            active = when {
+                taken != null -> taken
+                synced != profile -> null
+                else -> active
+            }
+            synced = profile
             val settings = AppSettings().copy(
                 activeProfileId = profile,
                 forYouBlacklistByProfile = mapOf(profile to hidden.map { ForYouBlacklistEntry(DECK_SOURCE, listOf(it)) }),
@@ -85,11 +97,14 @@ class ForYouLaneInterleavingTest {
         private fun step() {
             val visible = owner.state.value.lanes
             val deck = owner.levels.value.first().deck
-            when (random.nextInt(14)) {
+            when (random.nextInt(15)) {
                 0 -> visible.randomOrNull(random)?.let { lane -> dial("snooze ${lane.label}", lane) { owner.snooze(it.laneId) } }
                 1 -> visible.randomOrNull(random)?.let { lane -> dial("less ${lane.label}", lane) { owner.showLess(it.laneId) } }
                 2 -> visible.randomOrNull(random)?.let { lane -> dial("more ${lane.label}", lane) { owner.showMore(it.laneId) } }
-                3 -> act("rebuild") { owner.rebuild() }
+                3 -> act("rebuild") {
+                    active = null
+                    owner.rebuild()
+                }
                 4 -> act("profile") {
                     profile = PROFILES.first { it != profile }
                     synchronize()
@@ -119,12 +134,17 @@ class ForYouLaneInterleavingTest {
                     act("$choice ${card.id.sourcePostId}") { deck.decide(choice, card.id) }
                 }
                 13 -> act("fail next dial") { dials.failing = true }
+                14 -> act("launch codex lane") {
+                    pending = profile
+                    engine.pendingSeed = CodexLaneSeed(profile, "fox", CODEX_NAME, listOf(CodexLaneTag(DECK_SOURCE, CODEX_TAG)))
+                }
             }
         }
 
         private fun dial(name: String, lane: ForYouLaneChoice, run: (ForYouLaneChoice) -> Unit) {
             act(name) {
-                val tag = lane.label
+                val tag = tagOf(lane.label)
+                if (name.startsWith("snooze") && tag == CODEX_TAG) snoozedCodexTag = true
                 if (dials.failing) return@act run(lane)
                 when {
                     name.startsWith("snooze") -> model.snoozed[profile] = model.snoozed[profile].orEmpty() + (tag to nextMidnight())
@@ -149,8 +169,14 @@ class ForYouLaneInterleavingTest {
             val snoozed = model.snoozedAt(profile, now)
             val lanes = owner.state.value.lanes
             assertEquals("no lane twice", lanes.size, lanes.map { it.laneId }.toSet().size)
-            assertTrue("snoozed lane in the Mix: $lanes vs $snoozed", lanes.none { it.label in snoozed })
-            lanes.forEach { lane -> assertEquals("softened ${lane.label}", lane.label in model.softened(profile), lane.softened) }
+            assertTrue("snoozed lane in the Mix: $lanes vs $snoozed", lanes.none { tagOf(it.label) in snoozed })
+            lanes.forEach { lane -> assertEquals("softened ${lane.label}", tagOf(lane.label) in model.softened(profile), lane.softened) }
+            if (lanes.isNotEmpty()) {
+                val eligible = active == profile && CODEX_TAG !in snoozed && CODEX_TAG !in hidden
+                val shown = lanes.any { it.label == CODEX_NAME }
+                assertTrue("Codex lane without an active seed for $profile", eligible || !shown)
+                assertTrue("seed for $profile has no Codex lane", shown || !eligible || snoozedCodexTag)
+            }
             val mixLevel = owner.levels.value.first()
             val deck = mixLevel.deck.state.value
             listOfNotNull(deck.current, deck.next).forEach { card ->
@@ -161,7 +187,9 @@ class ForYouLaneInterleavingTest {
         }
 
         private fun originTag(post: Post): String? =
-            (owner.originOf(post.id) as? DeckOrigin.Lane)?.label
+            (owner.originOf(post.id) as? DeckOrigin.Lane)?.label?.let(::tagOf)
+
+        private fun tagOf(label: String) = if (label == CODEX_NAME) CODEX_TAG else label
     }
 
     private companion object {
@@ -169,6 +197,8 @@ class ForYouLaneInterleavingTest {
         const val STEPS = 40
         const val HOUR = 3_600_000L
         val TAGS = listOf("a", "b", "c", "d")
+        const val CODEX_NAME = "Foxes"
+        const val CODEX_TAG = "a"
         val PROFILES = listOf(DIAL_PROFILE, "second")
     }
 }

@@ -1,0 +1,161 @@
+package com.theoriacodex.app.recommend
+
+import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.vision.PictureLikeness
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ForYouCodexLaneTest {
+    private val lanes = FakeForYouEngine(listOf("a", "b"))
+    private val engine = RememberingEngine(lanes)
+    private val trails = FakeTrails()
+    private val profile = AppSettings().activeProfileId
+    private val codexLaneId = "codex:fox:${DECK_SOURCE.id}:x"
+
+    @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    @After fun tearDown() {
+        writeScope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    private fun seed(profileId: String = profile) = CodexLaneSeed(profileId, "fox", "Foxes", listOf(CodexLaneTag(DECK_SOURCE, "x")))
+
+    private fun owner(likeness: PictureLikeness = PictureLikeness.None) =
+        ForYouDeckViewModel(engine, deckWiring(writeScope, trails, likeness = likeness))
+
+    private val ForYouDeckViewModel.posts get() = levels.value.last().feed.value.posts
+    private val ForYouDeckViewModel.labels get() = state.value.lanes.map(ForYouLaneChoice::label)
+
+    @Test fun `a launched Codex lane is named after the Codex and has its own id`() {
+        lanes.pendingSeed = seed()
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+
+        assertEquals(listOf("Foxes", "a", "b"), owner.labels)
+        assertEquals(codexLaneId, owner.state.value.lanes.first().laneId)
+    }
+
+    @Test fun `a Codex lane deals about three cards for each of a normal lane's`() {
+        lanes.pendingSeed = seed()
+        val owner = owner().also { it.synchronize(deckEnvironment(grid = true)) }
+
+        val dealt = owner.posts.lanes().groupingBy { it }.eachCount()
+        assertTrue(dealt.toString(), dealt.getValue("x") >= 2 * dealt.getValue("a"))
+    }
+
+    @Test fun `a deck built around a Codex lane is not stored as the remembered deck`() {
+        lanes.pendingSeed = seed()
+        owner().also { it.synchronize(deckEnvironment()) }
+
+        assertEquals(0, engine.remembered)
+    }
+
+    @Test fun `the seed is taken once and a seed for another profile is dropped`() {
+        lanes.pendingSeed = seed(profileId = "someone else")
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+
+        assertEquals(listOf("a", "b"), owner.labels)
+        assertNull(lanes.pendingSeed)
+
+        lanes.pendingSeed = seed()
+        owner.synchronize(deckEnvironment())
+        owner.synchronize(deckEnvironment())
+        assertEquals(listOf("Foxes", "a", "b"), owner.labels)
+        assertEquals(1, lanes.planned.count { it.codex != null })
+    }
+
+    @Test fun `a launch while the Mix is up rebuilds it, survives filter changes and is cleared by Refresh`() {
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+        assertEquals(listOf("a", "b"), owner.labels)
+
+        lanes.pendingSeed = seed()
+        owner.synchronize(deckEnvironment())
+        assertEquals(listOf("Foxes", "a", "b"), owner.labels)
+
+        owner.synchronize(deckEnvironment(media = ForYouMedia.Animated))
+        owner.synchronize(deckEnvironment(media = ForYouMedia.Stills))
+        assertEquals(listOf("Foxes", "a", "b"), owner.labels)
+
+        owner.rebuild()
+        assertEquals(listOf("a", "b"), owner.labels)
+        assertTrue(engine.remembered > 0)
+    }
+
+    @Test fun `switching profile clears the active seed`() {
+        lanes.pendingSeed = seed()
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+        assertEquals("Foxes", owner.labels.first())
+
+        owner.synchronize(deckEnvironment(AppSettings().copy(activeProfileId = "second")))
+
+        assertEquals(listOf("a", "b"), owner.labels)
+    }
+
+    @Test fun `the newest launch is the lane set`() {
+        lanes.pendingSeed = seed()
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+
+        lanes.pendingSeed = CodexLaneSeed(profile, "bear", "Bears", listOf(CodexLaneTag(DECK_SOURCE, "y")))
+        owner.synchronize(deckEnvironment())
+
+        assertEquals(listOf("Bears", "a", "b"), owner.labels)
+    }
+
+    @Test fun `Show less softens a Codex lane to a quarter of its weight and Snooze removes it, without a hidden tag`() {
+        lanes.pendingSeed = seed()
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+        assertEquals(false, owner.state.value.lanes.first().softened)
+
+        owner.showLess(codexLaneId)
+        assertEquals(true, owner.state.value.lanes.first { it.laneId == codexLaneId }.softened)
+
+        owner.snooze(codexLaneId)
+        assertEquals(listOf("a", "b"), owner.labels)
+    }
+
+    @Test fun `the pill opens the tag trail named after the tag, not the Codex`() {
+        lanes.pendingSeed = seed()
+        trails.tag = listOf(testPost(DECK_SOURCE, "t-1"))
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+
+        owner.focusLane(codexLaneId)
+
+        assertEquals(listOf("Mix", "x"), owner.levels.value.map(ForYouLevel::label))
+    }
+
+    @Test fun `a Codex lane's first page is ordered by picture likeness before it is dealt`() {
+        lanes.pendingSeed = seed()
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> =
+                mapOf("fox" to listOf(if (posts.single().id.sourcePostId.endsWith("-3")) 0.95f else 0.80f))
+        }
+        val owner = owner(likeness).also { it.synchronize(deckEnvironment()) }
+
+        assertEquals("x-0-3", owner.posts.first().id.sourcePostId)
+    }
+
+    private class RememberingEngine(private val lanes: FakeForYouEngine) : ForYouRouteEngine by lanes {
+        var remembered = 0
+
+        override suspend fun rememberDeck(request: ForYouFeedRequest, posts: List<Post>) {
+            remembered++
+        }
+    }
+}
