@@ -14,10 +14,32 @@ import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import java.util.regex.Pattern
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 
 class CreatorFollowJourneyTest : AppJourneyFixture() {
+    @get:Rule val name = TestName()
+
+    override val grantsNotifications get() = !name.methodName.startsWith("theFirstFollowAsks")
+
+    @Test
+    fun theFirstFollowAsksForNotificationsAndDecliningKeepsTheFollow() {
+        openCreatorPage()
+        activate(compose.onNodeWithText("Follow"))
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val decline = By.res(Pattern.compile(".*:id/permission_deny_button"))
+        waitFor("the notification permission dialog is asked", timeoutMillis = 15_000) { device.hasObject(decline) }
+        device.findObject(decline).click()
+        waitFor("the creator is followed") { follows().size == 1 }
+        waitFor("Following button is shown") { compose.onAllNodesWithText("Following").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test
     fun unfollowingOffersUndoInTheButtonAndUndoRestoresTheSameFollow() {
         openCreatorPage()
