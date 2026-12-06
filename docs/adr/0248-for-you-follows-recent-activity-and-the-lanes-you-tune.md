@@ -1,0 +1,47 @@
+# 0248. For You weighs recent activity over old phases and lets each lane be softened, snoozed or launched from a Codex
+
+Status: Accepted
+
+## Context
+
+For You ranked every like, kept post and search the same however old it was, so a phase from six months ago kept steering lanes the profile had left behind, and the only way to quiet a lane was a permanent hidden tag. Lanes also came only from history, never from a Codex the user was looking at.
+
+## Decision
+
+- Likes, Codex saves and picture evidence lose half their weight every `HALF_LIFE_DAYS` (60) from the day they happened (`recencyWeight`). A tag searched at least twice counts as chosen only while its last search is within two half-lives. The minimum-count gates and the proven test stay on raw counts: decay reorders interests, it never makes a proven one unproven. `agedTo` brings the inputs to the planning clock, so a quiet week decays them too.
+- `searchedOn` records each searched tag's last day per year file beside the counts, merges later-day-wins, and is left out when empty. Searches recorded before it have no day and count as chosen again after one more search.
+- A lane's dials are per profile, stored in `for_you_lane_dials.json` and not backed up: Show less keeps a lane's cards at a quarter of a normal lane's share until Show more; Snooze for today removes the lane until the next local midnight. A dial is keyed by its source and anchor tag and matches any lane of that source that holds the tag. Neither dial adds a hidden tag. Show less is a base weight the planner applies when it adds credit and when it charges a winner, so likes, Undo and Reset leave it alone.
+- `ForYouLaneControls.reconcile` is the one place that decides which lanes are suppressed (hidden tag or snooze) and which weigh less. A snoozed lane's undecided cards leave the deck and its posts leave the grid and Viewer feed without a verdict, and planning skips any seed holding a snoozed tag.
+- Stills only is a media choice beside Animated only; the effective choice (Stills, then Animated, then Any) is derived once and feeds the provider query, membership, the deck key and the Related shelf. Membership is rechecked after a post resolves.
+- "More like this Codex" turns a Codex's most shared tags into a seed (`codexLaneSeed`), taken once by For You for the profile that launched it, weighted three times a normal lane, and ordered by picture likeness (never dropped) within a time bound. Such a deck is never remembered.
+- A tag trail level opened from a search offers Save search and Open in Search directly in the Viewer's trail row.
+
+## Consequences
+
+Recent behaviour steers For You and a lane can be tuned without hiding a tag. The 60-day half-life is one constant to revisit. Dials are not restored from a backup.
+
+## Applies to
+
+- `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/TagRecency.kt`: `HALF_LIFE_DAYS`, `recencyWeight`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/TagAffinity.kt`: `TagAffinityInputs.agedTo`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/CodexLaneSeed.kt`: `codexLaneSeed`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/ForYouLaneDialsRepository.kt`: `ForYouLaneDialsRepository`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouLaneControls.kt`: `ForYouLaneControls.reconcile`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/CodexLaneTaste.kt`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailSearchActions.kt`: `ViewerTrailSearchButtons`
+
+## Guarded by
+
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/TagRecencyTest.kt`: `a like loses half its weight every sixty days and a future date counts as today`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/TagRecencyTest.kt`: `before enough history, three recent likes lead ten from six months ago`
+- `app/src/test/java/com/theoriacodex/app/recommend/ForYouCoordinatorTest.kt`: `a search that lapsed over two half-lives no longer seeds a lane`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/ForYouLaneDialsRepositoryTest.kt`: `dials survive reopening per profile and expired snoozes are ignored then dropped on the next write`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneControlsTest.kt`: `a snoozed lane, its upcoming cards and its feed posts leave without a verdict or a hidden tag, and other lanes' posts with its tag stay`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneControlsTest.kt`: `Show less sticks through a like, Reset, Undo and a relaunch, and Show more ends it`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneInterleavingTest.kt`: `random interleavings of lane dials with every other Mix event keep the dial invariants`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouStillsTest.kt`: `each media choice keeps only its members in the deck and the grid`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCodexLaneTest.kt`: `the seed is taken once and a seed for another profile is dropped`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCodexLaneTest.kt`: `a deck built around a Codex lane is not stored as the remembered deck`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/CodexLaneSeedTest.kt`: `file tags, image text tags and tags the user's history marks universal are never seeds`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailSearchActionsTest.kt`: `a one-crumb tag trail shows both buttons and each tap reaches its action`
+- Left to prose: that the 60-day half-life is the right feel, which only use can judge.

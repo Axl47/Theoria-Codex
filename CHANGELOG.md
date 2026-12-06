@@ -4,6 +4,11 @@
 
 ### Added
 
+- For You now favours what you did lately: likes, saves and searches fade over about two months, so an old phase stops steering your lanes.
+- Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, or to snooze it until tomorrow, without hiding the tag.
+- Stills only in For You's Filters shows pictures without animation, next to Animated only.
+- More like this Codex, in a Codex's actions, starts a For You lane from the Codex's tags, ordered by how much its pictures look alike.
+- Save search and Open in Search sit at the start of a tagged Viewer trail.
 - Share an image from any app to Theoria Codex, or use Search by image in Search, to see the copies already saved in your Library and search every site, or one, using the picture's predicted tags. The image never leaves your phone; only the tags you pick are searched.
 - Share a Custom Site from its page in Settings → Sites as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
 - Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
