@@ -38,6 +38,7 @@ class TriageDeck(
     private val pageAhead: Int = 5,
     private val onDecision: (TriageDecisionEvent) -> Unit = {},
     ownerHidden: Flow<Map<SourceKey, Set<String>>> = emptyFlow(),
+    withdrawn: Flow<(Post) -> Boolean> = emptyFlow(),
     pictures: PictureTags = PictureTags.None,
     lead: Post? = null,
 ) {
@@ -91,6 +92,15 @@ class TriageDeck(
             }
         }
         scope.launch {
+            withdrawn.collect { gone ->
+                mutableState.update { deck ->
+                    val told = deck.copy(withdrawn = gone).reinstated()
+                    told.copy(index = told.shownFrom(told.index))
+                }
+                pageIfNearEnd()
+            }
+        }
+        scope.launch {
             pictures.library.collect {
                 mutableState.update { deck ->
                     val told = deck.copy(pictures = pictures)
@@ -111,7 +121,7 @@ class TriageDeck(
             val passedOver = if (decision is TriageDecision.Hid) deck.passedOverTags.with(post.id.source, decision.tag) else deck.passedOverTags
             val removed = if (decision is TriageDecision.Removed) deck.removed + post.id else deck.removed
             val notice = if (decision is TriageDecision.Kept) TriageNotice(decision, failed = false) else deck.notice
-            val moved = deck.copy(last = decision, notice = notice, passedOverTags = passedOver, removed = removed, restored = null)
+            val moved = deck.copy(last = decision, notice = notice, passedOverTags = passedOver, removed = removed, decided = deck.decided + post.id, restored = null)
             moved.copy(index = moved.shownFrom(deck.index + 1))
         }
         onDecision(TriageDecisionEvent.Decided(work.decision))
@@ -144,24 +154,6 @@ class TriageDeck(
                 notice = null,
                 restored = deck.restored.takeUnless { it in decidedElsewhere },
             )
-            told.copy(index = told.shownFrom(told.index))
-        }
-        pageIfNearEnd()
-    }
-
-    fun reject(ids: Set<PostId>) {
-        mutableState.update { it.copy(rejected = it.rejected + ids) }
-        passOver(ids, forgetUndo = false)
-    }
-
-    fun reinstate(ids: Set<PostId>) {
-        mutableState.update { deck ->
-            val back = ids - deck.rejected
-            val behind = deck.posts.take(deck.index).filter { it.id in back }
-            val ahead = deck.posts.drop(deck.index)
-            val head = deck.posts.take(deck.index).filterNot { it.id in back }
-            val posts = head + ahead.take(1) + behind + ahead.drop(1)
-            val told = deck.copy(posts = posts, index = head.size, elsewhere = deck.elsewhere - back)
             told.copy(index = told.shownFrom(told.index))
         }
         pageIfNearEnd()
@@ -242,6 +234,8 @@ private fun TriageDeckState.unwinding(decision: TriageDecision): TriageDeckState
 
 private fun TriageDeckState.restoring(decision: TriageDecision): TriageDeckState {
     val id = decision.post.id
-    val back = unwinding(decision).copy(index = posts.indexOfFirst { it.id == id }.coerceAtLeast(0), restored = id.takeUnless { it in rejected })
+    val at = posts.indexOfFirst { it.id == id }
+    val gone = posts.getOrNull(at)?.let(withdrawn) == true
+    val back = unwinding(decision).copy(index = at.coerceAtLeast(0), decided = decided - id, restored = id.takeUnless { gone })
     return back.copy(index = back.shownFrom(back.index))
 }

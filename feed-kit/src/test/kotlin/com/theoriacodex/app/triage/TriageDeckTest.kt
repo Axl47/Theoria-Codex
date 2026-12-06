@@ -87,13 +87,24 @@ class TriageDeckTest {
         assertSame(posts[2], deck.state.value.current)
     }
 
-    @Test fun `reinstated cards come back right after the card on screen, even when the deck already moved past them (ADR 0248)`() = runTest {
-        val deck = deck()
-        deck.passOver(setOf(posts[0].id), forgetUndo = false)
+    private val withdrawn = MutableStateFlow<(Post) -> Boolean> { false }
+
+    private fun withdrawing(source: TriageFeed = feed) =
+        TriageDeck(deckScope, source, actions, quickSave, null, false, writeScope, withdrawn = withdrawn)
+
+    private fun withdraw(vararg gone: Post) {
+        val ids = gone.mapTo(HashSet()) { it.id }
+        withdrawn.value = { post -> post.id in ids }
+    }
+
+    @Test fun `a withdrawn card is passed over wherever it sits and comes back right after the card on screen when withdrawn no more (ADR 0248)`() = runTest {
+        val deck = withdrawing()
+        withdraw(posts[0])
+        assertSame(posts[1], deck.state.value.current)
         deck.decideCurrent(TriageChoice.Skip)
         assertSame(posts[2], deck.state.value.current)
 
-        deck.reinstate(setOf(posts[0].id))
+        withdrawn.value = { false }
 
         assertSame(posts[2], deck.state.value.current)
         deck.decideCurrent(TriageChoice.Skip)
@@ -102,18 +113,46 @@ class TriageDeckTest {
         assertNull(deck.state.value.current)
     }
 
-    @Test fun `a rejected card stays out when Undo reaches it or a reinstate names it (ADR 0248)`() = runTest {
-        val deck = deck()
+    @Test fun `a card that arrives after it was withdrawn is never shown, and a decided card never comes back when the withdrawal ends (ADR 0248)`() = runTest {
+        val source = FakeFeed(posts.take(2), canLoadMore = true)
+        val deck = withdrawing(source)
+        withdraw(posts[2])
         deck.decideCurrent(TriageChoice.Skip)
-        deck.reject(setOf(posts[0].id, posts[1].id))
+
+        source.emit(posts.take(4), canLoadMore = false)
+        deck.decideCurrent(TriageChoice.Skip)
+        assertSame(posts[3], deck.state.value.current)
+
+        withdrawn.value = { false }
+        assertSame(posts[3], deck.state.value.current)
+        deck.decideCurrent(TriageChoice.Skip)
+        assertSame(posts[2], deck.state.value.current)
+        deck.decideCurrent(TriageChoice.Skip)
+        assertNull(deck.state.value.current)
+    }
+
+    @Test fun `a withdrawn card decided elsewhere stays out when the withdrawal ends (ADR 0248)`() = runTest {
+        val deck = withdrawing()
+        withdraw(posts[1])
+        deck.passOver(setOf(posts[1].id), forgetUndo = false)
+
+        withdrawn.value = { false }
+
+        deck.decideCurrent(TriageChoice.Skip)
+        assertSame(posts[2], deck.state.value.current)
+    }
+
+    @Test fun `Undo onto a card withdrawn since it was decided does not show it, and a withdrawn card stays out until the withdrawal ends (ADR 0248)`() = runTest {
+        val deck = withdrawing()
+        deck.decideCurrent(TriageChoice.Skip)
+        withdraw(posts[0], posts[1])
 
         deck.undo()
         assertSame(posts[2], deck.state.value.current)
 
-        deck.reinstate(setOf(posts[1].id))
-        assertSame(posts[2], deck.state.value.current)
+        withdrawn.value = { false }
         deck.decideCurrent(TriageChoice.Skip)
-        assertNull(deck.state.value.current)
+        assertSame(posts[0], deck.state.value.current)
     }
 
     @Test fun `every decided card is reported to the marker once and Undo does not unreport it (ADR 0248)`() = runTest {

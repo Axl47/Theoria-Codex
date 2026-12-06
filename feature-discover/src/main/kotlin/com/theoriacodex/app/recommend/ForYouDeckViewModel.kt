@@ -374,7 +374,7 @@ class ForYouDeckViewModel(
 
     private fun resume(level: ForYouLevel) {
         val deck = level.deck.state.value
-        val decided = (seen - level.leftWith) + deck.posts.drop(deck.index).filter { it.copyOfAny(seen::contains) }.map(Post::id)
+        val decided = (seen - level.leftWith) + deck.posts.filter { it.copyOfAny(seen::contains) }.map(Post::id)
         level.deck.passOver(decided, forgetUndo = seen != level.leftWith)
     }
 
@@ -523,7 +523,7 @@ class ForYouDeckViewModel(
     }
 
     private fun reconcile(mix: ForYouMix) {
-        val woke = controls.reconcile(mix, stack.value.first().deck)
+        val woke = controls.reconcile(mix)
         if (woke.isNotEmpty()) restoreLanes({ it.tags.matchesDial(it.source, woke) }) { controls.restored(woke) }
     }
 
@@ -582,7 +582,6 @@ class ForYouDeckViewModel(
             record(event)
             if (level == sequence) {
                 steer(event)
-                if (event is TriageDecisionEvent.Reverted) controls.passOver(stack.value.first().deck)
             }
         }
     }
@@ -614,24 +613,25 @@ class ForYouDeckViewModel(
         pageAhead: Int = TRAIL_PAGE_AHEAD,
         scope: CoroutineScope = levelScope(),
         lead: Post? = null,
-        withdrawn: Flow<Set<PostId>> = flowOf(emptySet()),
+        withdrawn: Flow<(Post) -> Boolean> = flowOf(NOTHING_WITHDRAWN),
         onDecision: (TriageDecisionEvent) -> Unit,
     ): ForYouLevel {
         val resolved = MutableStateFlow(emptyMap<PostId, Post>())
         val fuller = combine(source.snapshots, resolved) { snapshot, fuller ->
             if (fuller.isEmpty()) snapshot else snapshot.copy(posts = snapshot.posts.map { fuller[it.id] ?: it })
         }
-        val feed = combine(fuller, hiddenTokens, wiring.pictures.library, withdrawn) { snapshot, hidden, _, gone ->
-            snapshot.copy(posts = snapshot.posts.filter { media.admits(it) && !it.hiddenBy(hidden, wiring.pictures) && it.id !in gone })
+        val leaving = withdrawn.map { gone -> { post: Post -> !media.admits(post) || gone(post) } }
+        val feed = combine(fuller, hiddenTokens, wiring.pictures.library, leaving) { snapshot, hidden, _, gone ->
+            snapshot.copy(posts = snapshot.posts.filter { !gone(it) && !it.hiddenBy(hidden, wiring.pictures) })
         }.stateIn(scope, SharingStarted.Eagerly, LOADING_FEED)
         val shared = paging(feed, source)
         val deck = TriageDeck(
             scope, paging(fuller, source), wiring.actions, wiring.quickSave, query, fromForYou = true, wiring.writeScope,
-            pageAhead = pageAhead, onDecision = onDecision, ownerHidden = hiddenTokens, pictures = wiring.pictures, lead = lead,
+            pageAhead = pageAhead, onDecision = onDecision, ownerHidden = hiddenTokens, withdrawn = leaving,
+            pictures = wiring.pictures, lead = lead,
         )
         return ForYouLevel(id, label, fork, query, deck, feed, shared, scope, { resolved.value }) { post ->
             resolved.update { it + (post.id to post) }
-            if (!media.admits(post)) deck.reject(setOf(post.id))
             keepUpcoming()
         }
     }

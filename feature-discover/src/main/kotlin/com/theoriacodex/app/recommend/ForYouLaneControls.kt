@@ -1,13 +1,11 @@
 package com.theoriacodex.app.recommend
 
-import com.theoriacodex.app.triage.TriageDeck
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouLaneDials
 import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -35,10 +33,9 @@ internal class ForYouLaneControls(
     private var expiry: Job? = null
     private var armedFor: Long? = null
     private var tracked = emptySet<ForYouLaneDialKey>()
-    private var passedOver = emptySet<PostId>()
-    private val gone = MutableStateFlow(emptySet<PostId>())
+    private val gone = MutableStateFlow(NOTHING_WITHDRAWN)
 
-    val withdrawn: StateFlow<Set<PostId>> = gone.asStateFlow()
+    val withdrawn: StateFlow<(Post) -> Boolean> = gone.asStateFlow()
 
     fun snoozed(): Set<ForYouLaneDialKey> = dials?.snoozedAt(clock()).orEmpty()
 
@@ -64,8 +61,7 @@ internal class ForYouLaneControls(
 
     fun reset() {
         tracked = emptySet()
-        passedOver = emptySet()
-        gone.value = emptySet()
+        gone.value = NOTHING_WITHDRAWN
     }
 
     fun planned(snoozed: Set<ForYouLaneDialKey>) {
@@ -78,24 +74,13 @@ internal class ForYouLaneControls(
         tracked -= woke
     }
 
-    fun reconcile(mix: ForYouMix, deck: TriageDeck): Set<ForYouLaneDialKey> {
+    fun reconcile(mix: ForYouMix): Set<ForYouLaneDialKey> {
         val snoozed = snoozed()
         val softened = dials?.showLess.orEmpty()
         mix.baseWeights = mix.every.associate { it.origin.laneId to baseWeight(it.lane, softened) }.filterValues { it != 1.0 }
         mix.hideLanes { suppresses(it, snoozed) }
         gone.value = withdrawnFrom(mix, snoozed)
-        passOver(deck)
         return woke().also { tracked += snoozed }
-    }
-
-    fun passOver(deck: TriageDeck) {
-        val state = deck.state.value
-        val woken = passedOver - gone.value
-        if (woken.isNotEmpty()) deck.reinstate(woken)
-        val ahead = state.posts.drop(state.index).mapTo(mutableSetOf(), Post::id)
-        val fresh = gone.value.filterTo(mutableSetOf()) { it in ahead && (it !in state.elsewhere || it == state.restored) }
-        if (fresh.isNotEmpty()) deck.passOver(fresh, forgetUndo = false)
-        passedOver = passedOver - woken + fresh
     }
 
     fun showLess(profileId: String, lane: ForYouLane) = write(profileId) { it.copy(showLess = it.showLess + lane.anchor()) }
@@ -132,16 +117,17 @@ internal class ForYouLaneControls(
         }
     }
 
-    private fun withdrawnFrom(mix: ForYouMix, snoozed: Set<ForYouLaneDialKey>): Set<PostId> {
-        if (snoozed.isEmpty()) return emptySet()
+    private fun withdrawnFrom(mix: ForYouMix, snoozed: Set<ForYouLaneDialKey>): (Post) -> Boolean {
+        if (snoozed.isEmpty()) return NOTHING_WITHDRAWN
         val lanes = mix.every.filter { it.lane.tags.matchesDial(it.lane.source, snoozed) }.mapTo(mutableSetOf()) { it.origin.laneId }
-        return mix.released.filter { post ->
+        val noLanes = mix.lanes.isEmpty()
+        return { post ->
             when (val origin = mix.origins[post.id]) {
                 null -> true
-                is DeckOrigin.Lane -> mix.lanes.isEmpty() || origin.laneId in lanes
-                else -> mix.lanes.isEmpty()
+                is DeckOrigin.Lane -> noLanes || origin.laneId in lanes
+                else -> noLanes
             }
-        }.mapTo(mutableSetOf(), Post::id)
+        }
     }
 
     private fun baseWeight(lane: ForYouLane, softened: Set<ForYouLaneDialKey>): Double =
@@ -152,5 +138,7 @@ internal class ForYouLaneControls(
         const val CODEX_LANE_WEIGHT = 3.0
     }
 }
+
+internal val NOTHING_WITHDRAWN: (Post) -> Boolean = { false }
 
 private fun ForYouLane.anchor() = ForYouLaneDialKey.of(source, tags.first())
