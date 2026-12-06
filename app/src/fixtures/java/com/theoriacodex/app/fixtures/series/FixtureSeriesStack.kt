@@ -2,10 +2,13 @@ package com.theoriacodex.app.fixtures.series
 
 import android.graphics.Bitmap
 import com.theoriacodex.app.di.SeriesDependencies
-import com.theoriacodex.app.media.SeriesHttpTransport
 import com.theoriacodex.data.android.room.RoomSeriesRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.DownloadScheduler
+import com.theoriacodex.data.repository.FetchedFile
+import com.theoriacodex.data.repository.FetchedText
+import com.theoriacodex.data.repository.FileTracks
+import com.theoriacodex.data.repository.HlsPlaylist
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesTransport
@@ -24,7 +27,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 
 internal class FixtureSeriesStack(
     database: TheoriaRoomDatabase,
@@ -41,9 +43,7 @@ internal class FixtureSeriesStack(
         repository = repository,
         source = { key: SourceKey -> sources.firstOrNull { it.key == key } },
         covers = SeriesCovers.Stored,
-        transport = object : SeriesTransport by SeriesHttpTransport(OkHttpClient(), storageDirectory) {
-            override suspend fun page(url: String, into: File): String = withContext(Dispatchers.IO) { writeSolidPng(into, FixtureSeries.pageColor(url)) }
-        },
+        transport = FixturePages { url, file -> withContext(Dispatchers.IO) { writeSolidPng(file, FixtureSeries.pageColor(url)) } },
         scheduler = NoScheduling,
         deleteAfterReading = { false },
     )
@@ -82,6 +82,26 @@ internal class FixtureSeriesStack(
         const val PAGE_WIDTH = 320
         const val PAGE_HEIGHT = 480
     }
+}
+
+private class FixturePages(private val write: suspend (String, File) -> String) : SeriesTransport {
+    override suspend fun page(url: String, into: File): String = write(url, into)
+
+    override suspend fun file(
+        url: String,
+        headers: Map<String, String>,
+        into: File,
+        range: LongRange?,
+        onBytes: suspend (done: Long, total: Long?) -> Unit,
+    ): FetchedFile = error("Fixture series serve pages only")
+
+    override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText = error("Fixture series serve pages only")
+
+    override fun playlist(text: String, baseUrl: String): HlsPlaylist? = null
+
+    override fun tracks(file: File) = FileTracks(video = false, audio = false)
+
+    override fun freeBytes(): Long = Long.MAX_VALUE
 }
 
 private object NoScheduling : DownloadScheduler {
