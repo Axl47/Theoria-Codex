@@ -40,38 +40,35 @@ data class FollowedCreator(
 
 data class RemovedFollow(val follow: FollowedCreator, val index: Int)
 
-data class RemovedFollows(val items: List<RemovedFollow>) {
-    val primary: CreatorProfile get() = items.first().follow.creator
+data class RemovedFollows(val items: List<RemovedFollow>)
+
+internal fun AppSettings.withFollow(creator: CreatorProfile, visiblePosts: List<Post>): AppSettings {
+    require(!creator.uploadsQuery.isNullOrBlank()) { "Creator has no uploads query" }
+    if (followedCreators.any { it.creator.followKey() == creator.followKey() }) return this
+    require(followedCreators.size < MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
+    val ids = visiblePosts.filter { it.id.source == creator.source }.map { it.id.sourcePostId }.distinct().take(MAX_FOLLOW_POST_IDS)
+    return copy(followedCreators = followedCreators + FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids))
+}
+
+internal fun AppSettings.withoutFollows(members: List<CreatorProfile>): Pair<AppSettings, RemovedFollows?> {
+    val keys = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
+    val items = followedCreators.mapIndexedNotNull { index, follow ->
+        if (follow.creator.followKey() in keys) RemovedFollow(follow, index) else null
+    }
+    if (items.isEmpty()) return this to null
+    return copy(followedCreators = followedCreators.filterIndexed { i, _ -> items.none { it.index == i } }) to RemovedFollows(items)
 }
 
 class CreatorFollowsRepository(internal val settings: SettingsRepository) {
     fun observe() = settings.observeSettings().map { it.followedCreators }.distinctUntilChanged()
 
     suspend fun follow(creator: CreatorProfile, visiblePosts: List<Post>) {
-        require(!creator.uploadsQuery.isNullOrBlank()) { "Creator has no uploads query" }
-        settings.updateSettings { current ->
-            if (current.followedCreators.any { it.creator.followKey() == creator.followKey() }) current
-            else {
-                require(current.followedCreators.size < MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
-                val ids = visiblePosts.filter { it.id.source == creator.source }.map { it.id.sourcePostId }.distinct().take(MAX_FOLLOW_POST_IDS)
-                current.copy(followedCreators = current.followedCreators + FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids))
-            }
-        }
+        settings.updateSettings { current -> current.withFollow(creator, visiblePosts) }
     }
 
     suspend fun unfollow(members: List<CreatorProfile>): RemovedFollows? {
         var removed: RemovedFollows? = null
-        settings.updateSettings { current ->
-            val keys = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
-            val items = current.followedCreators.mapIndexedNotNull { index, follow ->
-                if (follow.creator.followKey() in keys) RemovedFollow(follow, index) else null
-            }
-            if (items.isEmpty()) current
-            else {
-                removed = RemovedFollows(items)
-                current.copy(followedCreators = current.followedCreators.filterIndexed { i, _ -> items.none { it.index == i } })
-            }
-        }
+        settings.updateSettings { current -> current.withoutFollows(members).also { removed = it.second }.first }
         return removed
     }
 

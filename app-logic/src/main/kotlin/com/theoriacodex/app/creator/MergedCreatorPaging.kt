@@ -24,16 +24,16 @@ internal fun decodeMemberCursors(encoded: String): List<MemberCursor> {
     val cursors = mutableListOf<MemberCursor>()
     var at = 0
     fun lengthPrefixed(tag: Char): String {
-        require(encoded[at] == tag) { "Invalid creator page token" }
+        require(at < encoded.length && encoded[at] == tag) { "Invalid creator page token" }
         val colon = encoded.indexOf(':', at)
         require(colon > at) { "Invalid creator page token" }
-        val length = encoded.substring(at + 1, colon).toInt()
-        require(length >= 0 && colon + 1 + length <= encoded.length) { "Invalid creator page token" }
+        val length = encoded.substring(at + 1, colon).toIntOrNull()
+        require(length != null && length >= 0 && colon + 1 + length <= encoded.length) { "Invalid creator page token" }
         return encoded.substring(colon + 1, colon + 1 + length).also { at = colon + 1 + length }
     }
     while (at < encoded.length) {
         val key = lengthPrefixed('k')
-        val token = if (encoded[at] == 'n') null.also { at++ } else lengthPrefixed('t')
+        val token = if (at < encoded.length && encoded[at] == 'n') null.also { at++ } else lengthPrefixed('t')
         cursors += MemberCursor(key, token)
     }
     return cursors
@@ -55,9 +55,9 @@ suspend fun loadMergedCreatorPage(
     val byKey = members.associateBy(CreatorProfile::followKey)
     val cursors = pageToken?.let(::decodeMemberCursors) ?: members.map { MemberCursor(it.followKey(), null) }
     val attempts = cursors.mapNotNull { cursor -> byKey[cursor.key]?.takeIf(supports)?.let { it to cursor.token } }
-    val everyMember = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
+    val pending = cursors.mapNotNullTo(mutableSetOf()) { byKey[it.key]?.followKey() }
     if (attempts.isEmpty()) {
-        throw MergedPageFailure(everyMember, IllegalArgumentException("Creator browsing is not available for the linked profiles."))
+        throw MergedPageFailure(pending, IllegalArgumentException("Creator browsing is not available for the linked profiles."))
     }
     val results = coroutineScope {
         attempts.map { (member, token) ->
@@ -66,7 +66,7 @@ suspend fun loadMergedCreatorPage(
     }
     val pages = results.mapNotNull { it.getOrNull() }
     if (pages.isEmpty()) {
-        throw MergedPageFailure(everyMember, results.first().exceptionOrNull() ?: IllegalStateException("Could not load creator uploads"))
+        throw MergedPageFailure(pending, results.first().exceptionOrNull() ?: IllegalStateException("Could not load creator uploads"))
     }
     val failed = members.filterNot(supports).map(CreatorProfile::followKey) +
         attempts.filterIndexed { index, _ -> results[index].isFailure }.map { it.first.followKey() }

@@ -101,6 +101,15 @@ class MergedCreatorPagingTest {
         assertEquals(failure.failedMembers, failed.failedMembers)
     }
 
+    @Test fun `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0248)`() = runTest {
+        val token = encodeMemberCursors(listOf(MemberCursor(iwara.followKey(), "t2")))
+        val failure = runCatching { load(listOf(pixiv, iwara), token) { _, _ -> error("down") } }.exceptionOrNull()
+        assertEquals(setOf(iwara.followKey()), (failure as MergedPageFailure).failedMembers)
+        listOf("k", "k3:abc", "k3:abct", "kx:abc", "k3:abct9:x").forEach { bad ->
+            assertTrue(bad, runCatching { decodeMemberCursors(bad) }.exceptionOrNull() is IllegalArgumentException)
+        }
+    }
+
     @Test fun `posts merge by id only, keeping the first position`() {
         val a = post(SourceKey.PIXIV, "1")
         val b = post(SourceKey.IWARA, "1")

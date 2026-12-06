@@ -19,7 +19,8 @@ profile is in at most one group and the first member is the primary. `normalizeC
 place that repairs a list: it drops unusable profiles and groups, merges groups that share a profile, and drops a
 later group whole when the union would pass the cap, so applying it twice changes nothing.
 
-Linking and unlinking edit only that list. They never add, remove or change a follow, its marks or its check
+Linking and unlinking edit only that list, so linking an unfollowed profile into a followed creator leaves it
+unfollowed until Follow is tapped. They never add, remove or change a follow, its marks or its check
 time, so unlink separates the profiles exactly as they were. Linking a 101st group is refused rather than
 dropped. Following a group follows its missing members with blank marks, and unfollowing removes every followed
 member; each runs inside one settings update that also resolves the group, so a link edited meanwhile cannot split
@@ -27,7 +28,8 @@ it. One Undo restores the removed members together or not at all, and its anchor
 was tapped. A group counts as followed only when every member is. Link and unlink offer no Undo.
 
 A group opens one Creator page whose feed fetches one page from every supported member and interleaves them
-round-robin by member order, merging by post id only. The cursor is a length-prefixed list of member keys and
+round-robin by member order, merging by post id only: a mirror of the same file on two sources stays visible in both,
+so each member's own New count can clear. The cursor is a length-prefixed list of member keys and
 tokens, so a member without a next page drops out of it. A member that fails while others succeed stays listed
 as failed until the next refresh; if every attempted member fails the request fails as a single profile's would,
 carrying every member as failed. A page that loaded nothing while a member failed shows a retry tile, not an empty

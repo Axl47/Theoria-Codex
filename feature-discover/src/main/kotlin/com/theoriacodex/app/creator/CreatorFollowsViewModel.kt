@@ -55,7 +55,7 @@ class CreatorFollowsViewModel(
     val refreshing = mutableRefreshing.asStateFlow()
     private val mutableErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val errors = mutableErrors.asStateFlow()
-    private val mutableUnfollowed = MutableStateFlow<RemovedFollows?>(null)
+    private val mutableUnfollowed = MutableStateFlow<GroupFollowChange?>(null)
 
     val unfollowed = mutableUnfollowed.asStateFlow()
     private val messageChannel = Channel<String>(Channel.BUFFERED)
@@ -95,12 +95,12 @@ class CreatorFollowsViewModel(
 
     private fun offerUndo(change: GroupFollowChange, undo: UndoSlot, anchor: (List<CreatorProfile>) -> UndoAnchor) {
         val removed = change.removed ?: return
-        mutableUnfollowed.value = removed
-        val offer = UndoOffer("Unfollowed ${change.members.first().displayName}", anchor(change.members), onExpire = { mutableUnfollowed.compareAndSet(removed, null) }) {
+        mutableUnfollowed.value = change
+        val offer = UndoOffer("Unfollowed ${change.members.first().displayName}", anchor(change.members), onExpire = { mutableUnfollowed.compareAndSet(change, null) }) {
             try { repository.restore(removed) }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { messageChannel.send("Could not follow creator again") }
-            finally { mutableUnfollowed.compareAndSet(removed, null) }
+            finally { mutableUnfollowed.compareAndSet(change, null) }
         }
         undo.offer(viewModelScope, offer)
     }

@@ -90,6 +90,7 @@ import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.data.repository.creatorGroupKey
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.checks.creatorUnitId
 import com.theoriacodex.data.repository.membersOf
@@ -276,8 +277,8 @@ private fun CreatorDestination(shell: TheoriaShell) {
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
         val creator = entryCreator ?: return@BrowsingDestinationStateBoundary
         val members = state.settings.creatorAliases.membersOf(creator)
-        val groupIdentity = members.joinToString("+") { it.profileId ?: it.uploadsQuery ?: it.displayName }
-        val fabContext = creatorFeedFabContext(members.first().source.id, groupIdentity)
+        val creatorIdentity = if (members.size > 1) creatorGroupKey(members) else creator.profileId ?: creator.uploadsQuery ?: creator.displayName
+        val fabContext = creatorFeedFabContext(members.first().source.id, creatorIdentity)
         val fabRestoreState = shell.feedFabRestoreRegistry.state(fabContext) ?: return@BrowsingDestinationStateBoundary
         val followedMembers = state.settings.followedCreators.map { it.creator }.filter { followed -> members.any { it.followKey() == followed.followKey() } }
         val followed = followedMembers.size == members.size

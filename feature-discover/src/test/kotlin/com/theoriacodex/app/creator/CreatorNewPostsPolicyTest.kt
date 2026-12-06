@@ -3,6 +3,7 @@ package com.theoriacodex.app.creator
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.RemovedFollow
+import com.theoriacodex.data.repository.GroupFollowChange
 import com.theoriacodex.data.repository.RemovedFollows
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.GENERAL_TAG_NAMESPACE
@@ -36,9 +37,9 @@ class CreatorNewPostsPolicyTest {
         val quiet = follow("1")
         val busy = follow("2", new = 2)
         val gone = follow("3")
-        val rows = followedCreatorRows(listOf(quiet, busy), emptyList(), RemovedFollows(listOf(RemovedFollow(gone, 1))))
+        val rows = followedCreatorRows(listOf(quiet, busy), emptyList(), GroupFollowChange(listOf(gone.creator), RemovedFollows(listOf(RemovedFollow(gone, 1)))))
         assertEquals(listOf("m2", "m1", "vacated:m3"), rows.map { it.key })
-        assertEquals(listOf("m1", "m3"), followedCreatorRows(listOf(quiet, gone), emptyList(), RemovedFollows(listOf(RemovedFollow(gone, 1)))).map { it.key })
+        assertEquals(listOf("m1", "m3"), followedCreatorRows(listOf(quiet, gone), emptyList(), GroupFollowChange(listOf(gone.creator), RemovedFollows(listOf(RemovedFollow(gone, 1))))).map { it.key })
     }
 
     @Test fun `common tags count posts carrying them, most common first, ignoring one-off tags`() {

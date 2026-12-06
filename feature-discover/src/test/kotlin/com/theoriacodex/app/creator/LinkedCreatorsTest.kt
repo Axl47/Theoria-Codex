@@ -127,7 +127,7 @@ class LinkedCreatorFollowsTest {
         val rows = followedCreatorRows(
             follows = listOf(follow(iwara, listOf("a")), follow(pixiv, listOf("a", "b")), follow(danbooru, listOf("z"))),
             aliases = listOf(listOf(pixiv, iwara)),
-            removed = null,
+            vacated = null,
         )
         assertEquals(listOf("m-${pixiv.followKey()}", "m-${danbooru.followKey()}"), rows.map { it.key })
         assertEquals(listOf(3, 1), rows.map { it.newPostCount })

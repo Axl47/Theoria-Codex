@@ -231,13 +231,14 @@ class CreatorProfileViewModel(
         }
     }
 
+    private fun Throwable.rootFailure() = (this as? MergedPageFailure)?.cause ?: this
+
     private fun requestFailure(effect: CreatorEffect.LoadPage, error: Throwable) = CreatorAction.RequestFailed(
         effect.request,
         error.message ?: if (effect.feed == AccountFeed.FAVORITES) "Could not load favorites" else "Could not load creator uploads",
         when {
             effect.members.none(engine::supports) -> CreatorFailureReason.UNSUPPORTED_SOURCE
-            error is SourceAdapterException &&
-                (error.reason == SourceFailureReason.AUTH_REQUIRED || error.reason == SourceFailureReason.AUTH_EXPIRED) ->
+            (error.rootFailure() as? SourceAdapterException)?.reason.let { it == SourceFailureReason.AUTH_REQUIRED || it == SourceFailureReason.AUTH_EXPIRED } ->
                 CreatorFailureReason.ACCOUNT
             else -> CreatorFailureReason.REQUEST_FAILED
         },

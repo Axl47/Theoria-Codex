@@ -21,20 +21,16 @@ private suspend fun CreatorFollowsRepository.changeFollow(
     var change = GroupFollowChange(listOf(creator), null)
     settings.updateSettings { current ->
         val members = current.creatorAliases.membersOf(creator)
-        val keys = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
         val followed = current.followedCreators
         change = GroupFollowChange(members, null)
         when {
             followed.allFollowed(members) || unfollowOnly -> {
-                val items = followed.mapIndexedNotNull { index, follow -> if (follow.creator.followKey() in keys) RemovedFollow(follow, index) else null }
-                if (items.isEmpty()) current
-                else {
-                    change = GroupFollowChange(members, RemovedFollows(items))
-                    current.copy(followedCreators = followed.filterIndexed { index, _ -> items.none { it.index == index } })
-                }
+                val (without, removed) = current.withoutFollows(members)
+                change = GroupFollowChange(members, removed)
+                without
             }
             members.size > 1 -> current.copy(followedCreators = followed + members.missingFollows(followed))
-            else -> current.copy(followedCreators = followed + creator.seededFollow(followed, visiblePosts))
+            else -> current.withFollow(creator, visiblePosts)
         }
     }
     return change
@@ -46,13 +42,6 @@ private fun List<CreatorProfile>.missingFollows(followed: List<FollowedCreator>)
     require(missing.all { !it.uploadsQuery.isNullOrBlank() }) { "Creator has no uploads query" }
     require(followed.size + missing.size <= MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
     return missing.map { FollowedCreator(it, UUID.randomUUID().toString()) }
-}
-
-private fun CreatorProfile.seededFollow(followed: List<FollowedCreator>, visiblePosts: List<Post>): List<FollowedCreator> {
-    require(!uploadsQuery.isNullOrBlank()) { "Creator has no uploads query" }
-    require(followed.size < MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
-    val ids = visiblePosts.filter { it.id.source == source }.map { it.id.sourcePostId }.distinct().take(MAX_NEW_POST_MARK_IDS)
-    return listOf(FollowedCreator(this, UUID.randomUUID().toString(), ids, ids))
 }
 
 internal suspend fun CreatorFollowsRepository.followMembers(members: List<CreatorProfile>) {

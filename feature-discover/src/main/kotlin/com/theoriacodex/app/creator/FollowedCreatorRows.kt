@@ -1,6 +1,7 @@
 package com.theoriacodex.app.creator
 
 import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.GroupFollowChange
 import com.theoriacodex.data.repository.RemovedFollows
 import com.theoriacodex.data.repository.creatorGroupKey
 import com.theoriacodex.data.repository.distinctNewPostCount
@@ -27,7 +28,7 @@ internal sealed interface FollowedCreatorRow {
 internal fun followedCreatorRows(
     follows: List<FollowedCreator>,
     aliases: List<List<CreatorProfile>>,
-    removed: RemovedFollows?,
+    vacated: GroupFollowChange?,
 ): List<FollowedCreatorRow> {
     val rows = mutableListOf<FollowedCreatorRow>()
     val grouped = mutableSetOf<String>()
@@ -37,9 +38,9 @@ internal fun followedCreatorRows(
         val ordered = members.mapNotNull { member -> follows.firstOrNull { it.creator.followKey() == member.followKey() } }
         rows += FollowedCreatorRow.Followed(members, ordered.ifEmpty { listOf(follow) })
     }
-    val gone = removed?.takeIf { r -> r.items.none { item -> follows.any { it.creator.followKey() == item.follow.creator.followKey() } } }
+    val gone = vacated?.removed?.takeIf { r -> r.items.none { item -> follows.any { it.creator.followKey() == item.follow.creator.followKey() } } }
     if (gone != null) {
-        rows.add(gone.items.first().index.coerceIn(0, rows.size), FollowedCreatorRow.Vacated(aliases.membersOf(gone.primary), gone))
+        rows.add(gone.items.first().index.coerceIn(0, rows.size), FollowedCreatorRow.Vacated(vacated.members, gone))
     }
     return rows.sortedByDescending(FollowedCreatorRow::newPostCount)
 }

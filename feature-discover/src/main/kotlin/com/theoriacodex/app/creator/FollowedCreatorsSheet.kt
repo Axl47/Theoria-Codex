@@ -47,7 +47,6 @@ import com.theoriacodex.app.ui.components.newPostsLabel
 import com.theoriacodex.app.ui.undo.LocalUndoSlot
 import com.theoriacodex.app.ui.undo.UndoRow
 import com.theoriacodex.data.repository.followKey
-import com.theoriacodex.data.repository.membersOf
 import com.theoriacodex.domain.model.CreatorProfile
 import kotlinx.coroutines.delay
 
@@ -61,7 +60,7 @@ fun FollowedCreatorsSheet(owner: CreatorFollowsViewModel, onDismiss: () -> Unit,
     val undo = LocalUndoSlot.current
     val offer by undo.offer.collectAsStateWithLifecycle()
     val aliases by owner.aliases.collectAsStateWithLifecycle()
-    val vacated = unfollowed?.takeIf { offer?.anchor == CreatorFollowAnchors.sheetRow(aliases.membersOf(it.primary)) }
+    val vacated = unfollowed?.takeIf { offer?.anchor == CreatorFollowAnchors.sheetRow(it.members) }
     val rows = remember(follows, aliases, vacated) { followedCreatorRows(follows, aliases, vacated) }
     LaunchedEffect(owner) { owner.refreshIfStale(System.currentTimeMillis()) }
     ModalBottomSheet(
