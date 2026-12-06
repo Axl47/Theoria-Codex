@@ -1,12 +1,19 @@
 package com.theoriacodex.app
 
+import android.app.Activity
+import android.app.Application
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Bundle
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.viewer.ViewerSession
@@ -17,16 +24,24 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 @RunWith(AndroidJUnit4::class)
 class TheoriaAppContainerDeviceTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
     @Test
     fun applicationOwnsOneStableContainerAndFeatureGraphAcrossConfigurationNotification() {
         val application = InstrumentationRegistry.getInstrumentation()
@@ -100,43 +115,54 @@ class TheoriaAppContainerDeviceTest {
     }
 
     @Test
-    fun acceptedIncomingStreamIsRetiredFromTheSingleTaskIntentBeforeRecreation() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val streamUri = "content://com.theoriacodex.test/stream.json".toUri()
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
+    fun anAcceptedLinkReachesTheShellOnceAcrossRecreation() {
+        val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val streamUri = "content://com.theoriacodex.test/stream.json"
+        val launchIntent = Intent(application, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            putExtra(Intent.EXTRA_STREAM, streamUri)
+            putExtra(Intent.EXTRA_STREAM, streamUri.toUri())
         }
-
-        ActivityScenario.launch<MainActivity>(launchIntent).use { scenario ->
-            assertTrue(
-                "The Activity did not retire its incoming payload after the AppShell saved it",
-                scenario.waitUntilIntentPayloadCleared(),
-            )
-
-            scenario.recreate()
-            scenario.onActivity { recreated ->
-                assertNull(recreated.intent.data)
-                assertFalse(recreated.intent.hasExtra(Intent.EXTRA_STREAM))
-                assertNull(recreated.intent.clipData)
+        val accepted = AtomicInteger()
+        val watched = mutableSetOf<AppShellViewModel>()
+        val watch = CoroutineScope(Dispatchers.Unconfined)
+        val callbacks = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
+                if (activity !is MainActivity) return
+                val shell = ViewModelProvider(activity)[AppShellViewModel::class.java]
+                if (!watched.add(shell)) return
+                watch.launch {
+                    shell.state.map { it.pendingIncomingUri?.value == streamUri }.distinctUntilChanged()
+                        .collect { pending -> if (pending) accepted.incrementAndGet() }
+                }
             }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        application.registerActivityLifecycleCallbacks(callbacks)
+        try {
+            ActivityScenario.launch<MainActivity>(launchIntent).use { scenario ->
+                compose.waitUntil("the shell accepts the link once and hands it on", timeoutMillis = 30_000L) { accepted.get() == 1 && scenario.pendingIsEmpty() }
+                scenario.recreate()
+                compose.waitUntil(timeoutMillis = 30_000L) { compose.onNodeWithContentDescription("Search").isDisplayed() }
+                compose.waitForIdle()
+                assertEquals("The recreated Activity handed the link to the shell again", 1, accepted.get())
+                assertTrue(scenario.pendingIsEmpty())
+            }
+        } finally {
+            application.unregisterActivityLifecycleCallbacks(callbacks)
+            watch.cancel()
         }
     }
 
-    private fun ActivityScenario<MainActivity>.waitUntilIntentPayloadCleared(
-        timeoutMs: Long = 20_000L,
-    ): Boolean {
-        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMs
-        while (android.os.SystemClock.uptimeMillis() < deadline) {
-            var cleared = false
-            onActivity { activity ->
-                cleared = activity.intent.data == null &&
-                    !activity.intent.hasExtra(Intent.EXTRA_STREAM) &&
-                    activity.intent.clipData == null
-            }
-            if (cleared) return true
-            Thread.sleep(25L)
-        }
-        return false
+    private fun ActivityScenario<MainActivity>.pendingIsEmpty(): Boolean {
+        var empty = false
+        onActivity { activity -> empty = ViewModelProvider(activity)[AppShellViewModel::class.java].state.value.pendingIncomingUri == null }
+        return empty
     }
+
 }

@@ -1,5 +1,9 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.domain.model.PostId
+import kotlinx.coroutines.flow.Flow
+import com.theoriacodex.app.codex.observeCodexCleaningCopies
+import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.ui.components.ScrollChromeBox
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -9,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -93,7 +98,7 @@ private fun SavedLibraryDestination(shell: TheoriaShell, header: LibrarySectionH
         features = shell.features,
         restoreRegistry = shell.feedFabRestoreRegistry,
         onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
-        onOpenViewer = shell::openCodexViewer,
+        onOpenViewer = { codexId, posts, index -> shell.openCodexViewer(codexId, posts, index, SearchVisibilityFilters()) },
         onOpenCodexActions = shell.overlays::openCollectionActions,
         resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
         onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
@@ -190,11 +195,7 @@ internal fun CodexLibraryDestination(
     CodexDestinationStateBoundary(
         data = shell.data,
         sources = shell.sources,
-        savedSortFor = { codexId ->
-            shell.feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
-                ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
-                ?: CodexSortMode.NEWEST_SAVED
-        },
+        savedSortFor = shell::savedCodexSort,
     ) { state ->
         ReportLaunchContent(TopLevelDestination.Library)
         CodexListScreen(
@@ -229,6 +230,7 @@ internal fun CodexLibraryDestination(
             librarySort = state.librarySort,
             libraryUsage = state.libraryUsage,
             observeCleaningMatches = state.observeCleaningMatches,
+            observeCleaningCopies = remember(shell) { shell.cleaningCopies() },
             onLibrarySortChange = { sort ->
                 shell.scope.launch { shell.data.settingsRepository.updateSettings { it.copy(codexLibrarySort = sort) } }
             },
@@ -236,6 +238,16 @@ internal fun CodexLibraryDestination(
             deletes = CodexListDeletes(pendingDeletes, commands::actOnDelete, commands::commitDeletes),
             reorderFailures = commands.reorderFailures,
             renameInPlace = fromDetail,
+            onSearchLibrary = { shell.openLibrarySearch(state.activeProfile.profileId) }
+                .takeIf { state.visibleCodices.any { (state.itemCounts[it.codexId] ?: 0) > 0 } },
         )
     }
 }
+
+private fun TheoriaShell.cleaningCopies(): (String, List<String>) -> Flow<Map<String, Set<PostId>>> =
+    { targetId, comparisonIds -> observeCodexCleaningCopies(data.codexRepository, features.pictureLikeness, targetId, comparisonIds) }
+
+private fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
+    feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
+        ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
+        ?: CodexSortMode.NEWEST_SAVED

@@ -19,11 +19,18 @@ import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.domain.vision.LibraryScope
+import com.theoriacodex.data.repository.LibrarySignatures
+import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.VisionProgress
 import com.theoriacodex.data.repository.VisualSignatureRepository
+import com.theoriacodex.domain.vision.PictureLikeness
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 
 class AppPictures(
@@ -31,6 +38,7 @@ class AppPictures(
     val tagger: PictureTagger,
     private val hashes: LibraryPictureBackfill,
     val tags: LibraryVisionBackfill,
+    val likeness: PictureLikeness,
     val progress: Flow<VisionProgress>,
     val libraryTotal: Flow<Int>,
 ) {
@@ -42,17 +50,18 @@ class AppPictures(
     suspend fun readFrames(): Boolean = tags.drainFrames()
 }
 
-fun appPictures(
+fun <S> appPictures(
     context: Context,
     client: OkHttpClient,
-    signatures: VisualSignatureRepository,
+    signatures: S,
     hashes: LibraryPictureBackfill,
     ugoira: PixivUgoiraClient,
     offlineCopy: suspend (PostId) -> Post?,
     resolvePost: suspend (PostId) -> Post?,
     reachable: (Post) -> Boolean,
+    libraryScope: suspend () -> LibraryScope,
     scope: CoroutineScope,
-): AppPictures {
+): AppPictures where S : VisualSignatureRepository, S : LibrarySignatures {
     val app = context.applicationContext
     lateinit var tagger: PictureTagger
     val model = VisualModelStore(
@@ -61,8 +70,15 @@ fun appPictures(
     tagger = PictureTagger(model, signatures, AppPictureSource(app, ugoira, offlineCopy, resolvePost), scope)
     val power = app.getSystemService(PowerManager::class.java)
     val tags = LibraryVisionBackfill(tagger, signatures, hot = { power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE }, reachable)
-    return AppPictures(model, tagger, hashes, tags, signatures.observeVisionProgress(model.id), signatures.observeLibraryTotal())
+    val likeness = LibraryLikeness(signatures, tagger.ready, { tagger.modelId }, tagger::remembered, { tagger.analyze(it) }, libraryScope)
+    return AppPictures(model, tagger, hashes, tags, likeness, signatures.observeVisionProgress(model.id), signatures.observeLibraryTotal())
 }
+
+suspend fun activeLibraryScope(settings: SettingsRepository, codices: CodexRepository): LibraryScope =
+    libraryScope(settings.observeSettings().first().activeProfileId, codices)
+
+suspend fun libraryScope(profileId: String, codices: CodexRepository): LibraryScope =
+    ProfileLibraryIds.libraryScope(profileId, codices.observeCodices().first().map { it.codexId })
 
 private class AppPictureSource(
     private val context: Context,
@@ -72,7 +88,7 @@ private class AppPictureSource(
 ) : PictureSource {
     override fun hasStill(post: Post): Boolean = postPreviewImageCandidate(post) != null
 
-    override suspend fun still(post: Post): Bitmap? = postPreviewImageCandidate(post)?.let { loadPreviewStill(context, it, INPUT_PX) }
+    override suspend fun still(post: Post): Bitmap? = postPreviewImageCandidate(post)?.let { loadPreviewStill(context, it, PICTURE_INPUT_PX) }
 
     override fun plays(post: Post): Boolean = postMotion(post) != null || post.awaitsVideoStream
 
@@ -93,9 +109,9 @@ private class AppPictureSource(
 
     private suspend fun sample(motion: PostMotion, budget: NetworkBudget): FrameSample = runCatchingPreservingCancellation {
         when (motion) {
-            is PostMotion.Ugoira -> ugoira.sampleFrames(motion.postId.sourcePostId, FRAMES, INPUT_PX, budget)
+            is PostMotion.Ugoira -> ugoira.sampleFrames(motion.postId.sourcePostId, FRAMES, PICTURE_INPUT_PX, budget)
             is PostMotion.Video ->
-                context.videoPlaybackInfrastructure().sampleFrames(motion.location, motion.headers, FRAMES, INPUT_PX, budget)
+                context.videoPlaybackInfrastructure().sampleFrames(motion.location, motion.headers, FRAMES, PICTURE_INPUT_PX, budget)
         }
     }.getOrElse { frameSample(emptyList(), it) }
 
@@ -105,8 +121,6 @@ private class AppPictureSource(
         FrameSample.Refused, FrameSample.Unreadable -> PostFrames.Unreadable
     }
 }
-
-private const val INPUT_PX = 448
 
 private const val FRAMES = 6
 

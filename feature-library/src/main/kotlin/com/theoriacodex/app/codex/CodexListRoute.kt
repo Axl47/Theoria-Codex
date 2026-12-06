@@ -46,10 +46,12 @@ fun CodexListScreen(
     onLibrarySortChange: (CodexLibrarySort) -> Unit = {},
     libraryUsage: Map<String, CodexUsage>? = null,
     observeCleaningMatches: (String, List<String>) -> Flow<Map<String, Set<PostId>>> = { _, _ -> flowOf(emptyMap()) },
+    observeCleaningCopies: (String, List<String>) -> Flow<Map<String, Set<PostId>>> = { _, _ -> flowOf(emptyMap()) },
     header: LibrarySectionHeader = BareSectionHeader,
     deletes: CodexListDeletes = CodexListDeletes(),
     reorderFailures: Flow<List<String>> = emptyFlow(),
     renameInPlace: Boolean = false,
+    onSearchLibrary: (() -> Unit)? = null,
 ) {
     val state = remember {
         CodexListUiState().apply {
@@ -68,6 +70,7 @@ fun CodexListScreen(
         librarySort = librarySort,
         libraryUsage = libraryUsage,
         observeCleaningMatches = observeCleaningMatches,
+        observeCleaningCopies = observeCleaningCopies,
         pendingDeletes = deletes.pending,
         reorderFailures = reorderFailures,
         renameInPlace = renameInPlace,
@@ -76,6 +79,7 @@ fun CodexListScreen(
         onOpenCodex, onImportCodex, onDownloadCodex, onShareCodex, onFilterByTag,
         onCommitReorder, onCreateCodex, onRenameCodex, onSetAutomaticTag, onDeleteCodex,
         onCleanCodex, onMakeAvailableOffline, onLibrarySortChange, deletes.act, deletes.commit,
+        searchLibrary = onSearchLibrary,
     )
     LaunchedEffect(codices) { state.synchronizeCodices(codices) }
     if (initialActionCodexId == null) CodexListContent(presentation, state, actions, header)

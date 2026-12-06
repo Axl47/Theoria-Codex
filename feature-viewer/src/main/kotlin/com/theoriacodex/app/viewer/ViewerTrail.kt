@@ -48,4 +48,5 @@ fun TrailRequest.trailKey(): String = when (this) {
     is TrailRequest.Tag -> "tag:${source.id}:$tag"
     is TrailRequest.Creator -> "creator:${creator.source.id}:${creator.profileId ?: creator.displayName}"
     is TrailRequest.Similar -> "similar:${from.id.source.id}:${from.id.sourcePostId}"
+    is TrailRequest.LibrarySimilar -> "similar-library:${from.id.source.id}:${from.id.sourcePostId}"
 }

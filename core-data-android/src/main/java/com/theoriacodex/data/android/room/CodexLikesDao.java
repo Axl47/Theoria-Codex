@@ -1,6 +1,9 @@
 package com.theoriacodex.data.android.room;
 
+import androidx.annotation.NonNull;
+import androidx.room.ColumnInfo;
 import androidx.room.Dao;
+import androidx.room.Embedded;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
@@ -89,6 +92,17 @@ public interface CodexLikesDao {
             + "(SELECT source, source_post_id FROM codex_items WHERE codex_id IN (:codexIds)) "
             + "ORDER BY posts.source ASC, posts.source_post_id ASC")
     Flow<List<PostEntity>> observeLibraryPosts(List<String> codexIds);
+
+    @Query("SELECT posts.source, posts.source_post_id, posts.payload_json, "
+            + "saves.first_saved_at_epoch_ms, saves.last_saved_at_epoch_ms "
+            + "FROM (SELECT source, source_post_id, MIN(saved_at) AS first_saved_at_epoch_ms, "
+            + "MAX(saved_at) AS last_saved_at_epoch_ms FROM ("
+            + "SELECT source, source_post_id, saved_at_epoch_ms AS saved_at FROM codex_items WHERE codex_id IN (:codexIds) "
+            + "UNION ALL SELECT source, source_post_id, liked_at_epoch_ms AS saved_at FROM liked_posts WHERE profile_id = :profileId"
+            + ") GROUP BY source, source_post_id) AS saves "
+            + "INNER JOIN posts ON posts.source = saves.source AND posts.source_post_id = saves.source_post_id "
+            + "ORDER BY posts.source ASC, posts.source_post_id ASC")
+    Flow<List<LibraryRow>> observeLibrary(String profileId, List<String> codexIds);
 
     @Query("SELECT codices.codex_id, "
             + "(SELECT COUNT(*) FROM codex_items WHERE codex_id = codices.codex_id) AS item_count, "
@@ -184,4 +198,16 @@ public interface CodexLikesDao {
 
     @Query("DELETE FROM liked_posts WHERE profile_id = :profileId")
     int deleteLikes(String profileId);
+
+    final class LibraryRow {
+        @NonNull @Embedded public final PostEntity post;
+        @ColumnInfo(name = "first_saved_at_epoch_ms") public final long firstSavedAtEpochMs;
+        @ColumnInfo(name = "last_saved_at_epoch_ms") public final long lastSavedAtEpochMs;
+
+        public LibraryRow(@NonNull PostEntity post, long firstSavedAtEpochMs, long lastSavedAtEpochMs) {
+            this.post = post;
+            this.firstSavedAtEpochMs = firstSavedAtEpochMs;
+            this.lastSavedAtEpochMs = lastSavedAtEpochMs;
+        }
+    }
 }

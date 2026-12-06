@@ -66,16 +66,14 @@ class MainActivityIntentFilterDeviceTest {
     }
 
     @Test
-    fun codexImportFilterPreservesEverySupportedSchemeAndMimeCombination() {
-        listOf("content", "file").forEach { scheme ->
-            listOf("application/json", "text/json").forEach { mimeType ->
-                assertMainActivityMatches(
-                    Intent(Intent.ACTION_VIEW).setDataAndType(
-                        "$scheme://com.theoriacodex.test/import/codex.json".toUri(),
-                        mimeType,
-                    ),
-                )
-            }
+    fun codexImportFilterAcceptsOnlyContentJson() {
+        listOf("application/json", "text/json").forEach { mimeType ->
+            assertMainActivityMatches(
+                Intent(Intent.ACTION_VIEW).setDataAndType("content://com.theoriacodex.test/import/codex.json".toUri(), mimeType),
+            )
+            assertNull(
+                resolveMainActivity(Intent(Intent.ACTION_VIEW).setDataAndType("file:///sdcard/Download/codex.json".toUri(), mimeType)),
+            )
         }
 
         assertNull(

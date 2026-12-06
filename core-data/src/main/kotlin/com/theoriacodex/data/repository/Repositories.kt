@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
@@ -39,6 +40,8 @@ interface CodexRepository {
         combine(codexIds.sorted().map { observeCodexPosts(it, CodexSortMode.NEWEST_SAVED) }) { lists ->
             lists.flatMap { it }.distinctBy(Post::id)
         }
+    fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = if (scope.codexIds.isEmpty()) flowOf(emptyList()) else
+        combine(combine(scope.codexIds.sorted().map(::observeCodexItems)) { lists -> lists.flatMap { it } }, observeLibraryPosts(scope.codexIds), ::libraryPostsOf)
     suspend fun getPost(postId: com.theoriacodex.domain.model.PostId): Post?
     suspend fun addItems(codexId: String, posts: List<Post>): Int
     suspend fun addItem(codexId: String, post: Post) {
@@ -336,6 +339,7 @@ data class CodexBulkImportResult(
     val codex: Codex,
     val acceptedPosts: Int,
     val insertedMemberships: Int,
+    val newPosts: Set<PostId>,
 )
 
 data class CodexBulkReorderResult(

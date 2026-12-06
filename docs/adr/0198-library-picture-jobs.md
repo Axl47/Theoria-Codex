@@ -21,4 +21,4 @@ Tagging progresses only while the phone is plugged in, on Wi-Fi-class networks, 
 ## Applies to
 
 - `app/src/main/java/com/theoriacodex/app/vision/LibraryPictureJobService.kt`: `LibraryJob`, `schedule`, `LibraryJobService`, `keepLibraryPicturesScheduled`
-- `app/src/main/java/com/theoriacodex/app/vision/AppPictures.kt`: `appPictures`, `AppPictureSource`, `INPUT_PX`, `MAX_POST_NETWORK_BYTES`
+- `app/src/main/java/com/theoriacodex/app/vision/AppPictures.kt`: `appPictures`, `AppPictureSource`, `PICTURE_INPUT_PX`, `MAX_POST_NETWORK_BYTES`

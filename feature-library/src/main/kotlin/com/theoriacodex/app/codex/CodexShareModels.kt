@@ -142,23 +142,32 @@ internal fun buildCodexShareFile(title: String, posts: List<Post>): CodexShareFi
 fun encodeCodexShareFile(title: String, posts: List<Post>): String =
     DurableJson.encodeToString(CodexShareFile.serializer(), buildCodexShareFile(title, posts))
 
-fun parseCodexShareFile(raw: String): CodexShareFile? {
+sealed interface CodexShareRead {
+    data class Parsed(val file: CodexShareFile) : CodexShareRead
+    data object Newer : CodexShareRead
+    data object Invalid : CodexShareRead
+}
+
+fun parseCodexShareFile(raw: String): CodexShareFile? = (readCodexShareFile(raw) as? CodexShareRead.Parsed)?.file
+
+fun readCodexShareFile(raw: String): CodexShareRead {
     val root = runCatching {
         require(raw.length <= CODEX_SHARE_MAX_BYTES && raw.toByteArray(Charsets.UTF_8).size <= CODEX_SHARE_MAX_BYTES)
         checkDocumentDepth(raw)
         DurableJson.parseToJsonElement(raw)
     }
         .getOrNull() as? JsonObject
-        ?: return null
+        ?: return CodexShareRead.Invalid
     val version = if ("version" in root) root.numberOrNull("version")?.toIntOrNull() else 1
-    if (version !in 1..CODEX_SHARE_VERSION) return null
-    val posts = root["posts"] as? JsonArray ?: return null
-    if (posts.size > CODEX_SHARE_MAX_POSTS || !boundedShareValue(root, root = true)) return null
-    return CodexShareFile(
+    if (version != null && version > CODEX_SHARE_VERSION && root["posts"] is JsonArray) return CodexShareRead.Newer
+    if (version !in 1..CODEX_SHARE_VERSION) return CodexShareRead.Invalid
+    val posts = root["posts"] as? JsonArray ?: return CodexShareRead.Invalid
+    if (posts.size > CODEX_SHARE_MAX_POSTS || !boundedShareValue(root, root = true)) return CodexShareRead.Invalid
+    return CodexShareRead.Parsed(CodexShareFile(
         version = version,
         title = root.stringOrNull("title"),
         posts = root.postListOrNull("posts"),
-    )
+    ))
 }
 
 internal fun codexSharePostId(post: CodexSharePost): PostId? {
@@ -168,7 +177,7 @@ internal fun codexSharePostId(post: CodexSharePost): PostId? {
         ?.let { value -> SourceKey.parse(value) }
         ?: return null
     val sourcePostId = post.sourcePostId?.trim().orEmpty()
-    if (sourcePostId.isBlank() || sourcePostId.length > 512 || sourcePostId.any { it.isISOControl() }) return null
+    if (sourcePostId.length > 512 || !SHARE_POST_ID.matches(sourcePostId)) return null
     return PostId(source = source, sourcePostId = sourcePostId)
 }
 
@@ -241,8 +250,8 @@ internal suspend fun resolveCodexShareImportPost(
     storedPost: suspend () -> Post?,
     resolveFromSource: suspend () -> Post?,
 ): Post? {
-    return codexSharePostSnapshot(entry)
-        ?: storedPost()
+    return storedPost()
+        ?: codexSharePostSnapshot(entry)
         ?: resolveFromSource()
 }
 
@@ -462,6 +471,7 @@ private fun <T> JsonObject.listOrNull(
 }
 
 private const val CODEX_SHARE_VERSION = 2
+private val SHARE_POST_ID = Regex("[A-Za-z0-9_-][A-Za-z0-9._~-]*")
 
 const val CODEX_SHARE_MAX_BYTES = 32 * 1024 * 1024
 internal const val CODEX_SHARE_MAX_POSTS = 100_000

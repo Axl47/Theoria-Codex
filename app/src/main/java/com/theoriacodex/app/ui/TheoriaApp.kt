@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.imagelookup.ImageLookupHost
 import android.net.Uri
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -91,7 +92,7 @@ internal fun TheoriaAppContent(
     viewerSessionOwner: ViewerSessionRetentionViewModel,
     appShellOwner: AppShellViewModel,
     incomingUri: Uri? = null,
-    onIncomingUriConsumed: () -> Unit = {},
+    onIncomingUriConsumed: (Uri) -> Unit = {},
 ) {
     val undo = viewModel(key = "undo-slot") { UndoSlotOwner() }.slot
     ProvideUndoSlot(undo) {
@@ -109,7 +110,7 @@ private fun TheoriaAppShellContent(
     viewerSessionOwner: ViewerSessionRetentionViewModel,
     appShellOwner: AppShellViewModel,
     incomingUri: Uri?,
-    onIncomingUriConsumed: () -> Unit,
+    onIncomingUriConsumed: (Uri) -> Unit,
 ) {
     val shell = rememberTheoriaShell(appContainer, viewerSessionOwner, appShellOwner)
     ShellOwnerHosts(shell)
@@ -165,6 +166,7 @@ private fun TheoriaAppShellContent(
 @Composable
 private fun ShellOverlaySheets(shell: TheoriaShell) {
     val overlays = shell.overlays
+    ImageLookupHost(shell)
     if (overlays.showSavedSearchManagement) {
         val context = com.theoriacodex.app.ui.components.codexFeedFabContext(com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID)
         val news by remember { shell.data.uiRestoreRepository.observeSavedSearchNewPosts() }

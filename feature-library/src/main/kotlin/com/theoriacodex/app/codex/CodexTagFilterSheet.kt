@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -21,9 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.tags.TagChipRow
-import com.theoriacodex.app.tags.TagCount
 import com.theoriacodex.app.tags.TagFilterField
 import com.theoriacodex.app.tags.compactTagCount
 import com.theoriacodex.app.tags.normalizedTagFilterText
@@ -39,7 +41,9 @@ import kotlinx.coroutines.withContext
 internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> Unit)?, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val normalized = text.normalizedTagFilterText()
-    val shown = remember(filter.tags, normalized) { filter.tags.filter { normalized in it.tag.normalizedTagFilterText() } }
+    val tags = remember(filter.index, filter.selected) { filter.tags }
+    val shown = remember(tags, normalized) { if (normalized.isEmpty()) tags else tags.filter { normalized in it.key } }
+    val focus = remember { FocusRequester() }
     ExpandedBottomSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Row(
@@ -47,17 +51,18 @@ internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> U
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TagFilterField(text, { text = it }, Modifier.weight(1f))
+                TagFilterField(text, { text = it }, Modifier.weight(1f).focusRequester(focus))
                 onSearchSites?.let { search -> TextButton(onClick = search) { Text("Search sites") } }
             }
-            CodexTagFilterList(shown, filter, emptyText = if (filter.tags.isEmpty()) "No tags" else "No matching tags")
+            CodexTagFilterList(shown, filter, emptyText = if (tags.isEmpty()) "No tags" else "No matching tags")
         }
     }
+    if (filter.focusOnOpen) LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
 @Composable
-private fun CodexTagFilterList(tags: List<TagCount>, filter: CodexTagFilter, emptyText: String) {
-    val rows = tags.tagChipChunks()
+private fun CodexTagFilterList(tags: List<CodexTag>, filter: CodexTagFilter, emptyText: String) {
+    val rows = remember(tags) { tags.tagChipChunks() }
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         if (rows.isEmpty()) {
             item(key = "empty") {

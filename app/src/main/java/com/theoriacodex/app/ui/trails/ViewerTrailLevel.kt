@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import com.theoriacodex.app.ui.LIBRARY_VIEWER_PREFIX
 import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.routes.ViewerRouteEffectCallbacks
 import com.theoriacodex.app.ui.motion.TheoriaMotion
@@ -55,7 +56,7 @@ internal fun viewerRootLabel(context: ViewerLaunchContext, query: Query?): Strin
     query?.includeTags?.joinToString(" ") { it.replace('_', ' ') }?.takeIf { it.isNotBlank() } ?: when (context.streamSource) {
         ViewerStreamSource.SEARCH -> "Search"
         ViewerStreamSource.FOR_YOU -> "For You"
-        ViewerStreamSource.CODEX -> "Codex"
+        ViewerStreamSource.CODEX -> if (context.queryHash.startsWith(LIBRARY_VIEWER_PREFIX)) "Library" else "Codex"
         ViewerStreamSource.CREATOR_PROFILE -> "Creator"
         ViewerStreamSource.RECENTS -> "History"
         ViewerStreamSource.RELATED -> "Related"

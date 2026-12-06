@@ -41,6 +41,7 @@ internal fun CodexCleaningSheet(
     codices: List<Codex>,
     isLikesCodex: Boolean,
     matches: Map<String, Set<PostId>>,
+    copies: Map<String, Set<PostId>> = emptyMap(),
     onDismiss: () -> Unit,
     onClean: (Set<String>) -> Unit,
     onReview: ((Set<String>) -> Unit)? = null,
@@ -83,7 +84,8 @@ internal fun CodexCleaningSheet(
                     }
                 }
             }
-            CleaningActions(selectedExisting, removing, onDismiss, onClean, onReview)
+            val reviewable = selectedExisting.any { matches[it].orEmpty().isNotEmpty() || copies[it].orEmpty().isNotEmpty() }
+            CleaningActions(selectedExisting, removing, reviewable, onDismiss, onClean, onReview)
         }
     }
 }
@@ -92,6 +94,7 @@ internal fun CodexCleaningSheet(
 private fun CleaningActions(
     selected: Set<String>,
     removing: Int?,
+    reviewable: Boolean,
     onDismiss: () -> Unit,
     onClean: (Set<String>) -> Unit,
     onReview: ((Set<String>) -> Unit)?,
@@ -100,7 +103,7 @@ private fun CleaningActions(
         if (onReview == null) {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         } else {
-            TextButton(enabled = (removing ?: 0) > 0, onClick = { onReview(selected) }) { Text("Review") }
+            TextButton(enabled = reviewable, onClick = { onReview(selected) }) { Text("Review") }
         }
         Button(enabled = selected.isNotEmpty() && removing != 0, onClick = { onClean(selected) }) {
             Text(removing?.let(::codexPostCount)?.let { "Remove $it" } ?: "Clean Codex")

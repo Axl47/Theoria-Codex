@@ -16,6 +16,7 @@ class TheoriaRuleSetProviderTest {
                 DefaultedCoroutineScopeRule::class,
                 OffMainNoteRule::class,
                 PlatformFreeImportRule::class,
+                OnDeviceImageImportRule::class,
             ).associateWith { 1 },
             rules.groupingBy { it::class }.eachCount(),
         )

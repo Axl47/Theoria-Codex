@@ -8,7 +8,7 @@ Codex detail serves real Codices, Likes and virtual collections (Followed, saved
 
 ## Decision
 
-- The tag filter's chosen tags are a quick look inside one Codex: neither a saved filter nor part of the restore record. They and the open sheet survive recreation (`rememberSaveable`), and once the Codex's tags are known for the loaded Codex, chosen tags it no longer offers are dropped. `codexTags` leaves out tags every post carries (they filter nothing) and `isCarriedTag` excludes negated terms, which are exclusions, not tags a post carries.
+- The tag filter's chosen tags are a quick look inside one Codex: neither a saved filter nor part of the restore record. They and the open sheet survive recreation (`rememberSaveable`). Chosen tags the Codex no longer offers keep their text and match nothing rather than being dropped, since Picture Tags come and go ([0244](0244-library-search-and-picture-tag-filtering.md)). The chip row leaves out tags every post carries (they filter nothing), and negated terms are exclusions, not tags a post carries.
 - Triage from Codex detail removes on a left swipe for a real Codex. Likes keeps the plain browse deck, where left skips: removing there would unlike, which reads wrong beside right meaning like. The action is null for virtual collections, which the deck cannot open; Followed and saved searches pass a custom header, which is how `real = customHeader == null` is decided.
 - The tag sheets are held back until tags are known, so the sheet never claims a Codex has none while they load. The site search built from a Codex's tags starts from the source with the most of the chosen tags, keeps its query local until Search (which replaces the current search), and starts over when the source changes, since tags belong to one source's vocabulary.
 - "Draw" picks a random saved post's tags (`drawCodexTerms`) so at least that post matches when they are all required; tags drawn independently across a collection may never appear together.
@@ -24,7 +24,7 @@ Tag filtering never leaks into saved state. Adding a collection type means decid
 ## Applies to
 
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailChips.kt`: `rememberCodexTagFilter`, `rememberCodexTriageAction`
-- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexTagFilter.kt`: `codexTags`, `isCarriedTag`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexTagFilter.kt`: `CodexTagIndex`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexTagFilterSheet.kt`: `CodexTagSheets`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexTagSearchSheet.kt`: `CodexTagSearchSheet`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexSearchSourceOptions.kt`: `drawCodexTerms`

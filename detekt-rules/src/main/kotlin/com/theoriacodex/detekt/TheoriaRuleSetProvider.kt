@@ -15,6 +15,7 @@ class TheoriaRuleSetProvider : RuleSetProvider {
             ::DefaultedCoroutineScopeRule,
             ::OffMainNoteRule,
             ::PlatformFreeImportRule,
+            ::OnDeviceImageImportRule,
         ),
     )
 }

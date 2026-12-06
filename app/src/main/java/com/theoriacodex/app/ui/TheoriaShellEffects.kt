@@ -5,7 +5,6 @@ import com.theoriacodex.app.library.LibrarySection
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
-import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.pager.PagerState
@@ -95,7 +94,7 @@ internal fun ShellIncomingUriEffects(
     shell: TheoriaShell,
     appShellState: AppShellUiState,
     incomingUri: Uri?,
-    onIncomingUriConsumed: () -> Unit,
+    onIncomingUriConsumed: (Uri) -> Unit,
 ) {
     val appContext = shell.appContext
     val appShellOwner = shell.appShellOwner
@@ -108,7 +107,7 @@ internal fun ShellIncomingUriEffects(
                 isCodexImport = isCodexImportUri(appContext, uri),
             )
         )
-        onIncomingUriConsumed()
+        onIncomingUriConsumed(uri)
     }
     val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
     PixivAuthorizationCallbackEffect(
@@ -119,13 +118,7 @@ internal fun ShellIncomingUriEffects(
     )
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
     LaunchedEffect(pendingCodexImport) {
-        val pending = pendingCodexImport ?: return@LaunchedEffect
-        val uri = pending.value.toUri()
-        runCatching {
-            appContext.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        shell.owners.codexImports.start(uri.toString())
-        appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending))
+        pendingCodexImport?.let(shell.deliveries::openFile)
     }
     LaunchedEffect(shell) {
         val customSites = shell.container.customSites
@@ -138,9 +131,11 @@ internal fun ShellIncomingUriEffects(
     val pendingExternalContent = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.EXTERNAL_CONTENT }
     LaunchedEffect(pendingExternalContent) {
         val pending = pendingExternalContent ?: return@LaunchedEffect
+        val deliveries = shell.deliveries
+        deliveries.beforeLink()
         shell.awaitNavGraph()
         shell.openExternalContent(pending.value.toUri())
-        appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending))
+        deliveries.consume(pending)
     }
     ShellSeriesNotificationEffect(shell)
 }

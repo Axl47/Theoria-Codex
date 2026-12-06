@@ -10,7 +10,7 @@ Likes, imports and cleaning serialize on Room's transaction executor, and every 
 
 - Single-statement reads (`hasLibraryData`, media duration `get`) skip `withTransaction` and use WAL readers, so they never queue behind writes. Only an expired duration retry uses a transaction, re-reading the row first.
 - Writes that change nothing touch no row: `raiseWatchedMediaProgress` updates only when progress rises; `recordProgress` and the read-state, follow and setting updates write only when the stored value would change (a series listing refresh, `storeEntries`, does upsert the series row and every current entry each time); `observeHasFollowed` reads only `series` so entry progress never wakes it.
-- The library read reruns only on membership writes (even ones leaving the same ids, since a read can fall between a removal and its Undo), not on every `posts` write.
+- The library read (`observeLibraryPosts`) reruns only on membership writes (even ones leaving the same ids, since a read can fall between a removal and its Undo), not on every `posts` write.
 - The library read selects the posts whose `(source, source_post_id)` its codices hold, never `DISTINCT` over a join, which makes SQLite compare and sort whole payloads; replacing that join roughly halved the raw read on an API 36 emulator (3,000 and 6,000 saved posts). Do not switch to `EXISTS`: it walks every stored post, so although faster when all were saved, it was slower than the old join with 3,000 saved beside 21,000 unsaved.
 - `RetainedPostPayloads` keeps the Posts of the latest projection so unchanged payloads are not decoded again; callers sharing an instance must project the same rows. Every sort of a Codex shares one projection, and all watched Recents collectors share one.
 - `RetainedPostPayloadCache` is a small LRU that outlives one collection; `trim()` runs on each emission and evicts projections above `maxRetainedPosts`, then least recently used ones while there are more than `maxEntries` or more retained posts than `maxRetainedPosts` in total, so large libraries do not become a process-wide cache. Eviction removes the projection from the cache only; a collector already holding its projection keeps decoding into it for as long as it collects, and the next `projection(key)` call starts a fresh one.
@@ -22,9 +22,9 @@ Reads can observe the last committed state, not in-flight transactions. Changing
 
 ## Applies to
 
-- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomCodexLikesRepository.kt`: `hasLibraryData`, library and Codex post flows
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomCodexLikesRepository.kt`: `hasLibraryData`, `observeLibraryPosts` and Codex post flows
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomMediaDurationRepository.kt`: `get`
-- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RetainedPostPayloads.kt`: `RetainedPostPayloads`, `RetainedPostPayloadCache`, `decodePostSnapshots`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RetainedPostPayloads.kt`: `RetainedPostPayloads`, `RetainedPostPayloadCache`, `decodePostSnapshots`, `decodePostRows`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomRecentsRepository.kt`: `watchedPayloads`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`: series flow mapping
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/RecentsDao.java`: `raiseWatchedMediaProgress`

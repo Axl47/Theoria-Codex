@@ -3,10 +3,14 @@ package com.theoriacodex.app.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
+import coil.ImageLoader
 import coil.decode.BitmapFactoryDecoder
 import coil.imageLoader
 import coil.request.CachePolicy
+import coil.request.ImageRequest
 import coil.request.SuccessResult
+import coil.size.Precision
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
@@ -114,15 +118,33 @@ private suspend fun pictureHashOf(bitmap: Bitmap): Long? = withContext(Dispatche
     PerceptualHash.ofArgb(pixels, bitmap.width, bitmap.height)
 }
 
+suspend fun localPictureHash(context: Context, uri: Uri): Long? {
+    val request = ImageRequest.Builder(context)
+        .data(uri)
+        .allowHardware(false)
+        .size(PreviewPictureHasher.DECODE_PX, PreviewPictureHasher.DECODE_PX)
+        .precision(Precision.INEXACT)
+        .stillDecoding(cachedOnly = true)
+        .diskCachePolicy(CachePolicy.DISABLED)
+        .build()
+    return context.imageLoader.stillBitmap(request)?.let { pictureHashOf(it) }
+}
+
 private suspend fun loadStill(context: Context, url: String, source: SourceKey, sizePx: Int, cachedOnly: Boolean = false): Bitmap? {
     val request = MediaRequestFactory.imageRequest(
         context, url, source, crossfade = false, allowHardware = false,
         targetWidthPx = sizePx, targetHeightPx = sizePx,
     ).newBuilder()
-        .decoderFactory(BitmapFactoryDecoder.Factory())
+        .stillDecoding(cachedOnly)
+        .build()
+    return context.imageLoader.stillBitmap(request)
+}
+
+private fun ImageRequest.Builder.stillDecoding(cachedOnly: Boolean): ImageRequest.Builder =
+    decoderFactory(BitmapFactoryDecoder.Factory())
         .memoryCachePolicy(CachePolicy.DISABLED)
         .networkCachePolicy(if (cachedOnly) CachePolicy.DISABLED else CachePolicy.ENABLED)
         .interceptorDispatcher(Dispatchers.Default)
-        .build()
-    return ((context.imageLoader.execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
-}
+
+private suspend fun ImageLoader.stillBitmap(request: ImageRequest): Bitmap? =
+    ((execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap

@@ -666,6 +666,7 @@ private fun TrailRequest.name(): String = when (this) {
     is TrailRequest.Tag -> tag.replace('_', ' ')
     is TrailRequest.Creator -> creator.displayName
     is TrailRequest.Similar -> "similar posts"
+    is TrailRequest.LibrarySimilar -> "similar saved posts"
 }
 
 internal const val LEVEL_ID_PREFIX = "for_you:"

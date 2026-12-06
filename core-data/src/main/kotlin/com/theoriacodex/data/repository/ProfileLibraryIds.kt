@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.vision.LibraryScope
+
 object ProfileLibraryIds {
     const val CODEX_PREFIX = "profile_codex"
     const val LIKES_PREFIX = "system_likes_codex"
@@ -9,6 +11,11 @@ object ProfileLibraryIds {
         if (profileId == DEFAULT_MAIN_PROFILE_ID) LIKES_PREFIX else "${LIKES_PREFIX}_$profileId"
 
     fun codex(profileId: String, uniqueId: String): String = "${CODEX_PREFIX}_${profileId}_$uniqueId"
+
+    fun libraryScope(profileId: String, codexIds: Iterable<String>): LibraryScope = LibraryScope(
+        profileId,
+        codexIds.filterTo(mutableSetOf(likes(profileId))) { !it.startsWith(VIRTUAL_CODEX_PREFIX) && belongsTo(it, profileId) },
+    )
 
     fun belongsTo(codexId: String, profileId: String): Boolean = when {
         codexId.startsWith(LIKES_PREFIX) -> codexId == likes(profileId)

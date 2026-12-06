@@ -4,6 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.isImageShare
+import com.theoriacodex.app.imagelookup.sharedImageUri
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,18 +45,19 @@ class MainActivity : ViewerHostActivity() {
         enteringViewerPictureInPicture = false
     }
 
-    private var incomingUri by mutableStateOf<Uri?>(null)
+    private val deliveries = IncomingDeliveries()
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(deliveries::image) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        incomingUri = intent?.incomingPayloadUri()
+        if (savedInstanceState == null) intent?.let(deliveries::receive) else deliveries.restore(savedInstanceState, intent)
+        lifecycleScope.launch {
+            IncomingImages.pickRequests.collect { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        }
         setContent {
             TheoriaApp(
-                incomingUri = incomingUri,
-                onIncomingUriConsumed = {
-                    incomingUri = null
-                    intent?.clearConsumedIncomingPayload()
-                },
+                incomingUri = deliveries.uri,
+                onIncomingUriConsumed = { handled -> deliveries.consumed(handled, intent) },
             )
         }
     }
@@ -57,7 +65,56 @@ class MainActivity : ViewerHostActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incomingUri = intent.incomingPayloadUri()
+        deliveries.receive(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        deliveries.save(outState)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) IncomingImages.drop()
+        super.onDestroy()
+    }
+}
+
+internal class IncomingDeliveries {
+    var uri by mutableStateOf<Uri?>(null)
+        private set
+
+    fun receive(intent: Intent) {
+        if (intent.isImageShare()) {
+            intent.sharedImageUri()?.let(::image)
+            intent.retireIncomingPayload()
+            return
+        }
+        uri = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
+        IncomingImages.supersede()
+    }
+
+    fun image(picture: Uri) {
+        uri = null
+        IncomingImages.offer(picture)
+    }
+
+    fun consumed(handled: Uri, intent: Intent?) {
+        if (uri != handled) return
+        uri = null
+        intent?.retireIncomingPayload()
+    }
+
+    fun save(state: Bundle) {
+        state.putParcelable(PENDING_URI_KEY, uri)
+    }
+
+    fun restore(state: Bundle, intent: Intent?) {
+        uri = state.getParcelable(PENDING_URI_KEY, Uri::class.java)
+        intent?.retireIncomingPayload()
+    }
+
+    private companion object {
+        const val PENDING_URI_KEY = "incoming_delivery_uri"
     }
 }
 
@@ -73,15 +130,15 @@ internal fun Intent.incomingPayloadUri(): Uri? {
     return null
 }
 
-private val LINK_URL = Regex("""(?:https?|$THEORIA_SHARE_LINK_SCHEME)://\S+""", RegexOption.IGNORE_CASE)
-
-internal fun firstLinkUrl(text: String): String? =
-    text.lineSequence().map(String::trim).firstOrNull { TheoriaShareLinks.parse(it) !is TheoriaShareLinkParse.NotAShareLink }
-        ?: LINK_URL.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '"', '\'')
-
-internal fun Intent.clearConsumedIncomingPayload() {
+private fun Intent.retireIncomingPayload() {
     data = null
     removeExtra(Intent.EXTRA_STREAM)
     removeExtra(Intent.EXTRA_TEXT)
     clipData = null
 }
+
+private val LINK_URL = Regex("""(?:https?|$THEORIA_SHARE_LINK_SCHEME)://\S+""", RegexOption.IGNORE_CASE)
+
+internal fun firstLinkUrl(text: String): String? =
+    text.lineSequence().map(String::trim).firstOrNull { TheoriaShareLinks.parse(it) !is TheoriaShareLinkParse.NotAShareLink }
+        ?: LINK_URL.find(text)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '"', '\'')

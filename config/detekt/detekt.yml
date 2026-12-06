@@ -106,3 +106,6 @@ theoria:
   PlatformFreeImportRule:
     active: true
     includes: ['**/app-logic/src/main/**']
+  OnDeviceImageImportRule:
+    active: true
+    includes: ['**/app/src/main/java/com/theoriacodex/app/imagelookup/**']
