@@ -113,7 +113,7 @@ class SearchOmniboxCommandsTest {
         assertEquals(manga.id, opened)
     }
 
-    @Test fun `a linked pair is one candidate and one recent, resolved before the limit (ADR 0249)`() {
+    @Test fun `a linked pair is one candidate and one recent, resolved before the limit (ADR 0251)`() {
         val shown = CreatorProfile(SourceKey.PIXIV, "Aoi", profileId = "1", uploadsQuery = "user:1")
         val partner = CreatorProfile(SourceKey.IWARA, "Aoi", profileId = "2", uploadsQuery = "user:2")
         val other = CreatorProfile(SourceKey.DANBOORU, "Beni", profileId = "3", uploadsQuery = "user:3")
@@ -126,7 +126,7 @@ class SearchOmniboxCommandsTest {
         assertEquals(listOf(other), recentCreators(watched, listOf(shown), aliases, limit = 1))
     }
 
-    @Test fun `seen marks reach only the followed members that are rendered (ADR 0249)`() {
+    @Test fun `seen marks reach only the followed members that are rendered (ADR 0251)`() {
         val followed = CreatorProfile(SourceKey.PIXIV, "Aoi", profileId = "1", uploadsQuery = "user:1")
         val partner = CreatorProfile(SourceKey.IWARA, "Aoi", profileId = "2", uploadsQuery = "user:2")
         val seen = NewPostsSeen(emptySet(), listOf(followed)) { _, _ -> }

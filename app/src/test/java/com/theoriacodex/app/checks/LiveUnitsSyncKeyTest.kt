@@ -13,7 +13,7 @@ class LiveUnitsSyncKeyTest {
     private val second = CreatorProfile(SourceKey.IWARA, "Two", "2", uploadsQuery = "user:2")
 
     @Test
-    fun `following a non-head member of a linked creator changes the sync key though the unit id stays (ADR 0249)`() {
+    fun `following a non-head member of a linked creator changes the sync key though the unit id stays (ADR 0251)`() {
         val groups = listOf(listOf(first, second))
         val head = FollowedCreator(first, "m1")
         val alone = creatorUnits(listOf(head), groups)

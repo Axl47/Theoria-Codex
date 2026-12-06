@@ -73,7 +73,7 @@ class AnnouncePassTest {
     ).joinToString("|")
 
     @Test
-    fun `linking two followed creators changes nothing else yet leaves one unit, one alert and one notification naming the creator once (ADR 0249)`() = runBlocking {
+    fun `linking two followed creators changes nothing else yet leaves one unit, one alert and one notification naming the creator once (ADR 0251)`() = runBlocking {
         lock(false)
         val other = CreatorProfile(SourceKey.IWARA, "Alt Name", "2", uploadsQuery = "user:2")
         fun postOf(creator: CreatorProfile, id: String) = testPost(source = creator.source, sourcePostId = id)

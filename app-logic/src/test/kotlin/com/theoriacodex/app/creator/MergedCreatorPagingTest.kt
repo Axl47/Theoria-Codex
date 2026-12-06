@@ -37,7 +37,7 @@ class MergedCreatorPagingTest {
         pages: suspend (CreatorProfile, String?) -> Page<Post>,
     ) = loadMergedCreatorPage(members, token, supports, pages)
 
-    @Test fun `every member contributes round robin and every post appears once across pages (ADR 0249)`() = runTest {
+    @Test fun `every member contributes round robin and every post appears once across pages (ADR 0251)`() = runTest {
         val sizes = mapOf(pixiv to 5, iwara to 2, danbooru to 3)
         suspend fun page(member: CreatorProfile, token: String?): Page<Post> {
             delay(if (member == pixiv) 30 else 1)
@@ -58,7 +58,7 @@ class MergedCreatorPagingTest {
         assertEquals(PostId(SourceKey.PIXIV, "${SourceKey.PIXIV.id}0"), seen.first())
     }
 
-    @Test fun `a failing member is reported and dropped from the cursor while others continue (ADR 0249)`() = runTest {
+    @Test fun `a failing member is reported and dropped from the cursor while others continue (ADR 0251)`() = runTest {
         val merged = load(listOf(pixiv, iwara), null) { member, _ ->
             if (member == iwara) error("down") else Page(listOf(post(member.source, "p")), "more")
         }
@@ -91,7 +91,7 @@ class MergedCreatorPagingTest {
         assertNull(merged.page.nextPageToken)
     }
 
-    @Test fun `a total failure names every member so the page can show what could not load (ADR 0249)`() = runTest {
+    @Test fun `a total failure names every member so the page can show what could not load (ADR 0251)`() = runTest {
         val failure = runCatching { load(listOf(pixiv, iwara), null) { _, _ -> error("down") } }.exceptionOrNull()
         assertEquals(setOf(pixiv.followKey(), iwara.followKey()), (failure as MergedPageFailure).failedMembers)
 
@@ -101,7 +101,7 @@ class MergedCreatorPagingTest {
         assertEquals(failure.failedMembers, failed.failedMembers)
     }
 
-    @Test fun `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0249)`() = runTest {
+    @Test fun `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0251)`() = runTest {
         val token = encodeMemberCursors(listOf(MemberCursor(iwara.followKey(), "t2")))
         val failure = runCatching { load(listOf(pixiv, iwara), token) { _, _ -> error("down") } }.exceptionOrNull()
         assertEquals(setOf(iwara.followKey()), (failure as MergedPageFailure).failedMembers)
@@ -110,7 +110,7 @@ class MergedCreatorPagingTest {
         }
     }
 
-    @Test fun `a retry that recovers a member clears its failure and keeps the ones left behind (ADR 0249)`() {
+    @Test fun `a retry that recovers a member clears its failure and keeps the ones left behind (ADR 0251)`() {
         val group = listOf(pixiv, iwara, danbooru)
         val token = encodeMemberCursors(listOf(MemberCursor(pixiv.followKey(), "t1"), MemberCursor(iwara.followKey(), "t2")))
         val start = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
@@ -129,7 +129,7 @@ class MergedCreatorPagingTest {
         assertEquals(setOf(danbooru.followKey(), iwara.followKey()), recovered.failedMembers)
     }
 
-    @Test fun `a total failure blames sign-in whichever member comes first (ADR 0249)`() = runTest {
+    @Test fun `a total failure blames sign-in whichever member comes first (ADR 0251)`() = runTest {
         val signIn = com.theoriacodex.domain.adapter.SourceAdapterException(com.theoriacodex.domain.adapter.SourceFailureReason.AUTH_EXPIRED, "login")
         listOf(listOf(pixiv, iwara), listOf(iwara, pixiv)).forEach { order ->
             val failure = runCatching {
@@ -154,7 +154,7 @@ class MergedCreatorPagingTest {
         assertEquals(creatorQueryHash(pixiv), single.state.queryHash)
     }
 
-    @Test fun `a replaced group's late page is dropped (ADR 0249)`() {
+    @Test fun `a replaced group's late page is dropped (ADR 0251)`() {
         val group = listOf(pixiv, iwara)
         val first = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
         val stale = requireNotNull(first.state.activeRequest)

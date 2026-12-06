@@ -57,7 +57,7 @@ class LinkedCreatorFollowsTest {
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
-    @Test fun `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0249)`() = withOwner { owner, repository ->
+    @Test fun `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0251)`() = withOwner { owner, repository ->
         owner.link(pixiv, iwara)
         advanceUntilIdle()
         val undo = UndoSlot()
@@ -75,7 +75,7 @@ class LinkedCreatorFollowsTest {
         assertEquals(followed, repository.observe().first())
     }
 
-    @Test fun `undo anchors name the group, whichever member is tapped (ADR 0249)`() = withOwner { owner, repository ->
+    @Test fun `undo anchors name the group, whichever member is tapped (ADR 0251)`() = withOwner { owner, repository ->
         owner.link(pixiv, iwara)
         advanceUntilIdle()
         owner.toggle(iwara, emptyList(), UndoSlot())
@@ -93,7 +93,7 @@ class LinkedCreatorFollowsTest {
         assertTrue(repository.observe().first().isEmpty())
     }
 
-    @Test fun `a group follow that would pass the limit follows nobody (ADR 0249)`() = withOwner { owner, repository ->
+    @Test fun `a group follow that would pass the limit follows nobody (ADR 0251)`() = withOwner { owner, repository ->
         owner.link(pixiv, iwara)
         advanceUntilIdle()
         (1..199).forEach { repository.follow(CreatorProfile(SourceKey.DANBOORU, "F$it", null, uploadsQuery = "user:f$it"), emptyList()) }
@@ -103,7 +103,7 @@ class LinkedCreatorFollowsTest {
         assertEquals("Follow limit reached (200 creators)", owner.messages.first())
     }
 
-    @Test fun `a partly followed group follows the rest on the next tap (ADR 0249)`() = withOwner { owner, repository ->
+    @Test fun `a partly followed group follows the rest on the next tap (ADR 0251)`() = withOwner { owner, repository ->
         repository.follow(pixiv, emptyList())
         owner.link(pixiv, iwara)
         advanceUntilIdle()

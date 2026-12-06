@@ -52,7 +52,7 @@ class UnitsTest {
         assertEquals(listOf("creator:mb"), creatorUnits(follows.drop(1), listOf(listOf(a, b))).map { it.id.value })
     }
 
-    @Test fun `a linked unit is titled after the alias primary even when only a later member is followed (ADR 0249)`() {
+    @Test fun `a linked unit is titled after the alias primary even when only a later member is followed (ADR 0251)`() {
         val primary = profile(SourceKey.PIXIV, "1")
         val alternate = profile(SourceKey.DANBOORU, "2")
         val unit = creatorUnits(listOf(follow(alternate, "mb")), listOf(listOf(primary, alternate))).single()
@@ -60,7 +60,7 @@ class UnitsTest {
         assertEquals(CheckUnitId("creator:mb"), unit.id)
     }
 
-    @Test fun `syncing a changed member set restarts the alert so unlinking cannot revive an old count (ADR 0249)`() = runBlocking {
+    @Test fun `syncing a changed member set restarts the alert so unlinking cannot revive an old count (ADR 0251)`() = runBlocking {
         val a = profile(SourceKey.PIXIV, "1")
         val b = profile(SourceKey.DANBOORU, "2")
         val follows = listOf(follow(a, "ma"), follow(b, "mb"))
@@ -78,7 +78,7 @@ class UnitsTest {
         assertEquals(0, stored.getValue(alone.id.value).pending)
     }
 
-    @Test fun `syncing placeholder series and search units keeps their ignored state (ADR 0249)`() = runBlocking {
+    @Test fun `syncing placeholder series and search units keeps their ignored state (ADR 0251)`() = runBlocking {
         val series = seriesUnits(listOf(SeriesCheckInput(SeriesId(SourceKey.PIXIV, "s"), "", 0, emptyList())), emptyMap()).single()
         val search = unit("search:x", unread = 0, activity = 0L)
         val ignored = UnitAlert(baselineAt = 0L, witness = "old", pending = 3, since = 0L, listed = true)
@@ -92,7 +92,7 @@ class UnitsTest {
         assertEquals(ignored, stored.getValue(search.id.value))
     }
 
-    @Test fun `a sync reads its units only after an announcement pass in flight has finished (ADR 0249)`() = runBlocking {
+    @Test fun `a sync reads its units only after an announcement pass in flight has finished (ADR 0251)`() = runBlocking {
         val a = profile(SourceKey.PIXIV, "1")
         val marks = NewPostMarks().checked(listOf("p"), 0L).checked(listOf("n", "p"), 1L)
         val units = creatorUnits(listOf(follow(a, "ma", marks)))
@@ -163,7 +163,7 @@ class UnitsTest {
         assertTrue(seriesUnits(listOf(SeriesCheckInput(id, "S", 1, arrivals)), alerts).single().comeback)
     }
 
-    @Test fun `marking one member's posts seen moves a linked creator's witness and its one unit stays one (ADR 0249)`() {
+    @Test fun `marking one member's posts seen moves a linked creator's witness and its one unit stays one (ADR 0251)`() {
         val first = profile(SourceKey.PIXIV, "1")
         val second = profile(SourceKey.IWARA, "2")
         val marks = NewPostMarks(latestPostIds = listOf("a", "b"), checkedAtEpochMs = 1L)

@@ -112,7 +112,7 @@ class CreatorProfileViewModelTest {
     }
 
     @Test
-    fun `a linked page reloads once when its supported members change (ADR 0249)`() = runTest {
+    fun `a linked page reloads once when its supported members change (ADR 0251)`() = runTest {
         val pixiv = creator(SourceKey.PIXIV, "one")
         val iwara = creator(SourceKey.IWARA, "two")
         val engine = FakeCreatorRouteEngine().apply { openResults = listOf(testPost(sourcePostId = "first")) }
@@ -134,7 +134,7 @@ class CreatorProfileViewModelTest {
     }
 
     @Test
-    fun `a source change during a linked refresh replaces that refresh (ADR 0249)`() = runTest {
+    fun `a source change during a linked refresh replaces that refresh (ADR 0251)`() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val pixiv = creator(SourceKey.PIXIV, "one")
