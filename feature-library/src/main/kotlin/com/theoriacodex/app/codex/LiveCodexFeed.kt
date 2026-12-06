@@ -16,7 +16,7 @@ import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.groupedByFile
+import com.theoriacodex.domain.model.distinctByFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +34,6 @@ data class LiveCodexFeedState(
     val refreshFailedOnly: Boolean = false,
     val generation: Long = 0,
     val loadedAtEpochMs: Long? = null,
-    val represents: Map<PostId, Set<PostId>> = emptyMap(),
 )
 
 fun LiveCodexFeedState.predates(marks: Collection<NewPostMarks>): Boolean = predates(marks.newestCheck())
@@ -229,8 +228,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
 
     private fun publish(loading: Boolean) {
         val shown = slots.keys.withIndex().associate { (rank, id) -> id to rank }
-        val grouped = branches.values.flatMap { it.posts }.sortedBy { shown[it.id] ?: Int.MAX_VALUE }.groupedByFile()
-        val posts = grouped.kept
+        val posts = branches.values.flatMap { it.posts }.sortedBy { shown[it.id] ?: Int.MAX_VALUE }.distinctByFile()
         posts.forEach { post -> slots.getOrPut(post.id) { FeedSlot(batch, post.createdAtEpochMs) } }
         val loadErrors = branches.values.mapNotNull { branch -> branch.error?.let { branch.id to it } }.toMap()
         val errors = loadErrors + refreshErrors.filterKeys { it in branches }
@@ -244,7 +242,6 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
             refreshFailedOnly = loadErrors.isEmpty() && errors.isNotEmpty() && errors.keys.all(loadedOnce::contains),
             generation = generation,
             loadedAtEpochMs = loadedAt,
-            represents = grouped.folded,
         )
     }
 

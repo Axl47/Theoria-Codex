@@ -5,12 +5,15 @@ import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.data.storage.PostStorageRecord
 import com.theoriacodex.domain.model.CommentHint
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -47,6 +50,7 @@ class FirstPageStore(
                     ?.copy(
                         commentHint = stored[COMMENT_HINT]?.jsonPrimitive?.int?.toCommentHint(),
                         pictureHash = stored[PICTURE_HASH]?.jsonPrimitive?.long,
+                        copies = stored[COPIES]?.jsonArray?.mapNotNullTo(mutableSetOf()) { it.jsonPrimitive.content.toPostId() }.orEmpty(),
                     )
             }
         }.getOrDefault(emptyList())
@@ -73,6 +77,7 @@ class FirstPageStore(
                         val live = listOfNotNull(
                             post.commentHint?.let { COMMENT_HINT to JsonPrimitive(it.count ?: SOME_COMMENTS) },
                             post.pictureHash?.let { PICTURE_HASH to JsonPrimitive(it) },
+                            post.copies.takeIf { it.isNotEmpty() }?.let { COPIES to JsonArray(it.map { copy -> JsonPrimitive(copy.markKey()) }) },
                         )
                         add(JsonObject(stored + live))
                     }
@@ -86,6 +91,9 @@ class FirstPageStore(
 
     private fun temporary() = File(file.parentFile, "${file.name}.tmp")
 
+    private fun String.toPostId(): PostId? =
+        SourceKey.parse(substringBefore(':'))?.let { PostId(it, substringAfter(':')) }
+
     private fun Int.toCommentHint() = CommentHint(takeIf { it != SOME_COMMENTS })
 
     companion object {
@@ -97,6 +105,7 @@ class FirstPageStore(
         private const val CURRENT_VERSION = 2
         private const val COMMENT_HINT = "commentHint"
         private const val PICTURE_HASH = "pictureHash"
+        private const val COPIES = "copies"
         private const val SOME_COMMENTS = -1
         private const val VERSION = "version"
         private const val KEY = "key"

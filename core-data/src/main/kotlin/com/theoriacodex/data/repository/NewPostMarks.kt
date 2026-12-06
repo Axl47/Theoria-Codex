@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlertRules
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -21,7 +22,7 @@ data class NewPostMarks(
 
     fun checked(ids: List<String>, atEpochMs: Long, sourceOf: (String) -> String = { "" }): NewPostMarks {
         val page = ids.distinct().take(MAX_NEW_POST_MARK_IDS)
-        val baseline = baselineAtEpochMs ?: atEpochMs
+        val baseline = baselineAtEpochMs ?: checkedAtEpochMs ?: atEpochMs
         if (checkedAtEpochMs == null && latestPostIds.isEmpty()) {
             return copy(latestPostIds = page, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline).including(page)
         }
@@ -37,7 +38,7 @@ data class NewPostMarks(
         val carried = latestPostIds.filter { sourceOf(it) !in bySource.keys }
         val latest = (page.filter { it in known || it in added } + carried).distinct().take(MAX_NEW_POST_MARK_IDS)
         if (added.isEmpty()) return copy(latestPostIds = latest, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline)
-        val afterHiatus = (addedAtEpochMs ?: baselineAtEpochMs)?.let { atEpochMs - it >= UnitAlertRules.HIATUS_MS } == true
+        val afterHiatus = atEpochMs - (addedAtEpochMs ?: baseline) >= UnitAlertRules.HIATUS_MS
         return copy(
             latestPostIds = latest,
             checkedAtEpochMs = atEpochMs,
@@ -70,6 +71,15 @@ data class NewPostMarks(
 const val MAX_NEW_POST_MARK_IDS = 200
 
 fun PostId.markKey(): String = "${source.id}:$sourcePostId"
+
+fun Post.cardIds(): Set<PostId> = if (copies.isEmpty()) setOf(id) else copies + id
+
+fun Post.markKeys(): Set<String> = cardIds().mapTo(mutableSetOf()) { it.markKey() }
+
+fun Collection<Post>.seenMarkKeys(): Set<String> = flatMapTo(mutableSetOf()) { it.markKeys() }
+
+fun Post.isUnread(news: Set<String>, except: Set<String> = emptySet()): Boolean =
+    id.markKey().let { it in news && it !in except } || copies.any { copy -> copy.markKey().let { it in news && it !in except } }
 
 @Serializable
 data class SavedSearchNewPosts(

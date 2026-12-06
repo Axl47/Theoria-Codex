@@ -241,7 +241,7 @@ private fun SearchRouteContent(
         onFabRestoreStateChange = onFabRestoreStateChange,
         sourceMix = SearchSourceMix(config.settings.runtime, callbacks.onSetSourceWeights),
         newPostIds = remember(state.content.results, config.newPosts) { config.newPosts?.among(state.content.results).orEmpty() },
-        onNewPostsSeen = config.newPosts?.onSeen,
+        onNewPostsSeen = config.newPosts?.onSeen(state.content.results),
     )
 }
 

@@ -111,22 +111,43 @@ class QuietMemberComebackTest {
 
     private suspend fun Fixture.baselines() = settings.observeSettings().first().followedCreators.associate { it.membershipId to it.baselineAtEpochMs }
 
-    @Test fun `a follow from before the update stamps its baseline at its first check, which notifies nothing, and a comeback needs sixty more quiet days (ADR 0250)`() = runTest {
-        suspend fun legacy() = Fixture().also { f ->
-            f.settings.updateSettings { it.copy(followedCreators = listOf(FollowedCreator(quiet, "m", listOf("q0"), listOf("q0"), checkedAtEpochMs = day))) }
+    @Test fun `a linked quiet member from before the update, in a Skipped group, notifies as a comeback on its first post after sixty days of its stored check (ADR 0250, 0251)`() = runTest {
+        val f = Fixture()
+        f.follows.followMembers(listOf(loud))
+        f.settings.updateSettings {
+            it.copy(
+                followedCreators = it.followedCreators + FollowedCreator(quiet, "m", listOf("q0"), listOf("q0"), checkedAtEpochMs = day),
+                creatorAliases = listOf(listOf(loud, quiet)),
+            )
         }
-        val early = legacy()
-        early.alerts.sync(early.units(), 0L)
-        early.check(100 * day, mapOf(quiet to listOf(post(quiet.source, "q0"))))
-        assertEquals(mapOf("m" to 100 * day), early.baselines())
-        assertTrue(early.announce(100 * day).isEmpty())
-        early.check(159 * day, mapOf(quiet to listOf(post(quiet.source, "q1"), post(quiet.source, "q0"))))
-        assertFalse(early.units().single().comeback)
+        f.check(0L, mapOf(loud to listOf(post(loud.source, "l0"))))
+        f.alerts.sync(f.units(), 0L)
+        var seen = listOf(post(loud.source, "l0"))
+        (1..3).forEach { n ->
+            seen = listOf(post(loud.source, "l$n")) + seen
+            f.check(n * day, mapOf(loud to seen))
+            assertTrue(f.announce(n * day).isNotEmpty())
+        }
+        f.check(40 * day, mapOf(loud to listOf(post(loud.source, "l4")) + seen))
+        assertTrue(f.announce(40 * day).isEmpty())
 
-        val late = legacy()
-        late.check(100 * day, mapOf(quiet to listOf(post(quiet.source, "q0"))))
-        late.check(160 * day, mapOf(quiet to listOf(post(quiet.source, "q1"), post(quiet.source, "q0"))))
-        assertTrue(late.units().single().comeback)
+        f.check(71 * day, mapOf(quiet to listOf(post(quiet.source, "q1"), post(quiet.source, "q0"))))
+
+        assertEquals(day, f.baselines().getValue("m"))
+        assertTrue(f.announce(71 * day).single().comeback)
+    }
+
+    @Test fun `the first check of an ordinary follow from before the update notifies nothing falsely and later additions count from it (ADR 0250)`() = runTest {
+        val f = Fixture()
+        f.settings.updateSettings { it.copy(followedCreators = listOf(FollowedCreator(quiet, "m", listOf("q0"), listOf("q0"), checkedAtEpochMs = 99 * day))) }
+        f.alerts.sync(f.units(), 0L)
+
+        f.check(100 * day, mapOf(quiet to listOf(post(quiet.source, "q0"))))
+        assertEquals(mapOf("m" to 99 * day), f.baselines())
+        assertTrue(f.announce(100 * day).isEmpty())
+
+        f.check(101 * day, mapOf(quiet to listOf(post(quiet.source, "q1"), post(quiet.source, "q0"))))
+        assertFalse(f.units().single().comeback)
     }
 
     @Test fun `unfollow with Undo, unlink and relink keep a baseline, and following again after a real unfollow starts fresh (ADR 0250)`() = runTest {

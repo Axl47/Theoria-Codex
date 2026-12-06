@@ -80,6 +80,8 @@ class DistinctByFileTest {
 
         assertEquals(listOf(HASH_A, PICTURE, CommentHint(count = 3), "https://x.com/a/status/1"),
             listOf(kept.contentHash, kept.pictureHash, kept.commentHint, kept.originUrl))
+        val folded = listed.copy(copies = setOf(PostId(SourceKey.GELBOORU, "9")))
+        assertEquals(folded.copies, stored.keepingListingDataOf(folded).copies)
         assertEquals(HASH_B, post(SourceKey.DANBOORU, "1", HASH_B).keepingListingDataOf(listed).contentHash)
         assertEquals(PICTURE xor 1L, post(SourceKey.DANBOORU, "1", picture = PICTURE xor 1L).keepingListingDataOf(listed).pictureHash)
     }
@@ -94,7 +96,7 @@ class DistinctByFileTest {
     }
 
     @Test
-    fun `every hidden copy is reported under the one post that kept its place (ADR 0248)`() {
+    fun `every hidden copy rides on the one post that kept its place (ADR 0248)`() {
         val kept = post(SourceKey.DANBOORU, "1", HASH_A)
         val sameFile = post(SourceKey.GELBOORU, "9", HASH_A)
         val samePicture = post(SourceKey.PIXIV, "3", HASH_B, picture = PICTURE)
@@ -102,12 +104,26 @@ class DistinctByFileTest {
         val far = post(SourceKey.RULE34XXX, "5", picture = PICTURE xor 0xFFL)
         val between = post(SourceKey.GELBOORU, "6", picture = PICTURE xor 0x0FL)
 
-        val groups = listOf(kept, sameFile, samePicture, pictureTwin, far, between).groupedByFile()
+        val cards = listOf(kept, sameFile, samePicture, pictureTwin, far, between).distinctByFile()
 
-        assertEquals(listOf(kept, samePicture, far).map { it.id }, groups.kept.map { it.id })
-        assertEquals(setOf(sameFile.id), groups.folded[kept.id])
-        assertTrue(pictureTwin.id in groups.folded.getValue(samePicture.id))
-        assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.folded[it].orEmpty() })
+        assertEquals(listOf(kept, samePicture, far).map { it.id }, cards.map { it.id })
+        assertEquals(setOf(sameFile.id), cards[0].copies)
+        assertTrue(pictureTwin.id in cards[1].copies)
+        assertEquals(1, listOf(cards[1], cards[2]).count { between.id in it.copies })
+    }
+
+    @Test
+    fun `copies survive later pages and a card folded into another brings its own copies along (ADR 0248)`() {
+        val first = post(SourceKey.DANBOORU, "1", HASH_A)
+        val mirror = post(SourceKey.GELBOORU, "2", HASH_A)
+        val shown = listOf(first).plusDistinctFiles(listOf(mirror))
+        val later = shown.plusDistinctFiles(listOf(post(SourceKey.PIXIV, "3", HASH_A), post(SourceKey.IWARA, "4", HASH_B)))
+        assertEquals(setOf(mirror.id, PostId(SourceKey.PIXIV, "3")), later[0].copies)
+        assertEquals(emptySet<PostId>(), later[1].copies)
+
+        val nested = listOf(post(SourceKey.IWARA, "9", HASH_B)).plusDistinctFiles(listOf(later[0].copy(contentHash = HASH_B, id = PostId(SourceKey.PIXIV, "8"))))
+        assertEquals(setOf(PostId(SourceKey.PIXIV, "8"), mirror.id, PostId(SourceKey.PIXIV, "3")), nested.single().copies)
+        assertEquals(PostId(SourceKey.IWARA, "9"), nested.single().id)
     }
 
     private companion object {

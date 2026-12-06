@@ -113,6 +113,7 @@ data class Post(
     val pictureHash: Long? = null,
     val originUrl: String? = null,
     val isVideo: Boolean = false,
+    val copies: Set<PostId> = emptySet(),
 )
 
 fun contentHashOrNull(raw: String?): String? =
@@ -143,48 +144,51 @@ fun Post.keepingListingDataOf(listed: Post): Post {
     val hash = contentHash ?: listed.contentHash
     val origin = originUrl ?: listed.originUrl
     val picture = pictureHash ?: listed.pictureHash
-    if (hint == commentHint && hash == contentHash && origin == originUrl && picture == pictureHash) return this
-    return copy(commentHint = hint, contentHash = hash, originUrl = origin, pictureHash = picture)
+    val folded = copies + listed.copies
+    if (hint == commentHint && hash == contentHash && origin == originUrl && picture == pictureHash && folded == copies) return this
+    return copy(commentHint = hint, contentHash = hash, originUrl = origin, pictureHash = picture, copies = folded)
 }
 
-fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
+fun Iterable<Post>.distinctByFile(): List<Post> = FileSieve(emptyList()).fold(this)
 
-class FileGroups(val kept: List<Post>, val folded: Map<PostId, Set<PostId>>)
+fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> = FileSieve(this).fold(incoming)
 
-fun Iterable<Post>.groupedByFile(): FileGroups {
-    val sieve = FileSieve()
-    val kept = filter(sieve::admit)
-    return FileGroups(kept, sieve.folded)
-}
+private class FileSieve(base: List<Post>) {
+    private val cards = base.toMutableList()
+    private val indexOfId = HashMap<PostId, Int>()
+    private val owners = HashMap<String, Int>()
+    private val pictures = PictureHashIndex<Int>()
 
-fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
-    val sieve = FileSieve()
-    forEach(sieve::remember)
-    return this + incoming.filter(sieve::admit)
-}
-
-private class FileSieve {
-    private val ids = HashSet<PostId>()
-    private val owners = HashMap<String, PostId>()
-    private val pictures = PictureHashIndex<PostId>()
-    val folded = LinkedHashMap<PostId, MutableSet<PostId>>()
-
-    fun admit(post: Post): Boolean {
-        if (!ids.add(post.id)) return false
-        val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
-        if (owner != null) {
-            post.contentHash?.let { owners.putIfAbsent(it, owner) }
-            folded.getOrPut(owner) { LinkedHashSet() } += post.id
-            return false
-        }
-        remember(post)
-        return true
+    init {
+        cards.forEachIndexed { index, post -> register(post, index) }
     }
 
-    fun remember(post: Post) {
-        ids += post.id
-        post.contentHash?.let { owners.putIfAbsent(it, post.id) }
-        post.pictureHash?.let { pictures.add(post.id, it) }
+    fun fold(incoming: Iterable<Post>): List<Post> {
+        incoming.forEach { post ->
+            val existing = indexOfId[post.id]
+            val owner = existing ?: post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
+            if (owner == null) {
+                cards += post
+                register(post, cards.lastIndex)
+            } else {
+                val extra = if (existing == null) post.copies + post.id else post.copies
+                cards[owner] = cards[owner].withCopies(extra)
+                indexOfId.putIfAbsent(post.id, owner)
+                post.contentHash?.let { owners.putIfAbsent(it, owner) }
+            }
+        }
+        return cards.toList()
+    }
+
+    private fun register(post: Post, index: Int) {
+        indexOfId.putIfAbsent(post.id, index)
+        post.contentHash?.let { owners.putIfAbsent(it, index) }
+        post.pictureHash?.let { pictures.add(index, it) }
+    }
+
+    private fun Post.withCopies(extra: Set<PostId>): Post {
+        val merged = copies + extra - id
+        return if (merged == copies) this else copy(copies = merged)
     }
 }
 

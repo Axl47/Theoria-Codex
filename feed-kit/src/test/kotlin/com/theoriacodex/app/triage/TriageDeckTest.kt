@@ -88,13 +88,13 @@ class TriageDeckTest {
     }
 
     @Test fun `every decided card is reported to the marker once and Undo does not unreport it (ADR 0248)`() = runTest {
-        val marked = mutableListOf<Set<PostId>>()
-        val listener = markDecidedPosts(deckScope) { marked += it }
+        val marked = mutableListOf<List<Post>>()
+        val listener = markDecidedPosts(deckScope) { marked += it.toList() }
         val deck = TriageDeck(deckScope, feed, actions, quickSave, null, false, writeScope, onDecision = { listener(it); events.add(it) })
         deck.decideCurrent(TriageChoice.Skip)
         deck.decideCurrent(TriageChoice.Like)
         deck.undo()
-        assertEquals(listOf(setOf(posts[0].id), setOf(posts[1].id)), marked)
+        assertEquals(listOf(listOf(posts[0]), listOf(posts[1])), marked)
         assertEquals(posts[1].id, deck.state.value.current?.id)
     }
 

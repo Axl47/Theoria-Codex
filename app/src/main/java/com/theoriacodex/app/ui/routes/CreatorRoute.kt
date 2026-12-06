@@ -134,7 +134,7 @@ private fun CreatorRouteContent(
         onToggleFollow = { state.creator?.let { callbacks.onToggleFollow(it, state.uploads, undo) } },
         seenAtOpen = seen?.takeIf { config.followed && it.creator == state.creator }?.seenMarkKeys,
         newPostIds = newPostIds,
-        onNewPostsSeen = newPosts?.onSeen,
+        onNewPostsSeen = newPosts?.onSeen(state.results),
         state = state,
         marks = config.marks,
         pixivUgoiraClient = pixivUgoiraClient,
