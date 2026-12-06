@@ -28,8 +28,9 @@ fun List<StoredSeriesEntry>.readingChapters(
 }
 
 fun List<StoredSeriesEntry>.copyGroups(): Map<Float, List<StoredSeriesEntry>> = asSequence()
-    .filter { it.sourceOrder >= 0 && it.entry.number != null }
-    .groupBy { it.entry.number!!.chapterKey }
+    .filter { it.sourceOrder >= 0 }
+    .mapNotNull { row -> row.entry.number?.let { it.chapterKey to row } }
+    .groupBy({ it.first }, { it.second })
     .filterValues { rows ->
         val groups = rows.map { groupLabel(it.entry.translatorGroup) }
         rows.size > 1 && groups.none(String::isEmpty) && groups.toSet().size == rows.size
