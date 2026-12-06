@@ -25,9 +25,13 @@
 - Shelves for followed series: hold a series in Following, or use ⋮ › Shelves on its page, to put it on your own shelves or make a new one, then tap the shelf's chip in Following to see only its series; hold a chip to rename or delete it. Shelves are kept in backups.
 - Importing a Mihon, TachiyomiJ2K, Aniyomi or Anikku backup turns its categories into shelves.
 - When a chapter is released by several groups, pick the group you prefer under Group in a Series page's Sort & filter: the list then shows one copy of each chapter, and Continue, downloads and the reader use that group's copy.
+- Tap the left or right edge of a chapter or multi-page gallery to turn the page; the centre shows or hides the controls, and a tap while the controls are showing only hides them.
+- Moving to the next chapter shows its title for a moment, with "Missing chapter 13" when the source skips a number; the last chapter says "No next chapter".
+- A one-page chapter now has the page overview, so its reading mode can be changed.
 
 ### Changed
 
+- Pushing up at the end of the last chapter in a vertical column no longer opens the info sheet; hold the page for it instead.
 - The Settings row that sets how often Theoria checks for new chapters is now Check for updates, under Sources, because it also covers followed creators and saved searches.
 - Updates you have not opened for 30 days after three notifications stop notifying and collect in one Skipped notification and in the Inbox, where Resume updates turns them back on; a return after 60 quiet days always notifies.
 - Refreshing the Series tab no longer posts new-chapter notifications itself; the next background check does.

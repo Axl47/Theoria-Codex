@@ -7,6 +7,7 @@ import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -38,7 +39,7 @@ internal class FixtureSeriesStack(
         repository = repository,
         source = { key: SourceKey -> sources.firstOrNull { it.key == key } },
         covers = SeriesCovers.Stored,
-        fetch = { url, file -> withContext(Dispatchers.IO) { writeSolidPng(file, FixtureSeries.pageColor(url)) } },
+        fetch = { url, file -> withContext(Dispatchers.IO) { writeSolidPng(file, FixtureSeries.pageColor(url), FixtureSeries.isWide(url)) } },
         scheduler = NoScheduling,
         deleteAfterReading = { false },
     )
@@ -59,6 +60,7 @@ internal class FixtureSeriesStack(
     suspend fun seed() {
         repository.store(FixtureSeries.manga, FixtureSeries.chapters.map { it.entry })
         repository.setFollowed(FixtureSeries.manga.id, true)
+        repository.setReadingMode(FixtureSeries.manga.id, GalleryReadingMode.LEFT_TO_RIGHT)
         repository.store(FixtureSeries.anime, listOf(FixtureSeries.episode))
         repository.setFollowed(FixtureSeries.anime.id, true)
         downloads.download(FixtureSeries.manga.id, FixtureSeries.chapters.map { it.address })
@@ -66,8 +68,9 @@ internal class FixtureSeriesStack(
         check(result.failed.isEmpty()) { "Fixture chapters did not download: $result" }
     }
 
-    private fun writeSolidPng(file: File, color: Int): String {
-        val bitmap = Bitmap.createBitmap(PAGE_WIDTH, PAGE_HEIGHT, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+    private fun writeSolidPng(file: File, color: Int, wide: Boolean): String {
+        val bitmap = (if (wide) Bitmap.createBitmap(PAGE_HEIGHT, PAGE_WIDTH, Bitmap.Config.ARGB_8888) else Bitmap.createBitmap(PAGE_WIDTH, PAGE_HEIGHT, Bitmap.Config.ARGB_8888))
+            .apply { eraseColor(color) }
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
         return "image/png"

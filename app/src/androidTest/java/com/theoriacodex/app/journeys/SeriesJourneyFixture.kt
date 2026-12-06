@@ -1,10 +1,13 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import com.theoriacodex.app.fixtures.series.FixtureSeries
 import com.theoriacodex.domain.series.Series
 
@@ -24,8 +27,9 @@ abstract class SeriesJourneyFixture : AppJourneyFixture() {
             io { checkNotNull(container.series).repository.recordProgress(FixtureSeries.manga.id, chapter.address, page.toLong(), chapter.pages.toLong(), null) }
         }
         openFixtureSeriesPage()
-        val row = compose.onNode(hasText(chapter.name) and hasText(chapter.group, substring = true) and hasClickAction())
-        waitFor("the series page lists ${chapter.name} from ${chapter.group}") { row.isDisplayed() }
+        val matcher = hasText(chapter.name) and hasText(chapter.group, substring = true) and hasClickAction()
+        val row = compose.onNode(matcher)
+        waitFor("the series page lists ${chapter.name} from ${chapter.group}") { row.isDisplayed() || scrolledTo(matcher) }
         activate(row)
         awaitViewer()
     }
@@ -37,6 +41,9 @@ abstract class SeriesJourneyFixture : AppJourneyFixture() {
         activate(row)
         awaitViewer()
     }
+
+    private fun scrolledTo(matcher: SemanticsMatcher): Boolean =
+        runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(matcher) }.isSuccess && compose.onNode(matcher).isDisplayed()
 
     private fun awaitViewer() {
         waitFor("the Viewer opens", timeoutMillis = 20_000) { compose.onNodeWithContentDescription("Media actions", useUnmergedTree = true).isDisplayed() }
