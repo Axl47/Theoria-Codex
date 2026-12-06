@@ -126,7 +126,7 @@ fun CreatorProfileScreen(
     var showLinked by remember { mutableStateOf(false) }
     var selectedActionPost by remember { mutableStateOf<Post?>(null) }
     var showFilterSheet by remember { mutableStateOf(false) }
-    val gridState = rememberRetainedFeedGridState(state.selectedFeed.retainKey)
+    val gridState = rememberRetainedFeedGridState(state.retainKey())
     val feed = rememberCreatorFeed(state, related.state, marks, fabRestoreState, durations)
     LaunchedEffect(feed.durationFilterActive) { durations.onFilterChanged(feed.durationFilterActive) }
     DurationRouteEnvironmentEffect(gridState, durations.onEnvironmentChanged)
@@ -256,7 +256,7 @@ private fun rememberCreatorFeed(
             animatedDurationRange = AnimatedDurationRange(minBucket = durationMinBucket, maxBucket = durationMaxBucket),
         )
     }
-    return rememberFeedView(state.selectedFeed.retainKey, state.results, visibilityFilters, durations, relatedState, marks)
+    return rememberFeedView(state.retainKey(), state.results, visibilityFilters, durations, relatedState, marks)
 }
 
 @Composable
@@ -556,6 +556,9 @@ private fun creatorEmptyMessage(state: CreatorUiState, feed: FeedView): String =
         "No animated media found in the selected duration range."
     else -> "No ${state.selectedFeed.noun} match the current filters."
 }
+
+private fun CreatorUiState.retainKey(): String =
+    selectedFeed.retainKey + if (merged) "|${creatorGroupKey(members)}" else ""
 
 private val AccountFeed.retainKey: String
     get() = if (this == AccountFeed.UPLOADS) "creator" else "creator-${name.lowercase()}"

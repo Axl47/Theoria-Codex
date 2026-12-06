@@ -215,15 +215,15 @@ class ProfileBackupCodec {
         profiles.forEach { it.backupString("profileId"); it.backupString("name") }
         validateBackupSettings(root, profiles.map { it.backupString("profileId") }.toSet())
         val record = DurableJson.decodeFromJsonElement(SettingsStoreRecord.serializer(), root)
+        if ("creatorAliases" in root) {
+            require(version >= PROFILE_BACKUP_VERSION) { "Invalid backup field: creatorAliases" }
+            require(record.creatorAliases.isStrictAliasList()) { "Backup contains invalid or duplicate linked creators" }
+        }
         val settings = record.toDomain()
         require(settings.recommendationProfiles.size == profiles.size) { "Backup contains duplicate profiles" }
         require(root.backupString("activeProfileId") in settings.recommendationProfiles.map { it.profileId })
         require(root.backupObjects("followedCreators", MAX_FOLLOWED_CREATORS).size == settings.followedCreators.size) {
             "Backup contains invalid or duplicate followed creators"
-        }
-        if ("creatorAliases" in root) {
-            require(version >= PROFILE_BACKUP_VERSION) { "Invalid backup field: creatorAliases" }
-            require(record.creatorAliases.isStrictAliasList()) { "Backup contains invalid or duplicate linked creators" }
         }
         return portableSettings(settings)
     }

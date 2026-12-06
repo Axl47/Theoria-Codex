@@ -158,6 +158,8 @@ class CreatorAliasesTest {
         refuses(7, "[[${member("PIXIV", "1")},${member("IWARA", "2", query = " ")}]]")
         refuses(7, "[[${member("PIXIV", "1")}]]")
         refuses(7, "[[${member("PIXIV", "1")},${member("IWARA", "2")}],[${member("IWARA", "2")},${member("GELBOORU", "3")}]]")
+        refuses(7, "[[${(1..9).joinToString(",") { member("PIXIV", "$it") }}]]")
+        refuses(7, (0..100).joinToString(",", "[", "]") { "[${member("PIXIV", "a$it")},${member("IWARA", "b$it")}]" })
         refuses(6, "null")
         refuses(6, "[]")
     }
