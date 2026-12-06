@@ -30,7 +30,13 @@ object FixtureSeries {
 
     val episode = SeriesEntry("/fixture-tales/episode-1", EPISODE_NAME, 1f)
 
+    val seasonEpisodes = listOf(2, 1).map { season ->
+        SeriesEntry("/fixture-tales/season-$season\n${episode.address}", EPISODE_NAME, 1f, season = "Season $season")
+    }
+
     @Volatile var animeSourceDown = false
+
+    @Volatile var animeInSeasons = false
 
     fun chapter(number: Int, group: String? = null): Chapter =
         chapters.first { it.number == number && (group == null || it.group == group) }

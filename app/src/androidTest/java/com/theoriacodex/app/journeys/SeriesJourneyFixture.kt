@@ -48,7 +48,7 @@ abstract class SeriesJourneyFixture : AppJourneyFixture() {
         useUnmergedTree = true,
     ).fetchSemanticsNodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current }
 
-    private fun awaitViewer() {
+    protected fun awaitViewer() {
         waitFor("the Viewer opens", timeoutMillis = 20_000) { compose.onNodeWithContentDescription("Media actions", useUnmergedTree = true).isDisplayed() }
     }
 }

@@ -16,7 +16,7 @@ internal class FixtureSeriesSource(
     override val key: SourceKey,
     override val name: String,
     private val series: Series,
-    private val entries: List<SeriesEntry>,
+    private val entries: () -> List<SeriesEntry>,
     private val mediaOf: (SeriesEntry) -> EntryMedia,
 ) : SeriesSource {
     override val language = "en"
@@ -28,20 +28,20 @@ internal class FixtureSeriesSource(
 
     override suspend fun details(series: Series) = series
 
-    override suspend fun entries(series: Series, stored: List<SeriesEntry>) = SeriesEntries(entries)
+    override suspend fun entries(series: Series, stored: List<SeriesEntry>) = SeriesEntries(entries())
 
     override suspend fun media(entry: SeriesEntry) = mediaOf(entry)
 }
 
 internal fun fixtureMangaSource() = FixtureSeriesSource(
-    FixtureSeries.MANGA_SOURCE, "Fixture Manga", FixtureSeries.manga, FixtureSeries.chapters.map { it.entry },
+    FixtureSeries.MANGA_SOURCE, "Fixture Manga", FixtureSeries.manga, { FixtureSeries.chapters.map { it.entry } },
 ) { entry ->
     val chapter = FixtureSeries.chapters.first { it.address == entry.address }
     EntryMedia.Pages(List(chapter.pages) { page -> ImageRef(FixtureSeries.pageUrl(chapter, page), localPath = null, mime = "image/png") })
 }
 
 internal fun fixtureAnimeSource(episodeUrl: String) = FixtureSeriesSource(
-    FixtureSeries.ANIME_SOURCE, "Fixture Anime", FixtureSeries.anime, listOf(FixtureSeries.episode),
+    FixtureSeries.ANIME_SOURCE, "Fixture Anime", FixtureSeries.anime, { if (FixtureSeries.animeInSeasons) FixtureSeries.seasonEpisodes else listOf(FixtureSeries.episode) },
 ) {
     if (FixtureSeries.animeSourceDown) throw IOException("The fixture anime source is down")
     EntryMedia.Streams(listOf(MediaStream(episodeUrl, "Fixture", mime = "video/mp4")))
