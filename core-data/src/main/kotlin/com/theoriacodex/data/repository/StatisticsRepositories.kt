@@ -108,14 +108,13 @@ internal data class StatisticsStoreRecord(
                 searchCount = searchCount,
                 searchesBySource = searchesBySource.decodeSourceCounts(),
                 searchesByTag = decodeSearchedTagCounts(searchesByTag, searchesByTypedTag),
-                searchedOn = decodeSearchedOn(searchedOn.orEmpty(), typedSearchedOn.orEmpty()),
                 searchesByTagSeeded = searchesByTagSeeded,
                 searchesByTypedTagSeeded = searchesByTypedTagSeeded,
                 forYouSearchCount = forYouSearchCount,
                 forYouSaveCount = forYouSaveCount,
                 postUrlCopyCount = postUrlCopyCount,
                 codexEntryCounts = codexEntryCounts,
-            )
+            ).copy(searchedOn = decodeSearchedOn(searchedOn.orEmpty(), typedSearchedOn.orEmpty()))
         )
     }
 
