@@ -3,6 +3,7 @@ package com.theoriacodex.app.recommend
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.creator.creatorProfileActions
+import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.ViewerFeedOwner
@@ -121,7 +122,9 @@ class ForYouDeckViewModel(
     private val relatedState = MutableStateFlow<RelatedPostsUiState>(RelatedPostsUiState.Idle)
     private val relatedPosts = RelatedPostsRouteController(
         scope = viewModelScope,
-        loader = wiring.relatedLoader,
+        loader = object : RelatedPostsLoading by wiring.relatedLoader {
+            override suspend fun load(seed: PostId): List<Post> = wiring.relatedLoader.load(seed).filter(media::admits)
+        },
         currentState = { relatedState.value },
         canonicalPosts = { top.feed.value.posts },
         updateState = { relatedState.value = it },

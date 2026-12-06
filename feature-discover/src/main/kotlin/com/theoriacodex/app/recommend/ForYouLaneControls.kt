@@ -35,7 +35,7 @@ internal class ForYouLaneControls(
     suspend fun ready() = loaded.await()
 
     fun weigh(mix: ForYouMix) {
-        mix.baseWeights = mix.lanes.associate { it.origin.laneId to baseWeight(it.lane) }.filterValues { it != 1.0 }
+        mix.baseWeights = mix.every.associate { it.origin.laneId to baseWeight(it.lane) }.filterValues { it != 1.0 }
     }
 
     fun showLess(profileId: String, lane: ForYouLane) = write(profileId) { it.copy(showLess = it.showLess + lane.anchor()) }

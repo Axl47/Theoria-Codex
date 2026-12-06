@@ -97,6 +97,7 @@ internal class ForYouMix(
 
     var lanes: List<MixLane> = all
         private set
+    val every: List<MixLane> get() = all
     var steering = DeckSteering()
     var baseWeights: Map<String, Double> = emptyMap()
     var released: List<Post> = leading

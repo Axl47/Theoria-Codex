@@ -117,6 +117,19 @@ class ForYouLaneControlsTest {
         assertTrue(actions.hidden.isEmpty())
     }
 
+    @Test fun `a softened lane keeps its weight through hide, another dial edit and unhide (ADR 0249)`() = runTest {
+        val owner = owner()
+        owner.showLess(laneId("a"))
+        assertTrue(owner.softened("a"))
+
+        owner.synchronize(deckEnvironment(hiding("a")))
+        owner.showLess(laneId("b"))
+        owner.synchronize(deckEnvironment())
+
+        assertTrue(owner.softened("a"))
+        assertTrue(owner.softened("b"))
+    }
+
     @Test fun `Show more restores a lane softened through a tag it now holds as a partner`() = runTest {
         engine.tags = listOf("x+a", "c")
         dials.update(DIAL_PROFILE) { it.copy(showLess = setOf(dialKey("a"))) }

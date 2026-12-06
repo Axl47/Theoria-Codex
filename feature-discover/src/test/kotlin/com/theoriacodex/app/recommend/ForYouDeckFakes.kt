@@ -218,9 +218,10 @@ internal fun deckWiring(
     clock: () -> Long = AtomicLong()::incrementAndGet,
     reconnections: Flow<Unit> = emptyFlow(),
     dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
+    related: RelatedPostsLoading = NoRelatedPosts,
     likeness: PictureLikeness = PictureLikeness.None,
 ) = ForYouDeckWiring(
-    actions, quickSave, trails::open, NoRelatedPosts, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
+    actions, quickSave, trails::open, related, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
     copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials, likeness = likeness,
 )
 

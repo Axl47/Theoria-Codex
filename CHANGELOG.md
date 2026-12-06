@@ -4,7 +4,7 @@
 
 ### Added
 
-- For You now favours what you did lately: likes, saves and searches fade over about two months, so at equal exposure three recent likes outrank ten from six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
+- For You now favours what you did lately: likes, saves and searches fade over about two months, so three recent likes now score higher than ten from six months ago for the same tag. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
 - Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
 - More like this Codex, in any Codex's actions and on the Followed and Searches pages, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike.

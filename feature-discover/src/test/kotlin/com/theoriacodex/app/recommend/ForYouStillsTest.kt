@@ -2,10 +2,13 @@ package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.media.isAnimatedPost
+import com.theoriacodex.app.related.RelatedPostsLoading
+import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.triage.TriageChoice
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
@@ -37,6 +40,10 @@ class ForYouStillsTest {
     }
     private var remembered = emptyList<Post>()
     private val trails = FakeTrails()
+    private val related = object : RelatedPostsLoading {
+        override fun supports(source: SourceKey) = true
+        override suspend fun load(seed: PostId): List<Post> = List(6) { alternating(testPost(DECK_SOURCE, "r-$it")) }
+    }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -48,7 +55,7 @@ class ForYouStillsTest {
     }
 
     private fun owner(media: ForYouMedia, grid: Boolean = false) =
-        ForYouDeckViewModel(engine, deckWiring(writeScope, trails))
+        ForYouDeckViewModel(engine, deckWiring(writeScope, trails, related = related))
             .also { it.synchronize(deckEnvironment(grid = grid, media = media)) }
 
     private val ForYouDeckViewModel.top get() = levels.value.last()
@@ -80,8 +87,12 @@ class ForYouStillsTest {
         assertFalse(card.id in remembered.map(Post::id))
     }
 
-    @Test fun `the similar posts a like asks for keep only stills`() {
+    @Test fun `the Related shelf and the similar posts a like asks for keep only stills (ADR 0249)`() {
         val owner = owner(ForYouMedia.Stills)
+        owner.related.show(owner.current)
+        val shelf = owner.viewerFeed.relatedPosts.loadedPosts
+        assertTrue(shelf.isNotEmpty())
+        assertTrue(shelf.none(::isAnimatedPost))
 
         trails.similar = List(4) { alternating(testPost(DECK_SOURCE, "s-$it")) }
         owner.top.deck.decide(TriageChoice.Like, owner.current.id)
