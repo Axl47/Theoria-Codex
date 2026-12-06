@@ -40,7 +40,6 @@ class LinkedCreatorBackgroundCheckDeviceTest {
     @Test
     fun aLinkedCreatorIsOneNewPostsEntryOneLockedTitleAndOneSkippedEntryThroughJobScheduler() = runBlocking {
         check(context.packageName == "com.theoriacodex.debug")
-        shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         val container = (context.applicationContext as TheoriaAppContainerOwner).awaitAppContainer()
         val settings = container.data.settingsRepository
         val follows = CreatorFollowsRepository(settings)
@@ -48,6 +47,7 @@ class LinkedCreatorBackgroundCheckDeviceTest {
         check(settings.observeSettings().first().followedCreators.isEmpty() && container.data.savedSearches.observeSavedSearches().first().isEmpty() && container.series?.repository?.observeFollowedIds()?.first().orEmpty().isEmpty()) {
             "The background job also checks other follows, searches and series on this install; run this test on a clean debug install"
         }
+        shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         val originalInterval = settings.observeSettings().first().seriesUpdateInterval
         val originalLock = locked()
         try {

@@ -5,11 +5,17 @@ import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.SeriesId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import kotlinx.coroutines.launch
 import org.junit.Test
 
 class UnitsTest {
@@ -54,7 +60,7 @@ class UnitsTest {
         assertEquals(CheckUnitId("creator:mb"), unit.id)
     }
 
-    @Test fun `syncing a changed member set restarts the alert so unlinking cannot revive an old count (ADR 0249)`() = kotlinx.coroutines.runBlocking {
+    @Test fun `syncing a changed member set restarts the alert so unlinking cannot revive an old count (ADR 0249)`() = runBlocking {
         val a = profile(SourceKey.PIXIV, "1")
         val b = profile(SourceKey.DANBOORU, "2")
         val follows = listOf(follow(a, "ma"), follow(b, "mb"))
@@ -62,7 +68,7 @@ class UnitsTest {
         val linked = creatorUnits(follows, listOf(listOf(a, b))).single()
         var stored = mapOf(alone.id.value to UnitAlert(baselineAt = 0L, witness = alone.witness, pending = 3, since = 0L))
         val store = object : UnitAlertStore {
-            override fun observeUnitAlerts() = kotlinx.coroutines.flow.flowOf(stored)
+            override fun observeUnitAlerts() = flowOf(stored)
             override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) { stored = transform(stored) }
         }
         val alerts = UnitAlerts(store)
@@ -72,13 +78,13 @@ class UnitsTest {
         assertEquals(0, stored.getValue(alone.id.value).pending)
     }
 
-    @Test fun `syncing placeholder series and search units keeps their ignored state (ADR 0249)`() = kotlinx.coroutines.runBlocking {
+    @Test fun `syncing placeholder series and search units keeps their ignored state (ADR 0249)`() = runBlocking {
         val series = seriesUnits(listOf(SeriesCheckInput(SeriesId(SourceKey.PIXIV, "s"), "", 0, emptyList())), emptyMap()).single()
         val search = unit("search:x", unread = 0, activity = 0L)
         val ignored = UnitAlert(baselineAt = 0L, witness = "old", pending = 3, since = 0L, listed = true)
         var stored = mapOf(series.id.value to ignored, search.id.value to ignored)
         val store = object : UnitAlertStore {
-            override fun observeUnitAlerts() = kotlinx.coroutines.flow.flowOf(stored)
+            override fun observeUnitAlerts() = flowOf(stored)
             override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) { stored = transform(stored) }
         }
         UnitAlerts(store).sync(listOf(series, search), 5L)
@@ -86,32 +92,33 @@ class UnitsTest {
         assertEquals(ignored, stored.getValue(search.id.value))
     }
 
-    @Test fun `a sync reads its units only after an announcement pass in flight has finished (ADR 0249)`() = kotlinx.coroutines.runBlocking {
+    @Test fun `a sync reads its units only after an announcement pass in flight has finished (ADR 0249)`() = runBlocking {
         val a = profile(SourceKey.PIXIV, "1")
+        val marks = NewPostMarks().checked(listOf("p"), 0L).checked(listOf("n", "p"), 1L)
+        val units = creatorUnits(listOf(follow(a, "ma", marks)))
         var stored = emptyMap<String, UnitAlert>()
         val store = object : UnitAlertStore {
-            override fun observeUnitAlerts() = kotlinx.coroutines.flow.flowOf(stored)
+            override fun observeUnitAlerts() = flowOf(stored)
             override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) { stored = transform(stored) }
         }
         val alerts = UnitAlerts(store)
-        val inside = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
-        var announcing = true
-        var syncSawAnnouncing: Boolean? = null
-        val units = creatorUnits(listOf(follow(a, "ma")))
-        val announce = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            alerts.announce(1L, live = { inside.complete(Unit); release.await(); announcing = false; units }, post = { emptySet() }, consume = {})
+        val consuming = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var syncRead: Boolean? = null
+        var pendingSeenBySync: Int? = null
+        val announce = launch(Dispatchers.Default) {
+            alerts.announce(1L, live = { units }, post = { posted -> posted.mapTo(HashSet()) { it.id } }, consume = { consuming.complete(Unit); release.await() })
         }
-        inside.await()
-        val sync = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            alerts.sync(2L) { syncSawAnnouncing = announcing; units }
+        consuming.await()
+        val sync = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            alerts.sync(2L) { syncRead = true; pendingSeenBySync = stored["creator:ma"]?.pending; units }
         }
-        kotlinx.coroutines.delay(100)
-        assertEquals(null, syncSawAnnouncing)
+        delay(100)
+        assertEquals(null, syncRead)
         release.complete(Unit)
         announce.join()
         sync.join()
-        assertEquals(false, syncSawAnnouncing)
+        assertEquals(1, pendingSeenBySync)
     }
 
     @Test fun `a comeback from either member makes the unit a comeback`() {
