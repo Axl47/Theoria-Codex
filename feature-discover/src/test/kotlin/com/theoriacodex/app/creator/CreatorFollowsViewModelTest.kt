@@ -111,7 +111,7 @@ class CreatorFollowsViewModelTest {
             runCurrent()
             val offer = requireNotNull(undo.offer.value)
             assertEquals(CreatorFollowAnchors.page(first), offer.anchor)
-            assertEquals(first, owner.unfollowed.value?.follow?.creator)
+            assertEquals(first, owner.unfollowed.value?.primary)
             assertEquals(listOf(second), repository.observe().first().map { it.creator })
 
             undo.act(offer)

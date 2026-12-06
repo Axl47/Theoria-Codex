@@ -16,6 +16,9 @@ import com.theoriacodex.app.ui.routes.rememberCodexCollection
 import com.theoriacodex.app.ui.routes.rememberRetained
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.RecentPostEntry
+import com.theoriacodex.data.repository.creatorGroupKey
+import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.data.repository.membersOf
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.SettingToggles
@@ -53,7 +56,8 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
             }
             addAll(series)
             val followed = state.settings.followedCreators.map { it.creator }
-            (followed + recentCreators(watched, followed)).mapTo(this) { creator ->
+            val aliases = state.settings.creatorAliases
+            (followed + recentCreators(watched, followed)).distinctBy { creatorGroupKey(aliases.membersOf(it)) }.mapTo(this) { creator ->
                 OmniboxEntry.Action(OmniboxKind.CREATOR, creator.displayName, creator.source.displayName()) {
                     shell.scope.launch { shell.openCreatorProfile(creator) }
                 }
@@ -120,9 +124,10 @@ internal fun recentCreators(
 ): List<CreatorProfile> {
     fun CreatorProfile.key() = source to (profileId ?: displayName)
     val seen = followed.mapTo(mutableSetOf()) { it.key() }
+    val followedKeys = followed.filter { !it.uploadsQuery.isNullOrBlank() }.mapTo(mutableSetOf()) { it.followKey() }
     return watched.sortedByDescending(RecentPostEntry::viewedAtEpochMs).asSequence()
         .flatMap { it.post.creatorProfiles }
-        .filter { seen.add(it.key()) }
+        .filter { (it.uploadsQuery.isNullOrBlank() || it.followKey() !in followedKeys) && seen.add(it.key()) }
         .take(limit)
         .toList()
 }

@@ -29,7 +29,11 @@ data class FollowedCreator(
 
 data class RemovedFollow(val follow: FollowedCreator, val index: Int)
 
-class CreatorFollowsRepository(private val settings: SettingsRepository) {
+data class RemovedFollows(val items: List<RemovedFollow>) {
+    val primary: CreatorProfile get() = items.first().follow.creator
+}
+
+class CreatorFollowsRepository(internal val settings: SettingsRepository) {
     fun observe() = settings.observeSettings().map { it.followedCreators }.distinctUntilChanged()
 
     suspend fun follow(creator: CreatorProfile, visiblePosts: List<Post>) {
@@ -44,29 +48,42 @@ class CreatorFollowsRepository(private val settings: SettingsRepository) {
         }
     }
 
-    suspend fun unfollow(creator: CreatorProfile): RemovedFollow? {
-        var removed: RemovedFollow? = null
+    suspend fun unfollow(members: List<CreatorProfile>): RemovedFollows? {
+        var removed: RemovedFollows? = null
         settings.updateSettings { current ->
-            val index = current.followedCreators.indexOfFirst { it.creator.followKey() == creator.followKey() }
-            if (index < 0) current
+            val keys = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
+            val items = current.followedCreators.mapIndexedNotNull { index, follow ->
+                if (follow.creator.followKey() in keys) RemovedFollow(follow, index) else null
+            }
+            if (items.isEmpty()) current
             else {
-                removed = RemovedFollow(current.followedCreators[index], index)
-                current.copy(followedCreators = current.followedCreators.filterIndexed { i, _ -> i != index })
+                removed = RemovedFollows(items)
+                current.copy(followedCreators = current.followedCreators.filterIndexed { i, _ -> items.none { it.index == i } })
             }
         }
         return removed
     }
 
-    suspend fun restore(removed: RemovedFollow) {
+    suspend fun restore(removed: RemovedFollows) {
         settings.updateSettings { current ->
-            val follows = current.followedCreators
-            if (follows.size >= MAX_FOLLOWED_CREATORS || follows.any { it.creator.followKey() == removed.follow.creator.followKey() }) current
-            else current.copy(followedCreators = follows.toMutableList().apply { add(removed.index.coerceIn(0, size), removed.follow) })
+            val present = current.followedCreators.mapTo(mutableSetOf()) { it.creator.followKey() }
+            val missing = removed.items.filter { it.follow.creator.followKey() !in present }
+            if (missing.isEmpty()) current
+            else {
+                require(current.followedCreators.size + missing.size <= MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
+                current.copy(followedCreators = missing.fold(current.followedCreators) { follows, item ->
+                    follows.toMutableList().apply { add(item.index.coerceIn(0, size), item.follow) }
+                })
+            }
         }
     }
 
-    suspend fun seenPostIds(creator: CreatorProfile): Set<String>? =
-        observe().first().firstOrNull { it.creator.followKey() == creator.followKey() }?.seenPostIds?.toSet()
+    suspend fun seenMarkKeys(members: List<CreatorProfile>): Set<String>? {
+        val keys = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
+        val followed = observe().first().filter { it.creator.followKey() in keys }
+        if (followed.isEmpty()) return null
+        return followed.flatMapTo(mutableSetOf()) { follow -> follow.seenPostIds.map { PostId(follow.creator.source, it).markKey() } }
+    }
 
     suspend fun claimCheck(membershipId: String, at: Long, due: (FollowedCreator) -> Boolean): FollowedCreator? {
         var claimed: FollowedCreator? = null

@@ -25,7 +25,7 @@ interface CreatorRouteEngine {
 
     suspend fun accountDetails(creator: CreatorProfile): AccountDetails? = null
     suspend fun load(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post>
-    suspend fun seenPostIds(creator: CreatorProfile): Set<String>? = null
+    suspend fun seenMarkKeys(members: List<CreatorProfile>): Set<String>? = null
     suspend fun resolvePost(postId: PostId): Post?
 }
 
@@ -60,7 +60,7 @@ class CreatorProfileCoordinator(
             ?: error(if (feed == AccountFeed.FAVORITES) "Favorites timed out. Try again." else "Creator uploads timed out. Try again.")
     }
 
-    override suspend fun seenPostIds(creator: CreatorProfile): Set<String>? = follows?.seenPostIds(creator)
+    override suspend fun seenMarkKeys(members: List<CreatorProfile>): Set<String>? = follows?.seenMarkKeys(members)
 
     override suspend fun resolvePost(postId: PostId): Post? {
         val adapter = registry.adapterFor(postId.source) ?: return null

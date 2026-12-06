@@ -404,7 +404,7 @@ private class FakeCreatorRouteEngine : CreatorRouteEngine {
     var seen: Set<String>? = null
     var seenGate: CompletableDeferred<Unit>? = null
 
-    override suspend fun seenPostIds(creator: CreatorProfile): Set<String>? {
+    override suspend fun seenMarkKeys(members: List<CreatorProfile>): Set<String>? {
         seenGate?.await()
         return seen?.toSet()
     }

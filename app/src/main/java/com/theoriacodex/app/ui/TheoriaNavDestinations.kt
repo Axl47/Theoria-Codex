@@ -91,6 +91,7 @@ import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.data.repository.membersOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -276,8 +277,10 @@ private fun CreatorDestination(shell: TheoriaShell) {
         val creatorIdentity = creator.profileId ?: creator.uploadsQuery ?: creator.displayName
         val fabContext = creatorFeedFabContext(creator.source.id, creatorIdentity)
         val fabRestoreState = shell.feedFabRestoreRegistry.state(fabContext) ?: return@BrowsingDestinationStateBoundary
-        val followed = state.settings.followedCreators.any { it.creator.followKey() == creator.followKey() }
-        val newPosts = rememberNewPostsSeen(shell.data, creator.takeIf { followed })
+        val members = state.settings.creatorAliases.membersOf(creator)
+        val followedMembers = state.settings.followedCreators.map { it.creator }.filter { followed -> members.any { it.followKey() == followed.followKey() } }
+        val followed = followedMembers.size == members.size
+        val newPosts = rememberNewPostsSeen(shell.data, followedMembers.takeIf { it.isNotEmpty() }?.let { members }.orEmpty())
         CreatorRoute(
             coordinator = shell.features.creatorProfile,
             relatedPostsLoader = shell.features.relatedPosts,
@@ -288,6 +291,7 @@ private fun CreatorDestination(shell: TheoriaShell) {
                 followed = followed,
                 newPosts = newPosts,
                 activeCreator = creator,
+                activeMembers = members,
                 availableSources = state.availableSources,
                 resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
             ),
@@ -295,6 +299,9 @@ private fun CreatorDestination(shell: TheoriaShell) {
             onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
             callbacks = CreatorRouteCallbacks(
                 onToggleFollow = shell.owners.follows::toggle,
+                onLink = shell.owners.follows::link,
+                onUnlink = shell.owners.follows::unlink,
+                linkCandidates = { shown -> rememberLinkCandidates(shell, state.settings, shown) },
                 onOpenViewer = { effect ->
                     shell.openFeedViewer(
                         ViewerStreamSource.CREATOR_PROFILE,

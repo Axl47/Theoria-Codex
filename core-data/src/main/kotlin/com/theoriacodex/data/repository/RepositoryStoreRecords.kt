@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.storage.CreatorProfileStorageRecord
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.normalizeFavoriteTagForStorage
 import kotlinx.serialization.SerialName
@@ -16,6 +17,8 @@ private val SOURCES_ADDED_BY_CATALOG_VERSION = mapOf(
 internal data class SettingsStoreRecord(
     @SerialName("followedCreators")
     val followedCreators: List<FollowedCreatorRecord>? = null,
+    @SerialName("creatorAliases")
+    val creatorAliases: List<List<CreatorProfileStorageRecord>>? = null,
     @SerialName("sourceCatalogVersion")
     val sourceCatalogVersion: Int? = null,
     @SerialName("enabledSources")
@@ -85,6 +88,7 @@ internal data class SettingsStoreRecord(
                 codexLibrarySort = CodexLibrarySort.entries.firstOrNull { it.name == codexLibrarySort }
                     ?: CodexLibrarySort.MANUAL,
                 followedCreators = followedCreators.orEmpty().mapNotNull { it.toDomain() }.distinctBy { it.creator.followKey() }.take(MAX_FOLLOWED_CREATORS),
+                creatorAliases = creatorAliases.toAliasGroups(),
                 runtime = runtime,
                 cache = toCacheSettings(),
                 contentFilters = ContentFilterSettings(
@@ -145,6 +149,7 @@ internal data class SettingsStoreRecord(
         fun fromDomain(settings: AppSettings): SettingsStoreRecord {
             return SettingsStoreRecord(
                 followedCreators = settings.followedCreators.map(FollowedCreatorRecord::fromDomain),
+                creatorAliases = settings.creatorAliases.toAliasRecords(),
                 sourceCatalogVersion = SHARED_SOURCE_CATALOG_VERSION,
                 oldSearchBar = settings.oldSearchBar,
                 seriesUpdateInterval = settings.seriesUpdateInterval.takeIf { it != AppSettings().seriesUpdateInterval }?.name,

@@ -399,8 +399,9 @@ internal class TheoriaShell(
     }
 
     suspend fun openCreatorProfile(creator: CreatorProfile) {
-        val shownCreator = routes.creator.current?.state?.value?.creator
-        if (navigation.currentRoute == AppRoute.CreatorProfile && shownCreator?.followKey() == creator.followKey()) return
+        val shown = routes.creator.current?.state?.value
+        val shownKeys = shown?.members.orEmpty().ifEmpty { listOfNotNull(shown?.creator) }.map { it.followKey() }
+        if (navigation.currentRoute == AppRoute.CreatorProfile && creator.followKey() in shownKeys) return
         pendingCreatorProfile = creator
         val viewerSession = routes.viewer.current?.session?.value
         val viewerUsesCreatorFeed = viewerSession != null && ViewerStreamSource.CREATOR_PROFILE in

@@ -192,7 +192,7 @@ fun FeedPostActionSheet(
     removeLabel: String = "Remove from Codex",
     onStartOver: (() -> Unit)? = null,
     onShowRelated: (() -> Unit)? = null,
-    shownCreator: CreatorProfile? = null,
+    shownCreators: List<CreatorProfile> = emptyList(),
 ) {
     val searchActions = LocalPostTagSearchActions.current
     PostActionSheet(
@@ -203,7 +203,7 @@ fun FeedPostActionSheet(
         onGoToSearch = onGoToSearch,
         onStartOver = onStartOver,
         onShowRelated = onShowRelated,
-        shownCreator = shownCreator,
+        shownCreators = shownCreators,
     ) {
         PostTagActionSection(
             post,

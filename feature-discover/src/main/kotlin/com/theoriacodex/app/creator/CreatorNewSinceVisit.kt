@@ -13,21 +13,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.domain.model.AccountFeed
+import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 
-data class CreatorSeenSnapshot(val creator: CreatorProfile, val seenPostIds: Set<String>)
+data class CreatorSeenSnapshot(val creator: CreatorProfile, val seenMarkKeys: Set<String>)
 
-internal fun newSinceVisitBoundary(posts: List<Post>, creator: CreatorProfile, seenPostIds: Set<String>): PostId? {
-    val index = posts.indexOfFirst { it.id.source == creator.source && it.id.sourcePostId in seenPostIds }
+internal fun newSinceVisitBoundary(posts: List<Post>, seenMarkKeys: Set<String>): PostId? {
+    val index = posts.indexOfFirst { it.id.markKey() in seenMarkKeys }
     return posts.getOrNull(index)?.id?.takeIf { index > 0 }
 }
 
 @Composable
-internal fun rememberNewSinceVisit(feed: AccountFeed, creator: CreatorProfile, posts: List<Post>, seenAtOpen: Set<String>?): PostId? =
-    remember(feed, creator, posts, seenAtOpen) {
-        seenAtOpen?.takeIf { feed == AccountFeed.UPLOADS }?.let { newSinceVisitBoundary(posts, creator, it) }
+internal fun rememberNewSinceVisit(feed: AccountFeed, posts: List<Post>, seenAtOpen: Set<String>?): PostId? =
+    remember(feed, posts, seenAtOpen) {
+        seenAtOpen?.takeIf { feed == AccountFeed.UPLOADS }?.let { newSinceVisitBoundary(posts, it) }
     }
 
 @Composable

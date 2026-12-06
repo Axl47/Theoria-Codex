@@ -126,18 +126,23 @@ class CreatorProfileViewModel(
     }
 
     private fun openCreator(action: CreatorAction.OpenCreator) {
-        val opened = if (action.feeds.isEmpty()) action.copy(feeds = engine.accountFeeds(action.creator)) else action
+        val merged = action.members.size > 1
+        val opened = when {
+            merged -> action.copy(feeds = emptyList())
+            action.feeds.isEmpty() -> action.copy(feeds = engine.accountFeeds(action.creator))
+            else -> action
+        }
         detailsJob?.cancel(CancellationException("Creator replaced"))
-        snapshotSeen(opened.creator)
+        snapshotSeen(opened.creator, opened.members)
         reduceAction(opened)
         if (opened.feeds.isNotEmpty()) launchDetails(opened.creator)
     }
 
-    private fun snapshotSeen(creator: CreatorProfile) {
+    private fun snapshotSeen(creator: CreatorProfile, members: List<CreatorProfile>) {
         seenJob?.cancel(CancellationException("Creator replaced"))
         mutableSeenAtOpen.value = null
         seenJob = ownerScope.launch {
-            val seen = runCatchingPreservingCancellation { engine.seenPostIds(creator) }.getOrNull() ?: return@launch
+            val seen = runCatchingPreservingCancellation { engine.seenMarkKeys(members) }.getOrNull() ?: return@launch
             mutableSeenAtOpen.value = CreatorSeenSnapshot(creator, seen)
         }
     }
@@ -166,8 +171,8 @@ class CreatorProfileViewModel(
 
     fun onSourceAvailabilityChanged() {
         val current = mutableState.value
-        val creator = current.creator ?: return
-        if (!engine.supports(creator)) {
+        if (current.creator == null) return
+        if (current.members.none(engine::supports)) {
             onAction(CreatorAction.SourceUnavailable)
             requestJob?.cancel(CancellationException("Creator capability unavailable"))
         } else if (current.failureReason == CreatorFailureReason.UNSUPPORTED_SOURCE) {
@@ -198,10 +203,15 @@ class CreatorProfileViewModel(
         requestJob?.cancel(CancellationException("Creator request replaced"))
         requestJob = ownerScope.launch {
             try {
-                val page = engine.load(effect.creator, effect.feed, effect.pageToken)
+                val merged = effect.members.size > 1
+                val loaded = if (merged) {
+                    loadMergedCreatorPage(effect.members, effect.pageToken, engine::supports) { member, token ->
+                        engine.load(member, AccountFeed.UPLOADS, token)
+                    }
+                } else MergedCreatorPage(engine.load(effect.creator, effect.feed, effect.pageToken), emptySet())
                 ensureActive()
                 if (mutableState.value.activeRequest != effect.request) return@launch
-                onAction(CreatorAction.PageLoaded(effect.request, page))
+                onAction(CreatorAction.PageLoaded(effect.request, loaded.page, loaded.failedMembers))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -216,7 +226,7 @@ class CreatorProfileViewModel(
         effect.request,
         error.message ?: if (effect.feed == AccountFeed.FAVORITES) "Could not load favorites" else "Could not load creator uploads",
         when {
-            !engine.supports(effect.creator) -> CreatorFailureReason.UNSUPPORTED_SOURCE
+            effect.members.none(engine::supports) -> CreatorFailureReason.UNSUPPORTED_SOURCE
             error is SourceAdapterException &&
                 (error.reason == SourceFailureReason.AUTH_REQUIRED || error.reason == SourceFailureReason.AUTH_EXPIRED) ->
                 CreatorFailureReason.ACCOUNT

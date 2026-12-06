@@ -56,6 +56,7 @@ import com.theoriacodex.app.source.creatorBrowsingSources
 import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
 import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.followedUnitCount
 import com.theoriacodex.data.repository.FavoriteTagEntry
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.ProfileLibraryIds
@@ -246,7 +247,7 @@ internal fun CodexDestinationStateBoundary(
                 allCodices = codices,
                 visibleCodices = visible,
                 activeProfile = profile,
-                itemCounts = itemCounts + (FOLLOWED_CODEX_ID to settings.followedCreators.size) +
+                itemCounts = itemCounts + (FOLLOWED_CODEX_ID to settings.followedUnitCount()) +
                     (com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID to savedSearches.size),
                 coverCandidates = collection.coverCandidates,
                 observeActionOptions = observeActions,

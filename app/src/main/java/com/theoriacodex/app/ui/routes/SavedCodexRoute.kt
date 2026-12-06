@@ -48,6 +48,7 @@ import com.theoriacodex.app.codex.newFirst
 import com.theoriacodex.app.ui.components.newPostsLabel
 import com.theoriacodex.app.ui.rememberSavedNewPosts
 import com.theoriacodex.app.ui.ReportLaunchContent
+import com.theoriacodex.data.repository.followedUnitCount
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.savedCollectionFilters
@@ -100,7 +101,7 @@ internal fun SavedCodexRoute(
     val profileId = settings.activeRecommendationProfile().profileId
     val likesId = likesCodexIdForProfile(profileId)
     val likesCount = rememberRetained("likes:$profileId") { data.likesRepository.observeLikedPostIds(profileId) }.value?.size ?: return
-    val counts = mapOf(likesId to likesCount, FOLLOWED_CODEX_ID to settings.followedCreators.size, SAVED_SEARCHES_CODEX_ID to searches.size)
+    val counts = mapOf(likesId to likesCount, FOLLOWED_CODEX_ID to settings.followedUnitCount(), SAVED_SEARCHES_CODEX_ID to searches.size)
     val news = rememberSavedNewPosts(data)
     val scroll = rememberLazyListState()
     val children = remember(likesId, news) { savedCodexChildren(likesId).newFirst(news) }

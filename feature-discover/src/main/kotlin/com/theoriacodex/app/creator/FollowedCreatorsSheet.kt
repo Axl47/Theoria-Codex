@@ -46,7 +46,6 @@ import com.theoriacodex.app.ui.components.SheetHeader
 import com.theoriacodex.app.ui.components.newPostsLabel
 import com.theoriacodex.app.ui.undo.LocalUndoSlot
 import com.theoriacodex.app.ui.undo.UndoRow
-import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
 import kotlinx.coroutines.delay
@@ -60,8 +59,9 @@ fun FollowedCreatorsSheet(owner: CreatorFollowsViewModel, onDismiss: () -> Unit,
     val errors by owner.errors.collectAsStateWithLifecycle()
     val undo = LocalUndoSlot.current
     val offer by undo.offer.collectAsStateWithLifecycle()
-    val vacated = unfollowed?.takeIf { offer?.anchor == CreatorFollowAnchors.sheetRow(it.follow.creator) }
-    val rows = remember(follows, vacated) { followedCreatorRows(follows, vacated) }
+    val aliases by owner.aliases.collectAsStateWithLifecycle()
+    val vacated = unfollowed?.takeIf { offer?.anchor == CreatorFollowAnchors.sheetRow(it.primary) }
+    val rows = remember(follows, aliases, vacated) { followedCreatorRows(follows, aliases, vacated) }
     LaunchedEffect(owner) { owner.refreshIfStale(System.currentTimeMillis()) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -81,9 +81,9 @@ fun FollowedCreatorsSheet(owner: CreatorFollowsViewModel, onDismiss: () -> Unit,
                     items(rows, key = FollowedCreatorRow::key) { row ->
                         when (row) {
                             is FollowedCreatorRow.Followed -> FollowedCreatorCard(
-                                row.follow, errors[row.follow.creator.followKey()], onOpen,
+                                row, row.follows.firstNotNullOfOrNull { errors[it.creator.followKey()] }, onOpen,
                             ) { owner.unfollow(it, undo) }
-                            is FollowedCreatorRow.Vacated -> UndoRow(CreatorFollowAnchors.sheetRow(row.follow.creator))
+                            is FollowedCreatorRow.Vacated -> UndoRow(CreatorFollowAnchors.sheetRow(row.removed.primary))
                         }
                     }
                 }
@@ -114,13 +114,13 @@ private const val CHECK_MIN_SPIN_MS = 800L
 
 @Composable
 private fun FollowedCreatorCard(
-    follow: FollowedCreator,
+    row: FollowedCreatorRow.Followed,
     error: String?,
     onOpen: (CreatorProfile) -> Unit,
     onUnfollow: (CreatorProfile) -> Unit,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable { onOpen(follow.creator) },
+        modifier = Modifier.fillMaxWidth().clickable { onOpen(row.members.first()) },
         shape = RoundedCornerShape(20.dp), tonalElevation = 2.dp,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -131,12 +131,12 @@ private fun FollowedCreatorCard(
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(follow.creator.displayName, style = MaterialTheme.typography.titleMedium,
+                Text(row.members.first().displayName, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(follow.creator.source.displayName(), style = MaterialTheme.typography.bodySmall,
+                    Text(row.members.map { it.source.displayName() }.distinct().joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    newPostsLabel(follow.newPostCount)?.let {
+                    newPostsLabel(row.newPostCount)?.let {
                         Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -145,7 +145,7 @@ private fun FollowedCreatorCard(
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            FollowStateButton(followed = true) { onUnfollow(follow.creator) }
+            FollowStateButton(followed = true) { onUnfollow(row.members.first()) }
         }
     }
 }

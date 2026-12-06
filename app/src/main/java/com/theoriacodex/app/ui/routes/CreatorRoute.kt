@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,6 +34,7 @@ import com.theoriacodex.data.repository.FeedFabRestoreState
 
 internal data class CreatorRouteConfig(
     val activeCreator: CreatorProfile?,
+    val activeMembers: List<CreatorProfile> = listOfNotNull(activeCreator),
     val followed: Boolean = false,
     val availableSources: Set<SourceKey>,
     val marks: FeedMarks,
@@ -44,6 +47,9 @@ internal data class CreatorRouteCallbacks(
     val onNavigateBack: () -> Unit,
     val onToggleLike: (Post) -> Unit,
     val onToggleFollow: (CreatorProfile, List<Post>, UndoSlot) -> Unit = { _, _, _ -> },
+    val onLink: (CreatorProfile, CreatorProfile) -> Unit = { _, _ -> },
+    val onUnlink: (CreatorProfile) -> Unit = {},
+    val linkCandidates: @Composable (List<CreatorProfile>) -> List<CreatorProfile> = { emptyList() },
     val onOpenUrl: (String) -> Unit,
 )
 
@@ -78,10 +84,15 @@ internal fun CreatorRoute(
 
     SideEffect { currentOnOwnerAvailable(owner) }
 
-    LaunchedEffect(owner, config.activeCreator) {
+    val supportedMembers = remember(config.activeMembers, config.availableSources) { config.activeMembers.filter(coordinator::supports) }
+    var openedSupported by remember { mutableStateOf<List<CreatorProfile>?>(null) }
+    LaunchedEffect(owner, config.activeCreator, config.activeMembers, supportedMembers) {
         config.activeCreator?.let { creator ->
-            if (owner.state.value.creator != creator) {
-                owner.onAction(CreatorAction.OpenCreator(creator))
+            val shown = owner.state.value
+            val supportChanged = config.activeMembers.size > 1 && openedSupported?.let { it != supportedMembers } == true
+            openedSupported = supportedMembers
+            if (shown.creator != creator || shown.members != config.activeMembers || supportChanged) {
+                owner.onAction(CreatorAction.OpenCreator(creator, members = config.activeMembers))
             }
         }
     }
@@ -117,16 +128,17 @@ private fun CreatorRouteContent(
     }
     val undo = LocalUndoSlot.current
     val seen by owner.seenAtOpen.collectAsStateWithLifecycle()
-    val newPostIds = remember(state.results, state.selectedFeed, config.newPosts) {
-        config.newPosts?.among(state.results, withFollowed = state.selectedFeed == AccountFeed.UPLOADS).orEmpty()
+    val newPosts = remember(config.newPosts, state.members) { config.newPosts?.forMembers(state.members) }
+    val newPostIds = remember(state.results, state.selectedFeed, newPosts) {
+        newPosts?.among(state.results, withFollowed = state.selectedFeed == AccountFeed.UPLOADS).orEmpty()
     }
     CreatorProfileScreen(
         related = related,
         followed = config.followed,
         onToggleFollow = { state.creator?.let { callbacks.onToggleFollow(it, state.uploads, undo) } },
-        seenAtOpen = seen?.takeIf { config.followed && it.creator == state.creator }?.seenPostIds,
+        seenAtOpen = seen?.takeIf { config.followed && it.creator == state.creator }?.seenMarkKeys,
         newPostIds = newPostIds,
-        onNewPostsSeen = config.newPosts?.onSeen,
+        onNewPostsSeen = newPosts?.onSeen,
         state = state,
         marks = config.marks,
         pixivUgoiraClient = pixivUgoiraClient,
@@ -135,6 +147,9 @@ private fun CreatorRouteContent(
         onToggleLike = callbacks.onToggleLike,
         onAction = owner::onAction,
         onOpenUrl = callbacks.onOpenUrl,
+        linkCandidates = { callbacks.linkCandidates(state.members.ifEmpty { listOfNotNull(state.creator) }) },
+        onLink = { other -> state.creator?.let { callbacks.onLink(it, other) } },
+        onUnlink = callbacks.onUnlink,
         fabRestoreState = fabRestoreState,
         onFabRestoreStateChange = onFabRestoreStateChange,
     )
