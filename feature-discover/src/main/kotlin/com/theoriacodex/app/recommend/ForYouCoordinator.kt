@@ -31,8 +31,9 @@ class ForYouCoordinator(
     private val deckStore: FirstPageStore? = null,
     private val deckWritable: (profileId: String) -> Boolean = { true },
     random: () -> Random? = { Random.Default },
+    clock: () -> Long = System::currentTimeMillis,
 ) : ForYouRouteEngine {
-    private val lanes = ForYouLanesLoader(registry, tagSuggestionStore, tagAffinity, computationDispatcher, random)
+    private val lanes = ForYouLanesLoader(registry, tagSuggestionStore, tagAffinity, computationDispatcher, random, clock)
 
     override fun availableSources(settings: AppSettings): List<SourceKey> =
         settings.runtime.enabledSources.intersect(registry.availableSources()).inPresentationOrder()

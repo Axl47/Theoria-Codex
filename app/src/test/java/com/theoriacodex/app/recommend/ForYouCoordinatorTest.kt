@@ -105,6 +105,16 @@ class ForYouCoordinatorTest {
         assertEquals(0, adapter.trendingRequests)
     }
 
+    @Test fun `a search that lapsed over two half-lives no longer seeds a lane`() = runTest {
+        val searched = TagAffinityInputs(searched = mapOf("cloud" to 1.0), asOfEpochMs = 0L)
+        val registry = registryOf(FakeAdapter(SourceKey.GELBOORU))
+        val fresh = testForYouCoordinator(registry, tagAffinity = searched, clock = { 0L })
+        val lapsed = testForYouCoordinator(registry, tagAffinity = searched, clock = { 200 * 86_400_000L })
+
+        assertEquals(listOf(listOf("cloud")), fresh.lanes(request(fresh)).map { it.tags })
+        assertTrue(lapsed.lanes(request(lapsed)).isEmpty())
+    }
+
     @Test fun `a tag the source has no posts for gives up its slot, not its partner's`() = runTest {
         val likes = InMemoryLikesRepository().apply {
             listOf("a", "b").forEach { id -> toggleLike(PROFILE, PostId(SourceKey.GELBOORU, id), listOf("cloud", "river")) }
