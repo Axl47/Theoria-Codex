@@ -64,7 +64,7 @@ internal fun viewerConfirmedTap(
 }
 
 internal fun viewerTapTurnable(page: ViewerPageState, series: ViewerSeries?): Boolean =
-    series is ViewerSeries.Reading || page.media.size >= 2 || (page.hasPendingGalleryMedia() && (page.post.mediaCount ?: 0) >= 2)
+    series is ViewerSeries.Reading || page.media.size >= 2
 
 internal fun viewerPlaysMotion(post: Post, mediaIndex: Int, kind: ViewerMediaKind, media: ImageRef, session: ViewerImageSession): Boolean =
     session.moves(kind, media) || (mediaIndex == 0 && post.awaitsVideoStream)

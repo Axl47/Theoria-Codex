@@ -57,6 +57,11 @@ internal class ViewerImageSession {
         if (drawable is Animatable) decodedMotion += media
     }
 
+    fun recordStill(media: ImageRef, drawable: Drawable) {
+        recordDecoded(media, drawable)
+        stills += media
+    }
+
     fun moves(kind: ViewerMediaKind, media: ImageRef): Boolean = isAnimated(kind, media) || media in decodedMotion
 }
 
@@ -104,7 +109,7 @@ internal fun ViewerImageRenderer(
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
                         onLoading = { state.loading = true }, onSuccess = onReady, onError = onError,
-                        onStill = { imageSession.stills += media },
+                        onStill = { imageSession.recordStill(media, it) },
                     )
                 model != null -> {
                     AsyncImage(
