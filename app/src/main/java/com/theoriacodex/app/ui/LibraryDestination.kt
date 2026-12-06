@@ -240,6 +240,7 @@ internal fun CodexLibraryDestination(
             renameInPlace = fromDetail,
             onSearchLibrary = { shell.openLibrarySearch(state.activeProfile.profileId) }
                 .takeIf { state.visibleCodices.any { (state.itemCounts[it.codexId] ?: 0) > 0 } },
+            onMoreLikeCodex = shell::moreLikeCodex.takeIf { fromDetail },
         )
     }
 }

@@ -83,6 +83,7 @@ class ForYouDeckViewModel(
     private var settings: AppSettings? = null
     private var inputs: MixInputs? = null
     private var hidden: List<ForYouBlacklistEntry> = emptyList()
+    private var codexSeed: CodexLaneSeed? = null
 
     private var plannedUnder: List<ForYouBlacklistEntry> = emptyList()
 
@@ -163,7 +164,7 @@ class ForYouDeckViewModel(
             wiring.pictures.ready.collect { ready ->
                 val optedOut = wasReady && !ready
                 wasReady = ready
-                if (optedOut) return@collect rebuild()
+                if (optedOut) return@collect rebuild(keepSeed = true)
                 val mix = mix ?: return@collect
                 if (vetsPictures) {
                     mix.revet(::needsLook)
@@ -193,6 +194,7 @@ class ForYouDeckViewModel(
         }
         val previous = inputs
         inputs = next
+        val launched = engine.takeCodexSeed(next.profileId)
         val hiddenChanged = blacklist != hidden
         val unhidden = hidden - blacklist.toSet()
         if (hiddenChanged) {
@@ -203,14 +205,16 @@ class ForYouDeckViewModel(
             if (!vetted && vetsPictures) mix?.revet(::needsLook)
         }
         when {
-            previous != next -> {
-                if (previous?.profileId != next.profileId) {
+            previous != next || launched != null -> {
+                val sameProfile = previous?.profileId == next.profileId
+                if (!sameProfile) {
                     controls.forget()
                     dialsProfile.value = next.profileId
                     seen.clear()
                     verdictLog.reset(readFor = null)
                 }
-                rebuild()
+                if (launched != null) codexSeed = launched
+                rebuild(keepSeed = sameProfile || launched != null)
             }
             hiddenChanged -> {
                 dropHidden()
@@ -230,7 +234,8 @@ class ForYouDeckViewModel(
         rebuild()
     }
 
-    fun rebuild() {
+    fun rebuild(keepSeed: Boolean = false) {
+        if (!keepSeed) codexSeed = null
         val request = request() ?: return
         val profileId = request.settings.activeProfileId
         work.cancelChildren()
@@ -242,7 +247,7 @@ class ForYouDeckViewModel(
         resetLevels()
         ui.update { it.copy(mix = ForYouMixState.Dealing, failure = null, lanes = emptyList(), failures = emptyList()) }
         if (request.availableSources.isEmpty()) return settle(ForYouMixState.NoSources)
-        val restoring = !dealtBefore
+        val restoring = !dealtBefore && codexSeed == null
         dealtBefore = true
         if (vetsPictures) workScope.launch { wiring.pictures.prepare() }
         workScope.launch {
@@ -287,6 +292,7 @@ class ForYouDeckViewModel(
 
     private fun keepUpcoming() {
         val mix = mix ?: return
+        if (codexSeed != null) return
         val request = request() ?: return
         val kept = request.deckKey() to mix.freshFirst().filter(::showsAgain).take(KEPT_DECK_SIZE)
         if (kept == lastKept) return
@@ -297,7 +303,7 @@ class ForYouDeckViewModel(
     private fun request(): ForYouFeedRequest? {
         val inputs = inputs ?: return null
         val settings = settings ?: return null
-        return ForYouFeedRequest(settings, inputs.sources, inputs.source, inputs.sort, inputs.media, controls.snoozed())
+        return ForYouFeedRequest(settings, inputs.sources, inputs.source, inputs.sort, inputs.media, controls.snoozed(), codexSeed)
     }
 
     fun retrySource(source: SourceKey? = null) {
@@ -328,7 +334,7 @@ class ForYouDeckViewModel(
         val current = top.deck.state.value.current
         val post = from ?: current ?: top.feed.value.posts.firstOrNull() ?: return
         val carry = from ?: current?.takeIf { originOf(it.id) == lane.origin }
-        fork(TrailRequest.Tag(tag, lane.lane.source, lane.lane.cursor.queriesBySource[lane.lane.source], post), lane.origin.label, carry)
+        fork(TrailRequest.Tag(tag, lane.lane.source, lane.lane.cursor.queriesBySource[lane.lane.source], post), tag.takeIf { lane.lane.codexId != null } ?: lane.origin.label, carry)
     }
 
     fun warmLanes() {
@@ -378,7 +384,7 @@ class ForYouDeckViewModel(
 
     private fun retryAfterReconnect() {
         if (ui.value.mix == ForYouMixState.Failed) {
-            if (mixFeed.value.posts.isEmpty()) rebuild()
+            if (mixFeed.value.posts.isEmpty()) rebuild(keepSeed = true)
             return
         }
         mix?.let { mix ->
@@ -401,8 +407,9 @@ class ForYouDeckViewModel(
         lane.loading = true
         workScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val page = runCatchingPreservingCancellation { engine.loadPage(cursor, setOf(lane.lane.source)) }
+            val fresh = lane.lane.tasteOrdered(wiring.likeness, page.getOrNull()?.items.orEmpty().filter { post -> shows(post) })
             lane.loading = false
-            page.onSuccess { lane.accept(cursor, it, it.items.filter { post -> shows(post) }, ::needsLook) }.onFailure { error ->
+            page.onSuccess { lane.accept(cursor, it, fresh, ::needsLook) }.onFailure { error ->
                 Diagnostics.report("for-you", "A For You lane failed to load", error)
                 lane.fail(error.message)
             }
@@ -489,7 +496,7 @@ class ForYouDeckViewModel(
     }
 
     private fun followDials() {
-        val mix = mix ?: return if (controls.woke().isNotEmpty() && ui.value.mix == ForYouMixState.NoLanes) rebuild() else Unit
+        val mix = mix ?: return if (controls.woke().isNotEmpty() && ui.value.mix == ForYouMixState.NoLanes) rebuild(keepSeed = true) else Unit
         reconcile(mix)
         if (mix.wanted) makeUp(mix) else refill(mix)
     }
@@ -500,7 +507,7 @@ class ForYouDeckViewModel(
     }
 
     private fun restoreLanes(woke: (ForYouLane) -> Boolean, planned: () -> Unit = {}) {
-        val mix = mix ?: return rebuild()
+        val mix = mix ?: return rebuild(keepSeed = true)
         val request = request() ?: return
         workScope.launch {
             val plan = runCatchingPreservingCancellation { engine.lanes(request) }.getOrNull() ?: return@launch
@@ -546,7 +553,7 @@ class ForYouDeckViewModel(
             }
             override fun retryPage() {
                 if (level != sequence) return
-                if (ui.value.mix == ForYouMixState.Failed) rebuild() else retrySource()
+                if (ui.value.mix == ForYouMixState.Failed) rebuild(keepSeed = true) else retrySource()
             }
         }
         val id = "$LEVEL_ID_PREFIX$session:mix:$level"

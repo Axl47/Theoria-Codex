@@ -21,6 +21,7 @@ import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunStatus
+import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,7 @@ class ForYouDeckWiring(
     val clock: () -> Long = System::currentTimeMillis,
     val pictures: PictureTags = PictureTags.None,
     val dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(clock),
+    val likeness: PictureLikeness = PictureLikeness.None,
 )
 
 data class ForYouEnvironment(

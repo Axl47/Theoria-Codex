@@ -18,6 +18,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 
 class ForYouCoordinator(
@@ -33,10 +34,15 @@ class ForYouCoordinator(
     random: () -> Random? = { Random.Default },
     clock: () -> Long = System::currentTimeMillis,
 ) : ForYouRouteEngine {
+    private val pendingCodexSeed = AtomicReference<CodexLaneSeed?>(null)
     private val lanes = ForYouLanesLoader(registry, tagSuggestionStore, tagAffinity, computationDispatcher, random, clock)
 
     override fun availableSources(settings: AppSettings): List<SourceKey> =
         settings.runtime.enabledSources.intersect(registry.availableSources()).inPresentationOrder()
+
+    fun launchCodexLane(seed: CodexLaneSeed) = pendingCodexSeed.set(seed)
+
+    override fun takeCodexSeed(profileId: String): CodexLaneSeed? = pendingCodexSeed.getAndSet(null)?.takeIf { it.profileId == profileId }
 
     override suspend fun lanes(request: ForYouFeedRequest): List<ForYouLane> = lanes.load(request)
 

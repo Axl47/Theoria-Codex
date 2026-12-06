@@ -51,8 +51,7 @@ internal class ForYouLaneControls(
     fun reconcile(mix: ForYouMix, deck: TriageDeck): Set<ForYouLaneDialKey> {
         val snoozed = snoozed()
         val softened = dials?.showLess.orEmpty()
-        mix.baseWeights = mix.every.filter { it.lane.tags.matchesDial(it.lane.source, softened) }
-            .associate { it.origin.laneId to SHOW_LESS_WEIGHT }
+        mix.baseWeights = mix.every.associate { it.origin.laneId to baseWeight(it.lane, softened) }.filterValues { it != 1.0 }
         mix.hideLanes { suppresses(it, snoozed) }
         gone.value = mix.every.filter { it.lane.tags.matchesDial(it.lane.source, snoozed) }.mapTo(mutableSetOf()) { it.origin.laneId }
         passOver(mix, deck)
@@ -88,8 +87,12 @@ internal class ForYouLaneControls(
 
     private fun laneOf(mix: ForYouMix, post: Post): String? = (mix.origins[post.id] as? DeckOrigin.Lane)?.laneId
 
+    private fun baseWeight(lane: ForYouLane, softened: Set<ForYouLaneDialKey>): Double =
+        (if (lane.codexId != null) CODEX_LANE_WEIGHT else 1.0) * (if (lane.tags.matchesDial(lane.source, softened)) SHOW_LESS_WEIGHT else 1.0)
+
     private companion object {
         const val SHOW_LESS_WEIGHT = 0.25
+        const val CODEX_LANE_WEIGHT = 3.0
     }
 }
 
