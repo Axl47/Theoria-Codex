@@ -42,7 +42,7 @@ internal fun ContinueStrip(shell: TheoriaShell) {
     val item by owner.item.collectAsStateWithLifecycle()
     val shown = item ?: return
     LaunchedEffect(shown) {
-        delay((shown.atEpochMs + CONTINUE_WINDOW_MS - System.currentTimeMillis()).coerceAtLeast(0L))
+        delay((shown.atEpochMs + CONTINUE_WINDOW_MS - System.currentTimeMillis() + 1L).coerceAtLeast(0L))
         owner.refresh()
     }
     Row(
