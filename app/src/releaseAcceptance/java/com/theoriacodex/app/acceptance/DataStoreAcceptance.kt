@@ -94,7 +94,7 @@ private fun verifyCurrentKeys(current: File) {
     val state = restore.getValue("state").jsonObject
     check(
         state.keys == setOf(
-            "lastTab", "searchScrollStates", "feedFabRestoreStates", "viewerLaunchContext", "savedSearchNewPosts", "switchSourceSkipped",
+            "lastTab", "searchScrollStates", "feedFabRestoreStates", "viewerLaunchContext", "savedSearchNewPosts", "switchSourceSkipped", "unitAlerts",
         ),
     ) { "state keys were ${state.keys}" }
     check(state.getValue("searchScrollStates").jsonObject.getValue("h").jsonObject.keys ==

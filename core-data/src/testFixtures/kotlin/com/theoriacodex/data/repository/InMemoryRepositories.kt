@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.checks.UnitAlert
+
 import com.theoriacodex.data.storage.MemoryStateCell
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
@@ -459,6 +461,14 @@ class InMemoryUiRestoreRepository : UiRestoreRepository {
 
     override suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts) {
         mutex.withLock { savedSearchNewPosts.value = transform(savedSearchNewPosts.value) }
+    }
+
+    private val unitAlerts = MutableStateFlow<Map<String, UnitAlert>>(emptyMap())
+
+    override fun observeUnitAlerts(): Flow<Map<String, UnitAlert>> = unitAlerts
+
+    override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) {
+        mutex.withLock { unitAlerts.value = transform(unitAlerts.value) }
     }
 
     override suspend fun setLastTab(route: String) {

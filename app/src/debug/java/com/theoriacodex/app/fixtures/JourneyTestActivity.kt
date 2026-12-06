@@ -1,10 +1,19 @@
 package com.theoriacodex.app.fixtures
 
+import android.Manifest
 import android.os.Bundle
 import android.view.WindowManager
 import android.app.PictureInPictureParams
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityOptionsCompat
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.semantics
@@ -32,17 +41,31 @@ class JourneyTestActivity : ViewerHostActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val container = checkNotNull(fixtureContainer) { "Install a fixture before launching the journey host" }
         setContent {
-            Box(Modifier.semantics { testTagsAsResourceId = true }) {
-                TheoriaAppContent(
-                    appContainer = container,
-                    viewerSessionOwner = viewModel<ViewerSessionRetentionViewModel>(),
-                    appShellOwner = viewModel<AppShellViewModel>(),
-                )
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides declinedNotificationAsks) {
+                Box(Modifier.semantics { testTagsAsResourceId = true }) {
+                    TheoriaAppContent(
+                        appContainer = container,
+                        viewerSessionOwner = viewModel<ViewerSessionRetentionViewModel>(),
+                        appShellOwner = viewModel<AppShellViewModel>(),
+                    )
+                }
+            }
+        }
+    }
+
+    private val declinedNotificationAsks = object : ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                if (contract is ActivityResultContracts.RequestPermission && input == Manifest.permission.POST_NOTIFICATIONS) {
+                    notificationAsks.incrementAndGet()
+                    dispatchResult(requestCode, false)
+                }
             }
         }
     }
 
     companion object {
+        val notificationAsks = AtomicInteger()
         @Volatile var fixtureContainer: TheoriaAppContainer? = null
     }
 }

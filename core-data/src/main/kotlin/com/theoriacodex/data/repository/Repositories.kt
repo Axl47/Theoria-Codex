@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.checks.UnitAlertStore
 import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
@@ -626,7 +627,7 @@ data class SearchAnimationFilterRestoreState(
     @SerialName("durationMaxBucket") val durationMaxBucket: Int = 25,
 )
 
-interface UiRestoreRepository : SwitchSourceSkips {
+interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore {
     suspend fun setLastTab(route: String)
     suspend fun getLastTab(): String?
 

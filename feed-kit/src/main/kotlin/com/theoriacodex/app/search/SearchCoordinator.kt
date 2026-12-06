@@ -216,19 +216,23 @@ class SearchCoordinator(
         firstPageStore?.save(executionKey, posts)
     }
 
+    suspend fun listInitial(query: Query, sourceScope: SearchSourceScope, sources: SearchSources): SearchExecutionResult =
+        executeRoot(query, sourceScope, sources, onPartial = null, listing = true)
+
     private suspend fun executeRoot(
         query: Query,
         sourceScope: SearchSourceScope,
         sources: SearchSources,
         onPartial: (suspend (SearchExecutionResult.Success) -> Unit)?,
+        listing: Boolean = false,
     ): SearchExecutionResult {
         currentCoroutineContext().ensureActive()
         val sanitized = query.normalizedForMode(sourceScope.queryMode()).query
         val base = firstPage(sanitized, sourceScope, sources)
         return runCatchingPreservingCancellation {
             when (val mode = sanitized.mode) {
-                QueryMode.Unified -> executeUnifiedInitial(base, onPartial)
-                is QueryMode.Source -> executeSourceInitial(base, mode)
+                QueryMode.Unified -> executeUnifiedInitial(base, onPartial, listing)
+                is QueryMode.Source -> executeSourceInitial(base, mode, listing)
             }
         }.getOrElse { error ->
             SearchExecutionResult.Failure(
@@ -252,13 +256,14 @@ class SearchCoordinator(
     private suspend fun executeUnifiedInitial(
         base: SearchContinuation,
         onPartial: (suspend (SearchExecutionResult.Success) -> Unit)?,
+        listing: Boolean,
     ): SearchExecutionResult {
         val enabled = base.enabledSources
         val excluded = excludedStatuses(base.sourceScope, base.availableSources, enabled)
         if (enabled.isEmpty()) return base.found(emptyList(), excluded)
         val overrides = buildUnifiedQueryOverrides(base.query, enabled)
         currentCoroutineContext().ensureActive()
-        val result = registry.unifiedOrchestrator().search(
+        val result = registry.unifiedOrchestrator().let { if (listing) it.withoutAnnotation() else it }.search(
             query = base.query,
             enabledSources = enabled,
             pageTokens = emptyMap(),
@@ -279,11 +284,11 @@ class SearchCoordinator(
             return SearchExecutionResult.Failure(base.executionKey, base.query, base.sourceScope, statuses,
                 unifiedFailureMessage(result.items, statuses), next)
         }
-        listed(result.items)
+        if (!listing) listed(result.items)
         return base.found(result.items, statuses, next)
     }
 
-    private suspend fun executeSourceInitial(base: SearchContinuation, mode: QueryMode.Source): SearchExecutionResult {
+    private suspend fun executeSourceInitial(base: SearchContinuation, mode: QueryMode.Source, listing: Boolean): SearchExecutionResult {
         if (!isModeAvailable(mode)) {
             return base.found(
                 posts = emptyList(),
@@ -299,7 +304,7 @@ class SearchCoordinator(
         searchTermLimitNotices(base.query, listOf(mode.source), sourceTermLimits()).firstOrNull()?.let { notice ->
             return SearchExecutionResult.Failure(base.executionKey, base.query, base.sourceScope, emptyList(), notice.message())
         }
-        val page = fetchSource(base, mode.source)
+        val page = fetchSource(base, mode.source, listing = listing)
         return base.found(page.items, page.statuses, base.accept(page, setOf(mode.source)))
     }
 
@@ -407,12 +412,14 @@ class SearchCoordinator(
         continuation: SearchContinuation,
         source: SourceKey,
         timeoutMs: Long? = null,
+        listing: Boolean = false,
     ): UnifiedSearchResult {
         val adapter = requireNotNull(registry.adapterFor(source)) { "No adapter for $source" }
         val token = continuation.cursor.pageTokens[source]
-        val page = registry.unifiedOrchestrator().searchSource(adapter, continuation.query, token, timeoutMs)
+        val orchestrator = registry.unifiedOrchestrator().let { if (listing) it.withoutAnnotation() else it }
+        val page = orchestrator.searchSource(adapter, continuation.query, token, timeoutMs)
         currentCoroutineContext().ensureActive()
-        listed(page.items)
+        if (!listing) listed(page.items)
         return UnifiedSearchResult(page.items, mapOf(source to page.nextPageToken), listOf(SourceRunStatus(source, SourceRunState.SUCCESS)))
     }
 

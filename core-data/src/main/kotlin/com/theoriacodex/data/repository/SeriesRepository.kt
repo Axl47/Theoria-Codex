@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.checks.SeriesArrival
+import com.theoriacodex.data.checks.SeriesCheckInput
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
@@ -72,6 +74,15 @@ interface SeriesRepository {
     fun observeFollowed(): Flow<List<FollowedSeries>>
 
     fun observeHasFollowed(): Flow<Boolean> = observeFollowed().map { it.isNotEmpty() }.distinctUntilChanged()
+
+    fun observeFollowedIds(): Flow<List<SeriesId>> = observeFollowed().map { followed -> followed.map { it.series.id } }.distinctUntilChanged()
+
+    fun observeCheckInputs(): Flow<List<SeriesCheckInput>> = observeFollowed().map { followed ->
+        followed.map { item ->
+            val stored = entries(item.series.id)
+            SeriesCheckInput(item.series.id, item.series.title, stored.count { it.read }, stored.map { SeriesArrival(it.firstSeenAtEpochMs, it.read || it.sourceOrder < 0) })
+        }
+    }
 
     fun observeResumable(): Flow<ResumableSeries?> = flowOf(null)
 
