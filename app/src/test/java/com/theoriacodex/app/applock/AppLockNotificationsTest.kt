@@ -114,6 +114,8 @@ class AppLockNotificationsTest {
         val failed = listOf(ChapterName(series.id, "Private Series", "Chapter 5"))
         assertEquals(ChaptersNotice("Private Series", "Chapter 5 could not be downloaded", series.id), failedNotice(failed, locked = false))
         assertEquals(ChaptersNotice("1 download failed", null, series.id), failedNotice(failed, locked = true))
+        assertEquals(ChaptersNotice("Private Series", "Chapter 5 · Not enough storage", series.id), failedNotice(failed, locked = false, noSpace = true))
+        assertEquals(ChaptersNotice("1 download failed", "Not enough storage", series.id), failedNotice(failed, locked = true, noSpace = true))
         assertEquals(ChaptersNotice("2 downloads waiting", "Extension unavailable", series.id), waitingNotice(2, series, locked = true))
     }
 

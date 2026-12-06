@@ -61,6 +61,7 @@ data class DrainResult(
     val failed: List<ChapterName> = emptyList(),
     val retry: Boolean = false,
     val waiting: List<QueuedChapter> = emptyList(),
+    val noSpace: Boolean = false,
 )
 
 class ChapterUnavailable(message: String) : IOException(message)
@@ -126,6 +127,7 @@ class SeriesDownloads(
     private val scheduler: DownloadScheduler,
     private val deleteAfterReading: suspend () -> Boolean,
     private val downloadQuality: suspend () -> VideoQuality = { VideoQuality.BEST },
+    private val metered: () -> Boolean = { false },
     private val files: AtomicJsonFileStore = AtomicJsonFileStore(),
     private val retryDelay: Duration = 2.seconds,
 ) {
@@ -269,6 +271,7 @@ class SeriesDownloads(
         }
         var downloaded = 0
         val failed = mutableListOf<ChapterName>()
+        var noSpace = false
         try {
             while (true) {
                 val (chapter, outcome) = drains.withLock { fetchNext(automatic, token, held, downloaded + failed.size + 1, onProgress) } ?: break
@@ -276,6 +279,10 @@ class SeriesDownloads(
                 when (outcome) {
                     Outcome.DOWNLOADED -> downloaded++
                     Outcome.UNAVAILABLE -> failed += chapter
+                    Outcome.NO_SPACE -> {
+                        failed += chapter
+                        noSpace = true
+                    }
                     Outcome.SOURCE_OFF -> {
                         held.sources += source
                         held.off += source
@@ -285,7 +292,7 @@ class SeriesDownloads(
                 }
             }
             val waiting = lock.withLock { queue.value.filter { it.automatic == automatic && it.series.source in held.off } }
-            return DrainResult(downloaded, failed, retry = (held.sources - held.off).isNotEmpty(), waiting = waiting)
+            return DrainResult(downloaded, failed, retry = (held.sources - held.off).isNotEmpty(), waiting = waiting, noSpace = noSpace)
         } finally {
             withContext(NonCancellable) { lock.withLock { draining.remove(automatic, token) } }
         }
@@ -324,7 +331,7 @@ class SeriesDownloads(
                 lock.withLock {
                     active = null
                     fetching.value = null
-                    if (outcome == Outcome.DOWNLOADED || outcome == Outcome.UNAVAILABLE) save(queue.value.filterNot { it === chapter })
+                    if (outcome.leavesQueue) save(queue.value.filterNot { it === chapter })
                 }
             }
         }
@@ -339,7 +346,7 @@ class SeriesDownloads(
     } catch (_: ChapterUnavailable) {
         Outcome.UNAVAILABLE
     } catch (_: NoSpaceLeft) {
-        Outcome.UNAVAILABLE
+        Outcome.NO_SPACE
     } catch (_: SourceOff) {
         Outcome.SOURCE_OFF
     } catch (_: Exception) {
@@ -361,31 +368,36 @@ class SeriesDownloads(
         val pages = when (val media = attempts { source.media(entry) }) {
             is EntryMedia.Pages -> media.pages
             is EntryMedia.Streams -> return episodes.save(
-                owner = owner,
-                first = media.streams,
-                post = { downloadedEpisodePost(series, entry, cover, it) },
-                dataSaver = downloadQuality() == VideoQuality.DATA_SAVER,
-                resolve = {
-                    when (val again = attempts { source.media(entry) }) {
-                        is EntryMedia.Streams -> again.streams
-                        is EntryMedia.Pages -> throw ChapterUnavailable("The entry is no longer an episode")
-                    }
-                },
-                onProgress = progress,
+                EpisodeDownloads.Request(
+                    owner = owner,
+                    post = { downloadedEpisodePost(series, entry, cover, it) },
+                    quality = downloadQuality(),
+                    metered = metered(),
+                    resolve = {
+                        when (val again = attempts { source.media(entry) }) {
+                            is EntryMedia.Streams -> again.streams
+                            is EntryMedia.Pages -> throw ChapterUnavailable("The entry is no longer an episode")
+                        }
+                    },
+                    onProgress = progress,
+                ),
+                media.streams,
             )
         }.ifEmpty { throw ChapterUnavailable("The chapter has no pages") }
         if (pages.any { it.url == null }) throw ChapterUnavailable("A page has no address")
         progress(0f)
         val done = AtomicInteger()
         val post = chapterPost(series, entry, cover, pages)
-        store.save(post, pages, owner, parallel = PARALLEL_PAGES) { page, file ->
-            val type = attempts { spaceChecked(transport) { transport.page(checkNotNull(page.url), file) } }
-            progress(done.incrementAndGet().toFloat() / pages.size)
-            type
+        spaceChecked(transport) {
+            store.save(post, pages, owner, parallel = PARALLEL_PAGES) { page, file ->
+                val type = attempts { spaceChecked(transport) { transport.page(checkNotNull(page.url), file) } }
+                progress(done.incrementAndGet().toFloat() / pages.size)
+                type
+            }
         }
     }
 
-    private suspend fun <T> attempts(block: suspend () -> T): T = downloadAttempts(retryDelay, { it !is NoSpaceLeft }, block)
+    private suspend fun <T> attempts(block: suspend () -> T): T = downloadAttempts(retryDelay, { it !is NoSpaceLeft && it !is ChapterUnavailable }, block)
 
     private suspend fun names(chapter: QueuedChapter): ChapterName {
         val series = repository.series(chapter.series)?.series?.title.orEmpty()
@@ -428,7 +440,14 @@ class SeriesDownloads(
     }
 }
 
-private enum class Outcome { DOWNLOADED, UNAVAILABLE, SOURCE_OFF, LATER, REMOVED }
+private enum class Outcome(val leavesQueue: Boolean) {
+    DOWNLOADED(true),
+    UNAVAILABLE(true),
+    NO_SPACE(true),
+    SOURCE_OFF(false),
+    LATER(false),
+    REMOVED(false),
+}
 
 private class Held(var changes: Int) {
     val sources = HashSet<SourceKey>()

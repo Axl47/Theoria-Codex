@@ -1,9 +1,11 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.model.VideoQuality
 import java.io.File
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,7 +59,8 @@ class EpisodePlaylistsTest {
                 variants = listOf(HlsVariant("$HOST/video.m3u8", 2_000_000, "aud", "avc1.64001f,mp4a.40.2", "1920x1080")),
                 audio = listOf(HlsRendition("$HOST/audio.m3u8", "aud", "Japanese", true)),
             ),
-            dataSaver = false,
+            VideoQuality.BEST,
+            metered = false,
         )
 
         val layout = hlsLayout(choice, video, audio)
@@ -74,7 +77,7 @@ class EpisodePlaylistsTest {
         assertEquals(listOf("video/mp2t", "video/mp2t", "audio/aac", "audio/aac"), layout.files.map { it.mime })
     }
 
-    @Test fun `the variant's audio group picks its default rendition that has an address, else the first one`() {
+    @Test fun `the variant's audio group uses its default rendition, else the first, and saves it apart only when it has an address (ADR 0252)`() {
         val variant = HlsVariant("$HOST/v.m3u8", 1_000_000, "aud", null, null)
         val renditions = listOf(
             HlsRendition("$HOST/a1.m3u8", "aud", "First", default = false),
@@ -82,8 +85,9 @@ class EpisodePlaylistsTest {
             HlsRendition("$HOST/other.m3u8", "other", "Other", default = true),
         )
 
-        assertEquals("$HOST/a2.m3u8", chooseVariant(HlsMultivariant(listOf(variant), renditions), dataSaver = false)?.audio?.url)
-        assertEquals("$HOST/a1.m3u8", chooseVariant(HlsMultivariant(listOf(variant), renditions.map { it.copy(default = false) }), dataSaver = false)?.audio?.url)
+        assertEquals("$HOST/a2.m3u8", chooseVariant(HlsMultivariant(listOf(variant), renditions), VideoQuality.BEST, metered = false)?.audio?.url)
+        assertEquals("$HOST/a1.m3u8", chooseVariant(HlsMultivariant(listOf(variant), renditions.map { it.copy(default = false) }), VideoQuality.BEST, metered = false)?.audio?.url)
+        assertNull(chooseVariant(HlsMultivariant(listOf(variant), listOf(HlsRendition(null, "aud", "Muxed", default = true)) + renditions.map { it.copy(default = false) }), VideoQuality.BEST, metered = false)?.audio)
     }
 
     @Test fun `audio muxed into the video, or a variant with no audio group, has no separate audio`() {
@@ -96,20 +100,31 @@ class EpisodePlaylistsTest {
             listOf(HlsRendition("$HOST/a.m3u8", "aud", "English", default = true)),
         )
 
-        assertNull(chooseVariant(muxed, dataSaver = false)?.audio)
-        assertNull(chooseVariant(ungrouped, dataSaver = false)?.audio)
-        assertEquals(1, hlsLayout(chooseVariant(muxed, dataSaver = false), media(segment("v.ts")), null).playlists.size)
+        assertNull(chooseVariant(muxed, VideoQuality.BEST, metered = false)?.audio)
+        assertNull(chooseVariant(ungrouped, VideoQuality.BEST, metered = false)?.audio)
+        assertEquals(1, hlsLayout(chooseVariant(muxed, VideoQuality.BEST, metered = false), media(segment("v.ts")), null).playlists.size)
     }
 
-    @Test fun `data saver takes the lowest bandwidth and otherwise the highest`() {
-        val playlist = HlsMultivariant(
-            listOf(300_000, 900_000, 600_000).map { HlsVariant("$HOST/$it.m3u8", it, null, null, null) },
+    @Test fun `variants follow the app's quality rule by height, skip audio-only ones, and fall back to the lowest bandwidth when none has a height (ADR 0252)`() {
+        val sized = HlsMultivariant(
+            listOf(
+                HlsVariant("$HOST/1080.m3u8", 6_000_000, null, "avc1.640028,mp4a.40.2", "1920x1080"),
+                HlsVariant("$HOST/720.m3u8", 3_000_000, null, null, "1280x720"),
+                HlsVariant("$HOST/480.m3u8", 1_200_000, null, null, "854x480"),
+                HlsVariant("$HOST/audio.m3u8", 100_000, null, "mp4a.40.2", null),
+            ),
             emptyList(),
         )
+        val unsized = HlsMultivariant(listOf(300_000, 900_000, 600_000).map { HlsVariant("$HOST/$it.m3u8", it, null, null, null) }, emptyList())
 
-        assertEquals("$HOST/300000.m3u8", chooseVariant(playlist, dataSaver = true)?.video)
-        assertEquals("$HOST/900000.m3u8", chooseVariant(playlist, dataSaver = false)?.video)
-        assertNull(chooseVariant(HlsMultivariant(emptyList(), emptyList()), dataSaver = false))
+        assertEquals("$HOST/1080.m3u8", chooseVariant(sized, VideoQuality.BEST, metered = true)?.video)
+        assertEquals("$HOST/1080.m3u8", chooseVariant(sized, VideoQuality.AUTO, metered = false)?.video)
+        assertEquals("$HOST/720.m3u8", chooseVariant(sized, VideoQuality.AUTO, metered = true)?.video)
+        assertEquals("$HOST/480.m3u8", chooseVariant(sized, VideoQuality.DATA_SAVER, metered = false)?.video)
+        assertEquals("$HOST/300000.m3u8", chooseVariant(unsized, VideoQuality.DATA_SAVER, metered = false)?.video)
+        assertEquals("$HOST/900000.m3u8", chooseVariant(unsized, VideoQuality.BEST, metered = false)?.video)
+        assertNull(chooseVariant(HlsMultivariant(sized.variants.takeLast(1), emptyList()), VideoQuality.BEST, metered = false))
+        assertNull(chooseVariant(HlsMultivariant(emptyList(), emptyList()), VideoQuality.BEST, metered = false))
     }
 
     @Test fun `an explicit IV is read with or without its 0x prefix and padded to a full block`() {
@@ -130,7 +145,7 @@ class EpisodePlaylistsTest {
         assertArrayEquals(ByteArray(16), hlsIv(null, 0))
     }
 
-    @Test fun `decrypting AES-128 gives back what AES-CBC with PKCS5 padding encrypted`() {
+    @Test fun `decrypting AES-128 gives back what AES-CBC with PKCS5 padding encrypted`() = runTest {
         val key = ByteArray(16) { (it * 3).toByte() }
         val iv = hlsIv(null, 12)
         val plain = ByteArray(1_000) { (it % 251).toByte() }

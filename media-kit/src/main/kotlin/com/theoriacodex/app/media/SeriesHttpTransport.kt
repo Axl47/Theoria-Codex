@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.theoriacodex.app.media
 
 import android.media.MediaExtractor
@@ -23,7 +25,6 @@ import com.theoriacodex.data.repository.HlsRendition
 import com.theoriacodex.data.repository.HlsSegment
 import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
-import com.theoriacodex.data.repository.LocalWriteFailed
 import com.theoriacodex.data.repository.SeriesTransport
 import java.io.File
 import java.io.FileOutputStream
@@ -56,7 +57,9 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         range: LongRange?,
         onBytes: suspend (done: Long, total: Long?) -> Unit,
     ): FetchedFile = withContext(Dispatchers.IO) {
-        val request = mediaRequest(url, headers).newBuilder().apply { range?.let { header("Range", "bytes=${it.first}-${it.last}") } }.build()
+        val request = mediaRequest(url, headers.filterKeys { !it.equals("Range", ignoreCase = true) }).newBuilder()
+            .apply { range?.let { header("Range", "bytes=${it.first}-${it.last}") } }
+            .build()
         client.withResponse(request) { response ->
             if (!response.isSuccessful) throw HttpStatusException(response.code, url)
             val window = window(response, range)
@@ -85,19 +88,19 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         }
         return when (parsed) {
             is HlsMultivariantPlaylist -> parsed.toModel()
-            is HlsMediaPlaylist -> parsed.toModel(unsupportedKeys = KEY_METHOD.findAll(text).any { it.groupValues[1] !in SUPPORTED_KEY_METHODS })
+            is HlsMediaPlaylist -> parsed.toModel(unsupportedKeys = KEY_LINE.findAll(text).any { !it.value.supportedKey() })
             else -> null
         }
     }
 
-    override fun tracks(file: File): FileTracks {
+    override fun tracks(file: File): FileTracks? {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(file.path)
             val mimes = (0 until extractor.trackCount).mapNotNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) }
             FileTracks(video = mimes.any { it.startsWith("video/") }, audio = mimes.any { it.startsWith("audio/") })
         } catch (_: IOException) {
-            FileTracks(video = false, audio = false)
+            null
         } finally {
             extractor.release()
         }
@@ -108,8 +111,8 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     private suspend fun copy(body: InputStream, into: File, window: Window, onBytes: suspend (Long, Long?) -> Unit): Long {
         val written = body.use { input ->
             if (window.skip > 0L) input.skipNBytes(window.skip)
-            writing { FileOutputStream(into) }.use { output ->
-                pump(input, output, window.total, onBytes).also { writing { output.fd.sync() } }
+            FileOutputStream(into).use { output ->
+                pump(input, output, window.total, onBytes).also { output.fd.sync() }
             }
         }
         onBytes(written, window.total)
@@ -125,7 +128,7 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
             val limit = total?.let { minOf(buffer.size.toLong(), it - written).toInt() } ?: buffer.size
             val count = input.read(buffer, 0, limit)
             if (count <= 0) break
-            writing { output.write(buffer, 0, count) }
+            output.write(buffer, 0, count)
             written += count
             if (written - reported >= REPORT_BYTES) {
                 reported = written
@@ -135,20 +138,26 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         return written
     }
 
-    private inline fun <T> writing(block: () -> T): T = try {
-        block()
-    } catch (error: IOException) {
-        throw LocalWriteFailed(error)
-    }
-
     private fun window(response: Response, range: LongRange?): Window {
-        if (range == null) return Window(skip = 0L, total = response.body.contentLength().takeIf { it >= 0L })
+        val partial = response.code == HTTP_PARTIAL
+        val answered = if (partial) contentRange(response) else null
+        if (range == null) {
+            if (partial && (answered?.first != 0L || answered.last + 1 != answered.size)) throw IOException("The server answered part of the file")
+            return Window(skip = 0L, total = response.body.contentLength().takeIf { it >= 0L })
+        }
         val length = range.last - range.first + 1
-        if (response.code != HTTP_PARTIAL) return Window(skip = range.first, total = length)
-        val start = response.header("Content-Range")?.substringAfter("bytes ")?.substringBefore('-')?.trim()?.toLongOrNull()
-        if (start != range.first) throw IOException("The server answered a different byte range")
+        if (!partial) return Window(skip = range.first, total = length)
+        if (answered?.first != range.first) throw IOException("The server answered a different byte range")
         return Window(skip = 0L, total = length)
     }
+
+    private fun contentRange(response: Response): ContentRange? {
+        val match = CONTENT_RANGE.matchEntire(response.header("Content-Range")?.trim().orEmpty()) ?: return null
+        val (first, last, size) = match.destructured
+        return ContentRange(first.toLong(), last.toLong(), size.toLongOrNull())
+    }
+
+    private class ContentRange(val first: Long, val last: Long, val size: Long?)
 
     private class Window(val skip: Long, val total: Long?)
 
@@ -161,11 +170,19 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     }
 }
 
-private val KEY_METHOD = Regex("""#EXT-X-KEY:[^\n]*?METHOD=([A-Za-z0-9-]+)""")
-private val SUPPORTED_KEY_METHODS = setOf("NONE", "AES-128")
+private val KEY_LINE = Regex("""#EXT-X-KEY:[^\r\n]*""")
+private val KEY_METHOD = Regex("""METHOD=([A-Za-z0-9-]+)""")
+private val KEY_FORMAT = Regex("""KEYFORMAT="([^"]*)"""")
+private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
+
+private fun String.supportedKey(): Boolean = when (KEY_METHOD.find(this)?.groupValues?.get(1)) {
+    "NONE" -> true
+    "AES-128" -> KEY_FORMAT.find(this)?.groupValues?.get(1).let { it == null || it == "identity" }
+    else -> false
+}
 
 private fun HlsMultivariantPlaylist.toModel() = HlsMultivariant(
-    variants = variants.map { variant ->
+    variants = variants.filter { it.format.roleFlags and C.ROLE_FLAG_TRICK_PLAY == 0 }.map { variant ->
         val format = variant.format
         HlsVariant(
             url = variant.url.toString(),
@@ -204,5 +221,6 @@ private fun HlsMediaPlaylist.toModel(unsupportedKeys: Boolean): HlsMedia {
         },
         ended = hasEndTag,
         protected = unsupportedKeys || protectionSchemes != null || segments.any { it.drmInitData != null },
+        gaps = segments.any { it.hasGapTag },
     )
 }

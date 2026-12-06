@@ -6,6 +6,9 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.MediaTrack
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.SUBTITLE_MIMES
+import com.theoriacodex.domain.model.VideoQuality
+import com.theoriacodex.domain.model.downloadedSubtitleMimeType
 import com.theoriacodex.domain.model.playable
 import com.theoriacodex.domain.series.EntryMedia
 import java.io.File
@@ -23,41 +26,51 @@ internal class EpisodeDownloads(
     private val transport: SeriesTransport,
     private val retryDelay: Duration,
 ) {
-    suspend fun save(
-        owner: String,
-        first: List<MediaStream>,
-        post: (List<ImageRef>) -> Post,
-        dataSaver: Boolean,
-        resolve: suspend () -> List<MediaStream>,
-        onProgress: suspend (Float?) -> Unit,
-    ) {
+    class Request(
+        val owner: String,
+        val post: (List<ImageRef>) -> Post,
+        val quality: VideoQuality,
+        val metered: Boolean,
+        val resolve: suspend () -> List<MediaStream>,
+        val onProgress: suspend (Float?) -> Unit,
+    )
+
+    suspend fun save(request: Request, first: List<MediaStream>) {
         var streams = first
         var reresolved = false
         while (true) {
             try {
-                return Attempt(owner, post, dataSaver, reresolved, Progress(onProgress)).first(streams)
+                return Attempt(request, reresolved).first(streams)
             } catch (error: HttpStatusException) {
                 if (!error.expired || reresolved) throw error
             }
             reresolved = true
-            streams = resolve()
+            streams = request.resolve()
         }
     }
 
-    private inner class Attempt(
-        val owner: String,
-        val post: (List<ImageRef>) -> Post,
-        val dataSaver: Boolean,
-        val reresolved: Boolean,
-        val progress: Progress,
-    ) {
+    private inner class Attempt(private val request: Request, private val reresolved: Boolean) {
+        private var progress = Progress(request.onProgress)
+
         suspend fun first(streams: List<MediaStream>) {
-            val saved = streams.playable().filterNot { it.isDash() }.any { stream -> skippable { saveStream(stream) } }
-            if (!saved) throw ChapterUnavailable("This episode can't be downloaded")
+            var held: Throwable? = null
+            for (stream in streams.playable().filterNot { it.isDash() }) {
+                progress = Progress(request.onProgress)
+                val failure = runCatchingExceptionsPreservingCancellation { saveStream(stream) }.exceptionOrNull() ?: return
+                when {
+                    failure is NoSpaceLeft || failure is HttpStatusException && failure.expired && !reresolved -> throw failure
+                    failure is NotDownloadable || failure is BodyTooLarge || failure is IllegalArgumentException -> Unit
+                    else -> held = held ?: failure
+                }
+            }
+            throw held ?: ChapterUnavailable("This episode can't be downloaded")
         }
 
         private suspend fun saveStream(stream: MediaStream) {
-            if (stream.isHls()) return saveHls(stream, null)
+            if (stream.isHls()) {
+                val playlist = declaredPlaylist(stream) ?: return saveProgressive(stream)
+                return saveHls(stream, playlist)
+            }
             try {
                 saveProgressive(stream)
             } catch (playlist: TurnedOutPlaylist) {
@@ -65,13 +78,10 @@ internal class EpisodeDownloads(
             }
         }
 
-        private suspend fun skippable(block: suspend () -> Unit): Boolean = try {
-            block()
-            true
-        } catch (_: NotDownloadable) {
-            false
+        private suspend fun declaredPlaylist(stream: MediaStream): FetchedText? = try {
+            retried { transport.text(stream.url, stream.headers, PLAYLIST_MAX_BYTES) }.takeIf { it.bytes.isPlaylist() }
         } catch (_: BodyTooLarge) {
-            false
+            null
         }
 
         private suspend fun saveProgressive(stream: MediaStream) {
@@ -91,26 +101,25 @@ internal class EpisodeDownloads(
                 }
             }
             val head = file.head(HEAD_BYTES)
-            if (head.decodeToString().startsWith(PLAYLIST_TAG)) {
+            if (head.isPlaylist()) {
                 if (file.length() > PLAYLIST_MAX_BYTES) throw NotDownloadable()
                 throw TurnedOutPlaylist(FetchedText(fetched.url, file.readBytes()))
             }
             val mime = containerMime(head) ?: throw NotDownloadable()
-            val tracks = transport.tracks(file)
-            if (!tracks.video || (!tracks.audio && stream.audioTracks.isNotEmpty())) throw NotDownloadable()
+            val tracks = transport.tracks(file) ?: throw NotDownloadable()
+            if (!tracks.video || !tracks.audio && stream.audioTracks.isNotEmpty()) throw NotDownloadable()
             return mime
         }
 
-        private suspend fun saveHls(stream: MediaStream, body: FetchedText?) {
-            val first = body ?: retried { transport.text(stream.url, stream.headers, PLAYLIST_MAX_BYTES) }
+        private suspend fun saveHls(stream: MediaStream, first: FetchedText) {
             val (choice, video, audio) = when (val parsed = transport.playlist(first.text, first.url) ?: throw NotDownloadable()) {
                 is HlsMedia -> Triple(null, parsed, null)
                 is HlsMultivariant -> {
-                    val choice = chooseVariant(parsed, dataSaver) ?: throw NotDownloadable()
+                    val choice = chooseVariant(parsed, request.quality, request.metered) ?: throw NotDownloadable()
                     Triple(choice, media(stream, choice.video), choice.audio?.url?.let { media(stream, it) })
                 }
             }
-            if (!video.downloadable() || (audio != null && !audio.downloadable())) throw NotDownloadable()
+            if (!video.downloadable() || audio?.downloadable() == false) throw NotDownloadable()
             val subtitles = subtitles(stream)
             val layout = hlsLayout(choice, video, audio)
             val playlists = layout.playlists.mapIndexed { index, _ ->
@@ -119,20 +128,28 @@ internal class EpisodeDownloads(
             val files = layout.files.map { ImageRef(url = null, localPath = null, mime = it.mime) }
             val tasks = IdentityHashMap<ImageRef, suspend (File) -> String>()
             playlists.forEachIndexed { index, ref -> tasks[ref] = { file -> file.writeText(layout.playlists[index]); HLS_MIME } }
+            val checks = buildMap {
+                put(0, Tracks(video = true, audio = audio == null && stream.audioTracks.isNotEmpty()))
+                layout.audioStart?.let { put(it, Tracks(video = false, audio = true)) }
+            }
             val keys = Keys(stream)
             val done = AtomicInteger()
-            val audioRequired = audio == null && stream.audioTracks.isNotEmpty()
             progress.report(0f)
             files.forEachIndexed { index, ref ->
                 val part = layout.files[index]
                 tasks[ref] = { file ->
                     segment(stream, part, file, keys)
-                    if (index == 0 && audioRequired && !transport.tracks(file).audio) throw NotDownloadable()
+                    checks[index]?.let { wanted -> verify(file, wanted) }
                     progress.report(done.incrementAndGet().toFloat() / files.size)
                     part.mime
                 }
             }
             save(playlists + files, subtitles, tasks, parallel = PARALLEL_SEGMENTS)
+        }
+
+        private fun verify(file: File, wanted: Tracks) {
+            val found = transport.tracks(file) ?: return
+            if (wanted.video && !found.video || wanted.audio && !found.audio) throw NotDownloadable()
         }
 
         private suspend fun media(stream: MediaStream, url: String): HlsMedia {
@@ -161,18 +178,9 @@ internal class EpisodeDownloads(
         private suspend fun subtitles(stream: MediaStream): List<Subtitle> {
             var total = 0L
             val kept = mutableListOf<Subtitle>()
-            val tracks = stream.subtitles.filter { it.url.isNotBlank() }
-            if (tracks.size > MAX_SUBTITLES) Diagnostics.report("series", "Only the first $MAX_SUBTITLES subtitles of an episode are saved")
-            for (track in tracks.take(MAX_SUBTITLES)) {
-                val fetched = try {
-                    retried { transport.text(track.url, stream.headers, SUBTITLE_MAX_BYTES) }
-                } catch (error: HttpStatusException) {
-                    if (error.expired && reresolved) continue else throw error
-                } catch (_: BodyTooLarge) {
-                    Diagnostics.report("series", "A subtitle was too large to save")
-                    continue
-                }
-                val mime = subtitleMime(fetched.bytes, track.url, fetched.url) ?: continue
+            for (track in stream.subtitles.filter { it.url.isNotBlank() }) {
+                val fetched = subtitle(stream, track) ?: continue
+                val mime = downloadedSubtitleMimeType(fetched.bytes, track.url, fetched.url) ?: continue
                 if (total + fetched.bytes.size > SUBTITLES_MAX_BYTES) {
                     Diagnostics.report("series", "An episode's subtitles were too large to save in full")
                     break
@@ -183,6 +191,21 @@ internal class EpisodeDownloads(
             return kept
         }
 
+        private suspend fun subtitle(stream: MediaStream, track: MediaTrack): FetchedText? = try {
+            retried { transport.text(track.url, stream.headers, SUBTITLE_MAX_BYTES) }
+        } catch (error: HttpStatusException) {
+            when {
+                !error.expired || !reresolved -> throw error
+                error.code == HTTP_NOT_FOUND || error.code == HTTP_GONE -> null
+                else -> throw IOException("A subtitle is still refused after resolving the episode again", error)
+            }
+        } catch (_: BodyTooLarge) {
+            Diagnostics.report("series", "A subtitle was too large to save")
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+
         private suspend fun save(media: List<ImageRef>, subtitles: List<Subtitle>, tasks: IdentityHashMap<ImageRef, suspend (File) -> String>, parallel: Int) {
             val subtitleRefs = subtitles.map { subtitle ->
                 ImageRef(url = null, localPath = null, mime = subtitle.mime, label = subtitle.track.label).also { ref ->
@@ -190,12 +213,12 @@ internal class EpisodeDownloads(
                 }
             }
             val refs = media + subtitleRefs
-            store.save(post(refs), refs, owner, parallel = parallel) { ref, file ->
-                spaceChecked(transport) { checkNotNull(tasks[ref]).invoke(file) }
+            spaceChecked(transport) {
+                store.save(request.post(refs), refs, request.owner, parallel = parallel) { ref, file -> checkNotNull(tasks[ref]).invoke(file) }
             }
         }
 
-        private suspend fun <T> retried(block: suspend () -> T): T = downloadAttempts(retryDelay, ::retryableDownloadFailure, block)
+        private suspend fun <T> retried(block: suspend () -> T): T = downloadAttempts(retryDelay, ::retryableDownloadFailure) { spaceChecked(transport, block) }
     }
 
     private inner class Keys(private val stream: MediaStream) {
@@ -224,6 +247,8 @@ internal class EpisodeDownloads(
         }
     }
 
+    private class Tracks(val video: Boolean, val audio: Boolean)
+
     private data class Quad(val url: String, val range: LongRange?, val key: HlsKey?, val sequence: Long)
 
     private class Subtitle(val track: MediaTrack, val mime: String, val bytes: ByteArray)
@@ -232,7 +257,6 @@ internal class EpisodeDownloads(
 
     companion object {
         const val SPACE_MARGIN_BYTES = 64L * 1024 * 1024
-        const val MAX_SUBTITLES = 12
         const val SUBTITLE_MAX_BYTES = 2 * 1024 * 1024
         const val SUBTITLES_MAX_BYTES = 8L * 1024 * 1024
         const val PLAYLIST_MAX_BYTES = 4 * 1024 * 1024
@@ -241,7 +265,8 @@ internal class EpisodeDownloads(
         private const val HEAD_BYTES = 64
         private const val PARALLEL_SEGMENTS = 3
         private const val PROGRESS_STEP = 0.01f
-        private const val PLAYLIST_TAG = "#EXTM3U"
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_GONE = 410
     }
 }
 
@@ -249,7 +274,9 @@ internal class NotDownloadable : IOException("This stream can't be downloaded")
 
 internal suspend fun <T> spaceChecked(transport: SeriesTransport, block: suspend () -> T): T = try {
     block()
-} catch (error: LocalWriteFailed) {
+} catch (full: NoSpaceLeft) {
+    throw full
+} catch (error: IOException) {
     if (transport.freeBytes() < EpisodeDownloads.SPACE_MARGIN_BYTES) throw NoSpaceLeft() else throw error
 }
 
@@ -265,7 +292,7 @@ internal const val DOWNLOAD_ATTEMPTS = 3
 
 internal fun retryableDownloadFailure(error: Throwable): Boolean = when (error) {
     is HttpStatusException -> !error.expired
-    is LocalWriteFailed, is NoSpaceLeft, is NotDownloadable, is BodyTooLarge, is ChapterUnavailable -> false
+    is NoSpaceLeft, is NotDownloadable, is BodyTooLarge, is ChapterUnavailable, is IllegalArgumentException -> false
     else -> true
 }
 
@@ -278,6 +305,10 @@ private fun String.addressPath(): String = substringBefore('#').substringBefore(
 
 private fun File.head(bytes: Int): ByteArray = inputStream().use { input -> input.readNBytes(bytes) }
 
+private fun ByteArray.isPlaylist(): Boolean = copyOfRange(0, minOf(size, PLAYLIST_SNIFF_BYTES)).decodeToString().removePrefix("﻿").trimStart().startsWith("#EXTM3U")
+
+private const val PLAYLIST_SNIFF_BYTES = 64
+
 internal fun containerMime(head: ByteArray): String? {
     if (head.size >= 8 && head.copyOfRange(4, 8).decodeToString() == "ftyp") return "video/mp4"
     if (head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()) {
@@ -288,25 +319,6 @@ internal fun containerMime(head: ByteArray): String? {
 }
 
 private const val TS_SYNC: Byte = 0x47
-
-private val SUBTITLE_EXTENSIONS = mapOf("vtt" to "text/vtt", "srt" to "application/x-subrip", "ass" to "text/x-ssa", "ssa" to "text/x-ssa", "ttml" to "application/ttml+xml")
-private val SRT_START = Regex("""^\s*\d+\s*\r?\n\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->""")
-
-internal fun subtitleMime(bytes: ByteArray, vararg urls: String): String? {
-    val text = bytes.copyOfRange(0, minOf(bytes.size, SNIFF_CHARS)).decodeToString().removePrefix("﻿")
-    val trimmed = text.trimStart()
-    return when {
-        trimmed.startsWith("WEBVTT") -> "text/vtt"
-        SRT_START.containsMatchIn(text) -> "application/x-subrip"
-        trimmed.startsWith("[Script Info]", ignoreCase = true) -> "text/x-ssa"
-        trimmed.startsWith("<?xml") && "<tt" in trimmed || trimmed.startsWith("<tt") -> "application/ttml+xml"
-        else -> urls.firstNotNullOfOrNull { SUBTITLE_EXTENSIONS[it.addressPath().substringAfterLast('.', "")] }
-    }
-}
-
-private const val SNIFF_CHARS = 512
-
-private val SUBTITLE_MIMES = SUBTITLE_EXTENSIONS.values.toSet()
 
 fun offlineEntryMedia(media: List<ImageRef>): EntryMedia {
     val playable = media.firstOrNull()?.takeIf { it.isPlayableFile() } ?: return EntryMedia.Pages(media)

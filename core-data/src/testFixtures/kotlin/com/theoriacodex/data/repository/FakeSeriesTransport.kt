@@ -10,7 +10,7 @@ open class FakeSeriesTransport(
     val bodies: MutableMap<String, ByteArray> = Collections.synchronizedMap(LinkedHashMap())
     val playlists: MutableMap<String, HlsPlaylist> = Collections.synchronizedMap(LinkedHashMap())
     val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
-    var tracks: (File) -> FileTracks = { FileTracks(video = true, audio = true) }
+    var tracks: (File) -> FileTracks? = { FileTracks(video = true, audio = true) }
     var answer: suspend (url: String) -> Unit = {}
 
     open suspend fun answered(url: String) {
@@ -51,7 +51,7 @@ open class FakeSeriesTransport(
 
     override fun playlist(text: String, baseUrl: String): HlsPlaylist? = playlists[text]
 
-    override fun tracks(file: File): FileTracks = tracks.invoke(file)
+    override fun tracks(file: File): FileTracks? = tracks.invoke(file)
 
     override fun freeBytes(): Long = free
 

@@ -18,7 +18,7 @@ interface SeriesTransport {
 
     fun playlist(text: String, baseUrl: String): HlsPlaylist?
 
-    fun tracks(file: File): FileTracks
+    fun tracks(file: File): FileTracks?
 
     fun freeBytes(): Long
 }
@@ -39,8 +39,6 @@ class HttpStatusException(val code: Int, url: String) : IOException("HTTP $code 
     }
 }
 
-class LocalWriteFailed(cause: Throwable) : IOException("The download could not be written", cause)
-
 class NoSpaceLeft : IOException("There is not enough free space")
 
 class BodyTooLarge(url: String) : IOException("The response from $url is too large")
@@ -49,11 +47,13 @@ sealed interface HlsPlaylist
 
 data class HlsMultivariant(val variants: List<HlsVariant>, val audio: List<HlsRendition>) : HlsPlaylist
 
-data class HlsVariant(val url: String, val bandwidth: Int, val audioGroup: String?, val codecs: String?, val resolution: String?)
+data class HlsVariant(val url: String, val bandwidth: Int, val audioGroup: String?, val codecs: String?, val resolution: String?) {
+    val height: Int? get() = resolution?.substringAfter('x', "")?.toIntOrNull()
+}
 
 data class HlsRendition(val url: String?, val group: String, val name: String?, val default: Boolean)
 
-data class HlsMedia(val segments: List<HlsSegment>, val ended: Boolean, val protected: Boolean) : HlsPlaylist
+data class HlsMedia(val segments: List<HlsSegment>, val ended: Boolean, val protected: Boolean, val gaps: Boolean = false) : HlsPlaylist
 
 data class HlsSegment(
     val url: String,

@@ -13,7 +13,6 @@ import com.theoriacodex.data.repository.HlsMultivariant
 import com.theoriacodex.data.repository.HlsRendition
 import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
-import com.theoriacodex.data.repository.LocalWriteFailed
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -81,14 +80,29 @@ class SeriesHttpTransportTest {
         }
     }
 
-    @Test fun `a body over its limit is refused, and a file that cannot be written is a local failure rather than a network one (ADR 0252)`() = runTest {
+    @Test fun `a body over its limit is refused`() = runTest {
         StreamFixtureServer(routes).use { server ->
             val large = runCatching { transport().text("${server.base}/list.m3u8", STREAM_FIXTURE_HEADERS, 20) }.exceptionOrNull()
-            val unwritable = runCatching { transport().file("${server.base}/v.mp4", STREAM_FIXTURE_HEADERS, folder.newFolder()) }.exceptionOrNull()
 
             assertTrue(large is BodyTooLarge)
-            assertTrue(unwritable.toString(), unwritable is LocalWriteFailed)
         }
+    }
+
+    @Test fun `a whole file answered with only part of it is refused, and a stream's own Range header is not sent with it, where the base saved the part as complete (ADR 0252)`() = runTest {
+        val sent = mutableListOf<String?>()
+        val partial = SeriesHttpTransport(
+            OkHttpClient.Builder().addInterceptor { chain ->
+                sent += chain.request().header("Range")
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(206).message("Partial")
+                    .header("Content-Range", "bytes 0-99/1000").body(ByteArray(100).toResponseBody()).build()
+            }.build(),
+            folder.root,
+        )
+
+        val refused = runCatching { partial.file("https://video.test/e.mp4", mapOf("Range" to "bytes=0-99"), folder.newFile()) }.exceptionOrNull()
+
+        assertTrue(refused.toString(), refused is java.io.IOException && refused !is HttpStatusException)
+        assertEquals(listOf<String?>(null), sent)
     }
 
     @Test fun `a chapter page that is gone or not an image is unavailable`() = runTest {
@@ -106,7 +120,7 @@ class SeriesHttpTransportTest {
         assertTrue(notImage.toString(), notImage is ChapterUnavailable)
     }
 
-    @Test fun `a multivariant playlist maps its variants and audio renditions`() {
+    @Test fun `a multivariant playlist maps its variants and audio renditions, leaving out seek-preview variants`() {
         val text = """
             #EXTM3U
             #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Japanese",DEFAULT=YES,URI="audio/ja.m3u8"
@@ -115,6 +129,7 @@ class SeriesHttpTransportTest {
             720/index.m3u8
             #EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360
             360/index.m3u8
+            #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=50000,RESOLUTION=640x360,URI="360/iframes.m3u8"
         """.trimIndent()
 
         val parsed = transport().playlist(text, "https://cdn.test/show/master.m3u8") as HlsMultivariant
@@ -170,15 +185,26 @@ class SeriesHttpTransportTest {
         assertEquals(first.discontinuity + 1, second.discontinuity)
     }
 
-    @Test fun `a live or sample-encrypted playlist says so (ADR 0252)`() {
+    @Test fun `a live, sample-encrypted, foreign-key or gapped playlist says so (ADR 0252)`() {
         val live = transport().playlist("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n", "https://cdn.test/live.m3u8") as HlsMedia
         val sampled = transport().playlist(
             "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://key\",KEYFORMAT=\"identity\"\n#EXTINF:4.0,\na.ts\n#EXT-X-ENDLIST\n",
             "https://cdn.test/drm.m3u8",
         ) as HlsMedia
 
+        val foreign = transport().playlist(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://keys.test/k\",KEYFORMAT=\"com.vendor.drm\"\n#EXTINF:4.0,\na.ts\n#EXT-X-ENDLIST\n",
+            "https://cdn.test/vendor.m3u8",
+        ) as HlsMedia
+        val gapped = transport().playlist(
+            "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n#EXT-X-GAP\n#EXTINF:4.0,\nb.ts\n#EXT-X-ENDLIST\n",
+            "https://cdn.test/gap.m3u8",
+        ) as HlsMedia
+
         assertFalse(live.ended)
         assertTrue(sampled.protected)
+        assertTrue(foreign.protected)
+        assertTrue(gapped.gaps)
         assertEquals(null, transport().playlist("not a playlist", "https://cdn.test/x.m3u8"))
     }
 }

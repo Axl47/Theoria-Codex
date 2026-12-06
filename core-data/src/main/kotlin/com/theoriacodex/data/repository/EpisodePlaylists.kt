@@ -1,6 +1,8 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.mediaFileExtension
+import com.theoriacodex.domain.model.VideoQuality
+import com.theoriacodex.domain.model.chooseVideoQuality
 import java.io.File
 import java.math.BigInteger
 import java.util.Locale
@@ -9,6 +11,8 @@ import javax.crypto.CipherInputStream
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.ceil
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 const val HLS_MIME = "application/vnd.apple.mpegurl"
 private const val INIT_MIME = "video/mp4"
@@ -20,15 +24,21 @@ private const val MICROS_PER_SECOND = 1_000_000.0
 
 internal data class HlsChoice(val variant: HlsVariant?, val video: String, val audio: HlsRendition?)
 
-internal fun chooseVariant(playlist: HlsMultivariant, dataSaver: Boolean): HlsChoice? {
-    val variant = (if (dataSaver) playlist.variants.minByOrNull { it.bandwidth } else playlist.variants.maxByOrNull { it.bandwidth }) ?: return null
-    val group = playlist.audio.filter { it.group == variant.audioGroup && variant.audioGroup != null }
-    val separate = group.filter { it.url != null }
-    val audio = separate.firstOrNull { it.default } ?: separate.firstOrNull()
+internal fun chooseVariant(playlist: HlsMultivariant, quality: VideoQuality, metered: Boolean): HlsChoice? {
+    val candidates = playlist.variants.filterNot { it.audioOnly() }.sortedBy { it.bandwidth }
+    val best = compareBy<HlsVariant>({ it.height ?: 0 }, { it.bandwidth })
+    val variant = chooseVideoQuality(candidates, quality, metered, HlsVariant::height, best) ?: return null
+    val group = playlist.audio.filter { variant.audioGroup != null && it.group == variant.audioGroup }
+    val audio = (group.firstOrNull { it.default } ?: group.firstOrNull())?.takeIf { it.url != null }
     return HlsChoice(variant, variant.url, audio)
 }
 
-internal fun HlsMedia.downloadable(): Boolean = ended && !protected && segments.isNotEmpty()
+private fun HlsVariant.audioOnly(): Boolean =
+    codecs?.split(',')?.map { it.trim().substringBefore('.').lowercase(Locale.ROOT) }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.all { it in AUDIO_CODECS } == true
+
+private val AUDIO_CODECS = setOf("mp4a", "ac-3", "ec-3", "ac-4", "opus", "flac", "alac", "mp3", "vorbis", "dtsc", "dtse", "dtsh", "dtsl")
+
+internal fun HlsMedia.downloadable(): Boolean = ended && !protected && !gaps && segments.isNotEmpty()
 
 internal sealed interface HlsFile {
     val mime: String
@@ -42,13 +52,14 @@ internal sealed interface HlsFile {
     }
 }
 
-internal class HlsLayout(val playlists: List<String>, val files: List<HlsFile>)
+internal class HlsLayout(val playlists: List<String>, val files: List<HlsFile>, val audioStart: Int?)
 
 internal fun hlsLayout(choice: HlsChoice?, video: HlsMedia, audio: HlsMedia?): HlsLayout {
     val separate = audio != null && choice?.audio != null
     val first = if (separate) 3 else 1
     val files = mutableListOf<HlsFile>()
     val videoNames = mediaFiles(video, first, files)
+    val audioStart = files.size.takeIf { separate }
     val audioNames = if (separate) mediaFiles(checkNotNull(audio), first, files) else null
     val videoText = localMediaPlaylist(video, videoNames)
     val playlists = if (separate) {
@@ -56,7 +67,7 @@ internal fun hlsLayout(choice: HlsChoice?, video: HlsMedia, audio: HlsMedia?): H
     } else {
         listOf(videoText)
     }
-    return HlsLayout(playlists, files)
+    return HlsLayout(playlists, files, audioStart)
 }
 
 private class MediaNames(val segments: List<String>, val inits: Map<HlsInit, String>)
@@ -85,14 +96,13 @@ private fun segmentMime(segment: HlsSegment): String {
 private fun localMediaPlaylist(media: HlsMedia, names: MediaNames): String = buildString {
     val target = ceil(media.segments.maxOf { it.durationUs } / MICROS_PER_SECOND).toLong().coerceAtLeast(1L)
     append("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:$target\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n")
-    var previous: HlsSegment? = null
     media.segments.forEachIndexed { index, segment ->
-        if (previous != null && segment.discontinuity != previous?.discontinuity) append("#EXT-X-DISCONTINUITY\n")
+        val previous = media.segments.getOrNull(index - 1)
+        if (previous != null && segment.discontinuity != previous.discontinuity) append("#EXT-X-DISCONTINUITY\n")
         val init = segment.init
-        if (init != null && (previous == null || previous?.init != init)) append("#EXT-X-MAP:URI=\"${names.inits.getValue(init)}\"\n")
+        if (init != null && previous?.init != init) append("#EXT-X-MAP:URI=\"${names.inits.getValue(init)}\"\n")
         append(String.format(Locale.ROOT, "#EXTINF:%.6f,\n", segment.durationUs / MICROS_PER_SECOND))
         append(names.segments[index]).append('\n')
-        previous = segment
     }
     append("#EXT-X-ENDLIST\n")
 }
@@ -115,7 +125,19 @@ internal fun hlsIv(iv: String?, sequence: Long): ByteArray {
     return ByteArray(AES_BLOCK - bytes.size) + bytes.toByteArray()
 }
 
-internal fun decryptAes128(input: File, output: File, key: ByteArray, iv: ByteArray) {
+internal suspend fun decryptAes128(input: File, output: File, key: ByteArray, iv: ByteArray) {
     val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv)) }
-    CipherInputStream(input.inputStream().buffered(), cipher).use { decrypted -> output.outputStream().use(decrypted::copyTo) }
+    CipherInputStream(input.inputStream().buffered(), cipher).use { decrypted ->
+        output.outputStream().use { out ->
+            val buffer = ByteArray(DECRYPT_BUFFER_BYTES)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = decrypted.read(buffer)
+                if (count < 0) break
+                out.write(buffer, 0, count)
+            }
+        }
+    }
 }
+
+private const val DECRYPT_BUFFER_BYTES = 64 * 1024

@@ -91,12 +91,32 @@ class EpisodeDownloadDeviceTest {
         playOffline(episode, subtitle = null)
     }
 
+    @Test
+    fun aFragmentedPlaylistWhoseInitSegmentCarriesVideoAndAudioPassesTheTrackCheckAndPlaysOffline_adr_0252() {
+        val episode = download { base ->
+            listOf(
+                MediaStream(
+                    url = "$base/fmp4/index.m3u8",
+                    label = "720p",
+                    mime = HLS_MIME,
+                    headers = STREAM_FIXTURE_HEADERS,
+                    audioTracks = listOf(MediaTrack("$base/hls/audio.m3u8", "Japanese")),
+                ),
+            )
+        }
+
+        assertEquals(HLS_MIME, episode.mime)
+        playOffline(episode, subtitle = null)
+    }
+
     private fun download(streams: (String) -> List<MediaStream>): MediaStream = runBlocking {
         val assets = instrumentation.context.assets
         val routes = streamFixtureRoutes(assets) + mapOf(
             "/hls/with-audio.m3u8" to FixtureRoute.Body(WITH_AUDIO.encodeToByteArray()),
             "/clip.mp4" to FixtureRoute.Body(assets.open("looping-clip.mp4").use { it.readBytes() }),
-        )
+        ) + assets.list(FMP4_FIXTURE).orEmpty().associate { name ->
+            "/fmp4/$name" to FixtureRoute.Body(assets.open("$FMP4_FIXTURE/$name").use { it.readBytes() })
+        }
         val downloads = StreamFixtureServer(routes).use { server ->
             val downloads = SeriesDownloads(
                 store = OfflineMediaStore(File(root, "store")),
@@ -208,6 +228,7 @@ class EpisodeDownloadDeviceTest {
 
     private companion object {
         const val FIXTURE_CUE = "Fixture cue"
+        const val FMP4_FIXTURE = "fmp4-fixture"
         const val PLAYED_PAST_SEEK_MS = 300L
         val WITH_AUDIO = """
             #EXTM3U

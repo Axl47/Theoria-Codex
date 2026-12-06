@@ -79,7 +79,7 @@ class SeriesDownloadJobService : JobService() {
                     paused
                 }
             } finally {
-                userProgress.remove(params.jobId)
+                forgetProgress(params)
             }
             if (!params.isUserInitiatedJob) cancelDownloadProgress(this@SeriesDownloadJobService)
             runs.remove(params.jobId, coroutineContext.job)
@@ -94,7 +94,7 @@ class SeriesDownloadJobService : JobService() {
         val series = (application as TheoriaAppContainerOwner).awaitAppContainer().series ?: return false
         val result = series.downloads.drain(automatic) { progress -> showProgress(params, progress) }
         if (result.failed.isNotEmpty()) {
-            postPrivately(this, null, DOWNLOADS_FAILED_NOTIFICATION_ID) { notifyDownloadsFailed(this, result.failed, it) }
+            postPrivately(this, null, DOWNLOADS_FAILED_NOTIFICATION_ID) { notifyDownloadsFailed(this, result.failed, result.noSpace, it) }
         }
         val shared = result.waiting.map { it.series }.distinct().singleOrNull()?.let { series.repository.series(it)?.series }
         postPrivately(this, laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID) {
@@ -103,8 +103,12 @@ class SeriesDownloadJobService : JobService() {
         return result.retry
     }
 
+    private fun forgetProgress(params: JobParameters) {
+        userProgress.computeIfPresent(params.jobId) { _, record -> record.takeUnless { it.first === params } }
+    }
+
     override fun onStopJob(params: JobParameters): Boolean {
-        userProgress.remove(params.jobId)
+        forgetProgress(params)
         runs.remove(params.jobId)?.cancel()
         if (!params.isUserInitiatedJob) cancelDownloadProgress(this)
         return params.stopReason != JobParameters.STOP_REASON_USER

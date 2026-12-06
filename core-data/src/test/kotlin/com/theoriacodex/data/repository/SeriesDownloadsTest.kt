@@ -223,7 +223,7 @@ class SeriesDownloadsTest {
             if (full && url.startsWith("$PAGES/c1")) {
                 withContext(NonCancellable) { gate.await() }
                 harness.transport.free = 0L
-                throw LocalWriteFailed(IOException("No space left on device"))
+                throw IOException("No space left on device")
             }
         }
         harness.downloads.download(id, listOf("/c1"))

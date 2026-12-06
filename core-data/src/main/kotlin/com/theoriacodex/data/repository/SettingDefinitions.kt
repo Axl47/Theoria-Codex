@@ -68,7 +68,7 @@ object SettingToggles {
     )
 
     val SeriesDeleteAfterReading = SettingToggle(
-        "series-delete-after-reading", "Delete after reading", listOf("series", "chapters", "downloads"),
+        "series-delete-after-reading", "Delete when finished", listOf("series", "chapters", "episodes", "downloads", "read", "watched"),
         read = { it.seriesDeleteAfterReading }, write = { settings, on -> settings.copy(seriesDeleteAfterReading = on) },
     )
 

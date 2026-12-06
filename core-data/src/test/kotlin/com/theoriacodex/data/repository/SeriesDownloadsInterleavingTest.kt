@@ -108,7 +108,7 @@ class SeriesDownloadsInterleavingTest {
                         Answer.EXPIRED -> throw HttpStatusException(403, url)
                         Answer.DISK_FULL -> {
                             free = 0L
-                            throw LocalWriteFailed(IOException("No space left on device"))
+                            throw IOException("No space left on device")
                         }
                     }
                     return FetchedFile(url)

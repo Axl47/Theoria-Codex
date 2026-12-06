@@ -453,6 +453,7 @@ internal class DefaultTheoriaAppContainer(
             scheduler = SeriesDownloadScheduler(appContext) { settingsRepository.observeSettings().first().cache },
             deleteAfterReading = { settingsRepository.observeSettings().first().seriesDeleteAfterReading },
             downloadQuality = { settingsRepository.observeSettings().first().cache.downloadQuality },
+            metered = appContext::isMediaNetworkMetered,
         )
         SeriesDependencies(
             repository, host::sources, host::source, host.extensions, host.repos(httpClients.shared), downloads, scope = durableStoreScope, covers = host.covers,

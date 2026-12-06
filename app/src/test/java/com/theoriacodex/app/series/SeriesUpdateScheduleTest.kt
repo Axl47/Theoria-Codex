@@ -153,7 +153,7 @@ class SeriesUpdateScheduleTest {
     fun `a failed download names its one chapter and opens its series, and across series counts them`() {
         val id = series.id
         val other = SeriesId(SourceKey.parseOrThrow("custom_mihon_2"), "/series/b")
-        notifyDownloadsFailed(context, listOf(ChapterName(id, "Title", "Chapter 5")), locked = false)
+        notifyDownloadsFailed(context, listOf(ChapterName(id, "Title", "Chapter 5")), noSpace = false, locked = false)
 
         val posted = context.getSystemService(NotificationManager::class.java).activeNotifications.single().notification
         assertEquals("Title", posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
