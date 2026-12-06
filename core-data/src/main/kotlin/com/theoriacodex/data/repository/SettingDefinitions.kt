@@ -89,7 +89,7 @@ object SettingChoices {
     )
 
     val SeriesUpdates = SettingChoice(
-        "series-updates", "Check for new chapters", listOf("series", "notifications", "updates"), SeriesUpdateInterval.entries,
+        "series-updates", "Check for updates", listOf("series", "notifications", "updates"), SeriesUpdateInterval.entries,
         read = { it.seriesUpdateInterval }, write = { settings, interval -> settings.copy(seriesUpdateInterval = interval) },
     )
 

@@ -7,6 +7,7 @@ import com.theoriacodex.data.checks.UnitAlertRules
 import com.theoriacodex.data.repository.CheckLanes
 import com.theoriacodex.data.repository.CreatorChecks
 import com.theoriacodex.data.repository.CreatorFollowsRepository
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.newPostsCheckDue
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -73,14 +74,17 @@ private suspend fun skippedUnits(container: TheoriaAppContainer, now: Long): Ski
     )
 }
 
+internal fun creatorCheckDue(follow: FollowedCreator, skipped: Set<String>, now: Long): Boolean {
+    val lastTried = listOfNotNull(follow.checkedAtEpochMs, follow.attemptedAtEpochMs).maxOrNull()
+    return newPostsCheckDue(listOf(follow.checkedAtEpochMs, follow.attemptedAtEpochMs), now) &&
+        (follow.membershipId !in skipped || UnitAlertRules.skippedCheckDue(lastTried, now))
+}
+
 private suspend fun checkCreators(container: TheoriaAppContainer, now: Long, skipped: Set<String>) {
     val checks = CreatorChecks(CreatorFollowsRepository(container.data.settingsRepository), container.sources.registry)
     checks.run(
         now,
-        due = { follow ->
-            newPostsCheckDue(listOf(follow.checkedAtEpochMs, follow.attemptedAtEpochMs), now) &&
-                (follow.membershipId !in skipped || UnitAlertRules.skippedCheckDue(listOfNotNull(follow.checkedAtEpochMs, follow.attemptedAtEpochMs).maxOrNull(), now))
-        },
+        due = { follow -> creatorCheckDue(follow, skipped, now) },
         lanes = CheckLanes(perSource = 1),
     )
 }

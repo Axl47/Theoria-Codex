@@ -36,11 +36,8 @@ import com.theoriacodex.domain.series.ExtensionAlerts
 internal fun SeriesSettingsGroup(
     state: SettingsUiState,
     onAction: (SettingsAction) -> Unit,
-    onChooseInterval: () -> Unit,
 ) {
     SettingsGroup("Series") {
-        SeriesUpdatesRow(state.settings.seriesUpdateInterval, onChooseInterval)
-        SettingsRowDivider()
         val deleteAfterReading = SettingToggles.SeriesDeleteAfterReading
         SwitchRow(deleteAfterReading, state.settings, icon = Icons.Default.AutoDelete) { onAction(SettingsAction.SetToggle(deleteAfterReading, it)) }
     }
@@ -70,7 +67,7 @@ internal fun ExtensionsGroup(alerts: ExtensionAlerts, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun SeriesUpdatesRow(interval: SeriesUpdateInterval, onChooseInterval: () -> Unit) {
+internal fun UpdateChecksRow(interval: SeriesUpdateInterval, onChooseInterval: () -> Unit) {
     val silenced = notificationSettingsOpener() != null && interval.hours != null
     SettingsRow(
         SettingChoices.SeriesUpdates.title, if (silenced) NOTIFICATIONS_OFF else seriesUpdateIntervalLabel(interval), Icons.Default.Notifications,
