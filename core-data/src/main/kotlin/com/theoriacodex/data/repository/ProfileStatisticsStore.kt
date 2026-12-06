@@ -75,6 +75,7 @@ private fun Map<String, StatisticsStoreRecord>.validateStatisticsYears() {
         val year = parseStatisticsYear(key)
         record.validateStrict()
         require(record.history.keys.all { parseHistoryDay(it).year == year }) { "Statistics year holds a day from another year" }
+        require(record.toDomain().searchedOn.values.all { it.year == year }) { "Statistics year holds a search from another year" }
     }
 }
 
@@ -84,6 +85,7 @@ internal fun Map<String, StatisticsStoreRecord>.decodeStatisticsYears(): Map<Int
         record.validateStrict()
         val statistics = record.toDomain()
         require(statistics.history.keys.all { it.year == year }) { "Statistics year holds a day from another year" }
+        require(statistics.searchedOn.values.all { it.year == year }) { "Statistics year holds a search from another year" }
         year to statistics
     }
 

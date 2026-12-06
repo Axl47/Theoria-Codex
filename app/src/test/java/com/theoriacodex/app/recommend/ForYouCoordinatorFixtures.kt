@@ -17,6 +17,7 @@ internal fun testForYouCoordinator(
     statisticsRepository: StatisticsRepository = InMemoryStatisticsRepository(),
     tagSuggestionStore: TagSuggestionStore = NoOpTagSuggestionStore,
     tagAffinity: TagAffinityInputs = TagAffinityInputs.Empty,
+    clock: () -> Long = { 0L },
 ): ForYouCoordinator = ForYouCoordinator(
     registry = registry,
     statisticsRepository = statisticsRepository,
@@ -26,4 +27,5 @@ internal fun testForYouCoordinator(
     tagSuggestionStore = tagSuggestionStore,
     computationDispatcher = Dispatchers.Unconfined,
     random = { null },
+    clock = clock,
 )

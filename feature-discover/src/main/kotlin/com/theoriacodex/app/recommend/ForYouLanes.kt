@@ -35,10 +35,27 @@ internal class ForYouLanesLoader(
         val sources = request.availableSources.filter { request.selectedSource == null || it == request.selectedSource }
             .inPresentationOrder()
         val profile = request.settings.activeProfileId
-        val blocked = request.settings.forYouBlacklistByProfile[profile].orEmpty()
+        val blocked = request.blocked()
+        val codex = codexLanes(request.codex, sources, blocked, request)
+        val owned = codex.mapTo(mutableSetOf()) { it.queryKey() }
         val interests = interestSeeds(sources, profile, blocked)
         val seeds = interests.ifEmpty { trendingSeeds(sources, blocked) }
-        seeds.inTurnBySource().take(LANE_LIMIT).map { (source, tags) -> lane(source, tags, request) }
+        val planned = seeds.filterNot { LaneKey(it.source, it.tags.mapTo(mutableSetOf(), ::normalizeMatchToken)) in owned }
+            .inTurnBySource().take(LANE_LIMIT).map { (source, tags) -> lane(source, tags, request) }
+        codex + planned
+    }
+
+    private suspend fun codexLanes(
+        seed: CodexLaneSeed?,
+        sources: List<SourceKey>,
+        blocked: List<ForYouBlacklistEntry>,
+        request: ForYouFeedRequest,
+    ): List<ForYouLane> {
+        val wanted = seed?.lanes.orEmpty().filter { it.source in sources && !blocked.hidesSeed(it.source, listOf(it.tag)) }
+        val providerCounts = wanted.groupBy({ it.source }, { it.tag }).entries.toList()
+            .mapConcurrent { (source, tags) -> source to counts.fetch(source, tags) }.toMap()
+        return wanted.filter { providerCounts[it.source]?.get(it.tag) != 0 }
+            .map { lane(it.source, listOf(it.tag), request).copy(codexId = seed?.codexId, codexName = seed?.name) }
     }
 
     private suspend fun interestSeeds(
@@ -46,7 +63,7 @@ internal class ForYouLanesLoader(
         profile: String,
         blocked: List<ForYouBlacklistEntry>,
     ): List<LaneSeed> {
-        val affinity = tagAffinity(profile)
+        val affinity = tagAffinity(profile).agedTo(clock())
         if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return emptyList()
         val training = crossSourceTraining(affinity.liked, store)
         return sources.mapConcurrent { source ->
@@ -93,7 +110,7 @@ internal class ForYouLanesLoader(
     }
 
     private fun lane(source: SourceKey, tags: List<String>, request: ForYouFeedRequest): ForYouLane {
-        val media = if (request.animatedOnly) MediaFilter.ANIMATED else MediaFilter.ANY
+        val media = if (request.media == ForYouMedia.Animated) MediaFilter.ANIMATED else MediaFilter.ANY
         return ForYouLane(
             source, tags,
             FeedCursor(
@@ -107,6 +124,10 @@ internal class ForYouLanesLoader(
 }
 
 private data class LaneSeed(val source: SourceKey, val tags: List<String>)
+
+internal data class LaneKey(val source: SourceKey, val tags: Set<String>)
+
+internal fun ForYouLane.queryKey() = LaneKey(source, tags.mapTo(mutableSetOf(), ::normalizeMatchToken))
 
 private fun List<LaneSeed>.inTurnBySource(): List<LaneSeed> {
     val groups = groupBy { it.source }.values.toList()

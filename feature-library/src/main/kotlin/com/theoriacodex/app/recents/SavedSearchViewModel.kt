@@ -35,6 +35,10 @@ class SavedSearchViewModel(
         repository.save(name, entry)
     }
 
+    fun saveOnce(name: String, entry: RecentSearchEntry) = mutate(successMessage = null) {
+        if (repository.saveUnlessReplayed(name, entry) != null) messages.send("Search saved.")
+    }
+
     fun saveInPlace(name: String, entry: RecentSearchEntry) = mutate(successMessage = null) {
         if (repository.observeSavedSearches().first().savedFor(entry) == null) confirm(repository.save(name, entry).id)
     }

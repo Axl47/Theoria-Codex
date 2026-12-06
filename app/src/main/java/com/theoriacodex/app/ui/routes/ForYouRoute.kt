@@ -17,6 +17,7 @@ import com.theoriacodex.app.recommend.ForYouDeckViewModel
 import com.theoriacodex.app.recommend.ForYouDeckWiring
 import com.theoriacodex.app.recommend.ForYouEnvironment
 import com.theoriacodex.app.recommend.ForYouLevel
+import com.theoriacodex.app.recommend.ForYouMedia
 import com.theoriacodex.app.recommend.ForYouScreenConfig
 import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.related.requestOrNull
@@ -83,7 +84,8 @@ internal fun ForYouRoute(
     SideEffect { currentOnOwnerAvailable(owner) }
 
     val sortMode = remember(fabRestoreState.sortMode) { SortMode.entries.firstOrNull { it.name == fabRestoreState.sortMode } ?: SortMode.NEWEST }
-    FollowForYouEnvironment(owner, config, fabRestoreState, sortMode)
+    val media = ForYouMedia.of(fabRestoreState.animatedOnly, fabRestoreState.stillsOnly)
+    FollowForYouEnvironment(owner, config, fabRestoreState, sortMode, media)
     val showMessage by rememberUpdatedState(callbacks.onShowMessage)
     LaunchedEffect(owner) { owner.messages.collect { showMessage(it) } }
 
@@ -114,10 +116,9 @@ internal fun ForYouRoute(
     val related = rememberFeedRelatedShelf(viewerFeed.relatedPosts, owner.related) { posts, index ->
         viewerFeed.relatedPosts.requestOrNull?.let { request -> callbacks.onOpenRelated(request.seed, posts, index) }
     }
-    val animatedOnly = fabRestoreState.animatedOnly
     val grid = fabRestoreState.grid
-    val screenConfig = remember(sortMode, animatedOnly, grid, config.creatorBrowsingSources, durations, support, config.isSearchSaved) {
-        ForYouScreenConfig(sortMode, animatedOnly, grid, config.creatorBrowsingSources, durations, support, config.isSearchSaved)
+    val screenConfig = remember(sortMode, media, grid, config.creatorBrowsingSources, durations, support, config.isSearchSaved) {
+        ForYouScreenConfig(sortMode, media, grid, config.creatorBrowsingSources, durations, support, config.isSearchSaved)
     }
     ForYouDeckScreen(
         owner = owner,
@@ -128,13 +129,19 @@ internal fun ForYouRoute(
 }
 
 @Composable
-private fun FollowForYouEnvironment(owner: ForYouDeckViewModel, config: ForYouRouteConfig, restore: FeedFabRestoreState, sortMode: SortMode) {
+private fun FollowForYouEnvironment(
+    owner: ForYouDeckViewModel,
+    config: ForYouRouteConfig,
+    restore: FeedFabRestoreState,
+    sortMode: SortMode,
+    media: ForYouMedia,
+) {
     val selectedSource = remember(restore.source, config.availableSources) { config.availableSources.firstOrNull { it.id == restore.source } }
     val kept = remember(config.marks) { config.marks.liked + config.marks.saved + config.marks.pendingLikes }
-    LaunchedEffect(owner, config.shown, config.settings, config.availableSources, selectedSource, sortMode, restore.animatedOnly, restore.grid, kept) {
+    LaunchedEffect(owner, config.shown, config.settings, config.availableSources, selectedSource, sortMode, media, restore.grid, kept) {
         if (!config.shown) return@LaunchedEffect
         owner.synchronize(
-            ForYouEnvironment(config.settings, selectedSource, sortMode, restore.animatedOnly, restore.grid, kept, config.creatorBrowsingSources),
+            ForYouEnvironment(config.settings, selectedSource, sortMode, media, restore.grid, kept, config.creatorBrowsingSources),
         )
     }
 }
@@ -154,8 +161,9 @@ private fun rememberDeckCallbacks(
             onSelectProfile = { current.onSelectProfile(it) },
             onSelectSource = { source -> change { copy(source = source?.id) } },
             onSelectSort = { sort -> change { copy(sortMode = sort.name) } },
-            onAnimatedOnlyChange = { animatedOnly -> change { copy(animatedOnly = animatedOnly) } },
-            onResetFilters = { change { copy(sortMode = null, animatedOnly = false) } },
+            onAnimatedOnlyChange = { animatedOnly -> change { copy(animatedOnly = animatedOnly, stillsOnly = false) } },
+            onStillsOnlyChange = { stillsOnly -> change { copy(stillsOnly = stillsOnly, animatedOnly = false) } },
+            onResetFilters = { change { copy(sortMode = null, animatedOnly = false, stillsOnly = false) } },
             onGridChange = { grid -> change { copy(grid = grid) } },
             onOpenPost = { level, post, scrollOffsetHint -> current.onOpenPost(level, post, scrollOffsetHint) },
             onPickCodex = { post, onPick -> current.onPickCodex(post, onPick) },

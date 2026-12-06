@@ -34,7 +34,7 @@ import com.theoriacodex.domain.model.Post
 
 class CodexHeaderActions(
     val onRename: ((String) -> Unit)?,
-    val onOpenActions: (() -> Unit)?,
+    val onOpenActions: ((List<Post>) -> Unit)?,
     val onTopUpOffline: (() -> Unit)?,
 )
 
@@ -77,7 +77,7 @@ internal fun CodexEditableHeader(
                 Icon(Icons.Default.Checklist, contentDescription = "Select posts")
             }
             headerActions.onOpenActions?.let { open ->
-                IconButton(onClick = open) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+                IconButton(onClick = { open(visiblePosts) }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
             }
         }
     }

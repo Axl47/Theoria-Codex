@@ -15,7 +15,9 @@ import com.theoriacodex.app.triage.TriageReversal
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
+import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
@@ -36,6 +38,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.getAndUpdate
+import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
@@ -76,7 +80,21 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
     }
 
     val requests = mutableListOf<String>()
+    val planned = mutableListOf<ForYouFeedRequest>()
     var builds = 0
+    var lastDeck: List<Post> = emptyList()
+    override val codexSeeds = MutableStateFlow<CodexLaneSeed?>(null)
+
+    var pendingSeed: CodexLaneSeed?
+        get() = codexSeeds.value
+        set(seed) {
+            codexSeeds.value = seed
+        }
+
+    override fun takeCodexSeed(profileId: String): CodexLaneSeed? =
+        codexSeeds.getAndUpdate { pending -> pending.takeUnless { it?.profileId == profileId } }?.takeIf { it.profileId == profileId }
+
+    override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = lastDeck
 
     override fun availableSources(settings: AppSettings): List<SourceKey> = sources
 
@@ -85,14 +103,20 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
         planGate?.await()
         check(!failLanes) { "down" }
         val hidden = request.settings.forYouBlacklistByProfile[request.settings.activeProfileId].orEmpty()
-        return tags.filterNot { hidden.hidesSeed(DECK_SOURCE, listOf(it)) }.map { tag ->
-            val query = forYouSourceQuery(DECK_SOURCE, listOf(tag), SortMode.NEWEST)
-            ForYouLane(DECK_SOURCE, listOf(tag), FeedCursor(query, mapOf(DECK_SOURCE to query), pageTokens = mapOf(DECK_SOURCE to null)))
-        }
+        planned += request
+        val codex = request.codex?.lanes.orEmpty().map { listOf(it.tag) }
+            .filterNot { hidden.hidesSeed(DECK_SOURCE, it) }
+            .map { tags -> lane(tags).copy(codexId = request.codex?.codexId, codexName = request.codex?.name) }
+        return codex + tags.map { it.split('+') }.filterNot { hidden.hidesSeed(DECK_SOURCE, it) }.map(::lane)
+    }
+
+    private fun lane(tags: List<String>): ForYouLane {
+        val query = forYouSourceQuery(DECK_SOURCE, tags, SortMode.NEWEST)
+        return ForYouLane(DECK_SOURCE, tags, FeedCursor(query, mapOf(DECK_SOURCE to query), pageTokens = mapOf(DECK_SOURCE to null)))
     }
 
     override suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult {
-        val tag = continuation.query.includeTags.single()
+        val tag = continuation.query.includeTags.joinToString("+")
         val page = continuation.pageTokens[DECK_SOURCE]?.toInt() ?: 0
         requests += "$tag:$page"
         held[tag]?.await()
@@ -193,9 +217,12 @@ internal fun deckWiring(
     pictures: PictureTags = PictureTags.None,
     clock: () -> Long = AtomicLong()::incrementAndGet,
     reconnections: Flow<Unit> = emptyFlow(),
+    dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
+    related: RelatedPostsLoading = NoRelatedPosts,
+    likeness: PictureLikeness = PictureLikeness.None,
 ) = ForYouDeckWiring(
-    actions, quickSave, trails::open, NoRelatedPosts, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
-    copiesOf = copiesOf, clock = clock, pictures = pictures,
+    actions, quickSave, trails::open, related, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
+    copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials, likeness = likeness,
 )
 
 internal class FakePictureTags(ready: Boolean = true, private val predicted: Map<String, List<PredictedTag>> = emptyMap()) : PictureTags {
@@ -237,4 +264,5 @@ internal fun deckEnvironment(
     grid: Boolean = false,
     kept: Set<PostId> = emptySet(),
     creatorBrowsingSources: Set<SourceKey> = emptySet(),
-) = ForYouEnvironment(settings, selectedSource = null, SortMode.NEWEST, animatedOnly = false, grid, kept, creatorBrowsingSources)
+    media: ForYouMedia = ForYouMedia.Any,
+) = ForYouEnvironment(settings, selectedSource = null, SortMode.NEWEST, media, grid, kept, creatorBrowsingSources)

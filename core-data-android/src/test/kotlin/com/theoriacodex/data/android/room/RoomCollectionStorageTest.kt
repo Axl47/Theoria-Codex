@@ -110,6 +110,26 @@ class RoomCollectionStorageTest {
         assertTrue(repository.observeSavedPostIds(emptySet()).first().isEmpty())
     }
 
+    @Test fun `library save dates keep each post's latest save in the asked Codices without reading payloads`() = runTest {
+        repository.ensureCodex("a", "A")
+        repository.ensureCodex("b", "B")
+        repository.ensureCodex("other-profile", "Other")
+        val first = post("first")
+        val shared = post("shared")
+        repository.addItems("a", listOf(first, shared))
+        repository.addItems("b", listOf(shared))
+        repository.addItems("other-profile", listOf(post("hidden")))
+        database.codexLikesDao().updatePost("PIXIV", "first", "invalid JSON the dates never decode")
+
+        val dates = repository.observeLibrarySaveDates(setOf("a", "b")).first()
+
+        val items = repository.codexItems(setOf("a", "b"))
+        assertEquals(setOf(first.id, shared.id), dates.keys)
+        assertEquals(items.single { it.codexId == "b" }.savedAtEpochMs, dates.getValue(shared.id))
+        assertEquals(items.single { it.postId == first.id }.savedAtEpochMs, dates.getValue(first.id))
+        assertTrue(repository.observeLibrarySaveDates(emptySet()).first().isEmpty())
+    }
+
     @Test fun `watched eviction cleans affected identities while preserving other memberships (ADR 0016)`() = runTest {
         val recents = RoomRecentsRepository(database, watchedLimit = 2, clock = { now++ })
         val shared = post("shared")

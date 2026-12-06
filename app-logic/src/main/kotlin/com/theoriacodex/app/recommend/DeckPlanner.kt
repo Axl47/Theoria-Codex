@@ -73,8 +73,10 @@ fun nextBatch(
     steering: DeckSteering,
     seen: (PostId) -> Boolean,
     size: Int,
+    baseWeight: (String) -> Double = { 1.0 },
     copiesOf: (Post) -> Set<PostId> = { setOf(it.id) },
 ): DeckBatch {
+    fun weight(laneId: String) = steering.weight(laneId) * baseWeight(laneId)
     val used = HashSet<PostId>()
     fun isUsed(id: PostId) = seen(id) || id in used
     fun isUsed(post: Post) = isUsed(post.id) || copiesOf(post).any(::isUsed)
@@ -101,10 +103,10 @@ fun nextBatch(
             at < lane.posts.size
         }
         if (ready.isEmpty()) break
-        ready.forEach { lane -> credit.merge(lane.origin.laneId, steering.weight(lane.origin.laneId), Double::plus) }
+        ready.forEach { lane -> credit.merge(lane.origin.laneId, weight(lane.origin.laneId), Double::plus) }
         val pick = ready.maxBy { credit.getValue(it.origin.laneId) }
         val id = pick.origin.laneId
-        credit[id] = credit.getValue(id) - ready.sumOf { steering.weight(it.origin.laneId) }
+        credit[id] = credit.getValue(id) - ready.sumOf { weight(it.origin.laneId) }
         val post = pick.posts[cursor.getValue(id)]
         cursor[id] = cursor.getValue(id) + 1
         use(post)

@@ -66,7 +66,7 @@ class ForYouCoordinatorTest {
             ).takeIf { source == SourceKey.PIXIV }.orEmpty()
         }
         val likes = InMemoryLikesRepository().apply { toggleLike(PROFILE, PostId(SourceKey.PIXIV, "liked"), listOf("初音ミク")) }
-        val saved = TagAffinityInputs(interest = mapOf("初音ミク" to EXPLICIT_WEIGHT), explicit = setOf("初音ミク"))
+        val saved = TagAffinityInputs(standing = setOf("初音ミク"))
         fun registry() = registryOf(FakeAdapter(SourceKey.PIXIV), FakeAdapter(SourceKey.GELBOORU))
 
         mapOf(
@@ -96,12 +96,22 @@ class ForYouCoordinatorTest {
 
     @Test fun `a profile that only keeps Codex posts gets lanes from them, not trending`() = runTest {
         val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf(TagSuggestion("sky", "tag", null)) }
-        val codexOnly = TagAffinityInputs(interest = mapOf("cloud" to 3.0), keptByTag = mapOf(SourceKey.GELBOORU to mapOf("cloud" to 3)),
+        val codexOnly = TagAffinityInputs(keptInterest = mapOf("cloud" to 3.0), keptByTag = mapOf(SourceKey.GELBOORU to mapOf("cloud" to 3)),
             keptBySource = mapOf(SourceKey.GELBOORU to 3))
         val service = testForYouCoordinator(registryOf(adapter), tagAffinity = codexOnly)
 
         assertEquals(listOf(listOf("cloud")), service.lanes(request(service)).map { it.tags })
         assertEquals(0, adapter.trendingRequests)
+    }
+
+    @Test fun `a search that lapsed over two half-lives no longer seeds a lane (ADR 0249)`() = runTest {
+        val searched = TagAffinityInputs(searched = mapOf("cloud" to 1.0), asOfEpochMs = 0L)
+        val registry = registryOf(FakeAdapter(SourceKey.GELBOORU))
+        val fresh = testForYouCoordinator(registry, tagAffinity = searched, clock = { 0L })
+        val lapsed = testForYouCoordinator(registry, tagAffinity = searched, clock = { 200 * 86_400_000L })
+
+        assertEquals(listOf(listOf("cloud")), fresh.lanes(request(fresh)).map { it.tags })
+        assertTrue(lapsed.lanes(request(lapsed)).isEmpty())
     }
 
     @Test fun `a tag the source has no posts for gives up its slot, not its partner's`() = runTest {
@@ -120,12 +130,32 @@ class ForYouCoordinatorTest {
         val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
         val hidden = AppSettings().let { it.copy(forYouBlacklistByProfile = mapOf(it.activeProfileId to listOf(ForYouBlacklistEntry(SourceKey.GELBOORU, listOf("cloud"))))) }
 
-        val lanes = service.lanes(request(service, hidden).copy(animatedOnly = true, sortMode = SortMode.POPULAR))
+        val lanes = service.lanes(request(service, hidden).copy(media = ForYouMedia.Animated, sortMode = SortMode.POPULAR))
 
         assertTrue(lanes.isNotEmpty() && lanes.none { "cloud" in it.tags })
         val query = lanes.first().let { requireNotNull(it.cursor.queriesBySource[it.source]) }
         assertEquals(MediaFilter.ANIMATED, query.media)
         assertEquals(SortMode.POPULAR, query.sort)
+    }
+
+    @Test fun `Stills only asks every lane's query for any media (ADR 0249)`() = runTest {
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
+
+        val lanes = service.lanes(request(service).copy(media = ForYouMedia.Stills))
+
+        assertTrue(lanes.isNotEmpty())
+        assertTrue(lanes.all { requireNotNull(it.cursor.queriesBySource[it.source]).media == MediaFilter.ANY })
+    }
+
+    @Test fun `a Codex lane owns the query an interest lane would also run (ADR 0249)`() = runTest {
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
+        val codex = CodexLaneSeed(PROFILE, "fox", "Foxes", listOf(CodexLaneTag(SourceKey.GELBOORU, "Cloud")))
+
+        val lanes = service.lanes(request(service).copy(codex = codex))
+
+        val sameQuery = lanes.filter { lane -> lane.tags.map { it.lowercase() } == listOf("cloud") }
+        assertEquals(listOf("fox"), sameQuery.map { it.codexId })
+        assertTrue(lanes.any { it.tags == listOf("river") })
     }
 
     @Test fun `a profile without interests plans no lanes, and a lane's page loads its posts`() = runTest {

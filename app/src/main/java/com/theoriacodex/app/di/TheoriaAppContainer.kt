@@ -59,7 +59,10 @@ import com.theoriacodex.data.repository.FirstPageStore
 import com.theoriacodex.app.codex.CodexCleaningService
 import com.theoriacodex.data.repository.CodexLikesTransactions
 import com.theoriacodex.data.repository.FileBackedCacheRepository
+import com.theoriacodex.data.repository.FileBackedForYouLaneDialsRepository
 import com.theoriacodex.data.repository.FileBackedQueryRepository
+import com.theoriacodex.data.repository.ForYouLaneDialsRepository
+import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.DataStoreSettingsRepository
 import com.theoriacodex.data.repository.DataStoreSiteProfileRepository
 import com.theoriacodex.data.repository.DataStoreStatisticsRepository
@@ -175,6 +178,7 @@ data class DataDependencies(
     val librarySections: LibrarySectionStore = LibrarySectionStore(uiRestoreRepository),
     val homeTabs: HomeTabStore = HomeTabStore(uiRestoreRepository, librarySections),
     val forYouVerdicts: ForYouVerdictRepository,
+    val forYouLaneDials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
     val visualSignatures: VisualSignatureRepository,
     private val writeBehind: WriteBehind,
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
@@ -394,9 +398,15 @@ internal class DefaultTheoriaAppContainer(
     private val forYouDeck = FirstPageStore(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
     )
+    private val forYouLaneDials = FileBackedForYouLaneDialsRepository(
+        storageDirectory, profileWriteGuard::isRetired, recoveryRegistry = fileStoreRecoveryRegistry,
+    )
     private val profileDeletion = ProfileDeletionService(settingsRepository, contentRepository,
         File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard, removeProfileCaches = { forYouDeck.clear() },
-        removeProfileStatistics = { statisticsRepository.deleteProfileStatistics(it) })
+        removeProfileStatistics = {
+            statisticsRepository.deleteProfileStatistics(it)
+            forYouLaneDials.deleteProfile(it)
+        })
     private val statisticsStore = DataStoreStatisticsRepository(
         baseDirectory = storageDirectory,
         scope = durableStoreScope,
@@ -517,6 +527,7 @@ internal class DefaultTheoriaAppContainer(
         savedSearches = savedSearches,
         fileMirrors = fileMirrors,
         forYouVerdicts = RoomForYouVerdictRepository(contentDatabase, profileWriteGuard),
+        forYouLaneDials = forYouLaneDials,
         visualSignatures = visualSignatures,
         writeBehind = writeBehind,
     )
@@ -646,6 +657,7 @@ internal class DefaultTheoriaAppContainer(
     suspend fun awaitDurableStores() = coroutineScope {
         appContext.deleteSharedPreferences("browser_verified_sites")
         siteProfiles.awaitReady()
+        forYouLaneDials.awaitReady()
         cookieBridge.updateSiteHosts(siteHosts(siteProfiles.observeProfiles().first()))
         cookieBridge.updateBuiltInAgents(builtInAgents.read())
         val settingsReady = async { settingsRepository.awaitReady() }

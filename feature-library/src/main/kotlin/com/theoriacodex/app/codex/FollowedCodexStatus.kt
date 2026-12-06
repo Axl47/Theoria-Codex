@@ -16,8 +16,9 @@ fun FollowedCodexHeader(
     gridState: LazyStaggeredGridState,
     onBack: () -> Unit,
     onManage: () -> Unit,
+    onMoreLike: (List<Post>) -> Unit,
 ) {
     LiveCodexHeader("Followed", FOLLOWED_CODEX_ID, owner,
         follows.associate { it.membershipId to "${it.creator.displayName} · ${it.creator.source.displayName()}" },
-        feed, posts, gridState, onBack, branches = "Authors", manageLabel = "Authors", onManage = onManage)
+        feed, posts, gridState, onBack, branches = "Authors", manageLabel = "Authors", onManage = onManage, onMoreLike = onMoreLike)
 }

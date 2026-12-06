@@ -19,6 +19,9 @@ import com.theoriacodex.domain.orchestration.UnifiedSearchResult
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 class ForYouCoordinator(
     private val registry: SourceAdapterRegistry,
@@ -31,11 +34,22 @@ class ForYouCoordinator(
     private val deckStore: FirstPageStore? = null,
     private val deckWritable: (profileId: String) -> Boolean = { true },
     random: () -> Random? = { Random.Default },
+    clock: () -> Long = System::currentTimeMillis,
 ) : ForYouRouteEngine {
-    private val lanes = ForYouLanesLoader(registry, tagSuggestionStore, tagAffinity, computationDispatcher, random)
+    private val pendingCodexSeed = MutableStateFlow<CodexLaneSeed?>(null)
+    private val lanes = ForYouLanesLoader(registry, tagSuggestionStore, tagAffinity, computationDispatcher, random, clock)
 
     override fun availableSources(settings: AppSettings): List<SourceKey> =
         settings.runtime.enabledSources.intersect(registry.availableSources()).inPresentationOrder()
+
+    override val codexSeeds: StateFlow<CodexLaneSeed?> get() = pendingCodexSeed
+
+    fun launchCodexLane(seed: CodexLaneSeed) {
+        pendingCodexSeed.value = seed
+    }
+
+    override fun takeCodexSeed(profileId: String): CodexLaneSeed? =
+        pendingCodexSeed.getAndUpdate { pending -> pending.takeUnless { it?.profileId == profileId } }?.takeIf { it.profileId == profileId }
 
     override suspend fun lanes(request: ForYouFeedRequest): List<ForYouLane> = lanes.load(request)
 

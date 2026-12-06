@@ -242,7 +242,7 @@ internal fun CodexLibraryDestination(
                 commands.delete(id, state.activeProfile.profileId, undoAnchor, name)
             },
             initialActionCodexId = actionCodexId,
-            onActionsDismissed = { shell.overlays.codexActionTargetId = null },
+            onActionsDismissed = shell.overlays::closeCodexActions,
             likesCodexId = likesCodexIdForProfile(state.activeProfile.profileId),
             librarySort = state.librarySort,
             libraryUsage = state.libraryUsage,
@@ -257,6 +257,7 @@ internal fun CodexLibraryDestination(
             renameInPlace = fromDetail,
             onSearchLibrary = { shell.openLibrarySearch(state.activeProfile.profileId) }
                 .takeIf { state.visibleCodices.any { (state.itemCounts[it.codexId] ?: 0) > 0 } },
+            onMoreLikeCodex = { codex -> shell.moreLikeCodex(codex.codexId, codex.name, shell.overlays.codexActionPosts) },
         )
     }
 }

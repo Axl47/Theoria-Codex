@@ -18,7 +18,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import com.theoriacodex.app.codex.profileScopedCodexId
+import com.theoriacodex.app.search.LAST_ACTIVE_QUERY_KEY
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
@@ -50,6 +52,29 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
 
         activate(compose.onNodeWithContentDescription("Back"))
         waitFor("Viewer is back on the original post without the fork crumb") { !forkCrumb.isDisplayed() && selectedPost() == original.id.sourcePostId }
+    }
+
+    @Test
+    fun aTagTrailSavesItsSearchAndOpensItInSearch() {
+        openSearchPost(ORIGINAL_POST, RECENT_SEARCH)
+        waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
+        activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
+        waitFor("fork crumb is displayed", timeoutMillis = 15_000) { compose.onNodeWithTag("viewer-trail-crumb-1").isDisplayed() }
+
+        val save = compose.onNodeWithTag("viewer-trail-save-search")
+        activate(save)
+        waitFor("the trail's search is saved") { io { container.data.savedSearches.observeSavedSearches().first() }.isNotEmpty() }
+        waitFor("the save button reads Saved") { save.description() == "Saved" }
+        val savedQuery = io { container.data.savedSearches.observeSavedSearches().first() }.single().search.query
+        assertEquals(QueryMode.Source(SourceKey.PIXIV), savedQuery.mode)
+        assertEquals(setOf("multi", "green"), savedQuery.includeTags.toSet())
+
+        activate(compose.onNodeWithTag("viewer-trail-open-search"))
+        waitFor("the Viewer is gone and Search applied the saved query", timeoutMillis = 15_000) {
+            val applied = io { container.data.queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() }
+            compose.onAllNodes(hasTestTag("viewer-trail-row")).fetchSemanticsNodes().isEmpty() &&
+                applied?.mode == savedQuery.mode && applied.includeTags.toSet() == savedQuery.includeTags.toSet()
+        }
     }
 
     @Test

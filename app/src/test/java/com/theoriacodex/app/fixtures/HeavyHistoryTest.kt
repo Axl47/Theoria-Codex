@@ -19,6 +19,7 @@ class HeavyHistoryTest {
         libraryPosts = history.codices.values.flatten(),
         savedTags = emptyList(),
         savedSearches = emptyList(),
+        nowEpochMs = 0L,
         statistics = LifetimeStatistics(
             watchedBySource = mapOf(source to history.watched.size.toLong()),
             watchedByTag = history.watched.flatMap(List<String>::distinct)

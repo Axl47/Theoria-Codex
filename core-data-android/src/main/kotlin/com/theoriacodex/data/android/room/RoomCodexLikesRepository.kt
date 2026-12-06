@@ -257,6 +257,13 @@ class RoomCodexLikesRepository(
             .decodePostSnapshots(retainedPayloads, "library:${ids.joinToString("\u0000")}")
     }
 
+    override fun observeLibrarySaveDates(codexIds: Set<String>): Flow<Map<PostId, Long>> {
+        if (codexIds.isEmpty()) return flowOf(emptyMap())
+        return dao.observeLibrarySaveDates(codexIds.sorted()).map { rows ->
+            rows.mapNotNull { row -> SourceKey.parse(row.source)?.let { PostId(it, row.sourcePostId) to row.savedAtEpochMs } }.toMap()
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+
     override fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> {
         val ids = scope.codexIds.sorted()
         val key = "library-search:${scope.profileId}\u0000${ids.joinToString("\u0000")}"

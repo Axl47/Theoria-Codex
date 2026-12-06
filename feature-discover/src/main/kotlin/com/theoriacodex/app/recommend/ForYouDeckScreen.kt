@@ -39,14 +39,14 @@ import com.theoriacodex.domain.model.SourceKey
 
 class ForYouScreenConfig(
     val sortMode: SortMode,
-    val animatedOnly: Boolean,
+    val media: ForYouMedia,
     val grid: Boolean,
     val creatorBrowsingSources: Set<SourceKey>,
     val durations: FeedDurations,
     val support: TriageCardSupport,
     val isSearchSaved: (Query) -> Boolean = { false },
 ) {
-    val filtered: Boolean get() = sortMode != SortMode.NEWEST || animatedOnly
+    val filtered: Boolean get() = sortMode != SortMode.NEWEST || media != ForYouMedia.Any
 }
 
 class ForYouDeckCallbacks(
@@ -54,6 +54,7 @@ class ForYouDeckCallbacks(
     val onSelectSource: (SourceKey?) -> Unit,
     val onSelectSort: (SortMode) -> Unit,
     val onAnimatedOnlyChange: (Boolean) -> Unit,
+    val onStillsOnlyChange: (Boolean) -> Unit,
     val onResetFilters: () -> Unit,
     val onGridChange: (Boolean) -> Unit,
     val onOpenPost: (level: ForYouLevel, post: PostId, scrollOffsetHint: Int) -> Unit,
@@ -120,7 +121,8 @@ fun ForYouDeckScreen(
     }
     if (showFilters) {
         ForYouFilterSheet(
-            config, callbacks, lanes = if (onTrail) emptyList() else state.lanes, onFocusLane = owner::focusLane,
+            config, callbacks, lanes = if (onTrail) emptyList() else state.lanes, laneActions = { forYouLaneActions(it, owner) },
+            onFocusLane = owner::focusLane,
             onReset = {
                 callbacks.onResetFilters()
                 owner.warmLanes()

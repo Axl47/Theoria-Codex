@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -47,15 +48,42 @@ data class TagAffinityInputs(
     val liked: List<LikedTagDocument> = emptyList(),
     val likedCounts: Map<String, Int> = emptyMap(),
     val likes: Int = 0,
-    val interest: Map<String, Double> = emptyMap(),
-    val explicit: Set<String> = emptySet(),
+    val keptInterest: Map<String, Double> = emptyMap(),
+    val standing: Set<String> = emptySet(),
+    val searched: Map<String, Double> = emptyMap(),
     val watchedByTag: Map<SourceKey, Map<String, Long>> = emptyMap(),
     val watchedBySource: Map<SourceKey, Long> = emptyMap(),
     val watchedTagFloors: Map<SourceKey, Long> = emptyMap(),
     val keptByTag: Map<SourceKey, Map<String, Int>> = emptyMap(),
     val keptBySource: Map<SourceKey, Int> = emptyMap(),
+    val keptRecency: Map<SourceKey, Map<String, Double>> = keptByTag.mapValues { (_, tags) -> tags.mapValues { it.value.toDouble() } },
+    val keptRecencyTotals: Map<SourceKey, Double>? = null,
     val pictures: PictureEvidence = PictureEvidence(),
+    val asOfEpochMs: Long = 0L,
+    val dating: DatedEvidence? = null,
 ) {
+    val explicit: Set<String> = standing + searched.keys
+
+    val interest: Map<String, Double> =
+        (keptInterest.keys + explicit).associateWith { token -> (keptInterest[token] ?: 0.0) + EXPLICIT_WEIGHT * explicitScale(token) }
+
+    fun explicitScale(token: String): Double = if (token in standing) 1.0 else searched[token] ?: 0.0
+
+    fun agedTo(nowEpochMs: Long): TagAffinityInputs {
+        if (nowEpochMs <= asOfEpochMs) return this
+        dating?.let { return withDatedEvidence(it, nowEpochMs) }
+        val factor = recencyWeight(nowEpochMs - asOfEpochMs)
+        fun Map<String, Double>.aged() = mapValues { it.value * factor }
+        return copy(
+            keptInterest = keptInterest.aged(),
+            searched = searched.aged().qualifyingSearches(),
+            keptRecency = keptRecency.mapValues { (_, tags) -> tags.aged() },
+            keptRecencyTotals = keptRecencyTotals?.mapValues { it.value * factor },
+            pictures = pictures.copy(datedByTag = pictures.datedByTag.aged(), datedKept = pictures.datedKept?.times(factor)),
+            asOfEpochMs = nowEpochMs,
+        )
+    }
+
     fun watchedShare(source: SourceKey, token: String): Double? = share(source, watchedAtLeast(source, token))
 
     fun watchedShareAtMost(source: SourceKey, token: String): Double? = share(source, watchedAtMost(source, token))
@@ -63,9 +91,16 @@ data class TagAffinityInputs(
     fun lift(source: SourceKey, token: String): Double? {
         if (!hasHistory(source)) return null
         val keptShare = ((keptByTag[source]?.get(token) ?: 0) + LIFT_PSEUDO_COUNT) / ((keptBySource[source] ?: 0) + 1.0)
-        val watchedShare = maxOf(watchedAtMost(source, token).toDouble(), LIFT_PSEUDO_COUNT) / (watchedBySource[source] ?: 0L)
-        return keptShare / watchedShare
+        return keptShare / watchedRate(source, token)
     }
+
+    internal fun recentLift(source: SourceKey, token: String): Double {
+        val total = (keptRecencyTotals ?: keptBySource)[source]?.toDouble() ?: 0.0
+        return (keptRecency[source]?.get(token) ?: 0.0) / (total + 1.0) / watchedRate(source, token)
+    }
+
+    private fun watchedRate(source: SourceKey, token: String): Double =
+        maxOf(watchedAtMost(source, token).toDouble(), LIFT_PSEUDO_COUNT) / (watchedBySource[source] ?: 0L)
 
     private fun watchedAtMost(source: SourceKey, token: String): Long = watchedByTag[source]?.get(token) ?: watchedTagFloors[source] ?: 0L
 
@@ -90,22 +125,28 @@ data class PictureEvidence(
     val postsByTag: Map<String, Int> = emptyMap(),
     val kept: Int = 0,
     val baseRates: Map<String, Double> = emptyMap(),
+    val datedByTag: Map<String, Double> = keptByTag,
+    val datedKept: Double? = null,
 ) {
+    val recentKept: Double get() = datedKept ?: kept.toDouble()
+
     val candidates: Set<String> get() = postsByTag.filterValues { it >= MIN_KEPT_FOR_TAG }.keys
 
     companion object {
-        fun of(kept: Set<PostId>, index: PredictedTagIndex): PictureEvidence {
-            val seen = kept.filter { index[it] != null }
+        fun of(kept: Map<PostId, Double>, index: PredictedTagIndex): PictureEvidence {
+            val seen = kept.filterKeys { index[it] != null }
             if (seen.isEmpty()) return PictureEvidence()
             val scores = HashMap<String, Double>()
+            val dated = HashMap<String, Double>()
             val posts = HashMap<String, Int>()
-            for (id in seen) {
+            for ((id, weight) in seen) {
                 index.evidence(id).forEach { (token, score) ->
                     scores.merge(token, score, Double::plus)
+                    dated.merge(token, score * weight, Double::plus)
                     posts.merge(token, 1, Int::plus)
                 }
             }
-            return PictureEvidence(scores, posts, seen.size, index.baseRates)
+            return PictureEvidence(scores, posts, seen.size, index.baseRates, dated, seen.values.sum())
         }
     }
 }
@@ -128,17 +169,50 @@ fun tagAffinityInputs(
     savedTags: Collection<String>,
     savedSearches: List<SavedSearchEntry>,
     statistics: LifetimeStatistics,
+    nowEpochMs: Long,
     predicted: PredictedTagIndex = PredictedTagIndex.Empty,
-): TagAffinityInputs = keptTagEvidence(likes, libraryPosts, savedTags, savedSearches).withStatistics(statistics, predicted)
+    saveDates: Map<PostId, Long> = emptyMap(),
+): TagAffinityInputs = keptTagEvidence(likes, libraryPosts, savedTags, savedSearches, saveDates).withStatistics(statistics, predicted, nowEpochMs)
+
+internal data class KeptPost(val id: PostId, val tokens: List<String>, val atEpochMs: Long?)
+
+class DatedEvidence internal constructor(
+    internal val posts: List<KeptPost>,
+    internal val predicted: PredictedTagIndex,
+    internal val searchDays: Map<String, Long>,
+)
+
+private fun TagAffinityInputs.withDatedEvidence(dating: DatedEvidence, nowEpochMs: Long): TagAffinityInputs {
+    val weights = dating.posts.map { post -> post to (post.atEpochMs?.let { recencyWeight(nowEpochMs - it) } ?: 1.0) }
+    val keptInterest = HashMap<String, Double>()
+    val keptRecency = HashMap<SourceKey, HashMap<String, Double>>()
+    val keptRecencyTotals = HashMap<SourceKey, Double>()
+    for ((post, weight) in weights) {
+        val bySource = keptRecency.getOrPut(post.id.source, ::HashMap)
+        keptRecencyTotals.merge(post.id.source, weight, Double::plus)
+        post.tokens.forEach { token ->
+            keptInterest.merge(token, weight, Double::plus)
+            bySource.merge(token, weight, Double::plus)
+        }
+    }
+    return copy(
+        keptInterest = keptInterest,
+        searched = dating.searchDays.mapValues { (_, day) -> recencyWeight(nowEpochMs - day) }.qualifyingSearches(),
+        keptRecency = keptRecency,
+        keptRecencyTotals = keptRecencyTotals,
+        pictures = PictureEvidence.of(weights.associate { (post, weight) -> post.id to weight }, dating.predicted),
+        asOfEpochMs = nowEpochMs,
+        dating = dating,
+    )
+}
 
 private data class KeptTagEvidence(
     val liked: List<LikedTagDocument>,
     val likedCounts: Map<String, Int>,
-    val keptCounts: Map<String, Int>,
     val saved: Set<String>,
     val keptByTag: Map<SourceKey, Map<String, Int>>,
     val keptBySource: Map<SourceKey, Int>,
-    val keptIds: Set<PostId>,
+    val kept: List<KeptPost>,
 )
 
 private fun keptTagEvidence(
@@ -146,54 +220,63 @@ private fun keptTagEvidence(
     libraryPosts: List<Post>,
     savedTags: Collection<String>,
     savedSearches: List<SavedSearchEntry>,
+    saveDates: Map<PostId, Long>,
 ): KeptTagEvidence {
     val stored = libraryPosts.associateBy(Post::id)
     val likedPosts = likes.map { like ->
-        like.postId to (stored[like.postId]?.let(::trainingTagsFor).orEmpty() + like.tags).distinctBy(::normalizeMatchToken)
+        val tags = (stored[like.postId]?.let(::trainingTagsFor).orEmpty() + like.tags).distinctBy(::normalizeMatchToken)
+        KeptPost(like.postId, tags, maxOf(like.likedAtEpochMs, saveDates[like.postId] ?: like.likedAtEpochMs))
     }
-    val liked = likedPosts.map { (id, tags) -> LikedTagDocument(id.source, tags) }
+    val liked = likedPosts.map { LikedTagDocument(it.id.source, it.tokens) }
     val likedIds = likes.mapTo(HashSet(), LikedPost::postId)
-    val keptPosts = likedPosts + stored.values.filter { it.id !in likedIds }.map { it.id to trainingTagsFor(it) }
-    val kept = keptPosts.groupBy({ it.first.source }, { it.second })
+    val keptPosts = likedPosts + stored.values.filter { it.id !in likedIds }.map { KeptPost(it.id, trainingTagsFor(it), saveDates[it.id]) }
+    val bySource = keptPosts.groupBy({ it.id.source }, { it.tokens })
     return KeptTagEvidence(
         liked = liked,
         likedCounts = liked.map(LikedTagDocument::tags).tokenCounts(),
-        keptCounts = keptPosts.map { it.second }.tokenCounts(),
         saved = (savedTags + savedSearches.flatMap { it.search.query.includeTags }).map(::normalizeMatchToken).toSet(),
-        keptByTag = kept.mapValues { (_, tags) -> tags.tokenCounts() },
-        keptBySource = kept.mapValues { (_, tags) -> tags.size },
-        keptIds = keptPosts.mapTo(mutableSetOf()) { it.first },
+        keptByTag = bySource.mapValues { (_, tags) -> tags.tokenCounts() },
+        keptBySource = bySource.mapValues { (_, tags) -> tags.size },
+        kept = keptPosts.map { it.copy(tokens = it.tokens.matchTokens()) },
     )
 }
 
-private fun KeptTagEvidence.withStatistics(statistics: LifetimeStatistics, predicted: PredictedTagIndex): TagAffinityInputs {
-    val searchedTwice = statistics.searchesByTag.entries
-        .groupBy({ normalizeMatchToken(it.key.term.value) }, { it.value })
-        .filterValues { counts -> counts.max() >= MIN_SEARCHES_FOR_INTEREST }.keys
-    val explicit = (saved + searchedTwice).filterTo(mutableSetOf(), String::isNotBlank)
-    val interest = (keptCounts.keys + explicit).associateWith { token ->
-        (keptCounts[token] ?: 0) + if (token in explicit) EXPLICIT_WEIGHT else 0.0
-    }
+private fun KeptTagEvidence.withStatistics(statistics: LifetimeStatistics, predicted: PredictedTagIndex, nowEpochMs: Long): TagAffinityInputs {
+    val searchDays = statistics.searchesByTag.entries.mapNotNull { (key, count) ->
+        val day = statistics.searchedOn[key]?.takeIf { count >= MIN_SEARCHES_FOR_INTEREST } ?: return@mapNotNull null
+        normalizeMatchToken(key.term.value) to day.startEpochMs()
+    }.filter { it.first.isNotBlank() }.groupBy({ it.first }, { it.second }).mapValues { (_, days) -> days.max() }
     val watchedByTag = statistics.watchedByTag.entries.groupBy({ it.key.source }) { it }
         .mapValues { (_, entries) ->
             entries.groupingBy { normalizeMatchToken(it.key.tag) }.fold(0L) { total, entry -> total + entry.value }
         }
     return TagAffinityInputs(
-        liked, likedCounts, liked.size, interest, explicit, watchedByTag, statistics.watchedBySource, statistics.watchedTagFloors,
-        keptByTag, keptBySource, PictureEvidence.of(keptIds, predicted),
-    )
+        liked = liked,
+        likedCounts = likedCounts,
+        likes = liked.size,
+        standing = saved.filterTo(mutableSetOf(), String::isNotBlank),
+        watchedByTag = watchedByTag,
+        watchedBySource = statistics.watchedBySource,
+        watchedTagFloors = statistics.watchedTagFloors,
+        keptByTag = keptByTag,
+        keptBySource = keptBySource,
+    ).withDatedEvidence(DatedEvidence(kept, predicted, searchDays), nowEpochMs)
 }
 
+private fun Map<String, Double>.qualifyingSearches(): Map<String, Double> = filterValues { it >= MIN_EXPLICIT_SEARCH_WEIGHT }
+
 fun TagAffinityInputs.respellChosen(spell: (String) -> String?): TagAffinityInputs {
-    val chosen = explicit.toMutableSet()
-    val weights = interest.toMutableMap()
-    for (tag in explicit) {
-        val spelled = spell(tag)?.let(::normalizeMatchToken)?.takeIf { it.isNotBlank() && it != tag } ?: continue
-        chosen -= tag
-        weights.merge(tag, -EXPLICIT_WEIGHT, Double::plus)
-        if (chosen.add(spelled)) weights.merge(spelled, EXPLICIT_WEIGHT, Double::plus)
-    }
-    return copy(explicit = chosen, interest = weights)
+    fun respelled(tag: String) = spell(tag)?.let(::normalizeMatchToken)?.takeIf(String::isNotBlank) ?: tag
+    return copy(
+        standing = standing.mapTo(mutableSetOf(), ::respelled),
+        searched = searched.entries.groupingBy { respelled(it.key) }.fold(0.0) { strongest, entry -> maxOf(strongest, entry.value) },
+        dating = dating?.let { evidence ->
+            DatedEvidence(
+                evidence.posts, evidence.predicted,
+                evidence.searchDays.entries.groupBy({ respelled(it.key) }, { it.value }).mapValues { (_, days) -> days.max() },
+            )
+        },
+    )
 }
 
 class SharedTagAffinity internal constructor(
@@ -221,6 +304,7 @@ fun shareTagAffinityInputs(
     statistics: StatisticsRepository,
     predicted: Flow<PredictedTagIndex> = flowOf(PredictedTagIndex.Empty),
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    clock: () -> Long = System::currentTimeMillis,
 ): SharedTagAffinity {
     val activeProfileIds = settings.observeSettings().map { it.activeProfileId }.distinctUntilChanged()
     val byProfile = activeProfileIds.flatMapLatest { profileId ->
@@ -229,20 +313,23 @@ fun shareTagAffinityInputs(
             .map {
                 LifetimeStatistics(
                     watchedBySource = it.watchedBySource, watchedByTag = it.watchedByTag, watchedTagFloors = it.watchedTagFloors,
-                    searchesByTag = it.searchesByTag,
+                    searchesByTag = it.searchesByTag, searchedOn = it.searchedOn,
                 )
             }
             .distinctUntilChanged()
         val savedTags = settings.observeSettings()
             .map { it.favoriteTagsByProfile[profileId].orEmpty().flatMap { entry -> entry.tags } }.distinctUntilChanged()
-        val libraryPosts = codex.observeCodices().map { codices ->
+        val library = codex.observeCodices().map { codices ->
             codices.mapNotNullTo(mutableSetOf()) { entry -> entry.codexId.takeIf { id -> ProfileLibraryIds.belongsTo(id, profileId) } }
-        }.distinctUntilChanged().flatMapLatest(codex::observeLibraryPosts)
-        val kept = combine(savedTags, likes.observeLikes(profileId), libraryPosts, savedSearches.observeSavedSearches()) {
-                tags, liked, posts, searches ->
-            keptTagEvidence(liked, posts, tags, searches)
+        }.distinctUntilChanged().flatMapLatest { ids ->
+            combine(codex.observeLibraryPosts(ids), codex.observeLibrarySaveDates(ids), ::Pair)
+                .filter { (posts, saveDates) -> posts.all { it.id in saveDates } }
+        }
+        val kept = combine(savedTags, likes.observeLikes(profileId), library, savedSearches.observeSavedSearches()) {
+                tags, liked, (posts, saveDates), searches ->
+            keptTagEvidence(liked, posts, tags, searches, saveDates)
         }.distinctUntilChanged()
-        combine(kept, watched, predicted) { evidence, statistics, index -> profileId to evidence.withStatistics(statistics, index) }
+        combine(kept, watched, predicted) { evidence, statistics, index -> profileId to evidence.withStatistics(statistics, index, clock()) }
             .retryWhen { _, attempt ->
                 emit(profileId to TagAffinityInputs.Empty)
                 delay(retryDelayMs(attempt))
@@ -275,7 +362,7 @@ fun tagAffinities(post: Post, inputs: TagAffinityInputs, feedShare: Map<String, 
         .filter(String::isNotBlank)
         .distinctBy(::normalizeMatchToken)
         .map { tag -> inputs.affinity(post.id.source, tag, feedShare) }
-        .sortedByDescending(TagAffinity::score)
+        .sortedWith(compareByDescending(TagAffinity::proven).thenByDescending(TagAffinity::score))
 
 fun TagAffinityInputs.affinity(source: SourceKey, tag: String, feedShare: Map<String, Double> = emptyMap()): TagAffinity {
     val token = normalizeMatchToken(tag)
@@ -292,7 +379,7 @@ fun TagAffinityInputs.affinity(source: SourceKey, tag: String, feedShare: Map<St
     )
     val kept = keptByTag[source]?.get(token) ?: 0
     val proven = chosen || (kept >= MIN_KEPT_FOR_TAG && lift >= MIN_INFORMATIVE_LIFT)
-    val (score, worthOffering) = historyScore(source, kept, lift, chosen, proven, watched ?: 0.0)
+    val (score, worthOffering) = historyScore(source, token, kept, proven, watched ?: 0.0)
     return TagAffinity(tag, interest, score, universal, informative = offerable && worthOffering, proven = offerable && proven)
 }
 
@@ -305,21 +392,25 @@ fun TagAffinityInputs.pictureAffinity(source: SourceKey, booruToken: String, sou
     val baseRate = pictures.baseRates[booruToken] ?: 0.0
     val universal = maxOf(watched ?: 0.0, baseRate) >= UNIVERSAL_WATCHED_SHARE || posts > UNIVERSAL_LIKED_SHARE * pictures.kept
     val floor = LIFT_PSEUDO_COUNT / maxOf(watchedBySource[source] ?: 0L, MIN_WATCHED_FOR_SHARE)
-    val lift = (kept + LIFT_PSEUDO_COUNT) / (pictures.kept + 1.0) / maxOf(watchedAtMost, baseRate, floor)
+    val denominator = maxOf(watchedAtMost, baseRate, floor)
+    val lift = (kept + LIFT_PSEUDO_COUNT) / (pictures.kept + 1.0) / denominator
+    val recent = pictures.datedByTag[booruToken] ?: 0.0
+    val recentLift = recent / (pictures.recentKept + 1.0) / denominator
     val proven = !universal && !isImageTextTag(booruToken) && !isFileTag(booruToken) && pictures.kept >= MIN_KEPT_FOR_LIFT && posts >= MIN_KEPT_FOR_TAG &&
         lift >= if (watched != null) MIN_INFORMATIVE_LIFT else COLD_PICTURE_LIFT
-    return TagAffinity(sourceToken, interest = kept, score = ln(lift) * ln(1.0 + kept), universal, informative = proven, proven = proven)
+    return TagAffinity(sourceToken, interest = kept, score = evidenceScore(recentLift, recent), universal, informative = proven, proven = proven)
 }
+
+internal fun evidenceScore(recentLift: Double, recent: Double): Double = ln(maxOf(recentLift, MIN_INFORMATIVE_LIFT)) * ln(1.0 + recent)
 
 private fun TagAffinityInputs.historyScore(
     source: SourceKey,
+    token: String,
     kept: Int,
-    lift: Double,
-    chosen: Boolean,
     proven: Boolean,
     watched: Double,
 ): Pair<Double, Boolean> {
-    val score = ln(lift) * ln(1.0 + kept) + if (chosen) EXPLICIT_BONUS else 0.0
+    val score = evidenceScore(recentLift(source, token), keptRecency[source]?.get(token) ?: 0.0) + EXPLICIT_BONUS * explicitScale(token)
     if (proven) return score to true
     val tooRareToJudge = kept < MIN_KEPT_FOR_TAG && watched * (keptBySource[source] ?: 0) < MIN_KEPT_FOR_TAG
     return if (tooRareToJudge) -watched to true else score to false
@@ -330,8 +421,9 @@ fun feedTagShare(posts: List<Post>): Map<String, Double> {
     return posts.map { it.canonicalTags.ifEmpty { it.rawTags } }.tokenCounts().mapValues { (_, count) -> count.toDouble() / posts.size }
 }
 
-private fun List<List<String>>.tokenCounts(): Map<String, Int> =
-    flatMap { tags -> tags.map(::normalizeMatchToken).filter(String::isNotBlank).distinct() }.groupingBy { it }.eachCount()
+private fun List<String>.matchTokens(): List<String> = map(::normalizeMatchToken).filter(String::isNotBlank).distinct()
+
+private fun List<List<String>>.tokenCounts(): Map<String, Int> = flatMap { it.matchTokens() }.groupingBy { it }.eachCount()
 
 const val EXPLICIT_WEIGHT = 3.0
 

@@ -2,13 +2,16 @@ package com.theoriacodex.app.ui.routes
 
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.FollowedCodexFilters
 import com.theoriacodex.app.codex.FollowedCodexHeader
+import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.codex.SavedSearchActions
 import com.theoriacodex.app.codex.SavedSearchesCodexFilters
 import com.theoriacodex.app.codex.SavedSearchesCodexHeader
 import com.theoriacodex.app.ui.components.FeedView
 import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.domain.model.Post
 
 internal data class VirtualCodexUi(
     val header: @Composable (FeedView, LazyStaggeredGridState) -> Unit,
@@ -25,12 +28,13 @@ internal fun virtualCodexUi(
     onManageFollowed: () -> Unit,
     onManageSearches: () -> Unit,
     searchActions: SavedSearchActions,
+    onMoreLike: (codexId: String, name: String, posts: List<Post>) -> Unit,
 ): VirtualCodexUi? {
     state.followedOwner?.let { owner ->
         val filtersActive = restore.followedSources.isNotEmpty() || restore.followedAuthors.isNotEmpty()
         return VirtualCodexUi(
             header = { feed, grid ->
-                FollowedCodexHeader(owner, state.follows, feed, state.posts, grid, onBack, onManageFollowed)
+                FollowedCodexHeader(owner, state.follows, feed, state.posts, grid, onBack, onManageFollowed) { onMoreLike(FOLLOWED_CODEX_ID, "Followed", it) }
             },
             filters = { dismiss -> FollowedCodexFilters(state.follows, state.followAliases, restore, onChange, { dismiss(); onManageFollowed() }) },
             filtersActive = filtersActive,
@@ -44,7 +48,7 @@ internal fun virtualCodexUi(
     state.savedSearchOwner?.let { owner ->
         return VirtualCodexUi(
             header = { feed, grid ->
-                SavedSearchesCodexHeader(owner, state.savedSearches, feed, state.posts, grid, onBack, onManageSearches)
+                SavedSearchesCodexHeader(owner, state.savedSearches, feed, state.posts, grid, onBack, onManageSearches) { onMoreLike(SAVED_SEARCHES_CODEX_ID, "Searches", it) }
             },
             filters = { SavedSearchesCodexFilters(state.savedSearches, restore, onChange, searchActions) },
             filtersActive = state.savedSearches.any { it.id in restore.excludedSavedSearches },

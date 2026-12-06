@@ -222,7 +222,7 @@ private fun CodexDetailContent(
     val virtualUi = virtualCodexUi(
         state, fabRestoreState, { shell.feedFabRestoreRegistry.update(fabContext, it) },
         { shell.navController.popBackStack() }, { shell.overlays.showFollowedCreators = true },
-        { shell.overlays.showSavedSearchManagement = true }, shell.savedSearchActions,
+        { shell.overlays.showSavedSearchManagement = true }, shell.savedSearchActions, shell::moreLikeCodex,
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     CodexDetailScreen(
@@ -230,7 +230,7 @@ private fun CodexDetailContent(
         codexName = state.codex?.name,
         headerActions = CodexHeaderActions(
             onRename = { name -> commands.rename(codexId, name, CodexUndoAnchors.detail(codexId)) },
-            onOpenActions = { shell.overlays.codexActionTargetId = codexId },
+            onOpenActions = { displayed -> shell.overlays.openCodexActions(codexId, displayed) },
             onTopUpOffline = { shell.transfers.offline.makeAvailableOffline(codexId) },
         ),
         customHeader = virtualUi?.header,

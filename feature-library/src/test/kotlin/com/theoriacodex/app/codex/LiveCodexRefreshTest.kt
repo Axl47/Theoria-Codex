@@ -122,7 +122,7 @@ class LiveCodexRefreshTest {
         onSavePostToDevice = {}, onBack = {}, customHeader = { _, _ -> Text("Followed") }, liveOwner = owner,
     )
 
-    private class FakeOwner : LiveCodexFeedOwner {
+    internal class FakeOwner : LiveCodexFeedOwner {
         var refreshes = 0
         override val state = MutableStateFlow(LiveCodexFeedState())
         override val relatedState = MutableStateFlow<RelatedPostsUiState>(RelatedPostsUiState.Idle)

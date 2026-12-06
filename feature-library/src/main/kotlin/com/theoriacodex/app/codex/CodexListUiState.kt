@@ -68,4 +68,5 @@ internal data class CodexListActions(
     val actOnDelete: (String) -> Unit = {},
     val leaveLibrary: () -> Unit = {},
     val searchLibrary: (() -> Unit)? = null,
+    val moreLikeCodex: ((Codex) -> Unit)? = null,
 )

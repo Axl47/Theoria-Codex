@@ -53,7 +53,7 @@ class TriageRulesTest {
     }
 
     private val counts = TagAffinityInputs(
-        likedCounts = mapOf("cat" to 6, "sky" to 3), likes = 20, interest = mapOf("cat" to 6.0, "sky" to 3.0),
+        likedCounts = mapOf("cat" to 6, "sky" to 3), likes = 20, keptInterest = mapOf("cat" to 6.0, "sky" to 3.0),
     )
 
     @Test fun `hide candidates start with the tags the Likes carry least, in the post's order among equals (ADR 0089)`() {

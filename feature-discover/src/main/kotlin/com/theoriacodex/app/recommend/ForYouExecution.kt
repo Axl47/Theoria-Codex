@@ -1,25 +1,56 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.feed.FeedCursor
+import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 data class ForYouFeedRequest(
     val settings: AppSettings,
     val availableSources: List<SourceKey>,
     val selectedSource: SourceKey?,
     val sortMode: SortMode,
-    val animatedOnly: Boolean = false,
+    val media: ForYouMedia = ForYouMedia.Any,
+    val codex: CodexLaneSeed? = null,
 )
 
-data class ForYouLane(val source: SourceKey, val tags: List<String>, val cursor: FeedCursor) {
-    val id: String get() = "${source.id}:${tags.sorted().joinToString("+")}"
+enum class ForYouMedia(internal val key: String) {
+    Any("false"),
+    Animated("true"),
+    Stills("stills"),
+    ;
 
-    val label: String get() = tags.joinToString(" + ") { it.replace('_', ' ') }
+    fun admits(post: Post): Boolean = when (this) {
+        Any -> true
+        Animated -> isAnimatedPost(post)
+        Stills -> !isAnimatedPost(post)
+    }
+
+    companion object {
+        fun of(animatedOnly: Boolean, stillsOnly: Boolean): ForYouMedia = when {
+            stillsOnly -> Stills
+            animatedOnly -> Animated
+            else -> Any
+        }
+    }
+}
+
+data class ForYouLane(
+    val source: SourceKey,
+    val tags: List<String>,
+    val cursor: FeedCursor,
+    val codexId: String? = null,
+    val codexName: String? = null,
+) {
+    val id: String get() = "${codexId?.let { "codex:$it:" }.orEmpty()}${source.id}:${tags.sorted().joinToString("+")}"
+
+    val label: String get() = codexName ?: tags.joinToString(" + ") { it.replace('_', ' ') }
 }
 
 interface ForYouRouteEngine {
@@ -30,10 +61,18 @@ interface ForYouRouteEngine {
     suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult
     suspend fun resolvePost(postId: PostId): Post?
 
+    val codexSeeds: StateFlow<CodexLaneSeed?> get() = NO_CODEX_SEEDS
+
+    fun takeCodexSeed(profileId: String): CodexLaneSeed? = null
+
     suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = emptyList()
 
     suspend fun rememberDeck(request: ForYouFeedRequest, posts: List<Post>) = Unit
 }
 
+internal fun ForYouFeedRequest.blocked() = settings.forYouBlacklistByProfile[settings.activeProfileId].orEmpty()
+
 internal fun ForYouFeedRequest.deckKey(): String =
-    listOf(settings.activeProfileId, selectedSource?.id.orEmpty(), sortMode.name, animatedOnly.toString()).joinToString("|")
+    listOf(settings.activeProfileId, selectedSource?.id.orEmpty(), sortMode.name, media.key).joinToString("|")
+
+private val NO_CODEX_SEEDS = MutableStateFlow<CodexLaneSeed?>(null)

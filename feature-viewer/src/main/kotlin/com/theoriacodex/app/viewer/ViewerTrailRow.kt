@@ -1,20 +1,14 @@
 package com.theoriacodex.app.viewer
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import com.theoriacodex.app.tags.TagActionMenu
 import com.theoriacodex.app.tags.TagChipAction
 import com.theoriacodex.app.tags.rememberSavedTagAction
@@ -37,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.creator.creatorProfileActions
 import com.theoriacodex.app.recommend.LocalTagAffinityInputs
+import com.theoriacodex.app.recommend.TagAffinityInputs
 import com.theoriacodex.app.recommend.feedTagShare
 import com.theoriacodex.app.recommend.tagAffinities
 import com.theoriacodex.app.related.LocalLibraryLikenessReady
@@ -73,19 +68,14 @@ internal fun ViewerTrailRow(
     val librarySimilar = rememberLibrarySimilarFork(forks, post, onInteraction)?.takeIf { onlineSimilar }
     val affinity by LocalTagAffinityInputs.current.collectAsStateWithLifecycle()
     val feedShare = remember(levelPosts) { feedTagShare(levelPosts) }
-    val chips = remember(post, affinity, feedShare, trail, similarSupported, creatorBrowsingSources, opener) {
-        if (opener == TrailOpener.None) emptyList() else trailForks(
-            creatorProfileActions(post, creatorBrowsingSources).firstNotNullOfOrNull { it.profile },
-            similarSupported,
-            tagAffinities(post, affinity, feedShare),
-            trail.levelQuery?.includeTags.orEmpty(),
-        ).filterNot { it.request(post, trail.levelQuery).trailKey() == trail.levelTrailKey }
-    }
+    val chips = rememberTrailChips(post, trail, creatorBrowsingSources, opener, similarSupported, affinity, feedShare)
     val active = forks.busy ?: forks.failed
     val shown = if (active == null || chips.any { it.key == active.key }) chips else listOf(active) + chips
     val crumbs = trail.crumbs.takeIf { it.size > 1 }.orEmpty()
     val canAdd = opener != TrailOpener.None
-    if (crumbs.isEmpty() && shown.isEmpty() && !canAdd) return
+    val searchActions = LocalTrailSearchActions.current
+    val searchQuery = trail.searchQuery(searchActions)
+    if (crumbs.isEmpty() && shown.isEmpty() && !canAdd && searchQuery == null) return
     var adding by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     ScrollActiveChipIntoView(listState, active, forks.failed, shown, crumbs.size)
@@ -93,19 +83,24 @@ internal fun ViewerTrailRow(
         onInteraction()
         forks.open(chip, post.id) { opener.openTrail(chip.request(post, trail.levelQuery)) }
     }
-    LazyRow(
-        modifier.fillMaxWidth().testTag("viewer-trail-row"),
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(TrailChipGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        itemsIndexed(crumbs) { index, crumb -> ViewerTrailCrumb(crumb, index, crumbs, trail, forks) }
-        items(shown, key = { it.key }) { chip ->
-            val more = listOfNotNull(librarySimilar?.let { TagChipAction(LIBRARY_SIMILAR_ACTION, it) }.takeIf { chip == TrailFork.Similar })
-            ViewerForkChip(chip, post.id.source, forks, more) { start(chip) }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (searchQuery != null) ViewerTrailSearchButtons(searchQuery, searchActions, onInteraction)
+        LazyRow(
+            Modifier.weight(1f).testTag("viewer-trail-row"),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(TrailChipGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(crumbs) { index, crumb -> ViewerTrailCrumb(crumb, index, crumbs, trail, forks) }
+            items(shown, key = { it.key }) { chip ->
+                val more = listOfNotNull(librarySimilar?.let { TagChipAction(LIBRARY_SIMILAR_ACTION, it) }.takeIf { chip == TrailFork.Similar })
+                ViewerForkChip(chip, post.id.source, forks, more) { start(chip) }
+            }
+            if (canAdd) item(key = "add") {
+                ViewerTrailIconButton(Icons.Default.Add, "Add tag", "viewer-trail-add", enabled = forks.busy == null) { onInteraction(); adding = true }
+            }
         }
-        if (canAdd) item(key = "add") { ViewerAddTagChip(enabled = forks.busy == null) { onInteraction(); adding = true } }
     }
     if (adding) {
         HoldChrome(forks)
@@ -114,6 +109,27 @@ internal fun ViewerTrailRow(
         }
     }
 }
+
+@Composable
+private fun rememberTrailChips(
+    post: Post,
+    trail: ViewerTrail,
+    creatorBrowsingSources: Set<SourceKey>,
+    opener: TrailOpener,
+    similarSupported: Boolean,
+    affinity: TagAffinityInputs,
+    feedShare: Map<String, Double>,
+) = remember(post, affinity, feedShare, trail, similarSupported, creatorBrowsingSources, opener) {
+    if (opener == TrailOpener.None) emptyList() else trailForks(
+        creatorProfileActions(post, creatorBrowsingSources).firstNotNullOfOrNull { it.profile },
+        similarSupported,
+        tagAffinities(post, affinity, feedShare),
+        trail.levelQuery?.includeTags.orEmpty(),
+    ).filterNot { it.request(post, trail.levelQuery).trailKey() == trail.levelTrailKey }
+}
+
+private fun ViewerTrail.searchQuery(actions: TrailSearchActions) =
+    levelQuery.takeIf { crumbs.lastOrNull()?.tag != null && actions != TrailSearchActions.None }
 
 @Composable
 private fun ScrollActiveChipIntoView(listState: LazyListState, active: TrailFork?, failed: TrailFork?, shown: List<TrailFork>, before: Int) {
@@ -183,21 +199,6 @@ private fun HoldChrome(forks: ViewerTrailForks) {
     DisposableEffect(forks) {
         val release = forks.holdChrome()
         onDispose { release() }
-    }
-}
-
-@Composable
-private fun ViewerAddTagChip(enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(ViewerVeil.Capsule)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .testTag("viewer-trail-add"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Default.Add, contentDescription = "Add tag", tint = Color.White, modifier = Modifier.size(18.dp))
     }
 }
 
