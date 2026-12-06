@@ -12,6 +12,16 @@ private val EXTENSIONS = mapOf(
     "image/bmp" to "bmp",
     "video/mp4" to "mp4",
     "video/webm" to "webm",
+    "video/x-matroska" to "mkv",
+    "video/mp2t" to "ts",
+    "video/iso.segment" to "m4s",
+    "audio/aac" to "aac",
+    "application/vnd.apple.mpegurl" to "m3u8",
+    "application/x-mpegurl" to "m3u8",
+    "text/vtt" to "vtt",
+    "application/x-subrip" to "srt",
+    "text/x-ssa" to "ass",
+    "application/ttml+xml" to "ttml",
 )
 
 private val ADDRESS_EXTENSION = Regex("[A-Za-z0-9]{1,8}")

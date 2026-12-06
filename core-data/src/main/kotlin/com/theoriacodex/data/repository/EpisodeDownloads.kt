@@ -1,0 +1,316 @@
+package com.theoriacodex.data.repository
+
+import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.MediaTrack
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.playable
+import com.theoriacodex.domain.series.EntryMedia
+import java.io.File
+import java.io.IOException
+import java.util.IdentityHashMap
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal class EpisodeDownloads(
+    private val store: OfflineMediaStore,
+    private val transport: SeriesTransport,
+    private val retryDelay: Duration,
+) {
+    suspend fun save(
+        owner: String,
+        first: List<MediaStream>,
+        post: (List<ImageRef>) -> Post,
+        dataSaver: Boolean,
+        resolve: suspend () -> List<MediaStream>,
+        onProgress: suspend (Float?) -> Unit,
+    ) {
+        var streams = first
+        var reresolved = false
+        while (true) {
+            try {
+                return Attempt(owner, post, dataSaver, reresolved, Progress(onProgress)).first(streams)
+            } catch (error: HttpStatusException) {
+                if (!error.expired || reresolved) throw error
+            }
+            reresolved = true
+            streams = resolve()
+        }
+    }
+
+    private inner class Attempt(
+        val owner: String,
+        val post: (List<ImageRef>) -> Post,
+        val dataSaver: Boolean,
+        val reresolved: Boolean,
+        val progress: Progress,
+    ) {
+        suspend fun first(streams: List<MediaStream>) {
+            val saved = streams.playable().filterNot { it.isDash() }.any { stream -> skippable { saveStream(stream) } }
+            if (!saved) throw ChapterUnavailable("This episode can't be downloaded")
+        }
+
+        private suspend fun saveStream(stream: MediaStream) {
+            if (stream.isHls()) return saveHls(stream, null)
+            try {
+                saveProgressive(stream)
+            } catch (playlist: TurnedOutPlaylist) {
+                saveHls(stream, playlist.body)
+            }
+        }
+
+        private suspend fun skippable(block: suspend () -> Unit): Boolean = try {
+            block()
+            true
+        } catch (_: NotDownloadable) {
+            false
+        } catch (_: BodyTooLarge) {
+            false
+        }
+
+        private suspend fun saveProgressive(stream: MediaStream) {
+            val subtitles = subtitles(stream)
+            val video = ImageRef(url = null, localPath = null, mime = null, label = stream.label)
+            val tasks = IdentityHashMap<ImageRef, suspend (File) -> String>()
+            tasks[video] = { file -> progressive(stream, file) }
+            save(listOf(video), subtitles, tasks, parallel = 1)
+        }
+
+        private suspend fun progressive(stream: MediaStream, file: File): String {
+            val fetched = retried {
+                file.delete()
+                transport.file(stream.url, stream.headers, file) { done, total ->
+                    if (done == 0L && total != null && total + SPACE_MARGIN_BYTES > transport.freeBytes()) throw NoSpaceLeft()
+                    progress.report(total?.takeIf { it > 0L }?.let { done.toFloat() / it })
+                }
+            }
+            val head = file.head(HEAD_BYTES)
+            if (head.decodeToString().startsWith(PLAYLIST_TAG)) {
+                if (file.length() > PLAYLIST_MAX_BYTES) throw NotDownloadable()
+                throw TurnedOutPlaylist(FetchedText(fetched.url, file.readBytes()))
+            }
+            val mime = containerMime(head) ?: throw NotDownloadable()
+            val tracks = transport.tracks(file)
+            if (!tracks.video || (!tracks.audio && stream.audioTracks.isNotEmpty())) throw NotDownloadable()
+            return mime
+        }
+
+        private suspend fun saveHls(stream: MediaStream, body: FetchedText?) {
+            val first = body ?: retried { transport.text(stream.url, stream.headers, PLAYLIST_MAX_BYTES) }
+            val (choice, video, audio) = when (val parsed = transport.playlist(first.text, first.url) ?: throw NotDownloadable()) {
+                is HlsMedia -> Triple(null, parsed, null)
+                is HlsMultivariant -> {
+                    val choice = chooseVariant(parsed, dataSaver) ?: throw NotDownloadable()
+                    Triple(choice, media(stream, choice.video), choice.audio?.url?.let { media(stream, it) })
+                }
+            }
+            if (!video.downloadable() || (audio != null && !audio.downloadable())) throw NotDownloadable()
+            val subtitles = subtitles(stream)
+            val layout = hlsLayout(choice, video, audio)
+            val playlists = layout.playlists.mapIndexed { index, _ ->
+                ImageRef(url = null, localPath = null, mime = HLS_MIME, label = stream.label.takeIf { index == 0 })
+            }
+            val files = layout.files.map { ImageRef(url = null, localPath = null, mime = it.mime) }
+            val tasks = IdentityHashMap<ImageRef, suspend (File) -> String>()
+            playlists.forEachIndexed { index, ref -> tasks[ref] = { file -> file.writeText(layout.playlists[index]); HLS_MIME } }
+            val keys = Keys(stream)
+            val done = AtomicInteger()
+            progress.report(0f)
+            files.forEachIndexed { index, ref ->
+                val part = layout.files[index]
+                tasks[ref] = { file ->
+                    segment(stream, part, file, keys)
+                    progress.report(done.incrementAndGet().toFloat() / files.size)
+                    part.mime
+                }
+            }
+            save(playlists + files, subtitles, tasks, parallel = PARALLEL_SEGMENTS)
+        }
+
+        private suspend fun media(stream: MediaStream, url: String): HlsMedia {
+            val text = retried { transport.text(url, stream.headers, PLAYLIST_MAX_BYTES) }
+            return transport.playlist(text.text, text.url) as? HlsMedia ?: throw NotDownloadable()
+        }
+
+        private suspend fun segment(stream: MediaStream, part: HlsFile, file: File, keys: Keys) {
+            val (url, range, key, sequence) = when (part) {
+                is HlsFile.Init -> Quad(part.init.url, part.init.range, part.init.key, 0L)
+                is HlsFile.Segment -> Quad(part.segment.url, part.segment.range, part.segment.key, part.segment.sequence)
+            }
+            retried {
+                file.delete()
+                if (key == null) {
+                    transport.file(url, stream.headers, file, range)
+                } else {
+                    val raw = File(file.parentFile, "${file.name}.encrypted").apply { delete() }
+                    transport.file(url, stream.headers, raw, range)
+                    decryptAes128(raw, file, keys.bytes(key.url), hlsIv(key.iv, sequence))
+                    raw.delete()
+                }
+            }
+        }
+
+        private suspend fun subtitles(stream: MediaStream): List<Subtitle> {
+            var total = 0L
+            val kept = mutableListOf<Subtitle>()
+            val tracks = stream.subtitles.filter { it.url.isNotBlank() }
+            if (tracks.size > MAX_SUBTITLES) Diagnostics.report("series", "Only the first $MAX_SUBTITLES subtitles of an episode are saved")
+            for (track in tracks.take(MAX_SUBTITLES)) {
+                val fetched = try {
+                    retried { transport.text(track.url, stream.headers, SUBTITLE_MAX_BYTES) }
+                } catch (error: HttpStatusException) {
+                    if (error.expired && reresolved) continue else throw error
+                } catch (_: BodyTooLarge) {
+                    Diagnostics.report("series", "A subtitle was too large to save")
+                    continue
+                }
+                val mime = subtitleMime(fetched.bytes, track.url, fetched.url) ?: continue
+                if (total + fetched.bytes.size > SUBTITLES_MAX_BYTES) {
+                    Diagnostics.report("series", "An episode's subtitles were too large to save in full")
+                    break
+                }
+                total += fetched.bytes.size
+                kept += Subtitle(track, mime, fetched.bytes)
+            }
+            return kept
+        }
+
+        private suspend fun save(media: List<ImageRef>, subtitles: List<Subtitle>, tasks: IdentityHashMap<ImageRef, suspend (File) -> String>, parallel: Int) {
+            val subtitleRefs = subtitles.map { subtitle ->
+                ImageRef(url = null, localPath = null, mime = subtitle.mime, label = subtitle.track.label).also { ref ->
+                    tasks[ref] = { file -> file.writeBytes(subtitle.bytes); subtitle.mime }
+                }
+            }
+            val refs = media + subtitleRefs
+            store.save(post(refs), refs, owner, parallel = parallel) { ref, file ->
+                spaceChecked(transport) { checkNotNull(tasks[ref]).invoke(file) }
+            }
+        }
+
+        private suspend fun <T> retried(block: suspend () -> T): T = downloadAttempts(retryDelay, ::retryableDownloadFailure, block)
+    }
+
+    private inner class Keys(private val stream: MediaStream) {
+        private val lock = Mutex()
+        private val keys = HashMap<String, ByteArray>()
+
+        suspend fun bytes(url: String): ByteArray = lock.withLock {
+            keys[url] ?: downloadAttempts(retryDelay, ::retryableDownloadFailure) { transport.text(url, stream.headers, KEY_MAX_BYTES) }.bytes
+                .also { if (it.size != AES_KEY_BYTES) throw NotDownloadable() }
+                .also { keys[url] = it }
+        }
+    }
+
+    private class Progress(private val onProgress: suspend (Float?) -> Unit) {
+        private val lock = Mutex()
+        private var started = false
+        private var reported: Float? = null
+
+        suspend fun report(fraction: Float?) = lock.withLock {
+            val last = reported
+            if (started && fraction == null && last == null) return@withLock
+            if (started && fraction != null && last != null && fraction - last < PROGRESS_STEP && fraction < 1f) return@withLock
+            started = true
+            reported = fraction
+            onProgress(fraction)
+        }
+    }
+
+    private data class Quad(val url: String, val range: LongRange?, val key: HlsKey?, val sequence: Long)
+
+    private class Subtitle(val track: MediaTrack, val mime: String, val bytes: ByteArray)
+
+    private class TurnedOutPlaylist(val body: FetchedText) : IOException("The stream is a playlist")
+
+    companion object {
+        const val SPACE_MARGIN_BYTES = 64L * 1024 * 1024
+        const val MAX_SUBTITLES = 12
+        const val SUBTITLE_MAX_BYTES = 2 * 1024 * 1024
+        const val SUBTITLES_MAX_BYTES = 8L * 1024 * 1024
+        const val PLAYLIST_MAX_BYTES = 4 * 1024 * 1024
+        private const val KEY_MAX_BYTES = 64
+        private const val AES_KEY_BYTES = 16
+        private const val HEAD_BYTES = 64
+        private const val PARALLEL_SEGMENTS = 3
+        private const val PROGRESS_STEP = 0.01f
+        private const val PLAYLIST_TAG = "#EXTM3U"
+    }
+}
+
+internal class NotDownloadable : IOException("This stream can't be downloaded")
+
+internal suspend fun <T> spaceChecked(transport: SeriesTransport, block: suspend () -> T): T = try {
+    block()
+} catch (error: LocalWriteFailed) {
+    if (transport.freeBytes() < EpisodeDownloads.SPACE_MARGIN_BYTES) throw NoSpaceLeft() else throw error
+}
+
+internal suspend fun <T> downloadAttempts(retryDelay: Duration, retryable: (Throwable) -> Boolean, block: suspend () -> T): T {
+    repeat(DOWNLOAD_ATTEMPTS - 1) { attempt ->
+        runCatchingExceptionsPreservingCancellation { return block() }.onFailure { error -> if (!retryable(error)) throw error }
+        delay(retryDelay * (attempt + 1))
+    }
+    return block()
+}
+
+internal const val DOWNLOAD_ATTEMPTS = 3
+
+internal fun retryableDownloadFailure(error: Throwable): Boolean = when (error) {
+    is HttpStatusException -> !error.expired
+    is LocalWriteFailed, is NoSpaceLeft, is NotDownloadable, is BodyTooLarge, is ChapterUnavailable -> false
+    else -> true
+}
+
+private fun MediaStream.isHls(): Boolean =
+    mime?.lowercase(Locale.ROOT)?.let { it == HLS_MIME || it == "application/x-mpegurl" || it == "audio/mpegurl" } == true || url.addressPath().endsWith(".m3u8")
+
+private fun MediaStream.isDash(): Boolean = mime?.lowercase(Locale.ROOT) == "application/dash+xml" || url.addressPath().endsWith(".mpd")
+
+private fun String.addressPath(): String = substringBefore('#').substringBefore('?').lowercase(Locale.ROOT)
+
+private fun File.head(bytes: Int): ByteArray = inputStream().use { input -> input.readNBytes(bytes) }
+
+internal fun containerMime(head: ByteArray): String? {
+    if (head.size >= 8 && head.copyOfRange(4, 8).decodeToString() == "ftyp") return "video/mp4"
+    if (head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()) {
+        return if ("webm" in head.decodeToString()) "video/webm" else "video/x-matroska"
+    }
+    if (head.isNotEmpty() && head[0] == TS_SYNC) return "video/mp2t"
+    return null
+}
+
+private const val TS_SYNC: Byte = 0x47
+
+private val SUBTITLE_EXTENSIONS = mapOf("vtt" to "text/vtt", "srt" to "application/x-subrip", "ass" to "text/x-ssa", "ssa" to "text/x-ssa", "ttml" to "application/ttml+xml")
+private val SRT_START = Regex("""^\s*\d+\s*\r?\n\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->""")
+
+internal fun subtitleMime(bytes: ByteArray, vararg urls: String): String? {
+    val text = bytes.copyOfRange(0, minOf(bytes.size, SNIFF_CHARS)).decodeToString().removePrefix("﻿")
+    val trimmed = text.trimStart()
+    return when {
+        trimmed.startsWith("WEBVTT") -> "text/vtt"
+        SRT_START.containsMatchIn(text) -> "application/x-subrip"
+        trimmed.startsWith("[Script Info]", ignoreCase = true) -> "text/x-ssa"
+        trimmed.startsWith("<?xml") && "<tt" in trimmed || trimmed.startsWith("<tt") -> "application/ttml+xml"
+        else -> urls.firstNotNullOfOrNull { SUBTITLE_EXTENSIONS[it.addressPath().substringAfterLast('.', "")] }
+    }
+}
+
+private const val SNIFF_CHARS = 512
+
+private val SUBTITLE_MIMES = SUBTITLE_EXTENSIONS.values.toSet()
+
+fun offlineEntryMedia(media: List<ImageRef>): EntryMedia {
+    val playable = media.firstOrNull()?.takeIf { it.isPlayableFile() } ?: return EntryMedia.Pages(media)
+    val subtitles = media.filter { it.mime in SUBTITLE_MIMES }.mapNotNull { ref -> ref.localPath?.let { MediaTrack(it, ref.label.orEmpty()) } }
+    val stream = MediaStream(url = checkNotNull(playable.localPath), label = playable.label.orEmpty(), mime = playable.mime, subtitles = subtitles)
+    return EntryMedia.Streams(listOf(stream))
+}
+
+private fun ImageRef.isPlayableFile(): Boolean = !localPath.isNullOrBlank() && mime?.let { it.startsWith("video/") || it == HLS_MIME } == true

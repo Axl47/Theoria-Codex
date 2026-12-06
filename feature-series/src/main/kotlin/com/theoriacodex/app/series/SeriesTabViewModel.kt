@@ -256,7 +256,7 @@ class SeriesTabViewModel(
 
     fun canDownload(item: FollowedSeries): Boolean {
         val id = item.series.id
-        return download != null && id.source.seriesKind == SeriesKind.MANGA && state.value.sources.orEmpty().any { it.key == id.source }
+        return download != null && state.value.sources.orEmpty().any { it.key == id.source }
     }
 
     fun download(id: SeriesId, choice: DownloadChoice) {

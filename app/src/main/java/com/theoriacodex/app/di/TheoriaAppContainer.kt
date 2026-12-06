@@ -20,6 +20,7 @@ import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.OfflineAwareCacheRepository
 import com.theoriacodex.app.media.OfflineMediaAcquisition
 import com.theoriacodex.app.media.OfflineMediaCoordinator
+import com.theoriacodex.app.media.SeriesHttpTransport
 import com.theoriacodex.app.media.PostDownloads
 import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.pictureHashAt
@@ -156,7 +157,6 @@ import com.theoriacodex.app.series.keepSeriesUpdatesScheduled
 import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.series.clearIdleWaitingNotices
 import com.theoriacodex.data.checks.UnitAlerts
-import com.theoriacodex.app.series.downloadChapterPage
 import com.theoriacodex.data.repository.SeriesDownloads
 
 data class DataDependencies(
@@ -449,9 +449,10 @@ internal class DefaultTheoriaAppContainer(
             repository = repository,
             source = host::source,
             covers = host.covers,
-            fetch = { url, file -> downloadChapterPage(url, file, httpClients.downloads) },
+            transport = SeriesHttpTransport(httpClients.downloads, storageDirectory),
             scheduler = SeriesDownloadScheduler(appContext) { settingsRepository.observeSettings().first().cache },
             deleteAfterReading = { settingsRepository.observeSettings().first().seriesDeleteAfterReading },
+            downloadQuality = { settingsRepository.observeSettings().first().cache.downloadQuality },
         )
         SeriesDependencies(
             repository, host::sources, host::source, host.extensions, host.repos(httpClients.shared), downloads, scope = durableStoreScope, covers = host.covers,

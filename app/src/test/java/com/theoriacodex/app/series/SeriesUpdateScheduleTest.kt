@@ -160,8 +160,8 @@ class SeriesUpdateScheduleTest {
         assertEquals("Chapter 5 could not be downloaded", posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(SeriesLink(id), seriesLinkOfUri(checkNotNull(shadowOf(posted.contentIntent).savedIntent.data)))
         val across = listOf(ChapterName(id, "Title", "Chapter 5"), ChapterName(other, "Other", "Chapter 2"))
-        assertEquals(ChaptersNotice("2 chapters could not be downloaded", null, null), failedNotice(across, locked = false))
-        assertEquals(ChaptersNotice("Title", "2 chapters waiting · Extension unavailable", id), waitingNotice(2, Series(id, "Title"), locked = false))
+        assertEquals(ChaptersNotice("2 downloads failed", null, null), failedNotice(across, locked = false))
+        assertEquals(ChaptersNotice("Title", "2 downloads waiting · Extension unavailable", id), waitingNotice(2, Series(id, "Title"), locked = false))
     }
 
     @Test

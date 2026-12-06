@@ -150,6 +150,8 @@ data class ImageRefStorageRecord(
     val isAnimated: Boolean? = null,
     @SerialName("thumbnailUrl")
     val thumbnailUrl: String? = null,
+    @SerialName("label")
+    val label: String? = null,
 )
 
 object PostStorageCodec {
@@ -262,6 +264,7 @@ object PostStorageCodec {
             isAnimated = ref.isAnimated,
             videoVariants = ref.videoVariants.encodeVideoVariants(),
             thumbnailUrl = ref.thumbnailUrl,
+            label = ref.label,
         )
     }
 
@@ -296,6 +299,7 @@ private fun ImageRefStorageRecord.toDomain(source: SourceKey): ImageRef {
         videoVariants = videoVariants.decodeVideoVariants(),
         thumbnailUrl = thumbnailUrl,
         fallbackUrls = fallbackUrls.orEmpty(),
+        label = label,
     ).legacyCopiesIf(fallbackUrls == null, source)
 }
 

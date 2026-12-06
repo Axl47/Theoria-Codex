@@ -9,14 +9,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
-import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.app.media.appLockEnabled
-import com.theoriacodex.app.media.UnsupportedMediaException
-import com.theoriacodex.app.media.decodableImageType
-import com.theoriacodex.app.media.downloadMediaFile
 import com.theoriacodex.data.repository.CacheSettings
-import com.theoriacodex.data.repository.ChapterUnavailable
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.DrainProgress
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
@@ -34,22 +29,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-
-internal suspend fun downloadChapterPage(url: String, file: File, client: OkHttpClient): String {
-    try {
-        downloadMediaFile(url, emptyMap(), file, client = client)
-    } catch (error: MediaHttpException) {
-        if (error.code == HTTP_NOT_FOUND || error.code == HTTP_GONE) throw ChapterUnavailable("A page is gone")
-        throw error
-    } catch (_: UnsupportedMediaException) {
-        throw ChapterUnavailable("A page is not an image")
-    }
-    return decodableImageType(file) ?: throw ChapterUnavailable("A page is not an image")
-}
-
-private const val HTTP_NOT_FOUND = 404
-private const val HTTP_GONE = 410
 
 internal class SeriesDownloadScheduler(
     private val context: Context,

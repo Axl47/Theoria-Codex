@@ -4,6 +4,7 @@ import com.theoriacodex.app.ui.sourceFailureDetail
 import com.theoriacodex.data.repository.ChapterDownload
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.EntryProgressRestore
+import com.theoriacodex.data.repository.FakeSeriesTransport
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
@@ -330,7 +331,7 @@ class SeriesPageViewModelTest {
     }
 
     @Test
-    fun anAnimeOffersNoDownloads() = runTest {
+    fun anAnimeOffersDownloadsLikeAMangaButNoAutomaticOnes() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         fun page(source: String): SeriesPageViewModel {
             val id = SeriesId(SourceKey.parseOrThrow(source), "/title/1")
@@ -338,7 +339,18 @@ class SeriesPageViewModelTest {
         }
 
         assertTrue(page("custom_mihon_7").canDownload)
-        assertFalse(page("custom_aniyomi_7").canDownload)
+        assertTrue(page("custom_aniyomi_7").canDownload)
+
+        val anime = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/title/1")
+        val followed = StoredSeries(Series(anime, "Title"), followed = true)
+        val states = flowOf(mapOf("/e/1" to ChapterDownload.OnDevice))
+        val viewModel = SeriesPageViewModel(anime, Restored(followed, emptyList()), { emptyList() }, downloadStates = states, ioDispatcher = StandardTestDispatcher(testScheduler))
+        val collecting = launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        assertEquals(states.first(), viewModel.state.value.downloads)
+        assertFalse(viewModel.state.value.offersDownloadNew)
+        assertTrue(SeriesPageState(stored = followed).offersDownloadNew)
+        collecting.cancel()
     }
 
     @Test
@@ -419,7 +431,7 @@ class SeriesPageViewModelTest {
         files = AtomicJsonFileStore(io),
         source = { null },
         covers = SeriesCovers.Stored,
-        fetch = { _, _ -> error("Nothing downloads") },
+        transport = FakeSeriesTransport(),
         scheduler = object : DownloadScheduler {
             override suspend fun schedule(automatic: Boolean) = Unit
             override suspend fun ensureScheduled(automatic: Boolean) = Unit

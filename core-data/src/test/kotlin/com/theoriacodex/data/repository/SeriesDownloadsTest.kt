@@ -1,27 +1,23 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.AtomicJsonFileStore
-import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.MediaTrack
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.Series
-import com.theoriacodex.domain.series.SeriesEntries
 import com.theoriacodex.domain.series.SeriesEntry
-import com.theoriacodex.domain.series.SeriesFilter
 import com.theoriacodex.domain.series.SeriesId
-import com.theoriacodex.domain.series.SeriesPage
-import com.theoriacodex.domain.series.SeriesSource
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -128,13 +124,13 @@ class SeriesDownloadsTest {
         val attempts = mutableMapOf<String, Int>()
         harness.onFetch = { url ->
             val attempt = attempts.merge(url, 1, Int::plus)!!
-            if (url == "$PAGES/c1/1" && attempt < SeriesDownloads.PAGE_ATTEMPTS || url == "$PAGES/c2/1") throw IOException("Lost")
+            if (url == "$PAGES/c1/1" && attempt < DOWNLOAD_ATTEMPTS || url == "$PAGES/c2/1") throw IOException("Lost")
         }
         harness.downloads.download(id, listOf("/c1", "/c2", "/c3"))
 
         assertEquals(DrainResult(downloaded = 1, retry = true), harness.downloads.drain(automatic = false))
-        assertEquals(SeriesDownloads.PAGE_ATTEMPTS, attempts["$PAGES/c1/1"])
-        assertEquals(SeriesDownloads.PAGE_ATTEMPTS, attempts["$PAGES/c2/1"])
+        assertEquals(DOWNLOAD_ATTEMPTS, attempts["$PAGES/c1/1"])
+        assertEquals(DOWNLOAD_ATTEMPTS, attempts["$PAGES/c2/1"])
         assertEquals(
             mapOf("/c1" to ChapterDownload.OnDevice, "/c2" to ChapterDownload.Queued(null), "/c3" to ChapterDownload.Queued(null)),
             harness.downloads.states(id).first(),
@@ -201,10 +197,54 @@ class SeriesDownloadsTest {
         assertEquals(mapOf("/c3" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
     }
 
-    @Test fun `an entry its source answers with streams fails rather than downloading nothing`() = runTest {
+    @Test fun `an episode saves its direct file and subtitle and opens offline as a stream, where the base failed it as unavailable (ADR 0252)`() = runTest {
+        val harness = Harness(this)
+        val subtitle = MediaTrack("https://video.test/en.vtt", "English")
+        val stream = MediaStream("https://video.test/1.mp4", "1080p", headers = mapOf("Referer" to "https://site.test"), subtitles = listOf(subtitle))
+        harness.transport.bodies[stream.url] = FakeSeriesTransport.MP4
+        harness.transport.bodies[subtitle.url] = "WEBVTT\n\n00:00.000 --> 00:01.000\nHi\n".encodeToByteArray()
+        harness.mediaOf = { entry -> if (entry.address == "/c1") EntryMedia.Streams(listOf(stream)) else EntryMedia.Pages(twoPages(entry)) }
+        harness.downloads.download(id, listOf("/c1"))
+
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = false))
+        val offline = (offlineEntryMedia(checkNotNull(harness.downloads.chapter(id, "/c1")).media) as EntryMedia.Streams).streams.single()
+        assertTrue(offline.url.endsWith(".mp4"))
+        assertEquals("1080p", offline.label)
+        assertEquals(emptyMap<String, String>(), offline.headers)
+        assertEquals(listOf("English"), offline.subtitles.map { it.label })
+        assertTrue(offline.subtitles.single().url.endsWith(".vtt"))
+    }
+
+    @Test fun `a request made while cancel all waits for a failing fetch survives that fetch's cleanup, where the base dropped the equal request (ADR 0027)`() = runTest {
+        val harness = Harness(this)
+        val gate = CompletableDeferred<Unit>()
+        var full = true
+        harness.onFetch = { url ->
+            if (full && url.startsWith("$PAGES/c1")) {
+                withContext(NonCancellable) { gate.await() }
+                harness.transport.free = 0L
+                throw LocalWriteFailed(IOException("No space left on device"))
+            }
+        }
+        harness.downloads.download(id, listOf("/c1"))
+        val drain = launch { harness.downloads.drain(automatic = false) }
+        runCurrent()
+        val cancel = launch { harness.downloads.cancelAll() }
+        runCurrent()
+        harness.downloads.download(id, listOf("/c1"))
+        full = false
+        gate.complete(Unit)
+        cancel.join()
+        harness.transport.free = Long.MAX_VALUE
+        drain.join()
+
+        assertEquals(mapOf("/c1" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
+    }
+
+    @Test fun `an episode with no downloadable stream leaves the queue as unavailable (ADR 0252)`() = runTest {
         val harness = Harness(this)
         harness.mediaOf = { entry ->
-            if (entry.address == "/c1") EntryMedia.Streams(listOf(MediaStream("https://video.test/1.m3u8", "1080p"))) else EntryMedia.Pages(twoPages(entry))
+            if (entry.address == "/c1") EntryMedia.Streams(listOf(MediaStream("https://video.test/1.mpd", "DASH"))) else EntryMedia.Pages(twoPages(entry))
         }
         harness.downloads.download(id, listOf("/c1", "/c2"))
 
@@ -444,18 +484,19 @@ class SeriesDownloadsTest {
 
         var off: Set<SourceKey> = emptySet()
         val store = scope.store()
+        val transport = object : FakeSeriesTransport() {
+            override suspend fun answered(url: String) {
+                onFetch(url)
+                fetched += url
+            }
+        }
         val downloads = SeriesDownloads(
             store = store,
             queueFile = folder.root.resolve("queue.json"),
-            repository = Stored(listOf(stored) + others, entries),
-            source = { key -> FakeSource(key) { mediaOf(it) }.takeIf { key !in off } },
+            repository = StoredSeriesFake(listOf(stored) + others, entries),
+            source = { key -> MediaSource(key) { mediaOf(it) }.takeIf { key !in off } },
             covers = { series -> series.coverUrl?.let { "$it#loadable" } },
-            fetch = { url, file ->
-                onFetch(url)
-                fetched += url
-                file.writeBytes(PAGE)
-                "image/png"
-            },
+            transport = transport,
             scheduler = object : DownloadScheduler {
                 override suspend fun schedule(automatic: Boolean) {
                     yield()
@@ -477,33 +518,4 @@ class SeriesDownloadsTest {
     }
 
     private fun twoPages(entry: SeriesEntry) = (1..2).map { ImageRef(url = "$PAGES${entry.address}/$it", localPath = null, mime = null) }
-
-    private class FakeSource(override val key: SourceKey, private val mediaOf: (SeriesEntry) -> EntryMedia) : SeriesSource {
-        override val name = "Fake"
-        override val language = "en"
-        override suspend fun media(entry: SeriesEntry) = mediaOf(entry)
-        override suspend fun popular(page: Int): SeriesPage = error("unused")
-        override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>): SeriesPage = error("unused")
-        override suspend fun details(series: Series): Series = series
-        override suspend fun entries(series: Series, stored: List<SeriesEntry>) = SeriesEntries(emptyList())
-    }
-
-    private class Stored(private val stored: List<StoredSeries>, private val entries: List<StoredSeriesEntry>) : SeriesRepository {
-        override suspend fun series(id: SeriesId) = stored.firstOrNull { it.series.id == id }
-        override suspend fun entries(id: SeriesId) = entries
-        override fun observeFollowed(): Flow<List<FollowedSeries>> = emptyFlow()
-        override fun observeSeries(id: SeriesId): Flow<StoredSeries?> = emptyFlow()
-        override fun observeEntries(id: SeriesId): Flow<List<StoredSeriesEntry>> = emptyFlow()
-        override suspend fun store(series: Series, entries: List<SeriesEntry>?) = emptyList<SeriesEntry>()
-        override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>) = false
-        override suspend fun storeEntries(id: SeriesId, entries: List<SeriesEntry>, seriesMemo: String?) = emptyList<SeriesEntry>()
-        override suspend fun setFollowed(id: SeriesId, followed: Boolean) = Unit
-        override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
-        override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
-        override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit
-        override suspend fun setAllRead(id: SeriesId, read: Boolean) = EntryProgressRestore()
-        override suspend fun setEntriesRead(id: SeriesId, entryAddresses: List<String>, read: Boolean) = EntryProgressRestore()
-        override suspend fun restoreProgress(id: SeriesId, restore: EntryProgressRestore) = Unit
-        override suspend fun recordProgress(id: SeriesId, entryAddress: String, position: Long, length: Long?, pageOffset: Float?) = Unit
-    }
 }

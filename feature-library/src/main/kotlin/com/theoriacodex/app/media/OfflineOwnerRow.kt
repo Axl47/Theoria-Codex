@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.data.repository.seriesIdOfOfflineOwner
+import com.theoriacodex.domain.series.SeriesKind
+import com.theoriacodex.domain.series.seriesKind
 
 @Composable
 internal fun OfflineOwnerRow(owner: OfflineStorageOwner, enabled: Boolean, marked: Boolean, actions: OfflineRowActions) {
@@ -94,7 +96,11 @@ private fun offlineOwnerOpener(owner: String, actions: OfflineRowActions): (() -
 
 internal fun offlineOwnerStatus(owner: OfflineStorageOwner): String {
     val job = owner.job
-    val unit = if (seriesIdOfOfflineOwner(owner.id) != null) "chapter" else "post"
+    val unit = when (seriesIdOfOfflineOwner(owner.id)?.source?.seriesKind) {
+        null -> "post"
+        SeriesKind.ANIME -> "episode"
+        SeriesKind.MANGA -> "chapter"
+    }
     val kept = if (owner.availablePosts == 1) "1 $unit offline" else "${owner.availablePosts} ${unit}s offline"
     return when {
         owner.preparing -> "Loading Codex"

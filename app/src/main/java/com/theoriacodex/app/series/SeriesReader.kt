@@ -14,6 +14,7 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.chapterPost
 import com.theoriacodex.data.repository.episodePost
 import com.theoriacodex.data.repository.inReadingOrder
+import com.theoriacodex.data.repository.offlineEntryMedia
 import com.theoriacodex.data.repository.resumePageIndex
 import com.theoriacodex.data.repository.resumePageOffset
 import com.theoriacodex.data.repository.resumePositionMs
@@ -119,7 +120,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         val kind = id.source.seriesKind
         val source = if (downloaded == null) source(id.source) else null
         if (source != null) series.log(if (kind == SeriesKind.ANIME) LOOKING_UP_EPISODE else LOOKING_UP_CHAPTER)
-        val updates = downloaded?.let { flowOf(EntryMedia.Pages(it)) } ?: checkNotNull(source).lookUp(entry.entry)
+        val updates = downloaded?.let { flowOf(offlineEntryMedia(it)) } ?: checkNotNull(source).lookUp(entry.entry)
             .catch { error ->
                 Diagnostics.report("series", "${id.source.id} ${kind.mediaName} failed to load: ${failureKinds(error)}")
                 throw error

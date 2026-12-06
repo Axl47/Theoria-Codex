@@ -101,6 +101,7 @@ class RoomPayloadGoldenTest {
             golden("post-payload-offline.json") to offline,
             golden("post-payload-gallery.json") to PostStorageCodec.encode(goldenGalleryPost),
             golden("post-payload-video.json") to PostStorageCodec.encode(goldenVideoPost),
+            golden("post-payload-labelled.json") to PostStorageCodec.encode(goldenLabelledPost),
         )
     }
 
@@ -200,4 +201,17 @@ private val goldenVideoPost = Post(
     full = null, media = emptyList(), pageUrl = "https://example.com/video/1/", width = 320, height = 180,
     canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     title = "Video", isVideo = true,
+)
+
+private val goldenLabelledPost = Post(
+    id = PostId(SourceKey.NHENTAI, "gold-labelled"),
+    preview = ImageRef("https://example.com/cover.jpg", null, "image/jpeg"),
+    full = null,
+    media = listOf(
+        ImageRef(null, "/data/offline/0", "application/vnd.apple.mpegurl", label = "1080p"),
+        ImageRef(null, "/data/offline/1", "text/vtt", label = "en"),
+    ),
+    pageUrl = "https://example.com/e/1", width = null, height = null,
+    canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    title = "Episode 1",
 )

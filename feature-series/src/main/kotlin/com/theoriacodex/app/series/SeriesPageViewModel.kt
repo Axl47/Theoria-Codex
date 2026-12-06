@@ -99,14 +99,13 @@ class SeriesPageViewModel(
     private val repository: SeriesRepository,
     private val loadSources: suspend () -> List<SeriesSource>,
     sourcesChanged: Flow<*> = flowOf(Unit),
-    downloads: SeriesDownloads? = null,
+    private val downloads: SeriesDownloads? = null,
     downloadStates: Flow<Map<String, ChapterDownload>> = downloads?.states(id) ?: flowOf(emptyMap()),
     private val chapterPreferences: SeriesChapterPreferences = NoOpSeriesChapterPreferences,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val link: SeriesPageLink? = null,
 ) : ViewModel() {
     private val kind = id.source.seriesKind
-    private val downloads = downloads.takeIf { kind == SeriesKind.MANGA }
     private val refresh = MutableStateFlow(SeriesPageState(kind = kind, sharedWebUrl = link?.webUrl, fromLink = link != null))
     private val chapterOptions = MutableStateFlow(ChapterViewOptions())
     private var optionsTouched = false
@@ -122,7 +121,7 @@ class SeriesPageViewModel(
         repository.observeSeries(id),
         repository.observeEntries(id),
         refresh,
-        if (kind == SeriesKind.MANGA) downloadStates else flowOf(emptyMap()),
+        downloadStates,
         chapterOptions,
     ) { stored, entries, refresh, downloads, options ->
         refresh.copy(
