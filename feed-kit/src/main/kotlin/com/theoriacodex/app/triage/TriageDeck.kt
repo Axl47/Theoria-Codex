@@ -38,7 +38,6 @@ class TriageDeck(
     private val pageAhead: Int = 5,
     private val onDecision: (TriageDecisionEvent) -> Unit = {},
     ownerHidden: Flow<Map<SourceKey, Set<String>>> = emptyFlow(),
-    withdrawn: Flow<(Post) -> Boolean> = emptyFlow(),
     pictures: PictureTags = PictureTags.None,
     lead: Post? = null,
 ) {
@@ -92,15 +91,6 @@ class TriageDeck(
             }
         }
         scope.launch {
-            withdrawn.collect { gone ->
-                mutableState.update { deck ->
-                    val told = deck.copy(withdrawn = gone).reinstated()
-                    told.copy(index = told.shownFrom(told.index))
-                }
-                pageIfNearEnd()
-            }
-        }
-        scope.launch {
             pictures.library.collect {
                 mutableState.update { deck ->
                     val told = deck.copy(pictures = pictures)
@@ -121,7 +111,7 @@ class TriageDeck(
             val passedOver = if (decision is TriageDecision.Hid) deck.passedOverTags.with(post.id.source, decision.tag) else deck.passedOverTags
             val removed = if (decision is TriageDecision.Removed) deck.removed + post.id else deck.removed
             val notice = if (decision is TriageDecision.Kept) TriageNotice(decision, failed = false) else deck.notice
-            val moved = deck.copy(last = decision, notice = notice, passedOverTags = passedOver, removed = removed, decided = deck.decided + post.id, restored = null)
+            val moved = deck.copy(last = decision, notice = notice, passedOverTags = passedOver, removed = removed, restored = null)
             moved.copy(index = moved.shownFrom(deck.index + 1))
         }
         onDecision(TriageDecisionEvent.Decided(work.decision))
@@ -232,10 +222,5 @@ private fun TriageDeckState.unwinding(decision: TriageDecision): TriageDeckState
     return copy(passedOverTags = passedOver, removed = removed - decision.post.id)
 }
 
-private fun TriageDeckState.restoring(decision: TriageDecision): TriageDeckState {
-    val id = decision.post.id
-    val at = posts.indexOfFirst { it.id == id }
-    val gone = posts.getOrNull(at)?.let(withdrawn) == true
-    val back = unwinding(decision).copy(index = at.coerceAtLeast(0), decided = decided - id, restored = id.takeUnless { gone })
-    return back.copy(index = back.shownFrom(back.index))
-}
+private fun TriageDeckState.restoring(decision: TriageDecision): TriageDeckState =
+    unwinding(decision).copy(index = posts.indexOfFirst { it.id == decision.post.id }.coerceAtLeast(0), restored = decision.post.id)

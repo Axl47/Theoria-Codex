@@ -16,7 +16,6 @@ import com.theoriacodex.app.ui.components.TrailChip
 internal fun forYouLaneActions(lane: ForYouLaneChoice, owner: ForYouDeckViewModel): List<TagChipAction> = listOf(
     if (lane.softened) TagChipAction("Show more of this") { owner.showMore(lane.laneId) }
     else TagChipAction("Show less of this") { owner.showLess(lane.laneId) },
-    TagChipAction("Snooze for today") { owner.snooze(lane.laneId) },
 )
 
 @Composable

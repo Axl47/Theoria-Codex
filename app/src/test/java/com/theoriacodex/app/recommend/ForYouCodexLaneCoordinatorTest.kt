@@ -4,7 +4,6 @@ import com.theoriacodex.app.search.NoOpTagSuggestionStore
 import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
-import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
@@ -49,12 +48,14 @@ class ForYouCodexLaneCoordinatorTest {
         assertNull(service.codexSeeds.value)
     }
 
-    @Test fun `a seed for another profile is discarded and not kept for later`() {
+    @Test fun `a seed is taken only by the profile it belongs to, so a stale screen never consumes another profile's seed (ADR 0249)`() {
         val service = coordinator()
         service.launchCodexLane(seed(profileId = "someone else", tags = arrayOf("fox")))
 
         assertNull(service.takeCodexSeed(profile))
-        assertNull(service.takeCodexSeed("someone else"))
+        assertEquals("fox", service.codexSeeds.value?.codexId)
+        assertEquals("fox", service.takeCodexSeed("someone else")?.codexId)
+        assertNull(service.codexSeeds.value)
     }
 
     @Test fun `the newest launch replaces an earlier one`() {
@@ -89,14 +90,13 @@ class ForYouCodexLaneCoordinatorTest {
         assertEquals(listOf(listOf("fox")), lanes.filter { it.codexId != null }.map { it.tags })
     }
 
-    @Test fun `hidden and snoozed tags drop Codex lanes like any other lane`() = runTest {
+    @Test fun `hidden tags drop Codex lanes like any other lane`() = runTest {
         val service = coordinator()
         val hidden = AppSettings().let { it.copy(forYouBlacklistByProfile = mapOf(it.activeProfileId to listOf(ForYouBlacklistEntry(source, listOf("fox"))))) }
-        val snoozed = setOf(ForYouLaneDialKey.of(source, "snow"))
 
-        val lanes = service.lanes(request(service, hidden).copy(snoozed = snoozed, codex = seed(tags = arrayOf("fox", "snow", "tree"))))
+        val lanes = service.lanes(request(service, hidden).copy(codex = seed(tags = arrayOf("fox", "snow", "tree"))))
 
-        assertEquals(listOf(listOf("tree")), lanes.filter { it.codexId != null }.map { it.tags })
+        assertEquals(listOf(listOf("snow"), listOf("tree")), lanes.filter { it.codexId != null }.map { it.tags })
     }
 
     @Test fun `a source the request no longer offers is skipped`() = runTest {

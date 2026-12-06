@@ -2,13 +2,10 @@ package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.media.isAnimatedPost
-import com.theoriacodex.app.related.RelatedPostsLoading
-import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.triage.TriageChoice
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
@@ -23,7 +20,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -41,10 +37,6 @@ class ForYouStillsTest {
     }
     private var remembered = emptyList<Post>()
     private val trails = FakeTrails()
-    private val related = object : RelatedPostsLoading {
-        override fun supports(source: SourceKey) = true
-        override suspend fun load(seed: PostId): List<Post> = List(6) { alternating(testPost(DECK_SOURCE, "r-$it")) }
-    }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -56,7 +48,7 @@ class ForYouStillsTest {
     }
 
     private fun owner(media: ForYouMedia, grid: Boolean = false) =
-        ForYouDeckViewModel(engine, deckWiring(writeScope, trails, related = related))
+        ForYouDeckViewModel(engine, deckWiring(writeScope, trails))
             .also { it.synchronize(deckEnvironment(grid = grid, media = media)) }
 
     private val ForYouDeckViewModel.top get() = levels.value.last()
@@ -76,36 +68,20 @@ class ForYouStillsTest {
         }
     }
 
-    @Test fun `a still that turns out to be a video once resolved leaves the Stills deck and feed`() {
-        val owner = owner(ForYouMedia.Stills)
-        val card = owner.current
-
-        owner.top.remember(card.copy(isVideo = true))
-
-        assertFalse(card.id in owner.posts.map(Post::id))
-        assertNotEquals(card.id, owner.current.id)
-    }
-
-    @Test fun `a still skipped and then resolved as a video stays out of the deck on Undo and out of the remembered deck (ADR 0249)`() {
+    @Test fun `a card on screen that resolves as a video stays, and the remembered deck leaves it out (ADR 0249)`() {
         val owner = owner(ForYouMedia.Stills)
         val card = owner.current
         assertTrue(card.id in remembered.map(Post::id))
 
-        owner.top.deck.decide(TriageChoice.Skip, card.id)
         owner.top.remember(card.copy(isVideo = true))
-        owner.top.deck.undo()
 
-        assertNotEquals(card.id, owner.current.id)
-        assertFalse(card.id in owner.posts.map(Post::id))
+        assertEquals(card.id, owner.current.id)
+        assertTrue(card.id in owner.posts.map(Post::id))
         assertFalse(card.id in remembered.map(Post::id))
     }
 
-    @Test fun `the Related shelf and the similar posts a like asks for keep only stills`() {
+    @Test fun `the similar posts a like asks for keep only stills`() {
         val owner = owner(ForYouMedia.Stills)
-        owner.related.show(owner.current)
-        val shelf = owner.viewerFeed.relatedPosts.loadedPosts
-        assertTrue(shelf.isNotEmpty())
-        assertTrue(shelf.none(::isAnimatedPost))
 
         trails.similar = List(4) { alternating(testPost(DECK_SOURCE, "s-$it")) }
         owner.top.deck.decide(TriageChoice.Like, owner.current.id)
@@ -126,11 +102,16 @@ class ForYouStillsTest {
         assertEquals(ForYouMedia.Any, ForYouMedia.of(animatedOnly = false, stillsOnly = false))
     }
 
-    @Test fun `switching to Stills only builds a new Mix`() {
+    @Test fun `switching to Stills only discards the plan and deals a fresh Mix of stills (ADR 0249)`() {
         val owner = owner(ForYouMedia.Any)
+        assertTrue(owner.posts.any(::isAnimatedPost))
+
         owner.synchronize(deckEnvironment(media = ForYouMedia.Stills))
+
         assertEquals(2, lanes.builds)
         assertEquals(ForYouMedia.Stills, lanes.planned.last().media)
+        assertTrue(owner.posts.isNotEmpty())
+        assertTrue(owner.posts.none(::isAnimatedPost))
     }
 
     private fun alternating(post: Post): Post = post.copy(isVideo = post.id.sourcePostId.last().digitToInt() % 2 == 1)

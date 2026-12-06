@@ -43,7 +43,7 @@ class ForYouDeckWiring(
     val copiesOf: (Post) -> Set<PostId> = { setOf(it.id) },
     val clock: () -> Long = System::currentTimeMillis,
     val pictures: PictureTags = PictureTags.None,
-    val dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(clock),
+    val dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
     val likeness: PictureLikeness = PictureLikeness.None,
 )
 

@@ -97,7 +97,6 @@ internal class ForYouMix(
 
     var lanes: List<MixLane> = all
         private set
-    val every: List<MixLane> get() = all
     var steering = DeckSteering()
     var baseWeights: Map<String, Double> = emptyMap()
     var released: List<Post> = leading
@@ -125,7 +124,7 @@ internal class ForYouMix(
         seen(post.id) || post.id in dealt || copiesOf(post).any { seen(it) || it in dealt }
 
     fun deal(size: Int, seen: (PostId) -> Boolean) {
-        if (!ready && lanes.isNotEmpty()) return
+        if (!ready) return
         val batch = nextBatch(
             lanes.map { DeckLane(it.origin, it.buffer) }, steering, { seen(it) || it in dealt }, size,
             baseWeight = { baseWeights[it] ?: 1.0 }, copiesOf = copiesOf,
@@ -151,15 +150,11 @@ internal class ForYouMix(
 
     fun addLanes(plan: List<ForYouLane>): Boolean {
         val known = all.mapTo(mutableSetOf()) { it.lane.id }
-        val owned = all.filter { it.lane.codexId != null }.mapTo(mutableSetOf()) { it.lane.queryKey() }
-        val fresh = plan.filter { known.add(it.id) && (it.codexId != null || it.queryKey() !in owned) }
-        val taken = fresh.filter { it.codexId != null }.mapTo(mutableSetOf()) { it.queryKey() }
-        val displaced = all.filter { it.lane.codexId == null && it.lane.queryKey() in taken }
+        val fresh = plan.filter { known.add(it.id) }
         val every = all.map(MixLane::lane) + fresh
         val added = fresh.map { lane -> MixLane(lane, lane.labelAmong(every)) }
-        all = all - displaced.toSet() + added
-        lanes = lanes - displaced.toSet() + added
-        if (displaced.isNotEmpty()) steering = steering.keeping(lanes.mapTo(mutableSetOf()) { it.origin.laneId })
+        all = all + added
+        lanes = lanes + added
         return added.isNotEmpty()
     }
 
