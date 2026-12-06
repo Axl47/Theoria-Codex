@@ -12,11 +12,41 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import com.theoriacodex.app.fixtures.series.FixtureSeries
+import com.theoriacodex.app.viewer.assumeTheEmulatorDecoderWorks
+import com.theoriacodex.domain.diagnostics.DiagnosticSink
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.Series
+import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.After
+import org.junit.Before
 
 abstract class SeriesJourneyFixture : AppJourneyFixture() {
     final override val withSeries = true
+
+    private val playbackErrors = CopyOnWriteArrayList<Throwable>()
+    private var previousSink: DiagnosticSink? = null
+
+    @Before
+    fun recordPlaybackErrors() {
+        previousSink = Diagnostics.install { area, message, error ->
+            if (area == "playback" && message.startsWith("Viewer video error") && error != null) playbackErrors += error
+            previousSink?.record(area, message, error)
+        }
+    }
+
+    @After
+    fun restoreDiagnostics() {
+        previousSink?.let(Diagnostics::install)
+    }
+
+    protected fun skippingTheEmulatorDecoder(journey: () -> Unit) = try {
+        journey()
+    } catch (failure: Throwable) {
+        assumeTheEmulatorDecoderWorks(playbackErrors.firstNotNullOfOrNull { (it.cause as? MediaCodecDecoderException)?.codecInfo?.name })
+        throw failure
+    }
 
     protected fun openFixtureSeriesPage(series: Series = FixtureSeries.manga) {
         tab("Series")

@@ -16,7 +16,7 @@ class AnimeSeasonsJourneyTest : SeriesJourneyFixture() {
     }
 
     @Test
-    fun aSeasonBasedAnimeSwitchesSeasonsFromItsHeaderAndKeepsEachEpisodeOnesProgressUnderOneFollow_adr_0256() {
+    fun aSeasonBasedAnimeSwitchesSeasonsFromItsHeaderAndKeepsEachEpisodeOnesProgressUnderOneFollow_adr_0256() = skippingTheEmulatorDecoder {
         FixtureSeries.animeInSeasons = true
         launch()
         openFixtureSeriesPage(FixtureSeries.anime)

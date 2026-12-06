@@ -15,39 +15,17 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
-import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import com.theoriacodex.app.fixtures.JourneyTestActivity
 import com.theoriacodex.app.fixtures.series.FixtureSeries
-import com.theoriacodex.app.viewer.assumeTheEmulatorDecoderWorks
-import com.theoriacodex.domain.diagnostics.DiagnosticSink
-import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.Post
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 
 class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
-    private val playbackErrors = CopyOnWriteArrayList<Throwable>()
-    private var previousSink: DiagnosticSink? = null
-
-    @Before
-    fun recordPlaybackErrors() {
-        previousSink = Diagnostics.install { area, message, error ->
-            if (area == "playback" && message.startsWith("Viewer video error") && error != null) playbackErrors += error
-            previousSink?.record(area, message, error)
-        }
-    }
-
-    @After
-    fun restoreDiagnostics() {
-        previousSink?.let(Diagnostics::install)
-    }
 
     override fun customizePost(index: Int, post: Post): Post =
         if (index == SERIES_POST) post.copy(taxonomy = listOf(PostTaxonomyTerm(value = FixtureSeries.TAG, facet = SearchFacet.SERIES))) else post
@@ -158,13 +136,6 @@ class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
 
     private fun editableText(tag: String): String? = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().firstOrNull()
         ?.config?.getOrNull(SemanticsProperties.EditableText)?.text
-
-    private fun skippingTheEmulatorDecoder(journey: () -> Unit) = try {
-        journey()
-    } catch (failure: Throwable) {
-        assumeTheEmulatorDecoderWorks(playbackErrors.firstNotNullOfOrNull { (it.cause as? MediaCodecDecoderException)?.codecInfo?.name })
-        throw failure
-    }
 
     private companion object {
         const val SERIES_POST = 3
