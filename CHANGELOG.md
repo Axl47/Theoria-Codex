@@ -10,6 +10,8 @@
 - Filtering a Codex by tags also matches its posts' on-device Picture Tags, Pixiv's English tag translations and creator names, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
 - Similar in Library: open the saved posts that look most like the one you're viewing, across every source, from the info sheet's More menu or by holding the Similar chip on a Trail.
 - The Similar chip now appears on every source once picture analysis is set up. When a source has no online Similar posts, or they fail to load, take too long or you're offline, it opens your closest saved look-alikes instead. A picture that hasn't been analysed yet may need a connection first.
+- Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo.
+- A Continue row at the top of Library picks up the last gallery, chapter, episode or search you left unfinished in the past two weeks, and is hidden when there is none.
 
 ### Changed
 
