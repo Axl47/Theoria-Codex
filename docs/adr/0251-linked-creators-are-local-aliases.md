@@ -59,7 +59,7 @@ only has to write this list.
 
 ## Guarded by
 
-- `core-data/src/test/kotlin/com/theoriacodex/data/checks/QuietMemberComebackTest.kt`: `a quiet linked member's first post after sixty days notifies though the group is Skipped (ADR 0250, 0251)`, `linking an already Skipped creator with a quiet one still lets the quiet one's first post notify (ADR 0250, 0251)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/checks/QuietMemberComebackTest.kt`: `a quiet linked member's first post after sixty days notifies though the group is Skipped (ADR 0250, 0251)`, `linking an already Skipped creator with a quiet one still lets the quiet one's first post notify (ADR 0250, 0251)`, `a linked quiet member from before the update, in a Skipped group, notifies as a comeback on its first post after sixty days of its stored check (ADR 0250, 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `group keys cannot be forged by joining profile keys (ADR 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `normalization holds its invariants and is idempotent for random input (ADR 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `linking and unlinking never touch a follow record, and group follows start with blank marks (ADR 0251)`
