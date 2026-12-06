@@ -20,7 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-internal enum class SeriesAction { MARK_ALL_DONE, MARK_ALL_NOT_DONE, REFRESH, SWITCH_SOURCE }
+internal enum class SeriesAction { MARK_ALL_DONE, MARK_ALL_NOT_DONE, REFRESH, SWITCH_SOURCE, SHELVES }
 
 internal data class SeriesMenuItem(val action: SeriesAction, val label: String, val enabled: Boolean)
 
@@ -30,6 +30,7 @@ internal data class SeriesActions(
     val anyProgress: Boolean,
     val canRefresh: Boolean,
     val canSwitchSource: Boolean,
+    val canShelve: Boolean = false,
 ) {
     val items: List<SeriesMenuItem>
         get() = listOfNotNull(
@@ -37,6 +38,7 @@ internal data class SeriesActions(
             SeriesMenuItem(SeriesAction.MARK_ALL_NOT_DONE, "Mark all as ${words.notDone}", anyProgress),
             SeriesMenuItem(SeriesAction.REFRESH, "Refresh", canRefresh),
             SeriesMenuItem(SeriesAction.SWITCH_SOURCE, SWITCH_SOURCE, true).takeIf { canSwitchSource },
+            SeriesMenuItem(SeriesAction.SHELVES, SHELVES, true).takeIf { canShelve },
         )
 }
 
@@ -44,12 +46,14 @@ internal class SeriesActionHandlers(
     private val markAllRead: (Boolean) -> Unit,
     private val refresh: () -> Unit,
     private val switchSource: () -> Unit,
+    private val shelves: () -> Unit = {},
 ) {
     fun run(action: SeriesAction) = when (action) {
         SeriesAction.MARK_ALL_DONE -> markAllRead(true)
         SeriesAction.MARK_ALL_NOT_DONE -> markAllRead(false)
         SeriesAction.REFRESH -> refresh()
         SeriesAction.SWITCH_SOURCE -> switchSource()
+        SeriesAction.SHELVES -> shelves()
     }
 }
 
@@ -59,6 +63,7 @@ internal fun SeriesPageState.actions(canSwitchSource: Boolean) = SeriesActions(
     anyProgress = entries.any { it.read || it.position > 0 },
     canRefresh = !sourceMissing && !refreshing,
     canSwitchSource = canSwitchSource,
+    canShelve = stored?.followed == true,
 )
 
 internal fun FollowedSeries.actions(sources: List<SeriesSource>?, checking: Boolean): SeriesActions {
@@ -70,6 +75,7 @@ internal fun FollowedSeries.actions(sources: List<SeriesSource>?, checking: Bool
         anyProgress = started,
         canRefresh = installed && !checking,
         canSwitchSource = sources.orEmpty().switchTargets(id).isNotEmpty(),
+        canShelve = true,
     )
 }
 
@@ -130,4 +136,5 @@ internal val DOWNLOAD_CHOICES = listOf(
 )
 
 internal const val DOWNLOAD = "Download"
+internal const val SHELVES = "Shelves"
 internal const val MORE_OPTIONS = "More options"

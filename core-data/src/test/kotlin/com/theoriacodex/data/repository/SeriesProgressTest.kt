@@ -141,6 +141,20 @@ class SeriesProgressTest {
         assertEquals("c3", continueEntry(unlisted, readWithPage)?.entry?.address)
     }
 
+    @Test
+    fun `continue skips other groups' copies of a chapter read in one group, and resumes a copy left partway (ADR 0253)`() {
+        fun copy(address: String, number: Float, group: String, order: Int, read: Boolean = false, position: Long = 0) =
+            StoredSeriesEntry(SeriesEntry(address, address, number = number, translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 1L, read = read, position = position)
+        val entries = listOf(copy("4", 4f, "A", 0), copy("2b", 2f, "B", 1), copy("2a", 2f, "A", 2, read = true), copy("1", 1f, "A", 3, read = true))
+
+        assertEquals("4", continueEntry(series(lastOpened = "2a"), entries)?.entry?.address)
+        assertEquals("4", continueEntry(series(lastOpened = "1"), entries)?.entry?.address)
+
+        val partway = entries.map { if (it.entry.address == "2a") it.copy(read = false, position = 3) else it }
+        assertEquals("2a", continueEntry(series(lastOpened = "2a"), partway)?.entry?.address)
+        assertEquals("2a", continueEntry(series(lastOpened = "1"), partway)?.entry?.address)
+    }
+
     private fun series(lastOpened: String?) =
         StoredSeries(Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/s"), "Series"), lastOpenedEntry = lastOpened)
 

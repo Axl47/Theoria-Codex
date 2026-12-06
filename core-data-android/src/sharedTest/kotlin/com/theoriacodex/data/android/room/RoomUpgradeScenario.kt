@@ -73,8 +73,10 @@ object RoomUpgradeScenario {
                     store(Series(seriesId, "Title"), listOf(SeriesEntry("/c/2", "Ch.2"), SeriesEntry("/c/1", "Ch.1")))
                     setFollowed(seriesId, true)
                     recordProgress(seriesId, "/c/1", position = 4, length = 9)
+                    setPreferredGroup(seriesId, "Group")
                 }
-                assertEquals(25, database.openHelper.readableDatabase.version)
+                RoomSeriesShelves(database).run { setMember(checkNotNull(create("Weekly")).id, seriesId, member = true) }
+                assertEquals(26, database.openHelper.readableDatabase.version)
                 database.openHelper.readableDatabase.query(
                     "SELECT name FROM sqlite_master WHERE name = 'viewer_translation_cache'",
                 ).use { assertFalse(it.moveToFirst()) }
@@ -106,6 +108,8 @@ object RoomUpgradeScenario {
                 val series = RoomSeriesRepository(database)
                 assertEquals("/c/1" to true, series.series(seriesId)?.let { it.lastOpenedEntry to it.followed })
                 assertEquals(4L to 9L, series.entries(seriesId).single { it.entry.address == "/c/1" }.let { it.position to it.length })
+                assertEquals("Group", series.series(seriesId)?.preferredGroup)
+                assertEquals(listOf("Weekly"), RoomSeriesShelves(database).run { observeMembers().first().getValue(seriesId).map { id -> observeShelves().first().single { it.id == id }.name } })
 
                 assertFalse(collections.toggleLikeAndSyncSystemCodex("a", "likes-a", "Likes A", shared, emptyList()).nowLiked)
                 collections.deleteCodexForUndo("saved")

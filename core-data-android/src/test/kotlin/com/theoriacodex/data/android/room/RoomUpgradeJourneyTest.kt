@@ -100,6 +100,8 @@ class RoomUpgradeJourneyTest {
 
     @Test fun `a stored picture signature keeps its hash and starts with no failed load`() = RoomMigrationScenarios.previewFailuresArriveEmpty(helper)
 
+    @Test fun `a series stored before shelves keeps everything, prefers no group, has no page layout and sits on no shelf (ADR 0252)`() = RoomMigrationScenarios.groupsAndLayoutsArriveEmpty(helper)
+
     @Test fun `registered migrations step one version at a time from 12 to the version a new library is created at, each with a scenario (ADR 0012)`() {
         val created = createdVersion(ApplicationProvider.getApplicationContext<Context>())
         val steps = TheoriaRoomDatabase.MIGRATIONS.map { it.startVersion to it.endVersion }

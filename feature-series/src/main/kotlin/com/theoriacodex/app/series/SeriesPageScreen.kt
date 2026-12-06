@@ -166,6 +166,7 @@ fun SeriesPageScreen(
             onDownload = viewModel::download,
             onDeleteDownloads = viewModel::deleteDownloads,
             onDownloadNewChapters = viewModel::setDownloadNewChapters,
+            onOpenShelves = viewModel::openShelves,
             modifier = Modifier.align(Alignment.TopCenter),
         )
         UndoPill(undoAnchor, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 16.dp))
@@ -281,6 +282,7 @@ private fun SeriesPageOverlays(
             hasActiveOptions = state.hasActiveChapterOptions,
             onSelectSort = viewModel::setChapterSort,
             onSelectFilter = viewModel::setChapterFilter,
+            groups = state.groupChoices(viewModel::setPreferredGroup),
             onReset = viewModel::resetChapterOptions,
             onDismiss = onDismissOptions,
         )
@@ -290,6 +292,7 @@ private fun SeriesPageOverlays(
             CoverLightboxDialog(series, onDismiss = onDismissCover)
         }
     }
+    if (viewModel.shelvesOpen) state.stored?.series?.id?.let { ShelfSheet(it, viewModel.shelves, onDismiss = viewModel::closeShelves) }
     SwitchSourceSheet(switchSource, onOpenSeries, onSwitched)
 }
 
@@ -396,7 +399,6 @@ private fun LazyListScope.chapterList(
 ) {
     if (state.entries.isEmpty()) return
     val downloads = viewModel.canDownload
-    val maxUnreadSourceOrder = state.entries.lastOrNull { !it.read }?.sourceOrder ?: -1
     item("chapters") {
         ChapterListHeader(
             words = state.kind.words,
@@ -429,7 +431,7 @@ private fun LazyListScope.chapterList(
             entry = entry,
             kind = state.kind,
             enabled = state.canOpen(address),
-            hasPreviousUnread = maxUnreadSourceOrder > entry.sourceOrder,
+            hasPreviousUnread = state.positions.hasPreviousUnread(address),
             download = download,
             canToggleDownload = canDownloadEntry,
             onClick = { if (shared != null) extras.sharing.open(address) else onOpenEntry(address) },

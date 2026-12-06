@@ -36,6 +36,7 @@ internal fun <F, S> SortFilterSheet(
     onSort: (S) -> Unit,
     onReset: (() -> Unit)?,
     onDismiss: () -> Unit,
+    groups: GroupChoices? = null,
 ) {
     ExpandedBottomSheet(onDismiss = onDismiss) {
         SheetHeader("Sort & filter", closeDescription = "Close", onDismiss = onDismiss) {
@@ -50,6 +51,18 @@ internal fun <F, S> SortFilterSheet(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     filters.forEach { choice ->
                         FilterChip(selected = filter == choice.key, onClick = { onFilter(choice.key) }, label = { Text(choice.label) })
+                    }
+                }
+            }
+            if (groups != null) {
+                HorizontalDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("Group")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = groups.all, onClick = { groups.onSelect(null) }, label = { Text("All") })
+                        groups.groups.forEach { group ->
+                            FilterChip(selected = group == groups.selected, onClick = { groups.onSelect(group) }, label = { Text(group) })
+                        }
                     }
                 }
             }

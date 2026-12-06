@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -21,6 +22,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +44,7 @@ import com.theoriacodex.app.ui.undo.UndoAnchor
 import com.theoriacodex.app.ui.undo.UndoOffer
 import com.theoriacodex.data.repository.DownloadChoice
 import com.theoriacodex.data.repository.FollowedSeries
+import com.theoriacodex.data.repository.SeriesShelfRepository
 import com.theoriacodex.data.repository.CheckProgress
 import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.domain.model.SortChoice
@@ -82,6 +85,7 @@ internal fun FollowingBody(
             FollowingControls(
                 content,
                 onChooseKind,
+                hold.shelfTools,
                 onReverse = { onChooseLibrary(content.library.reversed()) },
                 onOpenOptions = { optionsOpen = true },
                 Modifier.hidesOnScroll().padding(horizontal = 16.dp),
@@ -153,6 +157,8 @@ internal class SeriesHold(
     val onMarkAllRead: (SeriesId, Boolean) -> Unit,
     val onRefresh: (SeriesId) -> Unit,
     val onDownload: (SeriesId, DownloadChoice) -> Unit,
+    val shelves: SeriesShelfRepository,
+    val shelfTools: ShelfTools,
 )
 
 @Composable
@@ -163,7 +169,8 @@ internal fun rememberSeriesHold(
     canSwitchSource: Boolean,
 ): SeriesHold {
     val undo = LocalUndoSlot.current
-    return remember(sources, checking, viewModel, canSwitchSource, undo) {
+    val shelfTools = rememberShelfTools(viewModel)
+    return remember(sources, checking, viewModel, canSwitchSource, undo, shelfTools) {
         SeriesHold(
             actions = { item ->
                 val actions = item.actions(sources, checking)
@@ -177,6 +184,8 @@ internal fun rememberSeriesHold(
             },
             onRefresh = { id -> viewModel.retry(setOf(id)) },
             onDownload = viewModel::download,
+            shelves = viewModel.shelves,
+            shelfTools = shelfTools,
         )
     }
 }
@@ -184,6 +193,7 @@ internal fun rememberSeriesHold(
 @Composable
 private fun HeldSeriesCard(item: FollowedSeries, marked: Boolean, hold: SeriesHold, counts: CardCounts, onOpen: () -> Unit, onSwitchSource: () -> Unit) {
     var held by remember { mutableStateOf(false) }
+    var shelving by remember { mutableStateOf(false) }
     val id = item.series.id
     Box {
         SeriesCard(item.series, onOpen, counts = counts, marked = marked, onLongClick = { held = true })
@@ -191,11 +201,12 @@ private fun HeldSeriesCard(item: FollowedSeries, marked: Boolean, hold: SeriesHo
             expanded = held,
             actions = hold.actions(item),
             canDownload = hold.canDownload(item),
-            onChoose = SeriesActionHandlers({ hold.onMarkAllRead(id, it) }, { hold.onRefresh(id) }, onSwitchSource)::run,
+            onChoose = SeriesActionHandlers({ hold.onMarkAllRead(id, it) }, { hold.onRefresh(id) }, onSwitchSource, { shelving = true })::run,
             onDownload = { hold.onDownload(id, it) },
             onDismiss = { held = false },
         )
     }
+    if (shelving) ShelfSheet(id, hold.shelves) { shelving = false }
 }
 
 internal val FollowedCheck.message: String
@@ -216,6 +227,7 @@ private fun ScrollToTopOnSortChange(sort: SortChoice<LibrarySort>?, grid: LazyGr
 private fun FollowingControls(
     content: SeriesTabContent,
     onChooseKind: (SeriesKind?) -> Unit,
+    shelfTools: ShelfTools,
     onReverse: () -> Unit,
     onOpenOptions: () -> Unit,
     modifier: Modifier = Modifier,
@@ -224,7 +236,12 @@ private fun FollowingControls(
     val sort = content.library.sort
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (content.offersFilter) KindFilter(content.filter, onChooseKind, spacing = 4.dp)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+        val shelved = content.shelves.isNotEmpty()
+        if (shelved) {
+            VerticalDivider(Modifier.height(24.dp).padding(horizontal = 8.dp))
+            ShelfChips(content, shelfTools, Modifier.weight(1f))
+        }
+        Box(if (shelved) Modifier else Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             val name = sort.key.label(content.words)
             SortLabel(
                 sort.key.shortLabel(content.words),
@@ -260,7 +277,7 @@ private fun LibraryOptionsSheet(options: LibraryOptions, words: EntryWords, onCh
         sorts = LibrarySort.entries.map { SortOption(it, it.label(words)) },
         sort = options.sort,
         onSort = { onChoose(options.picking(it)) },
-        onReset = { onChoose(LibraryOptions()) }.takeUnless { options.isDefault },
+        onReset = { onChoose(LibraryOptions(shelf = options.shelf)) }.takeUnless { options.isDefault },
         onDismiss = onDismiss,
     )
 }

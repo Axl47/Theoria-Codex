@@ -27,6 +27,7 @@ class RoomProfileBackupStore(
     private val sharedPosts = SharedPosts(dao)
     private val recentsWriter = RecentsWriter(recents, sharedPosts)
     private val series = database.seriesDao()
+    private val shelves = database.seriesShelfDao()
 
     override suspend fun snapshot(includeRecents: Boolean): BackupLibrary = database.withTransaction {
         val codices = dao.codices().map { row ->
@@ -53,6 +54,15 @@ class RoomProfileBackupStore(
                 ?: legacyLikedPost(requireNotNull(likesById[id]) { "Saved post payload is missing" })
         }
         val postsById = posts.associateBy { it.id }
+        val shelfRows = shelves.shelves()
+        val shelfNames = shelfRows.associate { it.id to it.name }
+        val shelvesOf = shelves.members().groupBy({ it.source to it.address }, { it.shelfId })
+        val keptSeries = series.keptSeries().map { row ->
+            BackupSeries(
+                row.toStored(), series.allEntries(row.source, row.address).map(SeriesEntryEntity::toStored),
+                shelvesOf[row.source to row.address].orEmpty().sorted().mapNotNull(shelfNames::get),
+            )
+        }
         BackupLibrary(codices, items, posts, likes,
             watchedRows.map {
                 RecentPostEntry(postsById.getValue(PostId(SourceKey.parseOrThrow(it.source), it.sourcePostId)),
@@ -60,9 +70,8 @@ class RoomProfileBackupStore(
                     RecentPostSection.valueOf(it.section), it.maxViewedMediaNumber)
             },
             if (includeRecents) recents.searches().map(RecentSearchEntity::toDomain) else emptyList(),
-            series.keptSeries().map { row ->
-                BackupSeries(row.toStored(), series.allEntries(row.source, row.address).map(SeriesEntryEntity::toStored))
-            },
+            keptSeries,
+            shelfRows.map(SeriesShelfEntity::getName),
         )
     }
 
@@ -89,6 +98,7 @@ class RoomProfileBackupStore(
                 dao.insertLike(like.toEntity())
             }
             mergeRecents(library)
+            library.shelves.forEach(::shelfId)
             library.series.forEach(::mergeSeries)
             collectionsAdded
         }
@@ -99,9 +109,10 @@ class RoomProfileBackupStore(
         if (series.insertSeries(stored.toEntity()) == -1L) {
             series.mergeRestoredSeries(
                 id.source.id, id.address, stored.followed, stored.readingMode?.name, stored.lastOpenedEntry, stored.downloadNewChapters,
-                stored.followedAtEpochMs, stored.series.memo,
+                stored.followedAtEpochMs, stored.series.memo, stored.preferredGroup, stored.pageLayout?.name,
             )
         }
+        shelves.insertMembers(backup.shelves.map { SeriesShelfMemberEntity(shelfId(it), id.source.id, id.address) })
         val onDevice = series.allEntries(id.source.id, id.address).mapTo(HashSet()) { it.address }
         val (known, missing) = backup.entries.partition { it.entry.address in onDevice }
         known.forEach {
@@ -109,6 +120,8 @@ class RoomProfileBackupStore(
         }
         series.insertEntries(missing.map { (if (onDevice.isEmpty()) it else it.copy(sourceOrder = NOT_LISTED)).toEntity(id) })
     }
+
+    private fun shelfId(name: String): Long = shelves.shelfNamed(name) ?: shelves.insertShelf(SeriesShelfEntity(0, name))
 
     private fun mergeRecents(library: BackupLibrary) {
         library.watched.asReversed().forEach { entry ->

@@ -428,16 +428,17 @@ private class Held(var changes: Int) {
 private class SourceOff : IOException("The series' source is not on")
 
 fun chaptersToDownload(choice: DownloadChoice, series: StoredSeries, entries: List<StoredSeriesEntry>, present: Set<String>): List<String> {
-    val ordered = entries.inReadingOrder()
+    val ordered = entries.readingChapters(series, present = present)
+    val missing = { chapter: ReadingChapter -> chapter.addresses.none(present::contains) }
     val picked = when (choice) {
         DownloadChoice.ALL -> ordered
-        DownloadChoice.ALL_UNREAD -> ordered.filter { !it.read }
+        DownloadChoice.ALL_UNREAD -> ordered.filter { !it.done }
         DownloadChoice.NEXT_UNREAD -> {
-            val from = continueEntry(series, entries)?.let(ordered::indexOf)?.coerceAtLeast(0) ?: 0
-            ordered.drop(from).filter { !it.read && it.entry.address !in present }.take(SeriesDownloads.NEXT_UNREAD_COUNT)
+            val from = continueChapter(series, entries, present)?.let { next -> ordered.indexOfFirst { it.entry == next.entry } }?.coerceAtLeast(0) ?: 0
+            ordered.drop(from).filter { !it.done && missing(it) }.take(SeriesDownloads.NEXT_UNREAD_COUNT)
         }
     }
-    return picked.map { it.entry.address }.filter { it !in present }
+    return picked.filter(missing).map { it.entry.entry.address }
 }
 
 @Serializable

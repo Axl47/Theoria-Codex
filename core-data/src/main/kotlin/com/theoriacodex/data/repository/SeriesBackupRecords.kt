@@ -1,17 +1,21 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.MAX_MEMO_LENGTH
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesStatus
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class BackupSeriesRecord(
     @SerialName("source") val source: String,
@@ -30,6 +34,9 @@ internal data class BackupSeriesRecord(
     @SerialName("followedAt") val followedAt: Long? = null,
     @SerialName("memo") val memo: String? = null,
     @SerialName("entries") val entries: List<BackupSeriesEntryRecord> = emptyList(),
+    @SerialName("shelves") @EncodeDefault(EncodeDefault.Mode.NEVER) val shelves: List<String> = emptyList(),
+    @SerialName("preferredGroup") val preferredGroup: String? = null,
+    @SerialName("pageLayout") val pageLayout: String? = null,
 ) {
     fun toDomain(): BackupSeries {
         return BackupSeries(
@@ -50,8 +57,11 @@ internal data class BackupSeriesRecord(
                 lastOpenedEntry = lastOpenedEntry,
                 downloadNewChapters = downloadNewChapters,
                 followedAtEpochMs = followedAt,
+                preferredGroup = preferredGroup?.takeIf(String::isNotBlank),
+                pageLayout = PageLayout.entries.firstOrNull { it.name == pageLayout },
             ),
             entries = entries.map(BackupSeriesEntryRecord::toDomain),
+            shelves = shelves,
         )
     }
 
@@ -74,6 +84,9 @@ internal data class BackupSeriesRecord(
                 followedAt = followedAtEpochMs,
                 memo = series.memo,
                 entries = backup.entries.map(BackupSeriesEntryRecord::fromDomain),
+                shelves = backup.shelves,
+                preferredGroup = preferredGroup,
+                pageLayout = pageLayout?.name,
             )
         }
     }
@@ -114,6 +127,19 @@ internal data class BackupSeriesEntryRecord(
 internal fun storedMemo(text: String?): String? = text?.takeIf { it.isNotBlank() && it.length <= MAX_MEMO_LENGTH }
     ?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() as? JsonObject }
     ?.takeIf(JsonObject::isNotEmpty)?.toString()
+
+internal fun BackupLibrary.holdsShelfData(): Boolean =
+    shelves.isNotEmpty() || series.any { it.shelves.isNotEmpty() || it.series.preferredGroup != null || it.series.pageLayout != null }
+
+internal fun validateBackupShelves(library: BackupLibrary) {
+    require(library.shelves.all { shelfName(it) == it } && library.shelves.distinct().size == library.shelves.size) {
+        "Backup contains an invalid shelf"
+    }
+    val known = library.shelves.toSet()
+    require(library.series.all { backup -> backup.shelves.distinct().size == backup.shelves.size && known.containsAll(backup.shelves) }) {
+        "Backup contains an invalid shelf"
+    }
+}
 
 internal fun validateBackupSeries(all: List<BackupSeries>) {
     require(all.size <= MAX_BACKUP_SERIES && all.distinctBy { it.series.series.id }.size == all.size) { "Backup contains duplicate series" }

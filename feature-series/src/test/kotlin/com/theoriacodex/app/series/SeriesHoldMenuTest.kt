@@ -13,6 +13,7 @@ import com.theoriacodex.data.repository.CheckProgress
 import com.theoriacodex.data.repository.DownloadChoice
 import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.data.repository.FollowedSeries
+import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
@@ -39,7 +40,7 @@ class SeriesHoldMenuTest {
     @Test
     fun theHoldMenuOffersThePageOverflowActionsPlusDownload() {
         val entries = listOf(entry("/1", read = true), entry("/2", read = false))
-        val overflow = SeriesPageState(entries = entries, refreshing = false).actions(canSwitchSource = true).items
+        val overflow = SeriesPageState(stored = StoredSeries(followed.series, followed = true), entries = entries, refreshing = false).actions(canSwitchSource = true).items
         assertEquals(overflow, followed.actions(listOf(own, other), checking = false).items)
 
         val downloads = mutableListOf<Pair<SeriesId, DownloadChoice>>()
@@ -97,4 +98,6 @@ internal val NO_HOLD = SeriesHold(
     onMarkAllRead = { _, _ -> },
     onRefresh = {},
     onDownload = { _, _ -> },
+    shelves = NoSeriesShelves,
+    shelfTools = ShelfTools({}, { _, _, _ -> }, {}),
 )

@@ -99,6 +99,7 @@ internal fun SeriesPageTopBar(
     onDownload: (DownloadChoice) -> Unit,
     onDeleteDownloads: () -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
+    onOpenShelves: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = searchOpen, onBack = onCloseSearch)
@@ -135,6 +136,7 @@ internal fun SeriesPageTopBar(
                         onDownload = onDownload,
                         onDeleteDownloads = onDeleteDownloads,
                         onDownloadNewChapters = onDownloadNewChapters,
+                        onOpenShelves = onOpenShelves,
                     )
                 }
                 if (state.refreshing && !state.userRefreshing && state.entries.isNotEmpty()) {
@@ -158,6 +160,7 @@ private fun SeriesTopBarNormalRow(
     onDownload: (DownloadChoice) -> Unit,
     onDeleteDownloads: () -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
+    onOpenShelves: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = SERIES_TOP_BAR_HEIGHT).padding(horizontal = 4.dp),
@@ -191,6 +194,7 @@ private fun SeriesTopBarNormalRow(
                 onMarkAllRead = onMarkAllRead,
                 onRefresh = onRefresh,
                 onSwitchSource = { switchSource.open(stored.series.title) },
+                onOpenShelves = onOpenShelves,
             )
         }
     }
@@ -291,6 +295,7 @@ private fun SeriesOverflowMenu(
     onMarkAllRead: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onSwitchSource: () -> Unit,
+    onOpenShelves: () -> Unit,
 ) {
     val canSwitchSource = switchSource.state.collectAsStateWithLifecycle().value.others.isNotEmpty()
     var open by remember { mutableStateOf(false) }
@@ -303,7 +308,7 @@ private fun SeriesOverflowMenu(
                 open = false
                 action()
             }
-            val handlers = SeriesActionHandlers(onMarkAllRead, onRefresh, onSwitchSource)
+            val handlers = SeriesActionHandlers(onMarkAllRead, onRefresh, onSwitchSource, onOpenShelves)
             SeriesActionItems(state.actions(canSwitchSource)) { action -> choose { handlers.run(action) } }
         }
     }
@@ -329,6 +334,7 @@ internal fun ChapterOptionsSheet(
     hasActiveOptions: Boolean,
     onSelectSort: (ChapterSort) -> Unit,
     onSelectFilter: (ChapterFilter) -> Unit,
+    groups: GroupChoices?,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -340,6 +346,7 @@ internal fun ChapterOptionsSheet(
         },
         filter = filter,
         onFilter = onSelectFilter,
+        groups = groups,
         sorts = ChapterSort.entries.map { SortOption(it, it.label(words)) },
         sort = SortChoice(sort, if (descending) SortDirection.DESCENDING else SortDirection.ASCENDING),
         onSort = onSelectSort,

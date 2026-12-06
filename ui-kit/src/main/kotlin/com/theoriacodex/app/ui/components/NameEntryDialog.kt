@@ -28,6 +28,7 @@ fun NameEntryDialog(
     optional: Boolean = false,
     hint: String? = null,
     extraAction: (@Composable () -> Unit)? = null,
+    maxLength: Int = Int.MAX_VALUE,
 ) {
     var value by remember(initialName) { mutableStateOf(TextFieldValue(initialName, TextRange(0, initialName.length))) }
     fun saveIfValid() {
@@ -42,7 +43,7 @@ fun NameEntryDialog(
             OutlinedTextField(
                 modifier = Modifier.fillMaxWidth().focusOnOpen(),
                 value = value,
-                onValueChange = { value = it.copy(text = it.text.replace("\n", " ")) },
+                onValueChange = { value = it.copy(text = it.text.replace("\n", " ").take(maxLength)) },
                 label = { Text(if (optional) "Name (optional)" else "Name") },
                 supportingText = hint?.let { { Text(it) } },
                 singleLine = true,

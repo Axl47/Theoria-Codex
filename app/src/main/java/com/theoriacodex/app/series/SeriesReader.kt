@@ -13,7 +13,7 @@ import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.chapterPost
 import com.theoriacodex.data.repository.episodePost
-import com.theoriacodex.data.repository.inReadingOrder
+import com.theoriacodex.data.repository.readingChapters
 import com.theoriacodex.data.repository.resumePageIndex
 import com.theoriacodex.data.repository.resumePageOffset
 import com.theoriacodex.data.repository.resumePositionMs
@@ -65,7 +65,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         forcePeek: Boolean = false,
     ): ViewerSession? {
         val stored = series.repository.series(id) ?: return null
-        val entries = series.repository.entries(id).inReadingOrder()
+        val entries = series.repository.entries(id).readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
         val start = entries.indexOfFirst { it.entry.address == entryAddress }.takeIf { it >= 0 } ?: return null
         val explicitStart = sessionId == null || forcePeek
         val trackProgress = !forcePeek && !(peekIfStarted && series.repository.hasAnyProgress(id))

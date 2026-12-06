@@ -12,6 +12,8 @@ public final class FollowedSeriesRow {
     @Nullable @ColumnInfo(name = "last_updated_at_epoch_ms") public final Long lastUpdatedAtEpochMs;
     @Nullable @ColumnInfo(name = "last_read_at_epoch_ms") public final Long lastReadAtEpochMs;
     @ColumnInfo(name = "started") public final boolean started;
+    @ColumnInfo(name = "unread_chapters") public final int unreadChapters;
+    @ColumnInfo(name = "listed_chapters") public final int listedChapters;
 
     public FollowedSeriesRow(
             @NonNull SeriesEntity series,
@@ -19,7 +21,9 @@ public final class FollowedSeriesRow {
             int entryCount,
             @Nullable Long lastUpdatedAtEpochMs,
             @Nullable Long lastReadAtEpochMs,
-            boolean started
+            boolean started,
+            int unreadChapters,
+            int listedChapters
     ) {
         this.series = series;
         this.unreadCount = unreadCount;
@@ -27,5 +31,7 @@ public final class FollowedSeriesRow {
         this.lastUpdatedAtEpochMs = lastUpdatedAtEpochMs;
         this.lastReadAtEpochMs = lastReadAtEpochMs;
         this.started = started;
+        this.unreadChapters = unreadChapters;
+        this.listedChapters = listedChapters;
     }
 }
