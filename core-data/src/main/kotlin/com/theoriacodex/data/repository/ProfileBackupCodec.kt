@@ -18,12 +18,15 @@ import kotlinx.serialization.json.put
 
 const val PROFILE_BACKUP_MAX_BYTES = 32 * 1024 * 1024
 
-private const val PROFILE_BACKUP_VERSION = 6
+private const val PROFILE_STATISTICS_VERSION = 6
+
+private const val PROFILE_BACKUP_VERSION = 7
 
 private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), ProfileStatisticsStoreRecord.serializer())
 
 private fun ProfileBackup.version(statistics: StatisticsStoreRecord?) = when {
-    profileStatistics != null -> PROFILE_BACKUP_VERSION
+    settings.creatorAliases.isNotEmpty() -> PROFILE_BACKUP_VERSION
+    profileStatistics != null -> PROFILE_STATISTICS_VERSION
     statistics?.watchedTagFloors != null -> 5
     extensionRepos.isNotEmpty() -> 4
     library.series.isNotEmpty() -> 3
@@ -97,7 +100,7 @@ class ProfileBackupCodec {
         require(version in 1..PROFILE_BACKUP_VERSION) { "This backup needs a newer version of Theoria" }
         ProfileBackup(
             createdAtEpochMs = root.backupLong("createdAt"),
-            settings = decodeSettings(root.backupObject("settings")),
+            settings = decodeSettings(root.backupObject("settings"), version),
             library = decodeLibrary(root.backupObject("library")),
             savedSearches = root.backupObjects("savedSearches", MAX_SAVED_SEARCHES).map { entry ->
                 SavedSearchEntry(entry.backupString("id"), entry.backupString("name"),
@@ -120,7 +123,7 @@ class ProfileBackupCodec {
 
     private fun decodeProfileStatistics(root: JsonObject, version: Int): Map<String, ProfileStatisticsSnapshot>? {
         if ("profileStatistics" !in root) return null
-        require(version >= PROFILE_BACKUP_VERSION) { "Invalid backup field: profileStatistics" }
+        require(version >= PROFILE_STATISTICS_VERSION) { "Invalid backup field: profileStatistics" }
         require("statistics" !in root) { "Backup holds two statistics formats" }
         return DurableJson.decodeFromJsonElement(PROFILE_STATISTICS_SERIALIZER, root.backupObject("profileStatistics"))
             .mapValues { (profileId, record) -> record.toDomain(profileId) }
@@ -206,12 +209,17 @@ class ProfileBackupCodec {
         )
     }
 
-    private fun decodeSettings(root: JsonObject): AppSettings {
+    private fun decodeSettings(root: JsonObject, version: Int): AppSettings {
         val profiles = root.backupObjects("recommendationProfiles", 1_000)
         require(profiles.isNotEmpty()) { "Backup has no profiles" }
         profiles.forEach { it.backupString("profileId"); it.backupString("name") }
         validateBackupSettings(root, profiles.map { it.backupString("profileId") }.toSet())
-        val settings = DurableJson.decodeFromJsonElement(SettingsStoreRecord.serializer(), root).toDomain()
+        val record = DurableJson.decodeFromJsonElement(SettingsStoreRecord.serializer(), root)
+        if ("creatorAliases" in root) {
+            require(version >= PROFILE_BACKUP_VERSION) { "Invalid backup field: creatorAliases" }
+            require(record.creatorAliases.isStrictAliasList()) { "Backup contains invalid or duplicate linked creators" }
+        }
+        val settings = record.toDomain()
         require(settings.recommendationProfiles.size == profiles.size) { "Backup contains duplicate profiles" }
         require(root.backupString("activeProfileId") in settings.recommendationProfiles.map { it.profileId })
         require(root.backupObjects("followedCreators", MAX_FOLLOWED_CREATORS).size == settings.followedCreators.size) {
@@ -222,6 +230,7 @@ class ProfileBackupCodec {
 
     private fun portableSettings(settings: AppSettings): AppSettings = settings.copy(
         followedCreators = settings.followedCreators.map { it.copy(creator = portableBackupCreator(it.creator)) },
+        creatorAliases = settings.creatorAliases.map { group -> group.map(::portableBackupCreator) },
         providerHealth = emptyMap(),
     )
 }

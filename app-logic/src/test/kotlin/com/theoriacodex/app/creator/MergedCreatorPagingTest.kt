@@ -1,0 +1,165 @@
+package com.theoriacodex.app.creator
+
+import com.theoriacodex.app.creator.state.CreatorAction
+import com.theoriacodex.app.creator.state.CreatorEffect
+import com.theoriacodex.app.creator.state.CreatorUiState
+import com.theoriacodex.app.creator.state.creatorQueryHash
+import com.theoriacodex.app.creator.state.reduce
+import com.theoriacodex.data.repository.creatorGroupKey
+import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.domain.adapter.Page
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MergedCreatorPagingTest {
+    private val pixiv = CreatorProfile(SourceKey.PIXIV, "A", "1", uploadsQuery = "user:1")
+    private val iwara = CreatorProfile(SourceKey.IWARA, "A", "1", uploadsQuery = "user:1")
+    private val danbooru = CreatorProfile(SourceKey.DANBOORU, "A", "1", uploadsQuery = "user:1")
+
+    private fun post(source: SourceKey, id: String) = Post(
+        PostId(source, id), ImageRef(null, null, null), null, pageUrl = null, width = null, height = null,
+        canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    )
+
+    private suspend fun load(
+        members: List<CreatorProfile>,
+        token: String?,
+        supports: (CreatorProfile) -> Boolean = { true },
+        pages: suspend (CreatorProfile, String?) -> Page<Post>,
+    ) = loadMergedCreatorPage(members, token, supports, pages)
+
+    @Test fun `every member contributes round robin and every post appears once across pages (ADR 0251)`() = runTest {
+        val sizes = mapOf(pixiv to 5, iwara to 2, danbooru to 3)
+        suspend fun page(member: CreatorProfile, token: String?): Page<Post> {
+            delay(if (member == pixiv) 30 else 1)
+            val start = token?.toInt() ?: 0
+            val size = sizes.getValue(member)
+            val ids = (start until minOf(start + 2, size)).map { post(member.source, "${member.source.id}$it") }
+            return Page(ids, (start + 2).takeIf { it < size }?.toString())
+        }
+        val seen = mutableListOf<PostId>()
+        var token: String? = null
+        do {
+            val merged = load(listOf(pixiv, iwara, danbooru), token, pages = ::page)
+            seen += merged.page.items.map(Post::id)
+            token = merged.page.nextPageToken
+        } while (token != null)
+        assertEquals(10, seen.size)
+        assertEquals(seen.toSet().size, seen.size)
+        assertEquals(PostId(SourceKey.PIXIV, "${SourceKey.PIXIV.id}0"), seen.first())
+    }
+
+    @Test fun `a failing member is reported and dropped from the cursor while others continue (ADR 0251)`() = runTest {
+        val merged = load(listOf(pixiv, iwara), null) { member, _ ->
+            if (member == iwara) error("down") else Page(listOf(post(member.source, "p")), "more")
+        }
+        assertEquals(setOf(iwara.followKey()), merged.failedMembers)
+        assertEquals(1, merged.page.items.size)
+        val next = load(listOf(pixiv, iwara), merged.page.nextPageToken) { member, _ ->
+            assertEquals(pixiv, member)
+            Page(emptyList(), null)
+        }
+        assertEquals(emptySet<String>(), next.failedMembers)
+        assertNull(next.page.nextPageToken)
+    }
+
+    @Test fun `an unsupported member is never attempted and is always reported`() = runTest {
+        val attempted = mutableListOf<CreatorProfile>()
+        val merged = load(listOf(pixiv, iwara), null, supports = { it == pixiv }) { member, _ ->
+            attempted += member
+            Page(listOf(post(member.source, "p")), null)
+        }
+        assertEquals(listOf(pixiv), attempted)
+        assertEquals(setOf(iwara.followKey()), merged.failedMembers)
+    }
+
+    @Test fun `when every attempted member fails the request fails, and a non-advancing cursor ends a member`() = runTest {
+        assertTrue(runCatching { load(listOf(pixiv, iwara), null) { _, _ -> error("down") } }.isFailure)
+        assertTrue(runCatching { load(listOf(pixiv, iwara), null, supports = { false }) { _, _ -> Page(emptyList(), null) } }.isFailure)
+        val merged = load(listOf(pixiv), "k${pixiv.followKey().length}:${pixiv.followKey()}t4:same") { _, token ->
+            Page(listOf(post(SourceKey.PIXIV, "x")), token)
+        }
+        assertNull(merged.page.nextPageToken)
+    }
+
+    @Test fun `a total failure names every member so the page can show what could not load (ADR 0251)`() = runTest {
+        val failure = runCatching { load(listOf(pixiv, iwara), null) { _, _ -> error("down") } }.exceptionOrNull()
+        assertEquals(setOf(pixiv.followKey(), iwara.followKey()), (failure as MergedPageFailure).failedMembers)
+
+        val state = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv, iwara))).state
+        val request = requireNotNull(state.activeRequest)
+        val failed = state.reduce(CreatorAction.RequestFailed(request, "down", failedMembers = failure.failedMembers)).state
+        assertEquals(failure.failedMembers, failed.failedMembers)
+    }
+
+    @Test fun `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0251)`() = runTest {
+        val token = encodeMemberCursors(listOf(MemberCursor(iwara.followKey(), "t2")))
+        val failure = runCatching { load(listOf(pixiv, iwara), token) { _, _ -> error("down") } }.exceptionOrNull()
+        assertEquals(setOf(iwara.followKey()), (failure as MergedPageFailure).failedMembers)
+        listOf("k", "k3:abc", "k3:abct", "kx:abc", "k3:abct9:x", "k2147483647:x").forEach { bad ->
+            assertTrue(bad, runCatching { decodeMemberCursors(bad) }.exceptionOrNull() is IllegalArgumentException)
+        }
+    }
+
+    @Test fun `a retry that recovers a member clears its failure and keeps the ones left behind (ADR 0251)`() {
+        val group = listOf(pixiv, iwara, danbooru)
+        val token = encodeMemberCursors(listOf(MemberCursor(pixiv.followKey(), "t1"), MemberCursor(iwara.followKey(), "t2")))
+        val start = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
+        val opened = start.state.reduce(
+            CreatorAction.PageLoaded(requireNotNull(start.state.activeRequest), Page(listOf(post(SourceKey.PIXIV, "a")), token), setOf(danbooru.followKey())),
+        ).state
+        val paging = opened.reduce(CreatorAction.LoadNextPage)
+        val failed = paging.state.reduce(
+            CreatorAction.RequestFailed(requireNotNull(paging.state.activeRequest), "down", failedMembers = setOf(pixiv.followKey(), iwara.followKey())),
+        ).state
+        assertEquals(setOf(danbooru.followKey(), pixiv.followKey(), iwara.followKey()), failed.failedMembers)
+        val retry = failed.reduce(CreatorAction.RetryPage)
+        val recovered = retry.state.reduce(
+            CreatorAction.PageLoaded(requireNotNull(retry.state.activeRequest), Page(listOf(post(SourceKey.PIXIV, "b")), null), setOf(iwara.followKey())),
+        ).state
+        assertEquals(setOf(danbooru.followKey(), iwara.followKey()), recovered.failedMembers)
+    }
+
+    @Test fun `a total failure blames sign-in whichever member comes first (ADR 0251)`() = runTest {
+        val signIn = com.theoriacodex.domain.adapter.SourceAdapterException(com.theoriacodex.domain.adapter.SourceFailureReason.AUTH_EXPIRED, "login")
+        listOf(listOf(pixiv, iwara), listOf(iwara, pixiv)).forEach { order ->
+            val failure = runCatching {
+                load(order, null) { member, _ -> if (member == pixiv) throw signIn else error("network") }
+            }.exceptionOrNull()
+            assertEquals(signIn, (failure as MergedPageFailure).cause)
+        }
+    }
+
+    @Test fun `posts merge by id only, keeping the first position`() {
+        val a = post(SourceKey.PIXIV, "1")
+        val b = post(SourceKey.IWARA, "1")
+        assertEquals(listOf(a, b), mergeGroupPosts(listOf(a), listOf(b, a)))
+    }
+
+    @Test fun `opening a group names its feed by the group key and a single profile keeps its plain hash`() {
+        val group = listOf(pixiv, iwara)
+        val opened = CreatorUiState().reduce(CreatorAction.OpenCreator(iwara, members = group))
+        assertEquals("creator-group:${creatorGroupKey(group)}", opened.state.queryHash)
+        assertEquals(group, (opened.effect as CreatorEffect.LoadPage).members)
+        val single = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv))
+        assertEquals(creatorQueryHash(pixiv), single.state.queryHash)
+    }
+
+    @Test fun `a replaced group's late page is dropped (ADR 0251)`() {
+        val group = listOf(pixiv, iwara)
+        val first = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
+        val stale = requireNotNull(first.state.activeRequest)
+        val replaced = first.state.reduce(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv))).state
+        val late = replaced.reduce(CreatorAction.PageLoaded(stale, Page(listOf(post(SourceKey.PIXIV, "late")), null))).state
+        assertTrue(late.results.isEmpty())
+    }
+}

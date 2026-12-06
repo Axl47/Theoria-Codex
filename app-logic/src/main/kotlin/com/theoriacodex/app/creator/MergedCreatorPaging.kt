@@ -1,0 +1,90 @@
+package com.theoriacodex.app.creator
+
+import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.domain.adapter.Page
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
+import com.theoriacodex.domain.model.Post
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
+class MergedCreatorPage(val page: Page<Post>, val failedMembers: Set<String>)
+
+class MergedPageFailure(val failedMembers: Set<String>, cause: Throwable) : Exception(cause.message, cause)
+
+internal data class MemberCursor(val key: String, val token: String?)
+
+internal fun encodeMemberCursors(cursors: List<MemberCursor>): String? =
+    cursors.takeIf(List<*>::isNotEmpty)?.joinToString("") { cursor ->
+        "k${cursor.key.length}:${cursor.key}" + (cursor.token?.let { "t${it.length}:$it" } ?: "n")
+    }
+
+internal fun decodeMemberCursors(encoded: String): List<MemberCursor> {
+    val cursors = mutableListOf<MemberCursor>()
+    var at = 0
+    fun lengthPrefixed(tag: Char): String {
+        require(at < encoded.length && encoded[at] == tag) { "Invalid creator page token" }
+        val colon = encoded.indexOf(':', at)
+        require(colon > at) { "Invalid creator page token" }
+        val length = encoded.substring(at + 1, colon).toIntOrNull()
+        require(length != null && length >= 0 && length <= encoded.length - colon - 1) { "Invalid creator page token" }
+        return encoded.substring(colon + 1, colon + 1 + length).also { at = colon + 1 + length }
+    }
+    while (at < encoded.length) {
+        val key = lengthPrefixed('k')
+        val token = if (at < encoded.length && encoded[at] == 'n') null.also { at++ } else lengthPrefixed('t')
+        cursors += MemberCursor(key, token)
+    }
+    return cursors
+}
+
+fun mergeGroupPosts(existing: List<Post>, incoming: List<Post>): List<Post> {
+    if (incoming.isEmpty()) return existing
+    val byId = LinkedHashMap(existing.associateBy(Post::id))
+    incoming.forEach { post -> byId[post.id] = post }
+    return byId.values.toList()
+}
+
+suspend fun loadMergedCreatorPage(
+    members: List<CreatorProfile>,
+    pageToken: String?,
+    supports: (CreatorProfile) -> Boolean,
+    load: suspend (CreatorProfile, String?) -> Page<Post>,
+): MergedCreatorPage {
+    val byKey = members.associateBy(CreatorProfile::followKey)
+    val cursors = pageToken?.let(::decodeMemberCursors) ?: members.map { MemberCursor(it.followKey(), null) }
+    val attempts = cursors.mapNotNull { cursor -> byKey[cursor.key]?.takeIf(supports)?.let { it to cursor.token } }
+    val pending = cursors.mapNotNullTo(mutableSetOf()) { byKey[it.key]?.followKey() }
+    if (attempts.isEmpty()) {
+        throw MergedPageFailure(pending, IllegalArgumentException("Creator browsing is not available for the linked profiles."))
+    }
+    val results = coroutineScope {
+        attempts.map { (member, token) ->
+            async { runCatchingExceptionsPreservingCancellation { load(member, token) } }
+        }.awaitAll()
+    }
+    val pages = results.mapNotNull { it.getOrNull() }
+    if (pages.isEmpty()) {
+        val causes = results.mapNotNull { it.exceptionOrNull() }
+        throw MergedPageFailure(pending, causes.firstOrNull(::needsSignIn) ?: causes.first())
+    }
+    val failed = members.filterNot(supports).map(CreatorProfile::followKey) +
+        attempts.filterIndexed { index, _ -> results[index].isFailure }.map { it.first.followKey() }
+    val next = attempts.mapIndexedNotNull { index, (member, asked) ->
+        results[index].getOrNull()?.nextPageToken
+            ?.takeIf { it.isNotBlank() && it != asked }
+            ?.let { MemberCursor(member.followKey(), it) }
+    }
+    return MergedCreatorPage(Page(interleave(pages.map(Page<Post>::items)), encodeMemberCursors(next)), failed.toSet())
+}
+
+private fun needsSignIn(error: Throwable) = (error as? SourceAdapterException)?.reason.let {
+    it == SourceFailureReason.AUTH_REQUIRED || it == SourceFailureReason.AUTH_EXPIRED
+}
+
+private fun interleave(lists: List<List<Post>>): List<Post> = buildList {
+    for (row in 0 until (lists.maxOfOrNull { it.size } ?: 0)) lists.forEach { items -> items.getOrNull(row)?.let(::add) }
+}.distinctBy(Post::id)

@@ -15,6 +15,7 @@ class UnitAlertsOracleTest {
     private val hour = 60 * 60 * 1000L
     private val day = 24 * hour
     private val profile = CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1")
+    private val alternate = CreatorProfile(SourceKey.IWARA, "Alt", "2", uploadsQuery = "user:2")
 
     private class Oracle {
         val arrived = mutableListOf<String>()
@@ -35,7 +36,12 @@ class UnitAlertsOracleTest {
             var follow = FollowedCreator(profile, "m").let { it.copy(seenPostIds = listOf("seed"), latestPostIds = listOf("seed")) }
             var now = 1_000L
             var counter = 0
-            suspend fun units() = creatorUnits(listOf(follow))
+            var extraFollowed = false
+            var linked = false
+            suspend fun units() = creatorUnits(
+                listOfNotNull(follow, FollowedCreator(alternate, "n").takeIf { extraFollowed }),
+                if (linked) listOf(listOf(profile, alternate)) else emptyList(),
+            )
             alerts.sync(units(), now)
             repeat(40) { step ->
                 now += when (random.nextInt(4)) {
@@ -45,7 +51,7 @@ class UnitAlertsOracleTest {
                     else -> hour
                 }
                 val label = "seed $seed step $step"
-                when (random.nextInt(5)) {
+                when (random.nextInt(6)) {
                     0, 1 -> {
                         val fresh = List(random.nextInt(1, 4)) { "p${counter++}" }
                         val before = store.observeUnitAlerts().first()
@@ -64,6 +70,12 @@ class UnitAlertsOracleTest {
                         follow = follow.withMarks(follow.marks.seen { it in read })
                         assertEquals(label, before, store.observeUnitAlerts().first())
                         if (read.isNotEmpty()) { oracle.seen += read; oracle.credits.clear() }
+                    }
+                    5 -> {
+                        val grouped = extraFollowed && linked
+                        if (random.nextBoolean()) extraFollowed = !extraFollowed else linked = !linked
+                        alerts.sync(units(), now)
+                        if (grouped != (extraFollowed && linked)) oracle.credits.clear()
                     }
                     3 -> if (random.nextInt(4) == 0) { alerts.engage(CheckUnitId("creator:m")); oracle.credits.clear() }
                     else -> {

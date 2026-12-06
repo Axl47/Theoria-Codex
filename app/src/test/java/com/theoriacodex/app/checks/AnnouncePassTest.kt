@@ -17,6 +17,9 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import com.theoriacodex.data.checks.CheckUnitId
+import com.theoriacodex.data.checks.CheckedUnit
+import com.theoriacodex.data.repository.linkCreators
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,7 +44,7 @@ class AnnouncePassTest {
     private val pass = AnnouncePass(
         context,
         alerts,
-        { current -> buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), current) },
+        { current -> buildUnits(emptyList(), settings.observeSettings().first().followedCreators, settings.observeSettings().first().creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), current) },
         null,
         settings,
         uiRestore,
@@ -54,7 +57,7 @@ class AnnouncePassTest {
 
     private suspend fun follow() {
         creators.follow(artist, listOf(post("seed")))
-        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
+        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, settings.observeSettings().first().creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
     }
 
     private suspend fun arrive(at: Long) {
@@ -68,6 +71,70 @@ class AnnouncePassTest {
     private fun Notification.text() = listOfNotNull(
         extras.getCharSequence(Notification.EXTRA_TITLE), extras.getCharSequence(Notification.EXTRA_TEXT), extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
     ).joinToString("|")
+
+    @Test
+    fun `linking two followed creators changes nothing else yet leaves one unit, one alert and one notification naming the creator once (ADR 0251)`() = runBlocking {
+        lock(false)
+        val other = CreatorProfile(SourceKey.IWARA, "Alt Name", "2", uploadsQuery = "user:2")
+        fun postOf(creator: CreatorProfile, id: String) = testPost(source = creator.source, sourcePostId = id)
+        creators.follow(artist, listOf(postOf(artist, "seed")))
+        creators.follow(other, listOf(postOf(other, "seed2")))
+        suspend fun units(): List<CheckedUnit> {
+            val current = settings.observeSettings().first()
+            return buildUnits(emptyList(), current.followedCreators, current.creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units
+        }
+        alerts.sync(units(), 0L)
+        assertEquals(2, alerts.observe().first().size)
+
+        creators.linkCreators(other, artist)
+        assertEquals(1, units().size)
+        alerts.sync(units(), 0L)
+        val follows = settings.observeSettings().first().followedCreators
+        assertEquals(setOf(CheckUnitId("creator:${follows.first { it.creator == other }.membershipId}")), alerts.observe().first().keys)
+
+        creators.recordChecks(follows.associate { it.membershipId to listOf(postOf(it.creator, "n-${it.membershipId}")) + it.latestPostIds.map { id -> postOf(it.creator, id) } }, day)
+        assertTrue(settings.observeSettings().first().followedCreators.all { it.unannounced })
+        pass.run(day)
+        assertTrue(settings.observeSettings().first().followedCreators.none { it.unannounced })
+        val text = showing().single().second.text()
+        assertTrue(text.contains("Alt Name"))
+        assertFalse(text.contains("Private Artist"))
+        assertEquals(1, alerts.observe().first().values.single().pending)
+    }
+
+    private suspend fun ignoredLinkedCreatorSkipped(locked: Boolean): Notification {
+        lock(false)
+        val other = CreatorProfile(SourceKey.IWARA, "Alt Name", "2", uploadsQuery = "user:2")
+        fun postOf(creator: CreatorProfile, id: String) = testPost(source = creator.source, sourcePostId = id)
+        creators.follow(artist, listOf(postOf(artist, "seed")))
+        creators.follow(other, listOf(postOf(other, "seed2")))
+        creators.linkCreators(artist, other)
+        suspend fun arriveLinked(at: Long) {
+            val follows = settings.observeSettings().first().followedCreators
+            creators.recordChecks(follows.associate { it.membershipId to listOf(postOf(it.creator, "n${counter++}")) + it.latestPostIds.map { id -> postOf(it.creator, id) } }, at)
+        }
+        val current = settings.observeSettings().first()
+        alerts.sync(buildUnits(emptyList(), current.followedCreators, current.creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
+        listOf(1L, 2L, 3L).forEach { arriveLinked(it * day); pass.run(it * day) }
+        manager.cancelAll()
+        lock(locked)
+        arriveLinked(40 * day)
+        pass.run(40 * day)
+        return showing().single().second
+    }
+
+    @Test
+    fun `a linked creator the owner ignored is one Skipped entry naming it once (ADR 0251)`() = runBlocking {
+        val skipped = ignoredLinkedCreatorSkipped(locked = false)
+        assertTrue(skipped.text().contains("1 skipped"))
+        assertEquals("Private Artist", skipped.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
+        assertFalse(skipped.text().contains("Alt Name"))
+    }
+
+    @Test
+    fun `an ignored linked creator shows only a title under the app lock (ADR 0251)`() = runBlocking {
+        assertEquals("Skipped updates", ignoredLinkedCreatorSkipped(locked = true).text())
+    }
 
     @Test
     fun `a discovery is announced once in one New posts notification naming the creator (ADR 0250)`() = runBlocking {
@@ -144,7 +211,7 @@ class AnnouncePassTest {
     fun `many creators discovered together share one New posts notification that credits every one (ADR 0250)`() = runBlocking {
         lock(false)
         (1..100).forEach { creators.follow(CreatorProfile(SourceKey.PIXIV, "Artist $it", "$it", uploadsQuery = "user:$it"), listOf(post("seed$it"))) }
-        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
+        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, settings.observeSettings().first().creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
         val follows = settings.observeSettings().first().followedCreators
         creators.recordChecks(follows.associate { it.membershipId to listOf(post("new-${it.creator.profileId}"), post("seed${it.creator.profileId}")) }, day)
 
@@ -160,7 +227,7 @@ class AnnouncePassTest {
         val other = CreatorProfile(SourceKey.PIXIV, "Other Artist", "2", uploadsQuery = "user:2")
         creators.follow(artist, listOf(post("seed")))
         creators.follow(other, listOf(post("seed2")))
-        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
+        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, settings.observeSettings().first().creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
         val follows = settings.observeSettings().first().followedCreators.associateBy { it.creator.profileId }
         creators.recordChecks(mapOf(follows.getValue("1").membershipId to listOf(post("a1"), post("seed"))), day)
         pass.run(day)

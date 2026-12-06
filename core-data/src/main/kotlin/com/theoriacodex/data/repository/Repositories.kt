@@ -2,6 +2,7 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlertStore
 import com.theoriacodex.domain.vision.LibraryScope
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
@@ -512,6 +513,7 @@ data class AppSettings(
     val seriesDeleteAfterReading: Boolean = false,
     val codexLibrarySort: CodexLibrarySort = CodexLibrarySort.MANUAL,
     val followedCreators: List<FollowedCreator> = emptyList(),
+    val creatorAliases: List<List<CreatorProfile>> = emptyList(),
     val runtime: SourceRuntimeSettings = SourceRuntimeSettings(),
     val cache: CacheSettings = CacheSettings(),
     val contentFilters: ContentFilterSettings = ContentFilterSettings(),
