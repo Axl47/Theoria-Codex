@@ -2,6 +2,7 @@ package com.theoriacodex.app.ui.components
 
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.combinedClickable
@@ -38,6 +39,7 @@ fun PostShelfSection(
     countSuffix: String? = null,
     onMore: (() -> Unit)? = null,
     highlight: String? = null,
+    onSwipe: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -51,7 +53,7 @@ fun PostShelfSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onMore != null) {
-                ManagedShelfHeading(title, listOfNotNull(count?.toString(), countSuffix).joinToString(" "), icon, highlight, onMore)
+                ManagedShelfHeading(title, listOfNotNull(count?.toString(), countSuffix).joinToString(" "), icon, highlight, onSwipe, onMore)
             } else {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -84,6 +86,7 @@ private fun RowScope.ManagedShelfHeading(
     count: String,
     icon: ImageVector?,
     highlight: String?,
+    onSwipe: (() -> Unit)?,
     onMore: (() -> Unit)?,
 ) {
     icon?.let { Icon(it, null, Modifier.padding(end = 8.dp), tint = MaterialTheme.colorScheme.primary) }
@@ -93,5 +96,6 @@ private fun RowScope.ManagedShelfHeading(
         highlight?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1) }
     }
     Text("See all", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    onSwipe?.let { IconButton(onClick = it) { Icon(Icons.Default.Style, "Swipe new posts in $title") } }
     onMore?.let { IconButton(onClick = it) { Icon(Icons.Default.MoreVert, "Actions for $title") } }
 }
