@@ -48,7 +48,6 @@ import com.theoriacodex.app.ui.components.SheetHeader
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
-import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.seriesKind
 import kotlinx.coroutines.flow.first
@@ -101,7 +100,7 @@ internal fun SwitchSourceSheet(
         AlertDialog(
             onDismissRequest = { viewModel.confirm(null) },
             title = { Text("Switch to ${sheet.sourceName(match.series.id.source)}?") },
-            text = { Text(switchConsequence(match.series.id.source.seriesKind)) },
+            text = { Text(SWITCH_CONSEQUENCE) },
             confirmButton = { TextButton(onClick = { viewModel.switchTo(match, onSwitched) }) { Text("Switch") } },
             dismissButton = {
                 Row {
@@ -197,10 +196,7 @@ private fun SourceLine(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-private fun switchConsequence(kind: SeriesKind): String = when (kind) {
-    SeriesKind.MANGA -> "The current series leaves the shelf and its downloads are deleted."
-    SeriesKind.ANIME -> "The current series leaves the shelf."
-}
+private const val SWITCH_CONSEQUENCE = "The current series leaves the shelf and its downloads are deleted."
 
 internal const val SWITCH_SOURCE = "Switch source"
 

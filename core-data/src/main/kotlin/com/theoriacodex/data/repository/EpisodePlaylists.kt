@@ -1,0 +1,165 @@
+package com.theoriacodex.data.repository
+
+import com.theoriacodex.data.storage.mediaFileExtension
+import com.theoriacodex.domain.model.VideoQuality
+import com.theoriacodex.domain.model.chooseVideoQuality
+import java.io.File
+import java.io.IOException
+import java.math.BigInteger
+import java.security.GeneralSecurityException
+import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.CipherInputStream
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlin.math.ceil
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+const val HLS_MIME = "application/vnd.apple.mpegurl"
+private const val INIT_MIME = "video/mp4"
+private const val FMP4_SEGMENT_MIME = "video/iso.segment"
+private const val TS_MIME = "video/mp2t"
+private const val AAC_MIME = "audio/aac"
+private const val AES_BLOCK = 16
+private const val MICROS_PER_SECOND = 1_000_000.0
+
+internal data class HlsChoice(val variant: HlsVariant?, val video: String, val audio: HlsRendition?)
+
+internal fun chooseVariant(playlist: HlsMultivariant, quality: VideoQuality, metered: Boolean): HlsChoice? {
+    val candidates = playlist.variants.filterNot { it.audioOnly() }.sortedBy { it.bandwidth }
+    val best = compareBy<HlsVariant>({ it.height ?: 0 }, { it.bandwidth })
+    val variant = chooseVideoQuality(candidates, quality, metered, HlsVariant::height, best) ?: return null
+    val group = playlist.audio.filter { variant.audioGroup != null && it.group == variant.audioGroup }
+    val audio = (group.firstOrNull { it.default } ?: group.firstOrNull())?.takeIf { it.url != null }
+    return HlsChoice(variant, variant.url, audio)
+}
+
+private fun HlsVariant.audioOnly(): Boolean =
+    codecs?.split(',')?.map { it.trim().substringBefore('.').lowercase(Locale.ROOT) }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.all { it in AUDIO_CODECS } == true
+
+private val AUDIO_CODECS = setOf("mp4a", "ac-3", "ec-3", "ac-4", "opus", "flac", "alac", "mp3", "vorbis", "dtsc", "dtse", "dtsh", "dtsl")
+
+internal fun HlsMedia.downloadable(): Boolean = ended && !protected && !gaps && segments.isNotEmpty()
+
+internal sealed interface HlsFile {
+    val mime: String
+    val url: String
+    val range: LongRange?
+    val key: HlsKey?
+    val sequence: Long
+
+    data class Init(val init: HlsInit) : HlsFile {
+        override val mime: String get() = INIT_MIME
+        override val url: String get() = init.url
+        override val range: LongRange? get() = init.range
+        override val key: HlsKey? get() = init.key
+        override val sequence: Long get() = 0L
+    }
+
+    data class Segment(val segment: HlsSegment) : HlsFile {
+        override val mime: String get() = segmentMime(segment)
+        override val url: String get() = segment.url
+        override val range: LongRange? get() = segment.range
+        override val key: HlsKey? get() = segment.key
+        override val sequence: Long get() = segment.sequence
+    }
+}
+
+internal class HlsLayout(val playlists: List<String>, val files: List<HlsFile>, val audioStart: Int?)
+
+internal fun hlsLayout(choice: HlsChoice?, video: HlsMedia, audio: HlsMedia?): HlsLayout {
+    val separate = audio != null && choice?.audio != null
+    val first = if (separate) 3 else 1
+    val files = mutableListOf<HlsFile>()
+    val videoNames = mediaFiles(video, first, files)
+    val audioStart = files.size.takeIf { separate }
+    val audioNames = if (separate) mediaFiles(checkNotNull(audio), first, files) else null
+    val videoText = localMediaPlaylist(video, videoNames)
+    val playlists = if (separate) {
+        listOf(localMultivariant(checkNotNull(choice), video = playlistName(1), audio = playlistName(2)), videoText, localMediaPlaylist(checkNotNull(audio), checkNotNull(audioNames)))
+    } else {
+        listOf(videoText)
+    }
+    return HlsLayout(playlists, files, audioStart)
+}
+
+private class MediaNames(val segments: List<String>, val inits: Map<HlsInit, String>)
+
+private fun mediaFiles(media: HlsMedia, base: Int, files: MutableList<HlsFile>): MediaNames {
+    val inits = LinkedHashMap<HlsInit, String>()
+    fun add(file: HlsFile): String {
+        files += file
+        return "${base + files.lastIndex}.${mediaFileExtension(file.mime, null)}"
+    }
+    val segments = media.segments.map { segment ->
+        segment.init?.let { init -> inits.getOrPut(init) { add(HlsFile.Init(init)) } }
+        add(HlsFile.Segment(segment))
+    }
+    return MediaNames(segments, inits)
+}
+
+private fun playlistName(index: Int) = "$index.${mediaFileExtension(HLS_MIME, null)}"
+
+private fun segmentMime(segment: HlsSegment): String {
+    if (segment.init != null) return FMP4_SEGMENT_MIME
+    val path = segment.url.substringBefore('#').substringBefore('?').lowercase(Locale.ROOT)
+    return if (path.endsWith(".aac")) AAC_MIME else TS_MIME
+}
+
+private fun localMediaPlaylist(media: HlsMedia, names: MediaNames): String = buildString {
+    val target = ceil(media.segments.maxOf { it.durationUs } / MICROS_PER_SECOND).toLong().coerceAtLeast(1L)
+    append("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:$target\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n")
+    media.segments.forEachIndexed { index, segment ->
+        val previous = media.segments.getOrNull(index - 1)
+        if (previous != null && segment.discontinuity != previous.discontinuity) append("#EXT-X-DISCONTINUITY\n")
+        val init = segment.init
+        if (init != null && previous?.init != init) append("#EXT-X-MAP:URI=\"${names.inits.getValue(init)}\"\n")
+        append(String.format(Locale.ROOT, "#EXTINF:%.6f,\n", segment.durationUs / MICROS_PER_SECOND))
+        append(names.segments[index]).append('\n')
+    }
+    append("#EXT-X-ENDLIST\n")
+}
+
+private fun localMultivariant(choice: HlsChoice, video: String, audio: String): String = buildString {
+    val variant = checkNotNull(choice.variant)
+    val name = choice.audio?.name?.replace("\"", "")?.takeIf { it.isNotBlank() } ?: "Audio"
+    append("#EXTM3U\n#EXT-X-VERSION:7\n")
+    append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"$name\",DEFAULT=YES,AUTOSELECT=YES,URI=\"$audio\"\n")
+    append("#EXT-X-STREAM-INF:BANDWIDTH=${variant.bandwidth.coerceAtLeast(1)}")
+    variant.codecs?.replace("\"", "")?.takeIf { it.isNotBlank() }?.let { append(",CODECS=\"$it\"") }
+    variant.resolution?.let { append(",RESOLUTION=$it") }
+    append(",AUDIO=\"audio\"\n$video\n")
+}
+
+private val HEX_IV = Regex("[0-9A-Fa-f]{1,32}")
+
+internal fun hlsIv(iv: String?, sequence: Long): ByteArray {
+    val digits = iv?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.startsWith("0x", ignoreCase = true)) it.drop(2) else it }
+    if (digits != null && !HEX_IV.matches(digits)) throw NotDownloadable()
+    val value = digits?.let { BigInteger(it, 16) } ?: BigInteger.valueOf(sequence)
+    val bytes = value.toByteArray().takeLast(AES_BLOCK)
+    return ByteArray(AES_BLOCK - bytes.size) + bytes.toByteArray()
+}
+
+internal suspend fun decryptAes128(input: File, output: File, key: ByteArray, iv: ByteArray) {
+    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv)) }
+    try {
+        CipherInputStream(input.inputStream().buffered(), cipher).use { decrypted ->
+            output.outputStream().use { out ->
+                val buffer = ByteArray(DECRYPT_BUFFER_BYTES)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = decrypted.read(buffer)
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
+            }
+        }
+    } catch (failure: IOException) {
+        if (failure.cause is GeneralSecurityException) throw NotDownloadable()
+        throw failure
+    }
+}
+
+private const val DECRYPT_BUFFER_BYTES = 64 * 1024

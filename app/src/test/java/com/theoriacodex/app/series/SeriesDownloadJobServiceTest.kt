@@ -17,6 +17,7 @@ import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.di.UpdateDependencies
 import com.theoriacodex.app.di.WorkflowDependencies
 import com.theoriacodex.app.customsites.CustomSitesController
+import com.theoriacodex.data.repository.FakeSeriesTransport
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
@@ -116,7 +117,7 @@ class SeriesDownloadJobServiceTest {
             repository = repository,
             source = { null },
             covers = SeriesCovers { null },
-            fetch = { _, _ -> error("Nothing downloads here") },
+            transport = FakeSeriesTransport(),
             scheduler = object : DownloadScheduler {
                 override suspend fun schedule(automatic: Boolean) = Unit
 

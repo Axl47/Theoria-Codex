@@ -22,6 +22,7 @@
 - Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo.
 - A Continue row at the top of Library picks up the last gallery, chapter, episode or search you left unfinished in the past two weeks, and is hidden when there is none.
 - Link a creator's profiles across sources from ⋮ › Linked profiles on a Creator page. A linked creator opens one page with their posts from every profile, follows and unfollows as one, and shows as one entry in Followed with one new-post count. Unlinking separates the profiles again, and links are kept in backups. The Share icon on a Creator page moved into the same ⋮ menu.
+- Download anime episodes from the Series page, the Following tab's hold menu and the download menu (Next 5 unwatched, All unwatched, All), at your Download quality, with the subtitle files the source offers. If one of the source's streams is down, the next one is used. A downloaded episode plays offline, even with its extension disabled, shows in Library › Offline storage as episodes offline, and counts in the storage chart.
 - Shelves for followed series: hold a series in Following, or use ⋮ › Shelves on its page, to put it on your own shelves or make a new one, then tap the shelf's chip in Following to see only its series; hold a chip to rename or delete it. Shelves are kept in backups.
 - Importing a Mihon, TachiyomiJ2K, Aniyomi or Anikku backup turns its categories into shelves.
 - When a chapter is released by several groups, pick the group you prefer under Group in a Series page's Sort & filter: the list then shows one copy of each chapter, and Continue, downloads and the reader use that group's copy.
@@ -40,6 +41,9 @@
 - Chosen Codex tag filters stay selected when the Codex no longer has a matching post, instead of being silently removed.
 - Save-to-Codex suggestions and the Codex picker now favour Codices whose posts look like the one you're saving, alongside its tags.
 - Cleaning a Codex now finds copies of the same picture in your other Codices even when they come from another site or were re-uploaded at a different size. They appear in Review after the exact matches; Remove still removes only the exact same posts.
+- Download notifications say Downloading, N downloads failed and N downloads waiting for chapters and episodes alike, and their channel in Android's settings is now called Downloads.
+- Switching an anime's source now warns that its downloaded episodes are deleted, as it already did for manga.
+- Delete after reading is now Delete when finished, and also removes downloaded episodes you've watched.
 
 ### Fixed
 
@@ -49,6 +53,8 @@
 - A Codex file that is too large, made by a newer version, or not a Codex file now says which, instead of always blaming the file size.
 - Codex files are no longer imported from plain file paths or untyped links, only from JSON files shared through Android's document providers.
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
+- A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
+- A download asked for while that series or chapter was being deleted is no longer lost.
 
 ## [2.3.0] - 2026-12-05
 

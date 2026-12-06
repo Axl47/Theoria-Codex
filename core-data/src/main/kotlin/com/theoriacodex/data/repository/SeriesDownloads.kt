@@ -8,6 +8,7 @@ import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.VideoQuality
 import com.theoriacodex.domain.model.playable
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.Series
@@ -27,7 +28,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,7 +53,7 @@ sealed interface ChapterDownload {
 
 data class QueuedChapter(val series: SeriesId, val entry: String, val automatic: Boolean = false)
 
-data class DrainProgress(val series: String, val chapter: String, val seriesId: SeriesId, val number: Int, val of: Int, val pages: Int, val pageCount: Int)
+data class DrainProgress(val series: String, val chapter: String, val seriesId: SeriesId, val number: Int, val of: Int, val fraction: Float?)
 
 data class ChapterName(val seriesId: SeriesId, val series: String, val chapter: String)
 
@@ -61,6 +62,7 @@ data class DrainResult(
     val failed: List<ChapterName> = emptyList(),
     val retry: Boolean = false,
     val waiting: List<QueuedChapter> = emptyList(),
+    val noSpace: Boolean = false,
 )
 
 class ChapterUnavailable(message: String) : IOException(message)
@@ -96,6 +98,9 @@ fun episodePost(series: Series, entry: SeriesEntry, cover: String?, streams: Lis
     return entryPost(series, entry, cover, listOfNotNull(video), mediaCount = 1)
 }
 
+internal fun downloadedEpisodePost(series: Series, entry: SeriesEntry, cover: String?, media: List<ImageRef>) =
+    entryPost(series, entry, cover, media, mediaCount = media.size)
+
 private fun entryPost(series: Series, entry: SeriesEntry, cover: String?, media: List<ImageRef>, mediaCount: Int?) = Post(
     id = PostId(series.id.source, entry.address),
     preview = ImageRef(url = cover, localPath = null, mime = null),
@@ -119,17 +124,21 @@ class SeriesDownloads(
     private val repository: SeriesRepository,
     private val source: suspend (SourceKey) -> SeriesSource?,
     private val covers: SeriesCovers,
-    private val fetch: suspend (url: String, into: File) -> String,
+    private val transport: SeriesTransport,
     private val scheduler: DownloadScheduler,
     private val deleteAfterReading: suspend () -> Boolean,
+    private val downloadQuality: suspend () -> VideoQuality = { VideoQuality.BEST },
+    private val metered: () -> Boolean = { false },
     private val files: AtomicJsonFileStore = AtomicJsonFileStore(),
     private val retryDelay: Duration = 2.seconds,
 ) {
     private val lock = Mutex()
+    private val removals = Mutex()
+    private val episodes = EpisodeDownloads(store, transport, retryDelay)
 
     private val drains = Mutex()
     private val queue = MutableStateFlow<List<QueuedChapter>>(emptyList())
-    private val fetching = MutableStateFlow<Pair<QueuedChapter, Float>?>(null)
+    private val fetching = MutableStateFlow<Pair<QueuedChapter, Float?>?>(null)
     private var loaded = false
 
     private val draining = mutableMapOf<Boolean, Any>()
@@ -205,7 +214,7 @@ class SeriesDownloads(
     }
 
     suspend fun download(id: SeriesId, entries: List<String>, automatic: Boolean = false): Unit = withContext(NonCancellable) {
-        val onDevice = downloaded(id)
+        val onDevice = removals.withLock { downloaded(id) }
         val schedule = lock.withLock {
             load()
             val queued = queue.value.mapTo(HashSet()) { it.series to it.entry }
@@ -219,7 +228,7 @@ class SeriesDownloads(
 
     suspend fun download(id: SeriesId, choice: DownloadChoice) {
         val series = repository.series(id) ?: return
-        val present = downloaded(id) + lock.withLock { load(); queue.value.filter { it.series == id }.map { it.entry } }
+        val present = removals.withLock { downloaded(id) } + lock.withLock { load(); queue.value.filter { it.series == id }.map { it.entry } }
         download(id, chaptersToDownload(choice, series, repository.entries(id), present))
     }
 
@@ -240,13 +249,17 @@ class SeriesDownloads(
     }
 
     suspend fun delete(id: SeriesId, entry: String) = withContext(NonCancellable) {
-        remove { it.series == id && it.entry == entry }
-        store.removeOwner(seriesOfflineOwner(id), PostId(id.source, entry))
+        removals.withLock {
+            remove { it.series == id && it.entry == entry }
+            store.removeOwner(seriesOfflineOwner(id), PostId(id.source, entry))
+        }
     }
 
     suspend fun deleteSeries(id: SeriesId) = withContext(NonCancellable) {
-        remove { it.series == id }
-        store.removeOwner(seriesOfflineOwner(id))
+        removals.withLock {
+            remove { it.series == id }
+            store.removeOwner(seriesOfflineOwner(id))
+        }
     }
 
     suspend fun cancelAll() = withContext(NonCancellable) { remove { true } }
@@ -260,6 +273,7 @@ class SeriesDownloads(
         }
         var downloaded = 0
         val failed = mutableListOf<ChapterName>()
+        var noSpace = false
         try {
             while (true) {
                 val (chapter, outcome) = drains.withLock { fetchNext(automatic, token, held, downloaded + failed.size + 1, onProgress) } ?: break
@@ -267,6 +281,10 @@ class SeriesDownloads(
                 when (outcome) {
                     Outcome.DOWNLOADED -> downloaded++
                     Outcome.UNAVAILABLE -> failed += chapter
+                    Outcome.NO_SPACE -> {
+                        failed += chapter
+                        noSpace = true
+                    }
                     Outcome.SOURCE_OFF -> {
                         held.sources += source
                         held.off += source
@@ -276,7 +294,7 @@ class SeriesDownloads(
                 }
             }
             val waiting = lock.withLock { queue.value.filter { it.automatic == automatic && it.series.source in held.off } }
-            return DrainResult(downloaded, failed, retry = (held.sources - held.off).isNotEmpty(), waiting = waiting)
+            return DrainResult(downloaded, failed, retry = (held.sources - held.off).isNotEmpty(), waiting = waiting, noSpace = noSpace)
         } finally {
             withContext(NonCancellable) { lock.withLock { draining.remove(automatic, token) } }
         }
@@ -297,79 +315,94 @@ class SeriesDownloads(
         }
         next ?: return null
         val name = names(next)
-        val outcome = fetchQueued(next) { pages, of ->
-            onProgress(DrainProgress(name.series, name.chapter, next.series, number, number + remaining - 1, pages, of))
+        val outcome = fetchQueued(next) { fraction ->
+            onProgress(DrainProgress(name.series, name.chapter, next.series, number, number + remaining - 1, fraction))
         }
         return name to outcome
     }
 
-    private suspend fun fetchQueued(chapter: QueuedChapter, onPage: suspend (pages: Int, of: Int) -> Unit): Outcome = coroutineScope {
+    private suspend fun fetchQueued(chapter: QueuedChapter, onProgress: suspend (Float?) -> Unit): Outcome = coroutineScope {
         var outcome = Outcome.REMOVED
-        val job = launch(start = CoroutineStart.LAZY) { outcome = fetched(chapter, onPage) }
-        lock.withLock { if (chapter in queue.value) active = chapter to job else job.cancel() }
+        val job = launch(start = CoroutineStart.LAZY) { outcome = fetched(chapter, onProgress) }
+        lock.withLock { if (queue.value.any { it === chapter }) active = chapter to job else job.cancel() }
         job.start()
         try {
             job.join()
         } finally {
             withContext(NonCancellable) {
+                job.cancelAndJoin()
                 lock.withLock {
                     active = null
                     fetching.value = null
-                    if (outcome == Outcome.DOWNLOADED || outcome == Outcome.UNAVAILABLE) save(queue.value - chapter)
+                    if (outcome.leavesQueue) save(queue.value.filterNot { it === chapter })
                 }
             }
         }
         outcome
     }
 
-    private suspend fun fetched(chapter: QueuedChapter, onPage: suspend (pages: Int, of: Int) -> Unit): Outcome = try {
-        fetchChapter(chapter, onPage)
+    private suspend fun fetched(chapter: QueuedChapter, onProgress: suspend (Float?) -> Unit): Outcome = try {
+        fetchChapter(chapter, onProgress)
         Outcome.DOWNLOADED
     } catch (error: CancellationException) {
         throw error
     } catch (_: ChapterUnavailable) {
         Outcome.UNAVAILABLE
+    } catch (_: NoSpaceLeft) {
+        Outcome.NO_SPACE
     } catch (_: SourceOff) {
         Outcome.SOURCE_OFF
     } catch (_: Exception) {
         Outcome.LATER
     }
 
-    private suspend fun fetchChapter(chapter: QueuedChapter, onPage: suspend (pages: Int, of: Int) -> Unit) {
+    private suspend fun fetchChapter(chapter: QueuedChapter, onProgress: suspend (Float?) -> Unit) {
         val series = repository.series(chapter.series)?.series ?: throw ChapterUnavailable("The series is not stored")
         val entry = repository.listedEntry(chapter.series, chapter.entry)?.entry
             ?: throw ChapterUnavailable("The source no longer lists this chapter")
         val owner = seriesOfflineOwner(chapter.series)
-        if (store.retain(PostId(chapter.series.source, entry.address), owner) != null) return
+        if (removals.withLock { store.retain(PostId(chapter.series.source, entry.address), owner) } != null) return
         val source = this.source(chapter.series.source) ?: throw SourceOff()
+        requireSpace(transport)
+        val cover = covers.address(series)
+        val progress: suspend (Float?) -> Unit = { fraction ->
+            fetching.value = chapter to fraction
+            onProgress(fraction)
+        }
         val pages = when (val media = attempts { source.media(entry) }) {
             is EntryMedia.Pages -> media.pages
-            is EntryMedia.Streams -> throw ChapterUnavailable("An episode cannot be downloaded")
+            is EntryMedia.Streams -> return episodes.save(
+                EpisodeDownloads.Request(
+                    owner = owner,
+                    post = { downloadedEpisodePost(series, entry, cover, it) },
+                    quality = downloadQuality(),
+                    metered = metered(),
+                    resolve = {
+                        requireSpace(transport)
+                        when (val again = attempts { source.media(entry) }) {
+                            is EntryMedia.Streams -> again.streams
+                            is EntryMedia.Pages -> throw ChapterUnavailable("The entry is no longer an episode")
+                        }
+                    },
+                    onProgress = progress,
+                ),
+                media.streams,
+            )
         }.ifEmpty { throw ChapterUnavailable("The chapter has no pages") }
         if (pages.any { it.url == null }) throw ChapterUnavailable("A page has no address")
-        fetching.value = chapter to 0f
-        onPage(0, pages.size)
+        progress(0f)
         val done = AtomicInteger()
-        val post = chapterPost(series, entry, covers.address(series), pages)
-        store.save(post, pages, owner, parallel = PARALLEL_PAGES) { page, file ->
-            val type = attempts { fetch(checkNotNull(page.url), file) }
-            val count = done.incrementAndGet()
-            fetching.value = chapter to count.toFloat() / pages.size
-            onPage(count, pages.size)
-            type
+        val post = chapterPost(series, entry, cover, pages)
+        spaceChecked(transport) {
+            store.save(post, pages, owner, parallel = PARALLEL_PAGES) { page, file ->
+                val type = attempts { spaceChecked(transport) { transport.page(checkNotNull(page.url), file) } }
+                progress(done.incrementAndGet().toFloat() / pages.size)
+                type
+            }
         }
     }
 
-    private suspend fun <T> attempts(block: suspend () -> T): T {
-        repeat(PAGE_ATTEMPTS - 1) { attempt ->
-            runCatchingExceptionsPreservingCancellation {
-                return block()
-            }.onFailure {
-                delay(retryDelay * (attempt + 1))
-            }
-        }
-        return block()
-    }
+    private suspend fun <T> attempts(block: suspend () -> T): T = downloadAttempts(retryDelay, { it !is NoSpaceLeft && it !is ChapterUnavailable }, block)
 
     private suspend fun names(chapter: QueuedChapter): ChapterName {
         val series = repository.series(chapter.series)?.series?.title.orEmpty()
@@ -406,14 +439,20 @@ class SeriesDownloads(
         postsByOwner[seriesOfflineOwner(id)].orEmpty().mapNotNull { post -> leadPages[post]?.let { post.sourcePostId to it } }.toMap()
 
     companion object {
-        const val PAGE_ATTEMPTS = 3
         const val NEXT_UNREAD_COUNT = 5
         private const val PARALLEL_PAGES = 3
         private val QUEUE_SERIALIZER = ListSerializer(QueuedChapterRecord.serializer())
     }
 }
 
-private enum class Outcome { DOWNLOADED, UNAVAILABLE, SOURCE_OFF, LATER, REMOVED }
+private enum class Outcome(val leavesQueue: Boolean) {
+    DOWNLOADED(true),
+    UNAVAILABLE(true),
+    NO_SPACE(true),
+    SOURCE_OFF(false),
+    LATER(false),
+    REMOVED(false),
+}
 
 private class Held(var changes: Int) {
     val sources = HashSet<SourceKey>()

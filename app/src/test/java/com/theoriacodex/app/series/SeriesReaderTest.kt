@@ -393,6 +393,27 @@ class SeriesReaderTest {
     }
 
     @Test
+    fun aDownloadedEpisodeOpensAsItsLocalStreamWithSubtitlesWhileItsExtensionIsGoneWhereTheBaseServedItAsPages_adr_0252() = runTest {
+        val video = ImageRef(url = null, localPath = null, mime = "video/mp4", label = "1080p")
+        val subtitle = ImageRef(url = null, localPath = null, mime = "text/vtt", label = "English")
+        val media = listOf(video, subtitle)
+        store().save(downloadedEpisodePostOf(media), media, seriesOfflineOwner(anime)) { ref, file -> file.writeText("bytes"); ref.mime }
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(anime, "Title")), listOf(episode(1, 0))), { error("No extension may load") }))
+
+        val opened = checkNotNull(reader.resolve(seriesQueryHash(anime), PostId(anime.source, "/e1")))
+        val offline = opened.media.single().streams.single()
+
+        assertTrue(offline.url.endsWith("0.mp4"))
+        assertEquals("1080p", offline.label)
+        assertEquals(emptyMap<String, String>(), offline.headers)
+        assertEquals(listOf("English"), offline.subtitles.map { it.label })
+        assertTrue(offline.subtitles.single().url.endsWith("1.vtt"))
+    }
+
+    private fun downloadedEpisodePostOf(media: List<ImageRef>) =
+        chapterPost(Series(anime, "Title"), SeriesEntry("/e1", "Ep. 1"), null, media)
+
+    @Test
     fun withDeleteAfterReadingOffClosingKeepsReadChapters() = runTest {
         val reader = readerOverDownloadedChapters(deleteAfterReading = false)
         reader.opened()

@@ -55,6 +55,7 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             ),
             golden("kotlinx-gallery.json") to galleryManifest(),
             golden("kotlinx-video.json") to videoManifest(),
+            golden("kotlinx-labelled.json") to labelledManifest(),
         )
     }
 
@@ -69,6 +70,24 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             ),
         )
         return OfflineManifest(3, gallery, gallery, listOf("codex:a"), emptyList())
+    }
+
+    private fun labelledManifest(): OfflineManifest {
+        val episode = PostStorageCodec.encode(
+            Post(
+                id = PostId(SourceKey.NHENTAI, "11"),
+                preview = ImageRef("https://example.test/11.jpg", null, "image/jpeg"),
+                full = null,
+                media = listOf(
+                    ImageRef(null, "/offline/0.m3u8", "application/vnd.apple.mpegurl", label = "1080p"),
+                    ImageRef(null, "/offline/1.vtt", "text/vtt", label = "en"),
+                ),
+                pageUrl = "https://example.test/e/11", width = null, height = null,
+                canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+                title = "Episode",
+            ),
+        )
+        return OfflineManifest(3, episode, episode, listOf("codex:a"), listOf(5L, 5L))
     }
 
     private fun videoManifest(): OfflineManifest {

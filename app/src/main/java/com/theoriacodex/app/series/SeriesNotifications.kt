@@ -101,14 +101,14 @@ internal const val DOWNLOADS_FAILED_NOTIFICATION_ID = 4
 internal const val DOWNLOADS_WAITING_NOTIFICATION_ID = 5
 
 internal fun downloadStartingNotification(context: Context): Notification =
-    downloadProgressBuilder(context).setContentTitle(DOWNLOADING_CHAPTERS).setProgress(0, 0, true).build()
+    downloadProgressBuilder(context).setContentTitle(DOWNLOADING).setProgress(0, 0, true).build()
 
 internal fun downloadProgressNotification(context: Context, progress: DrainProgress, locked: Boolean): Notification {
     val open = Intent(Intent.ACTION_VIEW, seriesUri(progress.seriesId), context, SeriesNotificationActivity::class.java)
     return downloadProgressBuilder(context)
-        .setContentTitle(if (locked) DOWNLOADING_CHAPTERS else progress.series)
+        .setContentTitle(if (locked) DOWNLOADING else progress.series)
         .setContentText(downloadProgressText(progress, locked))
-        .setProgress(progress.pageCount, progress.pages, progress.pageCount == 0)
+        .setProgress(PROGRESS_STEPS, progress.fraction?.let { (it * PROGRESS_STEPS).toInt().coerceIn(0, PROGRESS_STEPS) } ?: 0, progress.fraction == null)
         .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         .build()
 }
@@ -128,8 +128,8 @@ internal fun cancelDownloadProgress(context: Context) {
     context.getSystemService(NotificationManager::class.java).cancel(DOWNLOAD_PROGRESS_NOTIFICATION_ID)
 }
 
-internal fun notifyDownloadsFailed(context: Context, failed: List<ChapterName>, locked: Boolean) {
-    postChaptersNotice(context, null, DOWNLOADS_FAILED_NOTIFICATION_ID, failedNotice(failed, locked))
+internal fun notifyDownloadsFailed(context: Context, failed: List<ChapterName>, noSpace: Boolean, locked: Boolean) {
+    postChaptersNotice(context, null, DOWNLOADS_FAILED_NOTIFICATION_ID, failedNotice(failed, locked, noSpace))
 }
 
 internal fun showDownloadsWaiting(context: Context, automatic: Boolean, waiting: Int, series: Series?, locked: Boolean) {
@@ -150,16 +150,24 @@ internal fun laneTag(automatic: Boolean) = if (automatic) "automatic" else "user
 
 internal data class ChaptersNotice(val title: String, val text: String?, val series: SeriesId?)
 
-internal fun failedNotice(failed: List<ChapterName>, locked: Boolean): ChaptersNotice {
-    val counted = if (failed.size == 1) "1 chapter could not be downloaded" else "${failed.size} chapters could not be downloaded"
-    val series = failed.sharedSeries() ?: return ChaptersNotice(counted, null, null)
-    if (locked) return ChaptersNotice(counted, null, series.seriesId)
+internal fun failedNotice(failed: List<ChapterName>, locked: Boolean, noSpace: Boolean = false): ChaptersNotice {
+    val counted = if (failed.size == 1) "1 download failed" else "${failed.size} downloads failed"
+    val reason = NOT_ENOUGH_STORAGE.takeIf { noSpace }
+    val series = failed.sharedSeries()
+    if (series == null || locked) return ChaptersNotice(counted, reason, series?.seriesId)
     val one = failed.singleOrNull()?.chapter?.takeIf(String::isNotBlank)
-    return ChaptersNotice(series.series, one?.let { "$it could not be downloaded" } ?: counted, series.seriesId)
+    val text = when {
+        reason != null -> listOfNotNull(one ?: counted, reason).joinToString(" · ")
+        one != null -> "$one could not be downloaded"
+        else -> counted
+    }
+    return ChaptersNotice(series.series, text, series.seriesId)
 }
 
+private const val NOT_ENOUGH_STORAGE = "Not enough storage"
+
 internal fun waitingNotice(waiting: Int, series: Series?, locked: Boolean): ChaptersNotice {
-    val counted = if (waiting == 1) "1 chapter waiting" else "$waiting chapters waiting"
+    val counted = if (waiting == 1) "1 download waiting" else "$waiting downloads waiting"
     if (series == null) return ChaptersNotice(counted, "Extensions unavailable", null)
     if (locked) return ChaptersNotice(counted, "Extension unavailable", series.id)
     return ChaptersNotice(series.title, "$counted · Extension unavailable", series.id)
@@ -180,11 +188,12 @@ private fun postChaptersNotice(context: Context, tag: String?, id: Int, notice: 
     manager.notify(tag, id, builder.build())
 }
 
-private const val DOWNLOADING_CHAPTERS = "Downloading chapters"
+private const val DOWNLOADING = "Downloading"
+private const val PROGRESS_STEPS = 100
 
 private fun downloadNotification(context: Context): Notification.Builder {
     context.getSystemService(NotificationManager::class.java)
-        .createNotificationChannel(NotificationChannel(DOWNLOADS_CHANNEL, "Chapter downloads", NotificationManager.IMPORTANCE_LOW))
+        .createNotificationChannel(NotificationChannel(DOWNLOADS_CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
     return Notification.Builder(context, DOWNLOADS_CHANNEL).setSmallIcon(R.drawable.ic_notification_series)
 }
 

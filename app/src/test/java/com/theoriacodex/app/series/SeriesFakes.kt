@@ -1,6 +1,7 @@
 package com.theoriacodex.app.series
 
 import com.theoriacodex.app.di.SeriesDependencies
+import com.theoriacodex.data.repository.FakeSeriesTransport
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.EntryProgressRestore
 import com.theoriacodex.data.repository.FollowedSeries
@@ -125,7 +126,7 @@ internal fun TestScope.seriesDependencies(
         repository = repository,
         source = source,
         covers = covers,
-        fetch = { _, _ -> error("Nothing downloads here") },
+        transport = FakeSeriesTransport(),
         scheduler = object : DownloadScheduler {
             override suspend fun schedule(automatic: Boolean) = Unit
 

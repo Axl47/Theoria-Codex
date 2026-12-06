@@ -208,4 +208,4 @@ fun validateOfflineMediaFile(file: File) {
     if (!recognized) throw UnsupportedMediaException()
 }
 
-private const val MAX_OFFLINE_MEDIA_BYTES = 2L * 1024 * 1024 * 1024
+internal const val MAX_OFFLINE_MEDIA_BYTES = 2L * 1024 * 1024 * 1024

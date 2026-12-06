@@ -58,6 +58,23 @@ class SeriesHoldMenuTest {
     }
 
     @Test
+    fun theAnimeHoldMenuDownloadsUnwatchedEpisodes() {
+        val source = FakeSeriesSource(SeriesKind.ANIME.extensionSourceKey(1).toString(), "Tide Cinema", "en", count = 1)
+        val anime = FollowedSeries(Series(SeriesId(source.key, "/tide"), "Tide Reels"), unreadCount = 1, started = true)
+        val downloads = mutableListOf<Pair<SeriesId, DownloadChoice>>()
+        val viewModel = SeriesTabViewModel(StubSeriesRepository(listOf(anime)), { listOf(source) }, download = { id, choice -> downloads += id to choice }) { _, _ -> NOTHING_CHECKED }
+        compose.setContent {
+            MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}, switchSource = { error("not opened") }) }
+        }
+        compose.onNodeWithText(anime.series.title).performTouchInput { longClick() }
+        compose.onNodeWithText(DOWNLOAD).performClick()
+        compose.onNodeWithText("Next 5 unwatched").assertIsDisplayed()
+        compose.onNodeWithText("All unwatched").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(anime.series.id to DownloadChoice.ALL_UNREAD), downloads)
+    }
+
+    @Test
     fun checkProgressRecomposesNoFollowedCoverOnceTheCheckHasStarted_adr_0216() {
         countCompositions { counter ->
             val shelf = List(4) { FollowedSeries(Series(SeriesId(own.key, "/s$it"), "Series $it"), unreadCount = 1) }
