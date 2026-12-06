@@ -1,4 +1,4 @@
-# 0248. Linked creators are local aliases
+# 0249. Linked creators are local aliases
 
 Status: Accepted
 
@@ -58,27 +58,27 @@ only has to write this list.
 
 ## Guarded by
 
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `group keys cannot be forged by joining profile keys (ADR 0248)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `normalization holds its invariants and is idempotent for random input (ADR 0248)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `linking and unlinking never touch a follow record, and group follows start with blank marks (ADR 0248)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a group follow at the cap fails whole (ADR 0248)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `aliases round trip a backup, an alias-free backup keeps its older version, and an older version refuses aliases (ADR 0248)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a backup whose alias list would need repair is refused whole, never silently fixed (ADR 0248)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a 101st group is refused instead of being dropped (ADR 0248)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `restoring merges aliases with the local ones and is idempotent (ADR 0248)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `every member contributes round robin and every post appears once across pages (ADR 0248)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failing member is reported and dropped from the cursor while others continue (ADR 0248)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a replaced group's late page is dropped (ADR 0248)`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0248)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure names every member so the page can show what could not load (ADR 0248)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0248)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a retry that recovers a member clears its failure and keeps the ones left behind (ADR 0248)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure blames sign-in whichever member comes first (ADR 0248)`
-- `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a source change during a linked refresh replaces that refresh (ADR 0248)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/FollowedCodexFiltersTest.kt`: `a linked creator is one author option that selects every member (ADR 0248)`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `undo anchors name the group, whichever member is tapped (ADR 0248)`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a group follow that would pass the limit follows nobody (ADR 0248)`
-- `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a linked page reloads once when its supported members change (ADR 0248)`
-- `app/src/test/java/com/theoriacodex/app/ui/SearchOmniboxCommandsTest.kt`: `a linked pair is one candidate and one recent, resolved before the limit (ADR 0248)`
-- `app/src/test/java/com/theoriacodex/app/ui/SearchOmniboxCommandsTest.kt`: `seen marks reach only the followed members that are rendered (ADR 0248)`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a partly followed group follows the rest on the next tap (ADR 0248)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `group keys cannot be forged by joining profile keys (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `normalization holds its invariants and is idempotent for random input (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `linking and unlinking never touch a follow record, and group follows start with blank marks (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a group follow at the cap fails whole (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `aliases round trip a backup, an alias-free backup keeps its older version, and an older version refuses aliases (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a backup whose alias list would need repair is refused whole, never silently fixed (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a 101st group is refused instead of being dropped (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `restoring merges aliases with the local ones and is idempotent (ADR 0249)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `every member contributes round robin and every post appears once across pages (ADR 0249)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failing member is reported and dropped from the cursor while others continue (ADR 0249)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a replaced group's late page is dropped (ADR 0249)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0249)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure names every member so the page can show what could not load (ADR 0249)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0249)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a retry that recovers a member clears its failure and keeps the ones left behind (ADR 0249)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure blames sign-in whichever member comes first (ADR 0249)`
+- `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a source change during a linked refresh replaces that refresh (ADR 0249)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/FollowedCodexFiltersTest.kt`: `a linked creator is one author option that selects every member (ADR 0249)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `undo anchors name the group, whichever member is tapped (ADR 0249)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a group follow that would pass the limit follows nobody (ADR 0249)`
+- `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a linked page reloads once when its supported members change (ADR 0249)`
+- `app/src/test/java/com/theoriacodex/app/ui/SearchOmniboxCommandsTest.kt`: `a linked pair is one candidate and one recent, resolved before the limit (ADR 0249)`
+- `app/src/test/java/com/theoriacodex/app/ui/SearchOmniboxCommandsTest.kt`: `seen marks reach only the followed members that are rendered (ADR 0249)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a partly followed group follows the rest on the next tap (ADR 0249)`

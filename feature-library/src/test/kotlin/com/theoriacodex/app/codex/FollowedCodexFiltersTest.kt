@@ -74,7 +74,7 @@ class FollowedCodexFiltersTest {
             scroller.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 1f)
     }
 
-    @Test fun `a linked creator is one author option that selects every member (ADR 0248)`() {
+    @Test fun `a linked creator is one author option that selects every member (ADR 0249)`() {
         val pixiv = CreatorProfile(SourceKey.PIXIV, "Aoi", "1", uploadsQuery = "user:1")
         val iwara = CreatorProfile(SourceKey.IWARA, "Aoi (alt)", "2", uploadsQuery = "user:2")
         val follows = listOf(pixiv, iwara).map { FollowedCreator(it, it.source.id) }
