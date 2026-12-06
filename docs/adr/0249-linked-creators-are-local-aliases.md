@@ -77,6 +77,8 @@ only has to write this list.
 - `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a source change during a linked refresh replaces that refresh (ADR 0249)`
 - `app/src/test/java/com/theoriacodex/app/checks/AnnouncePassTest.kt`: `linking two followed creators changes nothing else yet leaves one unit, one alert and one notification naming the creator once (ADR 0249)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `marking one member's posts seen moves a linked creator's witness and its one unit stays one (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `a linked unit is titled after the alias primary even when only a later member is followed (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `syncing a changed member set restarts the alert so unlinking cannot revive an old count (ADR 0249)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/FollowedCodexFiltersTest.kt`: `a linked creator is one author option that selects every member (ADR 0249)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `undo anchors name the group, whichever member is tapped (ADR 0249)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a group follow that would pass the limit follows nobody (ADR 0249)`
