@@ -78,7 +78,7 @@ class CodexTagFilterTest {
     @Test fun `a selected tag that no longer exists keeps its text and matches nothing (ADR 0244)`() {
         assertEquals("ghost", index.label("ghost"))
         assertEquals(emptyList<Any>(), index.filter(posts, listOf("ghost")))
-        val filter = CodexTagFilter(index, listOf("fog", "ghost"), {}, sheet = null, onSheetChange = {})
+        val filter = CodexTagFilter(index, listOf("fog", "ghost"), {}, sheet = null, onSheetChange = {}, searchable = true)
         assertEquals("ghost" to 0, filter.tags.last().let { it.tag to it.count })
     }
 

@@ -68,8 +68,8 @@ internal class CodexTagFilter(
     val onSelectedChange: (List<String>) -> Unit,
     val sheet: CodexTagSheet?,
     val onSheetChange: (CodexTagSheet?) -> Unit,
+    val searchable: Boolean,
     val focusOnOpen: Boolean = false,
-    val searchable: Boolean = index != null,
     val searchLabel: String = "Search",
     val openFocused: () -> Unit = { onSheetChange(CodexTagSheet.Filter) },
 ) {
@@ -107,8 +107,8 @@ internal fun rememberCodexTagFilter(
     }
     val searchable = indexed != null && indexed.forPosts == posts
     return CodexTagFilter(
-        index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
-        searchable, searchLabel, openFocused,
+        index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, searchable, focusOnOpen,
+        searchLabel, openFocused,
     )
 }
 

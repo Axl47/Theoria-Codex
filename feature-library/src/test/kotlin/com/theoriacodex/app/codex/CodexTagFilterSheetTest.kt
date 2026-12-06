@@ -43,7 +43,7 @@ class CodexTagFilterSheetTest {
     )
     private val tags = index.tags
     private var selected by mutableStateOf(emptyList<String>())
-    private val filter get() = CodexTagFilter(index, selected, { selected = it }, sheet = null, onSheetChange = {})
+    private val filter get() = CodexTagFilter(index, selected, { selected = it }, sheet = null, onSheetChange = {}, searchable = true)
 
     @Test fun `typing narrows the tags and choosing one filters at once`() {
         compose.setContent { MaterialTheme { CodexTagFilterSheet(filter, onSearchSites = {}, onDismiss = {}) } }
@@ -126,7 +126,7 @@ class CodexTagFilterSheetTest {
     }
 
     @Test fun `the search chip is disabled while the tag index is missing (ADR 0247)`() {
-        val unready = CodexTagFilter(null, emptyList(), {}, sheet = null, onSheetChange = {})
+        val unready = CodexTagFilter(null, emptyList(), {}, sheet = null, onSheetChange = {}, searchable = false)
         compose.setContent {
             MaterialTheme { CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, unready, null)) }
         }

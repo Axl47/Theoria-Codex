@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> Unit)?, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val normalized = text.normalizedTagFilterText()
-    val tags = remember(filter.index, filter.selected) { filter.tags }
+    val tags = remember(filter.index, filter.searchable, filter.selected) { filter.tags }
     val shown = remember(tags, normalized) { if (normalized.isEmpty()) tags else tags.filter { normalized in it.key } }
     val focus = remember { FocusRequester() }
     ExpandedBottomSheet(onDismiss) {
