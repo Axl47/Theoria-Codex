@@ -1,5 +1,10 @@
 package com.theoriacodex.data.storage
 
+import com.theoriacodex.domain.model.SSA_MIME
+import com.theoriacodex.domain.model.SUBRIP_MIME
+import com.theoriacodex.domain.model.TTML_MIME
+import com.theoriacodex.domain.model.VTT_MIME
+
 private val EXTENSIONS = mapOf(
     "image/ugoira" to "zip",
     "image/jpeg" to "jpg",
@@ -18,10 +23,10 @@ private val EXTENSIONS = mapOf(
     "audio/aac" to "aac",
     "application/vnd.apple.mpegurl" to "m3u8",
     "application/x-mpegurl" to "m3u8",
-    "text/vtt" to "vtt",
-    "application/x-subrip" to "srt",
-    "text/x-ssa" to "ass",
-    "application/ttml+xml" to "ttml",
+    VTT_MIME to "vtt",
+    SUBRIP_MIME to "srt",
+    SSA_MIME to "ass",
+    TTML_MIME to "ttml",
 )
 
 private val ADDRESS_EXTENSION = Regex("[A-Za-z0-9]{1,8}")

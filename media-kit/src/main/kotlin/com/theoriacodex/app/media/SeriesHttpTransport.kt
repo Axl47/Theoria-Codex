@@ -119,8 +119,11 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     private suspend fun copy(body: InputStream, into: File, window: Window, onBytes: suspend (Long, Long?) -> Unit): Long {
         val written = body.use { input ->
             if (window.skip > 0L) input.skipNBytes(window.skip)
-            own { FileOutputStream(into) }.use { output ->
+            val output = own { FileOutputStream(into) }
+            try {
                 pump(input, output, window.total, onBytes).also { own { output.fd.sync() } }
+            } finally {
+                own { output.close() }
             }
         }
         own { onBytes(written, window.total) }
@@ -189,7 +192,7 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     private fun contentRange(response: Response): ContentRange? {
         val match = CONTENT_RANGE.matchEntire(response.header("Content-Range")?.trim().orEmpty()) ?: return null
         val (first, last, size) = match.destructured
-        return ContentRange(first.toLong(), last.toLong(), size.toLongOrNull())
+        return ContentRange(first.toLongOrNull() ?: return null, last.toLongOrNull() ?: return null, size.toLongOrNull())
     }
 
     private class ContentRange(val first: Long, val last: Long, val size: Long?)

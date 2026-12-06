@@ -115,7 +115,7 @@ internal class EpisodeDownloads(
                 throw TurnedOutPlaylist(FetchedText(fetched.url, file.readBytes()))
             }
             val mime = containerMime(head) ?: throw NotDownloadable()
-            verify(file, Tracks(video = true, audio = stream.audioTracks.isNotEmpty()))
+            verify(file, Tracks(video = true, audio = stream.separateAudio()))
             return mime
         }
 
@@ -137,7 +137,7 @@ internal class EpisodeDownloads(
             val tasks = IdentityHashMap<ImageRef, suspend (File) -> String>()
             playlists.forEachIndexed { index, ref -> tasks[ref] = { file -> file.writeText(layout.playlists[index]); HLS_MIME } }
             val checks = buildMap {
-                put(0, Tracks(video = true, audio = audio == null && stream.audioTracks.isNotEmpty()))
+                put(0, Tracks(video = true, audio = audio == null && stream.separateAudio()))
                 layout.audioStart?.let { put(it, Tracks(video = false, audio = true)) }
             }
             val keys = Keys(stream)
@@ -167,16 +167,19 @@ internal class EpisodeDownloads(
         }
 
         private suspend fun segment(stream: MediaStream, part: HlsFile, file: File, keys: Keys) {
-            val key = part.key
+            val secret = part.key?.let { key -> keys.bytes(key.url) to hlsIv(key.iv, part.sequence) }
             retried {
                 file.delete()
-                if (key == null) {
+                if (secret == null) {
                     transport.file(part.url, stream.headers, file, part.range)
                 } else {
-                    val raw = File(file.parentFile, "${file.name}.encrypted").apply { delete() }
-                    transport.file(part.url, stream.headers, raw, part.range)
-                    decryptAes128(raw, file, keys.bytes(key.url), hlsIv(key.iv, part.sequence))
-                    raw.delete()
+                    val raw = File(file.parentFile, "${file.name}.encrypted")
+                    try {
+                        transport.file(part.url, stream.headers, raw, part.range)
+                        decryptAes128(raw, file, secret.first, secret.second)
+                    } finally {
+                        raw.delete()
+                    }
                 }
             }
         }
@@ -308,16 +311,21 @@ internal fun retryableDownloadFailure(error: Throwable): Boolean = when (error) 
     else -> true
 }
 
-private fun MediaStream.isHls(): Boolean =
-    mime?.lowercase(Locale.ROOT)?.let { it == HLS_MIME || it == "application/x-mpegurl" || it == "audio/mpegurl" } == true || url.addressPath().endsWith(".m3u8")
+private fun MediaStream.isHls(): Boolean = baseMime() in HLS_MIMES || url.addressPath().endsWith(".m3u8")
 
-private fun MediaStream.isDash(): Boolean = mime?.lowercase(Locale.ROOT) == "application/dash+xml" || url.addressPath().endsWith(".mpd")
+private fun MediaStream.isDash(): Boolean = baseMime() == "application/dash+xml" || url.addressPath().endsWith(".mpd")
+
+private fun MediaStream.baseMime(): String? = mime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+
+private fun MediaStream.separateAudio(): Boolean = audioTracks.any { it.url.isNotBlank() }
+
+private val HLS_MIMES = setOf(HLS_MIME, "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl")
 
 private fun String.addressPath(): String = substringBefore('#').substringBefore('?').lowercase(Locale.ROOT)
 
 private fun File.head(bytes: Int): ByteArray = inputStream().use { input -> input.readNBytes(bytes) }
 
-private fun ByteArray.isPlaylist(): Boolean = copyOfRange(0, minOf(size, PLAYLIST_SNIFF_BYTES)).decodeToString().removePrefix("﻿").trimStart().startsWith("#EXTM3U")
+private fun ByteArray.isPlaylist(): Boolean = copyOfRange(0, minOf(size, PLAYLIST_SNIFF_BYTES)).decodeToString().removePrefix("\uFEFF").trimStart().startsWith("#EXTM3U")
 
 private const val PLAYLIST_SNIFF_BYTES = 64
 

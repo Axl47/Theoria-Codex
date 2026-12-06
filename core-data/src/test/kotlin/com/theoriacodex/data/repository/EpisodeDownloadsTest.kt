@@ -68,6 +68,24 @@ class EpisodeDownloadsTest {
         assertEquals(1, harness.transport.requests.count { it == "$HOST/key-a" })
     }
 
+    @Test fun `an encrypted segment retried in transit fetches its key once and leaves no encrypted copy behind (ADR 0252)`() = runTest {
+        val harness = Harness(this)
+        val key = ByteArray(16) { (it + 1).toByte() }
+        val segment = segment("s1.ts", sequence = 1, key = HlsKey("$HOST/key", null))
+        harness.transport.bodies[segment.url] = encrypt(ByteArray(100) { 7 }, key, sequenceIv(1))
+        harness.transport.bodies["$HOST/key"] = key
+        var resets = 1
+        harness.transport.answer = { url -> if (url == segment.url && resets-- > 0) throw TransitFailed(IOException("Connection reset")) }
+        harness.transport.serve("$HOST/index.m3u8", media(segment))
+        harness.streams = { listOf(hlsStream("$HOST/index.m3u8")) }
+
+        assertEquals(DrainResult(downloaded = 1), harness.drain())
+
+        assertEquals(1, harness.transport.requests.count { it == "$HOST/key" })
+        assertEquals(2, harness.transport.requests.count { it == segment.url })
+        assertFalse(pendingFolderLeft())
+    }
+
     @Test fun `a separate audio rendition is saved beside the video with a local multivariant list naming both (ADR 0252)`() = runTest {
         val harness = Harness(this)
         val video = media(segment("v1.ts"), segment("v2.ts"))

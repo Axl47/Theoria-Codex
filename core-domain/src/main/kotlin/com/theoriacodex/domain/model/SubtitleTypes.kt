@@ -22,21 +22,21 @@ fun subtitleMimeType(location: String): String? =
         else -> null
     }
 
-fun sniffedSubtitleMimeType(data: ByteArray, length: Int = data.size): String? {
-    val head = subtitleHead(data, length)
-    return when {
+fun sniffedSubtitleMimeType(data: ByteArray, length: Int = data.size): String? = sniffedFromHead(subtitleHead(data, length))
+
+private fun sniffedFromHead(head: String): String? =
+    when {
         head.startsWith("WEBVTT") -> VTT_MIME
         head.startsWith("[Script Info]", ignoreCase = true) -> SSA_MIME
         head.startsWith("<") && TTML_ROOT.containsMatchIn(head) -> TTML_MIME
         SRT_FIRST_CUE.containsMatchIn(head) -> SUBRIP_MIME
         else -> null
     }
-}
 
 fun downloadedSubtitleMimeType(data: ByteArray, vararg locations: String): String? {
     val head = subtitleHead(data, data.size)
     if (head.isEmpty() || head.startsWith("{")) return null
-    return sniffedSubtitleMimeType(data) ?: locations.takeUnless { head.startsWith("<") }?.firstNotNullOfOrNull(::subtitleMimeType)
+    return sniffedFromHead(head) ?: locations.takeUnless { head.startsWith("<") }?.firstNotNullOfOrNull(::subtitleMimeType)
 }
 
 private fun subtitleHead(data: ByteArray, length: Int): String {
@@ -46,5 +46,5 @@ private fun subtitleHead(data: ByteArray, length: Int): String {
         size >= 2 && data[0] == 0xFF.toByte() && data[1] == 0xFE.toByte() -> Charsets.UTF_16LE
         else -> Charsets.UTF_8
     }
-    return String(data, 0, size, charset).removePrefix("﻿").trimStart()
+    return String(data, 0, size, charset).removePrefix("\uFEFF").trimStart()
 }

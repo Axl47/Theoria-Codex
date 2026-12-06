@@ -127,7 +127,7 @@ class EpisodePlaylistsTest {
         assertNull(chooseVariant(HlsMultivariant(emptyList(), emptyList()), VideoQuality.BEST, metered = false))
     }
 
-    @Test fun `an explicit IV is read with or without its 0x prefix and padded to a full block`() {
+    @Test fun `an explicit IV is read with or without its 0x prefix and padded to a full block, and a malformed one makes the playlist unsavable (ADR 0252)`() {
         val iv = ByteArray(16) { it.toByte() }
         val hex = iv.joinToString("") { "%02x".format(it) }
 
@@ -136,6 +136,7 @@ class EpisodePlaylistsTest {
         assertArrayEquals(iv, hlsIv(hex, 99))
         assertArrayEquals(ByteArray(15) + byteArrayOf(0x0f), hlsIv("0x0f", 99))
         assertArrayEquals(ByteArray(16) { 0xFF.toByte() }, hlsIv("0x" + "ff".repeat(16), 99))
+        listOf("0x-1", "0xzz", "0x" + "f".repeat(33)).forEach { bad -> assertTrue(bad, runCatching { hlsIv(bad, 99) }.exceptionOrNull() is NotDownloadable) }
     }
 
     @Test fun `with no IV the media sequence is the IV, big-endian in 16 bytes`() {
