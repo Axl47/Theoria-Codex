@@ -73,7 +73,7 @@ class SeriesUpdateScheduleTest {
     }
 
     @Test
-    fun `a followed creator or a saved search alone keeps the check scheduled, and removing the last one cancels it`() = runTest(UnconfinedTestDispatcher()) {
+    fun `a followed creator or a saved search alone keeps the check scheduled, and removing the last one cancels it (ADR 0250)`() = runTest(UnconfinedTestDispatcher()) {
         val searches = MutableStateFlow(emptyList<SavedSearchEntry>())
         val keeping = launch { keepSeriesUpdatesScheduled(context, anythingToCheck(followed, settings, searches), settings) }
         assertNull(job())

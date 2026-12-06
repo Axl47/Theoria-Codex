@@ -585,7 +585,7 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
-    fun `a first listing stored after the follow stamps the entries it holds back with the follow time (ADR 0247)`() = runTest {
+    fun `a first listing stored after the follow stamps the entries it holds back with the follow time (ADR 0250)`() = runTest {
         repository.store(series)
         repository.setFollowed(id, true)
         now = 500L
@@ -597,7 +597,7 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
-    fun `a relisting where every address is new is held back and stamped with the newest known arrival (ADR 0247)`() = runTest {
+    fun `a relisting where every address is new is held back and stamped with the newest known arrival (ADR 0250)`() = runTest {
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         now = 300L
         repository.store(series, listOf(SeriesEntry("/c/3", "Chapter 3"), SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))

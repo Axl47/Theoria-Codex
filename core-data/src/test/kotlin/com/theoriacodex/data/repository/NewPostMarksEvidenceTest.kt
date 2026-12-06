@@ -34,7 +34,7 @@ class NewPostMarksEvidenceTest {
         assertEquals(listOf("c", "b"), after.latestPostIds)
     }
 
-    @Test fun `each source keeps its own anchor so a new post behind another source's known first id is found`() {
+    @Test fun `each source keeps its own anchor so a new post behind another source's known first id is found (ADR 0250)`() {
         val before = NewPostMarks().checked(listOf("x:1", "y:1"), 1L, ::source)
         val after = before.checked(listOf("x:1", "y:2", "y:1", "x:0"), 2L, ::source)
         assertEquals(listOf("y:2"), after.newPostIds)
@@ -50,7 +50,7 @@ class NewPostMarksEvidenceTest {
         assertFalse(back.unannounced)
     }
 
-    @Test fun `an empty successful page keeps the old latest and does not reset the arrival time`() {
+    @Test fun `an empty successful page keeps the old latest and does not reset the arrival time (ADR 0250)`() {
         val first = NewPostMarks().checked(listOf("a"), 1L).checked(listOf("b", "a"), 5L)
         val empty = first.announced(5L).checked(emptyList(), 6L)
         assertEquals(first.latestPostIds, empty.latestPostIds)
@@ -58,7 +58,7 @@ class NewPostMarksEvidenceTest {
         assertEquals(6L, empty.checkedAtEpochMs)
     }
 
-    @Test fun `an addition after sixty quiet days is a comeback and the flag survives until announced`() {
+    @Test fun `an addition after sixty quiet days is a comeback and the flag survives until announced (ADR 0250)`() {
         val base = NewPostMarks().checked(listOf("a"), 0L).checked(listOf("b", "a"), 1L).announced(1L)
         val quiet = base.checked(listOf("b", "a"), 100 * day)
         assertFalse(quiet.unannounced)
@@ -77,7 +77,7 @@ class NewPostMarksEvidenceTest {
         assertFalse(next.comeback)
     }
 
-    @Test fun `announcing clears only evidence that was read`() {
+    @Test fun `announcing clears only evidence that was read (ADR 0250)`() {
         val marks = NewPostMarks().checked(listOf("a"), 0L).checked(listOf("b", "a"), 5L)
         val newer = marks.checked(listOf("c", "b", "a"), 9L)
         assertTrue(newer.announced(5L).unannounced)

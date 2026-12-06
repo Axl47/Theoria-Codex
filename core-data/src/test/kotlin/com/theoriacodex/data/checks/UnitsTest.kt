@@ -55,7 +55,7 @@ class UnitsTest {
         assertEquals(100 * day, unit.unannouncedThrough)
     }
 
-    @Test fun `series new means unread arrivals after the baseline and a backlog is never new`() {
+    @Test fun `series new means unread arrivals after the baseline and a backlog is never new (ADR 0250)`() {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val unitId = seriesUnitId(id)
         val backlog = List(300) { SeriesArrival(10L, read = false) }
@@ -69,7 +69,7 @@ class UnitsTest {
         assertFalse(after.comeback)
     }
 
-    @Test fun `a series arrival after sixty quiet days is a comeback and the batch itself is not its own previous arrival`() {
+    @Test fun `a series arrival after sixty quiet days is a comeback and the batch itself is not its own previous arrival (ADR 0250)`() {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val alerts = mapOf(seriesUnitId(id) to UnitAlert(baselineAt = 50L, announcedAt = 100L))
         val arrivals = listOf(SeriesArrival(100L, true), SeriesArrival(100L + 70 * day, false), SeriesArrival(100L + 70 * day, false))

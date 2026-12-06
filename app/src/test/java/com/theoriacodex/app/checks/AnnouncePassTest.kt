@@ -70,7 +70,7 @@ class AnnouncePassTest {
     ).joinToString("|")
 
     @Test
-    fun `a discovery is announced once in one New posts notification naming the creator`() = runBlocking {
+    fun `a discovery is announced once in one New posts notification naming the creator (ADR 0250)`() = runBlocking {
         lock(false)
         follow()
         arrive(day)
@@ -85,7 +85,7 @@ class AnnouncePassTest {
     }
 
     @Test
-    fun `three counted notifications over thirty days leave a creator in the one Skipped entry and a comeback still notifies`() = runBlocking {
+    fun `three counted notifications over thirty days leave a creator in the one Skipped entry and a comeback still notifies (ADR 0250)`() = runBlocking {
         lock(false)
         follow()
         listOf(1L, 2L, 3L).forEach { arrive(it * day); pass.run(it * day) }
@@ -105,7 +105,7 @@ class AnnouncePassTest {
     }
 
     @Test
-    fun `with the app lock on neither notification carries a name, count or kind`() = runBlocking {
+    fun `with the app lock on neither notification carries a name, count or kind (ADR 0250)`() = runBlocking {
         lock(true)
         follow()
         arrive(day)
@@ -124,7 +124,7 @@ class AnnouncePassTest {
     }
 
     @Test
-    fun `a notification nobody could see leaves the discovery to announce later and counts nothing`() = runBlocking {
+    fun `a notification nobody could see leaves the discovery to announce later and counts nothing (ADR 0250)`() = runBlocking {
         lock(false)
         follow()
         arrive(day)
@@ -141,7 +141,7 @@ class AnnouncePassTest {
     }
 
     @Test
-    fun `many creators discovered together share one New posts notification that credits every one`() = runBlocking {
+    fun `many creators discovered together share one New posts notification that credits every one (ADR 0250)`() = runBlocking {
         lock(false)
         (1..100).forEach { creators.follow(CreatorProfile(SourceKey.PIXIV, "Artist $it", "$it", uploadsQuery = "user:$it"), listOf(post("seed$it"))) }
         alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
