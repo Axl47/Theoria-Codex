@@ -102,6 +102,40 @@ class AnnouncePassTest {
         assertEquals(1, alerts.observe().first().values.single().pending)
     }
 
+    private suspend fun ignoredLinkedCreatorSkipped(locked: Boolean): Notification {
+        lock(false)
+        val other = CreatorProfile(SourceKey.IWARA, "Alt Name", "2", uploadsQuery = "user:2")
+        fun postOf(creator: CreatorProfile, id: String) = testPost(source = creator.source, sourcePostId = id)
+        creators.follow(artist, listOf(postOf(artist, "seed")))
+        creators.follow(other, listOf(postOf(other, "seed2")))
+        creators.linkCreators(artist, other)
+        suspend fun arriveLinked(at: Long) {
+            val follows = settings.observeSettings().first().followedCreators
+            creators.recordChecks(follows.associate { it.membershipId to listOf(postOf(it.creator, "n${counter++}")) + it.latestPostIds.map { id -> postOf(it.creator, id) } }, at)
+        }
+        val current = settings.observeSettings().first()
+        alerts.sync(buildUnits(emptyList(), current.followedCreators, current.creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
+        listOf(1L, 2L, 3L).forEach { arriveLinked(it * day); pass.run(it * day) }
+        manager.cancelAll()
+        lock(locked)
+        arriveLinked(40 * day)
+        pass.run(40 * day)
+        return showing().single().second
+    }
+
+    @Test
+    fun `a linked creator the owner ignored is one Skipped entry naming it once (ADR 0251)`() = runBlocking {
+        val skipped = ignoredLinkedCreatorSkipped(locked = false)
+        assertTrue(skipped.text().contains("1 skipped"))
+        assertEquals("Private Artist", skipped.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
+        assertFalse(skipped.text().contains("Alt Name"))
+    }
+
+    @Test
+    fun `an ignored linked creator shows only a title under the app lock (ADR 0251)`() = runBlocking {
+        assertEquals("Skipped updates", ignoredLinkedCreatorSkipped(locked = true).text())
+    }
+
     @Test
     fun `a discovery is announced once in one New posts notification naming the creator (ADR 0250)`() = runBlocking {
         lock(false)

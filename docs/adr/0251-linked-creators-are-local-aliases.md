@@ -76,6 +76,8 @@ only has to write this list.
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure blames sign-in whichever member comes first (ADR 0251)`
 - `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a source change during a linked refresh replaces that refresh (ADR 0251)`
 - `app/src/test/java/com/theoriacodex/app/checks/AnnouncePassTest.kt`: `linking two followed creators changes nothing else yet leaves one unit, one alert and one notification naming the creator once (ADR 0251)`
+- `app/src/test/java/com/theoriacodex/app/checks/AnnouncePassTest.kt`: `a linked creator the owner ignored is one Skipped entry naming it once (ADR 0251)`
+- `app/src/test/java/com/theoriacodex/app/checks/AnnouncePassTest.kt`: `an ignored linked creator shows only a title under the app lock (ADR 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `marking one member's posts seen moves a linked creator's witness and its one unit stays one (ADR 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `a linked unit is titled after the alias primary even when only a later member is followed (ADR 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `syncing a changed member set restarts the alert so unlinking cannot revive an old count (ADR 0251)`
