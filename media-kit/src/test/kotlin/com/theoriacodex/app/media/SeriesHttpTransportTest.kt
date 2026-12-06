@@ -13,6 +13,9 @@ import com.theoriacodex.data.repository.HlsMultivariant
 import com.theoriacodex.data.repository.HlsRendition
 import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
+import com.theoriacodex.data.repository.NoSpaceLeft
+import com.theoriacodex.data.repository.TransitFailed
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -88,36 +91,45 @@ class SeriesHttpTransportTest {
         }
     }
 
-    @Test fun `a whole file answered with only part of it is refused, and a stream's own Range header is not sent with it, where the base saved the part as complete (ADR 0252)`() = runTest {
+    @Test fun `a whole file or text answered with only part of it is refused, and a stream's own Range header is not sent with it, where the base saved the part as complete (ADR 0252)`() = runTest {
         val sent = mutableListOf<String?>()
-        val partial = SeriesHttpTransport(
+        fun partial(contentRange: String) = SeriesHttpTransport(
             OkHttpClient.Builder().addInterceptor { chain ->
                 sent += chain.request().header("Range")
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(206).message("Partial")
-                    .header("Content-Range", "bytes 0-99/1000").body(ByteArray(100).toResponseBody()).build()
+                    .header("Content-Range", contentRange).body(ByteArray(100).toResponseBody()).build()
             }.build(),
             folder.root,
         )
+        val range = mapOf("Range" to "bytes=0-99")
 
-        val refused = runCatching { partial.file("https://video.test/e.mp4", mapOf("Range" to "bytes=0-99"), folder.newFile()) }.exceptionOrNull()
+        val failures = listOf(
+            runCatching { partial("bytes 0-99/1000").file("https://video.test/e.mp4", range, folder.newFile()) },
+            runCatching { partial("bytes 0-999/1000").file("https://video.test/e.mp4", range, folder.newFile()) },
+            runCatching { partial("bytes 0-99/1000").text("https://video.test/e.m3u8", range, 10_000) },
+            runCatching { partial("bytes 0-999/1000").text("https://video.test/e.m3u8", range, 10_000) },
+        ).map { it.exceptionOrNull() }
 
-        assertTrue(refused.toString(), refused is java.io.IOException && refused !is HttpStatusException)
-        assertEquals(listOf<String?>(null), sent)
+        failures.forEach { assertTrue(it.toString(), it is TransitFailed) }
+        assertEquals(List<String?>(4) { null }, sent)
     }
 
-    @Test fun `a chapter page that is gone or not an image is unavailable`() = runTest {
-        fun answering(code: Int, body: String) = SeriesHttpTransport(
+    @Test fun `only network failures count as transit, so a caller's own failure and a page's status pass through untouched (ADR 0252)`() = runTest {
+        fun answering(code: Int) = SeriesHttpTransport(
             OkHttpClient.Builder().addInterceptor { chain ->
-                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("Fixture").body(body.toResponseBody()).build()
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("Fixture").body(ByteArray(100).toResponseBody()).build()
             }.build(),
             folder.root,
         )
+        val unreachable = SeriesHttpTransport(OkHttpClient.Builder().addInterceptor { throw IOException("Connection reset") }.build(), folder.root)
 
-        val gone = runCatching { answering(404, "").page("https://pages.test/1", folder.newFile()) }.exceptionOrNull()
-        val notImage = runCatching { answering(200, "not an image at all").page("https://pages.test/2", folder.newFile()) }.exceptionOrNull()
+        val full = runCatching { answering(200).file("https://video.test/e.mp4", emptyMap(), folder.newFile()) { _, _ -> throw NoSpaceLeft() } }.exceptionOrNull()
+        val busy = runCatching { answering(503).page("https://pages.test/1", folder.newFile()) }.exceptionOrNull()
+        val reset = runCatching { unreachable.page("https://pages.test/1", folder.newFile()) }.exceptionOrNull()
 
-        assertTrue(gone.toString(), gone is ChapterUnavailable)
-        assertTrue(notImage.toString(), notImage is ChapterUnavailable)
+        assertTrue(full.toString(), full is NoSpaceLeft)
+        assertEquals(503, (busy as HttpStatusException).code)
+        assertTrue(reset.toString(), reset is TransitFailed)
     }
 
     @Test fun `a multivariant playlist maps its variants and audio renditions, leaving out seek-preview variants`() {

@@ -235,9 +235,10 @@ class SeriesDownloadsTest {
         full = false
         gate.complete(Unit)
         cancel.join()
+        harness.transport.free = Long.MAX_VALUE
         drain.join()
 
-        assertEquals(mapOf("/c1" to ChapterDownload.Queued(null)), harness.downloads.states(id).first())
+        assertEquals(mapOf("/c1" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
     }
 
     @Test fun `an episode with no downloadable stream leaves the queue as unavailable (ADR 0252)`() = runTest {

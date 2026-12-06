@@ -189,16 +189,38 @@ class EpisodeDownloadsTest {
         assertNull(harness.downloads.chapter(id, "/e1"))
     }
 
-    @Test fun `a full disk ends the run and leaves the rest of the queue for later, where the base went on filling it (ADR 0252)`() = runTest {
+    @Test fun `a full disk fails the rest of the queue before fetching anything, where the base went on filling it (ADR 0252)`() = runTest {
         val harness = Harness(this, FakeSeriesTransport(free = 10L * MIB))
         harness.transport.bodies["$HOST/1.mp4"] = FakeSeriesTransport.MP4
         harness.streams = { listOf(fileStream("$HOST/1.mp4")) }
         harness.downloads.download(id, listOf("/e1", "/p1"))
 
-        assertEquals(DrainResult(downloaded = 0, failed = listOf(ChapterName(id, "Title", "Ep. 1")), noSpace = true), harness.downloads.drain(automatic = false))
+        val failed = listOf(ChapterName(id, "Title", "Ep. 1"), ChapterName(id, "Title", "Page 1"))
+        assertEquals(DrainResult(downloaded = 0, failed = failed, noSpace = true), harness.downloads.drain(automatic = false))
 
-        assertEquals(mapOf("/p1" to ChapterDownload.Queued(null)), harness.downloads.states(id).first())
+        assertEquals(emptyMap<String, ChapterDownload>(), harness.downloads.states(id).first())
         assertTrue(harness.transport.requests.isEmpty())
+    }
+
+    @Test fun `a segment answered with a web page skips its stream for the next one that is saved (ADR 0252)`() = runTest {
+        val harness = Harness(this)
+        harness.transport.serve("$HOST/index.m3u8", media(segment("s1.ts"), segment("s2.ts", sequence = 1)))
+        harness.transport.bodies["$HOST/s1.ts"] = ByteArray(10) { 1 }
+        harness.transport.bodies["$HOST/s2.ts"] = "<html>Rate limited</html>".encodeToByteArray()
+        harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
+        harness.streams = { listOf(hlsStream("$HOST/index.m3u8"), fileStream("$HOST/good.mp4")) }
+
+        assertEquals(DrainResult(downloaded = 1), harness.drain())
+
+        assertArrayEquals(FakeSeriesTransport.MP4, harness.saved().media.single().file().readBytes())
+    }
+
+    @Test fun `a transport stream is named only by sync bytes a packet apart, so a text body starting with G is not one`() {
+        val packets = ByteArray(189).also { it[0] = 0x47; it[188] = 0x47 }
+
+        assertEquals("video/mp2t", containerMime(packets))
+        assertNull(containerMime("Gateway Timeout".encodeToByteArray()))
+        assertNull(containerMime("G".repeat(189).encodeToByteArray().also { it[188] = 'x'.code.toByte() }))
     }
 
     @Test fun `a network failure or refusal is never mistaken for a full disk, but a write failure under the margin is (ADR 0252)`() = runTest {

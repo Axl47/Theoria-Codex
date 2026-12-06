@@ -44,12 +44,14 @@ import okhttp3.Response
 class SeriesHttpTransport(private val client: OkHttpClient, private val storage: File) : SeriesTransport {
     override suspend fun page(url: String, into: File): String {
         try {
-            downloadMediaFile(url, emptyMap(), into, client = client)
-        } catch (error: MediaHttpException) {
-            if (error.code == HTTP_NOT_FOUND || error.code == HTTP_GONE) throw ChapterUnavailable("A page is gone")
+            file(url, emptyMap(), into, null) { done, total ->
+                if (maxOf(done, total ?: 0L) > MAX_OFFLINE_MEDIA_BYTES) throw ChapterUnavailable("A page is too large")
+            }
+        } catch (error: HttpStatusException) {
+            if (error.gone) throw ChapterUnavailable("A page is gone")
             throw error
-        } catch (_: UnsupportedMediaException) {
-            throw ChapterUnavailable("A page is not an image")
+        } catch (_: UnsupportedAddress) {
+            throw ChapterUnavailable("A page can't be fetched")
         }
         return decodableImageType(into) ?: throw ChapterUnavailable("A page is not an image")
     }
@@ -61,13 +63,13 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         range: LongRange?,
         onBytes: suspend (done: Long, total: Long?) -> Unit,
     ): FetchedFile = withContext(Dispatchers.IO) {
-        val request = request(url, headers.filterKeys { !it.equals("Range", ignoreCase = true) }).newBuilder()
+        val request = request(url, headers).newBuilder()
             .apply { range?.let { header("Range", "bytes=${it.first}-${it.last}") } }
             .build()
         transit(request) { response ->
             if (!response.isSuccessful) throw HttpStatusException(response.code, url)
             val window = window(response, range)
-            onBytes(0L, window.total)
+            own { onBytes(0L, window.total) }
             val written = copy(response.body.byteStream(), into, window, onBytes)
             if (written == 0L || window.total != null && written != window.total) throw IOException("The download was incomplete")
             FetchedFile(response.request.url.toString())
@@ -77,9 +79,11 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText = withContext(Dispatchers.IO) {
         transit(request(url, headers)) { response ->
             if (!response.isSuccessful) throw HttpStatusException(response.code, url)
-            if (response.body.contentLength() > maxBytes) throw BodyTooLarge(url)
+            val total = window(response, null).total
+            if ((total ?: 0L) > maxBytes) throw BodyTooLarge(url)
             val bytes = response.body.byteStream().use { it.readNBytes(maxBytes + 1) }
             if (bytes.size > maxBytes) throw BodyTooLarge(url)
+            if (total != null && bytes.size.toLong() != total) throw IOException("The download was incomplete")
             FetchedText(response.request.url.toString(), bytes)
         }
     }
@@ -115,11 +119,11 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     private suspend fun copy(body: InputStream, into: File, window: Window, onBytes: suspend (Long, Long?) -> Unit): Long {
         val written = body.use { input ->
             if (window.skip > 0L) input.skipNBytes(window.skip)
-            local { FileOutputStream(into) }.use { output ->
-                pump(input, output, window.total, onBytes).also { local { output.fd.sync() } }
+            own { FileOutputStream(into) }.use { output ->
+                pump(input, output, window.total, onBytes).also { own { output.fd.sync() } }
             }
         }
-        onBytes(written, window.total)
+        own { onBytes(written, window.total) }
         return written
     }
 
@@ -132,11 +136,11 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
             val limit = total?.let { minOf(buffer.size.toLong(), it - written).toInt() } ?: buffer.size
             val count = input.read(buffer, 0, limit)
             if (count <= 0) break
-            local { output.write(buffer, 0, count) }
+            own { output.write(buffer, 0, count) }
             written += count
             if (written - reported >= REPORT_BYTES) {
                 reported = written
-                onBytes(written, total)
+                own { onBytes(written, total) }
             }
         }
         return written
@@ -144,8 +148,8 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
 
     private suspend fun <T> transit(request: Request, block: suspend CoroutineScope.(Response) -> T): T = try {
         client.withResponse(request, block)
-    } catch (write: LocalWrite) {
-        throw write.failure
+    } catch (own: OwnFailure) {
+        throw own.failure
     } catch (status: HttpStatusException) {
         throw status
     } catch (large: BodyTooLarge) {
@@ -155,25 +159,26 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     }
 
     private fun request(url: String, headers: Map<String, String>): Request = try {
-        mediaRequest(url, headers)
+        mediaRequest(url, headers.filterKeys { !it.equals("Range", ignoreCase = true) })
     } catch (_: IllegalArgumentException) {
         throw UnsupportedAddress(url)
     }
 
-    private inline fun <T> local(block: () -> T): T = try {
+    private inline fun <T> own(block: () -> T): T = try {
         block()
     } catch (failure: IOException) {
-        throw LocalWrite(failure)
+        throw OwnFailure(failure)
     }
 
-    private class LocalWrite(val failure: IOException) : IOException(failure)
+    private class OwnFailure(val failure: IOException) : IOException(failure)
 
     private fun window(response: Response, range: LongRange?): Window {
         val partial = response.code == HTTP_PARTIAL
         val answered = if (partial) contentRange(response) else null
         if (range == null) {
-            if (partial && (answered?.first != 0L || answered.last + 1 != answered.size)) throw IOException("The server answered part of the file")
-            return Window(skip = 0L, total = response.body.contentLength().takeIf { it >= 0L })
+            if (!partial) return Window(skip = 0L, total = response.body.contentLength().takeIf { it >= 0L })
+            if (answered?.first != 0L || answered.last + 1 != answered.size) throw IOException("The server answered part of the file")
+            return Window(skip = 0L, total = answered.size)
         }
         val length = range.last - range.first + 1
         if (!partial) return Window(skip = range.first, total = length)
@@ -193,8 +198,6 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
 
     private companion object {
         const val HTTP_PARTIAL = 206
-        const val HTTP_NOT_FOUND = 404
-        const val HTTP_GONE = 410
         const val BUFFER_BYTES = 64 * 1024
         const val REPORT_BYTES = 512L * 1024
     }

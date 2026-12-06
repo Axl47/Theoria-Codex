@@ -147,6 +147,7 @@ internal class EpisodeDownloads(
                 val part = layout.files[index]
                 tasks[ref] = { file ->
                     segment(stream, part, file, keys)
+                    if (file.head(1).firstOrNull() in TEXT_STARTS) throw NotDownloadable()
                     checks[index]?.let { wanted -> verify(file, wanted) }
                     progress.report(done.incrementAndGet().toFloat() / files.size)
                     part.mime
@@ -269,7 +270,7 @@ internal class EpisodeDownloads(
         const val PLAYLIST_MAX_BYTES = 4 * 1024 * 1024
         private const val KEY_MAX_BYTES = 64
         private const val AES_KEY_BYTES = 16
-        private const val HEAD_BYTES = 64
+        private const val HEAD_BYTES = TS_PACKET_BYTES + 1
         private const val PARALLEL_SEGMENTS = 3
         private const val PROGRESS_STEP = 0.01f
     }
@@ -325,11 +326,13 @@ internal fun containerMime(head: ByteArray): String? {
     if (head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()) {
         return if ("webm" in head.decodeToString()) "video/webm" else "video/x-matroska"
     }
-    if (head.isNotEmpty() && head[0] == TS_SYNC) return "video/mp2t"
+    if (head.size >= TS_PACKET_BYTES && head[0] == TS_SYNC && head.getOrNull(TS_PACKET_BYTES).let { it == null || it == TS_SYNC }) return "video/mp2t"
     return null
 }
 
 private const val TS_SYNC: Byte = 0x47
+private const val TS_PACKET_BYTES = 188
+private val TEXT_STARTS = setOf('<'.code.toByte(), '{'.code.toByte())
 
 fun offlineEntryMedia(media: List<ImageRef>): EntryMedia {
     val playable = media.firstOrNull()?.takeIf { it.isPlayableFile() } ?: return EntryMedia.Pages(media)

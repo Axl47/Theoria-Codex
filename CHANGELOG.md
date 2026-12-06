@@ -47,7 +47,7 @@
 - A Codex file that is too large, made by a newer version, or not a Codex file now says which, instead of always blaming the file size.
 - Codex files are no longer imported from plain file paths or untyped links, only from JSON files shared through Android's document providers.
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
-- A download on a full phone now fails instead of retrying forever, its notification says Not enough storage, and the rest of the queue waits instead of failing one by one.
+- A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
 
 ## [2.3.0] - 2026-12-05

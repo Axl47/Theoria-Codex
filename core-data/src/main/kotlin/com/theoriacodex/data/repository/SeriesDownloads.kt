@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -282,7 +283,6 @@ class SeriesDownloads(
                     Outcome.NO_SPACE -> {
                         failed += chapter
                         noSpace = true
-                        break
                     }
                     Outcome.SOURCE_OFF -> {
                         held.sources += source
@@ -329,6 +329,7 @@ class SeriesDownloads(
             job.join()
         } finally {
             withContext(NonCancellable) {
+                job.cancelAndJoin()
                 lock.withLock {
                     active = null
                     fetching.value = null
