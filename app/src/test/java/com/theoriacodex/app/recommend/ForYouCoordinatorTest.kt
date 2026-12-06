@@ -105,7 +105,7 @@ class ForYouCoordinatorTest {
         assertEquals(0, adapter.trendingRequests)
     }
 
-    @Test fun `a search that lapsed over two half-lives no longer seeds a lane (ADR 0248)`() = runTest {
+    @Test fun `a search that lapsed over two half-lives no longer seeds a lane (ADR 0249)`() = runTest {
         val searched = TagAffinityInputs(searched = mapOf("cloud" to 1.0), asOfEpochMs = 0L)
         val registry = registryOf(FakeAdapter(SourceKey.GELBOORU))
         val fresh = testForYouCoordinator(registry, tagAffinity = searched, clock = { 0L })
@@ -152,7 +152,7 @@ class ForYouCoordinatorTest {
         assertEquals(listOf(listOf("sky"), listOf("sand")), trending.map { it.tags })
     }
 
-    @Test fun `snoozing every interest lane gives no lanes, not the trending ones (ADR 0248)`() = runTest {
+    @Test fun `snoozing every interest lane gives no lanes, not the trending ones (ADR 0249)`() = runTest {
         val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf(TagSuggestion("sky", "tag", null)) }
         val service = testForYouCoordinator(registryOf(adapter), likesRepository = liked(SourceKey.GELBOORU, "cloud"))
 
@@ -162,7 +162,7 @@ class ForYouCoordinatorTest {
         assertEquals(0, adapter.trendingRequests)
     }
 
-    @Test fun `a Codex lane owns the query an interest lane would also run (ADR 0248)`() = runTest {
+    @Test fun `a Codex lane owns the query an interest lane would also run (ADR 0249)`() = runTest {
         val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
         val codex = CodexLaneSeed(PROFILE, "fox", "Foxes", listOf(CodexLaneTag(SourceKey.GELBOORU, "Cloud")))
 

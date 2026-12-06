@@ -27,7 +27,7 @@ class ForYouLaneDialsRepositoryTest {
     private val cat = ForYouLaneDialKey.of(SourceKey.DANBOORU, "Cat_Ears")
 
     @Test
-    fun `dials survive reopening per profile and expired snoozes are ignored then dropped on the next write (ADR 0248)`() = runTest {
+    fun `dials survive reopening per profile and expired snoozes are ignored then dropped on the next write (ADR 0249)`() = runTest {
         val directory = temporary.newFolder()
         val repository = FileBackedForYouLaneDialsRepository(directory, now = { now }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
         repository.update("main") { it.copy(showLess = setOf(cat), snoozedUntil = mapOf(sky to 2_000L)) }
@@ -96,7 +96,7 @@ class ForYouLaneDialsRepositoryTest {
     }
 
     @Test
-    fun `a failed first read keeps the observation alive so a later write still reaches the same screen (ADR 0248)`() = runTest {
+    fun `a failed first read keeps the observation alive so a later write still reaches the same screen (ADR 0249)`() = runTest {
         var failing = true
         val cell = FileStateCell(load = { if (failing) throw IOException("busy") else emptyMap<String, ForYouLaneDials>() }, write = {})
         val repository = CellForYouLaneDialsRepository(cell, { false }, { now })
@@ -112,7 +112,7 @@ class ForYouLaneDialsRepositoryTest {
     }
 
     @Test
-    fun `a well-shaped file with a schema version below the first is set aside, so a retry reads it as no dials (ADR 0248)`() = runTest {
+    fun `a well-shaped file with a schema version below the first is set aside, so a retry reads it as no dials (ADR 0249)`() = runTest {
         val directory = temporary.newFolder()
         val file = directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME)
         file.writeText("""{"schemaVersion":0,"profiles":{}}""")
@@ -128,7 +128,7 @@ class ForYouLaneDialsRepositoryTest {
     }
 
     @Test
-    fun `an observer that saw a failed read recovers when the store opens, without waiting for a write (ADR 0248)`() = runTest {
+    fun `an observer that saw a failed read recovers when the store opens, without waiting for a write (ADR 0249)`() = runTest {
         var failing = true
         val stored = mapOf("main" to ForYouLaneDials(showLess = setOf(cat)))
         val cell = FileStateCell(load = { if (failing) throw IOException("busy") else stored }, write = {})

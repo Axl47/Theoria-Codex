@@ -121,7 +121,7 @@ class ForYouPlanRevisionTest {
         fun expected(): List<String> = if (change.ends) tags else tags - "b"
     }
 
-    @Test fun `a plan settles on the eligibility of the moment it is installed, however it changes at each suspension of the planning (ADR 0248)`() = runTest {
+    @Test fun `a plan settles on the eligibility of the moment it is installed, however it changes at each suspension of the planning (ADR 0249)`() = runTest {
         for (tags in listOf(listOf("a", "b", "c"), listOf("b"))) {
             for (point in Point.entries) {
                 for (change in Change.entries) {
@@ -140,7 +140,7 @@ class ForYouPlanRevisionTest {
         }
     }
 
-    @Test fun `a plan that keeps going stale is replanned three times, then a plan with lanes is installed and an empty one starts over (ADR 0248)`() = runTest {
+    @Test fun `a plan that keeps going stale is replanned three times, then a plan with lanes is installed and an empty one starts over (ADR 0249)`() = runTest {
         val busy = Run(listOf("a", "b", "c"), Point.Plan, Change.Snooze, this)
         busy.engine.onPlan = { n -> if (n < 3) busy.owner.synchronize(deckEnvironment(if (n % 2 == 0) hiding("z") else AppSettings())) }
         busy.start(gated = false)

@@ -29,7 +29,7 @@ class TagRecencyPropertyTest {
         return affinity.score to affinity.proven
     }
 
-    @Test fun `a provider tag's score never rises as its evidence ages, whether only that tag's likes age or the whole history does (ADR 0087, 0248)`() {
+    @Test fun `a provider tag's score never rises as its evidence ages, whether only that tag's likes age or the whole history does (ADR 0087, 0249)`() {
         val random = Random(87)
         var checked = 0
         repeat(CASES) {
@@ -47,7 +47,7 @@ class TagRecencyPropertyTest {
         assertTrue(checked > CASES)
     }
 
-    @Test fun `a recent provider tag outranks an older one of up to two to the power of the age gap over sixty days times its volume at equal exposure (ADR 0087, 0248)`() {
+    @Test fun `a recent provider tag outranks an older one of up to two to the power of the age gap over sixty days times its volume at equal exposure (ADR 0087, 0249)`() {
         val random = Random(248)
         var checked = 0
         repeat(CASES) {
@@ -72,7 +72,7 @@ class TagRecencyPropertyTest {
         assertTrue(checked > CASES / 2)
     }
 
-    @Test fun `a picture tag's score never rises as its evidence ages, and a recent one outranks an older one within the same multiple (ADR 0087, 0248)`() {
+    @Test fun `a picture tag's score never rises as its evidence ages, and a recent one outranks an older one within the same multiple (ADR 0087, 0249)`() {
         val random = Random(2480)
         var checked = 0
         repeat(CASES) {
@@ -97,7 +97,7 @@ class TagRecencyPropertyTest {
         assertTrue(checked > CASES)
     }
 
-    @Test fun `a proven tag is listed before an unproven guess even when its old evidence has faded to nearly nothing (ADR 0087, 0248)`() {
+    @Test fun `a proven tag is listed before an unproven guess even when its old evidence has faded to nearly nothing (ADR 0087, 0249)`() {
         val statistics = LifetimeStatistics(
             watchedBySource = mapOf(source to WATCHED),
             watchedByTag = mapOf("x" to 80L, "y" to 100L, "filler" to 600L).mapKeys { StatisticsTagKey(source, it.key) },

@@ -49,7 +49,7 @@ class ViewerTrailSearchActionsTest {
     }
 
     @Test
-    fun `a one-crumb tag trail shows both buttons and each tap reaches its action (ADR 0248)`() {
+    fun `a one-crumb tag trail shows both buttons and each tap reaches its action (ADR 0249)`() {
         show(listOf(tagged))
         compose.onNodeWithContentDescription("Save search").performClick()
         compose.onNodeWithContentDescription("Open in Search").performClick()
@@ -59,7 +59,7 @@ class ViewerTrailSearchActionsTest {
     }
 
     @Test
-    fun `each button tap resets the Viewer chrome timer like the fork chips (ADR 0248)`() {
+    fun `each button tap resets the Viewer chrome timer like the fork chips (ADR 0249)`() {
         show(listOf(tagged))
         compose.onNodeWithContentDescription("Save search").performClick()
         compose.onNodeWithContentDescription("Open in Search").performClick()

@@ -105,7 +105,7 @@ class ForYouLaneControlsTest {
 
     private suspend fun skipped() = verdicts.skippedBetween(DIAL_PROFILE, 0, Long.MAX_VALUE, 100).map { it.sourcePostId }.toSet()
 
-    @Test fun `a snoozed lane, its upcoming cards and its feed posts leave without a verdict or a hidden tag, and other lanes' posts with its tag stay (ADR 0248)`() = runTest {
+    @Test fun `a snoozed lane, its upcoming cards and its feed posts leave without a verdict or a hidden tag, and other lanes' posts with its tag stay (ADR 0249)`() = runTest {
         val tagged = object : ForYouRouteEngine by engine {
             override suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult =
                 engine.loadPage(continuation, sources).let { page ->
@@ -234,7 +234,7 @@ class ForYouLaneControlsTest {
         assertTrue(owner.posts.none { it.lane() == "b" })
     }
 
-    @Test fun `Show less sticks through a like, Reset, Undo and a relaunch, and Show more ends it (ADR 0248)`() {
+    @Test fun `Show less sticks through a like, Reset, Undo and a relaunch, and Show more ends it (ADR 0249)`() {
         val owner = owner()
         owner.showLess(laneId("a"))
         assertTrue(owner.softened("a"))
@@ -277,7 +277,7 @@ class ForYouLaneControlsTest {
         assertEquals("b-0-0", owner.posts[1].id.sourcePostId)
     }
 
-    @Test fun `Reset while the lanes are being planned still brings the snoozed lane into the Mix (ADR 0248)`() = runTest {
+    @Test fun `Reset while the lanes are being planned still brings the snoozed lane into the Mix (ADR 0249)`() = runTest {
         engine.tags = listOf("b")
         snoozeAtStart("b")
         engine.planGate = CompletableDeferred()
@@ -303,7 +303,7 @@ class ForYouLaneControlsTest {
         assertEquals(listOf("b"), owner.labels)
     }
 
-    @Test fun `a snooze ends at local midnight on an open Mix without any other event (ADR 0248)`() = runTest {
+    @Test fun `a snooze ends at local midnight on an open Mix without any other event (ADR 0249)`() = runTest {
         val owner = owner()
         owner.snooze(laneId("b"))
         assertEquals(listOf("a", "c"), owner.labels)
@@ -316,7 +316,7 @@ class ForYouLaneControlsTest {
         assertTrue(owner.posts.any { it.lane() == "b" })
     }
 
-    @Test fun `a wall clock that moves back while a snooze is armed does not end it early, and it still ends at its deadline (ADR 0248)`() = runTest {
+    @Test fun `a wall clock that moves back while a snooze is armed does not end it early, and it still ends at its deadline (ADR 0249)`() = runTest {
         val owner = owner()
         owner.snooze(laneId("b"))
         now = NOON - 3 * HOUR_MS
@@ -331,7 +331,7 @@ class ForYouLaneControlsTest {
         assertEquals(listOf("a", "b", "c"), owner.labels)
     }
 
-    @Test fun `a lane restore that fails keeps the wake for the next event (ADR 0248)`() = runTest {
+    @Test fun `a lane restore that fails keeps the wake for the next event (ADR 0249)`() = runTest {
         snoozeAtStart("b")
         val owner = owner()
         assertEquals(listOf("a", "c"), owner.labels)
@@ -345,7 +345,7 @@ class ForYouLaneControlsTest {
         assertEquals(listOf("a", "c", "b"), owner.labels)
     }
 
-    @Test fun `a snoozed lane's undecided cards leave the deck and the grid and the same cards come back on Reset (ADR 0248)`() {
+    @Test fun `a snoozed lane's undecided cards leave the deck and the grid and the same cards come back on Reset (ADR 0249)`() {
         val owner = owner(deckEnvironment(grid = true))
         owner.skip(1)
         val ofB = owner.deck.posts.drop(owner.deck.index).filter { it.lane() == "b" }.mapTo(mutableSetOf()) { it.id }
@@ -370,7 +370,7 @@ class ForYouLaneControlsTest {
         assertTrue(upcoming.containsAll(ofB))
     }
 
-    @Test fun `the deck and the grid hold the same cards before a snooze, during it and after the wake (ADR 0248)`() {
+    @Test fun `the deck and the grid hold the same cards before a snooze, during it and after the wake (ADR 0249)`() {
         val owner = owner(deckEnvironment(grid = true))
         fun upcoming() = owner.deck.posts.indices.filter { owner.deck.shownFrom(it) == it && it >= owner.deck.index }.map { owner.deck.posts[it].id }.toSet()
         val before = owner.posts.map { it.id }.toSet()
@@ -385,7 +385,7 @@ class ForYouLaneControlsTest {
         assertEquals(before, upcoming())
     }
 
-    @Test fun `a card decided in another trail while its lane was snoozed stays decided after the wake (ADR 0248)`() {
+    @Test fun `a card decided in another trail while its lane was snoozed stays decided after the wake (ADR 0249)`() {
         val owner = owner()
         val card = owner.deck.posts.drop(owner.deck.index + 1).first { it.lane() == "b" }
         trails.tag = listOf(card)
@@ -421,7 +421,7 @@ class ForYouLaneControlsTest {
         assertTrue(first in owner.posts.map { it.id })
     }
 
-    @Test fun `a snooze that lands while the lanes are being planned keeps the lane out, and Reset brings it back (ADR 0248)`() = runTest {
+    @Test fun `a snooze that lands while the lanes are being planned keeps the lane out, and Reset brings it back (ADR 0249)`() = runTest {
         engine.planGate = CompletableDeferred()
         val owner = owner()
 

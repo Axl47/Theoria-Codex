@@ -97,7 +97,7 @@ class TriageDeckTest {
         withdrawn.value = { post -> post.id in ids }
     }
 
-    @Test fun `a withdrawn card is passed over wherever it sits and comes back right after the card on screen when withdrawn no more (ADR 0248)`() = runTest {
+    @Test fun `a withdrawn card is passed over wherever it sits and comes back right after the card on screen when withdrawn no more (ADR 0249)`() = runTest {
         val deck = withdrawing()
         withdraw(posts[0])
         assertSame(posts[1], deck.state.value.current)
@@ -113,7 +113,7 @@ class TriageDeckTest {
         assertNull(deck.state.value.current)
     }
 
-    @Test fun `a card that arrives after it was withdrawn is never shown, and a decided card never comes back when the withdrawal ends (ADR 0248)`() = runTest {
+    @Test fun `a card that arrives after it was withdrawn is never shown, and a decided card never comes back when the withdrawal ends (ADR 0249)`() = runTest {
         val source = FakeFeed(posts.take(2), canLoadMore = true)
         val deck = withdrawing(source)
         withdraw(posts[2])
@@ -131,7 +131,7 @@ class TriageDeckTest {
         assertNull(deck.state.value.current)
     }
 
-    @Test fun `a withdrawn card decided elsewhere stays out when the withdrawal ends (ADR 0248)`() = runTest {
+    @Test fun `a withdrawn card decided elsewhere stays out when the withdrawal ends (ADR 0249)`() = runTest {
         val deck = withdrawing()
         withdraw(posts[1])
         deck.passOver(setOf(posts[1].id), forgetUndo = false)
@@ -142,7 +142,7 @@ class TriageDeckTest {
         assertSame(posts[2], deck.state.value.current)
     }
 
-    @Test fun `Undo onto a card withdrawn since it was decided does not show it, and a withdrawn card stays out until the withdrawal ends (ADR 0248)`() = runTest {
+    @Test fun `Undo onto a card withdrawn since it was decided does not show it, and a withdrawn card stays out until the withdrawal ends (ADR 0249)`() = runTest {
         val deck = withdrawing()
         deck.decideCurrent(TriageChoice.Skip)
         withdraw(posts[0], posts[1])

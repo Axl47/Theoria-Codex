@@ -15,7 +15,7 @@ class ForYouMixOwnershipTest {
 
     private val ForYouMix.owners get() = every.map { it.lane.codexId }
 
-    @Test fun `lanes that arrive on a wake or an unhide never run the query a Codex lane owns, whichever came first (ADR 0248)`() {
+    @Test fun `lanes that arrive on a wake or an unhide never run the query a Codex lane owns, whichever came first (ADR 0249)`() {
         val codexFirst = ForYouMix(listOf(lane("fox", codex = "foxes"), lane("owl")))
         assertFalse(codexFirst.addLanes(listOf(lane("Fox"), lane("fox"))))
         assertEquals(listOf("foxes", null), codexFirst.owners)

@@ -63,7 +63,7 @@ class ForYouStillsTest {
     private val ForYouDeckViewModel.posts get() = top.feed.value.posts
     private val ForYouDeckViewModel.current get() = checkNotNull(top.deck.state.value.current)
 
-    @Test fun `each media choice keeps only its members in the deck and the grid (ADR 0248)`() {
+    @Test fun `each media choice keeps only its members in the deck and the grid (ADR 0249)`() {
         listOf(false, true).forEach { grid ->
             val any = owner(ForYouMedia.Any, grid).posts
             assertTrue(any.any(::isAnimatedPost) && any.any { !isAnimatedPost(it) })
@@ -86,7 +86,7 @@ class ForYouStillsTest {
         assertNotEquals(card.id, owner.current.id)
     }
 
-    @Test fun `a still skipped and then resolved as a video stays out of the deck on Undo and out of the remembered deck (ADR 0248)`() {
+    @Test fun `a still skipped and then resolved as a video stays out of the deck on Undo and out of the remembered deck (ADR 0249)`() {
         val owner = owner(ForYouMedia.Stills)
         val card = owner.current
         assertTrue(card.id in remembered.map(Post::id))

@@ -209,7 +209,7 @@ class ForYouLastDeckTest {
     private suspend fun snooze(tag: String) =
         dials.update(DIAL_PROFILE) { it.copy(snoozedUntil = mapOf(ForYouLaneDialKey.of(DECK_SOURCE, tag) to NEXT_MIDNIGHT)) }
 
-    @Test fun `a snooze that lands while the remembered deck is being read keeps the cards from painting (ADR 0248)`() = runTest {
+    @Test fun `a snooze that lands while the remembered deck is being read keeps the cards from painting (ADR 0249)`() = runTest {
         leftUndecided()
         engine.readGate = CompletableDeferred()
         val next = owner()
@@ -220,7 +220,7 @@ class ForYouLastDeckTest {
         assertTrue(next.posts.isEmpty())
     }
 
-    @Test fun `a snooze that ends while the remembered deck is being read lets the cards paint (ADR 0248)`() = runTest {
+    @Test fun `a snooze that ends while the remembered deck is being read lets the cards paint (ADR 0249)`() = runTest {
         val undecided = leftUndecided()
         snooze("c")
         engine.readGate = CompletableDeferred()
@@ -232,7 +232,7 @@ class ForYouLastDeckTest {
         assertEquals(undecided.ids(), next.posts.ids())
     }
 
-    @Test fun `snoozing a lane withdraws the remembered cards, which have no lane, and Reset gives them back (ADR 0248)`() {
+    @Test fun `snoozing a lane withdraws the remembered cards, which have no lane, and Reset gives them back (ADR 0249)`() {
         val undecided = leftUndecided()
         val next = owner()
         checkNotNull(lanes.planGate).complete(Unit)

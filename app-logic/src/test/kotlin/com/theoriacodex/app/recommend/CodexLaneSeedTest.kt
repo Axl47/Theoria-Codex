@@ -49,7 +49,7 @@ class CodexLaneSeedTest {
     }
 
     @Test
-    fun `file tags and image text tags are never seeds, but a Codex's one defining tag still launches (ADR 0248)`() {
+    fun `file tags and image text tags are never seeds, but a Codex's one defining tag still launches (ADR 0249)`() {
         val posts = listOf(post(SourceKey.GELBOORU, "a", "highres", "watermark", "fox"), post(SourceKey.GELBOORU, "b", "highres", "fox"))
 
         assertEquals(listOf("fox"), seed(posts)?.lanes?.map(CodexLaneTag::tag))

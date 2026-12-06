@@ -55,7 +55,7 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
     }
 
     @Test
-    fun `a search that replays like a pin already committed is not pinned again, whatever the caller last saw (ADR 0248)`() = runTest {
+    fun `a search that replays like a pin already committed is not pinned again, whatever the caller last saw (ADR 0249)`() = runTest {
         val repository = FileBackedSavedSearchRepository(tempDir("pin-replayed"))
         val unified = execution().copy(kind = RecentSearchKind.UNIFIED, sources = emptyList())
         val recorded = unified.copy(queryHash = "recorded", sources = listOf(SourceKey.PIXIV, SourceKey.GELBOORU))

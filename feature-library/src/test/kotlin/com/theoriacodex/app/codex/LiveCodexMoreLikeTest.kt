@@ -39,7 +39,7 @@ class LiveCodexMoreLikeTest {
         }
     }
 
-    @Test fun `a live Codex header offers More like this Codex with the posts it shows (ADR 0248)`() {
+    @Test fun `a live Codex header offers More like this Codex with the posts it shows (ADR 0249)`() {
         val posts = listOf(testPost(sourcePostId = "a"), testPost(sourcePostId = "b"))
         show(posts)
 

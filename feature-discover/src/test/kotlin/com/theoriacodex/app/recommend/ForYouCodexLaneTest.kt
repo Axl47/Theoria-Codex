@@ -62,14 +62,14 @@ class ForYouCodexLaneTest {
         assertTrue(dealt.toString(), dealt.getValue("x") >= 2 * dealt.getValue("a"))
     }
 
-    @Test fun `a deck built around a Codex lane is not stored as the remembered deck (ADR 0248)`() {
+    @Test fun `a deck built around a Codex lane is not stored as the remembered deck (ADR 0249)`() {
         lanes.pendingSeed = seed()
         owner().also { it.synchronize(deckEnvironment()) }
 
         assertEquals(0, engine.remembered)
     }
 
-    @Test fun `the seed is taken once and a seed for another profile is dropped (ADR 0248)`() {
+    @Test fun `the seed is taken once and a seed for another profile is dropped (ADR 0249)`() {
         lanes.pendingSeed = seed(profileId = "someone else")
         val owner = owner().also { it.synchronize(deckEnvironment()) }
 
@@ -153,7 +153,7 @@ class ForYouCodexLaneTest {
         assertEquals("x-0-3", owner.posts.first().id.sourcePostId)
     }
 
-    @Test fun `a Codex launched while For You is already up is taken without another synchronize, and a seed for another profile is left alone (ADR 0248)`() {
+    @Test fun `a Codex launched while For You is already up is taken without another synchronize, and a seed for another profile is left alone (ADR 0249)`() {
         val owner = owner().also { it.synchronize(deckEnvironment()) }
         assertEquals(listOf("a", "b"), owner.labels)
 
@@ -178,7 +178,7 @@ class ForYouCodexLaneTest {
         assertEquals(listOf("Mix", "red fox"), owner.levels.value.map(ForYouLevel::label))
     }
 
-    @Test fun `a page ordered while its tag gets hidden is not accepted with that tag's posts (ADR 0248)`() {
+    @Test fun `a page ordered while its tag gets hidden is not accepted with that tag's posts (ADR 0249)`() {
         lanes.pendingSeed = seed()
         val gate = CompletableDeferred<Unit>()
         val likeness = object : PictureLikeness by PictureLikeness.None {

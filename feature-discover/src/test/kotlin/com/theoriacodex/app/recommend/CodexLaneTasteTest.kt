@@ -64,7 +64,7 @@ class CodexLaneTasteTest {
         assertEquals(TASTE_BOUND_MS, testScheduler.currentTime)
     }
 
-    @Test fun `scores already read when the bound runs out still order the page (ADR 0248)`() = runTest {
+    @Test fun `scores already read when the bound runs out still order the page (ADR 0249)`() = runTest {
         val scores = mapOf(0 to 0.82f, 1 to 0.80f, 2 to 0.95f)
         val slowAfterThree = likeness(delayFor = { if (it < 3) 1_000L else 10_000L }) { scores[it]?.let(::listOf) }
 
@@ -74,7 +74,7 @@ class CodexLaneTasteTest {
         assertEquals(TASTE_BOUND_MS, testScheduler.currentTime)
     }
 
-    @Test fun `the budget goes to posts the deck could still deal (ADR 0248)`() = runTest {
+    @Test fun `the budget goes to posts the deck could still deal (ADR 0249)`() = runTest {
         val long = List(20) { lanePost("fox", 0, it) }
         val judge = likeness { index -> listOf(if (index == 14) 0.95f else 0.8f) }
 

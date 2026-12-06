@@ -46,7 +46,7 @@ class CodexLaneLauncherTest {
     )
 
     @Test
-    fun `an older slower tap never publishes or navigates after a newer one (ADR 0248)`() {
+    fun `an older slower tap never publishes or navigates after a newer one (ADR 0249)`() {
         gates["slow"] = CompletableDeferred()
         launcher.launch(request("slow"))
         scope.runCurrent()
