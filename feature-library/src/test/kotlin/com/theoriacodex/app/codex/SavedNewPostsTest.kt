@@ -4,7 +4,10 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.repository.markKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,5 +28,16 @@ class SavedNewPostsTest {
         val children = savedCodexChildren("likes")
         assertEquals(listOf("Followed", "Likes", "Searches"), children.newFirst(counts - SAVED_SEARCHES_CODEX_ID).map { it.name })
         assertEquals(listOf("Likes", "Followed", "Searches"), children.newFirst(emptyMap()).map { it.name })
+    }
+
+    @Test fun `a card stands for the mirror of its file that is still unread, whichever copy the shelf kept (ADR 0248)`() {
+        val kept = testPost(SourceKey.PIXIV, "p1")
+        val dropped = testPost(SourceKey.IWARA, "w1")
+        val news = setOf(dropped.id.markKey())
+        val represents = mapOf(kept.id to setOf(dropped.id))
+
+        assertFalse(kept.standsForUnread(news))
+        assertTrue(kept.standsForUnread(news, represents))
+        assertFalse(testPost(SourceKey.PIXIV, "p2").standsForUnread(news, represents))
     }
 }

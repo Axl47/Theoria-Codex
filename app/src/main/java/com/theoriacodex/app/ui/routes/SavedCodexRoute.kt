@@ -53,10 +53,10 @@ import com.theoriacodex.app.ui.components.newPostsLabel
 import com.theoriacodex.app.ui.rememberSavedNewPosts
 import com.theoriacodex.app.ui.ReportLaunchContent
 import com.theoriacodex.data.repository.followedUnitCount
-import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.savedCollectionFilters
 import com.theoriacodex.app.codex.savedCodexChildren
+import com.theoriacodex.app.codex.standsForUnread
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.di.FeatureDependencies
@@ -195,17 +195,18 @@ private fun SavedCodexSection(
     SideEffect { owner.synchronize(id, state.posts, state.resolveUnknownAnimatedDurations) }
     val filters = remember(restore) { restore.savedCollectionFilters() }
     val metadata = rememberDurationFilterMetadata(state.posts, durationStates, !filters.animatedDurationRange.isFullRange)
-    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, news) {
+    val liveOwner = state.followedOwner ?: state.savedSearchOwner
+    val feed = liveOwner?.state?.collectAsStateWithLifecycle()?.value
+    val represents = feed?.represents.orEmpty()
+    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, news, represents) {
         filterCodexCollectionPosts(state.posts, filters, metadata.knownDurationMsByPostId)
-            .sortedByDescending { it.id.markKey() in news }
+            .sortedByDescending { it.standsForUnread(news, represents) }
     }
     SideEffect { owner.onFilterChanged(!filters.animatedDurationRange.isFullRange || sort.usesDuration) }
     val cardWidth = POST_SHELF_CARD_WIDTH
     val rowHeight = cardWidth / POST_SHELF_MEDIA_ASPECT_RATIO
     val row = rememberLazyListState()
     DurationRouteEnvironmentEffect({ parentScrolling() || row.isScrollInProgress }, owner::onEnvironmentChanged)
-    val liveOwner = state.followedOwner ?: state.savedSearchOwner
-    val feed = liveOwner?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(liveOwner) { liveOwner?.let(actions.registerLive) }
     if (liveOwner != null) ShowNewestAfterRefresh(liveOwner) { row.scrollToItem(0) }
     ReportLaunchContent(TopLevelDestination.Library, drawn = posts.isNotEmpty() ||
@@ -219,10 +220,10 @@ private fun SavedCodexSection(
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
     val triage = LocalTriageOpener.current
-    val swipeNew = remember(triage, id, posts, news) {
-        val unread = posts.filter { it.id.markKey() in news }
+    val swipeNew = remember(triage, id, posts, news, represents) {
+        val unread = posts.filter { it.standsForUnread(news, represents) }
         if (unread.isEmpty()) null
-        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread)) })
+        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, represents = represents)) })
     }
     ViewerReturnShelf(ViewerReturnShelfId.Saved(id), postIds, row) {
         PostShelfSection(title, count, posts, state.loading, feed?.shelfFailure(),

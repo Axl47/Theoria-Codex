@@ -52,6 +52,9 @@ class DataStoreFormatTest {
         assertStoredFormat(
             golden("settings-full.json") to full,
             golden("settings-subtitle-size.json") to SettingsDataStoreFile(settings = SettingsStoreRecord(viewerSubtitleSizePercent = 130)),
+            golden("settings-follow-baseline.json") to SettingsDataStoreFile(
+                settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", baselineAtEpochMs = 12L))),
+            ),
             retiredKeys = setOf("settings.scenarioPreset", "settings.viewerAutoRotateVideos"),
         )
     }
@@ -90,6 +93,9 @@ class DataStoreFormatTest {
             golden("ui-restore-switch-source.json") to UiRestoreDataStoreFile(state = UiRestoreStoreRecord(switchSourceSkipped = listOf("custom_mihon_7"))),
             golden("ui-restore-stills-only.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(feedFabRestoreStates = mapOf("for-you" to FeedFabRestoreState(stillsOnly = true))),
+            ),
+            golden("ui-restore-search-baseline.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(marks = mapOf("saved" to NewPostMarks(latestPostIds = listOf("PIXIV:1"), baselineAtEpochMs = 9L)))),
             ),
             retiredKeys = setOf("state.feedFabRestoreStates{}.searchAnimationByScope{}.animatedOnly"),
         )

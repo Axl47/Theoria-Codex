@@ -2,6 +2,7 @@ package com.theoriacodex.domain.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DistinctByFileTest {
@@ -90,6 +91,23 @@ class DistinctByFileTest {
         assertNull(contentHashOrNull(HASH_A.dropLast(1) + "g"))
         assertNull(contentHashOrNull(""))
         assertNull(contentHashOrNull(null))
+    }
+
+    @Test
+    fun `every hidden copy is reported under the one post that kept its place (ADR 0248)`() {
+        val kept = post(SourceKey.DANBOORU, "1", HASH_A)
+        val sameFile = post(SourceKey.GELBOORU, "9", HASH_A)
+        val samePicture = post(SourceKey.PIXIV, "3", HASH_B, picture = PICTURE)
+        val pictureTwin = post(SourceKey.IWARA, "4", HASH_C, picture = PICTURE xor 0b11L)
+        val far = post(SourceKey.RULE34XXX, "5", picture = PICTURE xor 0xFFL)
+        val between = post(SourceKey.GELBOORU, "6", picture = PICTURE xor 0x0FL)
+
+        val groups = listOf(kept, sameFile, samePicture, pictureTwin, far, between).groupedByFile()
+
+        assertEquals(listOf(kept, samePicture, far).map { it.id }, groups.kept.map { it.id })
+        assertEquals(setOf(sameFile.id), groups.folded[kept.id])
+        assertTrue(pictureTwin.id in groups.folded.getValue(samePicture.id))
+        assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.folded[it].orEmpty() })
     }
 
     private companion object {

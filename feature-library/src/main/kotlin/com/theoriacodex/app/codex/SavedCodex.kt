@@ -6,6 +6,8 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.Codex
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 
 fun savedCodexChildren(likesCodexId: String) = listOf(
@@ -19,6 +21,9 @@ fun savedNewPosts(follows: List<FollowedCreator>, searches: Collection<NewPostMa
         FOLLOWED_CODEX_ID to follows.flatMapTo(mutableSetOf()) { follow -> follow.newPostIds.map { it.markKey() } },
         SAVED_SEARCHES_CODEX_ID to searches.flatMapTo(mutableSetOf()) { it.newPostIds },
     ).filterValues { it.isNotEmpty() }
+
+fun Post.standsForUnread(news: Set<String>, represents: Map<PostId, Set<PostId>> = emptyMap()): Boolean =
+    id.markKey() in news || represents[id].orEmpty().any { it.markKey() in news }
 
 fun List<Codex>.newFirst(news: Map<String, Set<String>>): List<Codex> = sortedByDescending { it.codexId in news }
 

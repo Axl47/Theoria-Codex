@@ -21,8 +21,9 @@ data class FollowedCreator(
     val addedAtEpochMs: Long? = null,
     val unannouncedPostIds: List<String> = emptyList(),
     val comeback: Boolean = false,
+    val baselineAtEpochMs: Long? = null,
 ) {
-    val marks: NewPostMarks get() = NewPostMarks(seenPostIds, latestPostIds, checkedAtEpochMs, addedAtEpochMs, unannouncedPostIds, comeback)
+    val marks: NewPostMarks get() = NewPostMarks(seenPostIds, latestPostIds, checkedAtEpochMs, addedAtEpochMs, unannouncedPostIds, comeback, baselineAtEpochMs)
     val unannounced: Boolean get() = marks.unannounced
     val newPostCount: Int get() = marks.newPostCount
     val newPostIds: List<PostId> get() = marks.newPostIds.map { PostId(creator.source, it) }
@@ -35,6 +36,7 @@ data class FollowedCreator(
             addedAtEpochMs = marks.addedAtEpochMs,
             unannouncedPostIds = marks.unannouncedPostIds,
             comeback = marks.comeback,
+            baselineAtEpochMs = marks.baselineAtEpochMs,
         )
 }
 
