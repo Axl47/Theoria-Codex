@@ -27,10 +27,11 @@ fun SavedSearchesCodexHeader(
     gridState: LazyStaggeredGridState,
     onBack: () -> Unit,
     onManage: () -> Unit,
+    onMoreLike: (List<Post>) -> Unit,
 ) {
     LiveCodexHeader("Searches", SAVED_SEARCHES_CODEX_ID, owner,
         entries.associate { it.id to it.name }, feed, posts, gridState,
-        onBack, branches = "Searches", manageLabel = "Edit", onManage = onManage)
+        onBack, branches = "Searches", manageLabel = "Edit", onManage = onManage, onMoreLike = onMoreLike)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

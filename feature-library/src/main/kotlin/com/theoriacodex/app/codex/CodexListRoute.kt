@@ -52,7 +52,7 @@ fun CodexListScreen(
     reorderFailures: Flow<List<String>> = emptyFlow(),
     renameInPlace: Boolean = false,
     onSearchLibrary: (() -> Unit)? = null,
-    onMoreLikeCodex: ((String) -> Unit)? = null,
+    onMoreLikeCodex: ((Codex) -> Unit)? = null,
 ) {
     val state = remember {
         CodexListUiState().apply {

@@ -14,7 +14,7 @@ For You ranked every like, kept post and search the same however old it was, so 
 - `ForYouLaneControls.reconcile` is the one place that decides which lanes are suppressed (hidden tag or snooze) and which weigh less. A snoozed lane's undecided cards leave the deck and its posts leave the grid and Viewer feed without a verdict, and planning skips any seed holding a snoozed tag.
 - Stills only is a media choice beside Animated only; the effective choice (Stills, then Animated, then Any) is derived once and feeds the provider query, membership, the deck key and the Related shelf. Membership is rechecked after a post resolves.
 - "More like this Codex" turns a Codex's most shared tags into a seed (`codexLaneSeed`), taken once by For You for the profile that launched it, weighted three times a normal lane, and ordered by picture likeness (never dropped) within a time bound. Such a deck is never remembered.
-- A tag trail level opened from a search offers Save search and Open in Search directly in the Viewer's trail row.
+- Any tag trail level that carries a query (from Search, For You, a Codex or a Creator page) offers Save search and Open in Search directly in the Viewer's trail row.
 
 ## Consequences
 
@@ -42,6 +42,9 @@ Recent behaviour steers For You and a lane can be tuned without hiding a tag. Th
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouStillsTest.kt`: `each media choice keeps only its members in the deck and the grid (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCodexLaneTest.kt`: `the seed is taken once and a seed for another profile is dropped (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCodexLaneTest.kt`: `a deck built around a Codex lane is not stored as the remembered deck (ADR 0248)`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/CodexLaneSeedTest.kt`: `file tags, image text tags and tags the user's history marks universal are never seeds (ADR 0248)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/CodexLaneSeedTest.kt`: `file tags and image text tags are never seeds, but a Codex's one defining tag still launches (ADR 0248)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailSearchActionsTest.kt`: `a one-crumb tag trail shows both buttons and each tap reaches its action (ADR 0248)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailSearchActionsTest.kt`: `each button tap resets the Viewer chrome timer like the fork chips (ADR 0248)`
+- `app/src/test/java/com/theoriacodex/app/ui/CodexLaneLauncherTest.kt`: `an older slower tap never publishes or navigates after a newer one (ADR 0248)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/LiveCodexMoreLikeTest.kt`: `a live Codex header offers More like this Codex with the posts it shows (ADR 0248)`
 - Left to prose: that the 60-day half-life is the right feel, which only use can judge.

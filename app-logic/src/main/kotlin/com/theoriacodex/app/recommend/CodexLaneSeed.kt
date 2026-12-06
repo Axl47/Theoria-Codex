@@ -13,7 +13,6 @@ fun codexLaneSeed(
     codexId: String,
     name: String,
     posts: List<Post>,
-    affinity: TagAffinityInputs,
     enabledSources: Collection<SourceKey>,
     selectedSource: SourceKey?,
 ): CodexLaneSeed? {
@@ -21,14 +20,14 @@ fun codexLaneSeed(
     val bySource = posts.distinctBy(Post::id).groupBy { it.id.source }
     val lanes = allowed.mapNotNull { source ->
         val sourcePosts = bySource[source] ?: return@mapNotNull null
-        val tags = rankedTags(source, sourcePosts, affinity).take(TAGS_PER_SOURCE)
+        val tags = rankedTags(sourcePosts).take(TAGS_PER_SOURCE)
         if (tags.isEmpty()) null else source to (sourcePosts.size to tags)
     }.sortedByDescending { (_, found) -> found.first }.take(SOURCE_LIMIT)
     val chosen = lanes.flatMap { (source, found) -> found.second.map { CodexLaneTag(source, it) } }
     return if (chosen.isEmpty()) null else CodexLaneSeed(profileId, codexId, name, chosen)
 }
 
-private fun rankedTags(source: SourceKey, posts: List<Post>, affinity: TagAffinityInputs): List<String> {
+private fun rankedTags(posts: List<Post>): List<String> {
     val spelling = LinkedHashMap<String, String>()
     val counts = HashMap<String, Int>()
     posts.forEach { post ->
@@ -39,7 +38,7 @@ private fun rankedTags(source: SourceKey, posts: List<Post>, affinity: TagAffini
         }
     }
     return spelling.keys
-        .filterNot { token -> token.isBlank() || isFileTag(token) || isImageTextTag(token) || affinity.affinity(source, spelling.getValue(token)).universal }
+        .filterNot { token -> token.isBlank() || isFileTag(token) || isImageTextTag(token) }
         .sortedByDescending { counts.getValue(it) }
         .map { spelling.getValue(it) }
 }

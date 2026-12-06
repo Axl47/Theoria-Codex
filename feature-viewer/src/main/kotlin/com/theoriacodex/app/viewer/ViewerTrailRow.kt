@@ -84,7 +84,7 @@ internal fun ViewerTrailRow(
         forks.open(chip, post.id) { opener.openTrail(chip.request(post, trail.levelQuery)) }
     }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (searchQuery != null) ViewerTrailSearchButtons(searchQuery, searchActions)
+        if (searchQuery != null) ViewerTrailSearchButtons(searchQuery, searchActions, onInteraction)
         LazyRow(
             Modifier.weight(1f).testTag("viewer-trail-row"),
             state = listState,

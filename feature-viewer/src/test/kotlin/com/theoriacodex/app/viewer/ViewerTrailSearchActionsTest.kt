@@ -37,13 +37,14 @@ class ViewerTrailSearchActionsTest {
     private val saved = mutableListOf<Query>()
     private val opened = mutableListOf<Query>()
     private var savedNow by mutableStateOf(false)
+    private var interactions = 0
 
     private fun show(crumbs: List<ViewerCrumb>, levelQuery: Query? = query) = compose.setContent {
         CompositionLocalProvider(
             LocalTrailOpener provides TrailOpener { TrailOutcome.Opened },
             LocalTrailSearchActions provides TrailSearchActions({ saved += it; savedNow = true }, { opened += it }, { savedNow }),
         ) {
-            ViewerTrailRow(post("p", SourceKey.DANBOORU), emptyList(), ViewerTrail(crumbs, levelQuery, {}), emptySet(), ViewerTrailForks(), {})
+            ViewerTrailRow(post("p", SourceKey.DANBOORU), emptyList(), ViewerTrail(crumbs, levelQuery, {}), emptySet(), ViewerTrailForks(), { interactions++ })
         }
     }
 
@@ -55,6 +56,15 @@ class ViewerTrailSearchActionsTest {
 
         assertEquals(listOf(query), saved)
         assertEquals(listOf(query), opened)
+    }
+
+    @Test
+    fun `each button tap resets the Viewer chrome timer like the fork chips (ADR 0248)`() {
+        show(listOf(tagged))
+        compose.onNodeWithContentDescription("Save search").performClick()
+        compose.onNodeWithContentDescription("Open in Search").performClick()
+
+        assertEquals(2, interactions)
     }
 
     @Test
