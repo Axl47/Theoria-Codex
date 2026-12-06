@@ -34,7 +34,7 @@ internal fun buildUnits(
     marks: SavedSearchNewPosts,
     alerts: Map<CheckUnitId, UnitAlert>,
 ): LiveUnits = LiveUnits(
-    seriesUnits(inputs, alerts) + creatorUnits(creators) + searchUnits(searches, marks.marks),
+    seriesUnits(inputs, alerts) + creatorUnits(creators, emptyList()) + searchUnits(searches, marks.marks),
     inputs.associateBy { seriesUnitId(it.id) },
     creators.associate { CheckUnitId("creator:${it.membershipId}") to it.unannouncedPostIds.toSet() } +
         searches.associate { CheckUnitId("search:${it.id}") to marks.marks[it.id]?.unannouncedPostIds.orEmpty().toSet() },
@@ -66,5 +66,5 @@ internal fun TheoriaAppContainer.observeUnitIds(): Flow<List<CheckedUnit>> = com
 ) { ids, creators, searches ->
     val placeholders = ids.map { SeriesCheckInput(it, "", 0, emptyList()) }
     val alerts = ids.associate { seriesUnitId(it) to UnitAlert(baselineAt = 0L) }
-    seriesUnits(placeholders, alerts) + creatorUnits(creators) + searchUnits(searches, emptyMap())
+    buildUnits(placeholders, creators, searches, SavedSearchNewPosts(), alerts).units
 }.distinctUntilChangedBy { units -> units.map { it.id } }
