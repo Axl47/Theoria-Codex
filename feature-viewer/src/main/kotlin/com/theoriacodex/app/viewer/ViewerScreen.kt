@@ -152,7 +152,6 @@ private fun ViewerLoadedScreen(
     WarmViewerPageThumbnails(selection.post.id, selection.overviewItems, selection.mediaIndex)
     ViewerTrailReplay(trail, selection.post, screen.trailForks)
     val levelControls = rememberViewerLevelControls(!inPictureInPicture, restoreVolume = selection.media?.let(::isVideoMediaRef) == true && !uiState.overview.visible)
-    val holdScrub = remember { ViewerHoldScrub() }
     val touchExplorationEnabled = rememberTouchExplorationEnabled()
     val chromeVisible = viewerChromeVisible(uiState, touchExplorationEnabled, inPictureInPicture, returning, opening, dismissDrag)
     val chromeVisibleState = rememberUpdatedState(chromeVisible)
@@ -175,7 +174,7 @@ private fun ViewerLoadedScreen(
         LocalViewerTimelineInset provides timelineInset,
         LocalViewerSubtitleBottomLift provides subtitleBottomLift,
         LocalViewerAccent provides viewerAccent,
-        LocalViewerHoldScrub provides holdScrub,
+        LocalViewerHoldScrub provides remember { ViewerHoldScrub() },
         LocalViewerActiveTracks provides screen.activeTracks.takeIf { frame.watching },
         LocalViewerPlayingVideos provides screen.playingVideos,
     ) {

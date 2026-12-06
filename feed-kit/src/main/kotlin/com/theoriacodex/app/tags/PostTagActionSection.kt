@@ -95,9 +95,7 @@ fun PostTagActionSection(
     onSearch: (() -> Unit)? = null,
     sheetExtras: PostTagSheetExtras? = null,
 ) {
-    val termGroups = remember(post.taxonomy, post.canonicalTags, post.rawTags) {
-        postActionTermGroups(post)
-    }
+    val termGroups = remember(post.taxonomy, post.canonicalTags, post.rawTags) { postActionTermGroups(post) }
     val translations = remember(post.taxonomy) { post.tagTranslations() }
     val draft = draftQuery ?: LocalSearchDraftSelection.current.collectAsStateWithLifecycle(initialValue = null).value
     val selection = remember(post.id.source, draft) {
@@ -115,7 +113,6 @@ fun PostTagActionSection(
     val draftGroups = draft?.effectiveIncludeTermGroups.orEmpty()
     val targetGroup = draftGroups.indexOfFirst { group -> targetTerm in group.terms }.takeIf { it >= 0 }
     val searchActions = LocalPostTagSearchActions.current
-    val findSeries = LocalSeriesTitleSearch.current
     val editor = PostTagEditor(
         post, draft, selection, targetGroup,
         onAddInclude = onAddIncludeTerm,
@@ -125,7 +122,7 @@ fun PostTagActionSection(
         onAddAlternative = { groupIndex, term -> searchActions.addAlternative(post, groupIndex, term) },
         onConfirmSwitch = { pendingSwitch = it },
         extras = sheetExtras,
-        findSeries = findSeries,
+        findSeries = LocalSeriesTitleSearch.current,
     )
 
     Column(Modifier.fillMaxWidth()) {

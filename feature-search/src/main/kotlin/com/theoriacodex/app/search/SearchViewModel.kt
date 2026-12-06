@@ -150,12 +150,14 @@ class SearchViewModel(
         }
     }
 
+    private fun clearDraft() {
+        suggestionRefresh.cancelAutocomplete()
+        applyDraftAction(SearchAction.ClearDraft)
+    }
+
     override fun onAction(action: SearchAction) {
         when (action) {
-            SearchAction.ClearDraft -> {
-                suggestionRefresh.cancelAutocomplete()
-                applyDraftAction(SearchAction.ClearDraft)
-            }
+            SearchAction.ClearDraft -> clearDraft()
 
             is SearchAction.DraftEdit -> applyDraftAction(action)
 
