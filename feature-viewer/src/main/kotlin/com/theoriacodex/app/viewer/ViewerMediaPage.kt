@@ -48,6 +48,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.ui.motion.TheoriaMotion
+import com.theoriacodex.app.media.awaitsVideoStream
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
@@ -130,7 +131,7 @@ internal fun ViewerMediaPage(
     val transformBounds = with(LocalDensity.current) {
         viewerTransformBounds(pageSize.width.toFloat(), pageSize.height.toFloat(), transformAspectRatio)
     }
-    Box(Modifier.fillMaxSize().padding(top = viewerMediaTopGap(playsMotion, layout)).onSizeChanged { pageSize = it }) {
+    Box(Modifier.fillMaxSize().padding(top = viewerMediaTopGap(post, mediaIndex, animated, layout)).onSizeChanged { pageSize = it }) {
         Box(
             Modifier.fillMaxSize()
                 .viewerReturnMedia(returnProgress, overlayAspectRatio)
@@ -186,8 +187,8 @@ private class ViewerMediaInteractions {
 
 private const val VIEWER_HOLD_PLAYBACK_RATE = 2f
 
-private fun viewerMediaTopGap(playsMotion: Boolean, layout: ViewerMediaLayout): Dp =
-    if (playsMotion && !layout.edgeToEdge) 40.dp else 0.dp
+private fun viewerMediaTopGap(post: Post, mediaIndex: Int, animated: Boolean, layout: ViewerMediaLayout): Dp =
+    if ((animated || (mediaIndex == 0 && post.awaitsVideoStream)) && !layout.edgeToEdge) 40.dp else 0.dp
 
 @Composable
 private fun ViewerHoldSpeedLabel(visible: Boolean, modifier: Modifier) {

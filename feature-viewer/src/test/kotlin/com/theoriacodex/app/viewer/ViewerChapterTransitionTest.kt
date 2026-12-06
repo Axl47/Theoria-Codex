@@ -30,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -150,6 +151,39 @@ class ViewerChapterTransitionTest {
         assertNull(transitions.pending)
     }
 
+    @Test fun `over any history of moves, jumps, mode switches, sessions and hiding, a real crossing shows one card and a jump shows none (ADR 0254)`() {
+        val random = Random(254)
+        repeat(500) { run ->
+            val transitions = ViewerChapterTransitions()
+            var current = ViewerSessionIdentity("s0")
+            repeat(random.nextInt(20)) { step ->
+                when (random.nextInt(4)) {
+                    0 -> transitions.moved(spot(random.nextInt(3), random.nextInt(2), paged = random.nextBoolean()), current)
+                    1 -> transitions.jump(chapters[random.nextInt(3)].id)
+                    2 -> current = ViewerSessionIdentity("s$run-$step")
+                    else -> transitions.visible(current, hidden = random.nextBoolean())
+                }
+            }
+            val k = random.nextInt(2)
+            val crossing = ViewerTransition.Crossed(chapters[k].id, chapters[k + 1].id)
+            transitions.moved(spot(if (k == 0) 2 else 0, 0), current)
+            transitions.moved(spot(k, 1), current)
+            transitions.moved(spot(k + 1, 0), current)
+            assertEquals("run $run", crossing, transitions.visible(current, hidden = false))
+            assertNull("run $run hidden", transitions.visible(current, hidden = true))
+            assertNull("run $run other session", transitions.visible(ViewerSessionIdentity("other"), hidden = false))
+            assertEquals("run $run after hiding", crossing, transitions.visible(current, hidden = false))
+            transitions.dismiss(crossing)
+            transitions.moved(spot(k + 1, 0), current)
+            assertNull("run $run dismissed", transitions.visible(current, hidden = false))
+            transitions.moved(spot(k + 1, 1), current)
+            transitions.moved(spot(k, 1), current)
+            transitions.jump(chapters[k + 1].id)
+            transitions.moved(spot(k + 1, 0), current)
+            assertNull("run $run jump", transitions.visible(current, hidden = false))
+        }
+    }
+
     @Test fun `missing chapters read as one number or a range`() {
         assertEquals("Missing chapter 13", listOf(13..13).missingChaptersLabel())
         assertEquals("Missing chapters 13–14", listOf(13..14).missingChaptersLabel())
@@ -167,6 +201,23 @@ class ViewerChapterTransitionTest {
         compose.onNodeWithText("Finished").assertIsDisplayed()
         compose.onNodeWithText("Missing chapter 3").assertIsDisplayed()
         compose.mainClock.advanceTimeBy(3_000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Missing chapter 3").assertDoesNotExist()
+    }
+
+    @Test fun `lifting the finger held through a crossing keeps the card, and the next touch-down dismisses it (ADR 0254)`() {
+        state.value = createViewerUiState(
+            session, chapters, initialPageIndex = 1, initialMediaIndices = mapOf(chapters[1].id to 1), series = reading,
+        )
+        show()
+        compose.onRoot().performTouchInput { down(center) }
+        state.value = createViewerUiState(session, chapters, initialPageIndex = 2, series = reading)
+        compose.waitForIdle()
+        compose.onNodeWithText("Missing chapter 3").assertIsDisplayed()
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Missing chapter 3").assertIsDisplayed()
+        compose.onRoot().performTouchInput { down(center) }
         compose.waitForIdle()
         compose.onNodeWithText("Missing chapter 3").assertDoesNotExist()
     }

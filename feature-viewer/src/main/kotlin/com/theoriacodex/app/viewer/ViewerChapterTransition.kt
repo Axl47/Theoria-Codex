@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.viewer.state.ViewerPageState
+import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -54,26 +55,30 @@ internal data class ViewerChapterSpot(
 internal class ViewerChapterTransitions {
     var pending by mutableStateOf<ViewerTransition?>(null)
         private set
+    private var session: ViewerSessionIdentity? = null
     private var spot: ViewerChapterSpot? = null
     private var jumpTo: PostId? = null
 
-    fun reset() {
-        pending = null
-        spot = null
-        jumpTo = null
-    }
+    fun visible(session: ViewerSessionIdentity?, hidden: Boolean): ViewerTransition? =
+        pending.takeIf { !hidden && session == this.session }
 
     fun jump(to: PostId) {
         jumpTo = to
     }
 
-    fun moved(to: ViewerChapterSpot) {
+    fun moved(to: ViewerChapterSpot, session: ViewerSessionIdentity? = null) {
+        if (session != this.session) {
+            this.session = session
+            spot = null
+            pending = null
+        }
         val from = spot
         spot = to
+        val changedPost = from?.postId != to.postId
+        val jumped = changedPost && jumpTo == to.postId
+        if (changedPost) jumpTo = null
         if (!to.paged) pending = null
-        if (from == null || !to.paged || (from.postId == to.postId && (from.mediaIndex == to.mediaIndex || !from.complete))) return
-        val jumped = jumpTo == to.postId
-        if (from.postId != to.postId) jumpTo = null
+        if (from == null || !to.paged || (!changedPost && (from.mediaIndex == to.mediaIndex || !from.complete))) return
         pending = ViewerTransition.Crossed(from.postId, to.postId)
             .takeIf { !jumped && from.paged && from.onLastPage && to.postIndex == from.postIndex + 1 }
     }
@@ -120,31 +125,32 @@ internal fun List<IntRange>.missingChaptersLabel(): String {
 @Composable
 internal fun ViewerChapterTransitionEffect(frame: ViewerFrame, screen: ViewerScreenState, config: ViewerScreenConfig) {
     val series = frame.uiState.series
-    val transitions = screen.chapterTransitions
-    LaunchedEffect(frame.uiState.session) { transitions.reset() }
     if (series !is ViewerSeries.Reading) return
     val page = frame.navigation.pages[frame.navigation.currentIndex]
     val spot = ViewerChapterSpot(
         page.post.id, frame.navigation.currentIndex, frame.selection.mediaIndex, page.media.lastIndex, !page.hasPendingGalleryMedia(),
         config.readingModeOf(page, series) != GalleryReadingMode.VERTICAL,
     )
-    LaunchedEffect(spot) { transitions.moved(spot) }
+    val session = frame.uiState.session
+    LaunchedEffect(session, spot) { screen.chapterTransitions.moved(spot, session) }
 }
 
 @Composable
 internal fun BoxScope.ViewerChapterTransitionCard(frame: ViewerFrame, screen: ViewerScreenState) {
     val series = frame.uiState.series as? ViewerSeries.Reading ?: return
-    val transition = screen.chapterTransitions.pending ?: return
+    val hidden = frame.mediaOverviewVisible || frame.inPictureInPicture || frame.returning || frame.opening || screen.pendingDismiss
+    val transition = screen.chapterTransitions.visible(frame.uiState.session, hidden) ?: return
     val card = viewerChapterCard(transition, frame.navigation.pages, series)
     LaunchedEffect(transition, card != null) {
         if (card == null) return@LaunchedEffect
         val touches = screen.touchSerial
-        withTimeoutOrNull(VIEWER_CHAPTER_CARD_MS) { snapshotFlow { screen.touchSerial }.first { it != touches } }
+        withTimeoutOrNull(VIEWER_CHAPTER_CARD_MS) { snapshotFlow { screen.touchSerial to screen.touching }.first { (serial, down) -> serial != touches && down } }
         screen.chapterTransitions.dismiss(transition)
     }
     if (card == null) return
+    val lift = maxOf(viewerDockInset(), LocalViewerSubtitleBottomLift.current)
     Column(
-        Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp).padding(bottom = viewerDockInset() + 16.dp)
+        Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp).padding(bottom = lift + 16.dp)
             .clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 16.dp, vertical = 12.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {

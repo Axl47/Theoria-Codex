@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.memory.MemoryCache
@@ -52,7 +53,7 @@ internal class ViewerImageSession {
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
 
-    fun recordDecoded(media: ImageRef, drawable: android.graphics.drawable.Drawable) {
+    fun recordDecoded(media: ImageRef, drawable: Drawable) {
         if (drawable is Animatable) decodedMotion += media
     }
 
