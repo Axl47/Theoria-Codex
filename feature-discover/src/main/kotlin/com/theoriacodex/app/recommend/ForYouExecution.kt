@@ -9,6 +9,8 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 data class ForYouFeedRequest(
     val settings: AppSettings,
@@ -61,6 +63,8 @@ interface ForYouRouteEngine {
     suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult
     suspend fun resolvePost(postId: PostId): Post?
 
+    val codexSeeds: StateFlow<CodexLaneSeed?> get() = NO_CODEX_SEEDS
+
     fun takeCodexSeed(profileId: String): CodexLaneSeed? = null
 
     suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = emptyList()
@@ -68,5 +72,9 @@ interface ForYouRouteEngine {
     suspend fun rememberDeck(request: ForYouFeedRequest, posts: List<Post>) = Unit
 }
 
+internal fun ForYouFeedRequest.blocked() = settings.forYouBlacklistByProfile[settings.activeProfileId].orEmpty()
+
 internal fun ForYouFeedRequest.deckKey(): String =
     listOf(settings.activeProfileId, selectedSource?.id.orEmpty(), sortMode.name, media.key).joinToString("|")
+
+private val NO_CODEX_SEEDS = MutableStateFlow<CodexLaneSeed?>(null)

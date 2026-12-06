@@ -193,5 +193,9 @@ internal class ForYouMix(
     }
 }
 
-private fun ForYouLane.labelAmong(lanes: List<ForYouLane>): String =
-    if (lanes.count { it.label == label } > 1) "$label · ${source.displayName()}" else label
+private fun ForYouLane.labelAmong(lanes: List<ForYouLane>): String {
+    val twins = lanes.filter { it.label == label }
+    if (twins.size < 2) return label
+    val named = if (twins.any { it.source != source }) "$label · ${source.displayName()}" else label
+    return if (twins.count { it.source == source } > 1) "$named · ${tags.joinToString(" + ") { it.replace('_', ' ') }}" else named
+}

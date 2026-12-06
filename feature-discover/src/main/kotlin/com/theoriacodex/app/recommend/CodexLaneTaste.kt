@@ -10,16 +10,17 @@ internal suspend fun ForYouLane.tasteOrdered(
     likeness: PictureLikeness,
     posts: List<Post>,
     boundMs: Long = TASTE_BOUND_MS,
+    eligible: (Post) -> Boolean = { true },
 ): List<Post> {
     val codexId = codexId ?: return posts
-    val judged = posts.take(TASTE_POSTS)
-    val evidence = withTimeoutOrNull(boundMs) {
-        judged.map { post ->
-            runCatchingPreservingCancellation { likeness.saveLikeness(listOf(post), analyse = true, setOf(codexId)) }
+    val scored = mutableListOf<Pair<Post, Double>>()
+    withTimeoutOrNull(boundMs) {
+        for (post in posts.filter(eligible).take(TASTE_POSTS)) {
+            val score = runCatchingPreservingCancellation { likeness.saveLikeness(listOf(post), analyse = true, setOf(codexId)) }
                 .getOrNull()?.let(::codexVisualEvidence)?.get(codexId)
+            if (score != null) scored += post to score
         }
-    } ?: return posts
-    val scored = judged.zip(evidence).mapNotNull { (post, score) -> score?.let { post to it } }
+    }
     if (scored.isEmpty()) return posts
     val ordered = scored.sortedByDescending { it.second }.map { it.first }
     val placed = ordered.mapTo(mutableSetOf(), Post::id)

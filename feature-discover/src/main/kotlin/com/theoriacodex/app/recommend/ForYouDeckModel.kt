@@ -86,6 +86,7 @@ class ForYouLevel internal constructor(
     val feed: StateFlow<TriageFeedSnapshot>,
     private val source: TriageFeed,
     private val scope: CoroutineScope,
+    private val resolvedNow: () -> Map<PostId, Post>,
     private val onResolved: (Post) -> Unit,
 ) {
     internal var leftWith: Set<PostId> = emptySet()
@@ -94,6 +95,8 @@ class ForYouLevel internal constructor(
     fun retryPage() = source.retryPage()
 
     internal fun remember(post: Post) = onResolved(post)
+
+    internal fun resolved(): Map<PostId, Post> = resolvedNow()
 
     internal fun viewerFeed(feed: TriageFeedSnapshot, related: RelatedPostsUiState) = ViewerFeedSnapshot(
         queryHash = id,

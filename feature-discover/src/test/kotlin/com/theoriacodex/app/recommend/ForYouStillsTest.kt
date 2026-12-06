@@ -34,7 +34,12 @@ class ForYouStillsTest {
     private val engine = object : ForYouRouteEngine by lanes {
         override suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult =
             lanes.loadPage(continuation, sources).let { page -> page.copy(items = page.items.map(::alternating)) }
+
+        override suspend fun rememberDeck(request: ForYouFeedRequest, posts: List<Post>) {
+            remembered = posts
+        }
     }
+    private var remembered = emptyList<Post>()
     private val trails = FakeTrails()
     private val related = object : RelatedPostsLoading {
         override fun supports(source: SourceKey) = true
@@ -79,6 +84,20 @@ class ForYouStillsTest {
 
         assertFalse(card.id in owner.posts.map(Post::id))
         assertNotEquals(card.id, owner.current.id)
+    }
+
+    @Test fun `a still skipped and then resolved as a video stays out of the deck on Undo and out of the remembered deck (ADR 0248)`() {
+        val owner = owner(ForYouMedia.Stills)
+        val card = owner.current
+        assertTrue(card.id in remembered.map(Post::id))
+
+        owner.top.deck.decide(TriageChoice.Skip, card.id)
+        owner.top.remember(card.copy(isVideo = true))
+        owner.top.deck.undo()
+
+        assertNotEquals(card.id, owner.current.id)
+        assertFalse(card.id in owner.posts.map(Post::id))
+        assertFalse(card.id in remembered.map(Post::id))
     }
 
     @Test fun `the Related shelf and the similar posts a like asks for keep only stills`() {

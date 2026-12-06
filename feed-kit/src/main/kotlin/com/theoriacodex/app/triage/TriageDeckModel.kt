@@ -99,6 +99,7 @@ data class TriageDeckState(
     val restored: PostId? = null,
     val removed: Set<PostId> = emptySet(),
     val elsewhere: Set<PostId> = emptySet(),
+    val rejected: Set<PostId> = emptySet(),
 ) {
     val current: Post? get() = posts.getOrNull(index)
     val next: Post? get() = posts.getOrNull(shownFrom(index + 1))

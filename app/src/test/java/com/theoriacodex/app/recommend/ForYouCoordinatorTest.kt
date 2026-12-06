@@ -149,7 +149,28 @@ class ForYouCoordinatorTest {
         val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf("sky", "sea", "sand", "snow").map { TagSuggestion(it, "tag", null) } }
         val cold = testForYouCoordinator(registryOf(adapter))
         val trending = cold.lanes(request(cold).copy(snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "sea"))))
-        assertEquals(listOf(listOf("sky"), listOf("sand"), listOf("snow")), trending.map { it.tags })
+        assertEquals(listOf(listOf("sky"), listOf("sand")), trending.map { it.tags })
+    }
+
+    @Test fun `snoozing every interest lane gives no lanes, not the trending ones (ADR 0248)`() = runTest {
+        val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf(TagSuggestion("sky", "tag", null)) }
+        val service = testForYouCoordinator(registryOf(adapter), likesRepository = liked(SourceKey.GELBOORU, "cloud"))
+
+        val lanes = service.lanes(request(service).copy(snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "cloud"))))
+
+        assertTrue(lanes.isEmpty())
+        assertEquals(0, adapter.trendingRequests)
+    }
+
+    @Test fun `a Codex lane owns the query an interest lane would also run (ADR 0248)`() = runTest {
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
+        val codex = CodexLaneSeed(PROFILE, "fox", "Foxes", listOf(CodexLaneTag(SourceKey.GELBOORU, "Cloud")))
+
+        val lanes = service.lanes(request(service).copy(codex = codex))
+
+        val sameQuery = lanes.filter { lane -> lane.tags.map { it.lowercase() } == listOf("cloud") }
+        assertEquals(listOf("fox"), sameQuery.map { it.codexId })
+        assertTrue(lanes.any { it.tags == listOf("river") })
     }
 
     @Test fun `a profile without interests plans no lanes, and a lane's page loads its posts`() = runTest {

@@ -87,6 +87,35 @@ class TriageDeckTest {
         assertSame(posts[2], deck.state.value.current)
     }
 
+    @Test fun `reinstated cards come back right after the card on screen, even when the deck already moved past them (ADR 0248)`() = runTest {
+        val deck = deck()
+        deck.passOver(setOf(posts[0].id), forgetUndo = false)
+        deck.decideCurrent(TriageChoice.Skip)
+        assertSame(posts[2], deck.state.value.current)
+
+        deck.reinstate(setOf(posts[0].id))
+
+        assertSame(posts[2], deck.state.value.current)
+        deck.decideCurrent(TriageChoice.Skip)
+        assertSame(posts[0], deck.state.value.current)
+        deck.decideCurrent(TriageChoice.Skip)
+        assertNull(deck.state.value.current)
+    }
+
+    @Test fun `a rejected card stays out when Undo reaches it or a reinstate names it (ADR 0248)`() = runTest {
+        val deck = deck()
+        deck.decideCurrent(TriageChoice.Skip)
+        deck.reject(setOf(posts[0].id, posts[1].id))
+
+        deck.undo()
+        assertSame(posts[2], deck.state.value.current)
+
+        deck.reinstate(setOf(posts[1].id))
+        assertSame(posts[2], deck.state.value.current)
+        deck.decideCurrent(TriageChoice.Skip)
+        assertNull(deck.state.value.current)
+    }
+
     @Test fun `like moves on, likes the post once and confirms once committed`() = runTest {
         val deck = deck()
         deck.decideCurrent(TriageChoice.Like)

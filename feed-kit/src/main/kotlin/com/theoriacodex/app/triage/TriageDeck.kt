@@ -149,6 +149,24 @@ class TriageDeck(
         pageIfNearEnd()
     }
 
+    fun reject(ids: Set<PostId>) {
+        mutableState.update { it.copy(rejected = it.rejected + ids) }
+        passOver(ids, forgetUndo = false)
+    }
+
+    fun reinstate(ids: Set<PostId>) {
+        mutableState.update { deck ->
+            val back = ids - deck.rejected
+            val behind = deck.posts.take(deck.index).filter { it.id in back }
+            val ahead = deck.posts.drop(deck.index)
+            val head = deck.posts.take(deck.index).filterNot { it.id in back }
+            val posts = head + ahead.take(1) + behind + ahead.drop(1)
+            val told = deck.copy(posts = posts, index = head.size, elsewhere = deck.elsewhere - back)
+            told.copy(index = told.shownFrom(told.index))
+        }
+        pageIfNearEnd()
+    }
+
     fun retryPage() {
         if (feedLoading || !mutableState.value.pageFailed) return
         pagedAtLoaded = loaded
@@ -222,5 +240,8 @@ private fun TriageDeckState.unwinding(decision: TriageDecision): TriageDeckState
     return copy(passedOverTags = passedOver, removed = removed - decision.post.id)
 }
 
-private fun TriageDeckState.restoring(decision: TriageDecision): TriageDeckState =
-    unwinding(decision).copy(index = posts.indexOfFirst { it.id == decision.post.id }.coerceAtLeast(0), restored = decision.post.id)
+private fun TriageDeckState.restoring(decision: TriageDecision): TriageDeckState {
+    val id = decision.post.id
+    val back = unwinding(decision).copy(index = posts.indexOfFirst { it.id == id }.coerceAtLeast(0), restored = id.takeUnless { it in rejected })
+    return back.copy(index = back.shownFrom(back.index))
+}
