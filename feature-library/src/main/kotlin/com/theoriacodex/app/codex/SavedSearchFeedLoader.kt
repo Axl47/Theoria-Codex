@@ -99,7 +99,7 @@ class SavedSearchFeedLoader(
             val sources = sourcesFor(part.scope)
             when (val result = if (listingOnly) coordinator.listInitial(part.query, part.scope, sources) else coordinator.executeInitial(part.query, part.scope, sources)) {
                 is SearchExecutionResult.Success -> result.posts.keptByMedia(part.query).foldedByFile().let { fold -> part.copy(
-                    posts = fold.kept, absorbed = fold.absorbed, continuation = result.continuation,
+                    posts = fold.kept, absorbed = result.absorbed.mergedWith(fold.absorbed), continuation = result.continuation,
                     started = true, failures = failures(emptyMap(), result.statuses), requestError = null,
                 ) }
                 is SearchExecutionResult.Failure -> part.copy(
@@ -142,7 +142,7 @@ class SavedSearchFeedLoader(
                     )
                 }
                 val fold = (posts + result.posts.keptByMedia(query)).foldedByFile()
-                copy(posts = fold.kept, absorbed = absorbed.mergedWith(fold.absorbed), continuation = next,
+                copy(posts = fold.kept, absorbed = absorbed.mergedWith(result.absorbed).mergedWith(fold.absorbed), continuation = next,
                     failures = failures(failures, result.statuses), requestError = null)
             }
         }

@@ -488,6 +488,8 @@ class UnifiedSearchOrchestratorTest {
         )
 
         assertEquals(listOf("d1", "g1", "d2"), result.items.map { it.id.sourcePostId })
+        assertEquals(listOf("g2"), result.absorbed.keys.map { it.sourcePostId })
+        assertEquals("d1", result.absorbed.values.single().id.sourcePostId)
     }
 
     @Test
@@ -536,6 +538,7 @@ class UnifiedSearchOrchestratorTest {
         )
 
         assertEquals(listOf("fast", "new"), result.items.map { it.id.sourcePostId })
+        assertEquals("fast", result.absorbed.getValue(PostId(SourceKey.GELBOORU, "copy")).id.sourcePostId)
     }
 
     @Test

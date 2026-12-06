@@ -7,7 +7,10 @@ import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.distinctByFile
+import com.theoriacodex.domain.model.FileFold
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.foldedByFile
+import com.theoriacodex.domain.model.mergedWith
 import com.theoriacodex.domain.model.normalizedForMode
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -54,6 +57,7 @@ data class UnifiedSearchResult(
     val nextPageTokens: Map<SourceKey, String?>,
     val statuses: List<SourceRunStatus>,
     val queriesBySource: Map<SourceKey, Query> = emptyMap(),
+    val absorbed: Map<PostId, Post> = emptyMap(),
 )
 
 class UnifiedSearchOrchestrator(
@@ -137,8 +141,10 @@ class UnifiedSearchOrchestrator(
             if (combined.statuses.any { it.state == SourceRunState.SUCCESS }) onPartial(combined)
             val latest = answered.first { answers -> answers.size > included.size }
             val lateItems = latest.drop(included.size).flatMap { (_, result) -> result.getOrNull()?.items.orEmpty() }
+            val fold = (combined.items + lateItems).foldedByFile()
             combined = combineResults(
-                latest, hardExcluded, weights, preparedQueries, items = (combined.items + lateItems).distinctByFile(),
+                latest, hardExcluded, weights, preparedQueries,
+                folded = FileFold(fold.kept, combined.absorbed.mergedWith(fold.absorbed)),
             )
             included = latest
         }
@@ -150,7 +156,7 @@ class UnifiedSearchOrchestrator(
         hardExcluded: Map<SourceKey, Set<CapabilityExclusionReason>>,
         weights: Map<SourceKey, Double>,
         preparedQueries: Map<SourceKey, Query>,
-        items: List<Post>? = null,
+        folded: FileFold? = null,
     ): UnifiedSearchResult {
         val succeededPages = mutableMapOf<SourceKey, Page<Post>>()
         val statuses = mutableListOf<SourceRunStatus>()
@@ -180,8 +186,10 @@ class UnifiedSearchOrchestrator(
             )
         }
 
+        val fold = folded ?: weightedInterleave(pagesBySource = succeededPages, weightsBySource = weights)
         return UnifiedSearchResult(
-            items = items ?: weightedInterleave(pagesBySource = succeededPages, weightsBySource = weights),
+            items = fold.kept,
+            absorbed = fold.absorbed,
             nextPageTokens = succeededPages.mapValues { it.value.nextPageToken },
             statuses = statuses.sortedBy { it.source.id },
             queriesBySource = preparedQueries.toMap(),
@@ -285,10 +293,10 @@ class UnifiedSearchOrchestrator(
     private fun weightedInterleave(
         pagesBySource: Map<SourceKey, Page<Post>>,
         weightsBySource: Map<SourceKey, Double>,
-    ): List<Post> {
+    ): FileFold {
         val queues = pagesBySource.mapValues { (_, page) -> ArrayDeque(page.items) }.toMutableMap()
         val sources = queues.keys.toList().sortedBy { it.id }
-        if (sources.isEmpty()) return emptyList()
+        if (sources.isEmpty()) return FileFold(emptyList(), emptyMap())
 
         val normalizedWeights = SourceWeightNormalization.normalize(sources, weightsBySource)
         val accumulators = sources.associateWith { 0.0 }.toMutableMap()
@@ -315,7 +323,7 @@ class UnifiedSearchOrchestrator(
             accumulators[selected] = accumulators.getValue(selected) - 1.0
         }
 
-        return merged.distinctByFile()
+        return merged.foldedByFile()
     }
 
     private fun mergeBranches(

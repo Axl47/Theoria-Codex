@@ -7,6 +7,7 @@ import com.theoriacodex.app.search.state.sources
 import com.theoriacodex.data.repository.SourceRuntimeSettings
 import com.theoriacodex.data.repository.SourceWeightSettings
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.normalizedForMode
 import com.theoriacodex.domain.query.QueryHash
@@ -125,6 +126,7 @@ sealed interface SearchExecutionResult {
         override val statuses: List<SourceRunStatus>,
         val continuation: SearchContinuation,
         override val profileId: String? = null,
+        val absorbed: Map<PostId, Post> = emptyMap(),
     ) : SearchExecutionResult
 
     data class Failure(
@@ -150,6 +152,7 @@ sealed interface SearchPageResult {
         val posts: List<Post>,
         override val statuses: List<SourceRunStatus>,
         val continuation: SearchContinuation,
+        val absorbed: Map<PostId, Post> = emptyMap(),
     ) : SearchPageResult
 
     data class Failure(

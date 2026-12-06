@@ -71,6 +71,7 @@ class AbsorbedMarksTest {
         assertEquals(listOf("p1"), after[0].unannouncedPostIds)
         assertEquals(emptyList<String>(), after[1].unannouncedPostIds)
         assertFalse(after[1].comeback)
+        assertEquals(listOf(true, false), creatorUnits(after).map { it.unannounced })
     }
 
     @Test

@@ -79,6 +79,24 @@ class SavedSearchesCodexViewModelTest {
         }
     }
 
+    @Test fun `the feed reports each copy a saved search folds away with the card that kept its place (ADR 0248)`() = runTest {
+        val hash = "0123456789abcdef0123456789abcdef"
+        val adapters = listOf(SourceKey.PIXIV, SourceKey.AIBOORU).map { source ->
+            adapter(source) { _, _ -> Page(listOf(testPost(source, "mirror").copy(contentHash = hash)), null) }
+        }
+        withOwner(adapters, InMemoryQueryRepository(), InMemoryRecentsRepository(), InMemoryStatisticsRepository()) { owner ->
+            val second = SavedSearchEntry("b", "b", RecentSearchEntry(query("second", QueryMode.Source(SourceKey.AIBOORU)), "b", 1), 1)
+            owner.synchronize(listOf(entry("a", "first"), second), AppSettings(), adapters.map { it.sourceKey }.toSet())
+            advanceUntilIdle()
+
+            val state = owner.state.value
+            val card = state.posts.single()
+            assertEquals(1, state.absorbed.size)
+            assertTrue(state.absorbed.keys.none { it == card.id })
+            assertEquals(card, state.absorbed.values.single())
+        }
+    }
+
     @Test fun `an Animated only saved search hides stills a source could not leave out, on every page`() = runTest {
         val source = adapter(SourceKey.PIXIV) { _, token ->
             val page = token ?: "first"
