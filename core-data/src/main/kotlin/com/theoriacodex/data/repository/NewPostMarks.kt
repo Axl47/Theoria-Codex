@@ -21,7 +21,7 @@ data class NewPostMarks(
 
     fun checked(ids: List<String>, atEpochMs: Long, sourceOf: (String) -> String = { "" }): NewPostMarks {
         val page = ids.distinct().take(MAX_NEW_POST_MARK_IDS)
-        val baseline = baselineAtEpochMs ?: atEpochMs
+        val baseline = baselineAtEpochMs ?: checkedAtEpochMs ?: atEpochMs
         if (checkedAtEpochMs == null && latestPostIds.isEmpty()) {
             return copy(latestPostIds = page, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline).including(page)
         }
@@ -37,7 +37,7 @@ data class NewPostMarks(
         val carried = latestPostIds.filter { sourceOf(it) !in bySource.keys }
         val latest = (page.filter { it in known || it in added } + carried).distinct().take(MAX_NEW_POST_MARK_IDS)
         if (added.isEmpty()) return copy(latestPostIds = latest, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline)
-        val afterHiatus = (addedAtEpochMs ?: baselineAtEpochMs)?.let { atEpochMs - it >= UnitAlertRules.HIATUS_MS } == true
+        val afterHiatus = atEpochMs - (addedAtEpochMs ?: baseline) >= UnitAlertRules.HIATUS_MS
         return copy(
             latestPostIds = latest,
             checkedAtEpochMs = atEpochMs,
