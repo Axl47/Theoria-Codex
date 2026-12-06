@@ -81,6 +81,7 @@ class SeriesChapterCopiesTest {
         viewModel.setPreferredGroup("Beta")
         advanceUntilIdle()
         assertEquals(listOf("/13", "/12b", "/11"), viewModel.shown())
+        assertEquals(3, viewModel.state.value.positions.shown(viewModel.state.value.entries).size)
     }
 
     @Test

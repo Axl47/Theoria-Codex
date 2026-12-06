@@ -14,6 +14,7 @@ import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
 import com.theoriacodex.data.repository.continueChapter
+import com.theoriacodex.data.repository.groupLabel
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
@@ -58,20 +59,19 @@ class RoomSeriesRepository(
         .distinctUntilChanged().flowOn(Dispatchers.Default)
 
     override fun observeResumable(): Flow<ResumableSeries?> =
-        combine(dao.observeResumable(), dao.observeResumableEntries()) { candidates, rows ->
-            val bySeries = rows.groupBy { it.entry.source to it.entry.seriesAddress }
-            if (bySeries.size != candidates.size || candidates.any { (it.source to it.address) !in bySeries }) return@combine null
-            Resolved(
-                candidates.map { candidate ->
-                    val listed = bySeries.getValue(candidate.source to candidate.address)
-                    val entries = listed.map { it.entry.toStored() }
-                    Triple(candidate.toStored().copy(lastOpenedEntry = listed.first().openedEntry), entries, entries.mapNotNull { it.lastReadAtEpochMs }.max())
-                }.sortedWith(compareByDescending<Triple<StoredSeries, List<StoredSeriesEntry>, Long>> { it.third }
-                    .thenBy { it.first.series.id.source.id }.thenBy { it.first.series.id.address })
-                    .firstNotNullOfOrNull { (stored, entries, lastReadAt) ->
-                        continueChapter(stored, entries)?.takeIf { !it.done }?.let { ResumableSeries(stored.series, it.entry, lastReadAt) }
-                    },
-            )
+        combine(dao.observeResumable().map<SeriesEntity?, SeriesEntity?> { it }, dao.observeResumableEntries()) { row, rows ->
+            val stored = row?.toStored()
+            when {
+                stored == null -> Resolved(null)
+                rows.isEmpty() || rows.any { it.entry.source != row.source || it.entry.seriesAddress != row.address } -> null
+                else -> {
+                    val entries = rows.map { it.entry.toStored() }
+                    Resolved(
+                        continueChapter(stored.copy(lastOpenedEntry = rows.first().openedEntry), entries)?.takeIf { !it.done }
+                            ?.let { chapter -> ResumableSeries(stored.series, chapter.entry, entries.mapNotNull { it.lastReadAtEpochMs }.max()) },
+                    )
+                }
+            }
         }.filterNotNull().map { it.resumable }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private class Resolved(val resumable: ResumableSeries?)
@@ -186,7 +186,7 @@ class RoomSeriesRepository(
 
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = update(id) { it.copy(downloadNewChapters = on) }
 
-    override suspend fun setPreferredGroup(id: SeriesId, group: String?) = update(id) { it.copy(preferredGroup = group?.trim()?.ifEmpty { null }) }
+    override suspend fun setPreferredGroup(id: SeriesId, group: String?) = update(id) { it.copy(preferredGroup = groupLabel(group).ifEmpty { null }) }
 
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = update(id) { it.copy(chaptersShareFirstPage = true) }
 

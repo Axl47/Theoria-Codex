@@ -57,7 +57,7 @@ internal data class BackupSeriesRecord(
                 lastOpenedEntry = lastOpenedEntry,
                 downloadNewChapters = downloadNewChapters,
                 followedAtEpochMs = followedAt,
-                preferredGroup = preferredGroup?.takeIf(String::isNotBlank),
+                preferredGroup = groupLabel(preferredGroup).ifEmpty { null },
                 pageLayout = PageLayout.entries.firstOrNull { it.name == pageLayout },
             ),
             entries = entries.map(BackupSeriesEntryRecord::toDomain),

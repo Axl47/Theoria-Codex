@@ -45,7 +45,7 @@ internal fun decodeTachiyomiBackup(bytes: ByteArray, now: Long): TachiyomiImport
         .distinctBy { it.series.series.id }
         .writable()
     val shelves = (mangaCategories.values + animeCategories.values + legacyAnimeCategories.values).distinct()
-    require(series.isNotEmpty() || shelves.isNotEmpty()) { "This backup has no series to import." }
+    require(series.isNotEmpty()) { "This backup has no series to import." }
     validateBackupSeries(series)
     val listed = (backup.repos + backup.animeRepos).filter { it.url.trim().startsWith("https://") && it.signingKey.isNotBlank() }
         .distinctBy { storedRepoAddress(it.url) }

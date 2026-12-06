@@ -5,7 +5,8 @@ import com.theoriacodex.data.repository.ReadingChapter
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.inReadingOrder
-import com.theoriacodex.data.repository.matchKey
+import com.theoriacodex.data.repository.firstInGroup
+import com.theoriacodex.data.repository.groupLabel
 import com.theoriacodex.data.repository.readingChapters
 import com.theoriacodex.domain.series.SeriesKind
 
@@ -54,9 +55,9 @@ internal class GroupChoices(
 internal fun SeriesPageState.groupChoices(onSelect: (String?) -> Unit): GroupChoices? {
     val stored = stored?.takeIf { kind == SeriesKind.MANGA } ?: return null
     val groups = entries.filter { it.sourceOrder >= 0 }.inReadingOrder()
-        .mapNotNull { it.entry.translatorGroup?.trim()?.takeIf(String::isNotEmpty) }.distinct()
-    val preferred = stored.preferredGroup?.trim()
+        .map { groupLabel(it.entry.translatorGroup) }.filter(String::isNotEmpty).distinct()
+    val preferred = stored.preferredGroup
     if (groups.size < 2 && preferred == null) return null
-    val selected = preferred?.let { wanted -> groups.firstOrNull { it == wanted } ?: groups.firstOrNull { matchKey(it) == matchKey(wanted) } }
+    val selected = preferred?.let { wanted -> groups.firstInGroup(wanted) { it } }
     return GroupChoices(groups, selected, all = preferred == null, onSelect)
 }

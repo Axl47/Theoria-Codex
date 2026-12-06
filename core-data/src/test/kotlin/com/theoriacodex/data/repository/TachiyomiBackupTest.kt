@@ -358,13 +358,9 @@ class TachiyomiBackupTest {
     }
 
     @Test
-    fun `a backup of only categories creates their shelves, and an empty one is still refused (ADR 0039)`() {
-        val imported = decodeTachiyomiBackup(backup { message(2) { string(1, "Shelf"); long(2, 1) } }, now = 0)
-
-        assertEquals(listOf("Shelf"), imported.shelves)
-        assertTrue(imported.series.isEmpty())
+    fun `a backup of only categories has no series to import (ADR 0039)`() {
         assertThrows(IllegalArgumentException::class.java) {
-            decodeTachiyomiBackup(backup { message(2) { string(1, " "); long(2, 1) } }, now = 0)
+            decodeTachiyomiBackup(backup { message(2) { string(1, "Shelf"); long(2, 1) } }, now = 0)
         }
     }
 

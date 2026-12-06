@@ -167,10 +167,16 @@ fun continueChapter(series: StoredSeries, entries: List<StoredSeriesEntry>, pres
     val lastOpened = ordered.getOrNull(opened)
     return lastOpened?.takeIf { !it.done }
         ?: lastOpened?.let { ordered.getOrNull(opened + 1) }?.takeIf { !it.done }
-        ?: ordered.lastOrNull { !it.done && it.entry.position > started }
+        ?: ordered.asReversed().firstNotNullOfOrNull { it.partway(started) }
         ?: ordered.firstOrNull { !it.done }
         ?: lastOpened
         ?: ordered.lastOrNull()
+}
+
+private fun ReadingChapter.partway(started: Long): ReadingChapter? = when {
+    done -> null
+    entry.position > started -> this
+    else -> copies.filter { it.position > started }.maxByOrNull { it.lastReadAtEpochMs ?: 0L }?.let { copy(entry = it) }
 }
 
 fun StoredSeriesEntry.resumePageIndex(): Int = if (read) 0 else (position - 1).coerceAtLeast(0).toInt()

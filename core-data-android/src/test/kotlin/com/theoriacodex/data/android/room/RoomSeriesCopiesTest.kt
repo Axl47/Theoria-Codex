@@ -89,12 +89,12 @@ class RoomSeriesCopiesTest {
     }
 
     @Test
-    fun `an older unfinished series still resumes behind twenty newer ones finished through one group's copies (ADR 0248, 0253)`() = runTest {
+    fun `an older unfinished series still resumes behind newer ones finished through one group's copies (ADR 0248, 0253)`() = runTest {
         val older = Series(SeriesId(id.source, "/series/older"), "Older")
         repository.store(older, listOf(SeriesEntry("/o/2", "Two"), SeriesEntry("/o/1", "One")))
         now = 50L
         repository.recordProgress(older.id, "/o/1", position = 9, length = 9)
-        repeat(SeriesDao.RESUMABLE_CANDIDATES) { index ->
+        repeat(20) { index ->
             val finished = SeriesId(id.source, "/series/f$index")
             repository.store(Series(finished, "F$index"), copies.drop(2))
             now = 100L + index

@@ -2,19 +2,18 @@ package com.theoriacodex.app.series
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +58,7 @@ internal fun rememberShelfTools(viewModel: SeriesTabViewModel): ShelfTools {
 @Composable
 internal fun ShelfChips(content: SeriesTabContent, tools: ShelfTools, modifier: Modifier = Modifier) {
     var renaming by remember { mutableStateOf<SeriesShelf?>(null) }
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         content.shelves.forEach { shelf ->
             val selected = content.shelf == shelf.id
             ShelfChip(
@@ -82,6 +81,7 @@ private fun ShelfChip(shelf: SeriesShelf, selected: Boolean, onClick: () -> Unit
     Box {
         Surface(
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .height(FilterChipDefaults.Height)
                 .semantics { this.selected = selected }
                 .combinedClickable(role = Role.Button, onLongClickLabel = SHELF_OPTIONS, onLongClick = { menu = true }, onClick = onClick),
@@ -109,8 +109,9 @@ private fun RenameShelfDialog(shelf: SeriesShelf, onRename: (Long, String, (Bool
         initialName = shelf.name,
         onDismiss = onDismiss,
         onSave = { name -> onRename(shelf.id, name) { renamed -> if (renamed) onDismiss() else taken = true } },
-        hint = NAME_IN_USE.takeIf { taken },
         maxLength = MAX_SHELF_NAME_LENGTH,
+        error = NAME_IN_USE.takeIf { taken },
+        onEdit = { taken = false },
     )
 }
 

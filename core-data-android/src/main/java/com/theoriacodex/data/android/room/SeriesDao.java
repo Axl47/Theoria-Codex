@@ -51,24 +51,20 @@ public interface SeriesDao {
             + "WHERE series.followed = 1")
     Flow<List<SeriesArrivalRow>> observeArrivals();
 
-    int RESUMABLE_CANDIDATES = 20;
-
     String RESUMABLE_SERIES = "SELECT series.source AS source, series.address AS address FROM series WHERE EXISTS "
             + "(SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0 "
             + "AND series_entries.last_read_at_epoch_ms IS NOT NULL) "
             + "AND " + UNREAD_CHAPTERS + " > 0 "
             + "ORDER BY (SELECT MAX(last_read_at_epoch_ms) FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0) DESC, "
-            + "series.source ASC, series.address ASC LIMIT " + RESUMABLE_CANDIDATES;
+            + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0) DESC LIMIT 1";
 
-    @Query("SELECT series.* FROM (" + RESUMABLE_SERIES + ") AS candidate JOIN series "
-            + "ON series.source = candidate.source AND series.address = candidate.address")
-    Flow<List<SeriesEntity>> observeResumable();
+    @Query("SELECT * FROM series WHERE (source, address) = (" + RESUMABLE_SERIES + ")")
+    Flow<SeriesEntity> observeResumable();
 
     @Query("SELECT series_entries.*, (SELECT last_opened_entry FROM series WHERE series.source = series_entries.source "
             + "AND series.address = series_entries.series_address) AS opened_entry FROM series_entries "
-            + "WHERE source_order >= 0 AND (source, series_address) IN (" + RESUMABLE_SERIES + ") ORDER BY source_order ASC")
+            + "WHERE source_order >= 0 AND (source, series_address) = (" + RESUMABLE_SERIES + ") ORDER BY source_order ASC")
     Flow<List<ResumableEntryRow>> observeResumableEntries();
 
     @Query("SELECT MAX(last_read_at_epoch_ms) FROM series_entries")

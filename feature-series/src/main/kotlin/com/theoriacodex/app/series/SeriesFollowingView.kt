@@ -1,5 +1,7 @@
 package com.theoriacodex.app.series
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.theoriacodex.app.ui.components.hidesOnScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -243,22 +245,21 @@ private fun FollowingControls(
 ) {
     val sort = content.library.sort
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (content.offersFilter) KindFilter(content.filter, onChooseKind, spacing = 4.dp)
-        val shelved = content.shelves.isNotEmpty()
-        if (shelved) {
-            if (content.offersFilter) VerticalDivider(Modifier.height(24.dp).padding(horizontal = 8.dp))
-            ShelfChips(content, shelfTools, Modifier.weight(1f))
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            if (content.offersFilter) KindFilter(content.filter, onChooseKind, spacing = 4.dp)
+            if (content.shelves.isNotEmpty()) {
+                if (content.offersFilter) VerticalDivider(Modifier.height(24.dp).padding(horizontal = 8.dp))
+                ShelfChips(content, shelfTools)
+            }
         }
-        Box(if (shelved) Modifier else Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            val name = sort.key.label(content.words)
-            SortLabel(
-                sort.key.shortLabel(content.words),
-                sort.direction,
-                onReverse,
-                modifier = Modifier.semantics { contentDescription = name },
-                contentPadding = PaddingValues(start = 4.dp),
-            )
-        }
+        val name = sort.key.label(content.words)
+        SortLabel(
+            sort.key.shortLabel(content.words),
+            sort.direction,
+            onReverse,
+            modifier = Modifier.semantics { contentDescription = name },
+            contentPadding = PaddingValues(start = 4.dp),
+        )
         OptionsButton(filtered = content.library.show != LibraryShow.ALL, onOpenOptions)
     }
 }

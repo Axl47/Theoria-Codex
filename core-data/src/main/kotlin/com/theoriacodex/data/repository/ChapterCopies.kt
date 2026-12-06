@@ -20,7 +20,7 @@ fun List<StoredSeriesEntry>.readingChapters(
     val anchored = ordered.firstOrNull { it.entry.address == anchor }
     val emitted = HashSet<Float>()
     return ordered.mapNotNull { row ->
-        val number = row.entry.number
+        val number = row.entry.number?.chapterKey
         val group = number?.let(copies::get)?.takeIf { row in it } ?: return@mapNotNull ReadingChapter(row)
         if (!emitted.add(number)) return@mapNotNull null
         ReadingChapter(group.representative(series.preferredGroup, anchored, present), group)
@@ -29,9 +29,9 @@ fun List<StoredSeriesEntry>.readingChapters(
 
 fun List<StoredSeriesEntry>.copyGroups(): Map<Float, List<StoredSeriesEntry>> = asSequence()
     .filter { it.sourceOrder >= 0 && it.entry.number != null }
-    .groupBy { it.entry.number!! }
+    .groupBy { it.entry.number!!.chapterKey }
     .filterValues { rows ->
-        val groups = rows.map { it.entry.translatorGroup?.trim(' ').orEmpty() }
+        val groups = rows.map { groupLabel(it.entry.translatorGroup) }
         rows.size > 1 && groups.none(String::isEmpty) && groups.toSet().size == rows.size
     }
 
@@ -50,8 +50,14 @@ private fun List<StoredSeriesEntry>.representative(
         ?: first()
 }
 
-private fun List<StoredSeriesEntry>.byGroup(group: String): StoredSeriesEntry? {
-    val wanted = group.trim()
-    return firstOrNull { it.entry.translatorGroup?.trim() == wanted }
-        ?: matchKey(wanted).takeIf(String::isNotEmpty)?.let { key -> firstOrNull { it.entry.translatorGroup?.let(::matchKey) == key } }
+private fun List<StoredSeriesEntry>.byGroup(group: String): StoredSeriesEntry? = firstInGroup(group) { it.entry.translatorGroup }
+
+fun groupLabel(group: String?): String = group?.trim(' ').orEmpty()
+
+fun <T> List<T>.firstInGroup(wanted: String, group: (T) -> String?): T? {
+    val label = groupLabel(wanted)
+    return firstOrNull { groupLabel(group(it)) == label }
+        ?: matchKey(label).takeIf(String::isNotEmpty)?.let { key -> firstOrNull { matchKey(groupLabel(group(it))) == key } }
 }
+
+private val Float.chapterKey: Float get() = this + 0f

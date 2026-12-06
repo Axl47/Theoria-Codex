@@ -31,11 +31,12 @@ import com.theoriacodex.app.resume.CONTINUE_WINDOW_MS
 import com.theoriacodex.app.resume.ContinueItem
 import com.theoriacodex.app.source.displayName
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 
 @Composable
 internal fun ContinueStrip(shell: TheoriaShell) {
     val owner = viewModel<ContinueViewModel>(key = "continue-strip") {
-        ContinueViewModel(shell.data.recentsRepository, shell.data.readingPositions, shell.container.series?.repository, { id -> shell.container.series?.downloads?.downloaded(id).orEmpty() })
+        ContinueViewModel(shell.data.recentsRepository, shell.data.readingPositions, shell.container.series?.repository, { id -> shell.container.series?.downloads?.onDevice(id) ?: flowOf(emptySet()) })
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(owner, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { owner.refresh() } }

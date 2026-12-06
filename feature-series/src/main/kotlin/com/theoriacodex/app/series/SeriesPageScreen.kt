@@ -402,7 +402,7 @@ private fun LazyListScope.chapterList(
     item("chapters") {
         ChapterListHeader(
             words = state.kind.words,
-            totalCount = state.entries.size,
+            totalCount = state.positions.shown(state.entries).size,
             visibleCount = state.visibleEntries.size,
             filterActive = state.hasActiveChapterOptions,
             onOpenOptions = onOpenChapterOptions,

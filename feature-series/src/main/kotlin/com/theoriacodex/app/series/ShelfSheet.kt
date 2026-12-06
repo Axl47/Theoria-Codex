@@ -56,13 +56,16 @@ internal fun ShelfSheet(series: SeriesId, shelves: SeriesShelfRepository, onDism
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var taken by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
     val create = {
         val named = shelfName(name)
-        if (named != null) {
+        if (named != null && !creating) {
+            creating = true
             scope.launch {
                 val made = shelves.create(named, member = series)
                 taken = made == null
                 if (made != null) name = ""
+                creating = false
             }
         }
     }
@@ -81,7 +84,7 @@ internal fun ShelfSheet(series: SeriesId, shelves: SeriesShelfRepository, onDism
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it.take(MAX_SHELF_NAME_LENGTH); taken = false },
+                onValueChange = { name = it.replace('\n', ' ').take(MAX_SHELF_NAME_LENGTH); taken = false },
                 label = { Text("New shelf") },
                 supportingText = if (taken) ({ Text(NAME_IN_USE) }) else null,
                 isError = taken,

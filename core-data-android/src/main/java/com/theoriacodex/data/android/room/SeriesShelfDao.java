@@ -27,6 +27,9 @@ public interface SeriesShelfDao {
     @Query("SELECT * FROM series_shelf_members WHERE source = :source AND address = :address")
     List<SeriesShelfMemberEntity> shelvesOf(String source, String address);
 
+    @Query("SELECT * FROM series_shelves WHERE id = :id")
+    SeriesShelfEntity shelf(long id);
+
     @Query("SELECT id FROM series_shelves WHERE name = :name LIMIT 1")
     Long shelfNamed(String name);
 

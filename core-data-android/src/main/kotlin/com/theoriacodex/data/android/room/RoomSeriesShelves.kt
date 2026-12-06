@@ -52,7 +52,7 @@ class RoomSeriesShelves(private val database: TheoriaRoomDatabase) : SeriesShelf
     }
 
     override suspend fun remove(id: Long): RemovedShelf? = database.withTransaction {
-        val shelf = dao.shelves().firstOrNull { it.id == id } ?: return@withTransaction null
+        val shelf = dao.shelf(id) ?: return@withTransaction null
         val members = dao.membersOf(id).mapNotNull { row -> SourceKey.parse(row.source)?.let { SeriesId(it, row.address) } }
         dao.deleteShelf(id)
         RemovedShelf(SeriesShelf(shelf.id, shelf.name), members)
@@ -73,7 +73,7 @@ class RoomSeriesShelves(private val database: TheoriaRoomDatabase) : SeriesShelf
     override suspend fun setMember(id: Long, series: SeriesId, member: Boolean) {
         database.withTransaction {
             if (!member) dao.deleteMember(id, series.source.id, series.address)
-            else if (dao.seriesExists(series.source.id, series.address) && dao.shelves().any { it.id == id }) {
+            else if (dao.seriesExists(series.source.id, series.address) && dao.shelf(id) != null) {
                 dao.insertMembers(listOf(SeriesShelfMemberEntity(id, series.source.id, series.address)))
             }
         }

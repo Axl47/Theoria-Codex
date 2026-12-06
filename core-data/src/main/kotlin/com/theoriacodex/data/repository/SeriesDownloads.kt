@@ -139,9 +139,8 @@ class SeriesDownloads(
 
     fun states(id: SeriesId): Flow<Map<String, ChapterDownload>> = flow {
         lock.withLock { load() }
-        val downloaded = store.scannedSnapshots.map { it.chapters(id) }.distinctUntilChanged()
         emitAll(
-            combine(downloaded, queue, fetching) { downloaded, queued, current ->
+            combine(onDevice(id), queue, fetching) { downloaded, queued, current ->
                 downloaded.associateWith<String, ChapterDownload> { ChapterDownload.OnDevice } +
                     queued.filter { it.series == id }.associate { chapter ->
                         chapter.entry to ChapterDownload.Queued(current?.takeIf { it.first == chapter }?.second)
@@ -156,6 +155,8 @@ class SeriesDownloads(
         store.scannedSnapshots.map { it.leadPages(id) }.distinctUntilChanged()
 
     suspend fun downloaded(id: SeriesId): Set<String> = store.load().chapters(id)
+
+    fun onDevice(id: SeriesId): Flow<Set<String>> = store.scannedSnapshots.map { it.chapters(id) }.distinctUntilChanged()
 
     fun downloadedCounts(): Flow<Map<SeriesId, Int>> = store.scannedSnapshots.map { snapshot ->
         snapshot.postsByOwner.mapNotNull { (owner, posts) -> seriesIdOfOfflineOwner(owner)?.takeIf { posts.isNotEmpty() }?.let { it to posts.size } }.toMap()

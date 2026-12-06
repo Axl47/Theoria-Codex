@@ -37,6 +37,16 @@ class ChapterCopiesTest {
         listOf(restart, blank, unlisted, partial).forEach { entries ->
             assertEquals(entries.size, entries.readingChapters(manga()).size)
         }
+        assertEquals(1, listOf(chapter("/0b", -0f, "B", order = 0), chapter("/0a", 0f, "A", order = 1)).readingChapters(manga()).size)
+    }
+
+    @Test
+    fun `a preferred group matches its own label first, then the same letters and digits, never through an empty key`() {
+        val groups = listOf("Group A", "group-a", "***")
+
+        assertEquals("Group A", groups.firstInGroup(" Group A ") { it })
+        assertEquals("group-a", groups.drop(1).firstInGroup("GROUP A") { it })
+        assertEquals(null, groups.take(2).firstInGroup("---") { it })
     }
 
     @Test
