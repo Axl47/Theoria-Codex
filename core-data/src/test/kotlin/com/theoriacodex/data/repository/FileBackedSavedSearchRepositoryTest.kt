@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,6 +52,21 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
         assertEquals(first.id, renamed.id)
         assertEquals(2, repository.observeSavedSearches().first().size)
         assertEquals("Second", repository.observeSavedSearches().first().last().name)
+    }
+
+    @Test
+    fun `a search that replays like a pin already committed is not pinned again, whatever the caller last saw (ADR 0248)`() = runTest {
+        val repository = FileBackedSavedSearchRepository(tempDir("pin-replayed"))
+        val unified = execution().copy(kind = RecentSearchKind.UNIFIED, sources = emptyList())
+        val recorded = unified.copy(queryHash = "recorded", sources = listOf(SourceKey.PIXIV, SourceKey.GELBOORU))
+        val pinned = repository.save("From Search", recorded)
+
+        assertNull(repository.saveUnlessReplayed("From a trail", unified))
+        assertEquals(listOf(pinned), repository.observeSavedSearches().first())
+
+        val other = unified.copy(query = unified.query.withIncludeTermGroups(listOf(SearchTermGroup.single(SearchTerm("other")))))
+        assertEquals("From a trail", repository.saveUnlessReplayed("From a trail", other)?.name)
+        assertEquals(2, repository.observeSavedSearches().first().size)
     }
 
     @Test
