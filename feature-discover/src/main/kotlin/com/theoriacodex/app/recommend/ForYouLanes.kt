@@ -46,7 +46,7 @@ internal class ForYouLanesLoader(
         profile: String,
         skipped: (LaneSeed) -> Boolean,
     ): List<LaneSeed> {
-        val affinity = tagAffinity(profile)
+        val affinity = tagAffinity(profile).agedTo(clock())
         if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return emptyList()
         val training = crossSourceTraining(affinity.liked, store)
         return sources.mapConcurrent { source ->
