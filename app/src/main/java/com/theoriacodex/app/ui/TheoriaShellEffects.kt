@@ -32,6 +32,7 @@ import com.theoriacodex.app.appshell.AppShellEffect
 import com.theoriacodex.app.appshell.AppShellUiState
 import com.theoriacodex.app.appshell.IncomingUriKind
 import com.theoriacodex.app.checks.InboxRequests
+import com.theoriacodex.app.checks.NotificationAskEffect
 import com.theoriacodex.app.series.SeriesNotificationActivity
 import com.theoriacodex.app.codex.CodexCommandHost
 import com.theoriacodex.app.codex.transfer.CodexImportHost
@@ -141,6 +142,7 @@ internal fun ShellIncomingUriEffects(
     }
     ShellSeriesNotificationEffect(shell)
     ShellInboxRequestEffect(shell)
+    NotificationAskEffect(shell)
 }
 
 @Composable

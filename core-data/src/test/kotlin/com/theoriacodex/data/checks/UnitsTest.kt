@@ -80,6 +80,13 @@ class UnitsTest {
         assertFalse(seriesUnits(listOf(SeriesCheckInput(id, "S", 1, weekly)), alerts).single().comeback)
     }
 
+    @Test fun `a series arrival after sixty quiet days is a comeback even when an earlier pending arrival is recent (ADR 0250)`() {
+        val id = SeriesId(SourceKey.PIXIV, "s")
+        val alerts = mapOf(seriesUnitId(id) to UnitAlert(baselineAt = 50L, announcedAt = 100L))
+        val arrivals = listOf(SeriesArrival(100L, true), SeriesArrival(100L + 3 * day, false), SeriesArrival(100L + 80 * day, false))
+        assertTrue(seriesUnits(listOf(SeriesCheckInput(id, "S", 1, arrivals)), alerts).single().comeback)
+    }
+
     @Test fun `a series without an alert has nothing new until it is baselined`() {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val unit = seriesUnits(listOf(SeriesCheckInput(id, "S", 0, listOf(SeriesArrival(5L, false)))), emptyMap()).single()

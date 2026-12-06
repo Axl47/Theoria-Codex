@@ -16,7 +16,7 @@ data class NewPostMarks(
 ) {
     val newPostIds: List<String> get() = latestPostIds.filter { it !in seenPostIds }
     val newPostCount: Int get() = newPostIds.size
-    val unannounced: Boolean get() = unannouncedPostIds.any { it !in seenPostIds }
+    val unannounced: Boolean get() = unannouncedPostIds.any { it in newPostIds }
 
     fun checked(ids: List<String>, atEpochMs: Long, sourceOf: (String) -> String = { "" }): NewPostMarks {
         val page = ids.distinct().take(MAX_NEW_POST_MARK_IDS)
@@ -46,6 +46,12 @@ data class NewPostMarks(
     fun announced(through: Long): NewPostMarks =
         if (unannouncedPostIds.isNotEmpty() && (addedAtEpochMs ?: 0L) <= through) copy(unannouncedPostIds = emptyList(), comeback = false) else this
 
+    fun announced(ids: Set<String>): NewPostMarks {
+        val remaining = unannouncedPostIds.filter { it !in ids }
+        val next = copy(unannouncedPostIds = remaining)
+        return if (next.unannounced) next else next.copy(unannouncedPostIds = emptyList(), comeback = false)
+    }
+
     fun seen(shown: (String) -> Boolean = { true }): NewPostMarks = including(latestPostIds.filter(shown))
 
     fun including(ids: Collection<String>): NewPostMarks {
@@ -71,4 +77,4 @@ data class SavedSearchNewPosts(
 const val NEW_POSTS_CHECK_INTERVAL_MS = 3 * 60 * 60 * 1000L
 
 fun newPostsCheckDue(attemptsEpochMs: List<Long?>, nowEpochMs: Long): Boolean =
-    attemptsEpochMs.filterNotNull().maxOrNull()?.let { nowEpochMs - it >= NEW_POSTS_CHECK_INTERVAL_MS } ?: true
+    attemptsEpochMs.filterNotNull().maxOrNull()?.let { (nowEpochMs - it).let { elapsed -> elapsed < 0 || elapsed >= NEW_POSTS_CHECK_INTERVAL_MS } } ?: true

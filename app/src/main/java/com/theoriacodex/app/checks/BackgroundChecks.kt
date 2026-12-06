@@ -26,6 +26,7 @@ internal suspend fun runBackgroundChecks(context: Context, container: TheoriaApp
     val started = System.currentTimeMillis()
     alerts.sync(container.liveUnits(alerts.observe().first()).units, started)
     pass.run(started)
+    container.awaitSources()
     val skippedMembers = skippedMembers(container, started)
     withTimeoutOrNull(RUN_BUDGET) {
         coroutineScope {

@@ -100,12 +100,12 @@ class CreatorFollowsRepository(private val settings: SettingsRepository) {
         }) }
     }
 
-    suspend fun markAnnounced(through: Map<String, Long>) {
-        if (through.isEmpty()) return
+    suspend fun markAnnounced(announced: Map<String, Set<String>>) {
+        if (announced.isEmpty()) return
         settings.updateSettings { current ->
             current.copy(followedCreators = current.followedCreators.map { follow ->
-                val limit = through[follow.membershipId] ?: return@map follow
-                follow.withMarks(follow.marks.announced(limit))
+                val ids = announced[follow.membershipId] ?: return@map follow
+                follow.withMarks(follow.marks.announced(ids))
             })
         }
     }

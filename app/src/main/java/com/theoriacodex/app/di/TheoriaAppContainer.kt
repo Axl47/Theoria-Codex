@@ -243,6 +243,8 @@ interface TheoriaAppContainer {
     val pictures: AppPictures? get() = null
 
     val applicationScope: CoroutineScope
+
+    suspend fun awaitSources() {}
 }
 
 interface TheoriaAppContainerOwner {
@@ -268,6 +270,8 @@ internal class DefaultTheoriaAppContainer(
     private val durableStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeBehind = WriteBehind(durableStoreScope)
     override val applicationScope: CoroutineScope get() = durableStoreScope
+
+    override suspend fun awaitSources() = sourceReadiness.await()
     private val offlineStore = OfflineMediaStore(File(storageDirectory, "offline_media"))
     private val fileStoreRecoveryRegistry = FileStoreRecoveryRegistry()
     private val savedSearches = FileBackedSavedSearchRepository(

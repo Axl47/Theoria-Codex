@@ -33,13 +33,19 @@ class UnitAlerts(private val store: UnitAlertStore) {
         val silent = due - notify.toSet()
         val credited = if (notify.isEmpty()) emptySet() else post(notify.sortedByDescending { it.comeback }).intersect(notify.mapTo(HashSet()) { it.id })
         val consumed = caughtUp + silent + notify.filter { it.id in credited }
+        val comebacks = notify.filter { it.comeback && it.id in credited }.mapTo(HashSet()) { it.id }
+        if (comebacks.isNotEmpty()) writeCounters(units, now, comebacks, emptySet())
         if (consumed.isNotEmpty()) consume(consumed)
-        val consumedIds = consumed.mapTo(HashSet()) { it.id }
+        writeCounters(units, now, credited, consumed.mapTo(HashSet()) { it.id })
+    }
+
+    private suspend fun writeCounters(units: List<CheckedUnit>, now: Long, counting: Set<CheckUnitId>, consumedIds: Set<CheckUnitId>) {
         store.updateUnitAlerts { current ->
             units.associate { unit ->
                 var alert = UnitAlertRules.effective(current[unit.id.value], unit.witness)
+                if (alert.baselineAt == null) alert = alert.copy(baselineAt = now)
                 if (unit.unread == 0) alert = alert.reset()
-                else if (unit.id in credited) alert = alert.counted(unit.comeback, now)
+                else if (unit.id in counting) alert = alert.counted(unit.comeback, now)
                 if (unit.id in consumedIds) alert = alert.copy(announcedAt = maxOf(alert.announcedAt ?: 0L, unit.unannouncedThrough ?: 0L))
                 unit.id.value to alert
             }
@@ -49,7 +55,8 @@ class UnitAlerts(private val store: UnitAlertStore) {
     suspend fun sync(units: List<CheckedUnit>, now: Long) = mutex.withLock {
         store.updateUnitAlerts { current ->
             units.associate { unit ->
-                unit.id.value to (current[unit.id.value] ?: UnitAlert(baselineAt = now, witness = unit.witness))
+                unit.id.value to (current[unit.id.value]?.let { if (it.baselineAt == null) it.copy(baselineAt = now) else it }
+                    ?: UnitAlert(baselineAt = now, witness = unit.witness))
             }
         }
     }

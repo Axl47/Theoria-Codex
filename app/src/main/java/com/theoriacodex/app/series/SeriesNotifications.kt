@@ -40,11 +40,12 @@ internal suspend fun notifySeriesUpdates(context: Context, updates: List<SeriesU
     if (updates.isEmpty() || !manager.areNotificationsEnabled()) return emptySet()
     val credited = LinkedHashSet<SeriesId>()
     for ((index, update) in updates.take(MAX_SERIES_NOTIFICATIONS_PER_PASS).withIndex()) {
-        if (manager.activeNotifications.size >= ACTIVE_NOTIFICATION_GUARD) break
-        if (index > 0) delay(POST_SPACING_MS)
         val tag = update.series.id.toString()
+        val replacing = manager.activeNotifications.any { it.id == SERIES_NOTIFICATION_ID && it.tag == tag }
+        if (!replacing && manager.activeNotifications.size >= ACTIVE_NOTIFICATION_GUARD) continue
+        if (index > 0) delay(POST_SPACING_MS)
         postPrivately(context, tag, SERIES_NOTIFICATION_ID) { locked -> postSeriesUpdate(context, manager, update, locked) }
-        if (manager.activeNotifications.any { it.id == SERIES_NOTIFICATION_ID && it.tag == tag }) credited += update.series.id
+        if (manager.activeNotifications.any { it.id == SERIES_NOTIFICATION_ID && it.tag == tag && it.notification.channelId == NEW_CHAPTERS_CHANNEL }) credited += update.series.id
     }
     if (credited.isNotEmpty()) postPrivately(context, null, SUMMARY_NOTIFICATION_ID) { postSeriesSummary(context, manager) }
     return credited
@@ -86,7 +87,7 @@ private fun postSeriesSummary(context: Context, manager: NotificationManager) {
     )
 }
 
-private const val MAX_SERIES_NOTIFICATIONS_PER_PASS = 20
+internal const val MAX_SERIES_NOTIFICATIONS_PER_PASS = 20
 private const val ACTIVE_NOTIFICATION_GUARD = 45
 private const val POST_SPACING_MS = 250L
 

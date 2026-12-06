@@ -3,6 +3,7 @@ package com.theoriacodex.app.checks
 import android.content.Context
 import android.app.NotificationManager
 import com.theoriacodex.app.di.TheoriaAppContainer
+import com.theoriacodex.app.series.MAX_SERIES_NOTIFICATIONS_PER_PASS
 import com.theoriacodex.app.series.SERIES_NOTIFICATION_ID
 import com.theoriacodex.app.series.notifySeriesUpdates
 import com.theoriacodex.data.checks.CheckUnitId
@@ -37,16 +38,16 @@ internal class AnnouncePass(
     )
 
     suspend fun run(now: Long) {
-        var seriesInputs: Map<CheckUnitId, SeriesCheckInput> = emptyMap()
+        var live = LiveUnits(emptyList(), emptyMap())
         var seenAlerts: Map<CheckUnitId, UnitAlert> = emptyMap()
         alerts.announce(
             now,
             live = { current ->
                 seenAlerts = current
-                unitsOf(current).also { seriesInputs = it.series }.units
+                unitsOf(current).also { live = it }.units
             },
-            post = { units -> post(units, seriesInputs, seenAlerts) },
-            consume = ::consume,
+            post = { units -> post(units, live.series, seenAlerts) },
+            consume = { units -> consume(units, live.pending) },
         )
         reconcileSkipped(now)
     }
@@ -59,12 +60,13 @@ internal class AnnouncePass(
         val (series, posts) = units.partition { it.kind == CheckUnitKind.SERIES }
         val credited = HashSet<CheckUnitId>()
         if (series.isNotEmpty()) {
-            val updates = series.sortedWith(compareByDescending<CheckedUnit> { it.comeback }.thenBy { it.unannouncedThrough }).mapNotNull { unit ->
+            val updates = series.sortedWith(compareByDescending<CheckedUnit> { it.comeback }.thenBy { it.unannouncedThrough }).take(MAX_SERIES_NOTIFICATIONS_PER_PASS).mapNotNull { unit ->
                 val input = seriesInputs[unit.id] ?: return@mapNotNull null
                 val after = maxOf(alerts[unit.id]?.baselineAt ?: 0L, alerts[unit.id]?.announcedAt ?: 0L)
+                val through = unit.unannouncedThrough ?: Long.MAX_VALUE
                 val repository = seriesRepository ?: return@mapNotNull null
                 val stored = repository.series(input.id)?.series ?: return@mapNotNull null
-                val entries = repository.entries(input.id).filter { it.sourceOrder >= 0 && !it.read && it.firstSeenAtEpochMs > after }.map { it.entry }
+                val entries = repository.entries(input.id).filter { it.sourceOrder >= 0 && !it.read && it.firstSeenAtEpochMs in (after + 1)..through }.map { it.entry }
                 SeriesUpdate(stored, entries).takeIf { entries.isNotEmpty() }
             }
             val ids = notifySeriesUpdates(context, updates)
@@ -74,13 +76,10 @@ internal class AnnouncePass(
         return credited
     }
 
-    private suspend fun consume(units: List<CheckedUnit>) {
-        val creators = units.filter { it.kind == CheckUnitKind.CREATOR }
-        if (creators.isNotEmpty()) {
-            val through = creators.flatMap { unit -> unit.members.map { it.key to (unit.unannouncedThrough ?: Long.MAX_VALUE) } }.toMap()
-            CreatorFollowsRepository(settings).markAnnounced(through)
-        }
-        val searches = units.filter { it.kind == CheckUnitKind.SEARCH }.associate { it.members.single().key to (it.unannouncedThrough ?: Long.MAX_VALUE) }
+    private suspend fun consume(units: List<CheckedUnit>, pending: Map<String, Set<String>>) {
+        val creators = units.filter { it.kind == CheckUnitKind.CREATOR }.flatMap { it.members }.associate { it.key to pending[it.key].orEmpty() }
+        if (creators.isNotEmpty()) CreatorFollowsRepository(settings).markAnnounced(creators)
+        val searches = units.filter { it.kind == CheckUnitKind.SEARCH }.associate { it.members.single().key to pending[it.members.single().key].orEmpty() }
         if (searches.isNotEmpty()) {
             uiRestore.updateSavedSearchNewPosts { state ->
                 state.copy(marks = state.marks.mapValues { (id, marks) -> searches[id]?.let(marks::announced) ?: marks })
@@ -93,13 +92,14 @@ internal class AnnouncePass(
         val members = unitsOf(current).units.filter { UnitAlertRules.skipped(it, current[it.id], now) }
         val fresh = members.filter { current[it.id]?.listed != true }
         val manager = context.getSystemService(NotificationManager::class.java)
+        var posted = false
         when {
             members.isEmpty() -> cancelSkipped(context)
-            fresh.isNotEmpty() || (skippedShowing(context) && skippedShownCount(context) != members.size) -> {
-                fresh.filter { it.kind == CheckUnitKind.SERIES }.forEach { manager.cancel(it.members.single().key, SERIES_NOTIFICATION_ID) }
-                postSkipped(context, members)
+            fresh.isNotEmpty() || (skippedShowing(context) && skippedShownCount(context)?.let { it != members.size } == true) -> {
+                posted = postSkipped(context, members)
+                if (posted) fresh.filter { it.kind == CheckUnitKind.SERIES }.forEach { manager.cancel(it.members.single().key, SERIES_NOTIFICATION_ID) }
             }
         }
-        alerts.setListed(members.mapTo(HashSet()) { it.id })
+        alerts.setListed(members.filter { posted || current[it.id]?.listed == true }.mapTo(HashSet()) { it.id })
     }
 }

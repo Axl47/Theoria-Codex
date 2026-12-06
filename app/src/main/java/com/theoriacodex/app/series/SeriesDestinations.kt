@@ -234,6 +234,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
 private suspend fun TheoriaShell.openEntry(id: SeriesId, address: String, canNavigate: () -> Boolean) {
     val session = seriesReader?.session(id, address) ?: return
     currentCoroutineContext().ensureActive()
+    data.engageSeries(id)
     launchViewer(session, saveContext = false, singleTop = true, canNavigate = canNavigate)
 }
 

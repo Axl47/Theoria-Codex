@@ -62,17 +62,19 @@ internal fun InboxSheet(shell: TheoriaShell, onDismiss: () -> Unit) {
     val rows = units?.let { inboxRows(it.units, alerts, System.currentTimeMillis()) }.orEmpty()
     val (skipped, fresh) = rows.partition { it.skipped }
     fun open(unit: CheckedUnit) = scope.launch {
-        onDismiss()
-        when (unit.kind) {
-            CheckUnitKind.SERIES -> units?.series?.get(unit.id)?.let { shell.navController.navigate(AppRoute.series(it.id)) }
+        val destination: (() -> Unit)? = when (unit.kind) {
+            CheckUnitKind.SERIES -> units?.series?.get(unit.id)?.let { { shell.navController.navigate(AppRoute.series(it.id)) } }
             CheckUnitKind.CREATOR -> container.data.settingsRepository.observeSettings().first().followedCreators
-                .firstOrNull { it.membershipId == unit.members.first().key }?.let { shell.launchOpenCreator(it.creator) }
+                .firstOrNull { it.membershipId == unit.members.first().key }?.let { { shell.launchOpenCreator(it.creator) } }
             CheckUnitKind.SEARCH -> container.data.savedSearches.observeSavedSearches().first()
-                .firstOrNull { it.id == unit.members.first().key }?.let { shell.openSavedSearch(it) }
+                .firstOrNull { it.id == unit.members.first().key }?.let { { shell.openSavedSearch(it) } }
         }
+        onDismiss()
+        destination?.invoke()
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        if (rows.isEmpty()) Text("Nothing new", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
+        if (units == null) Unit
+        else if (rows.isEmpty()) Text("Nothing new", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
         else LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             items(fresh, key = { it.unit.id.value }) { row -> InboxItem(row, onClick = { open(row.unit) }) }
             if (skipped.isNotEmpty()) {

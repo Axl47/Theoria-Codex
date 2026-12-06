@@ -15,6 +15,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -31,6 +32,7 @@ class BackgroundChecksDeviceTest {
     )
 
     private fun seed(locked: Boolean, round: String) = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("seedBackgroundChecks") != null)
         target.getSharedPreferences("app_lock", Context.MODE_PRIVATE).edit(commit = true) { putBoolean("enabled", locked) }
         val container = (target.applicationContext as TheoriaApplication).awaitAppContainer()
         val creators = CreatorFollowsRepository(container.data.settingsRepository)

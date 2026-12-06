@@ -71,6 +71,31 @@ class UnitAlertsTest {
         assertEquals(200 * day, store.alert().since)
     }
 
+    @Test fun `a counter write that fails after a comeback is consumed has already restarted the count (ADR 0250)`() = runTest {
+        val store = InMemoryUiRestoreRepository()
+        val alerts = UnitAlerts(store)
+        alerts.sync(listOf(unit()), 0L)
+        repeat(3) { alerts.pass(it * day, unit()) }
+        val failing = object : UnitAlertStore by store {
+            var failWrites = false
+            override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) {
+                if (failWrites) throw IllegalStateException("crash") else store.updateUnitAlerts(transform)
+            }
+        }
+        try {
+            UnitAlerts(failing).announce(200 * day, { listOf(unit(comeback = true)) }, { it.mapTo(HashSet()) { u -> u.id } }, { failing.failWrites = true })
+            fail()
+        } catch (_: IllegalStateException) { }
+        assertEquals(1, store.alert().pending)
+        assertEquals(200 * day, store.alert().since)
+    }
+
+    @Test fun `a unit first met by a pass gets a baseline so a later series arrival can count (ADR 0250)`() = runTest {
+        val store = InMemoryUiRestoreRepository()
+        UnitAlerts(store).pass(5L, unit(unread = 0, unannounced = false))
+        assertEquals(5L, store.alert().baselineAt)
+    }
+
     @Test fun `a witness change, engage or nothing left unread re-enables the unit (ADR 0250)`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val alerts = UnitAlerts(store)

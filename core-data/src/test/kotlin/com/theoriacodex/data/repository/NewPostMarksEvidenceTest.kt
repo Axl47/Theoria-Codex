@@ -77,6 +77,17 @@ class NewPostMarksEvidenceTest {
         assertFalse(next.comeback)
     }
 
+    @Test fun `announcing by id keeps a post recorded after the snapshot, and a pending post that left the page is no longer unannounced (ADR 0250)`() {
+        val first = NewPostMarks().checked(listOf("a"), 0L).checked(listOf("b", "a"), 5L)
+        val snapshot = first.unannouncedPostIds.toSet()
+        val later = first.checked(listOf("c", "b", "a"), 5L)
+        val after = later.announced(snapshot)
+        assertEquals(listOf("c"), after.unannouncedPostIds)
+        assertTrue(after.unannounced)
+        val gone = first.checked(listOf("a"), 6L)
+        assertFalse(gone.unannounced)
+    }
+
     @Test fun `announcing clears only evidence that was read (ADR 0250)`() {
         val marks = NewPostMarks().checked(listOf("a"), 0L).checked(listOf("b", "a"), 5L)
         val newer = marks.checked(listOf("c", "b", "a"), 9L)

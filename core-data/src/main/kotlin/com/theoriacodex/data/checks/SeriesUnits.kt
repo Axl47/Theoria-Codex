@@ -21,15 +21,17 @@ fun seriesUnits(inputs: List<SeriesCheckInput>, alerts: Map<CheckUnitId, UnitAle
         val fresh = if (baseline == null) emptyList() else input.arrivals.filter { !it.read && it.firstSeenAtEpochMs > baseline }
         val announcedAfter = maxOf(baseline ?: 0L, alert?.announcedAt ?: 0L)
         val unannounced = fresh.filter { it.firstSeenAtEpochMs > announcedAfter }
-        val oldest = unannounced.minOfOrNull { it.firstSeenAtEpochMs }
-        val previous = oldest?.let { first -> input.arrivals.filter { it.firstSeenAtEpochMs < first }.maxOfOrNull { it.firstSeenAtEpochMs } }
+        val stamps = input.arrivals.map { it.firstSeenAtEpochMs }.distinct().sorted()
+        val comeback = unannounced.map { it.firstSeenAtEpochMs }.distinct().any { at ->
+            stamps.lastOrNull { it < at }?.let { previous -> at - previous >= UnitAlertRules.HIATUS_MS } == true
+        }
         CheckedUnit(
             id = unitId,
             kind = CheckUnitKind.SERIES,
             title = input.title,
             unread = fresh.size,
             unannounced = unannounced.isNotEmpty(),
-            comeback = oldest != null && previous != null && oldest - previous >= UnitAlertRules.HIATUS_MS,
+            comeback = comeback,
             unannouncedThrough = unannounced.maxOfOrNull { it.firstSeenAtEpochMs },
             witness = input.readCount.toString(),
             lastActivityAtEpochMs = input.arrivals.maxOfOrNull { it.firstSeenAtEpochMs },

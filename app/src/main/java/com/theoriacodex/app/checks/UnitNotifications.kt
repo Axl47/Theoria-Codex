@@ -40,12 +40,12 @@ internal suspend fun postNewPosts(context: Context, units: List<CheckedUnit>): S
         }
         manager.notify(NEW_POSTS_NOTIFICATION_ID, builder.build())
     }
-    return if (manager.activeNotifications.any { it.id == NEW_POSTS_NOTIFICATION_ID }) ordered.mapTo(HashSet()) { it.id } else emptySet()
+    return if (manager.shows(NEW_POSTS_NOTIFICATION_ID, NEW_POSTS_CHANNEL)) ordered.mapTo(HashSet()) { it.id } else emptySet()
 }
 
-internal suspend fun postSkipped(context: Context, members: List<CheckedUnit>) {
+internal suspend fun postSkipped(context: Context, members: List<CheckedUnit>): Boolean {
     val manager = context.getSystemService(NotificationManager::class.java)
-    if (!manager.areNotificationsEnabled()) return
+    if (!manager.areNotificationsEnabled()) return false
     manager.createNotificationChannel(NotificationChannel(SKIPPED_CHANNEL, "Skipped updates", NotificationManager.IMPORTANCE_LOW))
     postPrivately(context, null, SKIPPED_NOTIFICATION_ID) { locked ->
         val builder = inboxNotification(context, SKIPPED_CHANNEL)
@@ -61,18 +61,22 @@ internal suspend fun postSkipped(context: Context, members: List<CheckedUnit>) {
         }
         manager.notify(SKIPPED_NOTIFICATION_ID, builder.build())
     }
+    return manager.shows(SKIPPED_NOTIFICATION_ID, SKIPPED_CHANNEL)
 }
+
+private fun NotificationManager.shows(id: Int, channel: String): Boolean =
+    activeNotifications.any { it.id == id && it.tag == null && it.notification.channelId == channel }
 
 internal fun cancelSkipped(context: Context) {
     context.getSystemService(NotificationManager::class.java).cancel(SKIPPED_NOTIFICATION_ID)
 }
 
 internal fun skippedShowing(context: Context): Boolean =
-    context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == SKIPPED_NOTIFICATION_ID }
+    context.getSystemService(NotificationManager::class.java).shows(SKIPPED_NOTIFICATION_ID, SKIPPED_CHANNEL)
 
 internal fun skippedShownCount(context: Context): Int? =
     context.getSystemService(NotificationManager::class.java).activeNotifications
-        .firstOrNull { it.id == SKIPPED_NOTIFICATION_ID }?.notification?.extras?.getInt(SKIPPED_COUNT_EXTRA, -1)?.takeIf { it >= 0 }
+        .firstOrNull { it.id == SKIPPED_NOTIFICATION_ID && it.tag == null }?.notification?.extras?.getInt(SKIPPED_COUNT_EXTRA, -1)?.takeIf { it >= 0 }
 
 private fun inboxNotification(context: Context, channel: String): Notification.Builder {
     val open = PendingIntent.getActivity(

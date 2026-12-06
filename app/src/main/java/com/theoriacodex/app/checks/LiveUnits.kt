@@ -20,7 +20,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
-internal class LiveUnits(val units: List<CheckedUnit>, val series: Map<CheckUnitId, SeriesCheckInput>)
+internal class LiveUnits(
+    val units: List<CheckedUnit>,
+    val series: Map<CheckUnitId, SeriesCheckInput>,
+    val pending: Map<String, Set<String>> = emptyMap(),
+)
 
 internal fun creatorUnitsOf(follows: List<FollowedCreator>) = creatorUnits(follows)
 
@@ -33,6 +37,7 @@ internal fun buildUnits(
 ): LiveUnits = LiveUnits(
     seriesUnits(inputs, alerts) + creatorUnitsOf(creators) + searchUnits(searches, marks.marks),
     inputs.associateBy { seriesUnitId(it.id) },
+    creators.associate { it.membershipId to it.unannouncedPostIds.toSet() } + searches.associate { it.id to marks.marks[it.id]?.unannouncedPostIds.orEmpty().toSet() },
 )
 
 internal suspend fun TheoriaAppContainer.liveUnits(alerts: Map<CheckUnitId, UnitAlert>): LiveUnits = buildUnits(
