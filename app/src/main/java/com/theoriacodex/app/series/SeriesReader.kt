@@ -34,6 +34,7 @@ import com.theoriacodex.domain.series.seriesReadingMode
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.floor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -212,7 +213,9 @@ internal class SeriesReader(private val series: SeriesDependencies) {
 }
 
 private fun missingBefore(chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>, source: SourceKey): Map<PostId, List<IntRange>> {
-    val numbers = listed.filter { it.sourceOrder >= 0 }.mapNotNull { it.entry.number }.toSet()
+    val numbers = listed.filter { it.sourceOrder >= 0 }.mapNotNullTo(sortedSetOf()) { entry ->
+        entry.entry.number?.takeIf { it.isFinite() && it == floor(it) && it >= 0f && it < Int.MAX_VALUE.toFloat() }?.toInt()
+    }
     return chapters.zipWithNext().mapNotNull { (before, after) ->
         missingChapters(before.entry.number, after.entry.number, numbers).takeIf { it.isNotEmpty() }?.let { PostId(source, after.entry.address) to it }
     }.toMap()

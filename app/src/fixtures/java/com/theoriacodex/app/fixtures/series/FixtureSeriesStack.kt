@@ -39,7 +39,7 @@ internal class FixtureSeriesStack(
         repository = repository,
         source = { key: SourceKey -> sources.firstOrNull { it.key == key } },
         covers = SeriesCovers.Stored,
-        fetch = { url, file -> withContext(Dispatchers.IO) { writeSolidPng(file, FixtureSeries.pageColor(url), FixtureSeries.isWide(url)) } },
+        fetch = { url, file -> withContext(Dispatchers.IO) { writeSolidPng(file, FixtureSeries.pageColor(url)) } },
         scheduler = NoScheduling,
         deleteAfterReading = { false },
     )
@@ -68,9 +68,8 @@ internal class FixtureSeriesStack(
         check(result.failed.isEmpty()) { "Fixture chapters did not download: $result" }
     }
 
-    private fun writeSolidPng(file: File, color: Int, wide: Boolean): String {
-        val bitmap = (if (wide) Bitmap.createBitmap(PAGE_HEIGHT, PAGE_WIDTH, Bitmap.Config.ARGB_8888) else Bitmap.createBitmap(PAGE_WIDTH, PAGE_HEIGHT, Bitmap.Config.ARGB_8888))
-            .apply { eraseColor(color) }
+    private fun writeSolidPng(file: File, color: Int): String {
+        val bitmap = Bitmap.createBitmap(PAGE_WIDTH, PAGE_HEIGHT, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
         return "image/png"

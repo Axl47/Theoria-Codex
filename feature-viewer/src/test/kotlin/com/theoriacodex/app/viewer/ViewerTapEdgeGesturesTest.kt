@@ -58,12 +58,12 @@ class ViewerTapEdgeGesturesTest {
 
     @Test fun `a tap while the chrome is shown only hides it, and so does a tap on a zoomed page (ADR 0254)`() {
         showGallery()
-        controls.value = controls.value.copy(showControls = true)
+        controls.value = controls.value.copy(chromeVisible = true)
         tapAt(0.9f)
         compose.runOnIdle {
             assertEquals(emptyList<ViewerHorizontalSwipeDirection>(), turns)
             assertEquals(1, chromeToggles)
-            controls.value = controls.value.copy(showControls = false)
+            controls.value = controls.value.copy(chromeVisible = false)
             transform.value = ViewerTransformState(zoom = 2f)
         }
         tapAt(0.9f)
@@ -71,6 +71,19 @@ class ViewerTapEdgeGesturesTest {
             assertEquals(emptyList<ViewerHorizontalSwipeDirection>(), turns)
             assertEquals(2, chromeToggles)
         }
+    }
+
+    @Test fun `the chrome counts as shown for a tap while the timeline stage still lags behind it (ADR 0254)`() {
+        showGallery()
+        controls.value = controls.value.copy(chromeVisible = true, showControls = false)
+        tapAt(0.9f)
+        compose.runOnIdle {
+            assertEquals(emptyList<ViewerHorizontalSwipeDirection>(), turns)
+            assertEquals(1, chromeToggles)
+        }
+        val labels = compose.onNodeWithContentDescription("Media actions").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].map { it.label }
+        assertTrue("Hide controls" in labels)
     }
 
     @Test fun `a double tap, a swipe, a zoomed pan, a diagonal flick and a long press never turn by tap (ADR 0254)`() {
@@ -170,7 +183,7 @@ class ViewerTapEdgeGesturesTest {
                         ViewerMediaLayout(false, false, false), ViewerVideoOptions(VideoQuality.AUTO, null, null, "Unavailable", false),
                         ViewerVideoPositions(), null, ViewerImageSession(), null, { if (it is ViewerAction.ShowPanel) infoOpened++ },
                         {}, { chromeToggles++ }, null,
-                        pageTurn = ViewerPageTurn(mode.value, turns::add).takeIf { turnable },
+                        pageTurn = ViewerPageTurn(mode.value, turnable, turns::add),
                     )
                 }
             }

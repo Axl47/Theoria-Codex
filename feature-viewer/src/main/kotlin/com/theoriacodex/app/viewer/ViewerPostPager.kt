@@ -223,8 +223,8 @@ private fun ViewerPostPage(
     }
     ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
     val mode = config.readingModeOf(pageState, frame.uiState.series)
-    val turnable = viewerTapTurnable(pageState, frame.uiState.series)
-    val pageTurn = remember(swipe, mode, turnable) { ViewerPageTurn(mode, swipe::turn).takeIf { turnable } }
+    val turnable = viewerTapTurnable(pageState, frame.uiState.series) && !screen.pendingDismiss && !frame.returning && !frame.opening
+    val pageTurn = remember(swipe, mode, turnable) { ViewerPageTurn(mode, turnable, swipe::turn) }
     HorizontalPager(
         state = mediaPagerState,
         userScrollEnabled = false,
@@ -343,6 +343,7 @@ internal fun viewerRendererControls(
         fillScreen = watching && controls.fillScreen && frame.isLandscape && !frame.inPictureInPicture,
         clipping = clip != null,
         clip = clip?.range,
+        chromeVisible = active && frame.chromeVisible,
     )
 }
 

@@ -19,7 +19,6 @@ internal class ViewerTapZonesTest(private val row: Row) {
         val chromeVisible: Boolean = false,
         val insetLeft: Float = 0f,
         val insetRight: Float = 0f,
-        val reservedBottom: Float = 0f,
         val zoomed: Boolean = false,
         val turnable: Boolean = true,
         val vertical: Boolean = false,
@@ -36,7 +35,7 @@ internal class ViewerTapZonesTest(private val row: Row) {
 
     private fun action(row: Row, mode: GalleryReadingMode) = viewerTapAction(
         press = ViewerTapPress(Offset(row.x, row.y), row.travel, row.chromeVisible, row.insetLeft, row.insetRight),
-        size = row.size, touchSlop = SLOP, reservedBottom = row.reservedBottom, zoomed = row.zoomed, turnable = row.turnable,
+        size = row.size, touchSlop = SLOP, zoomed = row.zoomed, turnable = row.turnable,
         mode = if (row.vertical) GalleryReadingMode.VERTICAL else mode,
     )
 
@@ -67,7 +66,6 @@ internal class ViewerTapZonesTest(private val row: Row) {
             Row("inside the left back-gesture inset", 20f, insetLeft = 30f, leftToRight = toggle, rightToLeft = toggle),
             Row("inside the right back-gesture inset", 380f, insetRight = 30f, leftToRight = toggle, rightToLeft = toggle),
             Row("just outside the back-gesture inset", 40f, insetLeft = 30f, leftToRight = previous, rightToLeft = next),
-            Row("reserved bottom area", 360f, y = 780f, reservedBottom = 100f, leftToRight = toggle, rightToLeft = toggle),
         )
     }
 }
@@ -89,21 +87,5 @@ class ViewerConfirmedTapTest {
         val shown = press.copy(chromeVisible = true)
         assertEquals(ViewerTapAction.ToggleChrome, confirm(shown, chromeNow = true))
         assertEquals(null, confirm(shown, chromeNow = false))
-    }
-
-    @Test fun `a feed gallery gets tap zones only with two or more declared or resolved pages, a series always (ADR 0254)`() {
-        val image = com.theoriacodex.domain.model.ImageRef("https://example.test/1.jpg", null, "image/jpeg")
-        val post = com.theoriacodex.app.testing.testPost(full = image, media = listOf(image))
-        fun page(media: Int, declared: Int?) = com.theoriacodex.app.viewer.state.ViewerPageState(
-            post.copy(mediaCount = declared, galleryLengthUnknown = declared == null), List(media) { com.theoriacodex.app.viewer.state.ViewerMediaState(
-                com.theoriacodex.app.viewer.state.ViewerMediaKey(post.id, it), image, com.theoriacodex.app.viewer.state.ViewerMediaKind.IMAGE, null,
-            ) },
-        )
-        val reading = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT)
-        org.junit.Assert.assertFalse(viewerTapTurnable(page(1, null), null))
-        org.junit.Assert.assertFalse(viewerTapTurnable(page(1, 1), null))
-        org.junit.Assert.assertTrue(viewerTapTurnable(page(1, 3), null))
-        org.junit.Assert.assertTrue(viewerTapTurnable(page(2, null), null))
-        org.junit.Assert.assertTrue(viewerTapTurnable(page(1, null), reading))
     }
 }

@@ -187,7 +187,6 @@ internal class ViewerSelection(
     val mediaIndex: Int,
     val canPlayUgoira: Boolean,
     val overviewItems: List<ViewerMediaOverviewItem>,
-    val overviewAvailable: Boolean = overviewItems.size > 1,
     private val imageSession: ViewerImageSession = ViewerImageSession(),
 ) {
     val media: ImageRef? = mediaItems.getOrNull(mediaIndex)
@@ -208,9 +207,8 @@ internal fun rememberViewerSelection(
     val mediaItems = remember(post) { page.media.map(ViewerMediaState::ref) }
     val mediaIndex = uiState.currentPage?.selectedMediaIndex?.coerceIn(0, mediaItems.lastIndex) ?: 0
     val overviewItems = remember(post) { viewerMediaOverviewItems(page) }
-    val overviewAvailable = viewerOverviewAvailable(page, uiState.series)
-    return remember(post, mediaItems, mediaIndex, canPlayUgoira, overviewItems, overviewAvailable, imageSession) {
-        ViewerSelection(post, mediaItems, mediaIndex, canPlayUgoira, overviewItems, overviewAvailable, imageSession)
+    return remember(post, mediaItems, mediaIndex, canPlayUgoira, overviewItems, imageSession) {
+        ViewerSelection(post, mediaItems, mediaIndex, canPlayUgoira, overviewItems, imageSession)
     }
 }
 

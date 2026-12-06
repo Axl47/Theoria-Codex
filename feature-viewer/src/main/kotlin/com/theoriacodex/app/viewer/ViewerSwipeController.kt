@@ -72,15 +72,20 @@ internal class ViewerSwipeController(
             pendingOrigin = null
             return
         }
+        baseline = commitCaught(caught)
+        dragging = true
+    }
+
+    private fun commitCaught(caught: Settle): Float {
         settleJob?.cancel()
         settle = null
         settling = false
-        baseline = displacementFrom(caught.target)
+        val displacement = displacementFrom(caught.target)
         if (caught.commits) {
             context.commit(caught.postId, caught.target.mediaIndex)
             pendingOrigin = Origin(caught.postId, caught.target.mediaIndex)
         }
-        dragging = true
+        return displacement
     }
 
     private fun displacementFrom(target: ViewerHorizontalSwipeTarget): Float {
@@ -132,6 +137,7 @@ internal class ViewerSwipeController(
     fun navigateTo(target: ViewerHorizontalSwipeTarget) = settleTo(target, 0f, commits = true)
 
     fun turn(direction: ViewerHorizontalSwipeDirection) {
+        settle?.let { commitCaught(it) }
         val origin = origin()
         val target = context.target(origin, direction)
         if (target != null) return navigateTo(target)

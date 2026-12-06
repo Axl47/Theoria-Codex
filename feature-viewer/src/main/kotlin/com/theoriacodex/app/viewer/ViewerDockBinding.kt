@@ -65,7 +65,7 @@ internal fun viewerDockActions(
             if (expanded) controls.markInteraction()
         },
         moreItems = viewerMoreItems(onChooseCodex = if (collectable) { { onAction(ViewerAction.Save) } } else null, pictureInPicture, moreExtras),
-        overview = if (selection.overviewAvailable) {
+        overview = if (frame.uiState.overview.available) {
             ViewerOverviewToggle(frame.mediaOverviewVisible) {
                 controls.setOverviewVisible(!frame.mediaOverviewVisible)
                 controls.markInteraction()

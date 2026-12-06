@@ -48,7 +48,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.ui.motion.TheoriaMotion
-import com.theoriacodex.app.media.awaitsVideoStream
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
@@ -57,7 +56,7 @@ import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 
-internal class ViewerPageTurn(val mode: GalleryReadingMode, val go: (ViewerHorizontalSwipeDirection) -> Unit)
+internal class ViewerPageTurn(val mode: GalleryReadingMode, val turnable: Boolean, val go: (ViewerHorizontalSwipeDirection) -> Unit)
 
 internal data class ViewerMediaLayout(
     val edgeToEdge: Boolean,
@@ -112,6 +111,7 @@ internal fun ViewerMediaPage(
     val key = ViewerMediaKey(post.id, mediaIndex)
     val kind = remember(post, media, pixivUgoiraClient != null) { viewerRendererMediaKind(post, media, pixivUgoiraClient != null) }
     val animated = imageSession.isAnimated(kind, media)
+    val playsMotion = viewerPlaysMotion(post, mediaIndex, kind, media, imageSession)
     val interactions = remember(key) { ViewerMediaInteractions() }
     val holdScrub = LocalViewerHoldScrub.current?.takeIf { controls.isActive }
     DisposableEffect(holdScrub) { onDispose { holdScrub?.abandon() } }
@@ -124,14 +124,13 @@ internal fun ViewerMediaPage(
             translationY = current.panY
         }
     }
-    val topGap = viewerMediaTopGap(post, mediaIndex, animated, layout)
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
     val transformAspectRatio = if (controls.fillScreen) null else viewerMediaAspectRatio(post, media)
     val overlayAspectRatio = if (controls.fillScreen) null else viewerAspectRatio(post)
     val transformBounds = with(LocalDensity.current) {
         viewerTransformBounds(pageSize.width.toFloat(), pageSize.height.toFloat(), transformAspectRatio)
     }
-    Box(Modifier.fillMaxSize().padding(top = topGap).onSizeChanged { pageSize = it }) {
+    Box(Modifier.fillMaxSize().padding(top = viewerMediaTopGap(playsMotion, layout)).onSizeChanged { pageSize = it }) {
         Box(
             Modifier.fillMaxSize()
                 .viewerReturnMedia(returnProgress, overlayAspectRatio)
@@ -156,7 +155,7 @@ internal fun ViewerMediaPage(
             FittedSeekJumpFeedbackOverlay(interactions.feedback, overlayAspectRatio, interactions::clearFeedback, Modifier.matchParentSize())
         }
         ViewerMediaGestureLayer(key, kind.seekable, animated, interactions, holdScrub, controls, transform, transformBounds, onTransformChanged, layout,
-            onAction, onInteraction, onToggleChrome, onPassiveInteraction, pageTurn.takeIf { !animated && !(mediaIndex == 0 && post.awaitsVideoStream) })
+            onAction, onInteraction, onToggleChrome, onPassiveInteraction, pageTurn?.takeIf { viewerTurnOffered(it.turnable, playsMotion) })
         if (controls.isActive && !layout.pictureInPicture && levelControls != null) {
             ViewerLevelFeedbackOverlay(levelControls, Modifier.matchParentSize())
         }
@@ -187,10 +186,8 @@ private class ViewerMediaInteractions {
 
 private const val VIEWER_HOLD_PLAYBACK_RATE = 2f
 
-private fun viewerMediaTopGap(post: Post, mediaIndex: Int, animated: Boolean, layout: ViewerMediaLayout): Dp {
-    val playsMotion = animated || (mediaIndex == 0 && post.awaitsVideoStream)
-    return if (playsMotion && !layout.edgeToEdge) 40.dp else 0.dp
-}
+private fun viewerMediaTopGap(playsMotion: Boolean, layout: ViewerMediaLayout): Dp =
+    if (playsMotion && !layout.edgeToEdge) 40.dp else 0.dp
 
 @Composable
 private fun ViewerHoldSpeedLabel(visible: Boolean, modifier: Modifier) {
@@ -234,7 +231,7 @@ private fun ViewerMediaGestureLayer(
     }
     val gestures = Modifier.viewerMediaGestures(
         mediaKey = key, active = controls.isActive && !layout.pictureInPicture, seekable = seekable,
-        zoomed = zoomed, chromeVisible = controls.showControls, touchExplorationEnabled = layout.touchExploration,
+        zoomed = zoomed, chromeVisible = controls.chromeVisible, touchExplorationEnabled = layout.touchExploration,
         actions = ViewerMediaGestureActions(
             seek = { interactions.seek(it); onPassiveInteraction() },
             zoom = { tap -> animateZoom(tap); onPassiveInteraction() },

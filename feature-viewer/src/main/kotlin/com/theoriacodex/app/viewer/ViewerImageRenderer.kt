@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.graphics.drawable.Animatable
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.memory.MemoryCache
@@ -47,8 +48,15 @@ internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
     val recoveryRequests = mutableSetOf<String>()
     val stills = mutableStateSetOf<ImageRef>()
+    val decodedMotion = mutableStateSetOf<ImageRef>()
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
+
+    fun recordDecoded(media: ImageRef, drawable: android.graphics.drawable.Drawable) {
+        if (drawable is Animatable) decodedMotion += media
+    }
+
+    fun moves(kind: ViewerMediaKind, media: ImageRef): Boolean = isAnimated(kind, media) || media in decodedMotion
 }
 
 @Composable
@@ -104,6 +112,7 @@ internal fun ViewerImageRenderer(
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
+                            imageSession.recordDecoded(media, it.result.drawable)
                             onPainted?.invoke(it.painter.intrinsicSize)
                             onReady()
                         },

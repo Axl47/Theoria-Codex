@@ -466,7 +466,7 @@ private fun VerticalGalleryNextCard(next: Post?, missing: List<IntRange>?, modif
         Column(Modifier.weight(1f)) {
             Text("Next", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
             Text(
-                next.title ?: next.id.source.displayName(), color = Color.White, style = MaterialTheme.typography.titleSmall,
+                next.chapterLabel(), color = Color.White, style = MaterialTheme.typography.titleSmall,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             missing?.let { Text(it.missingChaptersLabel(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium) }

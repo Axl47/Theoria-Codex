@@ -13,8 +13,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
+import com.theoriacodex.app.media.awaitsVideoStream
+import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
 
 internal enum class ViewerTapAction { ToggleChrome, Previous, Next }
 
@@ -30,14 +34,12 @@ internal fun viewerTapAction(
     press: ViewerTapPress,
     size: IntSize,
     touchSlop: Float,
-    reservedBottom: Float,
     zoomed: Boolean,
     turnable: Boolean,
     mode: GalleryReadingMode,
 ): ViewerTapAction {
     val turns = turnable && !zoomed && !press.chromeVisible && mode != GalleryReadingMode.VERTICAL && press.travel < touchSlop
-    val reserved = press.down.x < press.backInsetLeft || press.down.x > size.width - press.backInsetRight ||
-        press.down.y > size.height - reservedBottom
+    val reserved = press.down.x < press.backInsetLeft || press.down.x > size.width - press.backInsetRight
     if (!turns || reserved) return ViewerTapAction.ToggleChrome
     return when (viewerGestureColumn(press.down.x, size)) {
         ViewerGestureColumn.Center -> ViewerTapAction.ToggleChrome
@@ -57,12 +59,17 @@ internal fun viewerConfirmedTap(
     chromeVisibleNow: Boolean,
 ): ViewerTapAction? {
     val bound = press?.takeIf { (it.down - tapAt).getDistance() <= touchSlop } ?: return ViewerTapAction.ToggleChrome
-    val action = viewerTapAction(bound, size, touchSlop, reservedBottom = 0f, zoomed = zoomed, turnable = turnable, mode = mode)
+    val action = viewerTapAction(bound, size, touchSlop, zoomed = zoomed, turnable = turnable, mode = mode)
     return action.takeUnless { it == ViewerTapAction.ToggleChrome && bound.chromeVisible && !chromeVisibleNow }
 }
 
 internal fun viewerTapTurnable(page: ViewerPageState, series: ViewerSeries?): Boolean =
-    series is ViewerSeries.Reading || maxOf(page.media.size, page.post.mediaCount ?: 0) >= 2
+    series is ViewerSeries.Reading || page.media.size >= 2 || (page.hasPendingGalleryMedia() && (page.post.mediaCount ?: 0) >= 2)
+
+internal fun viewerPlaysMotion(post: Post, mediaIndex: Int, kind: ViewerMediaKind, media: ImageRef, session: ViewerImageSession): Boolean =
+    session.moves(kind, media) || (mediaIndex == 0 && post.awaitsVideoStream)
+
+internal fun viewerTurnOffered(turnable: Boolean, playsMotion: Boolean): Boolean = turnable && !playsMotion
 
 internal class ViewerTapTracker {
     private var down = Offset.Zero
@@ -107,9 +114,10 @@ internal fun Modifier.viewerTapTracking(tracker: ViewerTapTracker, chromeVisible
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val pressed = event.changes.count { it.pressed }
+                val pointers = maxOf(event.changes.size, 1)
                 event.changes.firstOrNull { it.id == down.id }?.let { change ->
-                    change.historical.forEach { tracker.follow(it.position, maxOf(pressed, 1)) }
-                    tracker.follow(change.position, maxOf(pressed, 1))
+                    change.historical.forEach { tracker.follow(it.position, pointers) }
+                    tracker.follow(change.position, pointers)
                 }
             } while (pressed > 0)
             tracker.finish()
