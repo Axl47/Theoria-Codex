@@ -2,13 +2,14 @@ package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.ui.navigation.TrailRequest
-import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.map
 
 internal class KeptDeck(val request: ForYouFeedRequest, val posts: List<Post>)
 
-internal class PlannedLanes(val lanes: List<ForYouLane>, val snoozed: Set<ForYouLaneDialKey>)
+internal class PlanInputs(val request: ForYouFeedRequest, val revision: Int)
+
+internal class PlannedLanes(val lanes: List<ForYouLane>, val inputs: PlanInputs, val current: Boolean)
 
 internal fun ForYouFeedRequest.offers(post: Post): Boolean =
     post.id.source in availableSources && (selectedSource == null || post.id.source == selectedSource)

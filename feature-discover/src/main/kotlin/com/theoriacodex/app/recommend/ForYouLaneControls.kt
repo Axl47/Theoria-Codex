@@ -50,9 +50,9 @@ internal class ForYouLaneControls(
         observing = scope.launch {
             repository.observe(profileId).collect { next ->
                 dials = next
-                loaded.complete(Unit)
                 arm()
                 onChanged()
+                loaded.complete(Unit)
             }
         }
     }
