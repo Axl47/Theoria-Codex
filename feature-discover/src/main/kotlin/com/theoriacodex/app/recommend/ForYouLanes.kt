@@ -34,12 +34,16 @@ internal class ForYouLanesLoader(
         val sources = request.availableSources.filter { request.selectedSource == null || it == request.selectedSource }
             .inPresentationOrder()
         val profile = request.settings.activeProfileId
-        val blocked = request.settings.forYouBlacklistByProfile[profile].orEmpty()
-        val skipped = { seed: LaneSeed -> blocked.hidesSeed(seed.source, seed.tags) || seed.tags.matchesDial(seed.source, request.snoozed) }
-        val interests = interestSeeds(sources, profile, skipped)
-        val seeds = interests.ifEmpty { trendingSeeds(sources, skipped) }
-        val planned = seeds.inTurnBySource().take(LANE_LIMIT).map { (source, tags) -> lane(source, tags, request) }
-        codexLanes(request.codex, sources, skipped, request) + planned
+        val blocked = request.blocked()
+        val hiddenTag = { seed: LaneSeed -> blocked.hidesSeed(seed.source, seed.tags) }
+        val snoozed = { seed: LaneSeed -> seed.tags.matchesDial(seed.source, request.snoozed) }
+        val codex = codexLanes(request.codex, sources, { hiddenTag(it) || snoozed(it) }, request)
+        val owned = codex.mapTo(mutableSetOf()) { it.queryKey() }
+        val interests = interestSeeds(sources, profile, hiddenTag)
+        val seeds = interests.ifEmpty { trendingSeeds(sources, hiddenTag) }
+        val planned = seeds.filterNot { LaneKey(it.source, it.tags.mapTo(mutableSetOf(), ::normalizeMatchToken)) in owned }
+            .inTurnBySource().take(LANE_LIMIT).filterNot(snoozed).map { (source, tags) -> lane(source, tags, request) }
+        codex + planned
     }
 
     private suspend fun codexLanes(
@@ -121,6 +125,10 @@ internal class ForYouLanesLoader(
 }
 
 private data class LaneSeed(val source: SourceKey, val tags: List<String>)
+
+private data class LaneKey(val source: SourceKey, val tags: Set<String>)
+
+private fun ForYouLane.queryKey() = LaneKey(source, tags.mapTo(mutableSetOf(), ::normalizeMatchToken))
 
 private fun List<LaneSeed>.inTurnBySource(): List<LaneSeed> {
     val groups = groupBy { it.source }.values.toList()

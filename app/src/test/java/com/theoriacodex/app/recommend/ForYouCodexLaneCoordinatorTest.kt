@@ -38,6 +38,17 @@ class ForYouCodexLaneCoordinatorTest {
         assertNull(service.takeCodexSeed(profile))
     }
 
+    @Test fun `a launch is visible to a watcher and taking it clears it`() {
+        val service = coordinator()
+        assertNull(service.codexSeeds.value)
+
+        service.launchCodexLane(seed(tags = arrayOf("fox")))
+        assertEquals("fox", service.codexSeeds.value?.codexId)
+
+        service.takeCodexSeed(profile)
+        assertNull(service.codexSeeds.value)
+    }
+
     @Test fun `a seed for another profile is discarded and not kept for later`() {
         val service = coordinator()
         service.launchCodexLane(seed(profileId = "someone else", tags = arrayOf("fox")))

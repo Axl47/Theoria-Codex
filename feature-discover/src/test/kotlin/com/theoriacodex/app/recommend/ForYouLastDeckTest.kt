@@ -7,10 +7,13 @@ import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouVerdict
 import com.theoriacodex.data.repository.ForYouVerdictKind
 import com.theoriacodex.data.repository.ForYouVerdictRepository
+import com.theoriacodex.data.repository.ForYouLaneDialKey
+import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +39,8 @@ class ForYouLastDeckTest {
     private val verdicts = InMemoryForYouVerdictRepository()
     private val trails = FakeTrails()
     private val reconnections = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val time = AtomicLong()
+    private val dials = InMemoryForYouLaneDialsRepository { time.get() }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -47,7 +52,9 @@ class ForYouLastDeckTest {
     }
 
     private fun owner(environment: ForYouEnvironment = deckEnvironment(), verdicts: ForYouVerdictRepository = this.verdicts) =
-        ForYouDeckViewModel(engine, deckWiring(writeScope, trails, verdicts = verdicts, reconnections = reconnections)).also { it.synchronize(environment) }
+        ForYouDeckViewModel(
+            engine, deckWiring(writeScope, trails, verdicts = verdicts, reconnections = reconnections, clock = time::incrementAndGet, dials = dials),
+        ).also { it.synchronize(environment) }
 
     private val ForYouDeckViewModel.posts get() = levels.value.last().feed.value.posts
     private val ForYouDeckViewModel.current get() = checkNotNull(levels.value.last().deck.state.value.current)
@@ -199,10 +206,57 @@ class ForYouLastDeckTest {
         assertEquals(undecided.ids(), next.posts.ids())
     }
 
+    private suspend fun snooze(tag: String) =
+        dials.update(DIAL_PROFILE) { it.copy(snoozedUntil = mapOf(ForYouLaneDialKey.of(DECK_SOURCE, tag) to NEXT_MIDNIGHT)) }
+
+    @Test fun `a snooze that lands while the remembered deck is being read keeps the cards from painting (ADR 0248)`() = runTest {
+        leftUndecided()
+        engine.readGate = CompletableDeferred()
+        val next = owner()
+
+        snooze("c")
+        checkNotNull(engine.readGate).complete(Unit)
+
+        assertTrue(next.posts.isEmpty())
+    }
+
+    @Test fun `a snooze that ends while the remembered deck is being read lets the cards paint (ADR 0248)`() = runTest {
+        val undecided = leftUndecided()
+        snooze("c")
+        engine.readGate = CompletableDeferred()
+        val next = owner()
+
+        dials.update(DIAL_PROFILE) { it.copy(snoozedUntil = emptyMap()) }
+        checkNotNull(engine.readGate).complete(Unit)
+
+        assertEquals(undecided.ids(), next.posts.ids())
+    }
+
+    @Test fun `snoozing a lane withdraws the remembered cards, which have no lane, and Reset gives them back (ADR 0248)`() {
+        val undecided = leftUndecided()
+        val next = owner()
+        checkNotNull(lanes.planGate).complete(Unit)
+        val remembered = undecided.map { it.id }.toSet()
+        assertTrue(next.posts.map { it.id }.containsAll(remembered))
+
+        next.snooze(laneId("b"))
+        assertTrue(next.posts.none { it.id in remembered })
+        assertTrue(next.levels.value.last().deck.state.value.current?.id !in remembered)
+
+        next.warmLanes()
+        assertTrue(next.posts.map { it.id }.containsAll(remembered))
+        assertTrue(next.levels.value.last().deck.state.value.elsewhere.none { it in remembered })
+    }
+
     private class DeckKeepingEngine(private val lanes: FakeForYouEngine) : ForYouRouteEngine by lanes {
         private val decks = mutableMapOf<String, List<Post>>()
 
-        override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = decks[request.deckKey()].orEmpty()
+        var readGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> {
+            readGate?.await()
+            return decks[request.deckKey()].orEmpty()
+        }
 
         override suspend fun rememberDeck(request: ForYouFeedRequest, posts: List<Post>) {
             decks[request.deckKey()] = posts

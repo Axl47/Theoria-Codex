@@ -16,13 +16,18 @@ class CodexLaneTasteTest {
 
     private fun ids(posts: List<Post>) = posts.map { it.id.sourcePostId.substringAfterLast('-').toInt() }
 
-    private fun likeness(delayMs: Long = 0, fail: Boolean = false, best: (Int) -> List<Float>?) = object : PictureLikeness by PictureLikeness.None {
+    private fun likeness(
+        delayMs: Long = 0,
+        fail: Boolean = false,
+        delayFor: (Int) -> Long = { delayMs },
+        best: (Int) -> List<Float>?,
+    ) = object : PictureLikeness by PictureLikeness.None {
         val asked = mutableListOf<Int>()
 
         override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> {
             val index = ids(posts).single()
             asked += index
-            delay(delayMs)
+            delay(delayFor(index))
             check(!fail)
             return best(index)?.let { mapOf("codex" to it) }.orEmpty()
         }
@@ -57,6 +62,26 @@ class CodexLaneTasteTest {
 
         assertEquals(ids(page), ids(ordered))
         assertEquals(TASTE_BOUND_MS, testScheduler.currentTime)
+    }
+
+    @Test fun `scores already read when the bound runs out still order the page`() = runTest {
+        val scores = mapOf(0 to 0.82f, 1 to 0.80f, 2 to 0.95f)
+        val slowAfterThree = likeness(delayFor = { if (it < 3) 1_000L else 10_000L }) { scores[it]?.let(::listOf) }
+
+        val ordered = codexLane.tasteOrdered(slowAfterThree, page)
+
+        assertEquals(listOf(2, 0, 1, 3, 4), ids(ordered))
+        assertEquals(TASTE_BOUND_MS, testScheduler.currentTime)
+    }
+
+    @Test fun `the budget goes to posts the deck could still deal`() = runTest {
+        val long = List(20) { lanePost("fox", 0, it) }
+        val judge = likeness { index -> listOf(if (index == 14) 0.95f else 0.8f) }
+
+        val ordered = codexLane.tasteOrdered(judge, long, eligible = { ids(listOf(it)).single() >= 5 })
+
+        assertEquals((5..16).toList(), judge.asked)
+        assertEquals(listOf(14) + (5..13).toList() + (15..16).toList() + (0..4).toList() + (17..19).toList(), ids(ordered).let { it })
     }
 
     @Test fun `only the first twelve posts are judged and the rest follow unchanged`() = runTest {

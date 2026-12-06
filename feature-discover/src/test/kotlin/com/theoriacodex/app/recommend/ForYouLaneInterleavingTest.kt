@@ -55,7 +55,6 @@ class ForYouLaneInterleavingTest {
         private val held = mutableSetOf<String>()
         private val owner = ForYouDeckViewModel(engine, deckWiring(writeScope, actions = actions, clock = { now }, dials = dials))
         private val log = mutableListOf<String>()
-        private var pending: String? = null
         private var active: String? = null
         private var synced: String? = null
         private var snoozedCodexTag = false
@@ -65,13 +64,7 @@ class ForYouLaneInterleavingTest {
         }
 
         private fun synchronize() {
-            val taken = pending?.takeIf { it == profile }
-            pending = null
-            active = when {
-                taken != null -> taken
-                synced != profile -> null
-                else -> active
-            }
+            if (synced != profile) active = null
             synced = profile
             val settings = AppSettings().copy(
                 activeProfileId = profile,
@@ -135,8 +128,8 @@ class ForYouLaneInterleavingTest {
                 }
                 13 -> act("fail next dial") { dials.failing = true }
                 14 -> act("launch codex lane") {
-                    pending = profile
                     engine.pendingSeed = CodexLaneSeed(profile, "fox", CODEX_NAME, listOf(CodexLaneTag(DECK_SOURCE, CODEX_TAG)))
+                    active = profile
                 }
             }
         }

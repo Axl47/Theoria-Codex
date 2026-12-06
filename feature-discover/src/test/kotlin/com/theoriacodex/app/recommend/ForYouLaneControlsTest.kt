@@ -9,6 +9,7 @@ import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
 import java.io.IOException
@@ -47,6 +48,7 @@ internal fun Post.lane(): String = id.sourcePostId.substringBefore('-')
 
 internal class FlakyDials(private val inner: ForYouLaneDialsRepository) : ForYouLaneDialsRepository by inner {
     var failing = false
+    var dropping = false
     var gate: CompletableDeferred<Unit>? = null
 
     override fun observe(profileId: String): Flow<ForYouLaneDials> = flow {
@@ -55,6 +57,7 @@ internal class FlakyDials(private val inner: ForYouLaneDialsRepository) : ForYou
     }
 
     override suspend fun update(profileId: String, transform: (ForYouLaneDials) -> ForYouLaneDials) {
+        if (dropping) return
         if (failing) {
             failing = false
             throw IOException("disk full")
@@ -89,6 +92,9 @@ class ForYouLaneControlsTest {
     private val ForYouDeckViewModel.deck get() = top.deck.state.value
     private val ForYouDeckViewModel.current get() = checkNotNull(deck.current)
     private val ForYouDeckViewModel.labels get() = state.value.lanes.map(ForYouLaneChoice::label)
+
+    private suspend fun snoozeAtStart(tag: String) =
+        dials.update(DIAL_PROFILE) { it.copy(snoozedUntil = it.snoozedUntil + (dialKey(tag) to NEXT_MIDNIGHT)) }
 
     private fun ForYouDeckViewModel.skip(count: Int) = repeat(count) { top.deck.decide(TriageChoice.Skip, current.id) }
 
@@ -266,5 +272,96 @@ class ForYouLaneControlsTest {
         assertEquals("Couldn't save", owner.messages.first())
         assertEquals(listOf("a", "b", "c"), owner.labels)
         assertEquals("b-0-0", owner.posts[1].id.sourcePostId)
+    }
+
+    @Test fun `Reset while the lanes are being planned still brings the snoozed lane into the Mix (ADR 0248)`() = runTest {
+        engine.tags = listOf("b")
+        snoozeAtStart("b")
+        engine.planGate = CompletableDeferred()
+        val owner = owner()
+
+        owner.warmLanes()
+        checkNotNull(engine.planGate).complete(Unit)
+
+        assertEquals(listOf("b"), owner.labels)
+        assertEquals("b", owner.current.lane())
+    }
+
+    @Test fun `Reset on No recommendations rebuilds even when the dial write changes nothing`() = runTest {
+        engine.tags = listOf("b")
+        snoozeAtStart("b")
+        val owner = owner()
+        assertEquals(ForYouMixState.NoLanes, owner.state.value.mix)
+
+        now = NEXT_MIDNIGHT
+        dials.dropping = true
+        owner.warmLanes()
+
+        assertEquals(listOf("b"), owner.labels)
+    }
+
+    @Test fun `a snooze ends at local midnight on an open Mix without any other event (ADR 0248)`() = runTest {
+        val owner = owner()
+        owner.snooze(laneId("b"))
+        assertEquals(listOf("a", "c"), owner.labels)
+
+        now = NEXT_MIDNIGHT
+        testScheduler.advanceTimeBy(NEXT_MIDNIGHT - NOON)
+        testScheduler.runCurrent()
+
+        assertEquals(listOf("a", "b", "c"), owner.labels)
+        assertTrue(owner.posts.any { it.lane() == "b" })
+    }
+
+    @Test fun `a lane restore that fails keeps the wake for the next event (ADR 0248)`() = runTest {
+        snoozeAtStart("b")
+        val owner = owner()
+        assertEquals(listOf("a", "c"), owner.labels)
+
+        engine.failLanes = true
+        owner.warmLanes()
+        assertEquals(listOf("a", "c"), owner.labels)
+
+        engine.failLanes = false
+        owner.showLess(laneId("a"))
+        assertEquals(listOf("a", "c", "b"), owner.labels)
+    }
+
+    @Test fun `a snoozed lane's undecided cards leave the deck and the grid and the same cards come back on Reset (ADR 0248)`() {
+        val owner = owner(deckEnvironment(grid = true))
+        owner.skip(1)
+        val ofB = owner.deck.posts.drop(owner.deck.index).filter { it.lane() == "b" }.mapTo(mutableSetOf()) { it.id }
+        assertEquals("b", owner.current.lane())
+        assertTrue(ofB.size > 1)
+
+        owner.snooze(laneId("b"))
+        assertTrue(owner.deck.elsewhere.containsAll(ofB))
+        assertTrue(owner.posts.none { it.id in ofB })
+        assertNotEquals("b", owner.current.lane())
+
+        owner.warmLanes()
+        assertTrue(owner.deck.elsewhere.none { it in ofB })
+        assertTrue(owner.posts.map { it.id }.containsAll(ofB))
+        val upcoming = mutableListOf<PostId>()
+        repeat(20) {
+            owner.deck.current?.let { card ->
+                upcoming += card.id
+                owner.top.deck.decide(TriageChoice.Skip, card.id)
+            }
+        }
+        assertTrue(upcoming.containsAll(ofB))
+    }
+
+    @Test fun `hiding the only lane's tag and showing it again leaves its undecided cards in the deck`() {
+        engine.tags = listOf("x+a")
+        val owner = owner()
+        val first = owner.current.id
+
+        owner.synchronize(deckEnvironment(hiding("a")))
+        assertEquals(ForYouMixState.NoLanes, owner.state.value.mix)
+        owner.synchronize(deckEnvironment())
+
+        assertEquals(first, owner.current.id)
+        assertTrue(first in owner.posts.map { it.id })
     }
 }

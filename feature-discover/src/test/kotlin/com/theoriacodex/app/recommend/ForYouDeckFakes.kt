@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.getAndUpdate
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
@@ -82,9 +83,15 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
     val planned = mutableListOf<ForYouFeedRequest>()
     var builds = 0
     var lastDeck: List<Post> = emptyList()
-    var pendingSeed: CodexLaneSeed? = null
+    override val codexSeeds = MutableStateFlow<CodexLaneSeed?>(null)
 
-    override fun takeCodexSeed(profileId: String): CodexLaneSeed? = pendingSeed.also { pendingSeed = null }?.takeIf { it.profileId == profileId }
+    var pendingSeed: CodexLaneSeed?
+        get() = codexSeeds.value
+        set(seed) {
+            codexSeeds.value = seed
+        }
+
+    override fun takeCodexSeed(profileId: String): CodexLaneSeed? = codexSeeds.getAndUpdate { null }?.takeIf { it.profileId == profileId }
 
     override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = lastDeck
 

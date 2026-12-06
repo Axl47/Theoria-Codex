@@ -7,14 +7,17 @@ import com.theoriacodex.data.repository.ForYouLaneDials
 import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal class ForYouLaneControls(
@@ -23,29 +26,56 @@ internal class ForYouLaneControls(
     private val hidden: () -> List<ForYouBlacklistEntry>,
     private val scope: CoroutineScope,
     private val onWriteFailed: () -> Unit,
+    private val onChanged: () -> Unit,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) {
-    var dials: ForYouLaneDials? = null
-    private var lastSnoozed = emptySet<ForYouLaneDialKey>()
-    private val gone = MutableStateFlow(emptySet<String>())
+    private var dials: ForYouLaneDials? = null
+    private var loaded = CompletableDeferred<Unit>()
+    private var observing: Job? = null
+    private var expiry: Job? = null
+    private var armedFor: Long? = null
+    private var tracked = emptySet<ForYouLaneDialKey>()
+    private var passedOver = emptySet<PostId>()
+    private val gone = MutableStateFlow(emptySet<PostId>())
 
-    val snoozedLanes: StateFlow<Set<String>> = gone.asStateFlow()
+    val withdrawn: StateFlow<Set<PostId>> = gone.asStateFlow()
 
     fun snoozed(): Set<ForYouLaneDialKey> = dials?.snoozedAt(clock()).orEmpty()
 
     fun suppresses(lane: ForYouLane, snoozed: Set<ForYouLaneDialKey> = snoozed()): Boolean =
         hidden().hidesSeed(lane.source, lane.tags) || lane.tags.matchesDial(lane.source, snoozed)
 
-    suspend fun read(profileId: String): ForYouLaneDials = repository.observe(profileId).first().also { if (dials == null) dials = it }
-
-    fun forget() {
+    fun watch(profileId: String) {
+        observing?.cancel()
         dials = null
-        lastSnoozed = emptySet()
+        loaded = CompletableDeferred()
+        reset()
+        observing = scope.launch {
+            repository.observe(profileId).collect { next ->
+                dials = next
+                loaded.complete(Unit)
+                arm()
+                onChanged()
+            }
+        }
     }
 
-    fun woke(): Set<ForYouLaneDialKey> {
-        val snoozed = snoozed()
-        return (lastSnoozed - snoozed).also { lastSnoozed = snoozed }
+    suspend fun ready() = loaded.await()
+
+    fun reset() {
+        tracked = emptySet()
+        passedOver = emptySet()
+        gone.value = emptySet()
+    }
+
+    fun planned(snoozed: Set<ForYouLaneDialKey>) {
+        tracked = snoozed
+    }
+
+    fun woke(): Set<ForYouLaneDialKey> = tracked - snoozed()
+
+    fun restored(woke: Set<ForYouLaneDialKey>) {
+        tracked -= woke
     }
 
     fun reconcile(mix: ForYouMix, deck: TriageDeck): Set<ForYouLaneDialKey> {
@@ -53,18 +83,20 @@ internal class ForYouLaneControls(
         val softened = dials?.showLess.orEmpty()
         mix.baseWeights = mix.every.associate { it.origin.laneId to baseWeight(it.lane, softened) }.filterValues { it != 1.0 }
         mix.hideLanes { suppresses(it, snoozed) }
-        gone.value = mix.every.filter { it.lane.tags.matchesDial(it.lane.source, snoozed) }.mapTo(mutableSetOf()) { it.origin.laneId }
-        passOver(mix, deck)
-        return woke()
+        gone.value = withdrawnFrom(mix, snoozed)
+        passOver(deck)
+        return woke().also { tracked += snoozed }
     }
 
-    fun passOver(mix: ForYouMix, deck: TriageDeck) {
-        val ids = mix.released.filter { post -> mix.lanes.isEmpty() || laneOf(mix, post) in gone.value }.mapTo(mutableSetOf(), Post::id)
+    fun passOver(deck: TriageDeck) {
         val state = deck.state.value
-        if (ids.any { it !in state.elsewhere || it == state.restored }) deck.passOver(ids, forgetUndo = false)
+        val woken = passedOver - gone.value
+        if (woken.isNotEmpty()) deck.reinstate(woken)
+        val ahead = state.posts.drop(state.index).mapTo(mutableSetOf(), Post::id)
+        val fresh = gone.value.filterTo(mutableSetOf()) { it in ahead && (it !in state.elsewhere || it == state.restored) }
+        if (fresh.isNotEmpty()) deck.passOver(fresh, forgetUndo = false)
+        passedOver = passedOver - woken + fresh
     }
-
-    fun hides(mix: ForYouMix?, post: Post, snoozed: Set<String>): Boolean = mix != null && laneOf(mix, post) in snoozed
 
     fun showLess(profileId: String, lane: ForYouLane) = write(profileId) { it.copy(showLess = it.showLess + lane.anchor()) }
 
@@ -85,7 +117,32 @@ internal class ForYouLaneControls(
         }
     }
 
-    private fun laneOf(mix: ForYouMix, post: Post): String? = (mix.origins[post.id] as? DeckOrigin.Lane)?.laneId
+    private fun arm(after: Long = Long.MIN_VALUE) {
+        val next = dials?.snoozedUntil?.values?.filter { it > maxOf(clock(), after) }?.minOrNull()
+        if (next == armedFor && expiry?.isActive == true) return
+        expiry?.cancel()
+        armedFor = next
+        expiry = next?.let { until ->
+            scope.launch {
+                delay((until - clock()).coerceAtLeast(1))
+                expiry = null
+                arm(after = until)
+                onChanged()
+            }
+        }
+    }
+
+    private fun withdrawnFrom(mix: ForYouMix, snoozed: Set<ForYouLaneDialKey>): Set<PostId> {
+        if (snoozed.isEmpty()) return emptySet()
+        val lanes = mix.every.filter { it.lane.tags.matchesDial(it.lane.source, snoozed) }.mapTo(mutableSetOf()) { it.origin.laneId }
+        return mix.released.filter { post ->
+            when (val origin = mix.origins[post.id]) {
+                null -> true
+                is DeckOrigin.Lane -> mix.lanes.isEmpty() || origin.laneId in lanes
+                else -> mix.lanes.isEmpty()
+            }
+        }.mapTo(mutableSetOf(), Post::id)
+    }
 
     private fun baseWeight(lane: ForYouLane, softened: Set<ForYouLaneDialKey>): Double =
         (if (lane.codexId != null) CODEX_LANE_WEIGHT else 1.0) * (if (lane.tags.matchesDial(lane.source, softened)) SHOW_LESS_WEIGHT else 1.0)

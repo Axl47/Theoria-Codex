@@ -4,6 +4,7 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.vision.PictureLikeness
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -149,6 +150,49 @@ class ForYouCodexLaneTest {
         val owner = owner(likeness).also { it.synchronize(deckEnvironment()) }
 
         assertEquals("x-0-3", owner.posts.first().id.sourcePostId)
+    }
+
+    @Test fun `a Codex launched while For You is already up is taken without another synchronize (ADR 0248)`() {
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+        assertEquals(listOf("a", "b"), owner.labels)
+
+        lanes.pendingSeed = seed(profileId = "someone else")
+        assertEquals(listOf("a", "b"), owner.labels)
+        assertNull(lanes.pendingSeed)
+
+        lanes.pendingSeed = seed()
+        assertEquals(listOf("Foxes", "a", "b"), owner.labels)
+        assertNull(lanes.pendingSeed)
+    }
+
+    @Test fun `two lanes of one Codex on one source tell their chips apart by tag, and the pill opens the tag with spaces`() {
+        lanes.pendingSeed = CodexLaneSeed(profile, "fox", "Foxes", listOf(CodexLaneTag(DECK_SOURCE, "red_fox"), CodexLaneTag(DECK_SOURCE, "snow")))
+        trails.tag = listOf(testPost(DECK_SOURCE, "t-1"))
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+
+        assertEquals(listOf("Foxes · red fox", "Foxes · snow", "a", "b"), owner.labels)
+
+        owner.focusLane("codex:fox:${DECK_SOURCE.id}:red_fox")
+
+        assertEquals(listOf("Mix", "red fox"), owner.levels.value.map(ForYouLevel::label))
+    }
+
+    @Test fun `a page ordered while its tag gets hidden is not accepted with that tag's posts (ADR 0248)`() {
+        lanes.pendingSeed = seed()
+        val gate = CompletableDeferred<Unit>()
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> {
+                gate.await()
+                return emptyMap()
+            }
+        }
+        val owner = owner(likeness).also { it.synchronize(deckEnvironment()) }
+
+        owner.synchronize(deckEnvironment(hiding("x")))
+        gate.complete(Unit)
+        owner.synchronize(deckEnvironment())
+
+        assertTrue(owner.posts.none { it.id.sourcePostId.startsWith("x-0-") })
     }
 
     private class RememberingEngine(private val lanes: FakeForYouEngine) : ForYouRouteEngine by lanes {
