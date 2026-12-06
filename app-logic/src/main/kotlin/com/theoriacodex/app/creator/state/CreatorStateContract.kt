@@ -156,15 +156,7 @@ fun CreatorUiState.reduce(action: CreatorAction): CreatorTransition = when (acti
         }
     }
     CreatorAction.Reconnected -> reconnected()
-    CreatorAction.SourceUnavailable -> CreatorTransition(
-        failed(
-            if (merged) "Creator browsing is not available for the linked profiles."
-            else "Creator browsing is not available for ${creator?.source?.id?.lowercase()}.",
-            CreatorFailureReason.UNSUPPORTED_SOURCE,
-            clearResults = true,
-            failedMembers = members.mapTo(mutableSetOf()) { it.followKey() },
-        ).copy(parkedFeeds = emptyMap())
-    )
+    CreatorAction.SourceUnavailable -> sourceUnavailable()
     is CreatorAction.OpenResult -> openResult(action)
     is CreatorAction.OpenRelatedResult -> openRelatedResult(action)
     CreatorAction.Back -> CreatorTransition(this, CreatorEffect.NavigateBack)
@@ -176,6 +168,16 @@ fun CreatorUiState.reduce(action: CreatorAction): CreatorTransition = when (acti
     }
     is CreatorAction.RequestCancelled -> cancelled(action)
 }
+
+private fun CreatorUiState.sourceUnavailable() = CreatorTransition(
+    failed(
+        if (merged) "Creator browsing is not available for the linked profiles."
+        else "Creator browsing is not available for ${creator?.source?.id?.lowercase()}.",
+        CreatorFailureReason.UNSUPPORTED_SOURCE,
+        clearResults = true,
+        failedMembers = members.mapTo(mutableSetOf()) { it.followKey() },
+    ).copy(parkedFeeds = emptyMap())
+)
 
 private fun CreatorUiState.reconnected(): CreatorTransition {
     if (creator == null || isRefreshing || isPaging) return unchanged()
