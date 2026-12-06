@@ -685,21 +685,7 @@ internal class DefaultTheoriaAppContainer(
                 }
             }
         }
-        if (checksScheduling == null) {
-            checksScheduling = durableStoreScope.launch {
-                val anySeries = series?.repository?.observeHasFollowed() ?: flowOf(false)
-                keepSeriesUpdatesScheduled(
-                    appContext,
-                    anythingToCheck(anySeries, settingsRepository.observeSettings(), savedSearches.observeSavedSearches()),
-                    settingsRepository.observeSettings(),
-                )
-            }
-            durableStoreScope.launch {
-                runCatchingPreservingCancellation {
-                    observeUnitIds().collect { units -> data.unitAlerts.sync(units, System.currentTimeMillis()) }
-                }.onFailure { Diagnostics.report("checks", "Unit alerts stopped following the followed items", it) }
-            }
-        }
+        startBackgroundChecks()
         durableStoreScope.launch {
             runCatchingPreservingCancellation { keepLibraryPicturesScheduled(appContext, pictures) }
                 .onFailure { Diagnostics.report("similarity", "The Library's picture indexing could not be scheduled", it) }
@@ -707,6 +693,23 @@ internal class DefaultTheoriaAppContainer(
         durableStoreScope.launch {
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
+        }
+    }
+
+    private fun startBackgroundChecks() {
+        if (checksScheduling != null) return
+        checksScheduling = durableStoreScope.launch {
+            val anySeries = series?.repository?.observeHasFollowed() ?: flowOf(false)
+            keepSeriesUpdatesScheduled(
+                appContext,
+                anythingToCheck(anySeries, settingsRepository.observeSettings(), savedSearches.observeSavedSearches()),
+                settingsRepository.observeSettings(),
+            )
+        }
+        durableStoreScope.launch {
+            runCatchingPreservingCancellation {
+                observeUnitIds().collect { units -> data.unitAlerts.sync(units, System.currentTimeMillis()) }
+            }.onFailure { Diagnostics.report("checks", "Unit alerts stopped following the followed items", it) }
         }
     }
 
