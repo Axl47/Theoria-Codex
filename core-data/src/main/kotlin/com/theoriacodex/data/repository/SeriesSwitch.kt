@@ -91,14 +91,16 @@ class EntryMatcher(own: List<SeriesEntry>, private val candidates: List<SeriesEn
     private val candidatesByNumber = candidates.filter { it.number != null }.groupBy { it.number }
 
     fun match(entry: SeriesEntry): SeriesEntry? {
-        val sameNumber = entry.number?.let(candidatesByNumber::get).orEmpty()
+        val sameNumber = entry.number?.let(candidatesByNumber::get).orEmpty().filter { it.season == entry.season }
+        if (entry.season != null && sameNumber.size > 1) return null
         return sameNumber.firstOrNull { sameRelease(entry, it) } ?: sameNumber.firstOrNull() ?: sameName(entry)
     }
 
     fun sameName(entry: SeriesEntry): SeriesEntry? {
         val key = matchKey(entry.name).ifEmpty { return null }
         if (ownNames[key] != 1) return null
-        return candidatesByName[key]?.singleOrNull()?.takeIf { entry.number == null || it.number == null }
+        val named = candidatesByName[key].orEmpty().filter { it.season == entry.season }
+        return named.singleOrNull()?.takeIf { entry.number == null || it.number == null }
     }
 }
 

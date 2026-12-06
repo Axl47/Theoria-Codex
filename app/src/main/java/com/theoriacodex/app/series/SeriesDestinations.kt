@@ -202,6 +202,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
             chapterPreferences = chapterPreferences,
             link = link,
             shelves = series.shelves,
+            savedState = createSavedStateHandle(),
         )
     }
     val switchSource = viewModel {

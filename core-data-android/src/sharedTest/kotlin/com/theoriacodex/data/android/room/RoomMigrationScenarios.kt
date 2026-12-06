@@ -33,6 +33,7 @@ object RoomMigrationScenarios {
         23 to ::pageOffsetsArriveEmpty,
         24 to ::previewFailuresArriveEmpty,
         25 to ::groupsAndLayoutsArriveEmpty,
+        26 to ::seasonsArriveEmpty,
     )
 
     fun verdictsAndSignaturesArrive(helper: MigrationTestHelper) {
@@ -164,6 +165,10 @@ object RoomMigrationScenarios {
 
     fun groupsAndLayoutsArriveEmpty(helper: MigrationTestHelper) = step(helper, 25, SERIES_TABLES, { seedSeries() }) { table, row ->
         if (table == "series") row + ("preferred_group" to null) + ("page_layout" to null) else row
+    }
+
+    fun seasonsArriveEmpty(helper: MigrationTestHelper) = step(helper, 26, SERIES_TABLES, { seedSeries() }) { table, row ->
+        if (table == "series_entries") row + ("season" to null) else row
     }
 
     private fun step(

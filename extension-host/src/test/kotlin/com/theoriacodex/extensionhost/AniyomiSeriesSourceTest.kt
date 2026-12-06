@@ -353,24 +353,67 @@ class AniyomiSeriesSourceTest {
     }
 
     @Test
-    fun `an anime whose details group it into seasons is refused unwrapped, whatever its listing said (ADR 0055, 0064)`() = runBlocking {
-        val source = ServerSource(listing = listOf(anime("/a/1", "Grouped")), details = { SAnime.create().apply { fetch_type = FetchType.Seasons } })
-        val warm = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
-        val opened = warm.details(warm.popular(1).series.single())
-        assertEquals("Seasons aren't supported yet", assertFailsWith<UnsupportedEntriesException> { warm.entries(opened, emptyList()) }.message)
+    fun `a season-grouped anime lists every season newest first, each episode addressed and named within its season (ADR 0256)`() = runBlocking {
+        val first = SEpisode.create().apply { url = "/e/1"; name = "Episode 1"; episode_number = 1f }
+        val reused = SEpisode.create().apply { url = "/e/1"; name = "Episode 1"; episode_number = 1f }
+        val source = ServerSource(
+            listing = listOf(anime("/a/1", "Show")),
+            details = { SAnime.create().apply { fetch_type = FetchType.Seasons } },
+            seasons = listOf(season("/s/1", "Part", 1.0), season("/s/2", "Part", 2.0), season("/s/0", " ", 0.0)),
+            episodesOf = { season -> mapOf("/s/1" to listOf(first), "/s/2" to listOf(reused))[season.url].orEmpty() },
+        )
+        val series = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
+
+        val entries = series.entries(series.details(series.popular(1).series.single()), emptyList()).entries
+
+        assertEquals(
+            listOf(SeriesEntry("/s/2\n/e/1", "Episode 1", 1f, season = "Part (2)"), SeriesEntry("/s/1\n/e/1", "Episode 1", 1f, season = "Part")),
+            entries,
+        )
         assertEquals(1, source.detailsAsked)
+        series.media(entries.last())
+        assertSame(first, source.serversAskedFor.single())
+        AniyomiSeriesSource(source, HostServices(ExtensionImages())).media(entries.first())
+        assertEquals(listOf("/e/1", "Episode 1"), source.serversAskedFor.last().let { listOf(it.url, it.name) })
+    }
 
-        warm.popular(1)
-        assertFailsWith<UnsupportedEntriesException> { warm.entries(opened, emptyList()) }
-        assertEquals(1, source.detailsAsked)
+    @Test
+    fun `a season that fails keeps its stored episodes, and the refresh fails only when every season does (ADR 0256)`() = runBlocking {
+        var down = setOf("/s/1")
+        val source = ServerSource(
+            details = { SAnime.create().apply { fetch_type = FetchType.Seasons } },
+            seasons = listOf(season("/s/1", "One", 1.0), season("/s/2", "Two", 2.0)),
+            episodesOf = { season -> if (season.url in down) throw IOException("down") else listOf(SEpisode.create().apply { url = "/e/new"; name = "New" }) },
+        )
+        val series = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
+        val show = Series(SeriesId(series.key, "/a/1"), "Show")
+        val stored = listOf(SeriesEntry("/s/1\n/e/old", "Old", season = "Before"), SeriesEntry("/s/10\n/e/other", "Other"))
 
-        val searched = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
-        assertFailsWith<UnsupportedEntriesException> { searched.entries(searched.popular(1).series.single(), emptyList()) }
-        assertEquals(2, source.detailsAsked)
+        assertEquals(
+            listOf(SeriesEntry("/s/2\n/e/new", "New", season = "Two"), SeriesEntry("/s/1\n/e/old", "Old", season = "One")),
+            series.entries(show, stored).entries,
+        )
+        down = setOf("/s/1", "/s/2")
+        assertFailsWith<SourceAdapterException> { series.entries(show, stored) }
+        Unit
+    }
 
-        val cold = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
-        assertFailsWith<UnsupportedEntriesException> { cold.entries(Series(SeriesId(cold.key, "/a/1"), "Grouped"), emptyList()) }
-        assertEquals(3, source.detailsAsked)
+    @Test
+    fun `details decide grouping both ways, and a season that holds seasons is refused (ADR 0256)`() = runBlocking {
+        var grouping = FetchType.Seasons
+        val source = ServerSource(
+            listing = listOf(anime("/a/1", "Show").apply { fetch_type = FetchType.Seasons }),
+            details = { SAnime.create().apply { fetch_type = grouping } },
+            episodes = listOf(SEpisode.create().apply { url = "/e/1"; name = "Episode 1" }),
+            seasons = listOf(season("/s/1", "One", 1.0).apply { fetch_type = FetchType.Seasons }),
+        )
+        val grouped = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
+        val refused = assertFailsWith<UnsupportedEntriesException> { grouped.entries(Series(SeriesId(grouped.key, "/a/1"), "Show"), emptyList()) }
+        assertEquals("Seasons aren't supported yet", refused.message)
+
+        grouping = FetchType.Episodes
+        val flat = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
+        assertEquals(listOf("/e/1"), flat.entries(flat.popular(1).series.single(), emptyList()).entries.map { it.address })
     }
 
     @Test
@@ -408,6 +451,8 @@ class AniyomiSeriesSourceTest {
         it.title = title
     }
 
+    private fun season(url: String, title: String, number: Double) = anime(url, title).apply { season_number = number }
+
     private abstract inner class FakeAnimeSource : AnimeHttpSource() {
         override val name = "Fake"
         override val lang = "en"
@@ -424,13 +469,17 @@ class AniyomiSeriesSourceTest {
         private val addressOf: suspend (Video) -> String = { it.url },
         private val details: (SAnime) -> SAnime = { SAnime.create() },
         private val episodes: List<SEpisode> = emptyList(),
+        private val seasons: List<SAnime> = emptyList(),
+        private val episodesOf: suspend (SAnime) -> List<SEpisode> = { episodes },
     ) : FakeAnimeSource() {
         override val id = 7L
         var detailsAsked = 0
 
         override suspend fun getAnimeDetails(anime: SAnime): SAnime = details(anime).also { detailsAsked++ }
 
-        override suspend fun getEpisodeList(anime: SAnime): List<SEpisode> = episodes
+        override suspend fun getEpisodeList(anime: SAnime): List<SEpisode> = episodesOf(anime)
+
+        override suspend fun getSeasonList(anime: SAnime): List<SAnime> = seasons
 
         override suspend fun getPopularAnime(page: Int) = AnimesPage(listing, hasNextPage = false)
 

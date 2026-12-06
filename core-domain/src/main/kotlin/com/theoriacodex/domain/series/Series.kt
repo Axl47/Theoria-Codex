@@ -52,7 +52,10 @@ data class SeriesEntry(
     val translatorGroup: String? = null,
     val uploadedAtEpochMs: Long? = null,
     val memo: String? = null,
+    val season: String? = null,
 )
+
+val SeriesEntry.title: String get() = season?.let { "$it · $name" } ?: name
 
 const val MAX_MEMO_LENGTH = 8_192
 

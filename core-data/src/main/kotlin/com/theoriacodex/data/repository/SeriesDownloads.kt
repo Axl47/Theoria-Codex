@@ -18,6 +18,7 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.seriesKind
+import com.theoriacodex.domain.series.title
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -112,7 +113,7 @@ private fun entryPost(series: Series, entry: SeriesEntry, cover: String?, media:
     rawTags = emptyList(),
     authorName = null,
     createdAtEpochMs = entry.uploadedAtEpochMs,
-    title = "${series.title} · ${entry.name}",
+    title = "${series.title} · ${entry.title}",
     media = media,
     mediaCount = mediaCount,
     galleryLengthUnknown = media.isEmpty(),
@@ -226,10 +227,11 @@ class SeriesDownloads(
         if (schedule) scheduler.schedule(automatic)
     }
 
-    suspend fun download(id: SeriesId, choice: DownloadChoice) {
+    suspend fun download(id: SeriesId, choice: DownloadChoice, within: Set<String>? = null) {
         val series = repository.series(id) ?: return
         val present = removals.withLock { downloaded(id) } + lock.withLock { load(); queue.value.filter { it.series == id }.map { it.entry } }
-        download(id, chaptersToDownload(choice, series, repository.entries(id), present))
+        val entries = repository.entries(id).filter { within == null || it.entry.address in within }
+        download(id, chaptersToDownload(choice, series, entries, present))
     }
 
     suspend fun downloadNew(update: SeriesUpdate) {
@@ -248,10 +250,12 @@ class SeriesDownloads(
         emitAll(queue.map { chapters -> chapters.mapTo(HashSet()) { it.automatic } }.distinctUntilChanged())
     }
 
-    suspend fun delete(id: SeriesId, entry: String) = withContext(NonCancellable) {
+    suspend fun delete(id: SeriesId, entry: String) = delete(id, setOf(entry))
+
+    suspend fun delete(id: SeriesId, entries: Set<String>) = withContext(NonCancellable) {
         removals.withLock {
-            remove { it.series == id && it.entry == entry }
-            store.removeOwner(seriesOfflineOwner(id), PostId(id.source, entry))
+            remove { it.series == id && it.entry in entries }
+            entries.forEach { store.removeOwner(seriesOfflineOwner(id), PostId(id.source, it)) }
         }
     }
 
@@ -406,7 +410,7 @@ class SeriesDownloads(
 
     private suspend fun names(chapter: QueuedChapter): ChapterName {
         val series = repository.series(chapter.series)?.series?.title.orEmpty()
-        val name = repository.storedEntry(chapter.series, chapter.entry)?.entry?.name.orEmpty()
+        val name = repository.storedEntry(chapter.series, chapter.entry)?.entry?.title.orEmpty()
         return ChapterName(chapter.series, series, name)
     }
 

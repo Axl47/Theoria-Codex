@@ -1,6 +1,8 @@
 package com.theoriacodex.extensionhost
 
+import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.uniqueLabels
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntries
@@ -55,21 +57,33 @@ class AniyomiSeriesSource internal constructor(
 
     override suspend fun entries(series: Series, stored: List<SeriesEntry>): SeriesEntries {
         val anime = listedAnime[series.id.address]?.takeIf { it.initialized } ?: calls.calling { opened(anime(series)) }
-        if (anime.fetch_type == FetchType.Seasons) throw UnsupportedEntriesException(SEASONS_UNSUPPORTED)
-        return calls.calling {
-            val episodes = source.getEpisodeList(anime).map { episode ->
-                listedEpisodes[episode.url] = episode
-                extensionEntry(series.title, episode.url, episode.name, episode.episode_number, episode.scanlator, episode.date_upload)
+        if (anime.fetch_type != FetchType.Seasons) return SeriesEntries(calls.calling { episodes(series, anime, season = null) })
+        val seasons = calls.calling { source.getSeasonList(anime) }
+        if (seasons.any { it.fetch_type == FetchType.Seasons }) throw UnsupportedEntriesException(SEASONS_UNSUPPORTED)
+        val labels = uniqueLabels(seasons.map { runCatching { it.title }.getOrDefault("") }) { "Season $it" }
+        val failures = mutableListOf<Throwable>()
+        val entries = seasons.zip(labels).sortedByDescending { it.first.season_number }.flatMap { (season, label) ->
+            runCatchingExceptionsPreservingCancellation { calls.calling { episodes(series, season, label) } }.getOrElse { error ->
+                failures += error
+                stored.filter { it.address.startsWith(season.url + SEASON_SEPARATOR) }.map { it.copy(season = label) }
             }
-            SeriesEntries(episodes)
         }
+        if (seasons.isNotEmpty() && failures.size == seasons.size) throw failures.last()
+        return SeriesEntries(entries)
     }
+
+    private suspend fun episodes(series: Series, anime: SAnime, season: String?): List<SeriesEntry> =
+        source.getEpisodeList(anime).map { episode ->
+            val address = season?.let { anime.url + SEASON_SEPARATOR + episode.url } ?: episode.url
+            listedEpisodes[address] = episode
+            extensionEntry(series.title, address, episode.name, episode.episode_number, episode.scanlator, episode.date_upload).copy(season = season)
+        }
 
     override suspend fun media(entry: SeriesEntry): EntryMedia = mediaUpdates(entry).last()
 
     override fun mediaUpdates(entry: SeriesEntry): Flow<EntryMedia> = calls.flowing {
         val episode = listedEpisodes[entry.address] ?: SEpisode.create().apply {
-            url = entry.address
+            url = entry.address.substringAfter(SEASON_SEPARATOR)
             name = entry.name
             entry.number?.let { episode_number = it }
             scanlator = entry.translatorGroup
@@ -112,12 +126,13 @@ class AniyomiSeriesSource internal constructor(
         details.genre?.takeIf(String::isNotBlank)?.let { anime.genre = it }
         details.description?.takeIf(String::isNotBlank)?.let { anime.description = it }
         if (details.status != SAnime.UNKNOWN) anime.status = details.status
-        if (details.fetch_type == FetchType.Seasons) anime.fetch_type = FetchType.Seasons
+        anime.fetch_type = details.fetch_type
     }
 
     private fun SAnime.toSeries() = extensionSeries(SeriesId(key, url), title, thumbnail_url, author, genre, source.lang, description, status)
 
     internal companion object {
         const val SEASONS_UNSUPPORTED = "Seasons aren't supported yet"
+        const val SEASON_SEPARATOR = "\n"
     }
 }

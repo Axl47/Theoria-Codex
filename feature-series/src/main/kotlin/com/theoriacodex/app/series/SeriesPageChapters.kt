@@ -57,18 +57,15 @@ internal fun ChapterListHeader(
     visibleCount: Int,
     filterActive: Boolean,
     onOpenOptions: () -> Unit,
+    seasons: SeriesSeasons = SeriesSeasons(),
+    onSelectSeason: (String) -> Unit = {},
 ) {
     val label = if (visibleCount == totalCount) words.count(totalCount) else "$visibleCount of ${words.count(totalCount)}"
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+        SeasonHeaderLabel(label, seasons, onSelectSeason, Modifier.weight(1f))
         IconButton(onClick = onOpenOptions) {
             Icon(
                 imageVector = Icons.Default.FilterList,

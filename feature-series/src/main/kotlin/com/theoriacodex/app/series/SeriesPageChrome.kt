@@ -284,7 +284,7 @@ private fun SeriesDownloadMenu(
             }
             DropdownMenuItem(
                 text = { Text("Delete downloads") },
-                enabled = state.downloads.isNotEmpty(),
+                enabled = state.downloads.keys.any(state.seasons::holds),
                 onClick = { choose(onDeleteDownloads) },
             )
             val stored = state.stored
