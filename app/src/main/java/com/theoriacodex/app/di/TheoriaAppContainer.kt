@@ -146,6 +146,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.theoriacodex.app.checks.currentUnitIds
 import com.theoriacodex.app.checks.observeUnitIds
 import com.theoriacodex.app.series.anythingToCheck
 import com.theoriacodex.app.series.keepSeriesUpdatesScheduled
@@ -712,7 +713,7 @@ internal class DefaultTheoriaAppContainer(
         }
         durableStoreScope.launch {
             runCatchingPreservingCancellation {
-                observeUnitIds().collect { units -> data.unitAlerts.sync(units, System.currentTimeMillis()) }
+                observeUnitIds().collect { data.unitAlerts.sync(System.currentTimeMillis()) { currentUnitIds() } }
             }.onFailure { Diagnostics.report("checks", "Unit alerts stopped following the followed items", it) }
         }
     }

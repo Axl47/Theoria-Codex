@@ -20,10 +20,16 @@ import com.theoriacodex.domain.model.CreatorProfile
 internal val CreatorProfile.canFollow: Boolean get() = !uploadsQuery.isNullOrBlank()
 
 @Composable
-internal fun CreatorFollowButton(creator: CreatorProfile, followed: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun CreatorFollowButton(
+    creator: CreatorProfile,
+    followed: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    members: List<CreatorProfile> = listOf(creator),
+) {
     if (!creator.canFollow) return
     val slot = LocalUndoSlot.current
-    val offer = rememberUndoOffer(CreatorFollowAnchors.page(creator))
+    val offer = rememberUndoOffer(CreatorFollowAnchors.page(members))
     if (offer != null) {
         TextButton(
             onClick = { slot.act(offer) },

@@ -11,7 +11,12 @@ import com.theoriacodex.data.repository.CheckLanes
 import com.theoriacodex.data.repository.CreatorChecks
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.FollowedCreator
-import com.theoriacodex.data.repository.RemovedFollow
+import com.theoriacodex.data.repository.RemovedFollows
+import com.theoriacodex.data.repository.GroupFollowChange
+import com.theoriacodex.data.repository.linkCreators
+import com.theoriacodex.data.repository.toggleFollow
+import com.theoriacodex.data.repository.unfollowGroup
+import com.theoriacodex.data.repository.unlinkCreator
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.newPostsCheckDue
@@ -26,24 +31,28 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class CreatorFollowsViewModel(
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     private val registry: SourceAdapterRegistry,
 ) : ViewModel() {
     private val repository = CreatorFollowsRepository(settings)
     private val checks = CreatorChecks(repository, registry)
     val follows = repository.observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val aliases = settings.observeSettings().map { it.creatorAliases }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val mutableRefreshing = MutableStateFlow(false)
     val refreshing = mutableRefreshing.asStateFlow()
     private val mutableErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val errors = mutableErrors.asStateFlow()
-    private val mutableUnfollowed = MutableStateFlow<RemovedFollow?>(null)
+    private val mutableUnfollowed = MutableStateFlow<GroupFollowChange?>(null)
 
     val unfollowed = mutableUnfollowed.asStateFlow()
     private val messageChannel = Channel<String>(Channel.BUFFERED)
@@ -54,29 +63,41 @@ class CreatorFollowsViewModel(
     fun toggle(creator: CreatorProfile, posts: List<Post>, undo: UndoSlot) {
         viewModelScope.launch {
             runCatchingExceptionsPreservingCancellation {
-                if (repository.observe().first().any { it.creator.followKey() == creator.followKey() }) {
-                    unfollowWithUndo(creator, undo, CreatorFollowAnchors.page(creator))
-                } else repository.follow(creator, posts)
+                offerUndo(repository.toggleFollow(creator, posts), undo, CreatorFollowAnchors::page)
             }.onFailure { error -> messageChannel.send(error.message ?: "Could not update followed creator") }
+        }
+    }
+
+    fun link(base: CreatorProfile, other: CreatorProfile) {
+        viewModelScope.launch {
+            runCatchingExceptionsPreservingCancellation { repository.linkCreators(base, other) }
+                .onFailure { error -> messageChannel.send(error.message ?: "Could not link profiles") }
+        }
+    }
+
+    fun unlink(member: CreatorProfile) {
+        viewModelScope.launch {
+            runCatchingExceptionsPreservingCancellation { repository.unlinkCreator(member) }
+                .onFailure { messageChannel.send("Could not unlink profile") }
         }
     }
 
     fun unfollow(creator: CreatorProfile, undo: UndoSlot) {
         viewModelScope.launch {
             runCatchingExceptionsPreservingCancellation {
-                unfollowWithUndo(creator, undo, CreatorFollowAnchors.sheetRow(creator))
+                offerUndo(repository.unfollowGroup(creator), undo, CreatorFollowAnchors::sheetRow)
             }.onFailure { messageChannel.send("Could not unfollow creator") }
         }
     }
 
-    private suspend fun unfollowWithUndo(creator: CreatorProfile, undo: UndoSlot, anchor: UndoAnchor) {
-        val removed = repository.unfollow(creator) ?: return
-        mutableUnfollowed.value = removed
-        val offer = UndoOffer("Unfollowed ${creator.displayName}", anchor, onExpire = { mutableUnfollowed.compareAndSet(removed, null) }) {
+    private fun offerUndo(change: GroupFollowChange, undo: UndoSlot, anchor: (List<CreatorProfile>) -> UndoAnchor) {
+        val removed = change.removed ?: return
+        mutableUnfollowed.value = change
+        val offer = UndoOffer("Unfollowed ${change.members.first().displayName}", anchor(change.members), onExpire = { mutableUnfollowed.compareAndSet(change, null) }) {
             try { repository.restore(removed) }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { messageChannel.send("Could not follow creator again") }
-            finally { mutableUnfollowed.compareAndSet(removed, null) }
+            finally { mutableUnfollowed.compareAndSet(change, null) }
         }
         undo.offer(viewModelScope, offer)
     }

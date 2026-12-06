@@ -21,6 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -30,6 +33,8 @@ fun SecondaryScreenAppBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    subtitleAnnotated: AnnotatedString? = null,
+    subtitleDescription: String? = null,
     containerColor: Color = Color.Transparent,
     onTitleLongPress: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
@@ -68,9 +73,11 @@ fun SecondaryScreenAppBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!subtitle.isNullOrBlank()) {
+                val shownSubtitle = subtitleAnnotated ?: subtitle?.takeIf(String::isNotBlank)?.let(::AnnotatedString)
+                if (shownSubtitle != null) {
                     Text(
-                        text = subtitle,
+                        text = shownSubtitle,
+                        modifier = if (subtitleDescription == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = subtitleDescription },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

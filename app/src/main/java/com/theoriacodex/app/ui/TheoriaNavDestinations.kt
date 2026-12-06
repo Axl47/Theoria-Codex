@@ -90,8 +90,10 @@ import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ViewerStreamSource
-import com.theoriacodex.app.checks.engageCreator
+import com.theoriacodex.data.repository.creatorGroupKey
 import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.data.checks.creatorUnitId
+import com.theoriacodex.data.repository.membersOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -274,12 +276,18 @@ private fun CreatorDestination(shell: TheoriaShell) {
     val entryCreator by rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf(shell.pendingCreatorProfile) }
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
         val creator = entryCreator ?: return@BrowsingDestinationStateBoundary
-        val creatorIdentity = creator.profileId ?: creator.uploadsQuery ?: creator.displayName
-        val fabContext = creatorFeedFabContext(creator.source.id, creatorIdentity)
+        val members = state.settings.creatorAliases.membersOf(creator)
+        val creatorIdentity = if (members.size > 1) creatorGroupKey(members) else creator.profileId ?: creator.uploadsQuery ?: creator.displayName
+        val fabContext = creatorFeedFabContext(members.first().source.id, creatorIdentity)
         val fabRestoreState = shell.feedFabRestoreRegistry.state(fabContext) ?: return@BrowsingDestinationStateBoundary
-        val followed = state.settings.followedCreators.any { it.creator.followKey() == creator.followKey() }
-        val newPosts = rememberNewPostsSeen(shell.data, creator.takeIf { followed })
-        LaunchedEffect(creator.followKey(), followed) { if (followed) shell.data.engageCreator(creator) }
+        val follows = state.settings.followedCreators
+        val followedMembers = remember(follows, members) {
+            follows.map { it.creator }.filter { followed -> members.any { it.followKey() == followed.followKey() } }
+        }
+        val followed = followedMembers.size == members.size
+        val unitId = remember(follows, state.settings.creatorAliases, members) { creatorUnitId(follows, state.settings.creatorAliases, members) }
+        LaunchedEffect(unitId) { unitId?.let { shell.data.unitAlerts.engage(it) } }
+        val newPosts = rememberNewPostsSeen(shell.data, remember(follows) { follows.map { it.creator } })
         CreatorRoute(
             coordinator = shell.features.creatorProfile,
             relatedPostsLoader = shell.features.relatedPosts,
@@ -290,6 +298,7 @@ private fun CreatorDestination(shell: TheoriaShell) {
                 followed = followed,
                 newPosts = newPosts,
                 activeCreator = creator,
+                activeMembers = members,
                 availableSources = state.availableSources,
                 resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
             ),
@@ -297,6 +306,9 @@ private fun CreatorDestination(shell: TheoriaShell) {
             onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
             callbacks = CreatorRouteCallbacks(
                 onToggleFollow = shell.owners.follows::toggle,
+                onLink = shell.owners.follows::link,
+                onUnlink = shell.owners.follows::unlink,
+                linkCandidates = { shown -> rememberLinkCandidates(shell, state.settings, shown) },
                 onOpenViewer = { effect ->
                     shell.openFeedViewer(
                         ViewerStreamSource.CREATOR_PROFILE,

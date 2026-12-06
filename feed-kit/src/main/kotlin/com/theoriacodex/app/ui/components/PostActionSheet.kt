@@ -63,7 +63,7 @@ fun PostActionSheet(
     onGoToSearch: (() -> Unit)? = null,
     onStartOver: (() -> Unit)? = null,
     onShowRelated: (() -> Unit)? = null,
-    shownCreator: CreatorProfile? = null,
+    shownCreators: List<CreatorProfile> = emptyList(),
     tagContent: @Composable () -> Unit,
 ) {
     PreloadCodexSaveRelevance(post, saveToCodexQuery)
@@ -80,7 +80,7 @@ fun PostActionSheet(
         action()
     }
     val creatorActions = creatorProfileActions(post, actions.creatorBrowsingSources.value)
-        .filterNot { action -> shownCreator != null && action.profile?.followKey() == shownCreator.followKey() }
+        .filterNot { action -> shownCreators.any { it.followKey() == action.profile?.followKey() } }
 
     fun openCreator(action: CreatorProfileAction) = dismissThen {
         action.profile?.let(actions.openCreator) ?: actions.openPostCreator(post)

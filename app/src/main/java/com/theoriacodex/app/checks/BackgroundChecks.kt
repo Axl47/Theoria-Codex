@@ -26,7 +26,7 @@ internal suspend fun runBackgroundChecks(context: Context, container: TheoriaApp
     val pass = AnnouncePass(context, container)
     val alerts = container.data.unitAlerts
     val started = System.currentTimeMillis()
-    alerts.sync(container.liveUnits(alerts.observe().first()).units, started)
+    alerts.sync(started) { container.liveUnits(alerts.observe().first()).units }
     pass.run(started)
     container.awaitSources()
     val skipped = skippedUnits(container, started)

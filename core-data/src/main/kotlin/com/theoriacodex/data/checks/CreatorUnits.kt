@@ -18,11 +18,12 @@ fun creatorUnits(follows: List<FollowedCreator>, groups: List<List<CreatorProfil
     return units.values.map { members ->
         val ordered = members.sortedBy { position[it.creator.followKey()]?.second ?: 0 }
         val head = ordered.first()
+        val primary = position[head.creator.followKey()]?.first?.let { groups[it].first() } ?: head.creator
         val pending = ordered.filter { it.unannounced }
         CheckedUnit(
             id = CheckUnitId("creator:${head.membershipId}"),
             kind = CheckUnitKind.CREATOR,
-            title = head.creator.displayName,
+            title = primary.displayName,
             unread = ordered.flatMap { follow -> follow.newPostIds.map { it.markKey() } }.distinct().size,
             unannounced = pending.isNotEmpty(),
             comeback = pending.any { it.comeback },
