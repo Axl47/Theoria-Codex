@@ -107,6 +107,7 @@ fun SeriesPageScreen(
     onSwitched: (SeriesId) -> Unit,
     modifier: Modifier = Modifier,
     onSearchGenre: ((String) -> Unit)? = null,
+    onFindArt: ((String) -> Unit)? = null,
     sharedFocus: SharedEntryFocus? = null,
     onConsumeSharedFocus: () -> Unit = {},
     onOpenSharedEntry: (suspend (entryAddress: String, focus: SharedEntryFocus) -> SharedEntryOpened)? = null,
@@ -166,6 +167,7 @@ fun SeriesPageScreen(
             onDownload = viewModel::download,
             onDeleteDownloads = viewModel::deleteDownloads,
             onDownloadNewChapters = viewModel::setDownloadNewChapters,
+            onFindArt = onFindArt,
             onOpenShelves = viewModel::openShelves,
             modifier = Modifier.align(Alignment.TopCenter),
         )

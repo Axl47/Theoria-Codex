@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
@@ -143,6 +144,7 @@ internal fun ViewerInfoSheet(
     contextActions: ViewerContextActions,
     comments: ViewerComments,
     trail: ViewerTrail = ViewerTrail.None,
+    grabber: ViewerPictureGrabber? = null,
 ) {
     val post = selection.post
     if (series != null) {
@@ -156,7 +158,13 @@ internal fun ViewerInfoSheet(
             }
         }
         AdaptiveViewerInfo(onDismiss = { controls.setInfoSheetVisible(false) }) {
-            ViewerChapterActions(post, currentSpot, onShare) {
+            val onLookUp = grabber?.let { grab ->
+                {
+                    grab.grab(series, post, selection.media)
+                    controls.setInfoSheetVisible(false)
+                }
+            }
+            ViewerChapterActions(post, currentSpot, onShare, onLookUp) {
                 if (series is ViewerSeries.Watching) {
                     restartViewerEpisode(post, controls, host.onAction)
                 } else {
@@ -301,12 +309,19 @@ private fun ViewerInfoActions(
 }
 
 @Composable
-internal fun ViewerChapterActions(post: Post, currentSpot: () -> SeriesShareSpot?, onShare: ((SeriesShareSpot?) -> Unit)?, onStartOver: () -> Unit) {
+internal fun ViewerChapterActions(
+    post: Post,
+    currentSpot: () -> SeriesShareSpot?,
+    onShare: ((SeriesShareSpot?) -> Unit)?,
+    onLookUp: (() -> Unit)? = null,
+    onStartOver: () -> Unit,
+) {
     Column {
         PostActionHeader(post)
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceEvenly) {
             ViewerInfoAction(Icons.Default.Replay, "Start over", "Start over", onClick = onStartOver)
             onShare?.let { share -> ViewerSeriesShareAction(currentSpot, share) }
+            onLookUp?.let { ViewerInfoAction(Icons.Default.ImageSearch, "Look up", "Look up", onClick = it) }
         }
     }
 }

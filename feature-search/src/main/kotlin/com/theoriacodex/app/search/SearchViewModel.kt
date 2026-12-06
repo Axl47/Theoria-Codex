@@ -23,6 +23,7 @@ import com.theoriacodex.app.search.state.openScrollRequestId
 import com.theoriacodex.app.search.state.withResolvedPosts
 import com.theoriacodex.app.search.state.withSuggestionInput
 import com.theoriacodex.app.search.state.SearchSourceScope
+import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
@@ -149,12 +150,14 @@ class SearchViewModel(
         }
     }
 
+    private fun clearDraft() {
+        suggestionRefresh.cancelAutocomplete()
+        applyDraftAction(SearchAction.ClearDraft)
+    }
+
     override fun onAction(action: SearchAction) {
         when (action) {
-            SearchAction.ClearDraft -> {
-                suggestionRefresh.cancelAutocomplete()
-                applyDraftAction(SearchAction.ClearDraft)
-            }
+            SearchAction.ClearDraft -> clearDraft()
 
             is SearchAction.DraftEdit -> applyDraftAction(action)
 
@@ -167,6 +170,8 @@ class SearchViewModel(
             is SearchAction.SelectSuggestionScope -> selectSuggestionScope(action)
 
             is SearchAction.AutocompleteChanged -> suggestionRefresh.refreshAutocomplete(action.input)
+
+            is SearchAction.StartTitleSearch -> runAfterRestoration { startTitleSearch(action.input) }
 
             SearchAction.RefreshAutocomplete -> suggestionRefresh.refreshAutocomplete(mutableState.value.suggestions.input)
 
@@ -362,6 +367,16 @@ class SearchViewModel(
     private fun applyHistoricalQuery(query: Query, sourceScope: SearchSourceScope) {
         endSavedSearchEdit()
         if (restoreDraft(query, sourceScope)) runDraft()
+    }
+
+    private fun startTitleSearch(input: String) {
+        liveSearch.cancel()
+        draftStaged = false
+        firstSearchSuperseded = false
+        endSavedSearchEdit()
+        if (!restoreDraft(emptySearchQuery(), SearchSourceScope.GlobalUnified)) return
+        suggestionRefresh.refreshAutocomplete(input)
+        effectChannel.trySend(SearchEffect.OpenComposer)
     }
 
     private fun editSavedSearch(action: SearchAction.EditSavedSearch) {

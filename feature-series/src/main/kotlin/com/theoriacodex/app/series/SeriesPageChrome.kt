@@ -99,6 +99,7 @@ internal fun SeriesPageTopBar(
     onDownload: (DownloadChoice) -> Unit,
     onDeleteDownloads: () -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
+    onFindArt: ((String) -> Unit)?,
     onOpenShelves: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -136,6 +137,7 @@ internal fun SeriesPageTopBar(
                         onDownload = onDownload,
                         onDeleteDownloads = onDeleteDownloads,
                         onDownloadNewChapters = onDownloadNewChapters,
+                        onFindArt = onFindArt,
                         onOpenShelves = onOpenShelves,
                     )
                 }
@@ -160,6 +162,7 @@ private fun SeriesTopBarNormalRow(
     onDownload: (DownloadChoice) -> Unit,
     onDeleteDownloads: () -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
+    onFindArt: ((String) -> Unit)?,
     onOpenShelves: () -> Unit,
 ) {
     Row(
@@ -194,6 +197,7 @@ private fun SeriesTopBarNormalRow(
                 onMarkAllRead = onMarkAllRead,
                 onRefresh = onRefresh,
                 onSwitchSource = { switchSource.open(stored.series.title) },
+                onFindArt = onFindArt?.let { find -> { find(stored.series.title) } },
                 onOpenShelves = onOpenShelves,
             )
         }
@@ -295,6 +299,7 @@ private fun SeriesOverflowMenu(
     onMarkAllRead: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onSwitchSource: () -> Unit,
+    onFindArt: (() -> Unit)?,
     onOpenShelves: () -> Unit,
 ) {
     val canSwitchSource = switchSource.state.collectAsStateWithLifecycle().value.others.isNotEmpty()
@@ -308,8 +313,8 @@ private fun SeriesOverflowMenu(
                 open = false
                 action()
             }
-            val handlers = SeriesActionHandlers(onMarkAllRead, onRefresh, onSwitchSource, onOpenShelves)
-            SeriesActionItems(state.actions(canSwitchSource)) { action -> choose { handlers.run(action) } }
+            val handlers = SeriesActionHandlers(onMarkAllRead, onRefresh, onSwitchSource, findArt = onFindArt ?: {}, shelves = onOpenShelves)
+            SeriesActionItems(state.actions(canSwitchSource, canFindArt = onFindArt != null)) { action -> choose { handlers.run(action) } }
         }
     }
 }

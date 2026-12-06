@@ -65,6 +65,13 @@ class PictureHashParityTest {
         assertEquals(library, shared)
     }
 
+    @Test
+    fun `a grabbed page or frame hashes from its bytes exactly as the same file would (ADR 0246)`() = runBlocking {
+        val file = picture()
+
+        assertEquals(LIBRARY_HASH, localPictureHash(context, file.readBytes()))
+    }
+
     private companion object {
         const val LIBRARY_HASH = -9054953965372005848L
     }

@@ -4,6 +4,9 @@
 
 ### Added
 
+- Hold a series tag on a post (Hitomi and nhentai label them) and choose Find … in Series to search your installed manga and anime extensions for it.
+- Find art in a series page's menu opens Search across your sites with the series title typed in, so its suggestions show the right series tag.
+- Look up in a chapter's or episode's info sheet sends the page on screen or the current frame to the same on-device look-up as a shared image: copies already in your Library, and searches by its predicted tags. The picture never leaves your phone.
 - For You now favours what you did lately: likes, saves and searches fade over about two months, so a tag liked three times lately now scores higher than one liked ten times six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
 - Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.

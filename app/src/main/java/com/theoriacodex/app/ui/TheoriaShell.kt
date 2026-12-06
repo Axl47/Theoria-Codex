@@ -670,6 +670,11 @@ internal class TheoriaShell(
         launchViewer(session, saveContext = true, singleTop = true)
     }
 
+    fun findArt(title: String) {
+        routes.dispatchOrQueue(SearchAction.StartTitleSearch(title))
+        navigation.goToTab(TopLevelDestination.Search)
+    }
+
     fun editSavedSearch(entry: SavedSearchEntry) {
         overlays.showSavedSearchManagement = false
         routes.dispatchOrQueue(SearchAction.EditSavedSearch(entry.id, entry.search.query, entry.search.replayScope()))

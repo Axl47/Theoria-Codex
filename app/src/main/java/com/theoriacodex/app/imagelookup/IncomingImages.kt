@@ -21,8 +21,14 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
+internal sealed interface LookupPicture {
+    data class Shared(val uri: Uri) : LookupPicture
+
+    class Grabbed(val png: ByteArray) : LookupPicture
+}
+
 internal sealed interface ImageLookupRequest {
-    class Open(val uri: Uri) : ImageLookupRequest
+    class Open(val picture: LookupPicture) : ImageLookupRequest
 
     class Close : ImageLookupRequest
 }
@@ -34,8 +40,8 @@ internal object IncomingImages {
     val offered: StateFlow<ImageLookupRequest?> = pending.asStateFlow()
     val pickRequests: SharedFlow<Unit> = picks.asSharedFlow()
 
-    fun offer(uri: Uri) {
-        pending.value = ImageLookupRequest.Open(uri)
+    fun offer(picture: LookupPicture) {
+        pending.value = ImageLookupRequest.Open(picture)
     }
 
     fun supersede() {
@@ -65,11 +71,14 @@ internal fun isSharedContent(uri: Uri): Boolean = uri.scheme == ContentResolver.
 
 internal class IncomingPicture(val bitmap: Bitmap, val hash: Long?)
 
-internal suspend fun readIncomingPicture(context: Context, uri: Uri): IncomingPicture? {
-    if (!isSharedContent(uri)) return null
+internal suspend fun readIncomingPicture(context: Context, picture: LookupPicture): IncomingPicture? {
+    val source = when (picture) {
+        is LookupPicture.Shared -> picture.uri.takeIf(::isSharedContent)?.let { ImageDecoder.createSource(context.contentResolver, it) } ?: return null
+        is LookupPicture.Grabbed -> ImageDecoder.createSource(picture.png)
+    }
     val bitmap = withContext(Dispatchers.IO) {
         runCatchingPreservingCancellation {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val width = info.size.width
                 val height = info.size.height
                 require(width > 0 && height > 0) { "The picture has no size" }
@@ -79,6 +88,11 @@ internal suspend fun readIncomingPicture(context: Context, uri: Uri): IncomingPi
             }
         }.getOrNull()
     } ?: return null
-    val hash = runCatchingPreservingCancellation { localPictureHash(context, uri) }.getOrNull()
+    val hash = runCatchingPreservingCancellation {
+        when (picture) {
+            is LookupPicture.Shared -> localPictureHash(context, picture.uri)
+            is LookupPicture.Grabbed -> localPictureHash(context, picture.png)
+        }
+    }.getOrNull()
     return IncomingPicture(bitmap, hash)
 }

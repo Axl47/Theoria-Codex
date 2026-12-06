@@ -22,8 +22,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.di.TheoriaAppContainer
+import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.LookupPicture
 import com.theoriacodex.app.ui.TheoriaAppContent
 import com.theoriacodex.app.viewer.ViewerAutoPictureInPicture
+import com.theoriacodex.app.viewer.LocalPictureLookUp
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import com.theoriacodex.app.viewer.ViewerRotationState
 
@@ -41,7 +44,13 @@ class JourneyTestActivity : ViewerHostActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val container = checkNotNull(fixtureContainer) { "Install a fixture before launching the journey host" }
         setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides declinedNotificationAsks) {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides declinedNotificationAsks,
+                LocalPictureLookUp provides { png ->
+                    lastGrab = png
+                    IncomingImages.offer(LookupPicture.Grabbed(png))
+                },
+            ) {
                 Box(Modifier.semantics { testTagsAsResourceId = true }) {
                     TheoriaAppContent(
                         appContainer = container,
@@ -68,5 +77,6 @@ class JourneyTestActivity : ViewerHostActivity() {
     companion object {
         val notificationAsks = AtomicInteger()
         @Volatile var fixtureContainer: TheoriaAppContainer? = null
+        @Volatile var lastGrab: ByteArray? = null
     }
 }

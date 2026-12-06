@@ -17,8 +17,10 @@ import com.theoriacodex.app.recommend.LocalTagAffinityInputs
 import com.theoriacodex.app.related.LocalLibraryLikenessReady
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.series.LocalSeriesCovers
-import com.theoriacodex.app.series.LocalSeriesGenreSearch
-import com.theoriacodex.app.series.SeriesGenreRequests
+import com.theoriacodex.app.series.LocalSeriesSearch
+import com.theoriacodex.app.series.SeriesSearchRequest
+import com.theoriacodex.app.series.SeriesSearchRequests
+import com.theoriacodex.app.tags.LocalSeriesTitleSearch
 import com.theoriacodex.app.search.LocalFeedCardPress
 import com.theoriacodex.app.search.LocalPostWatchPresentation
 import com.theoriacodex.app.search.rememberPostWatchPresentation
@@ -49,6 +51,8 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
     val watchPresentation = rememberPostWatchPresentation(shell.data.readingPositions, shell.data.recentsRepository)
     val relatedPostsSupport = remember(shell) { shell.features.relatedPosts::supports }
     val libraryLikenessReady = shell.features.pictureLikeness.ready.collectAsStateWithLifecycle().value
+    val seriesSearch = remember { SeriesSearchRequests() }
+    val seriesTitleSearch = remember(shell, seriesSearch) { shell.seriesTitleSearch(seriesSearch) }
     CompositionLocalProvider(
         LocalTrailOpener provides rememberTrailOpener(shell),
         LocalTrailSearchActions provides remember(shell) { shell.trailSearchActions() },
@@ -68,7 +72,8 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
         LocalTriageOpener provides rememberTriageOpener(shell),
         LocalNewCodexOpener provides remember { NewCodexRequests() },
         LocalHiddenTagsOpener provides remember { HiddenTagsRequests() },
-        LocalSeriesGenreSearch provides remember { SeriesGenreRequests() },
+        LocalSeriesSearch provides seriesSearch,
+        LocalSeriesTitleSearch provides seriesTitleSearch,
         LocalSeriesCovers provides (shell.container.series?.covers ?: SeriesCovers.Stored),
         LocalFeedCardPress provides rememberFeedCardPress(shell),
     ) {
@@ -102,3 +107,10 @@ private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remembe
     )::onPress
 }
 
+private fun TheoriaShell.seriesTitleSearch(requests: SeriesSearchRequests): ((String) -> Unit)? =
+    container.series?.let {
+        { text ->
+            requests.request(SeriesSearchRequest.Title(text))
+            navigation.goToTab(TopLevelDestination.Series)
+        }
+    }

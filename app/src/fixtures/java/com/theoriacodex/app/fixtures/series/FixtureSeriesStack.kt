@@ -1,0 +1,105 @@
+package com.theoriacodex.app.fixtures.series
+
+import android.graphics.Bitmap
+import com.theoriacodex.app.di.SeriesDependencies
+import com.theoriacodex.data.android.room.RoomSeriesRepository
+import com.theoriacodex.data.android.room.TheoriaRoomDatabase
+import com.theoriacodex.data.repository.DownloadScheduler
+import com.theoriacodex.data.repository.OfflineMediaStore
+import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.ExtensionRepo
+import com.theoriacodex.domain.series.ExtensionRepos
+import com.theoriacodex.domain.series.ExtensionSetting
+import com.theoriacodex.domain.series.ExtensionSourceSettings
+import com.theoriacodex.domain.series.InstalledExtension
+import com.theoriacodex.domain.series.NewExtensionRepo
+import com.theoriacodex.domain.series.RepoListing
+import com.theoriacodex.domain.series.SeriesCovers
+import com.theoriacodex.domain.series.SeriesExtensions
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+
+internal class FixtureSeriesStack(
+    database: TheoriaRoomDatabase,
+    offlineStore: OfflineMediaStore,
+    scope: CoroutineScope,
+    storageDirectory: File,
+    episodeVideo: File,
+) {
+    private val sources = listOf(fixtureMangaSource(), fixtureAnimeSource(episodeVideo.absolutePath))
+    private val repository = RoomSeriesRepository(database)
+    private val downloads = SeriesDownloads(
+        store = offlineStore,
+        queueFile = File(storageDirectory, "series_download_queue.json"),
+        repository = repository,
+        source = { key: SourceKey -> sources.firstOrNull { it.key == key } },
+        covers = SeriesCovers.Stored,
+        fetch = { url, file -> withContext(Dispatchers.IO) { writeSolidPng(file, FixtureSeries.pageColor(url)) } },
+        scheduler = NoScheduling,
+        deleteAfterReading = { false },
+    )
+
+    val dependencies = SeriesDependencies(
+        repository = repository,
+        sources = { sources },
+        source = { key -> sources.firstOrNull { it.key == key } },
+        extensions = NoExtensions,
+        repos = NoRepos,
+        downloads = downloads,
+        scope = scope,
+        covers = SeriesCovers.Stored,
+        log = {},
+        loadedSources = { sources },
+    )
+
+    suspend fun seed() {
+        repository.store(FixtureSeries.manga, FixtureSeries.chapters.map { it.entry })
+        repository.setFollowed(FixtureSeries.manga.id, true)
+        repository.store(FixtureSeries.anime, listOf(FixtureSeries.episode))
+        repository.setFollowed(FixtureSeries.anime.id, true)
+        downloads.download(FixtureSeries.manga.id, FixtureSeries.chapters.map { it.address })
+        val result = downloads.drain(automatic = false)
+        check(result.failed.isEmpty()) { "Fixture chapters did not download: $result" }
+    }
+
+    private fun writeSolidPng(file: File, color: Int): String {
+        val bitmap = Bitmap.createBitmap(PAGE_WIDTH, PAGE_HEIGHT, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        return "image/png"
+    }
+
+    private companion object {
+        const val PAGE_WIDTH = 320
+        const val PAGE_HEIGHT = 480
+    }
+}
+
+private object NoScheduling : DownloadScheduler {
+    override suspend fun schedule(automatic: Boolean) = Unit
+
+    override suspend fun ensureScheduled(automatic: Boolean) = Unit
+}
+
+private object NoExtensions : SeriesExtensions {
+    override val revision = MutableStateFlow(0)
+    override suspend fun installed() = emptyList<InstalledExtension>()
+    override suspend fun setOn(id: String, signer: String, on: Boolean) = emptyList<InstalledExtension>()
+    override suspend fun setLanguage(id: String, language: String, on: Boolean) = emptyList<InstalledExtension>()
+    override suspend fun settings(id: String) = emptyList<ExtensionSourceSettings>()
+    override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting) = emptyList<ExtensionSourceSettings>()
+}
+
+private object NoRepos : ExtensionRepos {
+    override suspend fun repos() = emptyList<ExtensionRepo>()
+    override suspend fun add(repos: List<NewExtensionRepo>) = emptyMap<String, String>()
+    override suspend fun restore(repos: List<ExtensionRepo>) = emptyMap<String, String>()
+    override suspend fun remove(url: String) = Unit
+    override suspend fun available(refresh: Boolean) = RepoListing(emptyList())
+    override suspend fun install(repo: String, packageName: String): String? = null
+    override suspend fun uninstall(id: String) = Unit
+}

@@ -211,7 +211,7 @@ private fun HeldSeriesCard(
             expanded = held,
             actions = hold.actions(item),
             canDownload = hold.canDownload(item),
-            onChoose = SeriesActionHandlers({ hold.onMarkAllRead(id, it) }, { hold.onRefresh(id) }, onSwitchSource, onShelve)::run,
+            onChoose = SeriesActionHandlers({ hold.onMarkAllRead(id, it) }, { hold.onRefresh(id) }, onSwitchSource, shelves = onShelve)::run,
             onDownload = { hold.onDownload(id, it) },
             onDismiss = { held = false },
         )

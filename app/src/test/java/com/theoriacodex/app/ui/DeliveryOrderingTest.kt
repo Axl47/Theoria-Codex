@@ -2,7 +2,6 @@ package com.theoriacodex.app.ui
 
 import android.app.Application
 import android.content.Intent
-import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import com.theoriacodex.app.IncomingDeliveries
@@ -15,6 +14,7 @@ import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.app.imagelookup.ImageLookupState
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
 import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.LookupPicture
 import com.theoriacodex.app.vision.PictureResult
 import com.theoriacodex.data.repository.InMemoryCacheRepository
 import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
@@ -47,7 +47,7 @@ class DeliveryOrderingTest {
 
     private sealed interface Shown {
         data object Nothing : Shown
-        data class Image(val uri: Uri) : Shown
+        data class Image(val picture: LookupPicture) : Shown
         data class File(val title: String) : Shown
         data class Link(val uri: String) : Shown
     }
@@ -62,9 +62,9 @@ class DeliveryOrderingTest {
             { "target" },
             scope,
         )
-        var read: Uri? = null
+        var read: LookupPicture? = null
         val lookup = ImageLookupViewModel(
-            read = { uri -> read = uri; null },
+            read = { picture -> read = picture; null },
             analyse = { PictureResult.Unavailable }, copies = { _, _, _ -> emptyList() }, resolve = { null },
             baseRates = { emptyMap() }, modelId = { null }, scopeOverride = scope,
         )
@@ -84,6 +84,11 @@ class DeliveryOrderingTest {
 
         fun deliver(intent: Intent) {
             activity.receive(intent)
+            if (!locked) settle()
+        }
+
+        fun grab(picture: LookupPicture.Grabbed) {
+            activity.image(picture)
             if (!locked) settle()
         }
 
@@ -114,7 +119,7 @@ class DeliveryOrderingTest {
     }
 
     @Test
-    fun `whatever order images, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`() {
+    fun `whatever order images, grabbed pages or frames, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`() {
         repeat(400) { seed ->
             IncomingImages.drop()
             val random = Random(seed)
@@ -122,11 +127,11 @@ class DeliveryOrderingTest {
             var latest: Shown = Shown.Nothing
             val trace = StringBuilder("seed $seed:")
             repeat(random.nextInt(1, 12)) { step ->
-                when (random.nextInt(5)) {
+                when (random.nextInt(6)) {
                     0 -> "content://com.example.chat/shared/$step".toUri().let { picture ->
                         trace.append(" image")
                         app.deliver(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture))
-                        latest = Shown.Image(picture)
+                        latest = Shown.Image(LookupPicture.Shared(picture))
                     }
                     1 -> "https://example.test/post/$step".let { link ->
                         trace.append(" link")
@@ -142,6 +147,11 @@ class DeliveryOrderingTest {
                         trace.append(" lock")
                         if (!app.locked && latest is Shown.Image) latest = Shown.Nothing
                         app.lock()
+                    }
+                    4 -> LookupPicture.Grabbed(byteArrayOf(step.toByte())).let { picture ->
+                        trace.append(" grab")
+                        app.grab(picture)
+                        latest = Shown.Image(picture)
                     }
                     else -> {
                         trace.append(" launcher")
@@ -166,11 +176,11 @@ class DeliveryOrderingTest {
         val file = Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json")
         val orders = mapOf(
             "locked: image, then link" to Triple(true, listOf(image, site), Shown.Link("https://example.test/post/2")),
-            "locked: link, then image" to Triple(true, listOf(site, image), Shown.Image(picture)),
+            "locked: link, then image" to Triple(true, listOf(site, image), Shown.Image(LookupPicture.Shared(picture))),
             "locked: image, then file" to Triple(true, listOf(image, file), Shown.File("content://files/codex.json")),
             "open: sheet, then link" to Triple(false, listOf(image, site), Shown.Link("https://example.test/post/2")),
             "open: sheet, then file" to Triple(false, listOf(image, file), Shown.File("content://files/codex.json")),
-            "open: confirmation, then image" to Triple(false, listOf(file, image), Shown.Image(picture)),
+            "open: confirmation, then image" to Triple(false, listOf(file, image), Shown.Image(LookupPicture.Shared(picture))),
             "locked: image, then the same link twice" to Triple(true, listOf(image, site, site), Shown.Link("https://example.test/post/2")),
         )
         orders.forEach { (name, order) ->
