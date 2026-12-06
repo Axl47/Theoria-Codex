@@ -35,6 +35,8 @@ fun StoredSeries.withSettingsOf(from: StoredSeries): StoredSeries = copy(
     followed = followed || from.followed,
     readingMode = from.readingMode ?: readingMode,
     downloadNewChapters = downloadNewChapters || from.downloadNewChapters,
+    preferredGroup = from.preferredGroup ?: preferredGroup,
+    pageLayout = from.pageLayout ?: pageLayout,
     followedAtEpochMs = listOfNotNull(followedAtEpochMs.takeIf { followed }, from.followedAtEpochMs.takeIf { from.followed }).minOrNull(),
 )
 

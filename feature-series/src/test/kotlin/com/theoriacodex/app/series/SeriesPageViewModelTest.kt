@@ -453,7 +453,7 @@ private class MemoryChapterPreferences : SeriesChapterPreferences {
     }
 }
 
-private class Restored(stored: StoredSeries, entries: List<StoredSeriesEntry>) : SeriesRepository {
+internal class Restored(stored: StoredSeries, entries: List<StoredSeriesEntry>) : SeriesRepository {
     private val storedFlow = MutableStateFlow<StoredSeries?>(stored)
     private val entryFlow = MutableStateFlow(entries)
 
@@ -472,6 +472,9 @@ private class Restored(stored: StoredSeries, entries: List<StoredSeriesEntry>) :
     }
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
+    override suspend fun setPreferredGroup(id: SeriesId, group: String?) {
+        storedFlow.value = storedFlow.value?.copy(preferredGroup = group)
+    }
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit
     override suspend fun setAllRead(id: SeriesId, read: Boolean): EntryProgressRestore {
         val changed = entryFlow.value.filter { if (read) !it.read else (it.read || it.position > 0) }

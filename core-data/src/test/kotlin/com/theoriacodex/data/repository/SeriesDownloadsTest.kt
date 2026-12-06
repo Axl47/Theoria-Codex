@@ -224,6 +224,17 @@ class SeriesDownloadsTest {
         assertEquals(setOf("/c2", "/c3"), Harness(this).downloads.downloaded(id))
     }
 
+    @Test fun `delete after reading removes another group's downloaded copy of a chapter read in one group (ADR 0253)`() = runTest {
+        val entries = listOf("3" to "A", "2b" to "B", "2a" to "A").mapIndexed { order, (name, group) ->
+            StoredSeriesEntry(SeriesEntry("/c$name", name, number = name.take(1).toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0, read = name == "2a")
+        }
+        val stored = StoredSeries(Series(id, "Title"), lastOpenedEntry = "/c3")
+        listOf("/c2b", "/c3").forEach { address -> store().saveChapter(id, address) }
+
+        Harness(this, stored, entries, deleteAfterReading = true).downloads.resume()
+        assertEquals(setOf("/c3"), Harness(this).downloads.downloaded(id))
+    }
+
     @Test fun `a queue left by a process that ended resumes`() = runTest {
         Harness(this).downloads.download(id, listOf("/c1"))
 
@@ -414,6 +425,20 @@ class SeriesDownloadsTest {
         assertEquals(listOf("/c1", "/c2", "/c3", "/c5", "/c6", "/c7", "/c8", "/c9"), pick(DownloadChoice.ALL))
     }
 
+    @Test fun `a chapter released by several groups downloads once, in the preferred group, and not at all once any copy is read or there (ADR 0253)`() {
+        val entries = listOf("4b" to "B", "4a" to "A", "3b" to "B", "3a" to "A", "2b" to "B", "2a" to "A", "1" to "A").mapIndexed { order, (name, group) ->
+            StoredSeriesEntry(SeriesEntry("/c$name", "Ch. $name", number = name.take(1).toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0, read = name == "2a")
+        }
+        val series = StoredSeries(Series(id, "Title"), preferredGroup = "B")
+        fun pick(choice: DownloadChoice) = chaptersToDownload(choice, series, entries, present = setOf("/c3b"))
+
+        assertEquals(listOf("/c1", "/c2b", "/c4b"), pick(DownloadChoice.ALL))
+        assertEquals(listOf("/c1", "/c4b"), pick(DownloadChoice.ALL_UNREAD))
+        assertEquals(listOf("/c1", "/c4b"), pick(DownloadChoice.NEXT_UNREAD))
+        val partway = entries.map { if (it.entry.address == "/c2a") it.copy(read = false, position = 3) else it }
+        assertEquals(listOf("/c4b"), chaptersToDownload(DownloadChoice.NEXT_UNREAD, series, partway, present = setOf("/c3b", "/c2b")))
+    }
+
     private fun chapter(number: Int, order: Int, read: Boolean = false) =
         StoredSeriesEntry(SeriesEntry("/c$number", "Ch. $number"), sourceOrder = order, firstSeenAtEpochMs = 0, read = read)
 
@@ -500,6 +525,7 @@ class SeriesDownloadsTest {
         override suspend fun setFollowed(id: SeriesId, followed: Boolean) = Unit
         override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
         override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
+        override suspend fun setPreferredGroup(id: SeriesId, group: String?) = Unit
         override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit
         override suspend fun setAllRead(id: SeriesId, read: Boolean) = EntryProgressRestore()
         override suspend fun setEntriesRead(id: SeriesId, entryAddresses: List<String>, read: Boolean) = EntryProgressRestore()

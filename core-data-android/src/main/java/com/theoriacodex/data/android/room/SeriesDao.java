@@ -12,11 +12,19 @@ import kotlinx.coroutines.flow.Flow;
 public interface SeriesDao {
     String ENTRY_HAS_PROGRESS = "(series_entries.read = 1 OR series_entries.last_page > 0)";
 
-    @Query("SELECT series.*, (SELECT COUNT(*) FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.read = 0 "
-            + "AND series_entries.source_order >= 0) AS unread_count, "
-            + "(SELECT COUNT(*) FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0) AS entry_count, "
+    String COPIES = "NOT (e.source GLOB 'custom_aniyomi_[0-9]*' AND SUBSTR(e.source, 16) NOT GLOB '*[^0-9]*') "
+            + "AND COUNT(*) > 1 AND COUNT(NULLIF(TRIM(e.translator_group), '')) = COUNT(*) "
+            + "AND COUNT(DISTINCT TRIM(e.translator_group)) = COUNT(*)";
+
+    String CHAPTERS_OF_SERIES = "FROM series_entries e WHERE e.source = series.source AND e.series_address = series.address "
+            + "AND e.source_order >= 0 GROUP BY COALESCE(e.number, e.address)";
+
+    String UNREAD_CHAPTERS = "(SELECT COALESCE(SUM(chapter), 0) FROM (SELECT CASE WHEN " + COPIES + " THEN MAX(e.read) = 0 "
+            + "ELSE SUM(e.read = 0) END AS chapter " + CHAPTERS_OF_SERIES + "))";
+
+    @Query("SELECT series.*, " + UNREAD_CHAPTERS + " AS unread_count, "
+            + "(SELECT COALESCE(SUM(chapter), 0) FROM (SELECT CASE WHEN " + COPIES + " THEN 1 "
+            + "ELSE COUNT(*) END AS chapter " + CHAPTERS_OF_SERIES + ")) AS entry_count, "
             + "(SELECT MAX(COALESCE(uploaded_at_epoch_ms, first_seen_at_epoch_ms)) FROM series_entries "
             + "WHERE series_entries.source = series.source AND series_entries.series_address = series.address "
             + "AND series_entries.source_order >= 0) AS last_updated_at_epoch_ms, "
@@ -26,9 +34,7 @@ public interface SeriesDao {
             + "(series.last_opened_entry IS NOT NULL OR EXISTS (SELECT 1 FROM series_entries "
             + "WHERE series_entries.source = series.source AND series_entries.series_address = series.address "
             + "AND " + ENTRY_HAS_PROGRESS + ")) AS started "
-            + "FROM series WHERE followed = 1 "
-            + "ORDER BY CASE WHEN unread_count > 0 THEN 0 ELSE 1 END ASC, unread_count DESC, "
-            + "title COLLATE NOCASE ASC, source ASC, address ASC")
+            + "FROM series WHERE followed = 1")
     Flow<List<FollowedSeriesRow>> observeFollowed();
 
     @Query("SELECT EXISTS (SELECT 1 FROM series WHERE followed = 1)")
@@ -49,8 +55,7 @@ public interface SeriesDao {
             + "(SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0 "
             + "AND series_entries.last_read_at_epoch_ms IS NOT NULL) "
-            + "AND EXISTS (SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.read = 0 AND series_entries.source_order >= 0) "
+            + "AND " + UNREAD_CHAPTERS + " > 0 "
             + "ORDER BY (SELECT MAX(last_read_at_epoch_ms) FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0) DESC LIMIT 1";
 
@@ -90,6 +95,9 @@ public interface SeriesDao {
     SeriesEntryEntity listedEntry(String source, String seriesAddress, String address);
 
     @Query("SELECT * FROM series WHERE followed = 1 OR reading_mode IS NOT NULL OR last_opened_entry IS NOT NULL "
+            + "OR preferred_group IS NOT NULL OR page_layout IS NOT NULL "
+            + "OR EXISTS (SELECT 1 FROM series_shelf_members WHERE series_shelf_members.source = series.source "
+            + "AND series_shelf_members.address = series.address) "
             + "OR EXISTS (SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND " + ENTRY_HAS_PROGRESS + ") "
             + "ORDER BY source ASC, address ASC")
@@ -118,11 +126,12 @@ public interface SeriesDao {
     @Query("UPDATE series SET followed = followed OR :followed, reading_mode = COALESCE(reading_mode, :readingMode), "
             + "last_opened_entry = COALESCE(last_opened_entry, :lastOpenedEntry), download_new = download_new OR :downloadNew, "
             + "followed_at_epoch_ms = CASE WHEN followed = 1 THEN COALESCE(followed_at_epoch_ms, :followedAt) "
-            + "WHEN :followed THEN :followedAt ELSE NULL END, memo = COALESCE(memo, :memo) "
+            + "WHEN :followed THEN :followedAt ELSE NULL END, memo = COALESCE(memo, :memo), "
+            + "preferred_group = COALESCE(preferred_group, :preferredGroup), page_layout = COALESCE(page_layout, :pageLayout) "
             + "WHERE source = :source AND address = :address")
     void mergeRestoredSeries(
             String source, String address, boolean followed, String readingMode, String lastOpenedEntry, boolean downloadNew,
-            Long followedAt, String memo);
+            Long followedAt, String memo, String preferredGroup, String pageLayout);
 
     @Query("UPDATE series_entries SET read = read OR :read, last_page = MAX(last_page, :lastPage), "
             + "page_count = CASE WHEN :lastPage > last_page "

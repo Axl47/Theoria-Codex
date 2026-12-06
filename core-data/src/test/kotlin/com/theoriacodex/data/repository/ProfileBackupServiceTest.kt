@@ -540,7 +540,7 @@ class ProfileBackupServiceTest {
             byteArrayOf(0xc3.toByte(), 0x28),
             "{}".toByteArray(),
             "[".repeat(65).toByteArray(),
-            codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":8").toByteArray(),
+            codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":9").toByteArray(),
             codec.encode(backup()).toString(Charsets.UTF_8).replace("\"PIXIV\"", "\"UNKNOWN\"").toByteArray(),
         )
         invalid.forEach { assertTrue(runCatching { codec.decode(it) }.isFailure) }
@@ -633,7 +633,7 @@ internal class FakeBackupStore : ProfileBackupStore {
     }
 }
 
-private fun backup(): ProfileBackup {
+internal fun backup(): ProfileBackup {
     val post = Post(PostId(SourceKey.PIXIV, "42"), ImageRef("https://example.test/preview.jpg", null, "image/jpeg"),
         null, pageUrl = "https://example.test/artworks/42", width = 100, height = 100, canonicalTags = listOf("cat"),
         rawTags = listOf("cat"), authorName = "Artist", createdAtEpochMs = 1L, mediaCount = 5)

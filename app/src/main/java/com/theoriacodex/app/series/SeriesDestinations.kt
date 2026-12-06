@@ -107,6 +107,7 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
             SharedPreferencesSeriesLibraryPreferences(shell.appContext),
             series.downloads.downloadedCounts(),
             download = { id, choice -> series.downloads.download(id, choice) },
+            shelves = series.shelves,
         ) { only, onProgress -> series.checkFollowed(only = only, onProgress = onProgress) }
     }
     val tabShown = LocalTabShown.current
@@ -200,6 +201,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
             downloads = series.downloads,
             chapterPreferences = chapterPreferences,
             link = link,
+            shelves = series.shelves,
         )
     }
     val switchSource = viewModel {

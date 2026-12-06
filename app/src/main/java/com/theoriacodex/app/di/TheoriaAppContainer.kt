@@ -106,6 +106,7 @@ import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.data.android.room.RoomMediaDurationRepository
 import com.theoriacodex.data.android.room.RoomRecentsRepository
 import com.theoriacodex.data.android.room.RoomSeriesRepository
+import com.theoriacodex.data.android.room.RoomSeriesShelves
 import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.data.android.room.openProfileLibrary
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
@@ -458,6 +459,7 @@ internal class DefaultTheoriaAppContainer(
             pictures = ChapterPictures(repository) { source, page -> (page.localPath ?: page.url)?.let { pictureHashAt(appContext, it, source, cachedOnly = true) } },
             log = { Log.i("SeriesReader", it) },
             loadedSources = host::loadedSources,
+            shelves = RoomSeriesShelves(contentDatabase),
         )
     }
 

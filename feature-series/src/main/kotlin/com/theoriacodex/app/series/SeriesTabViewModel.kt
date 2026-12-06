@@ -8,7 +8,10 @@ import com.theoriacodex.data.repository.CheckProgress
 import com.theoriacodex.data.repository.DownloadChoice
 import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.data.repository.FollowedSeries
+import com.theoriacodex.data.repository.RemovedShelf
 import com.theoriacodex.data.repository.SeriesRepository
+import com.theoriacodex.data.repository.SeriesShelf
+import com.theoriacodex.data.repository.SeriesShelfRepository
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
@@ -125,6 +128,8 @@ data class SeriesTabContent(
     val browse: SeriesSourceListing?,
     val search: List<SeriesSourceListing>?,
     val downloads: Map<SeriesId, Int> = emptyMap(),
+    val shelves: List<SeriesShelf> = emptyList(),
+    val shelf: Long? = null,
 ) {
     val followedIds: Set<SeriesId> get() = followed.keys
     val offersFilter: Boolean get() = kinds.size > 1
@@ -134,8 +139,14 @@ data class SeriesTabContent(
     val checkScope: Set<SeriesId>? get() = filter?.let { kind -> followedIds.filterTo(HashSet()) { kind.admits(it.source) } }
 }
 
-internal fun SeriesTabState.content(followed: List<FollowedSeries>?, downloads: Map<SeriesId, Int>? = emptyMap()): SeriesTabContent {
+internal fun SeriesTabState.content(
+    followed: List<FollowedSeries>?,
+    downloads: Map<SeriesId, Int>? = emptyMap(),
+    shelves: List<SeriesShelf> = emptyList(),
+    members: Map<SeriesId, Set<Long>> = emptyMap(),
+): SeriesTabContent {
     val all = followed.orEmpty()
+    val shelf = library.shelf?.takeIf { id -> shelves.any { it.id == id } }
     val kinds = (sources.orEmpty().map { it.key.seriesKind } + all.map { it.series.id.source.seriesKind }).toSet()
     val filter = kind.takeIf { kinds.size > 1 }
     return SeriesTabContent(
@@ -143,7 +154,7 @@ internal fun SeriesTabState.content(followed: List<FollowedSeries>?, downloads: 
         filter = filter,
         view = view ?: SeriesView.FOLLOWING,
         following = followed?.takeIf { downloads != null || library.show != LibraryShow.DOWNLOADED }
-            ?.filter { filter.admits(it.series.id.source) }?.arranged(library, followingQuery, downloads.orEmpty()),
+            ?.filter { filter.admits(it.series.id.source) && (shelf == null || shelf in members[it.series.id].orEmpty()) }?.arranged(library, followingQuery, downloads.orEmpty()),
         followsAny = all.isNotEmpty(),
         followed = all.associateBy { it.series.id },
         library = library,
@@ -152,6 +163,8 @@ internal fun SeriesTabState.content(followed: List<FollowedSeries>?, downloads: 
         browse = browse,
         search = search?.filter { filter.admits(it.key) },
         downloads = downloads.orEmpty(),
+        shelves = shelves,
+        shelf = shelf,
     )
 }
 
@@ -163,6 +176,7 @@ class SeriesTabViewModel(
     private val library: SeriesLibraryPreferences = NoOpSeriesLibraryPreferences,
     downloads: Flow<Map<SeriesId, Int>> = flowOf(emptyMap()),
     private val download: (suspend (SeriesId, DownloadChoice) -> Unit)? = null,
+    val shelves: SeriesShelfRepository = NoSeriesShelves,
     private val checkFollowed: suspend (only: Set<SeriesId>?, onProgress: (CheckProgress) -> Unit) -> FollowedCheck,
 ) : ViewModel() {
     private var finishedShown: Job? = null
@@ -195,8 +209,10 @@ class SeriesTabViewModel(
         mutableState,
         repository.observeFollowed().map<List<FollowedSeries>, List<FollowedSeries>?> { it }.onStart { emit(null) },
         downloads.map<Map<SeriesId, Int>, Map<SeriesId, Int>?> { it }.onStart { emit(null) },
-    ) { state, followed, downloaded ->
-        state.content(followed.takeIf { state.libraryLoaded }, downloaded)
+        shelves.observeShelves(),
+        shelves.observeMembers(),
+    ) { state, followed, downloaded, shelfList, members ->
+        state.content(followed.takeIf { state.libraryLoaded }, downloaded, shelfList, members)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), mutableState.value.content(null))
 
     init {
@@ -231,7 +247,7 @@ class SeriesTabViewModel(
     }
 
     fun showAllFollowing() {
-        chooseLibrary(state.value.library.copy(show = LibraryShow.ALL))
+        chooseLibrary(state.value.library.copy(show = LibraryShow.ALL, shelf = null))
         mutableState.update { it.copy(kind = null, followingQuery = "") }
     }
 
@@ -270,6 +286,16 @@ class SeriesTabViewModel(
 
     fun undoBulkRead(id: SeriesId, undo: BulkReadUndo) {
         viewModelScope.launch { repository.restoreProgress(id, undo.restore) }
+    }
+
+    fun chooseShelf(id: Long?) = chooseLibrary(state.value.library.copy(shelf = id))
+
+    fun renameShelf(id: Long, name: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch { onDone(shelves.rename(id, name)) }
+    }
+
+    fun removeShelf(id: Long, onRemoved: (RemovedShelf) -> Unit) {
+        viewModelScope.launch { shelves.remove(id)?.let(onRemoved) }
     }
 
     fun unfollow(id: SeriesId) {

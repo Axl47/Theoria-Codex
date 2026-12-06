@@ -15,9 +15,10 @@ data class BackupLibrary(
     val watched: List<RecentPostEntry> = emptyList(),
     val searches: List<RecentSearchEntry> = emptyList(),
     val series: List<BackupSeries> = emptyList(),
+    val shelves: List<String> = emptyList(),
 )
 
-data class BackupSeries(val series: StoredSeries, val entries: List<StoredSeriesEntry>)
+data class BackupSeries(val series: StoredSeries, val entries: List<StoredSeriesEntry>, val shelves: List<String> = emptyList())
 
 interface ProfileBackupStore {
     suspend fun snapshot(includeRecents: Boolean): BackupLibrary

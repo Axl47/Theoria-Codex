@@ -66,6 +66,7 @@ internal class StoredOnly(stored: StoredSeries, private var entries: List<Stored
     override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>) = false
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
+    override suspend fun setPreferredGroup(id: SeriesId, group: String?) = Unit
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = stored.update { it.copy(chaptersShareFirstPage = true) }
     override suspend fun setAllRead(id: SeriesId, read: Boolean) = EntryProgressRestore()
     override suspend fun setEntriesRead(id: SeriesId, entryAddresses: List<String>, read: Boolean) = EntryProgressRestore()

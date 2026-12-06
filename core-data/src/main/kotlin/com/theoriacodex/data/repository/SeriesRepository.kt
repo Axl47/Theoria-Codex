@@ -3,6 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.data.checks.SeriesArrival
 import com.theoriacodex.data.checks.SeriesCheckInput
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
@@ -22,6 +23,8 @@ data class StoredSeries(
     val chaptersShareFirstPage: Boolean = false,
     val followedAtEpochMs: Long? = null,
     val checkedAtEpochMs: Long? = null,
+    val preferredGroup: String? = null,
+    val pageLayout: PageLayout? = null,
 )
 
 data class StoredSeriesEntry(
@@ -119,6 +122,8 @@ interface SeriesRepository {
 
     suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean)
 
+    suspend fun setPreferredGroup(id: SeriesId, group: String?)
+
     suspend fun setChaptersShareFirstPage(id: SeriesId)
 
     suspend fun setAllRead(id: SeriesId, read: Boolean): EntryProgressRestore
@@ -152,17 +157,26 @@ const val ANIME_FINISHED_PERCENT = 85
 
 fun List<StoredSeriesEntry>.inReadingOrder(): List<StoredSeriesEntry> = sortedByDescending { it.sourceOrder }
 
-fun continueEntry(series: StoredSeries, entries: List<StoredSeriesEntry>): StoredSeriesEntry? {
-    val ordered = entries.inReadingOrder()
+fun continueEntry(series: StoredSeries, entries: List<StoredSeriesEntry>, present: Set<String> = emptySet()): StoredSeriesEntry? =
+    continueChapter(series, entries, present)?.entry
+
+fun continueChapter(series: StoredSeries, entries: List<StoredSeriesEntry>, present: Set<String> = emptySet()): ReadingChapter? {
+    val ordered = entries.readingChapters(series, present = present)
     val started = if (series.series.id.source.seriesKind == SeriesKind.ANIME) 0L else 1L
-    val opened = ordered.indexOfFirst { it.entry.address == series.lastOpenedEntry }
+    val opened = ordered.indexOfFirst { it.entry.entry.address == series.lastOpenedEntry }
     val lastOpened = ordered.getOrNull(opened)
-    return lastOpened?.takeIf { !it.read }
-        ?: lastOpened?.let { ordered.getOrNull(opened + 1) }?.takeIf { !it.read }
-        ?: ordered.lastOrNull { !it.read && it.position > started }
-        ?: ordered.firstOrNull { !it.read }
+    return lastOpened?.takeIf { !it.done }
+        ?: lastOpened?.let { ordered.getOrNull(opened + 1) }?.let { next -> next.partway(started) ?: next.takeIf { !it.done } }
+        ?: ordered.asReversed().firstNotNullOfOrNull { it.partway(started) }
+        ?: ordered.firstOrNull { !it.done }
         ?: lastOpened
         ?: ordered.lastOrNull()
+}
+
+private fun ReadingChapter.partway(started: Long): ReadingChapter? = when {
+    done -> null
+    entry.position > started -> this
+    else -> copies.filter { it.position > started }.maxByOrNull { it.lastReadAtEpochMs ?: 0L }?.let { copy(entry = it) }
 }
 
 fun StoredSeriesEntry.resumePageIndex(): Int = if (read) 0 else (position - 1).coerceAtLeast(0).toInt()

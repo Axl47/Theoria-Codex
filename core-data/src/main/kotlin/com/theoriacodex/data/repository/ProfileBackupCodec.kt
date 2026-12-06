@@ -20,12 +20,17 @@ const val PROFILE_BACKUP_MAX_BYTES = 32 * 1024 * 1024
 
 private const val PROFILE_STATISTICS_VERSION = 6
 
-private const val PROFILE_BACKUP_VERSION = 7
+private const val CREATOR_ALIASES_VERSION = 7
+
+private const val SERIES_SHELVES_VERSION = 8
+
+private const val PROFILE_BACKUP_VERSION = 8
 
 private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), ProfileStatisticsStoreRecord.serializer())
 
 private fun ProfileBackup.version(statistics: StatisticsStoreRecord?) = when {
-    settings.creatorAliases.isNotEmpty() -> PROFILE_BACKUP_VERSION
+    library.holdsShelfData() -> SERIES_SHELVES_VERSION
+    settings.creatorAliases.isNotEmpty() -> CREATOR_ALIASES_VERSION
     profileStatistics != null -> PROFILE_STATISTICS_VERSION
     statistics?.watchedTagFloors != null -> 5
     extensionRepos.isNotEmpty() -> 4
@@ -101,7 +106,7 @@ class ProfileBackupCodec {
         ProfileBackup(
             createdAtEpochMs = root.backupLong("createdAt"),
             settings = decodeSettings(root.backupObject("settings"), version),
-            library = decodeLibrary(root.backupObject("library")),
+            library = decodeLibrary(root.backupObject("library"), version),
             savedSearches = root.backupObjects("savedSearches", MAX_SAVED_SEARCHES).map { entry ->
                 SavedSearchEntry(entry.backupString("id"), entry.backupString("name"),
                     entry.backupObject("search").readBackupSearch(), entry.backupLong("savedAt"))
@@ -170,6 +175,7 @@ class ProfileBackupCodec {
             put("highestMedia", entry.maxViewedMediaNumber)
         } })
         put("searches", backupArray(library.searches, ::backupSearch))
+        if (library.shelves.isNotEmpty()) put("shelves", backupArray(library.shelves) { JsonPrimitive(it) })
         if (library.series.isNotEmpty()) {
             put("series", backupArray(library.series) {
                 DurableJson.encodeToJsonElement(BackupSeriesRecord.serializer(), BackupSeriesRecord.fromDomain(it))
@@ -177,7 +183,14 @@ class ProfileBackupCodec {
         }
     }
 
-    private fun decodeLibrary(root: JsonObject): BackupLibrary {
+    private fun decodeLibrary(root: JsonObject, version: Int): BackupLibrary {
+        val seriesObjects = if ("series" !in root) emptyList() else root.backupObjects("series", MAX_BACKUP_SERIES)
+        val shelfKeys = listOf("shelves", "preferredGroup", "pageLayout")
+        if (version < SERIES_SHELVES_VERSION) {
+            shelfKeys.firstOrNull { it in root || seriesObjects.any { series -> it in series } }?.let {
+                throw IllegalArgumentException("Invalid backup field: $it")
+            }
+        }
         val posts = root.backupObjects("posts").map(::decodeBackupPost)
         val postsById = posts.associateBy { it.id }
         return BackupLibrary(
@@ -203,9 +216,8 @@ class ProfileBackupCodec {
             },
             searches = root.backupObjects("searches", 2_000).map { it.readBackupSearch() }
                 .filterNot(RecentSearchEntry::isRetiredForYouSearch),
-            series = if ("series" !in root) emptyList() else root.backupObjects("series", MAX_BACKUP_SERIES).map {
-                DurableJson.decodeFromJsonElement(BackupSeriesRecord.serializer(), it).toDomain()
-            },
+            series = seriesObjects.map { DurableJson.decodeFromJsonElement(BackupSeriesRecord.serializer(), it).toDomain() },
+            shelves = if ("shelves" !in root) emptyList() else root.backupStrings("shelves"),
         )
     }
 
@@ -216,7 +228,7 @@ class ProfileBackupCodec {
         validateBackupSettings(root, profiles.map { it.backupString("profileId") }.toSet())
         val record = DurableJson.decodeFromJsonElement(SettingsStoreRecord.serializer(), root)
         if ("creatorAliases" in root) {
-            require(version >= PROFILE_BACKUP_VERSION) { "Invalid backup field: creatorAliases" }
+            require(version >= CREATOR_ALIASES_VERSION) { "Invalid backup field: creatorAliases" }
             require(record.creatorAliases.isStrictAliasList()) { "Backup contains invalid or duplicate linked creators" }
         }
         val settings = record.toDomain()
@@ -260,6 +272,7 @@ private fun validate(backup: ProfileBackup) {
     require(library.likes.all { it.profileId in profiles && it.postId in knownPosts && it.likedAtEpochMs >= 0 })
     require(library.watched.all { it.post.id in knownPosts && it.maxViewedMediaNumber > 0 && it.viewedAtEpochMs >= 0 })
     validateBackupSeries(library.series)
+    validateBackupShelves(library)
     require(backup.savedSearches.size <= MAX_SAVED_SEARCHES)
     require(backup.savedSearches.distinctBy { it.id }.size == backup.savedSearches.size)
     require(backup.savedSearches.all { it.id.isNotBlank() && it.name.isNotBlank() && it.name.length <= MAX_SAVED_SEARCH_NAME_LENGTH })

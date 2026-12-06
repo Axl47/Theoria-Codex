@@ -28,6 +28,9 @@ fun NameEntryDialog(
     optional: Boolean = false,
     hint: String? = null,
     extraAction: (@Composable () -> Unit)? = null,
+    maxLength: Int = Int.MAX_VALUE,
+    error: String? = null,
+    onEdit: () -> Unit = {},
 ) {
     var value by remember(initialName) { mutableStateOf(TextFieldValue(initialName, TextRange(0, initialName.length))) }
     fun saveIfValid() {
@@ -42,9 +45,13 @@ fun NameEntryDialog(
             OutlinedTextField(
                 modifier = Modifier.fillMaxWidth().focusOnOpen(),
                 value = value,
-                onValueChange = { value = it.copy(text = it.text.replace("\n", " ")) },
+                onValueChange = { next ->
+                    if (next.text != value.text) onEdit()
+                    value = next.copy(text = next.text.replace("\n", " ").take(maxLength))
+                },
                 label = { Text(if (optional) "Name (optional)" else "Name") },
-                supportingText = hint?.let { { Text(it) } },
+                supportingText = (error ?: hint)?.let { { Text(it) } },
+                isError = error != null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { saveIfValid() }),

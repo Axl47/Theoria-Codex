@@ -5,7 +5,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.BackupSeries
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.ProfileBackup
+import com.theoriacodex.data.repository.ProfileBackupCodec
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
@@ -16,6 +19,7 @@ import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -153,6 +157,62 @@ class RoomProfileBackupStoreTest {
 
             assertTrue("$table: $failure", failure is IllegalArgumentException)
         }
+    }
+
+    @Test fun `shelves, a group choice and a layout on a series nobody follows or started survive a backup file into a fresh library (ADR 0014)`() = runTest {
+        val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
+        val shelved = database.seriesShelfDao()
+        database.seriesDao().insertSeries(StoredSeries(Series(id, "Title"), preferredGroup = "Group A", pageLayout = PageLayout.SPREAD_COVER_ALONE).toEntity())
+        val later = shelved.insertShelf(SeriesShelfEntity(0, "Later"))
+        shelved.insertShelf(SeriesShelfEntity(0, "Empty"))
+        val sorted = shelved.insertShelf(SeriesShelfEntity(0, "Sorted"))
+        shelved.insertMembers(listOf(later, sorted).map { SeriesShelfMemberEntity(it, id.source.id, id.address) })
+        val codec = ProfileBackupCodec()
+
+        val written = codec.encode(ProfileBackup(1L, AppSettings(), backups.snapshot(includeRecents = false)))
+        assertTrue(written.decodeToString().contains("\"version\":8"))
+        val fresh = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(),
+            TheoriaRoomDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            RoomProfileBackupStore(fresh).merge(codec.decode(written).library)
+
+            assertEquals(listOf("Later", "Empty", "Sorted"), fresh.seriesShelfDao().shelves().map { it.name })
+            val restored = RoomSeriesRepository(fresh).series(id)!!
+            assertEquals("Group A" to PageLayout.SPREAD_COVER_ALONE, restored.preferredGroup to restored.pageLayout)
+            assertEquals(listOf("Later", "Sorted"), RoomProfileBackupStore(fresh).snapshot(false).series.single().shelves)
+        } finally {
+            fresh.close()
+        }
+    }
+
+    @Test fun `a restore keeps the device's group and layout, fills the blanks, and unions memberships (ADR 0014)`() = runTest {
+        val source = SourceKey.parseOrThrow("custom_mihon_7")
+        val settled = SeriesId(source, "/settled")
+        val blank = SeriesId(source, "/blank")
+        val shelved = database.seriesShelfDao()
+        database.seriesDao().insertSeries(StoredSeries(Series(settled, "Settled"), preferredGroup = "Device", pageLayout = PageLayout.SINGLE).toEntity())
+        database.seriesDao().insertSeries(StoredSeries(Series(blank, "Blank"), followed = true).toEntity())
+        val device = shelved.insertShelf(SeriesShelfEntity(0, "Mine"))
+        shelved.insertMembers(listOf(SeriesShelfMemberEntity(device, source.id, settled.address)))
+        fun record(id: SeriesId) = BackupSeries(
+            StoredSeries(Series(id, "Title"), preferredGroup = "Backup", pageLayout = PageLayout.SPREAD), emptyList(), listOf("Mine", "Theirs"),
+        )
+
+        backups.merge(BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList(), series = listOf(record(settled), record(blank)),
+            shelves = listOf("Mine", "Theirs", "Unused")))
+
+        val repository = RoomSeriesRepository(database)
+        val kept = repository.series(settled)!!
+        assertEquals("Device" to PageLayout.SINGLE, kept.preferredGroup to kept.pageLayout)
+        val filled = repository.series(blank)!!
+        assertEquals("Backup" to PageLayout.SPREAD, filled.preferredGroup to filled.pageLayout)
+        assertEquals(listOf("Mine", "Theirs", "Unused"), shelved.shelves().map { it.name })
+        assertEquals(setOf(device, shelved.shelfNamed("Theirs")), shelved.shelvesOf(source.id, settled.address).map { it.shelfId }.toSet())
+        assertEquals(2, shelved.shelvesOf(source.id, blank.address).size)
+
+        backups.merge(BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList(), series = listOf(record(settled)), shelves = listOf("Mine")))
+        assertEquals(3, shelved.shelves().size)
+        assertEquals(2, shelved.shelvesOf(source.id, settled.address).size)
     }
 
     @Test fun `restoring a backup never unfollows a series or turns off its new-chapter downloads (ADR 0014)`() = runTest {

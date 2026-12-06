@@ -49,7 +49,6 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,7 +124,6 @@ fun SeriesPageScreen(
     var topBarVisible by rememberSaveable { mutableStateOf(true) }
     var optionsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var coverLightboxOpen by rememberSaveable { mutableStateOf(false) }
-    val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48 } }
     LaunchedEffect(listState) { snapshotFlow { !listState.canScrollBackward }.collectLatest { atTop -> if (atTop) topBarVisible = true } }
     val quickReturn = rememberQuickReturn { revealed -> topBarVisible = revealed }
     var missingSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -153,7 +151,7 @@ fun SeriesPageScreen(
         SeriesPageTopBar(
             state = state,
             visible = topBarVisible,
-            scrolled = scrolled,
+            listState = listState,
             searchOpen = viewModel.chapterSearchOpen,
             searchQuery = viewModel.chapterSearchInput,
             canDownload = viewModel.canDownload,
@@ -168,6 +166,7 @@ fun SeriesPageScreen(
             onDeleteDownloads = viewModel::deleteDownloads,
             onDownloadNewChapters = viewModel::setDownloadNewChapters,
             onFindArt = onFindArt,
+            onOpenShelves = viewModel::openShelves,
             modifier = Modifier.align(Alignment.TopCenter),
         )
         UndoPill(undoAnchor, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 16.dp))
@@ -283,6 +282,7 @@ private fun SeriesPageOverlays(
             hasActiveOptions = state.hasActiveChapterOptions,
             onSelectSort = viewModel::setChapterSort,
             onSelectFilter = viewModel::setChapterFilter,
+            groups = state.groupChoices(viewModel::setPreferredGroup),
             onReset = viewModel::resetChapterOptions,
             onDismiss = onDismissOptions,
         )
@@ -292,6 +292,7 @@ private fun SeriesPageOverlays(
             CoverLightboxDialog(series, onDismiss = onDismissCover)
         }
     }
+    if (viewModel.shelvesOpen) state.stored?.series?.id?.let { ShelfSheet(it, viewModel.shelves, onDismiss = viewModel::closeShelves) }
     SwitchSourceSheet(switchSource, onOpenSeries, onSwitched)
 }
 
@@ -398,11 +399,10 @@ private fun LazyListScope.chapterList(
 ) {
     if (state.entries.isEmpty()) return
     val downloads = viewModel.canDownload
-    val maxUnreadSourceOrder = state.entries.lastOrNull { !it.read }?.sourceOrder ?: -1
     item("chapters") {
         ChapterListHeader(
             words = state.kind.words,
-            totalCount = state.entries.size,
+            totalCount = state.positions.shown(state.entries).size,
             visibleCount = state.visibleEntries.size,
             filterActive = state.hasActiveChapterOptions,
             onOpenOptions = onOpenChapterOptions,
@@ -431,7 +431,7 @@ private fun LazyListScope.chapterList(
             entry = entry,
             kind = state.kind,
             enabled = state.canOpen(address),
-            hasPreviousUnread = maxUnreadSourceOrder > entry.sourceOrder,
+            hasPreviousUnread = state.positions.hasPreviousUnread(address),
             download = download,
             canToggleDownload = canDownloadEntry,
             onClick = { if (shared != null) extras.sharing.open(address) else onOpenEntry(address) },

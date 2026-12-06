@@ -9,6 +9,7 @@ Installed copies of stores, backups, journals and manifests must keep loading un
 ## Decision
 
 - Goldens (`golden/backup`, `golden/datastore` (some of them hand-built edge cases), offline manifests, query store, recent-search payloads, pinned searches, source identity) are the exact bytes production wrote, or output captured from a build that wrote that format. Tests assert what they must keep decoding to, not the bytes a future encoder emits.
+- `backup-v8-series-shelves.json` pins the shelf fields and every series and chapter property of a backup, checked through `BackupSeriesRecord`.
 - Never regenerate or rewrite an existing golden to make a refactor pass; add a new golden captured from current output when a new property needs pinning. The data behind a golden (`goldenBackup`) is edited only together with its regenerated golden.
 - `assertStoredFormat` requires each golden to decode to its pinned value, each pinned value to survive a round trip, and the goldens together to hold a non-null value for every property the serializer declares, at any depth, including list items and map values. A property no golden holds fails by path: add a golden captured from current output that sets it. A renamed key decodes to its default and fails the pin only when the golden's value for it is not that default.
 - A key in a golden that the model does not declare also fails by path. A key that a shipped release wrote stays in its golden and is listed in `retiredKeys`, which may name only keys some golden holds; a key no release ever wrote is removed from the golden. Goldens are otherwise never rewritten.
@@ -26,7 +27,7 @@ A failing golden means compatibility broke, not that the golden is wrong.
 ## Applies to
 
 - `core-data/src/testFixtures/kotlin/com/theoriacodex/data/storage/StoredFormat.kt`: `assertStoredFormat`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/BackupGoldenTest.kt`: `BackupGoldenTest`, `goldenBackup`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/BackupGoldenTest.kt`: `BackupGoldenTest`, `goldenBackup`, `goldenShelfBackup`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/DataStoreGoldenTest.kt`: `DataStoreGoldenTest`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/DataStoreFormatTest.kt`: `DataStoreFormatTest`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SourceIdentityGoldenTest.kt`: `SourceIdentityGoldenTest`
@@ -42,6 +43,7 @@ A failing golden means compatibility broke, not that the golden is wrong.
 
 ## Guarded by
 
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/BackupGoldenTest.kt`: `version 8 backup decodes to its shelves, group, layout and every series property (ADR 0034)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ForYouLaneDialsRepositoryTest.kt`: `the golden is what the store writes and pins every key (ADR 0034)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/storage/StoredFormatTest.kt`: `goldens that hold every property pass, retired keys and older partial files included (ADR 0034)`, `a golden that decodes differently fails (ADR 0034)`, `properties no golden holds fail by path, inside nested lists and map values too (ADR 0034)`, `a key the model does not declare fails by path unless it is listed as retired (ADR 0034)`, `a retired nested path never excuses a key spelled like it (ADR 0034)`, `a retired key that no golden holds fails (ADR 0034)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SourceIdentityGoldenTest.kt`: `default settings file keeps its persisted bytes (ADR 0034)`, `multi-source settings file keeps its persisted bytes (ADR 0034)`, `multi-source backup keeps its encoded bytes (ADR 0034)`

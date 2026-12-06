@@ -72,8 +72,12 @@ enum class LibraryShow {
     }
 }
 
-data class LibraryOptions(val sort: SortChoice<LibrarySort> = LibrarySort.UNREAD.choice(), val show: LibraryShow = LibraryShow.ALL) {
-    val isDefault: Boolean get() = this == LibraryOptions()
+data class LibraryOptions(
+    val sort: SortChoice<LibrarySort> = LibrarySort.UNREAD.choice(),
+    val show: LibraryShow = LibraryShow.ALL,
+    val shelf: Long? = null,
+) {
+    val isDefault: Boolean get() = copy(shelf = null) == LibraryOptions()
 
     fun picking(sort: LibrarySort): LibraryOptions = copy(sort = this.sort.next(sort) { it.natural })
 
@@ -120,6 +124,7 @@ class SharedPreferencesSeriesLibraryPreferences(context: Context) : SeriesLibrar
         LibraryOptions(
             sort = SortChoice(sort, SortDirection.entries.firstOrNull { it.name == prefs.getString(DIRECTION, null) } ?: sort.natural),
             show = LibraryShow.entries.firstOrNull { it.name == prefs.getString(SHOW, null) } ?: LibraryShow.ALL,
+            shelf = if (prefs.contains(SHELF)) prefs.getLong(SHELF, 0) else null,
         )
     }
 
@@ -127,6 +132,7 @@ class SharedPreferencesSeriesLibraryPreferences(context: Context) : SeriesLibrar
         putString(SORT, options.sort.key.name)
         putString(DIRECTION, (options.sort.direction ?: options.sort.key.natural).name)
         putString(SHOW, options.show.name)
+        options.shelf?.let { putLong(SHELF, it) } ?: remove(SHELF)
     }
 
     private companion object {
@@ -134,5 +140,6 @@ class SharedPreferencesSeriesLibraryPreferences(context: Context) : SeriesLibrar
         const val SORT = "sort"
         const val SHOW = "show"
         const val DIRECTION = "direction"
+        const val SHELF = "shelf"
     }
 }

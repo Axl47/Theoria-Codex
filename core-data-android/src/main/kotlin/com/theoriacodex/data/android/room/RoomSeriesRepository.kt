@@ -13,9 +13,11 @@ import com.theoriacodex.data.repository.SeriesYearActivity
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
-import com.theoriacodex.data.repository.continueEntry
+import com.theoriacodex.data.repository.continueChapter
+import com.theoriacodex.data.repository.groupLabel
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
@@ -38,6 +40,7 @@ class RoomSeriesRepository(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : SeriesRepository {
     private val dao = database.seriesDao()
+    private val shelves = database.seriesShelfDao()
 
     override fun observeFollowed(): Flow<List<FollowedSeries>> = dao.observeFollowed()
         .map { rows ->
@@ -51,7 +54,7 @@ class RoomSeriesRepository(
                     lastUpdatedAtEpochMs = row.lastUpdatedAtEpochMs,
                     started = row.started,
                 )
-            }
+            }.sortedWith(FOLLOWED_ORDER)
         }
         .distinctUntilChanged().flowOn(Dispatchers.Default)
 
@@ -64,8 +67,8 @@ class RoomSeriesRepository(
                 else -> {
                     val entries = rows.map { it.entry.toStored() }
                     Resolved(
-                        continueEntry(stored.copy(lastOpenedEntry = rows.first().openedEntry), entries)?.takeIf { !it.read }
-                            ?.let { entry -> ResumableSeries(stored.series, entry, entries.mapNotNull { it.lastReadAtEpochMs }.max()) },
+                        continueChapter(stored.copy(lastOpenedEntry = rows.first().openedEntry), entries)?.takeIf { !it.done }
+                            ?.let { chapter -> ResumableSeries(stored.series, chapter.entry, entries.mapNotNull { it.lastReadAtEpochMs }.max()) },
                     )
                 }
             }
@@ -183,6 +186,8 @@ class RoomSeriesRepository(
 
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = update(id) { it.copy(downloadNewChapters = on) }
 
+    override suspend fun setPreferredGroup(id: SeriesId, group: String?) = update(id) { it.copy(preferredGroup = groupLabel(group).ifEmpty { null }) }
+
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = update(id) { it.copy(chaptersShareFirstPage = true) }
 
     override suspend fun setAllRead(id: SeriesId, read: Boolean): EntryProgressRestore = database.withTransaction {
@@ -260,6 +265,7 @@ class RoomSeriesRepository(
             val (moved, changed) = carryProgress(old, oldEntries, target, dao.entries(to.id.source.id, to.id.address).map(SeriesEntryEntity::toStored))
             if (moved != target) dao.upsertSeries(moved.toEntity())
             dao.upsertEntries(changed.map { it.toEntity(to.id) })
+            shelves.insertMembers(shelves.shelvesOf(from.source.id, from.address).map { SeriesShelfMemberEntity(it.shelfId, to.id.source.id, to.id.address) })
             dao.deleteSeries(from.source.id, from.address)
             true
         }
@@ -311,6 +317,9 @@ private fun datedAfterFollowing(stored: StoredSeries, entries: List<SeriesEntry>
 
 private const val DATE_SLACK_MS = 24 * 60 * 60 * 1_000L
 
+private val FOLLOWED_ORDER = compareBy<FollowedSeries> { it.unreadCount == 0 }.thenByDescending { it.unreadCount }
+    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.series.title }.thenBy { it.series.id.source.id }.thenBy { it.series.id.address }
+
 internal fun SeriesEntity.toStored() = StoredSeries(
     series = Series(
         id = SeriesId(SourceKey.parseOrThrow(source), address),
@@ -330,6 +339,8 @@ internal fun SeriesEntity.toStored() = StoredSeries(
     chaptersShareFirstPage = chaptersShareFirstPage,
     followedAtEpochMs = followedAtEpochMs,
     checkedAtEpochMs = checkedAtEpochMs,
+    preferredGroup = preferredGroup,
+    pageLayout = pageLayout?.let { name -> PageLayout.entries.firstOrNull { it.name == name } },
 )
 
 internal fun StoredSeries.toEntity() = SeriesEntity(
@@ -350,6 +361,8 @@ internal fun StoredSeries.toEntity() = SeriesEntity(
     followedAtEpochMs,
     series.memo,
     checkedAtEpochMs,
+    preferredGroup,
+    pageLayout?.name,
 )
 
 private fun Series.keeping(stored: Series): Series = copy(
