@@ -138,7 +138,7 @@ class SeriesMoveTest {
     }
 
     @Test
-    fun `a seasonal anime restored from a backup carries each episode's progress to the same season when it switches source (ADR 0256)`() = runTest {
+    fun `a seasonal anime restored from a backup, over episodes an earlier restore left without seasons, carries each episode's progress to the same season when it switches source (ADR 0256)`() = runTest {
         val anime = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_1"), "/old"), "Show")
         repository.store(anime, listOf("2", "1").map { season -> SeriesEntry("/s$season\n/e1", "Episode 1", 1f, season = "Season $season") })
         repository.setFollowed(anime.id, true)
@@ -149,6 +149,7 @@ class SeriesMoveTest {
         val restoredDatabase = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), TheoriaRoomDatabase::class.java)
             .allowMainThreadQueries().build()
         val restored = RoomSeriesRepository(restoredDatabase) { 200L }
+        restored.store(anime, listOf(SeriesEntry("/s2\n/e1", "Episode 1", 1f)))
         RoomProfileBackupStore(restoredDatabase).merge(codec.decode(backup).library)
         val listing = Listing("custom_aniyomi_2").apply {
             chapters = listOf("2", "1").map { season -> SeriesEntry("/n$season\n/e1", "Episode 1", 1f, season = "Season $season") }

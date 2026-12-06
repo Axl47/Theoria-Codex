@@ -232,9 +232,7 @@ class SeriesDownloads(
         val present = removals.withLock { downloaded(id) } + lock.withLock { load(); queue.value.filter { it.series == id }.map { it.entry } }
         val all = repository.entries(id)
         val entries = all.filter { within == null || it.entry.address in within }
-        val continuing = continueEntry(series, all, present)?.entry?.address
-        val fromSeasonStart = within != null && choice == DownloadChoice.NEXT_UNREAD && continuing !in within
-        download(id, if (fromSeasonStart) firstUnfinished(series, entries, present) else chaptersToDownload(choice, series, entries, present, continuing))
+        download(id, chaptersToDownload(choice, series, entries, present, continueEntry(series, all, present)?.entry?.address))
     }
 
     suspend fun downloadNew(update: SeriesUpdate) {
@@ -473,10 +471,6 @@ private class Held(var changes: Int) {
 }
 
 private class SourceOff : IOException("The series' source is not on")
-
-private fun firstUnfinished(series: StoredSeries, entries: List<StoredSeriesEntry>, present: Set<String>): List<String> =
-    entries.readingChapters(series, present = present).filter { chapter -> !chapter.done && chapter.addresses.none(present::contains) }
-        .take(SeriesDownloads.NEXT_UNREAD_COUNT).map { it.entry.entry.address }
 
 fun chaptersToDownload(choice: DownloadChoice, series: StoredSeries, entries: List<StoredSeriesEntry>, present: Set<String>, continuing: String?): List<String> {
     val ordered = entries.readingChapters(series, present = present)
