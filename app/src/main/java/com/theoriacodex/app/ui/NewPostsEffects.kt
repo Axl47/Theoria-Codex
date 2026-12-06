@@ -55,8 +55,13 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
 
 internal fun newPostsSeenHandler(data: DataDependencies, codexId: String, everywhere: Boolean = false): (suspend (Set<PostId>) -> Unit)? =
     if (codexId !in newPostCodexIds) null else { seen ->
-        val keys = data.fileMirrors.withCopies(seen).mapTo(mutableSetOf()) { it.markKey() }
+        val keys = seen.mapTo(mutableSetOf()) { it.markKey() }
         if (everywhere) data.markKeysSeen(keys) else data.markNewPostsSeen(codexId, keys)
+    }
+
+internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, represents: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
+    newPostsSeenHandler(data, codexId, everywhere = true)?.let { mark ->
+        { decided -> mark(decided + decided.flatMap { represents[it].orEmpty() }) }
     }
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
@@ -107,7 +112,7 @@ internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: Vie
     newPostsCollection(session?.context)?.let { collection ->
         viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + key) }
     }
-    markKeysSeen(fileMirrors.withCopies(setOf(post.id)).mapTo(mutableSetOf()) { it.markKey() })
+    markKeysSeen(setOf(key))
 }
 
 private class OpenedNewPosts(val markKeys: Set<String>) : ViewModel()

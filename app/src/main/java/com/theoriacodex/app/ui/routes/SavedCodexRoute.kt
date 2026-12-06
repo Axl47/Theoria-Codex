@@ -172,7 +172,7 @@ private fun SavedCodexShelf(
         factory = MediaDurationRouteViewModel.factory(features.mediaDurationCoordinator, "saved:${child.codexId}"))
     val durationStates by owner.states.collectAsStateWithLifecycle()
     CodexDetailDestinationStateBoundary(child.codexId, sort, data, sources, features, restore, durationStates, followNewMarks = true) { state ->
-        SavedCodexSection(state, child.codexId, child.name, count, news, data.fileMirrors::copiesOf, restore, sort,
+        SavedCodexSection(state, child.codexId, child.name, count, news, restore, sort,
             owner, durationStates, sources, parentScrolling, actions)
     }
 }
@@ -184,7 +184,6 @@ private fun SavedCodexSection(
     title: String,
     count: Int,
     news: Set<String>,
-    copiesOf: (Post) -> Set<PostId>,
     restore: FeedFabRestoreState,
     sort: CodexSortMode,
     owner: MediaDurationRouteViewModel,
@@ -196,17 +195,18 @@ private fun SavedCodexSection(
     SideEffect { owner.synchronize(id, state.posts, state.resolveUnknownAnimatedDurations) }
     val filters = remember(restore) { restore.savedCollectionFilters() }
     val metadata = rememberDurationFilterMetadata(state.posts, durationStates, !filters.animatedDurationRange.isFullRange)
-    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, news, copiesOf) {
+    val liveOwner = state.followedOwner ?: state.savedSearchOwner
+    val feed = liveOwner?.state?.collectAsStateWithLifecycle()?.value
+    val represents = feed?.represents.orEmpty()
+    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, news, represents) {
         filterCodexCollectionPosts(state.posts, filters, metadata.knownDurationMsByPostId)
-            .sortedByDescending { it.standsForUnread(news, copiesOf) }
+            .sortedByDescending { it.standsForUnread(news, represents) }
     }
     SideEffect { owner.onFilterChanged(!filters.animatedDurationRange.isFullRange || sort.usesDuration) }
     val cardWidth = POST_SHELF_CARD_WIDTH
     val rowHeight = cardWidth / POST_SHELF_MEDIA_ASPECT_RATIO
     val row = rememberLazyListState()
     DurationRouteEnvironmentEffect({ parentScrolling() || row.isScrollInProgress }, owner::onEnvironmentChanged)
-    val liveOwner = state.followedOwner ?: state.savedSearchOwner
-    val feed = liveOwner?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(liveOwner) { liveOwner?.let(actions.registerLive) }
     if (liveOwner != null) ShowNewestAfterRefresh(liveOwner) { row.scrollToItem(0) }
     ReportLaunchContent(TopLevelDestination.Library, drawn = posts.isNotEmpty() ||
@@ -220,10 +220,10 @@ private fun SavedCodexSection(
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
     val triage = LocalTriageOpener.current
-    val swipeNew = remember(triage, id, posts, news, copiesOf) {
-        val unread = posts.filter { it.standsForUnread(news, copiesOf) }
+    val swipeNew = remember(triage, id, posts, news, represents) {
+        val unread = posts.filter { it.standsForUnread(news, represents) }
         if (unread.isEmpty()) null
-        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread)) })
+        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, represents = represents)) })
     }
     ViewerReturnShelf(ViewerReturnShelfId.Saved(id), postIds, row) {
         PostShelfSection(title, count, posts, state.loading, feed?.shelfFailure(),

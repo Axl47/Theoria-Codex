@@ -6,7 +6,6 @@ import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.markKey
-import com.theoriacodex.domain.model.Post
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,10 +34,10 @@ class SavedNewPostsTest {
         val kept = testPost(SourceKey.PIXIV, "p1")
         val dropped = testPost(SourceKey.IWARA, "w1")
         val news = setOf(dropped.id.markKey())
-        val copies = { post: Post -> setOf(kept.id, dropped.id).takeIf { post.id == kept.id } ?: setOf(post.id) }
+        val represents = mapOf(kept.id to setOf(dropped.id))
 
         assertFalse(kept.standsForUnread(news))
-        assertTrue(kept.standsForUnread(news, copies))
-        assertFalse(testPost(SourceKey.PIXIV, "p2").standsForUnread(news, copies))
+        assertTrue(kept.standsForUnread(news, represents))
+        assertFalse(testPost(SourceKey.PIXIV, "p2").standsForUnread(news, represents))
     }
 }

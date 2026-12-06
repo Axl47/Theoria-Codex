@@ -60,9 +60,8 @@ class SwipeNewSeenTest {
                 creatorAliases = listOf(listOf(first, second)),
             )
         }
-        data.fileMirrors.learn(listOf(pixiv, iwara))
 
-        requireNotNull(newPostsSeenHandler(data, FOLLOWED_CODEX_ID, everywhere = true))(setOf(pixiv.id))
+        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID, mapOf(pixiv.id to setOf(iwara.id))))(setOf(pixiv.id))
 
         assertEquals(emptyMap<String, Set<String>>(), followedUnread())
     }
@@ -77,7 +76,7 @@ class SwipeNewSeenTest {
             SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = listOf(pixiv.id.markKey()), checkedAtEpochMs = 1)))
         }
 
-        requireNotNull(newPostsSeenHandler(data, FOLLOWED_CODEX_ID, everywhere = true))(setOf(pixiv.id))
+        requireNotNull(newPostsDecisionHandler(data, FOLLOWED_CODEX_ID, emptyMap()))(setOf(pixiv.id))
 
         assertEquals(emptyMap<String, Set<String>>(), followedUnread())
         assertEquals(emptyList<String>(), data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.values.flatMap { it.newPostIds })

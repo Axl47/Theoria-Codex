@@ -3,9 +3,11 @@ package com.theoriacodex.data.checks
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.followMembers
 import com.theoriacodex.data.repository.linkCreators
+import com.theoriacodex.data.repository.unlinkCreator
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.data.storage.PostStorageRecord
 import com.theoriacodex.domain.model.CreatorProfile
@@ -105,5 +107,46 @@ class QuietMemberComebackTest {
         later.check(0L, mapOf(quiet to listOf(post(quiet.source, "q0"))))
         later.check(60 * day, mapOf(quiet to listOf(post(quiet.source, "q1"), post(quiet.source, "q0"))))
         assertTrue(later.units().single().comeback)
+    }
+
+    private suspend fun Fixture.baselines() = settings.observeSettings().first().followedCreators.associate { it.membershipId to it.baselineAtEpochMs }
+
+    @Test fun `a follow from before the update stamps its baseline at its first check, which notifies nothing, and a comeback needs sixty more quiet days (ADR 0250)`() = runTest {
+        suspend fun legacy() = Fixture().also { f ->
+            f.settings.updateSettings { it.copy(followedCreators = listOf(FollowedCreator(quiet, "m", listOf("q0"), listOf("q0"), checkedAtEpochMs = day))) }
+        }
+        val early = legacy()
+        early.alerts.sync(early.units(), 0L)
+        early.check(100 * day, mapOf(quiet to listOf(post(quiet.source, "q0"))))
+        assertEquals(mapOf("m" to 100 * day), early.baselines())
+        assertTrue(early.announce(100 * day).isEmpty())
+        early.check(159 * day, mapOf(quiet to listOf(post(quiet.source, "q1"), post(quiet.source, "q0"))))
+        assertFalse(early.units().single().comeback)
+
+        val late = legacy()
+        late.check(100 * day, mapOf(quiet to listOf(post(quiet.source, "q0"))))
+        late.check(160 * day, mapOf(quiet to listOf(post(quiet.source, "q1"), post(quiet.source, "q0"))))
+        assertTrue(late.units().single().comeback)
+    }
+
+    @Test fun `unfollow with Undo, unlink and relink keep a baseline, and following again after a real unfollow starts fresh (ADR 0250)`() = runTest {
+        val f = Fixture()
+        f.follows.followMembers(listOf(loud, quiet))
+        f.check(5 * day, mapOf(loud to listOf(post(loud.source, "l0")), quiet to listOf(post(quiet.source, "q0"))))
+        val stamped = f.baselines()
+        assertEquals(setOf(5 * day), stamped.values.toSet())
+
+        f.follows.linkCreators(loud, quiet)
+        f.follows.unlinkCreator(quiet)
+        f.follows.linkCreators(loud, quiet)
+        assertEquals(stamped, f.baselines())
+
+        f.follows.restore(requireNotNull(f.follows.unfollow(listOf(quiet))))
+        assertEquals(stamped, f.baselines())
+
+        f.follows.unfollow(listOf(quiet))
+        f.follows.followMembers(listOf(quiet))
+        f.check(9 * day, mapOf(quiet to listOf(post(quiet.source, "q0"))))
+        assertEquals(9 * day, f.baselines().getValue(f.settings.observeSettings().first().followedCreators.last().membershipId))
     }
 }

@@ -147,7 +147,15 @@ fun Post.keepingListingDataOf(listed: Post): Post {
     return copy(commentHint = hint, contentHash = hash, originUrl = origin, pictureHash = picture)
 }
 
-fun Iterable<Post>.distinctByFile(): List<Post> = FileSieve().let { sieve -> filter(sieve::admit) }
+fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
+
+class FileGroups(val kept: List<Post>, val folded: Map<PostId, Set<PostId>>)
+
+fun Iterable<Post>.groupedByFile(): FileGroups {
+    val sieve = FileSieve()
+    val kept = filter(sieve::admit)
+    return FileGroups(kept, sieve.folded)
+}
 
 fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
     val sieve = FileSieve()
@@ -157,16 +165,26 @@ fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
 
 private class FileSieve {
     private val ids = HashSet<PostId>()
-    private val files = HashSet<String>()
-    private val pictures = PictureHashIndex<Unit>()
+    private val owners = HashMap<String, PostId>()
+    private val pictures = PictureHashIndex<PostId>()
+    val folded = LinkedHashMap<PostId, Set<PostId>>()
 
-    fun admit(post: Post): Boolean = ids.add(post.id) && (post.contentHash == null || files.add(post.contentHash)) &&
-        (post.pictureHash == null || pictures.addUnlessMatched(Unit, post.pictureHash))
+    fun admit(post: Post): Boolean {
+        if (!ids.add(post.id)) return false
+        val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
+        if (owner != null) {
+            post.contentHash?.let { owners.putIfAbsent(it, owner) }
+            folded[owner] = folded[owner].orEmpty() + post.id
+            return false
+        }
+        remember(post)
+        return true
+    }
 
     fun remember(post: Post) {
         ids += post.id
-        post.contentHash?.let(files::add)
-        post.pictureHash?.let { pictures.add(Unit, it) }
+        post.contentHash?.let { owners.putIfAbsent(it, post.id) }
+        post.pictureHash?.let { pictures.add(post.id, it) }
     }
 }
 

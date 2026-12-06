@@ -117,7 +117,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
         TriageDeckViewModel(
             feed, ShellTriageActions(shell), quickSave, query, handOff.viewModelScope, shell.triageRemoval(request),
             pictures = shell.features.pictureTags,
-            onDecision = shell.markSeenOnDecision(request, handOff.viewModelScope),
+            onDecision = shell.markSeenOnDecision(request, seed, handOff.viewModelScope),
         )
     }
     val deck by owner.deck.state.collectAsStateWithLifecycle()
@@ -157,8 +157,8 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
     }
 }
 
-private fun TheoriaShell.markSeenOnDecision(request: TriageRequest, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
-    val markSeen = request.codexId?.let { newPostsSeenHandler(data, it, everywhere = true) } ?: return {}
+private fun TheoriaShell.markSeenOnDecision(request: TriageRequest, seed: TriageSeed, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
+    val markSeen = request.codexId?.let { newPostsDecisionHandler(data, it, seed.represents) } ?: return {}
     return markDecidedPosts(scope, markSeen)
 }
 
