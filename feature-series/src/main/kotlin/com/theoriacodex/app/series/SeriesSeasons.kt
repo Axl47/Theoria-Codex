@@ -34,15 +34,15 @@ data class SeriesSeasons(
 }
 
 internal fun seriesSeasons(entries: List<StoredSeriesEntry>, continueWith: StoredSeriesEntry?, chosen: String?): SeriesSeasons {
-    val titles = entries.inReadingOrder().asReversed().mapNotNull { it.entry.season }.distinct()
-    if (titles.size < 2) return SeriesSeasons()
+    val titles = entries.filter { it.sourceOrder >= 0 }.inReadingOrder().asReversed().mapNotNull { it.entry.season }.distinct()
+    if (titles.isEmpty()) return SeriesSeasons()
     val selected = chosen?.takeIf { it in titles } ?: continueWith?.entry?.season?.takeIf { it in titles } ?: titles.last()
     return SeriesSeasons(titles, selected, entries.filter { it.entry.season == selected }.mapTo(HashSet()) { it.entry.address })
 }
 
 @Composable
 internal fun SeasonHeaderLabel(label: String, seasons: SeriesSeasons, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
-    val selected = seasons.selected
+    val selected = seasons.selected?.takeIf { seasons.titles.size > 1 }
     if (selected == null) {
         Text(label, modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         return
