@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
 import com.theoriacodex.app.media.awaitsVideoStream
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
-import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -63,8 +62,7 @@ internal fun viewerConfirmedTap(
     return action.takeUnless { it == ViewerTapAction.ToggleChrome && bound.chromeVisible && !chromeVisibleNow }
 }
 
-internal fun viewerTapTurnable(page: ViewerPageState, series: ViewerSeries?): Boolean =
-    series is ViewerSeries.Reading || page.media.size >= 2
+internal fun viewerTapTurnable(series: ViewerSeries?): Boolean = series is ViewerSeries.Reading
 
 internal fun viewerPlaysMotion(post: Post, mediaIndex: Int, kind: ViewerMediaKind, media: ImageRef, session: ViewerImageSession): Boolean =
     session.moves(kind, media) || (mediaIndex == 0 && post.awaitsVideoStream)
