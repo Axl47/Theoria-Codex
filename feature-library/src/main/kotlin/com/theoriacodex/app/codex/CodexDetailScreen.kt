@@ -144,7 +144,8 @@ fun CodexDetailScreen(
     val supportsLanguage = remember(sourceOptions) { supportsCodexLanguageFilter(sourceOptions.toSet()) }
     val supportsFullColor = remember(sourceOptions) { supportsCodexFullColorFilter(sourceOptions.toSet()) }
     val filters = remember(fabRestoreState) { fabRestoreState.savedCollectionFilters() }
-    val tagFilter = rememberCodexTagFilter(codexId, posts.takeUnless { loading && it.isEmpty() }, predictedTags, tagSheetRequested, onTagSheetRequestHandled)
+    val tagFilter = rememberCodexTagFilter(codexId, posts.takeUnless { loading && it.isEmpty() }, predictedTags, "Search ${codexName.orEmpty()}".trim(), tagSheetRequested, onTagSheetRequestHandled)
+    LaunchedEffect(editSelection.active) { if (editSelection.active) tagFilter.onSheetChange(null) }
     val feed = rememberCodexDetailFeed(codexId, posts, filters, durations, related, sortMode, tagFilter.index, tagFilter.selected)
     val applyFilters = { updated: CodexCollectionFilters -> onFabRestoreStateChange(fabRestoreState.withCollectionFilters(updated)) }
     if (!loading) CodexFilterReconciliationEffect(filters, sourceOptions, supportsLanguage, supportsFullColor, applyFilters)

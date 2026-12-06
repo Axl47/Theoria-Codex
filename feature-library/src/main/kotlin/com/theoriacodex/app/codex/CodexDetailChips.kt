@@ -11,7 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
@@ -69,6 +69,9 @@ internal class CodexTagFilter(
     val sheet: CodexTagSheet?,
     val onSheetChange: (CodexTagSheet?) -> Unit,
     val focusOnOpen: Boolean = false,
+    val searchable: Boolean = index != null,
+    val searchLabel: String = "Search",
+    val openFocused: () -> Unit = { onSheetChange(CodexTagSheet.Filter) },
 ) {
     val known: Boolean get() = index != null
     val ready: Boolean get() = known || selected.isEmpty()
@@ -84,6 +87,7 @@ internal fun rememberCodexTagFilter(
     stateKey: String,
     posts: List<Post>?,
     predicted: StateFlow<PredictedTagIndex>,
+    searchLabel: String = "Search",
     sheetRequested: Boolean,
     onSheetRequestHandled: () -> Unit,
 ): CodexTagFilter {
@@ -91,14 +95,18 @@ internal fun rememberCodexTagFilter(
     var keys by rememberSaveable(stateKey, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
     var sheet by rememberSaveable { mutableStateOf<CodexTagSheet?>(null) }
     var focusOnOpen by remember { mutableStateOf(false) }
+    val openFocused = { sheet = CodexTagSheet.Filter; focusOnOpen = true }
     LaunchedEffect(sheetRequested) {
         if (sheetRequested) {
-            sheet = CodexTagSheet.Filter
-            focusOnOpen = true
+            openFocused()
             onSheetRequestHandled()
         }
     }
-    return CodexTagFilter(index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen)
+    val searchable = index != null && posts != null && index.source.covers(posts)
+    return CodexTagFilter(
+        index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
+        searchable, searchLabel, openFocused,
+    )
 }
 
 @Composable
@@ -142,9 +150,7 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
         modifier = modifier.fillMaxWidth().testTag("codex-chip-row"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(key = "tags") {
-            CodexTagFilterChip(filter.selectedTags, { filter.onSheetChange(CodexTagSheet.Filter) }) { filter.onSelectedChange(emptyList()) }
-        }
+        item(key = "search") { CodexTagFilterChip(filter) }
         item(key = "sort") { CodexSortChip(chips.sortMode, chips.sortOptions, chips.onSortChange) }
         chips.onTriage?.let { triage ->
             item(key = "triage") {
@@ -166,24 +172,29 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
 }
 
 @Composable
-private fun CodexTagFilterChip(selectedTags: List<String>, onOpen: () -> Unit, onClear: () -> Unit) {
-    val active = selectedTags.isNotEmpty()
+private fun CodexTagFilterChip(filter: CodexTagFilter) {
+    val selectedTags = filter.selectedTags
+    if (selectedTags.isEmpty()) {
+        CodexSearchChip(filter.searchLabel, filter.searchable, filter.openFocused)
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         FilterChip(
-            selected = active,
-            onClick = onOpen,
+            selected = true,
+            onClick = filter.openFocused,
+            enabled = filter.searchable,
             label = {
                 Text(
-                    if (active) selectedTags.joinToString(", ") else "Tags",
+                    selectedTags.joinToString(", "),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 200.dp),
                 )
             },
-            leadingIcon = { Icon(Icons.Default.Sell, contentDescription = null, Modifier.size(18.dp)) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, Modifier.size(18.dp)) },
         )
-        if (active) {
-            IconButton(onClick = onClear) { Icon(Icons.Default.Close, contentDescription = "Clear tags", Modifier.size(18.dp)) }
+        IconButton(onClick = { filter.onSelectedChange(emptyList()) }) {
+            Icon(Icons.Default.Close, contentDescription = "Clear tags", Modifier.size(18.dp))
         }
     }
 }

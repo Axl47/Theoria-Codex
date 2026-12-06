@@ -1,11 +1,14 @@
 package com.theoriacodex.app.codex
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.domain.vision.PictureTags
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -60,13 +64,43 @@ class CodexTagFilterSheetTest {
                 CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null))
             }
         }
-        compose.onNodeWithText("Tags").assertExists()
-        compose.onNodeWithText("boats").performClick()
-        compose.onNodeWithText("fog").performClick()
+        compose.onNodeWithContentDescription("Search").assertExists()
+        compose.runOnIdle { selected = listOf(tags.first { it.tag == "boats" }.key, tags.first { it.tag == "fog" }.key) }
         compose.onNodeWithText("boats, fog").assertExists()
         compose.onNodeWithContentDescription("Clear tags").performClick()
         compose.runOnIdle { assertEquals(emptyList<String>(), selected) }
-        compose.onNodeWithText("Tags").assertExists()
+        compose.onNodeWithContentDescription("Search").assertExists()
+    }
+
+    @Test fun `the search chip opens only its own Codex's tags and asks for the field focus (ADR 0247)`() {
+        val cats = listOf(testPost(sourcePostId = "1", canonicalTags = listOf("whiskers")))
+        val ships = listOf(testPost(sourcePostId = "2", canonicalTags = listOf("anchors")))
+        var shown by mutableStateOf(cats)
+        var opened: CodexTagFilter? = null
+        compose.setContent {
+            MaterialTheme {
+                val name = if (shown === cats) "Cats" else "Ships"
+                val filter = rememberCodexTagFilter(name, shown, PictureTags.None.library, "Search $name", false) {}
+                opened = filter
+                Column {
+                    CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null))
+                    CodexTagSheets(filter, name, shown, emptySet(), null)
+                }
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Search Cats").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Search Cats").performClick()
+        compose.onNodeWithText("whiskers").assertExists()
+        compose.onNodeWithText("anchors").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(true, opened?.focusOnOpen) }
+    }
+
+    @Test fun `the search chip waits until the tag index covers the posts (ADR 0247)`() {
+        val unready = CodexTagFilter(null, emptyList(), {}, sheet = null, onSheetChange = {})
+        compose.setContent {
+            MaterialTheme { CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, unready, null)) }
+        }
+        compose.onNodeWithContentDescription("Search").assertIsNotEnabled()
     }
 
     @Test fun `the deck chip opens the swipe deck under its own name`() {
