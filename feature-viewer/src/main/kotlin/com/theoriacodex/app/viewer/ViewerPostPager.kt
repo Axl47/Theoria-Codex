@@ -217,10 +217,13 @@ private fun ViewerPostPage(
         onDispose { if (screen.mediaPagers[post.id] === mediaPagerState) screen.mediaPagers.remove(post.id) }
     }
     ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
+    val mode = config.readingModeOf(pageState, frame.uiState.series)
+    val turnable = viewerTapTurnable(frame.uiState.series) && !screen.pendingDismiss && !frame.returning && !frame.opening
+    val pageTurn = remember(swipe, mode, turnable) { ViewerPageTurn(mode, turnable, swipe::turn) }
     HorizontalPager(
         state = mediaPagerState,
         userScrollEnabled = false,
-        reverseLayout = config.readingModeOf(pageState, frame.uiState.series).reversed,
+        reverseLayout = mode.reversed,
         modifier = Modifier.fillMaxSize(),
     ) { mediaPage ->
         val media = postMedia[mediaPage].ref
@@ -255,6 +258,7 @@ private fun ViewerPostPage(
             onToggleChrome = { controls.toggleChrome() },
             imageSession = screen.imageSession,
             onRequestMediaRecovery = host.onRequestMediaRecovery,
+            pageTurn = pageTurn,
         )
     }
 }
@@ -334,6 +338,7 @@ internal fun viewerRendererControls(
         fillScreen = watching && controls.fillScreen && frame.isLandscape && !frame.inPictureInPicture,
         clipping = clip != null,
         clip = clip?.range,
+        chromeVisible = active && frame.chromeVisible,
     )
 }
 

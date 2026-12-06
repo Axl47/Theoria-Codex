@@ -20,20 +20,25 @@ object FixtureSeries {
     val manga = Series(SeriesId(MANGA_SOURCE, "/fixture-saga"), TITLE, language = "en", genres = listOf("Fixture"))
     val anime = Series(SeriesId(ANIME_SOURCE, "/fixture-tales"), ANIME_TITLE, language = "en", genres = listOf("Fixture"))
 
-    class Chapter(val number: Int, val group: String, val pages: Int = PAGES) {
+    class Chapter(val number: Int, val group: String, val pages: Int) {
         val name = "Chapter $number"
         val address = "/fixture-saga/chapter-$number-${group.lowercase().replace(' ', '-')}"
         val entry = SeriesEntry(address, name, number.toFloat(), group, uploadedAtEpochMs = 1_000_000L * number)
     }
 
-    val chapters = listOf(Chapter(1, "Group A"), Chapter(2, "Group A"), Chapter(2, "Group B"), Chapter(4, "Group A"))
+    val chapters = listOf(
+        Chapter(5, "Group A", pages = 1),
+        Chapter(4, "Group A", pages = 5),
+        Chapter(2, "Group B", pages = 3),
+        Chapter(2, "Group A", pages = 3),
+        Chapter(1, "Group A", pages = 4),
+    )
 
     val episode = SeriesEntry("/fixture-tales/episode-1", EPISODE_NAME, 1f)
 
     fun chapter(number: Int, group: String? = null): Chapter =
         chapters.first { it.number == number && (group == null || it.group == group) }
 
-    internal const val PAGES = 3
     internal val PAGE_COLORS = intArrayOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.MAGENTA)
 
     internal fun pageUrl(chapter: Chapter, page: Int) = "fixture://pages${chapter.address}/$page"

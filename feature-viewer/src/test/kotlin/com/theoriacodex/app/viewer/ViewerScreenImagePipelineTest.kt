@@ -408,8 +408,8 @@ class ViewerScreenImagePipelineTest {
             ),
         )
 
-        assertFalse(viewerMediaOverviewAvailable(viewerMediaOverviewItems(singleItemPost.toViewerPageState())))
-        assertTrue(viewerMediaOverviewAvailable(viewerMediaOverviewItems(seekableMultiItemPost.toViewerPageState())))
+        assertFalse(viewerOverviewAvailable(singleItemPost.toViewerPageState(), null))
+        assertTrue(viewerOverviewAvailable(seekableMultiItemPost.toViewerPageState(), null))
     }
 
     @Test

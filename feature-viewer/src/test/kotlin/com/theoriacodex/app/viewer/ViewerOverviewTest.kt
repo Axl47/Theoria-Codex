@@ -8,10 +8,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.createViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -57,5 +60,26 @@ class ViewerOverviewTest {
             assertFalse(state.value.overview.visible)
             assertFalse(actions.any { it is ViewerAction.PrepareDismiss })
         }
+    }
+
+    @Test fun `a series' one-page chapter offers the overview to the dock and the reducer alike, a loading one does not (ADR 0254)`() {
+        val reading = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT)
+        val chapter = testPost(sourcePostId = "chapter").copy(media = listOf(ImageRef(null, "/missing-1.jpg", "image/jpeg")))
+        val session = ViewerSessionIdentity("one-page")
+        val settled = createViewerUiState(session, listOf(chapter), series = reading)
+        assertTrue(viewerOverviewAvailable(settled.currentPage, reading))
+        assertTrue(settled.overview.available)
+        assertTrue(reduceViewerState(settled, ViewerAction.ToggleOverview).state.overview.visible)
+
+        val feed = createViewerUiState(session, listOf(chapter))
+        assertFalse(viewerOverviewAvailable(feed.currentPage, null))
+        assertFalse(reduceViewerState(feed, ViewerAction.ToggleOverview).state.overview.visible)
+
+        val loading = createViewerUiState(
+            session, listOf(chapter.copy(media = emptyList(), full = null, galleryLengthUnknown = true)),
+            requiresResolution = { true }, series = reading,
+        )
+        assertFalse(viewerOverviewAvailable(loading.currentPage, reading))
+        assertFalse(reduceViewerState(loading, ViewerAction.ToggleOverview).state.overview.visible)
     }
 }

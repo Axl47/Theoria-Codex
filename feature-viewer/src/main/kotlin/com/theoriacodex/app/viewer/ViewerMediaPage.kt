@@ -52,9 +52,12 @@ import com.theoriacodex.app.media.awaitsVideoStream
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+
+internal class ViewerPageTurn(val mode: GalleryReadingMode, val turnable: Boolean, val go: (ViewerHorizontalSwipeDirection) -> Unit)
 
 internal data class ViewerMediaLayout(
     val edgeToEdge: Boolean,
@@ -104,10 +107,12 @@ internal fun ViewerMediaPage(
     returnProgress: () -> Float = { 0f },
     dismissDrag: ViewerDismissDrag? = null,
     onPassiveInteraction: () -> Unit = {},
+    pageTurn: ViewerPageTurn? = null,
 ) {
     val key = ViewerMediaKey(post.id, mediaIndex)
     val kind = remember(post, media, pixivUgoiraClient != null) { viewerRendererMediaKind(post, media, pixivUgoiraClient != null) }
     val animated = imageSession.isAnimated(kind, media)
+    val playsMotion = viewerPlaysMotion(post, mediaIndex, kind, media, imageSession)
     val interactions = remember(key) { ViewerMediaInteractions() }
     val holdScrub = LocalViewerHoldScrub.current?.takeIf { controls.isActive }
     DisposableEffect(holdScrub) { onDispose { holdScrub?.abandon() } }
@@ -120,14 +125,13 @@ internal fun ViewerMediaPage(
             translationY = current.panY
         }
     }
-    val topGap = viewerMediaTopGap(post, mediaIndex, animated, layout)
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
     val transformAspectRatio = if (controls.fillScreen) null else viewerMediaAspectRatio(post, media)
     val overlayAspectRatio = if (controls.fillScreen) null else viewerAspectRatio(post)
     val transformBounds = with(LocalDensity.current) {
         viewerTransformBounds(pageSize.width.toFloat(), pageSize.height.toFloat(), transformAspectRatio)
     }
-    Box(Modifier.fillMaxSize().padding(top = topGap).onSizeChanged { pageSize = it }) {
+    Box(Modifier.fillMaxSize().padding(top = viewerMediaTopGap(post, mediaIndex, animated, layout)).onSizeChanged { pageSize = it }) {
         Box(
             Modifier.fillMaxSize()
                 .viewerReturnMedia(returnProgress, overlayAspectRatio)
@@ -151,8 +155,8 @@ internal fun ViewerMediaPage(
             }
             FittedSeekJumpFeedbackOverlay(interactions.feedback, overlayAspectRatio, interactions::clearFeedback, Modifier.matchParentSize())
         }
-        ViewerMediaGestureLayer(key, kind.seekable, animated, interactions, holdScrub, controls,
-            transform, transformBounds, onTransformChanged, layout, onAction, onInteraction, onToggleChrome, onPassiveInteraction)
+        ViewerMediaGestureLayer(key, kind.seekable, animated, interactions, holdScrub, controls, transform, transformBounds, onTransformChanged, layout,
+            onAction, onInteraction, onToggleChrome, onPassiveInteraction, pageTurn?.takeIf { viewerTurnOffered(it.turnable, playsMotion) })
         if (controls.isActive && !layout.pictureInPicture && levelControls != null) {
             ViewerLevelFeedbackOverlay(levelControls, Modifier.matchParentSize())
         }
@@ -183,10 +187,8 @@ private class ViewerMediaInteractions {
 
 private const val VIEWER_HOLD_PLAYBACK_RATE = 2f
 
-private fun viewerMediaTopGap(post: Post, mediaIndex: Int, animated: Boolean, layout: ViewerMediaLayout): Dp {
-    val playsMotion = animated || (mediaIndex == 0 && post.awaitsVideoStream)
-    return if (playsMotion && !layout.edgeToEdge) 40.dp else 0.dp
-}
+private fun viewerMediaTopGap(post: Post, mediaIndex: Int, animated: Boolean, layout: ViewerMediaLayout): Dp =
+    if ((animated || (mediaIndex == 0 && post.awaitsVideoStream)) && !layout.edgeToEdge) 40.dp else 0.dp
 
 @Composable
 private fun ViewerHoldSpeedLabel(visible: Boolean, modifier: Modifier) {
@@ -204,7 +206,7 @@ private fun ViewerMediaGestureLayer(
     interactions: ViewerMediaInteractions, holdScrub: ViewerHoldScrub?, controls: ViewerRendererControls,
     transform: State<ViewerTransformState>, bounds: ViewerTransformBounds, onTransformChanged: (ViewerTransformState) -> Unit,
     layout: ViewerMediaLayout, onAction: (ViewerAction) -> Unit, onInteraction: () -> Unit,
-    onToggleChrome: () -> Unit, onPassiveInteraction: () -> Unit,
+    onToggleChrome: () -> Unit, onPassiveInteraction: () -> Unit, pageTurn: ViewerPageTurn?,
 ) {
     val zoomed by remember(transform) { derivedStateOf { transform.value.isZoomed } }
     val currentOnTransformChanged by rememberUpdatedState(onTransformChanged)
@@ -230,7 +232,7 @@ private fun ViewerMediaGestureLayer(
     }
     val gestures = Modifier.viewerMediaGestures(
         mediaKey = key, active = controls.isActive && !layout.pictureInPicture, seekable = seekable,
-        zoomed = zoomed, chromeVisible = controls.showControls, touchExplorationEnabled = layout.touchExploration,
+        zoomed = zoomed, chromeVisible = controls.chromeVisible, touchExplorationEnabled = layout.touchExploration,
         actions = ViewerMediaGestureActions(
             seek = { interactions.seek(it); onPassiveInteraction() },
             zoom = { tap -> animateZoom(tap); onPassiveInteraction() },
@@ -241,7 +243,9 @@ private fun ViewerMediaGestureLayer(
                 interactions.holdingSpeed = holding
                 holdScrub?.holding = holding
             } else null,
+            turn = pageTurn?.go,
         ),
+        readingMode = pageTurn?.mode ?: GalleryReadingMode.LEFT_TO_RIGHT,
     )
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()

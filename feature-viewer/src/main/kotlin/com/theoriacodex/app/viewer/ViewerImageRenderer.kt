@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.memory.MemoryCache
@@ -47,8 +49,20 @@ internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
     val recoveryRequests = mutableSetOf<String>()
     val stills = mutableStateSetOf<ImageRef>()
+    val decodedMotion = mutableStateSetOf<ImageRef>()
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
+
+    fun recordDecoded(media: ImageRef, drawable: Drawable) {
+        if (drawable is Animatable) decodedMotion += media
+    }
+
+    fun recordStill(media: ImageRef, drawable: Drawable) {
+        recordDecoded(media, drawable)
+        stills += media
+    }
+
+    fun moves(kind: ViewerMediaKind, media: ImageRef): Boolean = isAnimated(kind, media) || media in decodedMotion
 }
 
 @Composable
@@ -95,7 +109,7 @@ internal fun ViewerImageRenderer(
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
                         onLoading = { state.loading = true }, onSuccess = onReady, onError = onError,
-                        onStill = { imageSession.stills += media },
+                        onStill = { imageSession.recordStill(media, it) },
                     )
                 model != null -> {
                     AsyncImage(
@@ -104,6 +118,7 @@ internal fun ViewerImageRenderer(
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
+                            imageSession.recordDecoded(media, it.result.drawable)
                             onPainted?.invoke(it.painter.intrinsicSize)
                             onReady()
                         },
