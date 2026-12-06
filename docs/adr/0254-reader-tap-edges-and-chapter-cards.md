@@ -38,7 +38,7 @@ Reading with the controls hidden turns by tap; with them shown the first tap onl
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTapEdgeGesturesTest.kt`: `a tap while the chrome is shown only hides it, and so does a tap on a zoomed page (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTapEdgeGesturesTest.kt`: `a double tap, a swipe, a zoomed pan, a diagonal flick and a long press never turn by tap (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTapEdgeGesturesTest.kt`: `a page that is not a turnable still offers no tap zones (ADR 0254)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `only a forward step from a chapter's last page into the next chapter starts a card (ADR 0254)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `only a forward step from a chapter's last page into the next chapter starts a card (ADR 0254)`, `the chapter reached by a swipe finishing its own load keeps the card, and a vertical reader gets none (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a jump from the strip, scrubber or overview starts no card, and the next swipe still does (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `the card waits while the next chapter loads and appears once its pages arrive or fail (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a forward turn past the last page of the last chapter says the series ends, and only then (ADR 0254)`
@@ -46,7 +46,7 @@ Reading with the controls hidden turns by tap; with them shown the first tap onl
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a swipe past the last chapter says there is no next chapter (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `the Next card names the chapters missing before it (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerOverviewTest.kt`: `a series' one-page chapter offers the overview to the dock and the reducer alike, a loading one does not (ADR 0254)`
-- `core-domain/src/test/kotlin/com/theoriacodex/domain/series/ChapterGapsTest.kt`: `the whole numbers strictly between two chapters are missing (ADR 0254)`
+- `core-domain/src/test/kotlin/com/theoriacodex/domain/series/ChapterGapsTest.kt`: `the whole numbers strictly between two chapters are missing (ADR 0254)`, `a missing number needs both chapters to be numbered and in order (ADR 0254)`
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/series/ChapterGapsTest.kt`: `a number the series lists elsewhere is never reported missing (ADR 0254)`
 - `app/src/test/java/com/theoriacodex/app/series/SeriesReaderTest.kt`: `a session hands the Viewer the chapters missing before each one, never naming a number the series lists (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `the last chapter ends on a no-next-chapter card and a push up there opens nothing (ADR 0168, 0254)`
