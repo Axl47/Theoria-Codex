@@ -223,7 +223,7 @@ internal fun goldenShelfBackup(): ProfileBackup {
         ),
         listOf(
             StoredSeriesEntry(
-                SeriesEntry("/chapter/2", "Ch.2", 2f, "Group A", 5L, """{"id":2}"""),
+                SeriesEntry("/chapter/2", "Ch.2", 2f, "Group A", 5L, """{"id":2}""", season = "Season 1"),
                 sourceOrder = 0, firstSeenAtEpochMs = 6L, read = true, position = 3, length = 20, lastReadAtEpochMs = 9L,
                 pageFraction = PageFraction(3, 0.4f),
             ),

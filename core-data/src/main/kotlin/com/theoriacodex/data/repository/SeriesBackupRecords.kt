@@ -107,9 +107,10 @@ internal data class BackupSeriesEntryRecord(
     @SerialName("lastReadAt") val lastReadAt: Long? = null,
     @SerialName("memo") val memo: String? = null,
     @SerialName("pageOffset") val pageOffset: Float? = null,
+    @SerialName("season") val season: String? = null,
 ) {
     fun toDomain() = StoredSeriesEntry(
-        SeriesEntry(address, name, number, translatorGroup, uploadedAt, storedMemo(memo)),
+        SeriesEntry(address, name, number, translatorGroup, uploadedAt, storedMemo(memo), season),
         sourceOrder, firstSeenAt, read, position, length, lastReadAt, PageFraction.of(position, pageOffset),
     )
 
@@ -117,7 +118,7 @@ internal data class BackupSeriesEntryRecord(
         fun fromDomain(stored: StoredSeriesEntry): BackupSeriesEntryRecord = with(stored) {
             BackupSeriesEntryRecord(
                 entry.address, entry.name, entry.number, entry.translatorGroup, entry.uploadedAtEpochMs,
-                sourceOrder, firstSeenAtEpochMs, read, position, length, lastReadAtEpochMs, entry.memo, pageOffset,
+                sourceOrder, firstSeenAtEpochMs, read, position, length, lastReadAtEpochMs, entry.memo, pageOffset, entry.season,
             )
         }
     }

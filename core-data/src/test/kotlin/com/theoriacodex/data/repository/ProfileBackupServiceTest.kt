@@ -115,6 +115,19 @@ class ProfileBackupServiceTest {
         assertNull("An offset left on another page is not backed up", restored.single { it.entry.address == "/chapter/1" }.pageOffset)
     }
 
+    @Test fun `each episode keeps its season through a backup, and an entry written without one restores with none (ADR 0256)`() {
+        val id = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/a/1")
+        val episodes = listOf("Season 2", "Season 1").mapIndexed { order, season ->
+            StoredSeriesEntry(SeriesEntry("/s/$order\n/e/1", "Episode 1", 1f, season = season), sourceOrder = order, firstSeenAtEpochMs = 1L, position = 30)
+        }
+        val plain = backup()
+        val seasonal = plain.copy(library = plain.library.copy(series = listOf(BackupSeries(StoredSeries(Series(id, "Show")), episodes))))
+
+        assertEquals(episodes, codec.decode(codec.encode(seasonal)).library.series.single().entries)
+        val written = DurableJson.encodeToJsonElement(BackupSeriesEntryRecord.serializer(), BackupSeriesEntryRecord.fromDomain(episodes.first())).jsonObject
+        assertNull(DurableJson.decodeFromJsonElement(BackupSeriesEntryRecord.serializer(), JsonObject(written - "season")).toDomain().entry.season)
+    }
+
     @Test fun `a chapter key this build does not know is ignored, as the previous release ignores pageOffset (ADR 0024)`() {
         val record = BackupSeriesEntryRecord.fromDomain(
             StoredSeriesEntry(SeriesEntry("/chapter/2", "Ch.2"), sourceOrder = 0, firstSeenAtEpochMs = 6L, position = 3, length = 20),
