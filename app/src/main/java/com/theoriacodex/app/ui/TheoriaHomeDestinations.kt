@@ -31,9 +31,9 @@ import com.theoriacodex.app.ui.routes.ForYouRouteServices
 import com.theoriacodex.app.ui.routes.SearchRoute
 import com.theoriacodex.app.ui.routes.SearchRouteCallbacks
 import com.theoriacodex.app.ui.routes.SearchRouteConfig
+import com.theoriacodex.app.ui.trails.isTrailSearchSaved
 import com.theoriacodex.app.ui.trails.saveTrailSearch
 import com.theoriacodex.app.ui.trails.shellTrailSources
-import com.theoriacodex.app.ui.trails.trailSearchEntry
 import com.theoriacodex.app.ui.trails.trailSpec
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.RecentPostEntry
@@ -41,7 +41,6 @@ import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
-import com.theoriacodex.data.repository.savedFor
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.CoroutineScope
@@ -153,7 +152,7 @@ private fun ForYouDestination(shell: TheoriaShell) {
                 creatorBrowsingSources = state.creatorBrowsingSources,
                 marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty()),
                 resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
-                isSearchSaved = { query -> shell.savedSearches.savedFor(trailSearchEntry(query)) != null },
+                isSearchSaved = { query -> shell.savedSearches.isTrailSearchSaved(query) },
                 shown = shown,
             ),
             fabRestoreState = fabRestoreState,

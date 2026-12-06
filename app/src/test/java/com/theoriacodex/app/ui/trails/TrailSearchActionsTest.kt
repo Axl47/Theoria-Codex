@@ -3,11 +3,14 @@ package com.theoriacodex.app.ui.trails
 import com.theoriacodex.app.search.searchExecutionKey
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrailSearchActionsTest {
@@ -40,6 +43,16 @@ class TrailSearchActionsTest {
 
         assertEquals(listOf(unified), opened.map { it.query })
         assertEquals(emptyList<String>(), toasts)
+    }
+
+    @Test
+    fun `a saved search the Search tab recorded for the same unified query counts as saved`() {
+        val recorded = trailSearchEntry(unified).copy(sources = listOf(SourceKey.DANBOORU, SourceKey.PIXIV))
+        val saved = listOf(SavedSearchEntry("id", "aurora", recorded, 0L))
+
+        assertTrue(saved.isTrailSearchSaved(unified))
+        assertFalse(saved.isTrailSearchSaved(Query(QueryMode.Unified, listOf("aurora", "snow"), emptyList(), SortMode.POPULAR, null, null)))
+        assertFalse(emptyList<SavedSearchEntry>().isTrailSearchSaved(unified))
     }
 
     @Test

@@ -39,7 +39,7 @@ class TrailSearchActions(
 val LocalTrailSearchActions = staticCompositionLocalOf { TrailSearchActions.None }
 
 @Composable
-internal fun ViewerTrailSearchButtons(query: Query, actions: TrailSearchActions) {
+internal fun ViewerTrailSearchButtons(query: Query, actions: TrailSearchActions, onInteraction: () -> Unit) {
     val saved = actions.isSaved(query)
     Row(Modifier.padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(TrailChipGap)) {
         ViewerTrailIconButton(
@@ -47,8 +47,8 @@ internal fun ViewerTrailSearchButtons(query: Query, actions: TrailSearchActions)
             if (saved) "Saved" else "Save search",
             "viewer-trail-save-search",
             enabled = !saved,
-        ) { actions.save(query) }
-        ViewerTrailIconButton(Icons.Default.Search, "Open in Search", "viewer-trail-open-search") { actions.open(query) }
+        ) { onInteraction(); actions.save(query) }
+        ViewerTrailIconButton(Icons.Default.Search, "Open in Search", "viewer-trail-open-search") { onInteraction(); actions.open(query) }
     }
 }
 
