@@ -12,6 +12,9 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
+import com.theoriacodex.app.creator.MemberCursor
+import com.theoriacodex.app.creator.decodeMemberCursors
+import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 
@@ -155,9 +158,11 @@ fun CreatorUiState.reduce(action: CreatorAction): CreatorTransition = when (acti
     CreatorAction.Reconnected -> reconnected()
     CreatorAction.SourceUnavailable -> CreatorTransition(
         failed(
-            "Creator browsing is not available for ${creator?.source?.id?.lowercase()}.",
+            if (merged) "Creator browsing is not available for the linked profiles."
+            else "Creator browsing is not available for ${creator?.source?.id?.lowercase()}.",
             CreatorFailureReason.UNSUPPORTED_SOURCE,
             clearResults = true,
+            failedMembers = members.mapTo(mutableSetOf()) { it.followKey() },
         ).copy(parkedFeeds = emptyMap())
     )
     is CreatorAction.OpenResult -> openResult(action)
@@ -190,7 +195,7 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
     val posts = if (merged) mergeGroupPosts(base, action.page.items) else mergeFeedPosts(base, action.page.items)
     return CreatorTransition(copy(
         results = posts,
-        failedMembers = if (refresh) action.failedMembers else failedMembers + action.failedMembers,
+        failedMembers = if (refresh) action.failedMembers else (failedMembers - pagedMembers()) + action.failedMembers,
         nextPageToken = action.page.nextPageToken?.takeIf(String::isNotBlank),
         isRefreshing = false,
         isPaging = false,
@@ -200,6 +205,9 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
         activeRequest = null,
     ))
 }
+
+private fun CreatorUiState.pagedMembers(): Set<String> =
+    nextPageToken?.takeIf { merged }?.let { token -> decodeMemberCursors(token).mapTo(mutableSetOf(), MemberCursor::key) }.orEmpty()
 
 private fun CreatorUiState.cancelled(action: CreatorAction.RequestCancelled): CreatorTransition {
     if (activeRequest != action.request) return unchanged()

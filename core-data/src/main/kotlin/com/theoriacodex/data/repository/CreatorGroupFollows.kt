@@ -52,8 +52,15 @@ internal suspend fun CreatorFollowsRepository.followMembers(members: List<Creato
 }
 
 suspend fun CreatorFollowsRepository.markShownMembers(members: List<CreatorProfile>, shown: Collection<PostId>) {
-    members.forEach { member ->
-        markShown(member, shown.filter { it.source == member.source }.map(PostId::sourcePostId))
+    val shownIds = members.associate { member ->
+        member.followKey() to shown.filter { it.source == member.source }.map(PostId::sourcePostId)
+    }
+    settings.updateSettings { current ->
+        val marked = current.followedCreators.map { follow ->
+            val ids = shownIds[follow.creator.followKey()]
+            if (ids == null || follow.seenPostIds.containsAll(ids)) follow else follow.withMarks(follow.marks.including(ids))
+        }
+        if (marked == current.followedCreators) current else current.copy(followedCreators = marked)
     }
 }
 

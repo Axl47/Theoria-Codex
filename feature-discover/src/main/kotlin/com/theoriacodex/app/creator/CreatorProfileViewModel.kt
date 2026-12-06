@@ -136,9 +136,14 @@ class CreatorProfileViewModel(
         }
         detailsJob?.cancel(CancellationException("Creator replaced"))
         supportedAtOpen = supportedKeys(opened.members)
-        snapshotSeen(opened.creator, opened.members)
+        if (merged) clearSeenSnapshot() else snapshotSeen(opened.creator, opened.members)
         reduceAction(opened)
         if (opened.feeds.isNotEmpty()) launchDetails(opened.creator)
+    }
+
+    private fun clearSeenSnapshot() {
+        seenJob?.cancel(CancellationException("Creator replaced"))
+        mutableSeenAtOpen.value = null
     }
 
     private fun snapshotSeen(creator: CreatorProfile, members: List<CreatorProfile>) {
@@ -181,7 +186,9 @@ class CreatorProfileViewModel(
         if (supported.isEmpty()) {
             onAction(CreatorAction.SourceUnavailable)
             requestJob?.cancel(CancellationException("Creator capability unavailable"))
-        } else if (current.failureReason == CreatorFailureReason.UNSUPPORTED_SOURCE || (current.merged && changed)) {
+        } else if (current.merged && changed) {
+            openCreator(CreatorAction.OpenCreator(requireNotNull(current.creator), members = current.members))
+        } else if (current.failureReason == CreatorFailureReason.UNSUPPORTED_SOURCE) {
             onAction(CreatorAction.Refresh)
         }
     }

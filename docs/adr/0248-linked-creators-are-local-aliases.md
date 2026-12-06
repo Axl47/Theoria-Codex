@@ -33,7 +33,9 @@ so each member's own New count can clear. The cursor is a length-prefixed list o
 tokens, so a member without a next page drops out of it. A member that fails while others succeed stays listed
 as failed until the next refresh; if every attempted member fails the request fails as a single profile's would,
 carrying every member as failed. A page that loaded nothing while a member failed shows a retry tile, not an empty
-state. When the set of supported members changes, the page reloads once.
+state. When the set of supported members changes, the page replaces its request once. A retry that recovers a
+member clears that member's failure. Linked profiles on one source share that source's seen marks, because a
+post carries no record of which member supplied it.
 The page is named by the group key, which is the length-prefixed concatenation of the members' follow keys, and a
 single profile keeps its plain query hash. A page shows Uploads only while it is merged.
 
@@ -70,6 +72,10 @@ only has to write this list.
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0248)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure names every member so the page can show what could not load (ADR 0248)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0248)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a retry that recovers a member clears its failure and keeps the ones left behind (ADR 0248)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure blames sign-in whichever member comes first (ADR 0248)`
+- `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a source change during a linked refresh replaces that refresh (ADR 0248)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/FollowedCodexFiltersTest.kt`: `a linked creator is one author option that selects every member (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `undo anchors name the group, whichever member is tapped (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a group follow that would pass the limit follows nobody (ADR 0248)`
 - `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a linked page reloads once when its supported members change (ADR 0248)`

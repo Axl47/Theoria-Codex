@@ -21,8 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,7 +77,7 @@ fun SecondaryScreenAppBar(
                 if (shownSubtitle != null) {
                     Text(
                         text = shownSubtitle,
-                        modifier = if (subtitleDescription == null) Modifier else Modifier.semantics { contentDescription = subtitleDescription },
+                        modifier = if (subtitleDescription == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = subtitleDescription },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

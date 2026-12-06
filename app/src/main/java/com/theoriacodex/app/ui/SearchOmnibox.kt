@@ -58,7 +58,7 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
             val followed = state.settings.followedCreators.map { it.creator }
             val aliases = state.settings.creatorAliases
             (followed + recentCreators(watched, followed, aliases)).map { aliases.membersOf(it) }
-                .distinctBy(::creatorGroupKey).mapTo(this) { group ->
+                .distinctBy { group -> if (group.size > 1) creatorGroupKey(group) else group.first().identity() }.mapTo(this) { group ->
                     val primary = group.first()
                     OmniboxEntry.Action(
                         OmniboxKind.CREATOR,
@@ -122,20 +122,22 @@ internal fun followedSeriesEntries(
     ) { open(item.id) }
 }
 
+private fun CreatorProfile.identity(): String =
+    if (uploadsQuery.isNullOrBlank()) "${source.id}|${profileId ?: displayName}" else followKey()
+
 internal fun recentCreators(
     watched: List<RecentPostEntry>,
     followed: List<CreatorProfile>,
     aliases: List<List<CreatorProfile>> = emptyList(),
     limit: Int = RECENT_CREATOR_LIMIT,
 ): List<CreatorProfile> {
-    fun CreatorProfile.key() = source to (profileId ?: displayName)
-    val seen = followed.mapTo(mutableSetOf()) { it.key() }
+    val seen = followed.mapTo(mutableSetOf()) { it.identity() }
     val seenGroups = followed.mapTo(mutableSetOf()) { creatorGroupKey(aliases.membersOf(it)) }
     val followedKeys = followed.filter { !it.uploadsQuery.isNullOrBlank() }.mapTo(mutableSetOf()) { it.followKey() }
     return watched.sortedByDescending(RecentPostEntry::viewedAtEpochMs).asSequence()
         .flatMap { it.post.creatorProfiles }
         .filter {
-            (it.uploadsQuery.isNullOrBlank() || it.followKey() !in followedKeys) && seen.add(it.key()) &&
+            (it.uploadsQuery.isNullOrBlank() || it.followKey() !in followedKeys) && seen.add(it.identity()) &&
                 (it.uploadsQuery.isNullOrBlank() || seenGroups.add(creatorGroupKey(aliases.membersOf(it))))
         }
         .take(limit)

@@ -280,9 +280,12 @@ private fun CreatorDestination(shell: TheoriaShell) {
         val creatorIdentity = if (members.size > 1) creatorGroupKey(members) else creator.profileId ?: creator.uploadsQuery ?: creator.displayName
         val fabContext = creatorFeedFabContext(members.first().source.id, creatorIdentity)
         val fabRestoreState = shell.feedFabRestoreRegistry.state(fabContext) ?: return@BrowsingDestinationStateBoundary
-        val followedMembers = state.settings.followedCreators.map { it.creator }.filter { followed -> members.any { it.followKey() == followed.followKey() } }
+        val follows = state.settings.followedCreators
+        val followedMembers = remember(follows, members) {
+            follows.map { it.creator }.filter { followed -> members.any { it.followKey() == followed.followKey() } }
+        }
         val followed = followedMembers.size == members.size
-        val unitId = creatorUnitId(state.settings.followedCreators, state.settings.creatorAliases, members)
+        val unitId = remember(follows, state.settings.creatorAliases, members) { creatorUnitId(follows, state.settings.creatorAliases, members) }
         LaunchedEffect(unitId) { unitId?.let { shell.data.unitAlerts.engage(it) } }
         val newPosts = rememberNewPostsSeen(shell.data, followedMembers)
         CreatorRoute(

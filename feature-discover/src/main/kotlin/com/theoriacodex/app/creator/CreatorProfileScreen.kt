@@ -483,7 +483,8 @@ private fun CreatorFeedBody(
             )
         }
 
-        feed.visiblePosts.isEmpty() && state.failedMembers.isNotEmpty() -> {
+        feed.visiblePosts.isEmpty() && state.errorMessage == null && state.failedMembers.isNotEmpty() &&
+            related.state == RelatedPostsUiState.Idle -> {
             FeedFailureTile(failedMembersMessage(state), onRetry = { onAction(CreatorAction.Refresh) })
         }
 
@@ -499,7 +500,7 @@ private fun CreatorFeedBody(
 
 private fun failedMembersMessage(state: CreatorUiState): String =
     state.members.filter { it.followKey() in state.failedMembers }
-        .joinToString(", ") { it.source.displayName() }
+        .map { it.source.displayName() }.distinct().joinToString(", ")
         .let { "Could not load $it" }
 
 @Composable

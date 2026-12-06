@@ -134,6 +134,33 @@ class CreatorProfileViewModelTest {
     }
 
     @Test
+    fun `a source change during a linked refresh replaces that refresh (ADR 0248)`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val pixiv = creator(SourceKey.PIXIV, "one")
+        val iwara = creator(SourceKey.IWARA, "two")
+        val engine = FakeCreatorRouteEngine().apply {
+            supportedSources = setOf(SourceKey.PIXIV)
+            firstOpenStarted = started
+            firstOpenRelease = release
+            firstOpenResults = listOf(testPost(sourcePostId = "stale"))
+            openResults = listOf(testPost(sourcePostId = "fresh"))
+        }
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), coroutineScope = this)
+        viewModel.onAction(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv, iwara)))
+        runCurrent()
+        started.await()
+        engine.supportedSources = setOf(SourceKey.PIXIV, SourceKey.IWARA)
+        viewModel.onSourceAvailabilityChanged()
+        release.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(emptySet<String>(), viewModel.state.value.failedMembers)
+        assertEquals(setOf(pixiv, iwara), engine.openedCreators.toSet())
+        assertFalse(viewModel.state.value.isRefreshing)
+    }
+
+    @Test
     fun `unchanged capability observation does not cancel initial creator load`() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

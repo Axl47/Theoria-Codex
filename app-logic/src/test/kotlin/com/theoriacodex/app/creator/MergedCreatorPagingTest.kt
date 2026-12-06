@@ -110,6 +110,35 @@ class MergedCreatorPagingTest {
         }
     }
 
+    @Test fun `a retry that recovers a member clears its failure and keeps the ones left behind (ADR 0248)`() {
+        val group = listOf(pixiv, iwara, danbooru)
+        val token = encodeMemberCursors(listOf(MemberCursor(pixiv.followKey(), "t1"), MemberCursor(iwara.followKey(), "t2")))
+        val start = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
+        val opened = start.state.reduce(
+            CreatorAction.PageLoaded(requireNotNull(start.state.activeRequest), Page(listOf(post(SourceKey.PIXIV, "a")), token), setOf(danbooru.followKey())),
+        ).state
+        val paging = opened.reduce(CreatorAction.LoadNextPage)
+        val failed = paging.state.reduce(
+            CreatorAction.RequestFailed(requireNotNull(paging.state.activeRequest), "down", failedMembers = setOf(pixiv.followKey(), iwara.followKey())),
+        ).state
+        assertEquals(setOf(danbooru.followKey(), pixiv.followKey(), iwara.followKey()), failed.failedMembers)
+        val retry = failed.reduce(CreatorAction.RetryPage)
+        val recovered = retry.state.reduce(
+            CreatorAction.PageLoaded(requireNotNull(retry.state.activeRequest), Page(listOf(post(SourceKey.PIXIV, "b")), null), setOf(iwara.followKey())),
+        ).state
+        assertEquals(setOf(danbooru.followKey(), iwara.followKey()), recovered.failedMembers)
+    }
+
+    @Test fun `a total failure blames sign-in whichever member comes first (ADR 0248)`() = runTest {
+        val signIn = com.theoriacodex.domain.adapter.SourceAdapterException(com.theoriacodex.domain.adapter.SourceFailureReason.AUTH_EXPIRED, "login")
+        listOf(listOf(pixiv, iwara), listOf(iwara, pixiv)).forEach { order ->
+            val failure = runCatching {
+                load(order, null) { member, _ -> if (member == pixiv) throw signIn else error("network") }
+            }.exceptionOrNull()
+            assertEquals(signIn, (failure as MergedPageFailure).cause)
+        }
+    }
+
     @Test fun `posts merge by id only, keeping the first position`() {
         val a = post(SourceKey.PIXIV, "1")
         val b = post(SourceKey.IWARA, "1")

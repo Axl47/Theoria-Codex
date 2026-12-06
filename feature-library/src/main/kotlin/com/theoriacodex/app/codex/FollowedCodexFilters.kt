@@ -27,11 +27,15 @@ import androidx.compose.ui.platform.testTag
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.creatorGroupKey
 import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.data.repository.membersOf
+import com.theoriacodex.domain.model.CreatorProfile
 
 @Composable
 fun FollowedCodexFilters(
     follows: List<FollowedCreator>,
+    aliases: List<List<CreatorProfile>>,
     state: FeedFabRestoreState,
     onChange: (FeedFabRestoreState) -> Unit,
     onManage: () -> Unit,
@@ -55,24 +59,24 @@ fun FollowedCodexFilters(
     TextButton(onClick = { onChange(state.copy(followedAuthors = emptyList())) }) {
         Text(if (state.followedAuthors.isEmpty()) "All authors" else "All authors (${state.followedAuthors.size} selected)")
     }
-    val options = remember(follows, state.followedSources, query) {
-        follows.filter {
-            (state.followedSources.isEmpty() || it.creator.source.id in state.followedSources) &&
-                it.creator.displayName.contains(query.trim(), ignoreCase = true)
+    val options = remember(follows, aliases, state.followedSources, query) {
+        follows.groupBy { creatorGroupKey(aliases.membersOf(it.creator)) }.values.filter { group ->
+            group.any { state.followedSources.isEmpty() || it.creator.source.id in state.followedSources } &&
+                aliases.membersOf(group.first().creator).any { it.displayName.contains(query.trim(), ignoreCase = true) }
         }
     }
     if (options.isEmpty()) Text("No matching authors")
     FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 2,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { follow ->
-            val key = follow.creator.followKey()
-            val selected = key in state.followedAuthors
-            Row(Modifier.weight(1f).testTag("followed-author:$key")
+        options.forEach { group ->
+            val keys = group.map { it.creator.followKey() }
+            val selected = keys.all { it in state.followedAuthors }
+            Row(Modifier.weight(1f).testTag("followed-author:${keys.first()}")
                 .toggleable(value = selected, role = Role.Checkbox,
-                    onValueChange = { onChange(state.copy(followedAuthors = state.followedAuthors.toggled(key))) }),
+                    onValueChange = { onChange(state.copy(followedAuthors = state.followedAuthors.toggledAll(keys))) }),
                 verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = selected, onCheckedChange = null)
-                Text(follow.creator.displayName, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(aliases.membersOf(group.first().creator).first().displayName, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (options.size % 2 != 0) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
@@ -80,3 +84,6 @@ fun FollowedCodexFilters(
 }
 
 private fun List<String>.toggled(value: String): List<String> = if (value in this) this - value else this + value
+
+private fun List<String>.toggledAll(values: List<String>): List<String> =
+    if (values.all { it in this }) this - values.toSet() else this + values.filter { it !in this }

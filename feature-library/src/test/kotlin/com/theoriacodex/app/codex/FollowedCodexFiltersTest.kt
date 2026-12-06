@@ -48,7 +48,7 @@ class FollowedCodexFiltersTest {
                     supportsLanguage = false, supportsFullColor = false,
                     onFiltersChange = {},
                     onReset = {}, onDismiss = {},
-                    followedFilters = { FollowedCodexFilters(follows, FeedFabRestoreState(), {}, {}) },
+                    followedFilters = { FollowedCodexFilters(follows, emptyList(), FeedFabRestoreState(), {}, {}) },
                 )
             }
         }
@@ -74,6 +74,23 @@ class FollowedCodexFiltersTest {
             scroller.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value(), 1f)
     }
 
+    @Test fun `a linked creator is one author option that selects every member (ADR 0248)`() {
+        val pixiv = CreatorProfile(SourceKey.PIXIV, "Aoi", "1", uploadsQuery = "user:1")
+        val iwara = CreatorProfile(SourceKey.IWARA, "Aoi (alt)", "2", uploadsQuery = "user:2")
+        val follows = listOf(pixiv, iwara).map { FollowedCreator(it, it.source.id) }
+        val state = mutableStateOf(FeedFabRestoreState())
+        compose.setContent {
+            MaterialTheme { Column {
+                FollowedCodexFilters(follows, listOf(listOf(pixiv, iwara)), state.value, { state.value = it }, {})
+            } }
+        }
+        compose.onNodeWithTag("followed-author:${iwara.followKey()}").assertDoesNotExist()
+        compose.onNodeWithTag("followed-author:${pixiv.followKey()}").performClick()
+        compose.runOnIdle { assertEquals(listOf(pixiv.followKey(), iwara.followKey()), state.value.followedAuthors) }
+        compose.onNodeWithTag("followed-author:${pixiv.followKey()}").performClick()
+        compose.runOnIdle { assertEquals(emptyList<String>(), state.value.followedAuthors) }
+    }
+
     @Test fun `author and source controls allow multiple selections without crossing author identities`() {
         val follows = listOf(SourceKey.PIXIV, SourceKey.IWARA).map { source ->
             FollowedCreator(CreatorProfile(source, "Same author", "1", uploadsQuery = "user:1"), source.id)
@@ -81,7 +98,7 @@ class FollowedCodexFiltersTest {
         val state = mutableStateOf(FeedFabRestoreState())
         compose.setContent {
             MaterialTheme { Column {
-                FollowedCodexFilters(follows, state.value, { state.value = it }, {})
+                FollowedCodexFilters(follows, emptyList(), state.value, { state.value = it }, {})
             } }
         }
         compose.onNodeWithContentDescription(SourceKey.PIXIV.displayName()).performClick()

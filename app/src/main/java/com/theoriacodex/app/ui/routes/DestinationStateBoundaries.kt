@@ -121,6 +121,7 @@ internal data class CodexDetailDestinationState(
     val savedSearches: List<com.theoriacodex.data.repository.SavedSearchEntry> = emptyList(),
     val followedOwner: com.theoriacodex.app.codex.FollowedCodexViewModel? = null,
     val follows: List<com.theoriacodex.data.repository.FollowedCreator> = emptyList(),
+    val followAliases: List<List<com.theoriacodex.domain.model.CreatorProfile>> = emptyList(),
     val loading: Boolean = false,
     val likedPostIds: Set<PostId> = emptySet(),
     val newPostIds: Set<PostId> = emptySet(),
@@ -546,6 +547,6 @@ private fun FollowedCodexDestinationStateBoundary(
         items = emptyList(), posts = posts, activeProfile = settings.activeRecommendationProfile(),
         availableSources = available,
         resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        followedOwner = owner, follows = settings.followedCreators, loading = feed.loading || reloading, newPostIds = newPostIds,
+        followedOwner = owner, follows = settings.followedCreators, followAliases = settings.creatorAliases, loading = feed.loading || reloading, newPostIds = newPostIds,
     ))
 }

@@ -2,6 +2,8 @@ package com.theoriacodex.app.creator
 
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.adapter.Page
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.Post
@@ -66,7 +68,8 @@ suspend fun loadMergedCreatorPage(
     }
     val pages = results.mapNotNull { it.getOrNull() }
     if (pages.isEmpty()) {
-        throw MergedPageFailure(pending, results.first().exceptionOrNull() ?: IllegalStateException("Could not load creator uploads"))
+        val causes = results.mapNotNull { it.exceptionOrNull() }
+        throw MergedPageFailure(pending, causes.firstOrNull(::needsSignIn) ?: causes.first())
     }
     val failed = members.filterNot(supports).map(CreatorProfile::followKey) +
         attempts.filterIndexed { index, _ -> results[index].isFailure }.map { it.first.followKey() }
@@ -76,6 +79,10 @@ suspend fun loadMergedCreatorPage(
             ?.let { MemberCursor(member.followKey(), it) }
     }
     return MergedCreatorPage(Page(interleave(pages.map(Page<Post>::items)), encodeMemberCursors(next)), failed.toSet())
+}
+
+private fun needsSignIn(error: Throwable) = (error as? SourceAdapterException)?.reason.let {
+    it == SourceFailureReason.AUTH_REQUIRED || it == SourceFailureReason.AUTH_EXPIRED
 }
 
 private fun interleave(lists: List<List<Post>>): List<Post> = buildList {
