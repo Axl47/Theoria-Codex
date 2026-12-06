@@ -424,21 +424,23 @@ class SeriesPageViewModelTest {
     private fun downloads(
         repository: SeriesRepository = Restored(StoredSeries(Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/"), "")), emptyList()),
         io: CoroutineDispatcher = Dispatchers.IO,
-    ) = SeriesDownloads(
-        store = OfflineMediaStore(folder.newFolder(), io),
-        queueFile = folder.root.resolve("queue.json"),
-        repository = repository,
-        files = AtomicJsonFileStore(io),
-        source = { null },
-        covers = SeriesCovers.Stored,
-        transport = FakeSeriesTransport(),
-        scheduler = object : DownloadScheduler {
-            override suspend fun schedule(automatic: Boolean) = Unit
-            override suspend fun ensureScheduled(automatic: Boolean) = Unit
-        },
-        deleteAfterReading = { false },
-    )
+    ) = testDownloads(folder, repository, io)
 }
+
+internal fun testDownloads(folder: TemporaryFolder, repository: SeriesRepository, io: CoroutineDispatcher) = SeriesDownloads(
+    store = OfflineMediaStore(folder.newFolder(), io),
+    queueFile = folder.root.resolve("queue.json"),
+    repository = repository,
+    files = AtomicJsonFileStore(io),
+    source = { null },
+    covers = SeriesCovers.Stored,
+    transport = FakeSeriesTransport(),
+    scheduler = object : DownloadScheduler {
+        override suspend fun schedule(automatic: Boolean) = Unit
+        override suspend fun ensureScheduled(automatic: Boolean) = Unit
+    },
+    deleteAfterReading = { false },
+)
 
 private class Seasons(
     override val key: SourceKey,

@@ -23,6 +23,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.seriesKind
+import com.theoriacodex.domain.series.title
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -216,7 +217,7 @@ class SeriesNotificationActivity : Activity() {
 internal data class SeriesLink(val series: SeriesId, val entry: String? = null)
 
 internal fun newEntriesText(update: SeriesUpdate): String =
-    update.newEntries.singleOrNull()?.name ?: update.series.id.source.seriesKind.words.new(update.newEntries.size)
+    update.newEntries.singleOrNull()?.title ?: update.series.id.source.seriesKind.words.new(update.newEntries.size)
 
 internal fun seriesUri(id: SeriesId, entry: String? = null): Uri = Uri.Builder().scheme(SERIES_URI_SCHEME).authority(SERIES_URI_HOST)
     .appendQueryParameter("source", id.source.id).appendQueryParameter("address", id.address)

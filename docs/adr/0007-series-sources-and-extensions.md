@@ -22,7 +22,7 @@ Extensions run third-party code. The app installs them into its own storage so n
 
 ## Consequences
 
-Updates signed by the same key stay on; a key change silently turns an extension off until the user re-approves. Supporting multi-season anime requires lifting `UnsupportedEntriesException`.
+Updates signed by the same key stay on; a key change silently turns an extension off until the user re-approves. Season-based anime are listed as one series ([0256](0256-anime-seasons.md)).
 
 ## Applies to
 

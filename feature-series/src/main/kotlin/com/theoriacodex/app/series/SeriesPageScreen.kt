@@ -92,6 +92,7 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesStatus
+import com.theoriacodex.domain.series.title
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
@@ -402,10 +403,12 @@ private fun LazyListScope.chapterList(
     item("chapters") {
         ChapterListHeader(
             words = state.kind.words,
-            totalCount = state.positions.shown(state.entries).size,
+            totalCount = state.positions.shown(state.entries.filter(state.seasons::holds)).size,
             visibleCount = state.visibleEntries.size,
             filterActive = state.hasActiveChapterOptions,
             onOpenOptions = onOpenChapterOptions,
+            seasons = state.seasons,
+            onSelectSeason = viewModel::selectSeason,
         )
     }
     item("active-chapter-pills") {
@@ -449,7 +452,7 @@ private fun LazyListScope.sharedNotice(state: SeriesPageState, extras: PageExtra
     when (val shared = extras.shared) {
         is SharedEntryShown.Hidden -> item("shared-entry") {
             val address = shared.entry.entry.address
-            SharedEntryNotice("${shared.label} · ${shared.entry.entry.name}", extras.sharing::onDismiss, { extras.sharing.open(address) }.takeIf { state.canOpen(address) })
+            SharedEntryNotice("${shared.label} · ${shared.entry.entry.title}", extras.sharing::onDismiss, { extras.sharing.open(address) }.takeIf { state.canOpen(address) })
         }
         SharedEntryShown.NotFound -> item("shared-entry") {
             SharedEntryNotice("Shared ${state.kind.words.one} wasn't found in this source", extras.sharing::onDismiss)
@@ -760,7 +763,7 @@ private fun MissingSourceRow(onOpenExtensions: () -> Unit, onGetExtension: (() -
 }
 
 internal fun continueLabel(started: Boolean, entry: StoredSeriesEntry, kind: SeriesKind): String =
-    if (started) "Continue ${kind.words.doing} ${entry.entry.name}" else "Start ${kind.words.doing}"
+    if (started) "Continue ${kind.words.doing} ${entry.entry.title}" else "Start ${kind.words.doing}"
 
 private val SeriesStatus.label: String?
     get() = when (this) {

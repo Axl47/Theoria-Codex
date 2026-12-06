@@ -3,6 +3,7 @@ package com.theoriacodex.app.series
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.data.repository.ChapterDownload
@@ -75,6 +76,7 @@ data class SeriesPageState(
     val addressRefused: Boolean = false,
     val fromLink: Boolean = false,
     val positions: ChapterPositions = ChapterPositions(),
+    val seasons: SeriesSeasons = SeriesSeasons(),
 ) {
     fun canOpen(entry: String): Boolean = !sourceMissing || downloads[entry] == ChapterDownload.OnDevice
 
@@ -107,6 +109,7 @@ class SeriesPageViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val link: SeriesPageLink? = null,
     val shelves: SeriesShelfRepository = NoSeriesShelves,
+    private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     private val kind = id.source.seriesKind
     private val refresh = MutableStateFlow(SeriesPageState(kind = kind, sharedWebUrl = link?.webUrl, fromLink = link != null))
@@ -127,14 +130,16 @@ class SeriesPageViewModel(
         repository.observeEntries(id),
         refresh,
         downloadStates,
-        chapterOptions,
-    ) { stored, entries, refresh, downloads, options ->
+        combine(chapterOptions, savedState.getStateFlow<String?>(SEASON_KEY, null), ::Pair),
+    ) { stored, entries, refresh, downloads, (options, season) ->
         val positions = chapterPositions(stored, entries, downloads)
+        val seasons = seriesSeasons(entries, stored?.let { continueEntry(it, entries, downloads.onDevice()) }, season)
         refresh.copy(
             stored = stored,
             entries = entries,
             positions = positions,
-            visibleEntries = applyChapterOptions(entries, downloads, options, positions),
+            seasons = seasons,
+            visibleEntries = applyChapterOptions(entries.filter(seasons::holds), downloads, options, positions),
             downloads = downloads,
             chapterSort = options.sort,
             sortDescending = options.descending,
@@ -287,9 +292,13 @@ class SeriesPageViewModel(
         if (state.value.downloads[entry] == null) download(id, listOf(entry)) else delete(id, entry)
     }
 
-    fun download(choice: DownloadChoice) = changeDownloads { download(id, choice) }
+    fun download(choice: DownloadChoice, season: Set<String>?) = changeDownloads { download(id, choice, season) }
 
-    fun deleteDownloads() = changeDownloads { deleteSeries(id) }
+    fun deleteDownloads(season: Set<String>?) = changeDownloads { if (season == null) deleteSeries(id) else delete(id, season) }
+
+    fun selectSeason(title: String) {
+        savedState[SEASON_KEY] = title
+    }
 
     private fun changeDownloads(change: suspend SeriesDownloads.() -> Unit) {
         val downloads = downloads ?: return
@@ -316,6 +325,8 @@ private fun isKnown(stored: StoredSeries?, entries: List<StoredSeriesEntry>): Bo
 data class SeriesPageLink(val webUrl: String? = null)
 
 internal const val LINK_ADDRESS_MISMATCH = "Link address doesn't match this source"
+
+private const val SEASON_KEY = "season"
 
 private inline fun <T> MutableStateFlow<T>.updateAndGet(transform: (T) -> T): T {
     while (true) {

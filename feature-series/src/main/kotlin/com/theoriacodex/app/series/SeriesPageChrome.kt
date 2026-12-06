@@ -99,8 +99,8 @@ internal fun SeriesPageTopBar(
     onQueryChange: (String) -> Unit,
     onRefresh: () -> Unit,
     onMarkAllRead: (Boolean) -> Unit,
-    onDownload: (DownloadChoice) -> Unit,
-    onDeleteDownloads: () -> Unit,
+    onDownload: (DownloadChoice, Set<String>?) -> Unit,
+    onDeleteDownloads: (Set<String>?) -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
     onFindArt: ((String) -> Unit)?,
     onOpenShelves: () -> Unit,
@@ -163,8 +163,8 @@ private fun SeriesTopBarNormalRow(
     onOpenSearch: () -> Unit,
     onRefresh: () -> Unit,
     onMarkAllRead: (Boolean) -> Unit,
-    onDownload: (DownloadChoice) -> Unit,
-    onDeleteDownloads: () -> Unit,
+    onDownload: (DownloadChoice, Set<String>?) -> Unit,
+    onDeleteDownloads: (Set<String>?) -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
     onFindArt: ((String) -> Unit)?,
     onOpenShelves: () -> Unit,
@@ -261,31 +261,37 @@ private fun SeriesTopBarSearchRow(
 }
 
 @Composable
-private fun SeriesDownloadMenu(
+internal fun SeriesDownloadMenu(
     state: SeriesPageState,
-    onDownload: (DownloadChoice) -> Unit,
-    onDeleteDownloads: () -> Unit,
+    onDownload: (DownloadChoice, Set<String>?) -> Unit,
+    onDeleteDownloads: (Set<String>?) -> Unit,
     onDownloadNewChapters: (Boolean) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    var season by remember { mutableStateOf<Set<String>?>(null) }
     Box {
-        IconButton(onClick = { open = true }) {
+        IconButton(onClick = {
+            season = state.seasons.addresses
+            open = true
+        }) {
             Icon(Icons.Outlined.Download, contentDescription = DOWNLOAD)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        val current = state.seasons.addresses
+        LaunchedEffect(current) { if (season != current) open = false }
+        DropdownMenu(expanded = open && season == current, onDismissRequest = { open = false }) {
             fun choose(action: () -> Unit) {
                 open = false
                 action()
             }
             if (!state.sourceMissing) {
                 downloadChoices(state.kind.words).forEach { (choice, label) ->
-                    DropdownMenuItem(text = { Text(label) }, onClick = { choose { onDownload(choice) } })
+                    DropdownMenuItem(text = { Text(label) }, onClick = { choose { onDownload(choice, season) } })
                 }
             }
             DropdownMenuItem(
                 text = { Text("Delete downloads") },
-                enabled = state.downloads.isNotEmpty(),
-                onClick = { choose(onDeleteDownloads) },
+                enabled = state.downloads.keys.any { address -> season?.contains(address) ?: true },
+                onClick = { choose { onDeleteDownloads(season) } },
             )
             val stored = state.stored
             if (stored != null && state.offersDownloadNew) {

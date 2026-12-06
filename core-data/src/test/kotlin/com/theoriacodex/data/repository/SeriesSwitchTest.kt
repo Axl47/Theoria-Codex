@@ -44,6 +44,20 @@ class SeriesSwitchTest {
     }
 
     @Test
+    fun `an episode with a season matches only candidates of the same season, and none when two remain (ADR 0256)`() {
+        val one = SeriesEntry("/s1/e1", "Episode 1", 1f, season = "Season 1")
+        val two = SeriesEntry("/s2/e1", "Episode 1", 1f, season = "Season 2")
+        val matcher = EntryMatcher(emptyList(), listOf(one, two, SeriesEntry("/s2/e1b", "Episode 1b", 1f, season = "Season 2")))
+
+        assertEquals(one, matcher.match(SeriesEntry("/old", "Episode 1", 1f, season = "Season 1")))
+        assertNull(matcher.match(SeriesEntry("/old", "Episode 1", 1f, season = "Season 2")))
+        assertNull(matcher.match(SeriesEntry("/old", "Episode 1", 1f, season = "Season 3")))
+        assertNull(EntryMatcher(emptyList(), listOf(one, two)).match(SeriesEntry("/old", "Episode 1", 1f)))
+        val specials = listOf("Season 1", "Season 2").map { SeriesEntry("/$it/sp", "Special", season = it) }
+        assertEquals(specials[1], EntryMatcher(specials, specials.reversed()).match(SeriesEntry("/old", "Special", season = "Season 2")))
+    }
+
+    @Test
     fun `a name matches where either lacks a number, when no other entry on either side has it (ADR 0028)`() {
         val extra = SeriesEntry("/extra", "Extra: Side Story!")
         val numbered = SeriesEntry("/5", "Oneshot", 5f)

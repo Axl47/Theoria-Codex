@@ -55,7 +55,7 @@ class EpisodeDownloadDeviceTest {
     }
 
     @Test
-    fun anEncryptedPlaylistWithSeparateAudioDownloadsThenPlaysAndSeeksOfflineWithItsSubtitle_adr_0252() {
+    fun anEncryptedPlaylistWithSeparateAudioDownloadsThenPlaysAndSeeksOfflineWithItsSubtitle_adr_0255() {
         val episode = download { base ->
             listOf(
                 MediaStream(
@@ -73,7 +73,7 @@ class EpisodeDownloadDeviceTest {
     }
 
     @Test
-    fun aSilentPlaylistOfAStreamWithSeparateAudioIsSkippedForADirectFileThatPlaysOffline_adr_0252() {
+    fun aSilentPlaylistOfAStreamWithSeparateAudioIsSkippedForADirectFileThatPlaysOffline_adr_0255() {
         val episode = download { base ->
             listOf(
                 MediaStream(
@@ -92,7 +92,7 @@ class EpisodeDownloadDeviceTest {
     }
 
     @Test
-    fun aFragmentedPlaylistWhoseInitSegmentCarriesVideoAndAudioPassesTheTrackCheckAndPlaysOffline_adr_0252() {
+    fun aFragmentedPlaylistWhoseInitSegmentCarriesVideoAndAudioPassesTheTrackCheckAndPlaysOffline_adr_0255() {
         val episode = download { base ->
             listOf(
                 MediaStream(

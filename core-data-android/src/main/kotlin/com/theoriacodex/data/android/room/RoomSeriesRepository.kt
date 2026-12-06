@@ -292,7 +292,9 @@ class RoomSeriesRepository(
     }
 }
 
-private val SeriesEntry.release: Pair<Float, String?>? get() = number?.let { it to translatorGroup }
+private data class Release(val number: Float, val translatorGroup: String?, val season: String?)
+
+private val SeriesEntry.release: Release? get() = number?.let { Release(it, translatorGroup, season) }
 
 private fun StoredSeriesEntry.withReadState(targets: Set<String>?, read: Boolean): StoredSeriesEntry? {
     if (targets != null && entry.address !in targets) return null
@@ -372,7 +374,7 @@ private fun Series.keeping(stored: Series): Series = copy(
 )
 
 internal fun SeriesEntryEntity.toStored() = StoredSeriesEntry(
-    entry = SeriesEntry(address, name, number, translatorGroup, uploadedAtEpochMs, memo),
+    entry = SeriesEntry(address, name, number, translatorGroup, uploadedAtEpochMs, memo, season),
     sourceOrder = sourceOrder,
     firstSeenAtEpochMs = firstSeenAtEpochMs,
     read = read,
@@ -398,4 +400,5 @@ internal fun StoredSeriesEntry.toEntity(series: SeriesId) = SeriesEntryEntity(
     lastReadAtEpochMs,
     entry.memo,
     pageOffset,
+    entry.season,
 )

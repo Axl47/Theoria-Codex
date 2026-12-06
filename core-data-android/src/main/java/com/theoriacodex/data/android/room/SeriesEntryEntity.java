@@ -32,6 +32,7 @@ public final class SeriesEntryEntity {
     @Nullable @ColumnInfo(name = "last_read_at_epoch_ms") private final Long lastReadAtEpochMs;
     @Nullable @ColumnInfo(name = "memo") private final String memo;
     @Nullable @ColumnInfo(name = "page_offset") private final Float pageOffset;
+    @Nullable @ColumnInfo(name = "season") private final String season;
 
     public SeriesEntryEntity(
             @NonNull String source,
@@ -48,7 +49,8 @@ public final class SeriesEntryEntity {
             @Nullable Long pageCount,
             @Nullable Long lastReadAtEpochMs,
             @Nullable String memo,
-            @Nullable Float pageOffset
+            @Nullable Float pageOffset,
+            @Nullable String season
     ) {
         this.source = source;
         this.seriesAddress = seriesAddress;
@@ -65,6 +67,7 @@ public final class SeriesEntryEntity {
         this.lastReadAtEpochMs = lastReadAtEpochMs;
         this.memo = memo;
         this.pageOffset = pageOffset;
+        this.season = season;
     }
 
     @NonNull public String getSource() { return source; }
@@ -82,4 +85,5 @@ public final class SeriesEntryEntity {
     @Nullable public Long getLastReadAtEpochMs() { return lastReadAtEpochMs; }
     @Nullable public String getMemo() { return memo; }
     @Nullable public Float getPageOffset() { return pageOffset; }
+    @Nullable public String getSeason() { return season; }
 }

@@ -28,7 +28,7 @@ class SubtitleTypesTest {
         assertNull(sniff("<html><body>Not found</body></html>"))
     }
 
-    @Test fun `a downloaded subtitle is kept by its content or address, but an empty body or a web page at a subtitle address is not (ADR 0252)`() {
+    @Test fun `a downloaded subtitle is kept by its content or address, but an empty body or a web page at a subtitle address is not (ADR 0255)`() {
         assertEquals(SUBRIP_MIME, downloadedSubtitleMimeType("1\n00:00:01,000 --> 00:00:02,000\nHi".toByteArray(Charsets.UTF_16), "https://subs.test/track"))
         assertEquals(SSA_MIME, downloadedSubtitleMimeType("Dialogue: 0,0:00:01.00".encodeToByteArray(), "https://subs.test/en.ass"))
         assertNull(downloadedSubtitleMimeType(ByteArray(0), "https://subs.test/en.vtt"))

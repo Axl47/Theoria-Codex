@@ -104,7 +104,7 @@ class SeriesUpdateScheduleTest {
     }
 
     @Test
-    fun `a notification names the one new entry or counts several as chapters or episodes`() {
+    fun `a notification names the one new entry with its season, or counts several as chapters or episodes (ADR 0256)`() {
         val manga = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/manga/a"), "Manga")
         val anime = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_1"), "/anime/a"), "Anime")
         val two = listOf(SeriesEntry("/e/6", "6"), SeriesEntry("/e/5", "5"))
@@ -112,6 +112,7 @@ class SeriesUpdateScheduleTest {
         assertEquals("Chapter 5", newEntriesText(SeriesUpdate(manga, listOf(SeriesEntry("/c/5", "Chapter 5")))))
         assertEquals("2 new chapters", newEntriesText(SeriesUpdate(manga, two)))
         assertEquals("2 new episodes", newEntriesText(SeriesUpdate(anime, two)))
+        assertEquals("Season 2 · Episode 1", newEntriesText(SeriesUpdate(anime, listOf(SeriesEntry("/s/2\n/e/1", "Episode 1", season = "Season 2")))))
     }
 
     @Test

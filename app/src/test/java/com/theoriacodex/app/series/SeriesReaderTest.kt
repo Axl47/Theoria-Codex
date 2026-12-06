@@ -393,7 +393,7 @@ class SeriesReaderTest {
     }
 
     @Test
-    fun aDownloadedEpisodeOpensAsItsLocalStreamWithSubtitlesWhileItsExtensionIsGoneWhereTheBaseServedItAsPages_adr_0252() = runTest {
+    fun aDownloadedEpisodeOpensAsItsLocalStreamWithSubtitlesWhileItsExtensionIsGoneWhereTheBaseServedItAsPages_adr_0255() = runTest {
         val video = ImageRef(url = null, localPath = null, mime = "video/mp4", label = "1080p")
         val subtitle = ImageRef(url = null, localPath = null, mime = "text/vtt", label = "English")
         val media = listOf(video, subtitle)

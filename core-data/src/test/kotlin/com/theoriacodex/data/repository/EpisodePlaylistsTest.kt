@@ -31,7 +31,7 @@ class EpisodePlaylistsTest {
         assertEquals(listOf("video/mp2t", "video/mp2t", "video/mp2t"), layout.files.map { it.mime })
     }
 
-    @Test fun `a fragmented playlist marks the discontinuity once and names each distinct init segment, listing a shared one once (ADR 0252)`() {
+    @Test fun `a fragmented playlist marks the discontinuity once and names each distinct init segment, listing a shared one once (ADR 0255)`() {
         val first = HlsInit("$HOST/init-1.mp4", null, null)
         val second = HlsInit("$HOST/init-2.mp4", null, null)
         val media = media(
@@ -77,7 +77,7 @@ class EpisodePlaylistsTest {
         assertEquals(listOf("video/mp2t", "video/mp2t", "audio/aac", "audio/aac"), layout.files.map { it.mime })
     }
 
-    @Test fun `the variant's audio group uses its default rendition, else the first, and saves it apart only when it has an address (ADR 0252)`() {
+    @Test fun `the variant's audio group uses its default rendition, else the first, and saves it apart only when it has an address (ADR 0255)`() {
         val variant = HlsVariant("$HOST/v.m3u8", 1_000_000, "aud", null, null)
         val renditions = listOf(
             HlsRendition("$HOST/a1.m3u8", "aud", "First", default = false),
@@ -105,7 +105,7 @@ class EpisodePlaylistsTest {
         assertEquals(1, hlsLayout(chooseVariant(muxed, VideoQuality.BEST, metered = false), media(segment("v.ts")), null).playlists.size)
     }
 
-    @Test fun `variants follow the app's quality rule by height, skip audio-only ones, and fall back to the lowest bandwidth when none has a height (ADR 0252)`() {
+    @Test fun `variants follow the app's quality rule by height, skip audio-only ones, and fall back to the lowest bandwidth when none has a height (ADR 0255)`() {
         val sized = HlsMultivariant(
             listOf(
                 HlsVariant("$HOST/1080.m3u8", 6_000_000, null, "avc1.640028,mp4a.40.2", "1920x1080"),
@@ -127,7 +127,7 @@ class EpisodePlaylistsTest {
         assertNull(chooseVariant(HlsMultivariant(emptyList(), emptyList()), VideoQuality.BEST, metered = false))
     }
 
-    @Test fun `an explicit IV is read with or without its 0x prefix and padded to a full block, and a malformed one makes the playlist unsavable (ADR 0252)`() {
+    @Test fun `an explicit IV is read with or without its 0x prefix and padded to a full block, and a malformed one makes the playlist unsavable (ADR 0255)`() {
         val iv = ByteArray(16) { it.toByte() }
         val hex = iv.joinToString("") { "%02x".format(it) }
 
@@ -160,7 +160,7 @@ class EpisodePlaylistsTest {
         assertArrayEquals(plain, output.readBytes())
     }
 
-    @Test fun `a segment that cannot be decrypted makes its stream unsavable instead of retrying forever (ADR 0252)`() = runTest {
+    @Test fun `a segment that cannot be decrypted makes its stream unsavable instead of retrying forever (ADR 0255)`() = runTest {
         val unencrypted = folder.newFile("plain.ts").apply { writeBytes(ByteArray(100) { 0x47 }) }
 
         val failure = runCatching { decryptAes128(unencrypted, File(folder.root, "out.ts"), ByteArray(16), hlsIv(null, 1)) }.exceptionOrNull()
@@ -168,7 +168,7 @@ class EpisodePlaylistsTest {
         assertTrue(failure.toString(), failure is NotDownloadable)
     }
 
-    @Test fun `only a finished, unprotected playlist with segments can be downloaded (ADR 0252)`() {
+    @Test fun `only a finished, unprotected playlist with segments can be downloaded (ADR 0255)`() {
         val segments = listOf(segment("a.ts"))
 
         assertTrue(HlsMedia(segments, ended = true, protected = false).downloadable())

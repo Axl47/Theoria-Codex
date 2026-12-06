@@ -7,7 +7,7 @@ Feed cards are small and often on metered networks, while series episodes expose
 
 ## Decision
 - `mediaKind` treats any ref with streams as video, since stream addresses often name no type in their location.
-- `withVideoQuality` selects a rendition without changing gallery identity or canonical download metadata, and does nothing for local files or refs without variants. Its rule (Best, or Auto unmetered, takes the best; otherwise the tallest at or under 480p for Data saver or 720p for metered Auto, else the shortest) is core-domain's `chooseVideoQuality`, which episode downloads apply to HLS variants too (ADR 0252).
+- `withVideoQuality` selects a rendition without changing gallery identity or canonical download metadata, and does nothing for local files or refs without variants. Its rule (Best, or Auto unmetered, takes the best; otherwise the tallest at or under 480p for Data saver or 720p for metered Auto, else the shortest) is core-domain's `chooseVideoQuality`, which episode downloads apply to HLS variants too (ADR 0255).
 - `feedPreviewLocation` always previews the Data saver rendition on a metered network regardless of Viewer quality; unmetered feeds keep the default stream. Cards still autoplay together.
 - `replacingPostSnapshot` updates one card without admitting posts or changing order and keeps the listing's comment hint, which detail responses seldom repeat.
 - `ugoiraFrameSampleSize` trades preview resolution for bounded complete playback of long animations and keeps export quality.

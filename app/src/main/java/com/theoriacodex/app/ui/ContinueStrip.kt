@@ -30,6 +30,7 @@ import com.theoriacodex.app.recents.recentSearchPresentation
 import com.theoriacodex.app.resume.CONTINUE_WINDOW_MS
 import com.theoriacodex.app.resume.ContinueItem
 import com.theoriacodex.app.source.displayName
+import com.theoriacodex.domain.series.title
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 
@@ -65,7 +66,7 @@ private fun ContinueItem.icon() = when (this) {
 
 private fun ContinueItem.title(): String = when (this) {
     is ContinueItem.Gallery -> entry.post.let { it.title?.takeIf(String::isNotBlank) ?: it.authorName ?: it.id.source.displayName() }
-    is ContinueItem.Chapter -> "${resumable.series.title} · ${resumable.entry.entry.name}"
+    is ContinueItem.Chapter -> "${resumable.series.title} · ${resumable.entry.entry.title}"
     is ContinueItem.Search -> recentSearchPresentation(entry).title
 }
 

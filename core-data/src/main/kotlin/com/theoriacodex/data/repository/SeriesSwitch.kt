@@ -7,10 +7,13 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.seriesKind
+import java.io.IOException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class NoChaptersToMoveToException : Exception("The series switched to lists no chapters")
+
+class PartlyListedException : IOException("Part of the series switched to didn't load")
 
 suspend fun SeriesRepository.switchSource(
     from: SeriesId,
@@ -22,6 +25,7 @@ suspend fun SeriesRepository.switchSource(
     val moved = refreshLocks.getOrPut(source.key, ::Mutex).withLock {
         val details = source.details(to)
         val listed = fetchEntries(source, details)
+        if (listed.partial) throw PartlyListedException()
         moveSeries(from, listed.memoOn(details), listed.entries)
     }
     if (!moved) return false
@@ -86,19 +90,21 @@ private fun sameRelease(a: SeriesEntry, b: SeriesEntry): Boolean =
     a.translatorGroup?.let(::matchKey).orEmpty() == b.translatorGroup?.let(::matchKey).orEmpty()
 
 class EntryMatcher(own: List<SeriesEntry>, private val candidates: List<SeriesEntry>) {
-    private val ownNames = own.groupingBy { matchKey(it.name) }.eachCount()
+    private val ownNames = own.groupingBy { it.season to matchKey(it.name) }.eachCount()
     private val candidatesByName = candidates.groupBy { matchKey(it.name) }
     private val candidatesByNumber = candidates.filter { it.number != null }.groupBy { it.number }
 
     fun match(entry: SeriesEntry): SeriesEntry? {
-        val sameNumber = entry.number?.let(candidatesByNumber::get).orEmpty()
+        val sameNumber = entry.number?.let(candidatesByNumber::get).orEmpty().filter { it.season == entry.season }
+        if (entry.season != null && sameNumber.size > 1) return null
         return sameNumber.firstOrNull { sameRelease(entry, it) } ?: sameNumber.firstOrNull() ?: sameName(entry)
     }
 
     fun sameName(entry: SeriesEntry): SeriesEntry? {
         val key = matchKey(entry.name).ifEmpty { return null }
-        if (ownNames[key] != 1) return null
-        return candidatesByName[key]?.singleOrNull()?.takeIf { entry.number == null || it.number == null }
+        if (ownNames[entry.season to key] != 1) return null
+        val named = candidatesByName[key].orEmpty().filter { it.season == entry.season }
+        return named.singleOrNull()?.takeIf { entry.number == null || it.number == null }
     }
 }
 
