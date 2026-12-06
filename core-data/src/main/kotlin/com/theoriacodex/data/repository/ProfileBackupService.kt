@@ -246,6 +246,7 @@ private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPrefer
         favoriteTagsByProfile = favoriteTagsByProfile.unionByProfile(imported.favoriteTagsByProfile),
         forYouBlacklistByProfile = forYouBlacklistByProfile.unionByProfile(imported.forYouBlacklistByProfile),
         followedCreators = follows,
+        creatorAliases = normalizeCreatorAliases(creatorAliases + imported.creatorAliases),
     ).requireSettingsCapacity()
 }
 

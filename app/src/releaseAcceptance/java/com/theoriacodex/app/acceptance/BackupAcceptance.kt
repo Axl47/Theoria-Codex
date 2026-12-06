@@ -27,6 +27,7 @@ import com.theoriacodex.domain.series.NewExtensionRepo
 import com.theoriacodex.domain.series.RepoListing
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexItem
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -91,6 +92,7 @@ internal suspend fun verifyBackups(directory: File, post: Post) {
     check(decodedShipped == expected) { "decoded shipped backup was $decodedShipped" }
     check(expected.library.posts.single() == post && expected.customSources.single().label == "Safe & 'sound'") { "expected library posts ${expected.library.posts} custom sources ${expected.customSources}" }
     verifyProfileStatisticsBackup(codec, directory.resolve(PROFILE_STATISTICS_BACKUP).readBytes())
+    verifyCreatorAliasBackup(codec, post)
 
     val pins = listOf(SavedSearchEntry(PIN_ID, PIN_NAME, acceptanceSearch(), PIN_SAVED_AT))
     val currentPins = FileBackedSavedSearchRepository(directory.resolve("pins")).observeSavedSearches().first()
@@ -123,6 +125,19 @@ internal suspend fun verifyBackups(directory: File, post: Post) {
     check(preview == BackupPreview.Series(counts, newRepos = listOf("https://repo.example"), missingSources = listOf("Source"))) { "series preview was $preview" }
     check(series == SeriesImportResult(counts, reposAdded = 1) && repos.given == listOf(ExtensionRepo("https://repo.example", "https://repo.example", "ab"))) { "series import was $series repos were ${repos.given}" }
     check(imported.last().series.single().entries.single().read) { "last imported series entries were ${imported.last().series}" }
+}
+
+private fun verifyCreatorAliasBackup(codec: ProfileBackupCodec, post: Post) {
+    val group = listOf(
+        CreatorProfile(SourceKey.PIXIV, "Aoi", "1", uploadsQuery = "user:1"),
+        CreatorProfile(SourceKey.IWARA, "Aoi", "2", uploadsQuery = "user:2"),
+    )
+    val base = acceptanceBackup(post)
+    val bytes = codec.encode(base.copy(settings = base.settings.copy(creatorAliases = listOf(group))))
+    val version = Json.parseToJsonElement(bytes.decodeToString()).jsonObject.getValue("version").jsonPrimitive.content
+    check(version == CREATOR_ALIAS_BACKUP_VERSION) { "creator alias backup version was $version" }
+    val restored = codec.decode(bytes).settings.creatorAliases
+    check(restored == listOf(group)) { "creator aliases restored as $restored" }
 }
 
 private fun verifyProfileStatisticsBackup(codec: ProfileBackupCodec, bytes: ByteArray) {
@@ -208,6 +223,7 @@ private const val PINS_FILE = "pinned_searches.json"
 private const val RESTORE_JOURNAL = "pending_profile_restore.json"
 private const val PROFILE_STATISTICS_BACKUP = "backup-profile-statistics.json"
 private const val PROFILE_STATISTICS_BACKUP_VERSION = "6"
+private const val CREATOR_ALIAS_BACKUP_VERSION = "7"
 
 private const val SHIPPED_BACKUP =
     """{"format":"theoria-profile-backup","version":2,"createdAt":100,"settings":{"followedCreators":[],""" +

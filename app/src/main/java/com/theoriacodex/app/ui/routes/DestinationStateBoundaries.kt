@@ -56,6 +56,7 @@ import com.theoriacodex.app.source.creatorBrowsingSources
 import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
 import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.followedUnitCount
 import com.theoriacodex.data.repository.FavoriteTagEntry
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.ProfileLibraryIds
@@ -120,6 +121,7 @@ internal data class CodexDetailDestinationState(
     val savedSearches: List<com.theoriacodex.data.repository.SavedSearchEntry> = emptyList(),
     val followedOwner: com.theoriacodex.app.codex.FollowedCodexViewModel? = null,
     val follows: List<com.theoriacodex.data.repository.FollowedCreator> = emptyList(),
+    val followAliases: List<List<com.theoriacodex.domain.model.CreatorProfile>> = emptyList(),
     val loading: Boolean = false,
     val likedPostIds: Set<PostId> = emptySet(),
     val newPostIds: Set<PostId> = emptySet(),
@@ -246,7 +248,7 @@ internal fun CodexDestinationStateBoundary(
                 allCodices = codices,
                 visibleCodices = visible,
                 activeProfile = profile,
-                itemCounts = itemCounts + (FOLLOWED_CODEX_ID to settings.followedCreators.size) +
+                itemCounts = itemCounts + (FOLLOWED_CODEX_ID to settings.followedUnitCount()) +
                     (com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID to savedSearches.size),
                 coverCandidates = collection.coverCandidates,
                 observeActionOptions = observeActions,
@@ -545,6 +547,6 @@ private fun FollowedCodexDestinationStateBoundary(
         items = emptyList(), posts = posts, activeProfile = settings.activeRecommendationProfile(),
         availableSources = available,
         resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        followedOwner = owner, follows = settings.followedCreators, loading = feed.loading || reloading, newPostIds = newPostIds,
+        followedOwner = owner, follows = settings.followedCreators, followAliases = settings.creatorAliases, loading = feed.loading || reloading, newPostIds = newPostIds,
     ))
 }

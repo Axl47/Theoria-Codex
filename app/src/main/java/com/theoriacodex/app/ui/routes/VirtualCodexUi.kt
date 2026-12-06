@@ -36,7 +36,7 @@ internal fun virtualCodexUi(
             header = { feed, grid ->
                 FollowedCodexHeader(owner, state.follows, feed, state.posts, grid, onBack, onManageFollowed) { onMoreLike(FOLLOWED_CODEX_ID, "Followed", it) }
             },
-            filters = { dismiss -> FollowedCodexFilters(state.follows, restore, onChange, { dismiss(); onManageFollowed() }) },
+            filters = { dismiss -> FollowedCodexFilters(state.follows, state.followAliases, restore, onChange, { dismiss(); onManageFollowed() }) },
             filtersActive = filtersActive,
             emptyMessage = when {
                 state.follows.isEmpty() -> "No followed creators"

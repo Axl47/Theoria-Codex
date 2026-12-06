@@ -12,6 +12,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.theoriacodex.app.media.animatedDurationRangeLabel
 import com.theoriacodex.app.ui.components.FilterChoiceChip
 import com.theoriacodex.app.ui.components.FilterSection
+import com.theoriacodex.app.ui.components.FeedScrollSignal
 import com.theoriacodex.app.ui.components.rememberFeedScrollSignal
 import android.content.Context
 import android.content.Intent
@@ -28,12 +29,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Scaffold
@@ -41,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -50,6 +55,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.creator.state.CreatorAction
 import com.theoriacodex.app.creator.state.CreatorFailureReason
@@ -70,6 +79,8 @@ import com.theoriacodex.app.ui.components.FeedFilterSheet
 import com.theoriacodex.app.triage.triageSeed
 import com.theoriacodex.app.ui.navigation.rememberTriageAction
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.data.repository.creatorGroupKey
+import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.app.ui.components.FeedPageDemandControl
 import com.theoriacodex.app.ui.components.FeedLoadingState
 import com.theoriacodex.app.ui.components.DurationRouteEnvironmentEffect
@@ -106,12 +117,16 @@ fun CreatorProfileScreen(
     onAction: (CreatorAction) -> Unit,
     related: RelatedShelfBinding,
     onOpenUrl: (String) -> Unit,
+    linkCandidates: @Composable () -> List<CreatorProfile> = { emptyList() },
+    onLink: (CreatorProfile) -> Unit = {},
+    onUnlink: (CreatorProfile) -> Unit = {},
     fabRestoreState: FeedFabRestoreState = FeedFabRestoreState(),
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit = {},
 ) {
+    var showLinked by remember { mutableStateOf(false) }
     var selectedActionPost by remember { mutableStateOf<Post?>(null) }
     var showFilterSheet by remember { mutableStateOf(false) }
-    val gridState = rememberRetainedFeedGridState(state.selectedFeed.retainKey)
+    val gridState = rememberRetainedFeedGridState(state.retainKey())
     val feed = rememberCreatorFeed(state, related.state, marks, fabRestoreState, durations)
     LaunchedEffect(feed.durationFilterActive) { durations.onFilterChanged(feed.durationFilterActive) }
     DurationRouteEnvironmentEffect(gridState, durations.onEnvironmentChanged)
@@ -121,7 +136,7 @@ fun CreatorProfileScreen(
         CreatorNotSelected()
         return
     }
-    onNewPostsSeen?.let { SeenPostsEffect(gridState, newPostIds, it, covered = { showFilterSheet }) }
+    CreatorSeenPosts(state, gridState, newPostIds, onNewPostsSeen) { showFilterSheet || showLinked }
     val cards = rememberFeedCardEnvironment(
         pixivUgoiraClient, marks.liked, feed.durations.knownDurationMsByPostId, durations, onToggleLike, resolvePostById,
     )
@@ -131,22 +146,15 @@ fun CreatorProfileScreen(
         modifier = Modifier.nestedScroll(filterScroll.connection),
         contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
-            FeedFilterFab(
-                modifier = Modifier.padding(bottom = 8.dp),
-                labels = creatorFilterLabels(fabRestoreState, feed),
-                contentDescription = "Filter creator ${state.selectedFeed.noun}",
-                onClick = { showFilterSheet = true },
-                onClear = clearFilters,
-                scrollSignal = filterScroll,
-            )
+            CreatorFilterFab(state.selectedFeed, creatorFilterLabels(fabRestoreState, feed), filterScroll, clearFilters) { showFilterSheet = true }
         },
     ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            CreatorHeader(state, creator, followed, onToggleFollow, onOpenUrl, onAction)
-            val newSince = rememberNewSinceVisit(state.selectedFeed, creator, feed.visiblePosts, seenAtOpen)
+            CreatorHeader(state, creator, followed, onToggleFollow, onOpenUrl, { showLinked = true }, onAction)
+            val newSince = rememberNewSinceVisit(state.selectedFeed, feed.visiblePosts, seenAtOpen.takeUnless { state.merged })
             CreatorFeedBody(state, related, feed, cards, gridState, pageDemand, newSince, onAction, onLongPress = { selectedActionPost = it })
         }
     }
@@ -161,8 +169,44 @@ fun CreatorProfileScreen(
     selectedActionPost?.let { post ->
         FeedPostActionSheet(
             post, { selectedActionPost = null }, onToggleLike = onToggleLike, onShowRelated = { related.controller.show(post) },
-            shownCreator = creator,
+            shownCreators = state.members.ifEmpty { listOf(creator) },
         )
+    }
+    if (showLinked) {
+        LinkedProfilesSheet(
+            state.members.ifEmpty { listOf(creator) }, state.failedMembers, linkCandidates(), onLink, onUnlink,
+        ) { showLinked = false }
+    }
+}
+
+@Composable
+private fun CreatorFilterFab(
+    feed: AccountFeed,
+    labels: List<String>,
+    scrollSignal: FeedScrollSignal,
+    onClear: () -> () -> Unit,
+    onClick: () -> Unit,
+) {
+    FeedFilterFab(
+        modifier = Modifier.padding(bottom = 8.dp),
+        labels = labels,
+        contentDescription = "Filter creator ${feed.noun}",
+        onClick = onClick,
+        onClear = onClear,
+        scrollSignal = scrollSignal,
+    )
+}
+
+@Composable
+private fun CreatorSeenPosts(
+    state: CreatorUiState,
+    gridState: LazyStaggeredGridState,
+    newPostIds: Set<PostId>,
+    onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
+    covered: () -> Boolean,
+) {
+    onNewPostsSeen?.let { seen ->
+        key(creatorGroupKey(state.members)) { SeenPostsEffect(gridState, newPostIds, seen, covered = covered) }
     }
 }
 
@@ -212,7 +256,7 @@ private fun rememberCreatorFeed(
             animatedDurationRange = AnimatedDurationRange(minBucket = durationMinBucket, maxBucket = durationMaxBucket),
         )
     }
-    return rememberFeedView(state.selectedFeed.retainKey, state.results, visibilityFilters, durations, relatedState, marks)
+    return rememberFeedView(state.retainKey(), state.results, visibilityFilters, durations, relatedState, marks)
 }
 
 @Composable
@@ -252,18 +296,19 @@ private fun CreatorHeader(
     followed: Boolean,
     onToggleFollow: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onShowLinked: () -> Unit,
     onAction: (CreatorAction) -> Unit,
 ) {
     val account = state.feeds.isNotEmpty()
     val followEnabled = !state.uploadsRefreshing
     val onBack = { onAction(CreatorAction.Back) }
     if (account && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-        CompactAccountBar(state, creator, followed, followEnabled, onToggleFollow, onOpenUrl, onBack, onAction)
+        CompactAccountBar(state, creator, followed, followEnabled, onToggleFollow, onOpenUrl, onShowLinked, onBack, onAction)
     } else {
-        CreatorAppBar(creator, account, followed, followEnabled, onToggleFollow, onOpenUrl, onBack)
+        CreatorAppBar(state, creator, account, followed, followEnabled, onToggleFollow, onOpenUrl, onShowLinked, onBack)
         if (account) AccountSection(state, creator, followed, followEnabled, onToggleFollow, onAction)
     }
-    if (state.selectedFeed == AccountFeed.UPLOADS) CreatorTagChips(creator, state.results)
+    if (state.selectedFeed == AccountFeed.UPLOADS && !state.merged) CreatorTagChips(creator, state.results)
 }
 
 @Composable
@@ -281,23 +326,43 @@ private fun AccountSection(
 
 @Composable
 private fun CreatorAppBar(
+    state: CreatorUiState,
     creator: CreatorProfile,
     account: Boolean,
     followed: Boolean,
     followEnabled: Boolean,
     onToggleFollow: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onShowLinked: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val members = state.members.ifEmpty { listOf(creator) }
+    val failedColor = MaterialTheme.colorScheme.error
+    val subtitle = remember(members, state.failedMembers, failedColor) { linkedSubtitle(members, state.failedMembers, failedColor) }
     SecondaryScreenAppBar(
-        title = creator.displayName,
-        subtitle = creator.source.displayName().takeUnless { account },
+        title = members.first().displayName,
+        subtitle = creator.source.displayName().takeUnless { account || members.size > 1 },
+        subtitleAnnotated = subtitle.takeIf { members.size > 1 },
+        subtitleDescription = linkedSubtitleDescription(members, state.failedMembers).takeIf { members.size > 1 },
         onBack = onBack,
     ) {
-        if (!account) CreatorFollowButton(creator, followed, followEnabled, onToggleFollow)
-        CreatorLinkActions(creator, onOpenUrl)
+        if (!account) CreatorFollowButton(creator, followed, followEnabled, onToggleFollow, members)
+        CreatorLinkActions(members.first(), onOpenUrl, onShowLinked)
     }
 }
+
+private fun linkedSubtitle(members: List<CreatorProfile>, failed: Set<String>, failedColor: Color) = buildAnnotatedString {
+    members.forEachIndexed { index, member ->
+        if (index > 0) append(" · ")
+        val name = member.source.displayName()
+        if (member.followKey() in failed) withStyle(SpanStyle(color = failedColor)) { append(name) } else append(name)
+    }
+}
+
+private fun linkedSubtitleDescription(members: List<CreatorProfile>, failed: Set<String>) =
+    members.joinToString(", ") { member ->
+        member.source.displayName() + if (member.followKey() in failed) " could not load" else ""
+    }
 
 @Composable
 private fun CompactAccountBar(
@@ -307,6 +372,7 @@ private fun CompactAccountBar(
     followEnabled: Boolean,
     onToggleFollow: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onShowLinked: () -> Unit,
     onBack: () -> Unit,
     onAction: (CreatorAction) -> Unit,
 ) {
@@ -325,49 +391,63 @@ private fun CompactAccountBar(
                 Icon(Icons.Outlined.Info, contentDescription = "Bio")
             }
         }
-        CreatorLinkActions(creator, onOpenUrl)
+        CreatorLinkActions(creator, onOpenUrl, onShowLinked)
     }
     if (bioShown && bio != null) AccountBio(bio)
 }
 
 @Composable
-private fun CreatorLinkActions(creator: CreatorProfile, onOpenUrl: (String) -> Unit) {
-    creator.profileUrl?.takeIf { it.isNotBlank() }?.let { profileUrl ->
+private fun CreatorLinkActions(primary: CreatorProfile, onOpenUrl: (String) -> Unit, onShowLinked: () -> Unit) {
+    val profileUrl = primary.profileUrl?.takeIf { it.isNotBlank() }
+    if (profileUrl != null) {
         IconButton(onClick = { onOpenUrl(profileUrl) }) {
             Icon(
                 imageVector = Icons.Default.OpenInBrowser,
                 contentDescription = "Open creator profile in browser",
             )
         }
-        CreatorShareMenu(profileUrl)
     }
+    CreatorOverflowMenu(profileUrl, primary.canFollow, onShowLinked)
 }
 
 @Composable
-private fun CreatorShareMenu(profileUrl: String) {
+private fun CreatorOverflowMenu(profileUrl: String?, canLink: Boolean, onShowLinked: () -> Unit) {
+    if (profileUrl == null && !canLink) return
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(imageVector = Icons.Default.Share, contentDescription = "Share creator profile")
+            Icon(imageVector = Icons.Default.MoreVert, contentDescription = "More creator actions")
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("Share link") },
-                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-                onClick = {
-                    expanded = false
-                    shareCreatorProfile(context = context, profileUrl = profileUrl)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Copy link") },
-                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                onClick = {
-                    expanded = false
-                    copyCreatorProfile(context = context, profileUrl = profileUrl)
-                },
-            )
+            if (canLink) {
+                DropdownMenuItem(
+                    text = { Text("Linked profiles") },
+                    leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
+                    onClick = {
+                        expanded = false
+                        onShowLinked()
+                    },
+                )
+            }
+            if (profileUrl != null) {
+                DropdownMenuItem(
+                    text = { Text("Share link") },
+                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                    onClick = {
+                        expanded = false
+                        shareCreatorProfile(context = context, profileUrl = profileUrl)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Copy link") },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                    onClick = {
+                        expanded = false
+                        copyCreatorProfile(context = context, profileUrl = profileUrl)
+                    },
+                )
+            }
         }
     }
 }
@@ -403,6 +483,11 @@ private fun CreatorFeedBody(
             )
         }
 
+        feed.visiblePosts.isEmpty() && state.errorMessage == null && state.failedMembers.isNotEmpty() &&
+            related.state == RelatedPostsUiState.Idle -> {
+            FeedFailureTile(failedMembersMessage(state), onRetry = { onAction(CreatorAction.Refresh) })
+        }
+
         feed.visiblePosts.isEmpty() && related.state == RelatedPostsUiState.Idle -> {
             FeedEmptyTile(message = creatorEmptyMessage(state, feed))
         }
@@ -412,6 +497,11 @@ private fun CreatorFeedBody(
         }
     }
 }
+
+private fun failedMembersMessage(state: CreatorUiState): String =
+    state.members.filter { it.followKey() in state.failedMembers }
+        .map { it.source.displayName() }.distinct().joinToString(", ")
+        .let { "Could not load $it" }
 
 @Composable
 private fun CreatorGrid(
@@ -466,6 +556,9 @@ private fun creatorEmptyMessage(state: CreatorUiState, feed: FeedView): String =
         "No animated media found in the selected duration range."
     else -> "No ${state.selectedFeed.noun} match the current filters."
 }
+
+private fun CreatorUiState.retainKey(): String =
+    selectedFeed.retainKey + if (merged) "|${creatorGroupKey(members)}" else ""
 
 private val AccountFeed.retainKey: String
     get() = if (this == AccountFeed.UPLOADS) "creator" else "creator-${name.lowercase()}"

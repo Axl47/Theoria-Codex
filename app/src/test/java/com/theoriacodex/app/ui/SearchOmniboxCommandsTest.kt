@@ -5,6 +5,7 @@ import com.theoriacodex.app.media.videoQualityLabel
 import com.theoriacodex.app.search.omnibox.OmniboxEntry
 import com.theoriacodex.app.search.omnibox.matchOmnibox
 import com.theoriacodex.app.settings.SettingsAction
+import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.ALL_SETTING_DEFINITIONS
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.RecentPostEntry
@@ -110,6 +111,30 @@ class SearchOmniboxCommandsTest {
         assertEquals(listOf(CodexCoverCandidate.RemoteImage(manga.id.source, "https://cdn.test/hero.jpg")), found.last().cover)
         found.last().run()
         assertEquals(manga.id, opened)
+    }
+
+    @Test fun `a linked pair is one candidate and one recent, resolved before the limit (ADR 0251)`() {
+        val shown = CreatorProfile(SourceKey.PIXIV, "Aoi", profileId = "1", uploadsQuery = "user:1")
+        val partner = CreatorProfile(SourceKey.IWARA, "Aoi", profileId = "2", uploadsQuery = "user:2")
+        val other = CreatorProfile(SourceKey.DANBOORU, "Beni", profileId = "3", uploadsQuery = "user:3")
+        val another = CreatorProfile(SourceKey.GELBOORU, "Chiyo", profileId = "4", uploadsQuery = "user:4")
+        val aliases = listOf(listOf(shown, partner))
+        val watched = listOf(watched("a", 4, partner), watched("b", 3, shown), watched("c", 2, other), watched("d", 1, another))
+
+        assertEquals(listOf(partner, other), recentCreators(watched, emptyList(), aliases, limit = 2))
+        assertEquals(listOf(other, another), linkCandidates(emptyList(), watched, aliases, listOf(shown, partner)))
+        assertEquals(listOf(other), recentCreators(watched, listOf(shown), aliases, limit = 1))
+    }
+
+    @Test fun `seen marks reach only the followed members that are rendered (ADR 0251)`() {
+        val followed = CreatorProfile(SourceKey.PIXIV, "Aoi", profileId = "1", uploadsQuery = "user:1")
+        val partner = CreatorProfile(SourceKey.IWARA, "Aoi", profileId = "2", uploadsQuery = "user:2")
+        val seen = NewPostsSeen(emptySet(), listOf(followed)) { _, _ -> }
+        assertTrue(seen.forMembers(listOf(followed, partner)).following)
+        assertFalse(seen.forMembers(listOf(partner)).following)
+        assertFalse(seen.forMembers(emptyList()).following)
+        val posts = listOf(testPost(SourceKey.PIXIV, "p"), testPost(SourceKey.IWARA, "i"))
+        assertEquals(setOf(posts.first().id), seen.forMembers(listOf(followed, partner)).among(posts))
     }
 
     private fun watched(id: String, viewedAt: Long, vararg creators: CreatorProfile) = RecentPostEntry(

@@ -21,7 +21,7 @@ class CreatorFollowsRepositoryTest {
         assertEquals(1, repository.observe().first().size)
         assertNotEquals(creator.followKey(), creator.copy(source = SourceKey.IWARA).followKey())
         val oldMembership = repository.observe().first().single()
-        repository.unfollow(creator)
+        repository.unfollow(listOf(creator))
         repository.follow(creator, emptyList())
         repository.recordChecks(mapOf(oldMembership.membershipId to emptyList()), 123L)
         assertEquals(null, repository.observe().first().single().checkedAtEpochMs)
@@ -37,7 +37,7 @@ class CreatorFollowsRepositoryTest {
         assertEquals(1, repository.observe().first().single().newPostCount)
         repository.markSeen(setOf("PIXIV:new"))
         assertEquals(0, repository.observe().first().single().newPostCount)
-        repository.unfollow(creator)
+        repository.unfollow(listOf(creator))
         repository.recordChecks(mapOf(follow.membershipId to listOf(post("later"))), 43L)
         assertTrue(repository.observe().first().isEmpty())
     }
@@ -72,31 +72,31 @@ class CreatorFollowsRepositoryTest {
         repository.follow(creator, emptyList())
         repository.follow(other, emptyList())
         val before = repository.observe().first()
-        val removed = requireNotNull(repository.unfollow(creator))
-        assertEquals(0, removed.index)
-        assertEquals(null, repository.unfollow(creator))
-        assertEquals(null, repository.seenPostIds(creator))
+        val removed = requireNotNull(repository.unfollow(listOf(creator)))
+        assertEquals(0, removed.items.single().index)
+        assertEquals(null, repository.unfollow(listOf(creator)))
+        assertEquals(null, repository.seenMarkKeys(listOf(creator)))
         repository.restore(removed)
         assertEquals(before, repository.observe().first())
-        assertEquals(emptySet<String>(), repository.seenPostIds(creator))
+        assertEquals(emptySet<String>(), repository.seenMarkKeys(listOf(creator)))
 
-        repository.unfollow(creator)
+        repository.unfollow(listOf(creator))
         repository.follow(creator, emptyList())
         val refollowed = repository.observe().first().last()
         repository.restore(removed)
         assertEquals(listOf(before[1], refollowed), repository.observe().first())
     }
 
-    @Test fun `the follow list stops at 200 and an undo into a full list does nothing (ADR 0019)`() = runTest {
+    @Test fun `the follow list stops at 200 and an undo into a full list is refused whole (ADR 0019)`() = runTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         fun numbered(i: Int) = creator.copy(profileId = "$i", uploadsQuery = "user:$i")
         repeat(200) { repository.follow(numbered(it), emptyList()) }
         assertTrue(runCatching { repository.follow(numbered(200), emptyList()) }.isFailure)
         assertEquals(200, repository.observe().first().size)
-        val removed = requireNotNull(repository.unfollow(numbered(0)))
+        val removed = requireNotNull(repository.unfollow(listOf(numbered(0))))
         repository.follow(numbered(200), emptyList())
         val refilled = repository.observe().first()
-        repository.restore(removed)
+        assertTrue(runCatching { repository.restore(removed) }.isFailure)
         assertEquals(refilled, repository.observe().first())
     }
 

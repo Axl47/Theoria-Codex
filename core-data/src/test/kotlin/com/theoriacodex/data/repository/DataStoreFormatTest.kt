@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlert
+import com.theoriacodex.data.storage.CreatorProfileStorageRecord
 import com.theoriacodex.data.storage.assertStoredFormat
 import org.junit.Test
 
@@ -12,6 +13,12 @@ class DataStoreFormatTest {
                 FollowedCreatorRecord(
                     "PIXIV", "Artist & <co>", "3", "https://www.pixiv.net/users/3", "user:3", "follow-1",
                     listOf("seen"), listOf("latest"), 9L, 10L, 11L, listOf("latest"), true,
+                ),
+            ),
+            creatorAliases = listOf(
+                listOf(
+                    CreatorProfileStorageRecord("PIXIV", "Artist & <co>", "3", "https://www.pixiv.net/users/3", "user:3"),
+                    CreatorProfileStorageRecord("GELBOORU", "artist", uploadsQuery = "artist"),
                 ),
             ),
             sourceCatalogVersion = 3,

@@ -53,6 +53,7 @@ internal object RepositoryPolicies {
             .filterValues { snapshot -> snapshot.checkedAtEpochMs >= 0L }
 
         return settings.copy(
+            creatorAliases = normalizeCreatorAliases(settings.creatorAliases),
             runtime = SourceWeightSettings.normalize(settings.runtime),
             recommendationProfiles = normalizedProfiles,
             activeProfileId = activeProfileId,

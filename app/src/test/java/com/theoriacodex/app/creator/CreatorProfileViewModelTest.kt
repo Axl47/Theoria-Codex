@@ -8,6 +8,7 @@ import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.related.requestOrNull
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.app.creator.state.CreatorAction
+import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.app.creator.state.CreatorEffect
 import com.theoriacodex.app.creator.state.CreatorFailureReason
@@ -107,6 +108,55 @@ class CreatorProfileViewModelTest {
 
         assertTrue(viewModel.state.value.results.isEmpty())
         assertEquals(CreatorFailureReason.UNSUPPORTED_SOURCE, viewModel.state.value.failureReason)
+        assertFalse(viewModel.state.value.isRefreshing)
+    }
+
+    @Test
+    fun `a linked page reloads once when its supported members change (ADR 0251)`() = runTest {
+        val pixiv = creator(SourceKey.PIXIV, "one")
+        val iwara = creator(SourceKey.IWARA, "two")
+        val engine = FakeCreatorRouteEngine().apply { openResults = listOf(testPost(sourcePostId = "first")) }
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), coroutineScope = this)
+        viewModel.onAction(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv, iwara)))
+        advanceUntilIdle()
+        viewModel.onSourceAvailabilityChanged()
+        advanceUntilIdle()
+        assertEquals(2, engine.openedCreators.size)
+
+        engine.supportedSources = setOf(SourceKey.PIXIV)
+        viewModel.onSourceAvailabilityChanged()
+        advanceUntilIdle()
+        assertEquals(3, engine.openedCreators.size)
+        assertEquals(setOf(iwara.followKey()), viewModel.state.value.failedMembers)
+        viewModel.onSourceAvailabilityChanged()
+        advanceUntilIdle()
+        assertEquals(3, engine.openedCreators.size)
+    }
+
+    @Test
+    fun `a source change during a linked refresh replaces that refresh (ADR 0251)`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val pixiv = creator(SourceKey.PIXIV, "one")
+        val iwara = creator(SourceKey.IWARA, "two")
+        val engine = FakeCreatorRouteEngine().apply {
+            supportedSources = setOf(SourceKey.PIXIV)
+            firstOpenStarted = started
+            firstOpenRelease = release
+            firstOpenResults = listOf(testPost(sourcePostId = "stale"))
+            openResults = listOf(testPost(sourcePostId = "fresh"))
+        }
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), coroutineScope = this)
+        viewModel.onAction(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv, iwara)))
+        runCurrent()
+        started.await()
+        engine.supportedSources = setOf(SourceKey.PIXIV, SourceKey.IWARA)
+        viewModel.onSourceAvailabilityChanged()
+        release.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(emptySet<String>(), viewModel.state.value.failedMembers)
+        assertEquals(setOf(pixiv, iwara), engine.openedCreators.toSet())
         assertFalse(viewModel.state.value.isRefreshing)
     }
 
@@ -375,11 +425,13 @@ private class FakeCreatorRouteEngine : CreatorRouteEngine {
     var pageResults: List<Post> = emptyList()
     var pageError: String? = null
     var capabilityAvailable = true
+    var supportedSources: Set<SourceKey>? = null
     var firstOpenStarted: CompletableDeferred<Unit>? = null
     var firstOpenRelease: CompletableDeferred<Unit>? = null
     var firstOpenResults: List<Post> = emptyList()
 
-    override fun supports(creator: CreatorProfile): Boolean = capabilityAvailable
+    override fun supports(creator: CreatorProfile): Boolean =
+        capabilityAvailable && supportedSources?.contains(creator.source) != false
 
     override suspend fun load(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> {
         if (pageToken != null) {
@@ -404,7 +456,7 @@ private class FakeCreatorRouteEngine : CreatorRouteEngine {
     var seen: Set<String>? = null
     var seenGate: CompletableDeferred<Unit>? = null
 
-    override suspend fun seenPostIds(creator: CreatorProfile): Set<String>? {
+    override suspend fun seenMarkKeys(members: List<CreatorProfile>): Set<String>? {
         seenGate?.await()
         return seen?.toSet()
     }

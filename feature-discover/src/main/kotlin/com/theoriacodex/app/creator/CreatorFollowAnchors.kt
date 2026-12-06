@@ -1,14 +1,14 @@
 package com.theoriacodex.app.creator
 
 import com.theoriacodex.app.ui.undo.UndoAnchor
-import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.data.repository.creatorGroupKey
 import com.theoriacodex.domain.model.CreatorProfile
 
 object CreatorFollowAnchors {
     private const val PAGE = "creator-follow"
     private const val SHEET = "followed-creators"
 
-    fun page(creator: CreatorProfile) = UndoAnchor(PAGE, creator.followKey())
+    fun page(members: List<CreatorProfile>) = UndoAnchor(PAGE, creatorGroupKey(members))
 
-    fun sheetRow(creator: CreatorProfile) = UndoAnchor(SHEET, creator.followKey())
+    fun sheetRow(members: List<CreatorProfile>) = UndoAnchor(SHEET, creatorGroupKey(members))
 }
