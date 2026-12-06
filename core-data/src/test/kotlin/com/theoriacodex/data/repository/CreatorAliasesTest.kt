@@ -27,7 +27,7 @@ class CreatorAliasesTest {
     private val gelbooru = profile(SourceKey.GELBOORU, "1")
     private val iwara = profile(SourceKey.IWARA, "1")
 
-    @Test fun `group keys cannot be forged by joining profile keys`() {
+    @Test fun `group keys cannot be forged by joining profile keys (ADR 0247)`() {
         val a = CreatorProfile(SourceKey.PIXIV, "a", "b", uploadsQuery = "q")
         val b = CreatorProfile(SourceKey.PIXIV, "c", "d", uploadsQuery = "q")
         val forged = CreatorProfile(SourceKey.PIXIV, "x", "bpixiv:d", uploadsQuery = "q")
@@ -35,7 +35,7 @@ class CreatorAliasesTest {
         assertNotEquals(creatorGroupKey(listOf(a, b)), creatorGroupKey(listOf(b, a)))
     }
 
-    @Test fun `normalization holds its invariants and is idempotent for random input`() {
+    @Test fun `normalization holds its invariants and is idempotent for random input (ADR 0247)`() {
         val random = Random(7)
         val pool = (0 until 24).map { profile(SourceKey.PIXIV, "$it", if (it % 9 == 0) null else "q$it") }
         repeat(300) {
@@ -70,7 +70,7 @@ class CreatorAliasesTest {
         assertTrue(runCatching { emptyList<List<CreatorProfile>>().linked(pixiv, profile(SourceKey.IWARA, "9", null)) }.isFailure)
     }
 
-    @Test fun `linking and unlinking never touch a follow record, and group follows start with blank marks`() = runTest {
+    @Test fun `linking and unlinking never touch a follow record, and group follows start with blank marks (ADR 0247)`() = runTest {
         val settings = InMemorySettingsRepository()
         val repository = CreatorFollowsRepository(settings)
         repository.follow(pixiv, emptyList())
@@ -98,7 +98,7 @@ class CreatorAliasesTest {
         assertEquals(before, repository.observe().first())
     }
 
-    @Test fun `a group follow at the cap fails whole`() = runTest {
+    @Test fun `a group follow at the cap fails whole (ADR 0247)`() = runTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         repeat(199) { repository.follow(profile(SourceKey.PIXIV, "n$it"), emptyList()) }
         assertTrue(runCatching { repository.followMembers(listOf(pixiv, gelbooru)) }.isFailure)
@@ -112,7 +112,7 @@ class CreatorAliasesTest {
         assertEquals(4, listOf(follow(pixiv), follow(gelbooru)).distinctNewPostCount())
     }
 
-    @Test fun `aliases round trip a backup, an alias-free backup keeps its older version, and an older version refuses aliases`() {
+    @Test fun `aliases round trip a backup, an alias-free backup keeps its older version, and an older version refuses aliases (ADR 0247)`() {
         val codec = ProfileBackupCodec()
         fun backup(aliases: List<List<CreatorProfile>>) = ProfileBackup(
             1L, RepositoryPolicies.normalizeSettings(AppSettings(creatorAliases = aliases)),
@@ -129,7 +129,7 @@ class CreatorAliasesTest {
         assertTrue(runCatching { codec.decode(older.toByteArray()) }.isFailure)
     }
 
-    @Test fun `restoring merges aliases with the local ones and is idempotent`() = runTest {
+    @Test fun `restoring merges aliases with the local ones and is idempotent (ADR 0247)`() = runTest {
         val local = InMemorySettingsRepository()
         local.updateSettings { it.copy(creatorAliases = listOf(listOf(pixiv, gelbooru))) }
         val service = ProfileBackupService(
