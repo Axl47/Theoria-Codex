@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -38,6 +41,7 @@ class CodexGridReorderUiTest {
         deletes: CodexListDeletes = CodexListDeletes(),
         actionCodexId: String? = null,
         renameInPlace: Boolean = false,
+        onSearchLibrary: (() -> Unit)? = null,
     ) = compose.setContent { MaterialTheme {
         CodexListScreen(
             listOf(Codex("a", "Alpha", 1), Codex("b", "Beta", 2), Codex("c", "Gamma", 3)), emptyMap(), emptyMap(),
@@ -46,7 +50,7 @@ class CodexGridReorderUiTest {
             onSetAutomaticTag = { _, _, _ -> }, onDeleteCodex = {}, likesCodexId = "likes",
             onCleanCodex = { _, _ -> }, librarySort = sort.value, onLibrarySortChange = { sort.value = it },
             initialActionCodexId = actionCodexId, deletes = deletes, renameInPlace = renameInPlace,
-            reorderFailures = failures,
+            reorderFailures = failures, onSearchLibrary = onSearchLibrary,
         )
     } }
 
@@ -110,6 +114,16 @@ class CodexGridReorderUiTest {
         sort.value = CodexLibrarySort.NAME_ASCENDING
         compose.waitForIdle()
         assertEquals(emptyList<String>(), moveLabels("Alpha"))
+    }
+
+    @Test fun `the header's Search chip opens Library search and Sort says its mode and direction without a label (ADR 0247)`() {
+        var searched = false
+        sort.value = CodexLibrarySort.NAME_DESCENDING
+        showLibrary(onSearchLibrary = { searched = true })
+        compose.onNodeWithText("Name").assertDoesNotExist()
+        compose.onNodeWithContentDescription("$SORT_CODICES: Name").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Descending"))
+        compose.onNodeWithContentDescription("Search Library").performClick()
+        compose.runOnIdle { assertTrue(searched) }
     }
 
     @Test fun `choosing Manual in the sort menu only selects it`() {
