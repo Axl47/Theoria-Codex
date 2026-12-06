@@ -91,8 +91,7 @@ import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.followKey
-import com.theoriacodex.data.checks.engageCreator
-import com.theoriacodex.data.repository.creatorGroupKey
+import com.theoriacodex.data.checks.creatorUnitId
 import com.theoriacodex.data.repository.membersOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -276,18 +275,15 @@ private fun CreatorDestination(shell: TheoriaShell) {
     val entryCreator by rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf(shell.pendingCreatorProfile) }
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
         val creator = entryCreator ?: return@BrowsingDestinationStateBoundary
-        val creatorIdentity = creator.profileId ?: creator.uploadsQuery ?: creator.displayName
-        val fabContext = creatorFeedFabContext(creator.source.id, creatorIdentity)
-        val fabRestoreState = shell.feedFabRestoreRegistry.state(fabContext) ?: return@BrowsingDestinationStateBoundary
         val members = state.settings.creatorAliases.membersOf(creator)
+        val groupIdentity = members.joinToString("+") { it.profileId ?: it.uploadsQuery ?: it.displayName }
+        val fabContext = creatorFeedFabContext(members.first().source.id, groupIdentity)
+        val fabRestoreState = shell.feedFabRestoreRegistry.state(fabContext) ?: return@BrowsingDestinationStateBoundary
         val followedMembers = state.settings.followedCreators.map { it.creator }.filter { followed -> members.any { it.followKey() == followed.followKey() } }
         val followed = followedMembers.size == members.size
-        LaunchedEffect(creatorGroupKey(members), followedMembers.isNotEmpty()) {
-            if (followedMembers.isNotEmpty()) {
-                shell.data.unitAlerts.engageCreator(state.settings.followedCreators, state.settings.creatorAliases, members)
-            }
-        }
-        val newPosts = rememberNewPostsSeen(shell.data, followedMembers.takeIf { it.isNotEmpty() }?.let { members }.orEmpty())
+        val unitId = creatorUnitId(state.settings.followedCreators, state.settings.creatorAliases, members)
+        LaunchedEffect(unitId) { unitId?.let { shell.data.unitAlerts.engage(it) } }
+        val newPosts = rememberNewPostsSeen(shell.data, followedMembers)
         CreatorRoute(
             coordinator = shell.features.creatorProfile,
             relatedPostsLoader = shell.features.relatedPosts,

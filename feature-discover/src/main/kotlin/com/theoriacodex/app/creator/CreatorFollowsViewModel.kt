@@ -10,11 +10,11 @@ import com.theoriacodex.app.ui.undo.UndoSlot
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.RemovedFollows
-import com.theoriacodex.data.repository.allFollowed
-import com.theoriacodex.data.repository.followMembers
+import com.theoriacodex.data.repository.GroupFollowChange
 import com.theoriacodex.data.repository.linkCreators
+import com.theoriacodex.data.repository.toggleFollow
+import com.theoriacodex.data.repository.unfollowGroup
 import com.theoriacodex.data.repository.unlinkCreator
-import com.theoriacodex.data.repository.membersOf
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.newPostsCheckDue
@@ -66,13 +66,7 @@ class CreatorFollowsViewModel(
     fun toggle(creator: CreatorProfile, posts: List<Post>, undo: UndoSlot) {
         viewModelScope.launch {
             runCatchingExceptionsPreservingCancellation {
-                val members = membersOf(creator)
-                when {
-                    repository.observe().first().allFollowed(members) ->
-                        unfollowWithUndo(members, undo, CreatorFollowAnchors.page(creator))
-                    members.size > 1 -> repository.followMembers(members)
-                    else -> repository.follow(creator, posts)
-                }
+                offerUndo(repository.toggleFollow(creator, posts), undo, CreatorFollowAnchors::page)
             }.onFailure { error -> messageChannel.send(error.message ?: "Could not update followed creator") }
         }
     }
@@ -94,17 +88,15 @@ class CreatorFollowsViewModel(
     fun unfollow(creator: CreatorProfile, undo: UndoSlot) {
         viewModelScope.launch {
             runCatchingExceptionsPreservingCancellation {
-                unfollowWithUndo(membersOf(creator), undo, CreatorFollowAnchors.sheetRow(creator))
+                offerUndo(repository.unfollowGroup(creator), undo, CreatorFollowAnchors::sheetRow)
             }.onFailure { messageChannel.send("Could not unfollow creator") }
         }
     }
 
-    private suspend fun membersOf(creator: CreatorProfile) = settings.observeSettings().first().creatorAliases.membersOf(creator)
-
-    private suspend fun unfollowWithUndo(members: List<CreatorProfile>, undo: UndoSlot, anchor: UndoAnchor) {
-        val removed = repository.unfollow(members) ?: return
+    private fun offerUndo(change: GroupFollowChange, undo: UndoSlot, anchor: (List<CreatorProfile>) -> UndoAnchor) {
+        val removed = change.removed ?: return
         mutableUnfollowed.value = removed
-        val offer = UndoOffer("Unfollowed ${members.first().displayName}", anchor, onExpire = { mutableUnfollowed.compareAndSet(removed, null) }) {
+        val offer = UndoOffer("Unfollowed ${change.members.first().displayName}", anchor(change.members), onExpire = { mutableUnfollowed.compareAndSet(removed, null) }) {
             try { repository.restore(removed) }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { messageChannel.send("Could not follow creator again") }

@@ -9,7 +9,6 @@ import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.source.SiteProfile
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -215,17 +214,16 @@ class ProfileBackupCodec {
         require(profiles.isNotEmpty()) { "Backup has no profiles" }
         profiles.forEach { it.backupString("profileId"); it.backupString("name") }
         validateBackupSettings(root, profiles.map { it.backupString("profileId") }.toSet())
-        val settings = DurableJson.decodeFromJsonElement(SettingsStoreRecord.serializer(), root).toDomain()
+        val record = DurableJson.decodeFromJsonElement(SettingsStoreRecord.serializer(), root)
+        val settings = record.toDomain()
         require(settings.recommendationProfiles.size == profiles.size) { "Backup contains duplicate profiles" }
         require(root.backupString("activeProfileId") in settings.recommendationProfiles.map { it.profileId })
         require(root.backupObjects("followedCreators", MAX_FOLLOWED_CREATORS).size == settings.followedCreators.size) {
             "Backup contains invalid or duplicate followed creators"
         }
-        val aliasGroups = root["creatorAliases"]?.takeUnless { it is JsonNull }
-        if (aliasGroups != null) {
+        if ("creatorAliases" in root) {
             require(version >= PROFILE_BACKUP_VERSION) { "Invalid backup field: creatorAliases" }
-            require(aliasGroups is JsonArray && aliasGroups.size <= MAX_ALIAS_GROUPS &&
-                aliasGroups.size == settings.creatorAliases.size) { "Backup contains invalid or duplicate linked creators" }
+            require(record.creatorAliases.isStrictAliasList()) { "Backup contains invalid or duplicate linked creators" }
         }
         return portableSettings(settings)
     }

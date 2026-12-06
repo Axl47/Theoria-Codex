@@ -91,6 +91,16 @@ class MergedCreatorPagingTest {
         assertNull(merged.page.nextPageToken)
     }
 
+    @Test fun `a total failure names every member so the page can show what could not load (ADR 0248)`() = runTest {
+        val failure = runCatching { load(listOf(pixiv, iwara), null) { _, _ -> error("down") } }.exceptionOrNull()
+        assertEquals(setOf(pixiv.followKey(), iwara.followKey()), (failure as MergedPageFailure).failedMembers)
+
+        val state = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv, iwara))).state
+        val request = requireNotNull(state.activeRequest)
+        val failed = state.reduce(CreatorAction.RequestFailed(request, "down", failedMembers = failure.failedMembers)).state
+        assertEquals(failure.failedMembers, failed.failedMembers)
+    }
+
     @Test fun `posts merge by id only, keeping the first position`() {
         val a = post(SourceKey.PIXIV, "1")
         val b = post(SourceKey.IWARA, "1")

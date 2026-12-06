@@ -84,14 +84,10 @@ internal fun CreatorRoute(
 
     SideEffect { currentOnOwnerAvailable(owner) }
 
-    val supportedMembers = remember(config.activeMembers, config.availableSources) { config.activeMembers.filter(coordinator::supports) }
-    var openedSupported by remember { mutableStateOf<List<CreatorProfile>?>(null) }
-    LaunchedEffect(owner, config.activeCreator, config.activeMembers, supportedMembers) {
+    LaunchedEffect(owner, config.activeCreator, config.activeMembers) {
         config.activeCreator?.let { creator ->
             val shown = owner.state.value
-            val supportChanged = config.activeMembers.size > 1 && openedSupported?.let { it != supportedMembers } == true
-            openedSupported = supportedMembers
-            if (shown.creator != creator || shown.members != config.activeMembers || supportChanged) {
+            if (shown.creator != creator || shown.members != config.activeMembers) {
                 owner.onAction(CreatorAction.OpenCreator(creator, members = config.activeMembers))
             }
         }

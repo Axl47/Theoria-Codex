@@ -8,6 +8,7 @@ import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.related.requestOrNull
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.app.creator.state.CreatorAction
+import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.app.creator.state.CreatorEffect
 import com.theoriacodex.app.creator.state.CreatorFailureReason
@@ -108,6 +109,28 @@ class CreatorProfileViewModelTest {
         assertTrue(viewModel.state.value.results.isEmpty())
         assertEquals(CreatorFailureReason.UNSUPPORTED_SOURCE, viewModel.state.value.failureReason)
         assertFalse(viewModel.state.value.isRefreshing)
+    }
+
+    @Test
+    fun `a linked page reloads once when its supported members change (ADR 0248)`() = runTest {
+        val pixiv = creator(SourceKey.PIXIV, "one")
+        val iwara = creator(SourceKey.IWARA, "two")
+        val engine = FakeCreatorRouteEngine().apply { openResults = listOf(testPost(sourcePostId = "first")) }
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), coroutineScope = this)
+        viewModel.onAction(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv, iwara)))
+        advanceUntilIdle()
+        viewModel.onSourceAvailabilityChanged()
+        advanceUntilIdle()
+        assertEquals(2, engine.openedCreators.size)
+
+        engine.supportedSources = setOf(SourceKey.PIXIV)
+        viewModel.onSourceAvailabilityChanged()
+        advanceUntilIdle()
+        assertEquals(3, engine.openedCreators.size)
+        assertEquals(setOf(iwara.followKey()), viewModel.state.value.failedMembers)
+        viewModel.onSourceAvailabilityChanged()
+        advanceUntilIdle()
+        assertEquals(3, engine.openedCreators.size)
     }
 
     @Test
@@ -375,11 +398,13 @@ private class FakeCreatorRouteEngine : CreatorRouteEngine {
     var pageResults: List<Post> = emptyList()
     var pageError: String? = null
     var capabilityAvailable = true
+    var supportedSources: Set<SourceKey>? = null
     var firstOpenStarted: CompletableDeferred<Unit>? = null
     var firstOpenRelease: CompletableDeferred<Unit>? = null
     var firstOpenResults: List<Post> = emptyList()
 
-    override fun supports(creator: CreatorProfile): Boolean = capabilityAvailable
+    override fun supports(creator: CreatorProfile): Boolean =
+        capabilityAvailable && supportedSources?.contains(creator.source) != false
 
     override suspend fun load(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> {
         if (pageToken != null) {

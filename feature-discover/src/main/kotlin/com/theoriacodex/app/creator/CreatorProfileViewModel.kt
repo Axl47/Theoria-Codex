@@ -28,6 +28,7 @@ import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.app.ui.state.RouteStateOwner
+import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -75,6 +76,7 @@ class CreatorProfileViewModel(
     private var requestJob: Job? = null
     private var detailsJob: Job? = null
     private var seenJob: Job? = null
+    private var supportedAtOpen = emptySet<String>()
     private val mutableSeenAtOpen = MutableStateFlow<CreatorSeenSnapshot?>(null)
 
     val seenAtOpen: StateFlow<CreatorSeenSnapshot?> = mutableSeenAtOpen.asStateFlow()
@@ -133,6 +135,7 @@ class CreatorProfileViewModel(
             else -> action
         }
         detailsJob?.cancel(CancellationException("Creator replaced"))
+        supportedAtOpen = supportedKeys(opened.members)
         snapshotSeen(opened.creator, opened.members)
         reduceAction(opened)
         if (opened.feeds.isNotEmpty()) launchDetails(opened.creator)
@@ -172,13 +175,19 @@ class CreatorProfileViewModel(
     fun onSourceAvailabilityChanged() {
         val current = mutableState.value
         if (current.creator == null) return
-        if (current.members.none(engine::supports)) {
+        val supported = supportedKeys(current.members)
+        val changed = supported != supportedAtOpen
+        supportedAtOpen = supported
+        if (supported.isEmpty()) {
             onAction(CreatorAction.SourceUnavailable)
             requestJob?.cancel(CancellationException("Creator capability unavailable"))
-        } else if (current.failureReason == CreatorFailureReason.UNSUPPORTED_SOURCE) {
+        } else if (current.failureReason == CreatorFailureReason.UNSUPPORTED_SOURCE || (current.merged && changed)) {
             onAction(CreatorAction.Refresh)
         }
     }
+
+    private fun supportedKeys(members: List<CreatorProfile>) =
+        members.filter(engine::supports).mapTo(mutableSetOf(), CreatorProfile::followKey)
 
     suspend fun resolvePost(postId: PostId): Post? =
         engine.resolvePost(postId)?.also(::rememberResolvedPost)
@@ -232,6 +241,7 @@ class CreatorProfileViewModel(
                 CreatorFailureReason.ACCOUNT
             else -> CreatorFailureReason.REQUEST_FAILED
         },
+        (error as? MergedPageFailure)?.failedMembers.orEmpty(),
     )
 
     private fun persistCreator(creator: CreatorProfile) {

@@ -20,20 +20,24 @@ place that repairs a list: it drops unusable profiles and groups, merges groups 
 later group whole when the union would pass the cap, so applying it twice changes nothing.
 
 Linking and unlinking edit only that list. They never add, remove or change a follow, its marks or its check
-time, so unlink separates the profiles exactly as they were. Following a group follows its missing members with
-blank marks in one transaction; unfollowing removes every followed member and one Undo restores them together or
-not at all. A group counts as followed only when every member is. Link and unlink offer no Undo.
+time, so unlink separates the profiles exactly as they were. Linking a 101st group is refused rather than
+dropped. Following a group follows its missing members with blank marks, and unfollowing removes every followed
+member; each runs inside one settings update that also resolves the group, so a link edited meanwhile cannot split
+it. One Undo restores the removed members together or not at all, and its anchor names the group, whichever member
+was tapped. A group counts as followed only when every member is. Link and unlink offer no Undo.
 
 A group opens one Creator page whose feed fetches one page from every supported member and interleaves them
 round-robin by member order, merging by post id only. The cursor is a length-prefixed list of member keys and
 tokens, so a member without a next page drops out of it. A member that fails while others succeed stays listed
-as failed until the next refresh; if every attempted member fails the request fails as a single profile's would.
+as failed until the next refresh; if every attempted member fails the request fails as a single profile's would,
+carrying every member as failed. A page that loaded nothing while a member failed shows a retry tile, not an empty
+state. When the set of supported members changes, the page reloads once.
 The page is named by the group key, which is the length-prefixed concatenation of the members' follow keys, and a
 single profile keeps its plain query hash. A page shows Uploads only while it is merged.
 
 Backups write version 7 only when aliases exist, so alias-free backups stay readable by older builds. The
-reader rejects `creatorAliases` below version 7 and rejects a document whose group count normalization would
-change. A restore appends imported groups after local ones and runs the same normalization.
+reader rejects `creatorAliases` below version 7, even when null, and rejects a document that normalization would
+change, such as a repeated or unsupported profile, a missing uploads query or a single-member group. A restore appends imported groups after local ones and runs the same normalization.
 
 ## Consequences
 
@@ -44,7 +48,7 @@ only has to write this list.
 ## Applies to
 
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/CreatorAliases.kt`: `normalizeCreatorAliases`, `creatorGroupKey`, `linked`, `unlinked`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/CreatorGroupFollows.kt`: `followMembers`, `linkCreators`, `unlinkCreator`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/CreatorGroupFollows.kt`: `toggleFollow`, `unfollowGroup`, `linkCreators`, `unlinkCreator`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupCodec.kt`: `PROFILE_BACKUP_VERSION`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/creator/MergedCreatorPaging.kt`: `loadMergedCreatorPage`, `mergeGroupPosts`
 
@@ -55,9 +59,17 @@ only has to write this list.
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `linking and unlinking never touch a follow record, and group follows start with blank marks (ADR 0248)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a group follow at the cap fails whole (ADR 0248)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `aliases round trip a backup, an alias-free backup keeps its older version, and an older version refuses aliases (ADR 0248)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a backup whose alias list would need repair is refused whole, never silently fixed (ADR 0248)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a 101st group is refused instead of being dropped (ADR 0248)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `restoring merges aliases with the local ones and is idempotent (ADR 0248)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `every member contributes round robin and every post appears once across pages (ADR 0248)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failing member is reported and dropped from the cursor while others continue (ADR 0248)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a replaced group's late page is dropped (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0248)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure names every member so the page can show what could not load (ADR 0248)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `undo anchors name the group, whichever member is tapped (ADR 0248)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a group follow that would pass the limit follows nobody (ADR 0248)`
+- `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a linked page reloads once when its supported members change (ADR 0248)`
+- `app/src/test/java/com/theoriacodex/app/ui/SearchOmniboxCommandsTest.kt`: `a linked pair is one candidate and one recent, resolved before the limit (ADR 0248)`
+- `app/src/test/java/com/theoriacodex/app/ui/SearchOmniboxCommandsTest.kt`: `seen marks reach only the followed members that are rendered (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a partly followed group follows the rest on the next tap (ADR 0248)`

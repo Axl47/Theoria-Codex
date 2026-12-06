@@ -23,6 +23,7 @@ import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.markShownMembers
 import com.theoriacodex.data.repository.ViewerLaunchContext
+import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
@@ -84,8 +85,11 @@ internal class NewPostsSeen(
         return posts.mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf { it.markKey() in keys || it.source in sources } }
     }
 
-    fun forMembers(shown: List<CreatorProfile>): NewPostsSeen =
-        if (!following || shown.isEmpty() || shown == members) this else NewPostsSeen(keys, shown, mark)
+    fun forMembers(shown: List<CreatorProfile>): NewPostsSeen {
+        val shownKeys = shown.mapTo(mutableSetOf(), CreatorProfile::followKey)
+        val bound = members.filter { it.followKey() in shownKeys }
+        return if (bound == members) this else NewPostsSeen(keys, bound, mark)
+    }
 }
 
 @Composable

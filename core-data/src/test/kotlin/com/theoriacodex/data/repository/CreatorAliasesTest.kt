@@ -6,6 +6,7 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -127,6 +128,47 @@ class CreatorAliasesTest {
 
         val older = withAliases.decodeToString().replace("\"version\":7", "\"version\":6")
         assertTrue(runCatching { codec.decode(older.toByteArray()) }.isFailure)
+    }
+
+    @Test fun `a backup whose alias list would need repair is refused whole, never silently fixed (ADR 0248)`() {
+        val codec = ProfileBackupCodec()
+        val good = DurableJson.parseToJsonElement(
+            codec.encode(
+                ProfileBackup(
+                    1L, RepositoryPolicies.normalizeSettings(AppSettings(creatorAliases = listOf(listOf(pixiv, iwara)))),
+                    BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList()),
+                ),
+            ).decodeToString(),
+        ).jsonObject
+
+        fun member(source: String, id: String, query: String? = "q:$id") =
+            """{"source":"$source","displayName":"Name $id","profileId":"$id","uploadsQuery":${query?.let { "\"$it\"" }}}"""
+
+        fun refuses(version: Int, groups: String) {
+            val settings = good.getValue("settings").jsonObject
+            val edited = JsonObject(
+                good + ("version" to JsonPrimitive(version)) +
+                    ("settings" to JsonObject(settings + ("creatorAliases" to DurableJson.parseToJsonElement(groups)))),
+            )
+            assertTrue(groups, runCatching { codec.decode(edited.toString().toByteArray()) }.isFailure)
+        }
+
+        refuses(7, "[[${member("PIXIV", "1")},${member("IWARA", "2")},${member("PIXIV", "1")}]]")
+        refuses(7, "[[${member("PIXIV", "1")},${member("NOPE", "2")}]]")
+        refuses(7, "[[${member("PIXIV", "1")},${member("IWARA", "2", query = " ")}]]")
+        refuses(7, "[[${member("PIXIV", "1")}]]")
+        refuses(7, "[[${member("PIXIV", "1")},${member("IWARA", "2")}],[${member("IWARA", "2")},${member("GELBOORU", "3")}]]")
+        refuses(6, "null")
+        refuses(6, "[]")
+    }
+
+    @Test fun `a 101st group is refused instead of being dropped (ADR 0248)`() {
+        val groups = (0 until MAX_ALIAS_GROUPS).fold(emptyList<List<CreatorProfile>>()) { aliases, index ->
+            aliases.linked(profile(SourceKey.PIXIV, "a$index"), profile(SourceKey.IWARA, "b$index"))
+        }
+        assertEquals(MAX_ALIAS_GROUPS, groups.size)
+        assertTrue(runCatching { groups.linked(profile(SourceKey.PIXIV, "x"), profile(SourceKey.IWARA, "y")) }.isFailure)
+        assertEquals(groups, groups.linked(profile(SourceKey.PIXIV, "a0"), profile(SourceKey.IWARA, "b0")))
     }
 
     @Test fun `restoring merges aliases with the local ones and is idempotent (ADR 0248)`() = runTest {

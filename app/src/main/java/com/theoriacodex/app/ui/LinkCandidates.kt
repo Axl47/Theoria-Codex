@@ -21,7 +21,7 @@ internal fun linkCandidates(
     shown: List<CreatorProfile>,
 ): List<CreatorProfile> {
     val own = shown.mapTo(mutableSetOf(), CreatorProfile::followKey)
-    return (followed + recentCreators(watched, followed))
+    return (followed + recentCreators(watched, followed + shown, aliases))
         .filter { !it.uploadsQuery.isNullOrBlank() && it.followKey() !in own }
         .map { aliases.membersOf(it) }
         .filter { group -> group.none { it.followKey() in own } }

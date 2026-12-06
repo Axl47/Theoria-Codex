@@ -57,11 +57,16 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
             addAll(series)
             val followed = state.settings.followedCreators.map { it.creator }
             val aliases = state.settings.creatorAliases
-            (followed + recentCreators(watched, followed)).distinctBy { creatorGroupKey(aliases.membersOf(it)) }.mapTo(this) { creator ->
-                OmniboxEntry.Action(OmniboxKind.CREATOR, creator.displayName, creator.source.displayName()) {
-                    shell.scope.launch { shell.openCreatorProfile(creator) }
+            (followed + recentCreators(watched, followed, aliases)).map { aliases.membersOf(it) }
+                .distinctBy(::creatorGroupKey).mapTo(this) { group ->
+                    val primary = group.first()
+                    OmniboxEntry.Action(
+                        OmniboxKind.CREATOR,
+                        primary.displayName,
+                        group.map { it.source.displayName() }.distinct().joinToString(" · "),
+                        keywords = group.drop(1).map(CreatorProfile::displayName),
+                    ) { shell.scope.launch { shell.openCreatorProfile(primary) } }
                 }
-            }
             saved.mapTo(this) { entry ->
                 OmniboxEntry.Action(OmniboxKind.SAVED_SEARCH, entry.name, recentSearchPresentation(entry.search).title) {
                     shell.openSavedSearch(entry)
@@ -120,14 +125,19 @@ internal fun followedSeriesEntries(
 internal fun recentCreators(
     watched: List<RecentPostEntry>,
     followed: List<CreatorProfile>,
+    aliases: List<List<CreatorProfile>> = emptyList(),
     limit: Int = RECENT_CREATOR_LIMIT,
 ): List<CreatorProfile> {
     fun CreatorProfile.key() = source to (profileId ?: displayName)
     val seen = followed.mapTo(mutableSetOf()) { it.key() }
+    val seenGroups = followed.mapTo(mutableSetOf()) { creatorGroupKey(aliases.membersOf(it)) }
     val followedKeys = followed.filter { !it.uploadsQuery.isNullOrBlank() }.mapTo(mutableSetOf()) { it.followKey() }
     return watched.sortedByDescending(RecentPostEntry::viewedAtEpochMs).asSequence()
         .flatMap { it.post.creatorProfiles }
-        .filter { (it.uploadsQuery.isNullOrBlank() || it.followKey() !in followedKeys) && seen.add(it.key()) }
+        .filter {
+            (it.uploadsQuery.isNullOrBlank() || it.followKey() !in followedKeys) && seen.add(it.key()) &&
+                (it.uploadsQuery.isNullOrBlank() || seenGroups.add(creatorGroupKey(aliases.membersOf(it))))
+        }
         .take(limit)
         .toList()
 }

@@ -46,9 +46,13 @@ fun List<List<CreatorProfile>>.linked(base: CreatorProfile, other: CreatorProfil
     val absorbed = (baseGroup + otherGroup).mapTo(mutableSetOf(), CreatorProfile::followKey)
     val rest = filter { group -> group.none { it.followKey() in absorbed } }
     val at = indexOfFirst { group -> group.any { it.followKey() == base.followKey() } }
-    return normalizeCreatorAliases(
+    val result = normalizeCreatorAliases(
         if (at < 0) rest + listOf(union) else rest.toMutableList().apply { add(minOf(at, size), union) },
     )
+    require(result.any { group -> group.any { it.followKey() == base.followKey() } }) {
+        "You can link up to $MAX_ALIAS_GROUPS creators"
+    }
+    return result
 }
 
 fun List<List<CreatorProfile>>.unlinked(member: CreatorProfile): List<List<CreatorProfile>> {

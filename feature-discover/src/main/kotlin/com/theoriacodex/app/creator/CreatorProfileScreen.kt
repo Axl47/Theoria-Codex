@@ -346,7 +346,7 @@ private fun CreatorAppBar(
         subtitleDescription = linkedSubtitleDescription(members, state.failedMembers).takeIf { members.size > 1 },
         onBack = onBack,
     ) {
-        if (!account) CreatorFollowButton(creator, followed, followEnabled, onToggleFollow)
+        if (!account) CreatorFollowButton(creator, followed, followEnabled, onToggleFollow, members)
         CreatorLinkActions(members.first(), onOpenUrl, onShowLinked)
     }
 }
@@ -483,6 +483,10 @@ private fun CreatorFeedBody(
             )
         }
 
+        feed.visiblePosts.isEmpty() && state.results.isEmpty() && state.failedMembers.isNotEmpty() -> {
+            FeedFailureTile(failedMembersMessage(state), onRetry = { onAction(CreatorAction.Refresh) })
+        }
+
         feed.visiblePosts.isEmpty() && related.state == RelatedPostsUiState.Idle -> {
             FeedEmptyTile(message = creatorEmptyMessage(state, feed))
         }
@@ -492,6 +496,11 @@ private fun CreatorFeedBody(
         }
     }
 }
+
+private fun failedMembersMessage(state: CreatorUiState): String =
+    state.members.filter { it.followKey() in state.failedMembers }
+        .joinToString(", ") { it.source.displayName() }
+        .let { "Could not load $it" }
 
 @Composable
 private fun CreatorGrid(

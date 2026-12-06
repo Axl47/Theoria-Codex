@@ -75,6 +75,34 @@ class LinkedCreatorFollowsTest {
         assertEquals(followed, repository.observe().first())
     }
 
+    @Test fun `undo anchors name the group, whichever member is tapped (ADR 0248)`() = withOwner { owner, repository ->
+        owner.link(pixiv, iwara)
+        advanceUntilIdle()
+        owner.toggle(iwara, emptyList(), UndoSlot())
+        advanceUntilIdle()
+        val undo = UndoSlot()
+        owner.toggle(iwara, emptyList(), undo)
+        runCurrent()
+        assertEquals(CreatorFollowAnchors.page(listOf(pixiv, iwara)), requireNotNull(undo.offer.value).anchor)
+        undo.act(requireNotNull(undo.offer.value))
+        advanceUntilIdle()
+        val sheet = UndoSlot()
+        owner.unfollow(iwara, sheet)
+        runCurrent()
+        assertEquals(CreatorFollowAnchors.sheetRow(listOf(pixiv, iwara)), requireNotNull(sheet.offer.value).anchor)
+        assertTrue(repository.observe().first().isEmpty())
+    }
+
+    @Test fun `a group follow that would pass the limit follows nobody (ADR 0248)`() = withOwner { owner, repository ->
+        owner.link(pixiv, iwara)
+        advanceUntilIdle()
+        (1..199).forEach { repository.follow(CreatorProfile(SourceKey.DANBOORU, "F$it", null, uploadsQuery = "user:f$it"), emptyList()) }
+        owner.toggle(pixiv, emptyList(), UndoSlot())
+        advanceUntilIdle()
+        assertEquals(199, repository.observe().first().size)
+        assertEquals("Follow limit reached (200 creators)", owner.messages.first())
+    }
+
     @Test fun `a partly followed group follows the rest on the next tap (ADR 0248)`() = withOwner { owner, repository ->
         repository.follow(pixiv, emptyList())
         owner.link(pixiv, iwara)

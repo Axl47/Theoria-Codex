@@ -110,6 +110,7 @@ sealed interface CreatorAction {
         val request: CreatorRequestIdentity,
         val message: String,
         val reason: CreatorFailureReason = CreatorFailureReason.REQUEST_FAILED,
+        val failedMembers: Set<String> = emptySet(),
     ) : CreatorAction
     data class RequestCancelled(val request: CreatorRequestIdentity) : CreatorAction
 }
@@ -165,7 +166,7 @@ fun CreatorUiState.reduce(action: CreatorAction): CreatorTransition = when (acti
     is CreatorAction.PageLoaded -> pageLoaded(action)
     is CreatorAction.RequestFailed -> {
         if (activeRequest != action.request) unchanged() else CreatorTransition(
-            failed(action.message, action.reason, action.request.kind == CreatorRequestKind.REFRESH)
+            failed(action.message, action.reason, action.request.kind == CreatorRequestKind.REFRESH, action.failedMembers)
         )
     }
     is CreatorAction.RequestCancelled -> cancelled(action)
@@ -292,7 +293,9 @@ private fun CreatorUiState.failed(
     message: String,
     reason: CreatorFailureReason,
     clearResults: Boolean,
+    failedMembers: Set<String> = emptySet(),
 ): CreatorUiState = copy(
+    failedMembers = if (clearResults) failedMembers else this.failedMembers + failedMembers,
     results = if (clearResults) emptyList() else results,
     nextPageToken = if (clearResults) null else nextPageToken,
     isRefreshing = false,

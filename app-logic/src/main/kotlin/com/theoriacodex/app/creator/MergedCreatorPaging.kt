@@ -11,6 +11,8 @@ import kotlinx.coroutines.coroutineScope
 
 class MergedCreatorPage(val page: Page<Post>, val failedMembers: Set<String>)
 
+class MergedPageFailure(val failedMembers: Set<String>, cause: Throwable) : Exception(cause.message, cause)
+
 internal data class MemberCursor(val key: String, val token: String?)
 
 internal fun encodeMemberCursors(cursors: List<MemberCursor>): String? =
@@ -53,14 +55,19 @@ suspend fun loadMergedCreatorPage(
     val byKey = members.associateBy(CreatorProfile::followKey)
     val cursors = pageToken?.let(::decodeMemberCursors) ?: members.map { MemberCursor(it.followKey(), null) }
     val attempts = cursors.mapNotNull { cursor -> byKey[cursor.key]?.takeIf(supports)?.let { it to cursor.token } }
-    require(attempts.isNotEmpty()) { "Creator browsing is not available for the linked profiles." }
+    val everyMember = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
+    if (attempts.isEmpty()) {
+        throw MergedPageFailure(everyMember, IllegalArgumentException("Creator browsing is not available for the linked profiles."))
+    }
     val results = coroutineScope {
         attempts.map { (member, token) ->
             async { runCatchingExceptionsPreservingCancellation { load(member, token) } }
         }.awaitAll()
     }
     val pages = results.mapNotNull { it.getOrNull() }
-    if (pages.isEmpty()) throw results.first().exceptionOrNull() ?: IllegalStateException("Could not load creator uploads")
+    if (pages.isEmpty()) {
+        throw MergedPageFailure(everyMember, results.first().exceptionOrNull() ?: IllegalStateException("Could not load creator uploads"))
+    }
     val failed = members.filterNot(supports).map(CreatorProfile::followKey) +
         attempts.filterIndexed { index, _ -> results[index].isFailure }.map { it.first.followKey() }
     val next = attempts.mapIndexedNotNull { index, (member, asked) ->

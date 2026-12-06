@@ -4,12 +4,12 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
 
-suspend fun UnitAlerts.engageCreator(
+fun creatorUnitId(
     follows: List<FollowedCreator>,
     groups: List<List<CreatorProfile>>,
     shown: List<CreatorProfile>,
-) {
+): CheckUnitId? {
     val keys = shown.mapTo(mutableSetOf(), CreatorProfile::followKey)
     val memberships = follows.filter { it.creator.followKey() in keys }.mapTo(mutableSetOf(), FollowedCreator::membershipId)
-    creatorUnits(follows, groups).firstOrNull { unit -> unit.members.any { it.key in memberships } }?.let { engage(it.id) }
+    return creatorUnits(follows, groups).firstOrNull { unit -> unit.members.any { it.key in memberships } }?.id
 }

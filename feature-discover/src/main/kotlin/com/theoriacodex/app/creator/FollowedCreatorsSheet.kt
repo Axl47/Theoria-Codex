@@ -47,6 +47,7 @@ import com.theoriacodex.app.ui.components.newPostsLabel
 import com.theoriacodex.app.ui.undo.LocalUndoSlot
 import com.theoriacodex.app.ui.undo.UndoRow
 import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.data.repository.membersOf
 import com.theoriacodex.domain.model.CreatorProfile
 import kotlinx.coroutines.delay
 
@@ -60,7 +61,7 @@ fun FollowedCreatorsSheet(owner: CreatorFollowsViewModel, onDismiss: () -> Unit,
     val undo = LocalUndoSlot.current
     val offer by undo.offer.collectAsStateWithLifecycle()
     val aliases by owner.aliases.collectAsStateWithLifecycle()
-    val vacated = unfollowed?.takeIf { offer?.anchor == CreatorFollowAnchors.sheetRow(it.primary) }
+    val vacated = unfollowed?.takeIf { offer?.anchor == CreatorFollowAnchors.sheetRow(aliases.membersOf(it.primary)) }
     val rows = remember(follows, aliases, vacated) { followedCreatorRows(follows, aliases, vacated) }
     LaunchedEffect(owner) { owner.refreshIfStale(System.currentTimeMillis()) }
     ModalBottomSheet(
@@ -83,7 +84,7 @@ fun FollowedCreatorsSheet(owner: CreatorFollowsViewModel, onDismiss: () -> Unit,
                             is FollowedCreatorRow.Followed -> FollowedCreatorCard(
                                 row, row.follows.firstNotNullOfOrNull { errors[it.creator.followKey()] }, onOpen,
                             ) { owner.unfollow(it, undo) }
-                            is FollowedCreatorRow.Vacated -> UndoRow(CreatorFollowAnchors.sheetRow(row.removed.primary))
+                            is FollowedCreatorRow.Vacated -> UndoRow(CreatorFollowAnchors.sheetRow(row.members))
                         }
                     }
                 }
@@ -134,8 +135,8 @@ private fun FollowedCreatorCard(
                 Text(row.members.first().displayName, style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(row.members.map { it.source.displayName() }.distinct().joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(row.members.map { it.source.displayName() }.distinct().joinToString(" · "), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     newPostsLabel(row.newPostCount)?.let {
                         Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }

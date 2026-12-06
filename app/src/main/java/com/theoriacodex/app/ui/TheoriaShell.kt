@@ -95,6 +95,7 @@ import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.data.repository.membersOf
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.SavedSearchEntry
@@ -402,7 +403,8 @@ internal class TheoriaShell(
         val shown = routes.creator.current?.state?.value
         val shownKeys = shown?.members.orEmpty().ifEmpty { listOfNotNull(shown?.creator) }.map { it.followKey() }
         if (navigation.currentRoute == AppRoute.CreatorProfile && creator.followKey() in shownKeys) return
-        pendingCreatorProfile = creator
+        pendingCreatorProfile = data.settingsRepository.observeSettings().first().creatorAliases.membersOf(creator)
+            .firstOrNull { it.followKey() == creator.followKey() } ?: creator
         val viewerSession = routes.viewer.current?.session?.value
         val viewerUsesCreatorFeed = viewerSession != null && ViewerStreamSource.CREATOR_PROFILE in
             listOf(viewerSession.context.streamSource, viewerSession.relatedBinding?.source)

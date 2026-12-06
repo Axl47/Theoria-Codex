@@ -9,6 +9,17 @@ internal fun List<List<CreatorProfile>>.toAliasRecords(): List<List<CreatorProfi
         group.map { CreatorProfileStorageRecord(it.source.id, it.displayName, it.profileId, it.profileUrl, it.uploadsQuery) }
     }
 
+internal fun List<List<CreatorProfileStorageRecord>>?.isStrictAliasList(): Boolean {
+    val groups = orEmpty().map { group ->
+        group.map { record ->
+            SourceKey.parse(record.source)?.let { CreatorProfile(it, record.displayName, record.profileId, record.profileUrl, record.uploadsQuery) }
+        }
+    }
+    if (groups.any { group -> group.any { it == null } }) return false
+    val strict = groups.map { it.filterNotNull() }
+    return strict.size <= MAX_ALIAS_GROUPS && strict == normalizeCreatorAliases(strict)
+}
+
 internal fun List<List<CreatorProfileStorageRecord>>?.toAliasGroups(): List<List<CreatorProfile>> =
     orEmpty().map { group ->
         group.mapNotNull { record ->

@@ -1,19 +1,64 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.util.UUID
 
-suspend fun CreatorFollowsRepository.followMembers(members: List<CreatorProfile>) {
+data class GroupFollowChange(val members: List<CreatorProfile>, val removed: RemovedFollows?)
+
+suspend fun CreatorFollowsRepository.toggleFollow(creator: CreatorProfile, visiblePosts: List<Post>): GroupFollowChange =
+    changeFollow(creator, visiblePosts, unfollowOnly = false)
+
+suspend fun CreatorFollowsRepository.unfollowGroup(creator: CreatorProfile): GroupFollowChange =
+    changeFollow(creator, emptyList(), unfollowOnly = true)
+
+private suspend fun CreatorFollowsRepository.changeFollow(
+    creator: CreatorProfile,
+    visiblePosts: List<Post>,
+    unfollowOnly: Boolean,
+): GroupFollowChange {
+    var change = GroupFollowChange(listOf(creator), null)
     settings.updateSettings { current ->
-        val present = current.followedCreators.mapTo(mutableSetOf()) { it.creator.followKey() }
-        val missing = members.filter { it.followKey() !in present }.distinctBy(CreatorProfile::followKey)
-        if (missing.isEmpty()) current
-        else {
-            require(missing.all { !it.uploadsQuery.isNullOrBlank() }) { "Creator has no uploads query" }
-            require(current.followedCreators.size + missing.size <= MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
-            current.copy(followedCreators = current.followedCreators + missing.map { FollowedCreator(it, UUID.randomUUID().toString()) })
+        val members = current.creatorAliases.membersOf(creator)
+        val keys = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
+        val followed = current.followedCreators
+        change = GroupFollowChange(members, null)
+        when {
+            followed.allFollowed(members) || unfollowOnly -> {
+                val items = followed.mapIndexedNotNull { index, follow -> if (follow.creator.followKey() in keys) RemovedFollow(follow, index) else null }
+                if (items.isEmpty()) current
+                else {
+                    change = GroupFollowChange(members, RemovedFollows(items))
+                    current.copy(followedCreators = followed.filterIndexed { index, _ -> items.none { it.index == index } })
+                }
+            }
+            members.size > 1 -> current.copy(followedCreators = followed + members.missingFollows(followed))
+            else -> current.copy(followedCreators = followed + creator.seededFollow(followed, visiblePosts))
         }
+    }
+    return change
+}
+
+private fun List<CreatorProfile>.missingFollows(followed: List<FollowedCreator>): List<FollowedCreator> {
+    val present = followed.mapTo(mutableSetOf()) { it.creator.followKey() }
+    val missing = filter { it.followKey() !in present }.distinctBy(CreatorProfile::followKey)
+    require(missing.all { !it.uploadsQuery.isNullOrBlank() }) { "Creator has no uploads query" }
+    require(followed.size + missing.size <= MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
+    return missing.map { FollowedCreator(it, UUID.randomUUID().toString()) }
+}
+
+private fun CreatorProfile.seededFollow(followed: List<FollowedCreator>, visiblePosts: List<Post>): List<FollowedCreator> {
+    require(!uploadsQuery.isNullOrBlank()) { "Creator has no uploads query" }
+    require(followed.size < MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
+    val ids = visiblePosts.filter { it.id.source == source }.map { it.id.sourcePostId }.distinct().take(MAX_NEW_POST_MARK_IDS)
+    return listOf(FollowedCreator(this, UUID.randomUUID().toString(), ids, ids))
+}
+
+internal suspend fun CreatorFollowsRepository.followMembers(members: List<CreatorProfile>) {
+    settings.updateSettings { current ->
+        val missing = members.missingFollows(current.followedCreators)
+        if (missing.isEmpty()) current else current.copy(followedCreators = current.followedCreators + missing)
     }
 }
 

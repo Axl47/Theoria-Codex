@@ -59,8 +59,10 @@ private fun MemberRow(member: CreatorProfile, failed: Boolean, unlinkable: Boole
     ListItem(
         headlineContent = { Text(member.displayName) },
         supportingContent = {
-            Text(member.source.displayName())
-            if (failed) Text("Could not load", color = MaterialTheme.colorScheme.error)
+            Column {
+                Text(member.source.displayName())
+                if (failed) Text("Could not load", color = MaterialTheme.colorScheme.error)
+            }
         },
         trailingContent = { if (unlinkable) TextButton(onClick = onUnlink) { Text("Unlink") } },
     )

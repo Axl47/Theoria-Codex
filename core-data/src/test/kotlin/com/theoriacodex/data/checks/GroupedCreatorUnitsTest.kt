@@ -84,7 +84,8 @@ class GroupedCreatorUnitsTest {
         f.follows.followMembers(listOf(a, b))
         val unit = f.units().single()
         f.store.updateUnitAlerts { mapOf(unit.id.value to UnitAlert(pending = 2, since = 5L, listed = true)) }
-        f.alerts.engageCreator(f.settings.observeSettings().first().followedCreators, f.settings.observeSettings().first().creatorAliases, listOf(b))
+        val settings = f.settings.observeSettings().first()
+        f.alerts.engage(requireNotNull(creatorUnitId(settings.followedCreators, settings.creatorAliases, listOf(b))))
         val alert = f.store.observeUnitAlerts().first().getValue(unit.id.value)
         assertEquals(0, alert.pending)
         assertTrue(!alert.listed)
