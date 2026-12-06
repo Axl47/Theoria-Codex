@@ -17,19 +17,24 @@ internal data class FollowedCreatorRecord(
     @SerialName("latestPostIds") val latestPostIds: List<String>? = null,
     @SerialName("checkedAtEpochMs") val checkedAtEpochMs: Long? = null,
     @SerialName("attemptedAtEpochMs") val attemptedAtEpochMs: Long? = null,
+    @SerialName("addedAtEpochMs") val addedAtEpochMs: Long? = null,
+    @SerialName("unannounced") val unannounced: List<String>? = null,
+    @SerialName("comeback") val comeback: Boolean? = null,
 ) {
     fun toDomain(): FollowedCreator? {
         val sourceKey = source?.let(SourceKey::parse) ?: return null
         val query = uploadsQuery?.takeIf(String::isNotBlank) ?: return null
         val membership = membershipId?.takeIf(String::isNotBlank) ?: return null
         return FollowedCreator(CreatorProfile(sourceKey, name.orEmpty(), profileId, profileUrl, query),
-            membership, seenPostIds.orEmpty().distinct().take(200), latestPostIds.orEmpty().distinct().take(200), checkedAtEpochMs, attemptedAtEpochMs)
+            membership, seenPostIds.orEmpty().distinct().take(200), latestPostIds.orEmpty().distinct().take(200), checkedAtEpochMs, attemptedAtEpochMs,
+            addedAtEpochMs, unannounced.orEmpty().distinct().take(200), comeback == true)
     }
 
     companion object {
         fun fromDomain(follow: FollowedCreator) = with(follow) {
             FollowedCreatorRecord(creator.source.id, creator.displayName, creator.profileId,
-                creator.profileUrl, creator.uploadsQuery, membershipId, seenPostIds, latestPostIds, checkedAtEpochMs, attemptedAtEpochMs)
+                creator.profileUrl, creator.uploadsQuery, membershipId, seenPostIds, latestPostIds, checkedAtEpochMs, attemptedAtEpochMs,
+                addedAtEpochMs, unannouncedPostIds.takeIf { it.isNotEmpty() }, comeback.takeIf { it })
         }
     }
 }

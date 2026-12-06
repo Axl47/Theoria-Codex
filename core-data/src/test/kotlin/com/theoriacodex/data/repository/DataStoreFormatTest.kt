@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.checks.UnitAlert
 import com.theoriacodex.data.storage.CreatorProfileStorageRecord
 import com.theoriacodex.data.storage.assertStoredFormat
 import org.junit.Test
@@ -11,7 +12,7 @@ class DataStoreFormatTest {
             followedCreators = listOf(
                 FollowedCreatorRecord(
                     "PIXIV", "Artist & <co>", "3", "https://www.pixiv.net/users/3", "user:3", "follow-1",
-                    listOf("seen"), listOf("latest"), 9L, 10L,
+                    listOf("seen"), listOf("latest"), 9L, 10L, 11L, listOf("latest"), true,
                 ),
             ),
             creatorAliases = listOf(
@@ -80,7 +81,8 @@ class DataStoreFormatTest {
             feedFabRestoreStates = mapOf("ctx" to feedFilters),
             viewerLaunchContext = ViewerLaunchContextRecord("q", 4, "CODEX", 21, "CODEX"),
             librarySection = "SAVED",
-            savedSearchNewPosts = SavedSearchNewPosts(mapOf("saved" to 5L), mapOf("saved" to NewPostMarks(listOf("PIXIV:1"), listOf("PIXIV:2", "PIXIV:1"), 4L))),
+            savedSearchNewPosts = SavedSearchNewPosts(mapOf("saved" to 5L), mapOf("saved" to NewPostMarks(listOf("PIXIV:1"), listOf("PIXIV:2", "PIXIV:1"), 4L, 3L, listOf("PIXIV:2"), true))),
+            unitAlerts = mapOf("series:PIXIV:s" to UnitAlert(3, 6L, 7L, 2L, true, "4")),
         )
         val full = UiRestoreDataStoreFile(state = state)
         assertStoredFormat(
