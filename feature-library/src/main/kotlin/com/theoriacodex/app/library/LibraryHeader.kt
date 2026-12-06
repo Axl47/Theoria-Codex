@@ -57,9 +57,11 @@ fun LibraryHeader(
     marked: Set<LibrarySection>,
     extensionAlerts: ExtensionAlerts = ExtensionAlerts(),
     transfers: @Composable () -> Unit = {},
+    strip: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit,
 ) {
     Column(Modifier.hidesOnScroll(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        strip()
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "Library", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,

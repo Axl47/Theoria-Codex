@@ -583,6 +583,28 @@ class RoomSeriesRepositoryTest {
         assertEquals("/c/1", repository.series(id)!!.lastOpenedEntry)
         assertEquals(3L, repository.storedEntry(id, "/c/1")!!.position)
     }
+
+    @Test
+    fun `resumable is the newest read series with an unread entry, followed or not (ADR 0247)`() = runTest {
+        val other = Series(SeriesId(id.source, "/series/b"), "Other")
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        repository.store(other, listOf(SeriesEntry("/d/1", "One")))
+        assertNull(repository.observeResumable().first())
+
+        now = 200L
+        repository.recordProgress(id, "/c/1", position = 3, length = 9)
+        assertEquals("/c/1", repository.observeResumable().first()?.entry?.entry?.address)
+
+        now = 300L
+        repository.setEntriesRead(id, listOf("/c/1"), read = true)
+        repository.recordProgress(id, "/c/1", position = 9, length = 9)
+        val next = repository.observeResumable().first()
+        assertEquals("/c/2", next?.entry?.entry?.address)
+        assertFalse(repository.series(id)!!.followed)
+
+        repository.setEntriesRead(id, listOf("/c/2"), read = true)
+        assertNull(repository.observeResumable().first())
+    }
 }
 
 private const val UPDATE_TIMEOUT_MS = 5_000L

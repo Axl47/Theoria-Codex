@@ -34,6 +34,14 @@ public interface SeriesDao {
     @Query("SELECT EXISTS (SELECT 1 FROM series WHERE followed = 1)")
     Flow<Boolean> observeHasFollowed();
 
+    @Query("SELECT series.* FROM series WHERE EXISTS (SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
+            + "AND series_entries.series_address = series.address AND series_entries.last_read_at_epoch_ms IS NOT NULL) "
+            + "AND EXISTS (SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
+            + "AND series_entries.series_address = series.address AND series_entries.read = 0 AND series_entries.source_order >= 0) "
+            + "ORDER BY (SELECT MAX(last_read_at_epoch_ms) FROM series_entries WHERE series_entries.source = series.source "
+            + "AND series_entries.series_address = series.address) DESC LIMIT 1")
+    Flow<SeriesEntity> observeResumable();
+
     @Query("SELECT * FROM series WHERE source = :source AND address = :address LIMIT 1")
     Flow<SeriesEntity> observeSeries(String source, String address);
 

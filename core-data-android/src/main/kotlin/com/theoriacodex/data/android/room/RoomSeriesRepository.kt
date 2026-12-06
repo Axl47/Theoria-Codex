@@ -5,11 +5,13 @@ import com.theoriacodex.data.repository.EntryProgressRestore
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
 import com.theoriacodex.data.repository.PageFraction
+import com.theoriacodex.data.repository.ResumableSeries
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesYearActivity
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
+import com.theoriacodex.data.repository.continueEntry
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.SourceKey
@@ -19,8 +21,11 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.SeriesStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -45,6 +50,18 @@ class RoomSeriesRepository(
                     lastUpdatedAtEpochMs = row.lastUpdatedAtEpochMs,
                     started = row.started,
                 )
+            }
+        }
+        .distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeResumable(): Flow<ResumableSeries?> = dao.observeResumable()
+        .map<SeriesEntity?, StoredSeries?> { it?.toStored() }
+        .flatMapLatest { stored ->
+            if (stored == null) flowOf(null)
+            else observeEntries(stored.series.id).map { entries ->
+                continueEntry(stored, entries)?.takeIf { !it.read }
+                    ?.let { entry -> ResumableSeries(stored.series, entry, entries.mapNotNull { it.lastReadAtEpochMs }.max()) }
             }
         }
         .distinctUntilChanged().flowOn(Dispatchers.Default)
