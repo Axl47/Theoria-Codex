@@ -1,5 +1,7 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
+import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
@@ -7,6 +9,7 @@ import com.theoriacodex.domain.vision.PictureLikeness
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CodexLaneTasteTest {
@@ -49,6 +52,14 @@ class CodexLaneTasteTest {
 
     @Test fun `no evidence at all keeps the tag order`() = runTest {
         assertEquals(ids(page), ids(codexLane.tasteOrdered(likeness { null }, page)))
+    }
+
+    @Test fun `Followed and Searches pages are never analysed, since they have no stored pictures to compare with (ADR 0249)`() = runTest {
+        listOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID).forEach { virtual ->
+            val asked = likeness { listOf(0.9f) }
+            assertEquals(ids(page), ids(codexLane.copy(codexId = virtual).tasteOrdered(asked, page)))
+            assertTrue(asked.asked.isEmpty())
+        }
     }
 
     @Test fun `a likeness that fails keeps the tag order`() = runTest {

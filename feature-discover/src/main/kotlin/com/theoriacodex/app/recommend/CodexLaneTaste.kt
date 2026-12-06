@@ -1,5 +1,7 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
+import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.codex.codexVisualEvidence
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
@@ -12,7 +14,7 @@ internal suspend fun ForYouLane.tasteOrdered(
     boundMs: Long = TASTE_BOUND_MS,
     eligible: (Post) -> Boolean = { true },
 ): List<Post> {
-    val codexId = codexId ?: return posts
+    val codexId = codexId?.takeUnless { it == FOLLOWED_CODEX_ID || it == SAVED_SEARCHES_CODEX_ID } ?: return posts
     val scored = mutableListOf<Pair<Post, Double>>()
     withTimeoutOrNull(boundMs) {
         for (post in posts.filter(eligible).take(TASTE_POSTS)) {

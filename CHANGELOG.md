@@ -4,10 +4,10 @@
 
 ### Added
 
-- For You now favours what you did lately: likes, saves and searches fade over about two months, so three recent likes now score higher than ten from six months ago for the same tag. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
+- For You now favours what you did lately: likes, saves and searches fade over about two months, so a tag liked three times lately now scores higher than one liked ten times six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
 - Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
-- More like this Codex, in any Codex's actions and on the Followed and Searches pages, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike.
+- More like this Codex, in any Codex's actions and on the Followed and Searches pages, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
 - Save search and Open in Search sit at the start of a tagged Viewer trail.
 - Share an image from any app to Theoria Codex, or use Search by image in Search, to see the copies already saved in your Library and search every site, or one, using the picture's predicted tags. The image never leaves your phone; only the tags you pick are searched.
 - Share a Custom Site from its page in Settings → Sites as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
