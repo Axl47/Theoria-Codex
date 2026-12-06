@@ -374,15 +374,18 @@ internal object StatisticsPolicies {
     ): LifetimeStatistics {
         var sourceCounts = current.searchesBySource
         sources.forEach { source -> sourceCounts = sourceCounts.increment(source) }
-        val keys = searchedKeys(sources, terms)
-        var tagCounts = current.searchesByTag
-        keys.forEach { key -> tagCounts = tagCounts.increment(key) }
+        val tagCounts = current.searchesByTag.toMutableMap()
+        val searchedOn = current.searchedOn.toMutableMap()
+        for (key in searchedKeys(sources, terms)) {
+            tagCounts[key] = (tagCounts[key] ?: 0L).saturatingAdd(1L)
+            searchedOn[key] = maxOf(date, searchedOn[key] ?: date)
+        }
         return current.copy(
             history = current.history.updateDay(date) { it.copy(searchCount = it.searchCount.saturatingAdd(1L)) },
             searchCount = current.searchCount.saturatingAdd(1L),
             searchesBySource = sourceCounts,
             searchesByTag = tagCounts,
-            searchedOn = current.searchedOn + keys.associateWith { key -> maxOf(date, current.searchedOn[key] ?: date) },
+            searchedOn = searchedOn,
         )
     }
 

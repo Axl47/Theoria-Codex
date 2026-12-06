@@ -223,6 +223,40 @@ class SharedTagAffinityTest {
         assertEquals(1.0, interest.getValue("newt"), 1e-9)
     }
 
+    @Test
+    fun `a post saved while its save date is still on the way never counts as new (ADR 0085)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val main = settings.observeSettings().first().activeProfileId
+        val now = Instant.parse("2026-06-01T12:00:00Z").toEpochMilli()
+        val old = now - 200 * DAY_MS
+        val codexId = ProfileLibraryIds.codex(main, "a")
+        val moth = tagged("m", "moth")
+        val lamp = tagged("l", "lamp")
+        val inner = InMemoryCodexRepository()
+        inner.ensureCodex(codexId, "A")
+        inner.restoreItems(listOf(CodexItem(codexId, moth.id, old)), listOf(moth))
+        val slowDates = object : CodexRepository by inner {
+            override fun observeLibrarySaveDates(codexIds: Set<String>) = flow {
+                var first = true
+                inner.observeLibrarySaveDates(codexIds).collect {
+                    if (!first) delay(5_000)
+                    first = false
+                    emit(it)
+                }
+            }
+        }
+        val affinity = share(settings, slowDates, now = now)
+        val seen = mutableListOf<Map<String, Double>>()
+        backgroundScope.launch { affinity.latest.collect { seen += it.keptInterest } }
+        runCurrent()
+
+        inner.restoreItems(listOf(CodexItem(codexId, lamp.id, old)), listOf(lamp))
+        advanceTimeBy(6_000)
+
+        assertTrue(seen.toString(), seen.none { "lamp" in it && it.getValue("lamp") > 0.5 })
+        assertEquals(0.5.pow(200.0 / HALF_LIFE_DAYS), seen.last().getValue("lamp"), 1e-9)
+    }
+
     private fun tagged(id: String, tag: String) =
         repositoryTestPost(id).copy(rawTags = listOf(tag), canonicalTags = listOf(tag), taxonomy = emptyList())
 

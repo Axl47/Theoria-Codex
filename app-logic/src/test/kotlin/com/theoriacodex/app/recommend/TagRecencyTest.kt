@@ -112,35 +112,97 @@ class TagRecencyTest {
         assertFalse("wolf" in inputs.agedTo(NOW + 120 * DAY).explicit)
     }
 
-    @Test fun `aging inputs equals building them later from the same evidence`() {
+    @Test fun `aging inputs equals building them later, for undated saves and dates after the snapshot too (ADR 0087)`() {
         val wolf = SearchedTagKey(source, SearchTerm("wolf"))
         val fox = SearchedTagKey(SourceKey.DANBOORU, SearchTerm("fox"))
+        val bat = SearchedTagKey(source, SearchTerm("bat"))
         val saved = posts("moth", 4)
-        val index = PredictedTagIndex(saved.associate { it.id to listOf(PredictedTag("cat_ears", 0.9f, PredictedTag.Kind.GENERAL)) })
+        val undated = posts("undated", 1)
+        val ahead = posts("ahead", 2)
+        val index = PredictedTagIndex((saved + undated + ahead).associate { it.id to listOf(PredictedTag("cat_ears", 0.9f, PredictedTag.Kind.GENERAL)) })
         val statistics = LifetimeStatistics(
             watchedBySource = mapOf(source to 100L),
             watchedByTag = mapOf(StatisticsTagKey(source, "old") to 10L),
-            searchesByTag = mapOf(wolf to 2L, fox to 3L),
-            searchedOn = mapOf(wolf to day(100), fox to day(3)),
+            searchesByTag = mapOf(wolf to 2L, fox to 3L, bat to 2L),
+            searchedOn = mapOf(wolf to day(100), fox to day(3), bat to day(-45)),
         )
-        val likes = likes("old", 5, daysAgo = 90) + likes("fresh", 2, daysAgo = 3)
-        fun at(now: Long) = tagAffinityInputs(
-            likes, saved, listOf("owl"), emptyList(), statistics, now, index, saved.associate { it.id to NOW - 40 * DAY },
-        )
+        val likes = likes("old", 5, daysAgo = 90) + likes("fresh", 2, daysAgo = 3) + likes("ahead", 2, daysAgo = -10)
+        val dates = saved.associate { it.id to NOW - 40 * DAY } + ahead.associate { it.id to NOW + 20 * DAY }
+        fun at(now: Long) = tagAffinityInputs(likes, saved + undated + ahead, listOf("owl"), emptyList(), statistics, now, index, dates)
         val later = NOW + 30 * DAY
 
         val aged = at(NOW).agedTo(later)
         val direct = at(later)
 
-        assertEquals(setOf("fox"), direct.searched.keys)
+        assertEquals(setOf("fox", "bat"), direct.searched.keys)
+        assertEquals(1.0, aged.keptInterest.getValue("undated"), 1e-12)
         assertClose(direct.keptInterest, aged.keptInterest)
         assertClose(direct.searched, aged.searched)
         assertEquals(direct.keptRecency.keys, aged.keptRecency.keys)
         direct.keptRecency.forEach { (from, tags) -> assertClose(tags, aged.keptRecency.getValue(from)) }
+        assertEquals(direct.keptRecencyTotals, aged.keptRecencyTotals)
         assertClose(direct.pictures.datedByTag, aged.pictures.datedByTag)
-        fun TagAffinityInputs.undated() =
-            copy(keptInterest = emptyMap(), searched = emptyMap(), keptRecency = emptyMap(), pictures = pictures.copy(datedByTag = emptyMap()))
+        assertEquals(direct.pictures.recentKept, aged.pictures.recentKept, 1e-9)
+        fun TagAffinityInputs.undated() = copy(
+            keptInterest = emptyMap(), searched = emptyMap(), keptRecency = emptyMap(), keptRecencyTotals = null, dating = null,
+            pictures = pictures.copy(datedByTag = emptyMap(), datedKept = null),
+        )
         assertEquals(direct.undated(), aged.undated())
+    }
+
+    @Test fun `a repeated search lapses 120 days after the UTC midnight that starts its recorded day, aged or built fresh (ADR 0087)`() {
+        val wolf = SearchedTagKey(source, SearchTerm("wolf"))
+        val statistics = LifetimeStatistics(searchesByTag = mapOf(wolf to 2L), searchedOn = mapOf(wolf to day(0)))
+        val built = inputs(emptyList(), statistics)
+        val lastMoment = NOW + 120 * DAY
+        fun explicitAt(now: Long, aged: Boolean) = (if (aged) built.agedTo(now) else inputs(emptyList(), statistics, now = now)).explicit
+
+        listOf(true, false).forEach { aged ->
+            assertTrue("wolf" in explicitAt(lastMoment, aged))
+            assertFalse("wolf" in explicitAt(lastMoment + 1, aged))
+        }
+    }
+
+    @Test fun `at equal exposure, three recent likes outrank ten from six months ago once history exists (ADR 0087)`() {
+        val inputs = inputs(
+            likes("old", 10, daysAgo = 182) + likes("fresh", 3, daysAgo = 5) + likes("filler", 12, daysAgo = 0),
+            LifetimeStatistics(
+                watchedBySource = mapOf(source to 1_000L),
+                watchedByTag = mapOf("old" to 67L, "fresh" to 67L, "filler" to 600L).mapKeys { StatisticsTagKey(source, it.key) },
+            ),
+        )
+
+        assertTrue(inputs.affinity(source, "old").proven)
+        assertTrue(inputs.affinity(source, "fresh").proven)
+        assertTrue(inputs.affinity(source, "fresh").score > inputs.affinity(source, "old").score)
+        assertEquals("fresh", anchors(inputs).first())
+    }
+
+    @Test fun `at equal exposure, a picture tag on three recent kept posts outranks one on ten from six months ago (ADR 0087)`() {
+        val kept = posts("x", 25)
+        val index = PredictedTagIndex(
+            byPost = kept.withIndex().associate { (position, post) ->
+                post.id to listOf(PredictedTag(if (position < 10) "cat_ears" else if (position < 13) "tree" else "sky", 0.9f, PredictedTag.Kind.GENERAL))
+            },
+            baseRates = mapOf("cat ears" to 0.01, "tree" to 0.01, "sky" to 0.01),
+        )
+        val dates = kept.withIndex().associate { (position, post) -> post.id to NOW - (if (position < 10) 182 else if (position < 13) 5 else 0) * DAY }
+        val inputs = tagAffinityInputs(
+            emptyList(), kept, emptyList(), emptyList(),
+            LifetimeStatistics(
+                watchedBySource = mapOf(kept.first().id.source to 1_000L),
+                watchedByTag = mapOf("cat ears" to 50L, "tree" to 50L).mapKeys { StatisticsTagKey(kept.first().id.source, it.key) },
+            ),
+            NOW, index, dates,
+        )
+        val from = kept.first().id.source
+
+        val old = inputs.pictureAffinity(from, "cat ears", "cat_ears")
+        val fresh = inputs.pictureAffinity(from, "tree", "tree")
+
+        assertTrue(old.proven)
+        assertTrue(fresh.proven)
+        assertTrue("fresh ${fresh.score} old ${old.score}", fresh.score > old.score)
     }
 
     private fun history(): TagAffinityInputs = inputs(
@@ -151,8 +213,12 @@ class TagRecencyTest {
         ),
     )
 
-    private fun inputs(likes: List<LikedPost>, statistics: LifetimeStatistics = LifetimeStatistics(), savedTags: List<String> = emptyList()) =
-        tagAffinityInputs(likes, emptyList(), savedTags, emptyList(), statistics, NOW)
+    private fun inputs(
+        likes: List<LikedPost>,
+        statistics: LifetimeStatistics = LifetimeStatistics(),
+        savedTags: List<String> = emptyList(),
+        now: Long = NOW,
+    ) = tagAffinityInputs(likes, emptyList(), savedTags, emptyList(), statistics, now)
 
     private fun anchors(inputs: TagAffinityInputs, from: SourceKey = source): List<String> =
         ForYouInterests.prepare(from, inputs.liked.map { it.tags }, inputs).pick(random = null).map { it.tags.first() }
