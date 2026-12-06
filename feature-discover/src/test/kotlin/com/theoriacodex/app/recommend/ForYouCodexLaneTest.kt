@@ -83,15 +83,6 @@ class ForYouCodexLaneTest {
         assertEquals(1, lanes.planned.count { it.codex != null })
     }
 
-    @Test fun `a screen still on another profile leaves a seed for the active profile to be taken once it synchronizes (ADR 0248)`() {
-        val stale = owner().also { it.synchronize(deckEnvironment()) }
-
-        lanes.pendingSeed = seed(profileId = "someone else")
-
-        assertEquals(seed(profileId = "someone else"), lanes.pendingSeed)
-        assertEquals(listOf("a", "b"), stale.labels)
-    }
-
     @Test fun `a launch while the Mix is up rebuilds it, survives filter changes and is cleared by Refresh`() {
         val owner = owner().also { it.synchronize(deckEnvironment()) }
         assertEquals(listOf("a", "b"), owner.labels)
@@ -162,13 +153,13 @@ class ForYouCodexLaneTest {
         assertEquals("x-0-3", owner.posts.first().id.sourcePostId)
     }
 
-    @Test fun `a Codex launched while For You is already up is taken without another synchronize (ADR 0248)`() {
+    @Test fun `a Codex launched while For You is already up is taken without another synchronize, and a seed for another profile is left alone (ADR 0248)`() {
         val owner = owner().also { it.synchronize(deckEnvironment()) }
         assertEquals(listOf("a", "b"), owner.labels)
 
         lanes.pendingSeed = seed(profileId = "someone else")
         assertEquals(listOf("a", "b"), owner.labels)
-        assertNull(lanes.pendingSeed)
+        assertEquals(seed(profileId = "someone else"), lanes.pendingSeed)
 
         lanes.pendingSeed = seed()
         assertEquals(listOf("Foxes", "a", "b"), owner.labels)

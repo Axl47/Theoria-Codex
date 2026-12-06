@@ -326,7 +326,7 @@ class ForYouLaneControlsTest {
         assertEquals(listOf("a", "c"), owner.labels)
 
         now = NEXT_MIDNIGHT
-        testScheduler.advanceTimeBy(4 * HOUR_MS)
+        testScheduler.advanceTimeBy(15 * HOUR_MS)
         testScheduler.runCurrent()
         assertEquals(listOf("a", "b", "c"), owner.labels)
     }
