@@ -14,6 +14,7 @@
 
 ### Changed
 
+- Search is one icon button at the start of every Codex's chip row (Codices, Likes, Followed, Searches and Library search), replacing the Tags chip, and sits in Library › Codices' header as the same button, searching that Codex or your whole Library. Library › Codices' Sort is now an icon.
 - Opening or picking a Codex file now asks "Import “name”?" with its post count before anything is saved, and always adds it as a new Codex.
 - Animated only set on a Codex's page or Library search now carries into the Viewer, so Similar in Library and other trails opened from there show only animated posts too.
 - When several links, Codex files or shared images arrive before you get to them, such as while App Lock is on, only the latest one opens.
