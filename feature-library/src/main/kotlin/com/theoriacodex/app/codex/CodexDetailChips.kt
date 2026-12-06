@@ -88,21 +88,23 @@ internal fun rememberCodexTagFilter(
     posts: List<Post>?,
     predicted: StateFlow<PredictedTagIndex>,
     searchLabel: String = "Search",
+    selecting: Boolean = false,
     sheetRequested: Boolean,
     onSheetRequestHandled: () -> Unit,
 ): CodexTagFilter {
     val index = rememberCodexTagIndex(posts, predicted)
     var keys by rememberSaveable(stateKey, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
     var sheet by rememberSaveable { mutableStateOf<CodexTagSheet?>(null) }
-    var focusOnOpen by remember { mutableStateOf(false) }
+    var focusOnOpen by rememberSaveable { mutableStateOf(false) }
     val openFocused = { sheet = CodexTagSheet.Filter; focusOnOpen = true }
+    LaunchedEffect(selecting) { if (selecting) sheet = null }
     LaunchedEffect(sheetRequested) {
         if (sheetRequested) {
-            openFocused()
+            if (!selecting) openFocused()
             onSheetRequestHandled()
         }
     }
-    val searchable = index != null && posts != null && index.source.covers(posts)
+    val searchable = index != null && posts != null && index.source.posts == posts
     return CodexTagFilter(
         index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
         searchable, searchLabel, openFocused,

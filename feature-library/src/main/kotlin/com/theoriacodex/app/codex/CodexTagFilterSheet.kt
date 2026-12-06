@@ -106,7 +106,7 @@ internal fun CodexTagSheets(
     onSearch: ((SourceKey, Query) -> Unit)?,
 ) {
     val onSheetChange = filter.onSheetChange
-    when (filter.sheet.takeIf { filter.known }) {
+    when (filter.sheet.takeIf { filter.searchable }) {
         null -> Unit
         CodexTagSheet.Filter ->
             CodexTagFilterSheet(filter, onSearch?.let { { onSheetChange(CodexTagSheet.SearchSites) } }) { onSheetChange(null) }
