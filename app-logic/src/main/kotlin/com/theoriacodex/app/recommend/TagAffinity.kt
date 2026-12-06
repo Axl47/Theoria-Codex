@@ -96,8 +96,7 @@ data class TagAffinityInputs(
 
     internal fun recentLift(source: SourceKey, token: String): Double {
         val total = (keptRecencyTotals ?: keptBySource)[source]?.toDouble() ?: 0.0
-        val keptShare = ((keptRecency[source]?.get(token) ?: 0.0) + LIFT_PSEUDO_COUNT) / (total + 1.0)
-        return keptShare / watchedRate(source, token)
+        return (keptRecency[source]?.get(token) ?: 0.0) / (total + 1.0) / watchedRate(source, token)
     }
 
     private fun watchedRate(source: SourceKey, token: String): Double =
@@ -363,7 +362,7 @@ fun tagAffinities(post: Post, inputs: TagAffinityInputs, feedShare: Map<String, 
         .filter(String::isNotBlank)
         .distinctBy(::normalizeMatchToken)
         .map { tag -> inputs.affinity(post.id.source, tag, feedShare) }
-        .sortedByDescending(TagAffinity::score)
+        .sortedWith(compareByDescending(TagAffinity::proven).thenByDescending(TagAffinity::score))
 
 fun TagAffinityInputs.affinity(source: SourceKey, tag: String, feedShare: Map<String, Double> = emptyMap()): TagAffinity {
     val token = normalizeMatchToken(tag)
@@ -396,11 +395,13 @@ fun TagAffinityInputs.pictureAffinity(source: SourceKey, booruToken: String, sou
     val denominator = maxOf(watchedAtMost, baseRate, floor)
     val lift = (kept + LIFT_PSEUDO_COUNT) / (pictures.kept + 1.0) / denominator
     val recent = pictures.datedByTag[booruToken] ?: 0.0
-    val recentLift = (recent + LIFT_PSEUDO_COUNT) / (pictures.recentKept + 1.0) / denominator
+    val recentLift = recent / (pictures.recentKept + 1.0) / denominator
     val proven = !universal && !isImageTextTag(booruToken) && !isFileTag(booruToken) && pictures.kept >= MIN_KEPT_FOR_LIFT && posts >= MIN_KEPT_FOR_TAG &&
         lift >= if (watched != null) MIN_INFORMATIVE_LIFT else COLD_PICTURE_LIFT
-    return TagAffinity(sourceToken, interest = kept, score = ln(recentLift) * ln(1.0 + recent), universal, informative = proven, proven = proven)
+    return TagAffinity(sourceToken, interest = kept, score = evidenceScore(recentLift, recent), universal, informative = proven, proven = proven)
 }
+
+internal fun evidenceScore(recentLift: Double, recent: Double): Double = ln(maxOf(recentLift, MIN_INFORMATIVE_LIFT)) * ln(1.0 + recent)
 
 private fun TagAffinityInputs.historyScore(
     source: SourceKey,
@@ -409,7 +410,7 @@ private fun TagAffinityInputs.historyScore(
     proven: Boolean,
     watched: Double,
 ): Pair<Double, Boolean> {
-    val score = ln(recentLift(source, token)) * ln(1.0 + (keptRecency[source]?.get(token) ?: 0.0)) + EXPLICIT_BONUS * explicitScale(token)
+    val score = evidenceScore(recentLift(source, token), keptRecency[source]?.get(token) ?: 0.0) + EXPLICIT_BONUS * explicitScale(token)
     if (proven) return score to true
     val tooRareToJudge = kept < MIN_KEPT_FOR_TAG && watched * (keptBySource[source] ?: 0) < MIN_KEPT_FOR_TAG
     return if (tooRareToJudge) -watched to true else score to false
