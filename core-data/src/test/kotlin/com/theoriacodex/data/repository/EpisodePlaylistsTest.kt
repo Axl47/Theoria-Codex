@@ -160,6 +160,14 @@ class EpisodePlaylistsTest {
         assertArrayEquals(plain, output.readBytes())
     }
 
+    @Test fun `a segment that cannot be decrypted makes its stream unsavable instead of retrying forever (ADR 0252)`() = runTest {
+        val unencrypted = folder.newFile("plain.ts").apply { writeBytes(ByteArray(100) { 0x47 }) }
+
+        val failure = runCatching { decryptAes128(unencrypted, File(folder.root, "out.ts"), ByteArray(16), hlsIv(null, 1)) }.exceptionOrNull()
+
+        assertTrue(failure.toString(), failure is NotDownloadable)
+    }
+
     @Test fun `only a finished, unprotected playlist with segments can be downloaded (ADR 0252)`() {
         val segments = listOf(segment("a.ts"))
 

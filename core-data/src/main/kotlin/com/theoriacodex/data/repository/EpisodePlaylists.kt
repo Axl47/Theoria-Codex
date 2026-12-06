@@ -4,7 +4,9 @@ import com.theoriacodex.data.storage.mediaFileExtension
 import com.theoriacodex.domain.model.VideoQuality
 import com.theoriacodex.domain.model.chooseVideoQuality
 import java.io.File
+import java.io.IOException
 import java.math.BigInteger
+import java.security.GeneralSecurityException
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.CipherInputStream
@@ -142,16 +144,21 @@ internal fun hlsIv(iv: String?, sequence: Long): ByteArray {
 
 internal suspend fun decryptAes128(input: File, output: File, key: ByteArray, iv: ByteArray) {
     val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv)) }
-    CipherInputStream(input.inputStream().buffered(), cipher).use { decrypted ->
-        output.outputStream().use { out ->
-            val buffer = ByteArray(DECRYPT_BUFFER_BYTES)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val count = decrypted.read(buffer)
-                if (count < 0) break
-                out.write(buffer, 0, count)
+    try {
+        CipherInputStream(input.inputStream().buffered(), cipher).use { decrypted ->
+            output.outputStream().use { out ->
+                val buffer = ByteArray(DECRYPT_BUFFER_BYTES)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = decrypted.read(buffer)
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
             }
         }
+    } catch (failure: IOException) {
+        if (failure.cause is GeneralSecurityException) throw NotDownloadable()
+        throw failure
     }
 }
 
