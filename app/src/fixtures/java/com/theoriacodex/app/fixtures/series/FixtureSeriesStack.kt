@@ -2,11 +2,13 @@ package com.theoriacodex.app.fixtures.series
 
 import android.graphics.Bitmap
 import com.theoriacodex.app.di.SeriesDependencies
+import com.theoriacodex.app.media.SeriesHttpTransport
 import com.theoriacodex.data.android.room.RoomSeriesRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.SeriesTransport
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -22,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 
 internal class FixtureSeriesStack(
     database: TheoriaRoomDatabase,
@@ -38,7 +41,9 @@ internal class FixtureSeriesStack(
         repository = repository,
         source = { key: SourceKey -> sources.firstOrNull { it.key == key } },
         covers = SeriesCovers.Stored,
-        fetch = { url, file -> withContext(Dispatchers.IO) { writeSolidPng(file, FixtureSeries.pageColor(url)) } },
+        transport = object : SeriesTransport by SeriesHttpTransport(OkHttpClient(), storageDirectory) {
+            override suspend fun page(url: String, into: File): String = withContext(Dispatchers.IO) { writeSolidPng(into, FixtureSeries.pageColor(url)) }
+        },
         scheduler = NoScheduling,
         deleteAfterReading = { false },
     )
