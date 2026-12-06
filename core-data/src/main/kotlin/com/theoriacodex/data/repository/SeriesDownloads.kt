@@ -435,7 +435,7 @@ fun chaptersToDownload(choice: DownloadChoice, series: StoredSeries, entries: Li
         DownloadChoice.ALL -> ordered
         DownloadChoice.ALL_UNREAD -> ordered.filter { !it.done }
         DownloadChoice.NEXT_UNREAD -> {
-            val from = continueChapter(series, entries, present)?.let { next -> ordered.indexOfFirst { it.entry == next.entry } }?.coerceAtLeast(0) ?: 0
+            val from = continueChapter(series, entries, present)?.let { next -> ordered.indexOfFirst { next.entry.entry.address in it.addresses } }?.coerceAtLeast(0) ?: 0
             ordered.drop(from).filter { !it.done && missing(it) }.take(SeriesDownloads.NEXT_UNREAD_COUNT)
         }
     }

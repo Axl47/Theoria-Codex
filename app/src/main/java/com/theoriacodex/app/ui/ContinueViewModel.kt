@@ -34,9 +34,9 @@ internal class ContinueViewModel(
 
     private val resumable = series?.observeResumable()?.flatMapLatest { found ->
         val id = found?.series?.id ?: return@flatMapLatest flowOf(found)
-        onDevice(id).mapLatest { present ->
+        combine(onDevice(id), series.observeEntries(id), ::Pair).mapLatest { (present, entries) ->
             val stored = series.series(id) ?: return@mapLatest found
-            continueChapter(stored, series.entries(id), present)?.takeIf { !it.done }?.let { found.copy(entry = it.entry) } ?: found
+            continueChapter(stored, entries, present)?.takeIf { !it.done }?.let { found.copy(entry = it.entry) } ?: found
         }
     }
 

@@ -153,6 +153,7 @@ class SeriesProgressTest {
         val partway = entries.map { if (it.entry.address == "2a") it.copy(read = false, position = 3) else it }
         assertEquals("2a", continueEntry(series(lastOpened = "2a"), partway)?.entry?.address)
         assertEquals("2a", continueEntry(series(lastOpened = "1"), partway)?.entry?.address)
+        assertEquals("2a", continueEntry(series(lastOpened = "1").copy(preferredGroup = "B"), partway)?.entry?.address)
         val gapBefore = partway.map { if (it.entry.address == "1") it.copy(read = false) else it }
         assertEquals("2a", continueEntry(series(lastOpened = null).copy(preferredGroup = "B"), gapBefore)?.entry?.address)
     }

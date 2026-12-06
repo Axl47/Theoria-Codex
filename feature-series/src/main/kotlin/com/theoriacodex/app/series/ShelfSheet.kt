@@ -54,21 +54,6 @@ internal fun ShelfSheet(series: SeriesId, shelves: SeriesShelfRepository, onDism
     val all by remember(shelves) { shelves.observeShelves() }.collectAsStateWithLifecycle(emptyList())
     val member by remember(shelves, series) { shelves.observeMembers().map { it[series].orEmpty() } }.collectAsStateWithLifecycle(emptySet())
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var taken by remember { mutableStateOf(false) }
-    var creating by remember { mutableStateOf(false) }
-    val create = {
-        val named = shelfName(name)
-        if (named != null && !creating) {
-            creating = true
-            scope.launch {
-                val made = shelves.create(named, member = series)
-                taken = made == null
-                if (made != null) name = ""
-                creating = false
-            }
-        }
-    }
     ActionMenuSheet(onDismiss) {
         SheetHeader("Shelves", closeDescription = "Close", onDismiss = onDismiss)
         all.forEach { shelf ->
@@ -81,21 +66,45 @@ internal fun ShelfSheet(series: SeriesId, shelves: SeriesShelfRepository, onDism
                 Text(shelf.name)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.replace('\n', ' ').take(MAX_SHELF_NAME_LENGTH); taken = false },
-                label = { Text("New shelf") },
-                supportingText = if (taken) ({ Text(NAME_IN_USE) }) else null,
-                isError = taken,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { create() }),
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = { create() }, enabled = shelfName(name) != null) {
-                Icon(Icons.Default.Add, contentDescription = "Add shelf")
+        NewShelfField(series, shelves)
+    }
+}
+
+@Composable
+private fun NewShelfField(series: SeriesId, shelves: SeriesShelfRepository) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var taken by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    val create = {
+        val named = shelfName(name)
+        if (named != null && !creating) {
+            creating = true
+            val submitted = name
+            scope.launch {
+                val made = shelves.create(named, member = series)
+                if (name == submitted) {
+                    taken = made == null
+                    if (made != null) name = ""
+                }
+                creating = false
             }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it.replace('\n', ' ').take(MAX_SHELF_NAME_LENGTH); taken = false },
+            label = { Text("New shelf") },
+            supportingText = if (taken) ({ Text(NAME_IN_USE) }) else null,
+            isError = taken,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { create() }),
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = { create() }, enabled = shelfName(name) != null) {
+            Icon(Icons.Default.Add, contentDescription = "Add shelf")
         }
     }
 }

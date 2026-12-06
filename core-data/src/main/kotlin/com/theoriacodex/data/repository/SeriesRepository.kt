@@ -166,7 +166,7 @@ fun continueChapter(series: StoredSeries, entries: List<StoredSeriesEntry>, pres
     val opened = ordered.indexOfFirst { it.entry.entry.address == series.lastOpenedEntry }
     val lastOpened = ordered.getOrNull(opened)
     return lastOpened?.takeIf { !it.done }
-        ?: lastOpened?.let { ordered.getOrNull(opened + 1) }?.takeIf { !it.done }
+        ?: lastOpened?.let { ordered.getOrNull(opened + 1) }?.let { next -> next.partway(started) ?: next.takeIf { !it.done } }
         ?: ordered.asReversed().firstNotNullOfOrNull { it.partway(started) }
         ?: ordered.firstOrNull { !it.done }
         ?: lastOpened

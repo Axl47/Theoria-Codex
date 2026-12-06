@@ -435,6 +435,8 @@ class SeriesDownloadsTest {
         assertEquals(listOf("/c1", "/c2b", "/c4b"), pick(DownloadChoice.ALL))
         assertEquals(listOf("/c1", "/c4b"), pick(DownloadChoice.ALL_UNREAD))
         assertEquals(listOf("/c1", "/c4b"), pick(DownloadChoice.NEXT_UNREAD))
+        val partway = entries.map { if (it.entry.address == "/c2a") it.copy(read = false, position = 3) else it }
+        assertEquals(listOf("/c4b"), chaptersToDownload(DownloadChoice.NEXT_UNREAD, series, partway, present = setOf("/c3b", "/c2b")))
     }
 
     private fun chapter(number: Int, order: Int, read: Boolean = false) =

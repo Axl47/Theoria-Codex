@@ -55,7 +55,7 @@ internal class GroupChoices(
 internal fun SeriesPageState.groupChoices(onSelect: (String?) -> Unit): GroupChoices? {
     val stored = stored?.takeIf { kind == SeriesKind.MANGA } ?: return null
     val groups = entries.filter { it.sourceOrder >= 0 }.inReadingOrder()
-        .map { groupLabel(it.entry.translatorGroup) }.filter(String::isNotEmpty).distinct()
+        .map { groupLabel(it.entry.translatorGroup) }.filter(String::isNotBlank).distinct()
     val preferred = stored.preferredGroup
     if (groups.size < 2 && preferred == null) return null
     val selected = preferred?.let { wanted -> groups.firstInGroup(wanted) { it } }
