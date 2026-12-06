@@ -109,7 +109,8 @@ internal class ForYouLaneControls(
         armedFor = next
         expiry = next?.let { until ->
             scope.launch {
-                do delay((until - clock()).coerceAtLeast(1)) while (clock() < until)
+                var waits = 0
+                do delay((until - clock()).coerceAtLeast(1)) while (clock() < until && ++waits < MAX_CLOCK_WAITS)
                 expiry = null
                 arm(after = until)
                 onChanged()
@@ -134,6 +135,7 @@ internal class ForYouLaneControls(
         (if (lane.codexId != null) CODEX_LANE_WEIGHT else 1.0) * (if (lane.tags.matchesDial(lane.source, softened)) SHOW_LESS_WEIGHT else 1.0)
 
     private companion object {
+        const val MAX_CLOCK_WAITS = 4
         const val SHOW_LESS_WEIGHT = 0.25
         const val CODEX_LANE_WEIGHT = 3.0
     }

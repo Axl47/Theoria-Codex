@@ -126,9 +126,9 @@ internal class ForYouLanesLoader(
 
 private data class LaneSeed(val source: SourceKey, val tags: List<String>)
 
-private data class LaneKey(val source: SourceKey, val tags: Set<String>)
+internal data class LaneKey(val source: SourceKey, val tags: Set<String>)
 
-private fun ForYouLane.queryKey() = LaneKey(source, tags.mapTo(mutableSetOf(), ::normalizeMatchToken))
+internal fun ForYouLane.queryKey() = LaneKey(source, tags.mapTo(mutableSetOf(), ::normalizeMatchToken))
 
 private fun List<LaneSeed>.inTurnBySource(): List<LaneSeed> {
     val groups = groupBy { it.source }.values.toList()
