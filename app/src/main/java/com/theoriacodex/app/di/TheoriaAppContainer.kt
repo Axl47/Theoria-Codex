@@ -53,6 +53,7 @@ import com.theoriacodex.app.update.GitHubReleaseFeedClient
 import com.theoriacodex.app.update.AppUpdater
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
+import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.CacheRepository
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.FirstPageStore
@@ -168,6 +169,7 @@ data class DataDependencies(
     val savedSearches: SavedSearchRepository = InMemorySavedSearchRepository(),
     val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
     val librarySections: LibrarySectionStore = LibrarySectionStore(uiRestoreRepository),
+    val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
     val homeTabs: HomeTabStore = HomeTabStore(uiRestoreRepository, librarySections),
     val forYouVerdicts: ForYouVerdictRepository,
     val visualSignatures: VisualSignatureRepository,

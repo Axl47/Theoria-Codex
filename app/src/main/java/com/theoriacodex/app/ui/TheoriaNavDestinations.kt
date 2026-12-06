@@ -91,6 +91,8 @@ import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.followKey
+import com.theoriacodex.data.checks.engageCreator
+import com.theoriacodex.data.repository.creatorGroupKey
 import com.theoriacodex.data.repository.membersOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -280,6 +282,11 @@ private fun CreatorDestination(shell: TheoriaShell) {
         val members = state.settings.creatorAliases.membersOf(creator)
         val followedMembers = state.settings.followedCreators.map { it.creator }.filter { followed -> members.any { it.followKey() == followed.followKey() } }
         val followed = followedMembers.size == members.size
+        LaunchedEffect(creatorGroupKey(members), followedMembers.isNotEmpty()) {
+            if (followedMembers.isNotEmpty()) {
+                shell.data.unitAlerts.engageCreator(state.settings.followedCreators, state.settings.creatorAliases, members)
+            }
+        }
         val newPosts = rememberNewPostsSeen(shell.data, followedMembers.takeIf { it.isNotEmpty() }?.let { members }.orEmpty())
         CreatorRoute(
             coordinator = shell.features.creatorProfile,
