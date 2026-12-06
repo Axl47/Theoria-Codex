@@ -20,6 +20,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.seriesKind
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal const val NEW_CHAPTERS_CHANNEL = "new_chapters"
@@ -29,9 +30,22 @@ internal const val SERIES_NOTIFICATION_ID = 1
 private const val SUMMARY_NOTIFICATION_ID = 2
 
 internal suspend fun notifySeriesUpdate(context: Context, update: SeriesUpdate) {
+    notifySeriesUpdates(context, listOf(update))
+}
+
+internal suspend fun notifySeriesUpdates(context: Context, updates: List<SeriesUpdate>): Set<SeriesId> {
     val manager = context.getSystemService(NotificationManager::class.java)
-    if (!manager.areNotificationsEnabled()) return
-    postPrivately(context, update.series.id.toString(), SERIES_NOTIFICATION_ID) { locked -> postSeriesUpdate(context, manager, update, locked) }
+    if (updates.isEmpty() || !manager.areNotificationsEnabled()) return emptySet()
+    val credited = LinkedHashSet<SeriesId>()
+    for ((index, update) in updates.take(MAX_SERIES_NOTIFICATIONS_PER_PASS).withIndex()) {
+        if (manager.activeNotifications.size >= ACTIVE_NOTIFICATION_GUARD) break
+        if (index > 0) delay(POST_SPACING_MS)
+        val tag = update.series.id.toString()
+        postPrivately(context, tag, SERIES_NOTIFICATION_ID) { locked -> postSeriesUpdate(context, manager, update, locked) }
+        if (manager.activeNotifications.any { it.id == SERIES_NOTIFICATION_ID && it.tag == tag }) credited += update.series.id
+    }
+    if (credited.isNotEmpty()) postPrivately(context, null, SUMMARY_NOTIFICATION_ID) { postSeriesSummary(context, manager) }
+    return credited
 }
 
 private fun postSeriesUpdate(context: Context, manager: NotificationManager, update: SeriesUpdate, locked: Boolean) {
@@ -57,12 +71,22 @@ private fun postSeriesUpdate(context: Context, manager: NotificationManager, upd
         builder.addAction(Notification.Action.Builder(null, action, opening(entry.address)).build())
     }
     manager.notify(tag, SERIES_NOTIFICATION_ID, builder.build())
-    val showing = manager.activeNotifications.filter { it.id == SERIES_NOTIFICATION_ID }.mapTo(mutableSetOf(tag)) { it.tag }
-    if (showing.size > 1) {
-        val app = PendingIntent.getActivity(context, 0, Intent(context, SeriesNotificationActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        manager.notify(SUMMARY_NOTIFICATION_ID, notification().setGroupSummary(true).setContentIntent(app).build())
-    }
 }
+
+private fun postSeriesSummary(context: Context, manager: NotificationManager) {
+    val showing = manager.activeNotifications.count { it.id == SERIES_NOTIFICATION_ID }
+    if (showing <= 1) return
+    val app = PendingIntent.getActivity(context, 0, Intent(context, SeriesNotificationActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    manager.notify(
+        SUMMARY_NOTIFICATION_ID,
+        Notification.Builder(context, NEW_CHAPTERS_CHANNEL).setSmallIcon(R.drawable.ic_notification_series)
+            .setGroup(NEW_CHAPTERS_GROUP).setAutoCancel(true).setGroupSummary(true).setContentIntent(app).build(),
+    )
+}
+
+private const val MAX_SERIES_NOTIFICATIONS_PER_PASS = 20
+private const val ACTIVE_NOTIFICATION_GUARD = 45
+private const val POST_SPACING_MS = 250L
 
 internal const val DOWNLOADS_CHANNEL = "chapter_downloads"
 

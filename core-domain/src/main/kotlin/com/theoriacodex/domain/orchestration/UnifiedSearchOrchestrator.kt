@@ -63,6 +63,8 @@ class UnifiedSearchOrchestrator(
     private val annotateListing: suspend (List<Post>) -> List<Post> = { it },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    fun withoutAnnotation() = UnifiedSearchOrchestrator(adaptersBySource, sourceTimeoutMs, providerContext, clock = clock)
+
     suspend fun search(
         query: Query,
         enabledSources: Set<SourceKey>,

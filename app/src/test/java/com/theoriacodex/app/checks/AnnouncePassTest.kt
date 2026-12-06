@@ -1,0 +1,142 @@
+package com.theoriacodex.app.checks
+
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import androidx.core.content.edit
+import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.checks.UnitAlerts
+import com.theoriacodex.data.repository.CreatorFollowsRepository
+import com.theoriacodex.data.repository.InMemorySettingsRepository
+import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class AnnouncePassTest {
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+    private val manager = context.getSystemService(NotificationManager::class.java)
+    private val settings = InMemorySettingsRepository()
+    private val uiRestore = InMemoryUiRestoreRepository()
+    private val alerts = UnitAlerts(uiRestore)
+    private val creators = CreatorFollowsRepository(settings)
+    private val artist = CreatorProfile(SourceKey.PIXIV, "Private Artist", "1", uploadsQuery = "user:1")
+    private val day = 24 * 60 * 60 * 1000L
+    private var counter = 0
+
+    private val pass = AnnouncePass(
+        context,
+        alerts,
+        { current -> buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), current) },
+        null,
+        settings,
+        uiRestore,
+    )
+
+    private fun post(id: String): Post = testPost(sourcePostId = id)
+
+    private fun lock(enabled: Boolean) =
+        context.getSharedPreferences("app_lock", Context.MODE_PRIVATE).edit(commit = true) { putBoolean("enabled", enabled) }
+
+    private suspend fun follow() {
+        creators.follow(artist, listOf(post("seed")))
+        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
+    }
+
+    private suspend fun arrive(at: Long) {
+        val id = settings.observeSettings().first().followedCreators.single().membershipId
+        val latest = settings.observeSettings().first().followedCreators.single().latestPostIds.map { post(it) }
+        creators.recordChecks(mapOf(id to listOf(post("p${counter++}")) + latest), at)
+    }
+
+    private fun showing() = manager.activeNotifications.map { it.id to it.notification }
+
+    private fun Notification.text() = listOfNotNull(
+        extras.getCharSequence(Notification.EXTRA_TITLE), extras.getCharSequence(Notification.EXTRA_TEXT), extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
+    ).joinToString("|")
+
+    @Test
+    fun `a discovery is announced once in one New posts notification naming the creator`() = runBlocking {
+        lock(false)
+        follow()
+        arrive(day)
+
+        pass.run(day)
+        assertEquals(1, showing().size)
+        assertTrue(showing().single().second.text().contains("Private Artist"))
+
+        manager.cancelAll()
+        pass.run(2 * day)
+        assertTrue(showing().isEmpty())
+    }
+
+    @Test
+    fun `three counted notifications over thirty days leave a creator in the one Skipped entry and a comeback still notifies`() = runBlocking {
+        lock(false)
+        follow()
+        listOf(1L, 2L, 3L).forEach { arrive(it * day); pass.run(it * day) }
+        manager.cancelAll()
+
+        arrive(40 * day)
+        pass.run(40 * day)
+        val skipped = showing()
+        assertEquals(1, skipped.size)
+        assertTrue(skipped.single().second.text().contains("1 skipped"))
+        assertFalse(skipped.single().second.text().contains("New posts"))
+
+        arrive(130 * day)
+        pass.run(130 * day)
+        assertTrue(showing().any { it.second.text().contains("Private Artist") && it.second.text().contains("New posts") })
+        assertTrue(showing().none { it.second.text().contains("skipped") })
+    }
+
+    @Test
+    fun `with the app lock on neither notification carries a name, count or kind`() = runBlocking {
+        lock(true)
+        follow()
+        arrive(day)
+        pass.run(day)
+        val announced = showing().single().second
+        assertEquals("New posts", announced.text())
+
+        manager.cancelAll()
+        lock(false)
+        listOf(2L, 3L, 4L).forEach { arrive(it * day); pass.run(it * day) }
+        manager.cancelAll()
+        lock(true)
+        arrive(40 * day)
+        pass.run(40 * day)
+        assertEquals("Skipped updates", showing().single().second.text())
+    }
+
+    @Test
+    fun `a notification nobody could see leaves the discovery to announce later and counts nothing`() = runBlocking {
+        lock(false)
+        follow()
+        arrive(day)
+        shadowOf(manager).setNotificationsEnabled(false)
+
+        pass.run(day)
+        assertTrue(showing().isEmpty())
+        assertEquals(0, alerts.observe().first().values.single().pending)
+
+        shadowOf(manager).setNotificationsEnabled(true)
+        pass.run(2 * day)
+        assertEquals(1, showing().size)
+        assertEquals(1, alerts.observe().first().values.single().pending)
+    }
+}

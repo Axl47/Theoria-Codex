@@ -93,6 +93,7 @@ class CreatorFollowsRepository(private val settings: SettingsRepository) {
         if (results.isEmpty()) return
         settings.updateSettings { current -> current.copy(followedCreators = current.followedCreators.map { follow ->
             if (!results.containsKey(follow.membershipId)) return@map follow
+            if ((follow.attemptedAtEpochMs ?: 0L) > at) return@map follow
             val posts = results[follow.membershipId] ?: return@map follow.copy(attemptedAtEpochMs = at)
             val ids = posts.filter { it.id.source == follow.creator.source }.map { it.id.sourcePostId }
             follow.withMarks(follow.marks.checked(ids, at))

@@ -1,6 +1,8 @@
 package com.theoriacodex.data.android.room
 
 import androidx.room.withTransaction
+import com.theoriacodex.data.checks.SeriesArrival
+import com.theoriacodex.data.checks.SeriesCheckInput
 import com.theoriacodex.data.repository.EntryProgressRestore
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
@@ -50,6 +52,19 @@ class RoomSeriesRepository(
         .distinctUntilChanged().flowOn(Dispatchers.Default)
 
     override fun observeHasFollowed(): Flow<Boolean> = dao.observeHasFollowed().distinctUntilChanged()
+
+    override fun observeFollowedIds(): Flow<List<SeriesId>> = dao.observeFollowedKeys()
+        .map { rows -> rows.map { SeriesId(SourceKey.parseOrThrow(it.source), it.address) } }
+        .distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    override fun observeCheckInputs(): Flow<List<SeriesCheckInput>> = dao.observeArrivals()
+        .map { rows ->
+            rows.groupBy { it.source to it.address }.map { (key, group) ->
+                val arrivals = group.mapNotNull { row -> row.firstSeenAtEpochMs?.let { SeriesArrival(it, row.read == true) } }
+                SeriesCheckInput(SeriesId(SourceKey.parseOrThrow(key.first), key.second), group.first().title, arrivals.count { it.read }, arrivals)
+            }
+        }
+        .distinctUntilChanged().flowOn(Dispatchers.Default)
 
     override fun observeSeries(id: SeriesId): Flow<StoredSeries?> = dao.observeSeries(id.source.id, id.address)
         .map<SeriesEntity?, StoredSeries?> { it?.toStored() }
@@ -112,23 +127,26 @@ class RoomSeriesRepository(
         val listed = current.mapTo(HashSet()) { it.address }
         val known = dao.allEntries(id.source.id, id.address).map(SeriesEntryEntity::toStored).associateBy { it.entry.address }
         val moved = movedEntries(current.partition { it.address in known }, known.values.filter { it.entry.address !in listed })
-        val newEntries = mutableListOf<SeriesEntry>()
+        val newEntries = current.filter { it.address !in known && it.address !in moved }
+        val announced = when {
+            newEntries.size != current.size -> newEntries
+            known.isEmpty() -> datedAfterFollowing(stored, newEntries)
+            else -> emptyList()
+        }
+        val heldBack = (newEntries - announced.toSet()).mapTo(HashSet()) { it.address }
+        val heldBackAt = minOf(now, if (known.isEmpty()) stored.followedAtEpochMs ?: now else known.values.maxOf { it.firstSeenAtEpochMs })
         val rows = current.mapIndexed { order, entry ->
             val kept = known[entry.address]
             val before = kept ?: moved[entry.address]
-            if (before == null) newEntries += entry
             val listed = if (entry.memo == null && kept?.entry?.memo != null) entry.copy(memo = kept.entry.memo) else entry
-            (before?.copy(entry = listed, sourceOrder = order) ?: StoredSeriesEntry(listed, order, firstSeenAtEpochMs = now))
+            (before?.copy(entry = listed, sourceOrder = order)
+                ?: StoredSeriesEntry(listed, order, firstSeenAtEpochMs = if (entry.address in heldBack) heldBackAt else now))
         }
         val dropped = known.values.filter { it.entry.address !in listed && it.sourceOrder != NOT_LISTED }.map { it.copy(sourceOrder = NOT_LISTED) }
         val reopened = moved.entries.firstOrNull { it.value.entry.address == stored.lastOpenedEntry }?.key
         dao.upsertSeries(stored.copy(lastOpenedEntry = reopened ?: stored.lastOpenedEntry, checkedAtEpochMs = now).toEntity())
         dao.upsertEntries((rows + dropped).map { it.toEntity(id) })
-        return when {
-            newEntries.size != current.size -> newEntries
-            known.isEmpty() -> datedAfterFollowing(stored, newEntries)
-            else -> emptyList()
-        }
+        return announced
     }
 
     override suspend fun setFollowed(id: SeriesId, followed: Boolean) = update(id) {

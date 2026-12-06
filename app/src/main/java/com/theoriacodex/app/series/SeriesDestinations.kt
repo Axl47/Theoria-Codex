@@ -101,7 +101,7 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
             SharedPreferencesSeriesLibraryPreferences(shell.appContext),
             series.downloads.downloadedCounts(),
             download = { id, choice -> series.downloads.download(id, choice) },
-        ) { only, onProgress -> series.checkFollowed(only = only, onProgress = onProgress) { notifySeriesUpdate(shell.appContext, it) } }
+        ) { only, onProgress -> series.checkFollowed(only = only, onProgress = onProgress) }
     }
     val tabShown = LocalTabShown.current
     LaunchedEffect(viewModel, tabShown) { viewModel.followShown(snapshotFlow(tabShown)) }

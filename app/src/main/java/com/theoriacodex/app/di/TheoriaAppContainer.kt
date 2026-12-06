@@ -141,13 +141,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.theoriacodex.app.checks.observeUnitIds
+import com.theoriacodex.app.series.anythingToCheck
 import com.theoriacodex.app.series.keepSeriesUpdatesScheduled
 import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.series.clearIdleWaitingNotices
+import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.app.series.downloadChapterPage
 import com.theoriacodex.data.repository.SeriesDownloads
 
@@ -173,6 +177,7 @@ data class DataDependencies(
     val visualSignatures: VisualSignatureRepository,
     private val writeBehind: WriteBehind,
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
+    val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
 ) {
     suspend fun flushPendingWrites() = writeBehind.flushAll()
 }
@@ -604,6 +609,7 @@ internal class DefaultTheoriaAppContainer(
     override val extensionSites: ExtensionSites? get() = extensionHost
 
     private var seriesScheduling: Job? = null
+    private var checksScheduling: Job? = null
     private var activeProfileUsage: Job? = null
 
     override val customSites: CustomSitesController = CustomSitesControllerImpl(
@@ -677,9 +683,21 @@ internal class DefaultTheoriaAppContainer(
                     runCatchingPreservingCancellation { series.downloads.queuedLanes().collect { clearIdleWaitingNotices(appContext, it) } }
                         .onFailure { Diagnostics.report("series", "Waiting download notices stopped following the queue", it) }
                 }
-                durableStoreScope.launch {
-                    keepSeriesUpdatesScheduled(appContext, series.repository.observeHasFollowed(), settingsRepository.observeSettings())
-                }
+            }
+        }
+        if (checksScheduling == null) {
+            checksScheduling = durableStoreScope.launch {
+                val anySeries = series?.repository?.observeHasFollowed() ?: flowOf(false)
+                keepSeriesUpdatesScheduled(
+                    appContext,
+                    anythingToCheck(anySeries, settingsRepository.observeSettings(), savedSearches.observeSavedSearches()),
+                    settingsRepository.observeSettings(),
+                )
+            }
+            durableStoreScope.launch {
+                runCatchingPreservingCancellation {
+                    observeUnitIds().collect { units -> data.unitAlerts.sync(units, System.currentTimeMillis()) }
+                }.onFailure { Diagnostics.report("checks", "Unit alerts stopped following the followed items", it) }
             }
         }
         durableStoreScope.launch {
