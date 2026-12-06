@@ -185,14 +185,10 @@ internal fun TheoriaShell.openExtensions(page: ExtensionsSubpage? = null, extens
 }
 
 @Composable
-internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
-    val series = shell.container.series ?: return
-    val source = entry.arguments?.getString("source")?.let(SourceKey::parse) ?: return
-    val id = SeriesId(source, entry.arguments?.getString("address") ?: return)
+private fun seriesPageViewModel(shell: TheoriaShell, series: SeriesDependencies, id: SeriesId, entry: NavBackStackEntry): SeriesPageViewModel {
     val chapterPreferences = remember(shell.appContext) { SharedPreferencesSeriesChapterPreferences(shell.appContext) }
-    val searchRequests = LocalSeriesSearch.current
     val link = remember(entry) { entry.arguments?.pageLink() }
-    val viewModel = viewModel {
+    return viewModel {
         SeriesPageViewModel(
             id = id,
             repository = series.repository,
@@ -205,6 +201,15 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
             savedState = createSavedStateHandle(),
         )
     }
+}
+
+@Composable
+internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+    val series = shell.container.series ?: return
+    val source = entry.arguments?.getString("source")?.let(SourceKey::parse) ?: return
+    val id = SeriesId(source, entry.arguments?.getString("address") ?: return)
+    val searchRequests = LocalSeriesSearch.current
+    val viewModel = seriesPageViewModel(shell, series, id, entry)
     val switchSource = viewModel {
         val refused = viewModel.state.map { it.addressRefused }.distinctUntilChanged()
         shell.switchSourceViewModel(series, id, includeOrigin = refused) { source, to -> viewModel.whileMoving { series.switchSource(id, source, to) } }
