@@ -30,7 +30,9 @@ import com.theoriacodex.app.ui.navigation.LocalLiftController
 import com.theoriacodex.app.ui.navigation.LocalTrailOpener
 import com.theoriacodex.app.ui.navigation.LocalTriageOpener
 import com.theoriacodex.app.ui.trails.rememberTrailOpener
+import com.theoriacodex.app.ui.trails.trailSearchActions
 import com.theoriacodex.app.ui.routes.browsingMetadataOwner
+import com.theoriacodex.app.viewer.LocalTrailSearchActions
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerOpenWarmup
 import com.theoriacodex.app.viewer.warmVideoConnection
@@ -49,6 +51,7 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
     val libraryLikenessReady = shell.features.pictureLikeness.ready.collectAsStateWithLifecycle().value
     CompositionLocalProvider(
         LocalTrailOpener provides rememberTrailOpener(shell),
+        LocalTrailSearchActions provides remember(shell) { shell.trailSearchActions() },
         LocalCodexPostIds provides rememberCodexPostIds(shell),
         LocalPostWatchPresentation provides watchPresentation,
         LocalCodexSaveRelevanceLoader provides saveRelevanceLoader,
