@@ -37,7 +37,7 @@ class MergedCreatorPagingTest {
         pages: suspend (CreatorProfile, String?) -> Page<Post>,
     ) = loadMergedCreatorPage(members, token, supports, pages)
 
-    @Test fun `every member contributes round robin and every post appears once across pages (ADR 0247)`() = runTest {
+    @Test fun `every member contributes round robin and every post appears once across pages (ADR 0248)`() = runTest {
         val sizes = mapOf(pixiv to 5, iwara to 2, danbooru to 3)
         suspend fun page(member: CreatorProfile, token: String?): Page<Post> {
             delay(if (member == pixiv) 30 else 1)
@@ -58,7 +58,7 @@ class MergedCreatorPagingTest {
         assertEquals(PostId(SourceKey.PIXIV, "${SourceKey.PIXIV.id}0"), seen.first())
     }
 
-    @Test fun `a failing member is reported and dropped from the cursor while others continue (ADR 0247)`() = runTest {
+    @Test fun `a failing member is reported and dropped from the cursor while others continue (ADR 0248)`() = runTest {
         val merged = load(listOf(pixiv, iwara), null) { member, _ ->
             if (member == iwara) error("down") else Page(listOf(post(member.source, "p")), "more")
         }
@@ -106,7 +106,7 @@ class MergedCreatorPagingTest {
         assertEquals(creatorQueryHash(pixiv), single.state.queryHash)
     }
 
-    @Test fun `a replaced group's late page is dropped (ADR 0247)`() {
+    @Test fun `a replaced group's late page is dropped (ADR 0248)`() {
         val group = listOf(pixiv, iwara)
         val first = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
         val stale = requireNotNull(first.state.activeRequest)

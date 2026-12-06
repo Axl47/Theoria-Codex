@@ -57,7 +57,7 @@ class LinkedCreatorFollowsTest {
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
-    @Test fun `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0247)`() = withOwner { owner, repository ->
+    @Test fun `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0248)`() = withOwner { owner, repository ->
         owner.link(pixiv, iwara)
         advanceUntilIdle()
         val undo = UndoSlot()
@@ -75,7 +75,7 @@ class LinkedCreatorFollowsTest {
         assertEquals(followed, repository.observe().first())
     }
 
-    @Test fun `a partly followed group follows the rest on the next tap (ADR 0247)`() = withOwner { owner, repository ->
+    @Test fun `a partly followed group follows the rest on the next tap (ADR 0248)`() = withOwner { owner, repository ->
         repository.follow(pixiv, emptyList())
         owner.link(pixiv, iwara)
         advanceUntilIdle()
