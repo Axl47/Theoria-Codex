@@ -137,7 +137,6 @@ internal class AniyomiStreams(
         if (outcomes.none { it.getOrNull() != null }) outcomes.mapNotNull { it.exceptionOrNull() }.mostUseful()?.let { throw it }
     }
 
-    private fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull()
 
     private suspend fun finished(video: Video): Video? {
         val http = http ?: return video.takeIf { it.hasAddress() }

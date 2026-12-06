@@ -65,10 +65,11 @@ class AniyomiSeriesSource internal constructor(
         val entries = seasons.zip(labels).sortedByDescending { it.first.season_number }.flatMap { (season, label) ->
             runCatchingExceptionsPreservingCancellation { calls.calling { episodes(series, season, label) } }.getOrElse { error ->
                 failures += error
-                stored.filter { it.address.startsWith(season.url + SEASON_SEPARATOR) }.map { it.copy(season = label) }
+                val prefix = runCatching { season.url }.getOrNull()?.plus(SEASON_SEPARATOR) ?: return@getOrElse emptyList()
+                stored.filter { it.address.startsWith(prefix) }.map { it.copy(season = label) }
             }
         }
-        if (seasons.isNotEmpty() && failures.size == seasons.size) throw failures.last()
+        if (seasons.isNotEmpty() && failures.size == seasons.size) failures.mostUseful()?.let { throw it }
         return SeriesEntries(entries)
     }
 

@@ -353,7 +353,7 @@ class AniyomiSeriesSourceTest {
     }
 
     @Test
-    fun `a season-grouped anime lists every season newest first, each episode addressed and named within its season (ADR 0256)`() = runBlocking {
+    fun `a season-grouped anime lists every season newest first, each episode addressed and named within its season (ADR 0055, 0064, 0256)`() = runBlocking {
         val first = SEpisode.create().apply { url = "/e/1"; name = "Episode 1"; episode_number = 1f }
         val reused = SEpisode.create().apply { url = "/e/1"; name = "Episode 1"; episode_number = 1f }
         val source = ServerSource(
@@ -364,7 +364,9 @@ class AniyomiSeriesSourceTest {
         )
         val series = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
 
-        val entries = series.entries(series.details(series.popular(1).series.single()), emptyList()).entries
+        val opened = series.details(series.popular(1).series.single())
+        series.popular(1)
+        val entries = series.entries(opened, emptyList()).entries
 
         assertEquals(
             listOf(SeriesEntry("/s/2\n/e/1", "Episode 1", 1f, season = "Part (2)"), SeriesEntry("/s/1\n/e/1", "Episode 1", 1f, season = "Part")),
@@ -373,8 +375,11 @@ class AniyomiSeriesSourceTest {
         assertEquals(1, source.detailsAsked)
         series.media(entries.last())
         assertSame(first, source.serversAskedFor.single())
-        AniyomiSeriesSource(source, HostServices(ExtensionImages())).media(entries.first())
+        val cold = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
+        cold.media(entries.first())
         assertEquals(listOf("/e/1", "Episode 1"), source.serversAskedFor.last().let { listOf(it.url, it.name) })
+        assertEquals(entries, cold.entries(Series(SeriesId(cold.key, "/a/1"), "Show"), emptyList()).entries)
+        assertEquals(2, source.detailsAsked)
     }
 
     @Test
@@ -412,8 +417,8 @@ class AniyomiSeriesSourceTest {
         assertEquals("Seasons aren't supported yet", refused.message)
 
         grouping = FetchType.Episodes
-        val flat = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
-        assertEquals(listOf("/e/1"), flat.entries(flat.popular(1).series.single(), emptyList()).entries.map { it.address })
+        val reopened = grouped.details(grouped.popular(1).series.single())
+        assertEquals(listOf("/e/1"), grouped.entries(reopened, emptyList()).entries.map { it.address })
     }
 
     @Test

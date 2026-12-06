@@ -86,7 +86,7 @@ private fun sameRelease(a: SeriesEntry, b: SeriesEntry): Boolean =
     a.translatorGroup?.let(::matchKey).orEmpty() == b.translatorGroup?.let(::matchKey).orEmpty()
 
 class EntryMatcher(own: List<SeriesEntry>, private val candidates: List<SeriesEntry>) {
-    private val ownNames = own.groupingBy { matchKey(it.name) }.eachCount()
+    private val ownNames = own.groupingBy { it.season to matchKey(it.name) }.eachCount()
     private val candidatesByName = candidates.groupBy { matchKey(it.name) }
     private val candidatesByNumber = candidates.filter { it.number != null }.groupBy { it.number }
 
@@ -98,7 +98,7 @@ class EntryMatcher(own: List<SeriesEntry>, private val candidates: List<SeriesEn
 
     fun sameName(entry: SeriesEntry): SeriesEntry? {
         val key = matchKey(entry.name).ifEmpty { return null }
-        if (ownNames[key] != 1) return null
+        if (ownNames[entry.season to key] != 1) return null
         val named = candidatesByName[key].orEmpty().filter { it.season == entry.season }
         return named.singleOrNull()?.takeIf { entry.number == null || it.number == null }
     }

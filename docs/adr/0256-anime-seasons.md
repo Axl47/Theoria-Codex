@@ -27,10 +27,14 @@ An anime with twelve seasons costs thirteen calls per refresh, sequential and in
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesSwitch.kt`: `EntryMatcher`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`: `Release`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesSeasons.kt`: `seriesSeasons`, `SeasonHeaderLabel`
+- `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesPageViewModel.kt`: `selectSeason`, `download`, `deleteDownloads`
+- `core-data-android/src/main/java/com/theoriacodex/data/android/room/TheoriaRoomDatabase.java`: `MIGRATION_26_27`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesDownloads.kt`: `download`, `delete`, `names`
+- `app/src/main/java/com/theoriacodex/app/series/SeriesNotifications.kt`: `newEntriesText`
 
 ## Guarded by
 
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/AniyomiSeriesSourceTest.kt`: `a season-grouped anime lists every season newest first, each episode addressed and named within its season (ADR 0256)`, `a season that fails keeps its stored episodes, and the refresh fails only when every season does (ADR 0256)`, `details decide grouping both ways, and a season that holds seasons is refused (ADR 0256)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/AniyomiSeriesSourceTest.kt`: `a season-grouped anime lists every season newest first, each episode addressed and named within its season (ADR 0055, 0064, 0256)`, `a season that fails keeps its stored episodes, and the refresh fails only when every season does (ADR 0256)`, `details decide grouping both ways, and a season that holds seasons is refused (ADR 0256)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SeriesSwitchTest.kt`: `an episode with a season matches only candidates of the same season, and none when two remain (ADR 0256)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomSeriesSeasonsTest.kt`: `an entry's season is stored, read back and updated when the listing refreshes (ADR 0256)`, `episodes of two seasons sharing a number never pair as one moved entry (ADR 0256)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomUpgradeJourneyTest.kt`: `a series entry stored before seasons keeps everything and lists no season (ADR 0256)`

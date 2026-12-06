@@ -452,7 +452,7 @@ private fun LazyListScope.sharedNotice(state: SeriesPageState, extras: PageExtra
     when (val shared = extras.shared) {
         is SharedEntryShown.Hidden -> item("shared-entry") {
             val address = shared.entry.entry.address
-            SharedEntryNotice("${shared.label} · ${shared.entry.entry.name}", extras.sharing::onDismiss, { extras.sharing.open(address) }.takeIf { state.canOpen(address) })
+            SharedEntryNotice("${shared.label} · ${shared.entry.entry.title}", extras.sharing::onDismiss, { extras.sharing.open(address) }.takeIf { state.canOpen(address) })
         }
         SharedEntryShown.NotFound -> item("shared-entry") {
             SharedEntryNotice("Shared ${state.kind.words.one} wasn't found in this source", extras.sharing::onDismiss)

@@ -258,7 +258,7 @@ class SeriesDownloads(
     suspend fun delete(id: SeriesId, entries: Set<String>) = withContext(NonCancellable) {
         removals.withLock {
             remove { it.series == id && it.entry in entries }
-            entries.forEach { store.removeOwner(seriesOfflineOwner(id), PostId(id.source, it)) }
+            (entries intersect downloaded(id)).forEach { store.removeOwner(seriesOfflineOwner(id), PostId(id.source, it)) }
         }
     }
 

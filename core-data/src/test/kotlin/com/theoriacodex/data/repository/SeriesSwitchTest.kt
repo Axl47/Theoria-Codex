@@ -53,6 +53,8 @@ class SeriesSwitchTest {
         assertNull(matcher.match(SeriesEntry("/old", "Episode 1", 1f, season = "Season 2")))
         assertNull(matcher.match(SeriesEntry("/old", "Episode 1", 1f, season = "Season 3")))
         assertNull(EntryMatcher(emptyList(), listOf(one, two)).match(SeriesEntry("/old", "Episode 1", 1f)))
+        val specials = listOf("Season 1", "Season 2").map { SeriesEntry("/$it/sp", "Special", season = it) }
+        assertEquals(specials[1], EntryMatcher(specials, specials.reversed()).match(SeriesEntry("/old", "Special", season = "Season 2")))
     }
 
     @Test

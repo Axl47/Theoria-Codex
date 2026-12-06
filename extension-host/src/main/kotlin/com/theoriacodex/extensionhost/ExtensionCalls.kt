@@ -104,6 +104,8 @@ internal suspend fun extensionFailure(error: Throwable): Throwable {
     return error
 }
 
+internal fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull()
+
 internal fun Throwable.isBrowserCheck(): Boolean =
     generateSequence(this) { it.cause }.any { it is HostUnavailableException && it.kind == HostOutageKind.CHALLENGE }
 
