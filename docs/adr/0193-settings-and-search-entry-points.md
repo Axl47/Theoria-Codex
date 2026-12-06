@@ -26,5 +26,5 @@ A new setting definition fails the binding test until it is bound. A new entry p
 - `app/src/main/java/com/theoriacodex/app/ui/SettingsViewModelFactory.kt`: `settingsViewModelFactory`
 - `app/src/main/java/com/theoriacodex/app/ui/SearchSettingBindings.kt`: `SettingBinding`, `SETTING_BINDINGS`, `searchSettingEntries`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SettingsScreen.kt`: `SettingsScreen`
-- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroup.kt`: `SeriesUpdatesRow`, `notificationSettingsOpener`
+- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroup.kt`: `UpdateChecksRow`, `notificationSettingsOpener`
 - `app/src/main/java/com/theoriacodex/app/settings/PictureTagsEntry.kt`: `rememberPictureTagsEntry`

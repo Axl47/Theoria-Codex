@@ -17,13 +17,13 @@ Settings:
   task opens its own page.
 - Settings can be opened at any page (`closesFrom`). Back on that page closes Settings; Back on any other page returns
   to the Settings home. When Settings was opened at Compare, closing the comparison closes Settings too.
-- Settings that only apply to Series (how often followed series are checked, and Delete after reading) sit in their own
-  Series group right after Sources, so Sources holds only what applies to every source. The Series group appears only
-  in a build with extensions, where the app has a series container. Extensions sits above every group instead
-  (ADR 0221).
-- The Series updates sheet holds a single choice, so choosing an interval closes it. Its Notification settings button
+- Delete after reading, which only applies to Series, sits in its own Series group right after Sources. The Series
+  group appears only in a build with extensions, where the app has a series container. Extensions sits above every
+  group instead (ADR 0221). How often updates are checked, titled Check for updates, sits in Sources because one
+  background job checks followed series, creators and saved searches (ADR 0250), so it shows in every build.
+- The Check for updates sheet holds a single choice, so choosing an interval closes it. Its Notification settings button
   leaves the sheet open.
-- While a series check is scheduled but the app may not post notifications, the Series updates row reads
+- While a check is scheduled but the app may not post notifications, the Check for updates row reads
   "Notifications off" instead of the interval. While the app may not notify, the sheet offers the app's notification
   settings, whatever the interval: once the permission is refused repeatedly, Android stops showing its prompt, and
   the system settings are the only way back. Whether the app may notify is read again every time Settings resumes, so
@@ -54,7 +54,7 @@ normalization means changing it for both the chips and the supplied counts.
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SettingsScreen.kt`: `SettingsScreen`,
   `SettingsSourcesGroup`, `StatsFilePicker`, `FallbackCacheControls`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroup.kt`: `SeriesSettingsGroup`,
-  `SeriesUpdatesRow`, `notificationSettingsOpener`
+  `UpdateChecksRow`, `notificationSettingsOpener`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/DownloadPreferencesSection.kt`: `SeriesUpdatesSection`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/DestinationStateBoundaries.kt`: `showSeries`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/PostTagActionTerms.kt`: `postTagFacetOrder`, `tagTranslations`,

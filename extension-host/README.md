@@ -253,7 +253,7 @@ goes after those. `ExtensionsLiveTest#aCopySignedWithAnotherKeyIsOff` runs after
 
 Followed series are checked for new chapters, in the sources of extensions that are on, by pulling down on the Series
 tab and by a periodic background job
-(`SeriesUpdateJobService`, every 12 hours unless Settings > Check for new chapters says otherwise), scheduled only
+(`SeriesUpdateJobService`, every 12 hours unless Settings > Check for updates says otherwise), scheduled only
 while a series is followed. A chapter is new when its address was not stored before; each series that gained some
 gets one local notification that opens its page, whichever check found them. The same test class proves it, with the
 job run by hand in between (or `run ExtensionSourceLiveTest#pullingDownOnFollowingNotifiesTheNewChapter` in its place):

@@ -18,7 +18,6 @@ import com.theoriacodex.app.ui.routes.rememberRetained
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.SavedSearchEntry
-import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.SettingToggles
 import com.theoriacodex.data.repository.SettingDestinations
 import com.theoriacodex.domain.model.CreatorProfile
@@ -71,7 +70,6 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
             val hidden = setOfNotNull(
                 SettingDestinations.Diagnostics.id.takeIf { shell.diagnosticsEntry == null },
                 SettingDestinations.Extensions.id.takeIf { shell.container.series == null },
-                SettingChoices.SeriesUpdates.id.takeIf { shell.container.series == null },
                 SettingToggles.SeriesDeleteAfterReading.id.takeIf { shell.container.series == null },
                 SettingDestinations.PictureTags.id.takeIf { shell.container.pictures == null },
             )

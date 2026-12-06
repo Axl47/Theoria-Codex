@@ -23,15 +23,12 @@ import org.robolectric.annotation.Config
 class SeriesSettingsGroupTest {
     @get:Rule val compose = createComposeRule()
 
-    private val seriesRows = listOf(
-        SettingChoices.SeriesUpdates.title,
-        SettingToggles.SeriesDeleteAfterReading.title,
-    )
+    private val seriesRows = listOf(SettingToggles.SeriesDeleteAfterReading.title)
 
     @Test
     fun `series settings sit in their own group after sources (ADR 0212)`() {
         showSettings(series = true)
-        val order = listOf("Sources", "Open links in Theoria", "Series") + seriesRows + "Viewing"
+        val order = listOf("Sources", "Open links in Theoria", SettingChoices.SeriesUpdates.title, "Series") + seriesRows + "Viewing"
         val tops = order.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(order, order.zip(tops).sortedBy { it.second }.map { it.first })
     }
@@ -40,6 +37,7 @@ class SeriesSettingsGroupTest {
     fun `without series the group and its rows are absent (ADR 0212)`() {
         showSettings(series = false)
         (seriesRows + "Series" + SettingDestinations.Extensions.title).forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        compose.onNodeWithText(SettingChoices.SeriesUpdates.title).assertExists()
     }
 
     @Test

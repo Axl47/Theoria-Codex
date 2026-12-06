@@ -204,7 +204,7 @@ private fun SettingsHome(
 }
 
 @Composable
-private fun SettingsSourcesGroup(state: SettingsUiState, sites: SettingsSitesEntry?, onOpenSites: () -> Unit) {
+private fun SettingsSourcesGroup(state: SettingsUiState, sites: SettingsSitesEntry?, onOpenSites: () -> Unit, onChooseInterval: () -> Unit) {
     SettingsGroup("Sources") {
         if (sites != null) {
             SettingsRow(
@@ -214,6 +214,8 @@ private fun SettingsSourcesGroup(state: SettingsUiState, sites: SettingsSitesEnt
             SettingsRowDivider()
         }
         OpenLinksRow()
+        SettingsRowDivider()
+        UpdateChecksRow(state.settings.seriesUpdateInterval, onChooseInterval)
     }
 }
 
@@ -231,8 +233,8 @@ private fun SettingsHomeGroups(
     onSheet: (SettingsSheet) -> Unit,
 ) {
     val open = { page: SettingsPage -> onAction(SettingsAction.OpenPage(page)) }
-    SettingsSourcesGroup(state, sites) { open(SettingsPage.SITES) }
-    if (showSeries) SeriesSettingsGroup(state, onAction) { onSheet(SettingsSheet.SERIES_UPDATES) }
+    SettingsSourcesGroup(state, sites, { open(SettingsPage.SITES) }) { onSheet(SettingsSheet.SERIES_UPDATES) }
+    if (showSeries) SeriesSettingsGroup(state, onAction)
     SettingsGroup("Viewing") {
         SettingsRow(SettingDestinations.Controls.title, "Search bar, seeking, swipes, rotation", Icons.Default.TouchApp, onClick = {
             onSheet(SettingsSheet.CONTROLS)
