@@ -42,6 +42,7 @@ single profile keeps its plain query hash. A page shows Uploads only while it is
 Backups write version 7 only when aliases exist, so alias-free backups stay readable by older builds. The
 reader rejects `creatorAliases` below version 7, even when null, and rejects a document that normalization would
 change, such as a repeated or unsupported profile, a missing uploads query or a single-member group. A restore appends imported groups after local ones and runs the same normalization.
+Each member keeps its own quiet-time baseline (ADR 0250), which linking never touches, so a group that is Skipped through one member still notifies when another, quiet member posts for the first time after 60 days.
 
 ## Consequences
 
@@ -58,6 +59,7 @@ only has to write this list.
 
 ## Guarded by
 
+- `core-data/src/test/kotlin/com/theoriacodex/data/checks/QuietMemberComebackTest.kt`: `a quiet linked member's first post after sixty days notifies though the group is Skipped (ADR 0250, 0251)`, `linking an already Skipped creator with a quiet one still lets the quiet one's first post notify (ADR 0250, 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `group keys cannot be forged by joining profile keys (ADR 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `normalization holds its invariants and is idempotent for random input (ADR 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `linking and unlinking never touch a follow record, and group follows start with blank marks (ADR 0251)`

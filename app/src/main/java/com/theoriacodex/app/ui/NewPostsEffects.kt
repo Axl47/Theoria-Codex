@@ -53,8 +53,11 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
     }
 }
 
-internal fun newPostsSeenHandler(data: DataDependencies, codexId: String): (suspend (Set<PostId>) -> Unit)? =
-    if (codexId !in newPostCodexIds) null else { seen -> data.markNewPostsSeen(codexId, seen.mapTo(mutableSetOf()) { it.markKey() }) }
+internal fun newPostsSeenHandler(data: DataDependencies, codexId: String, everywhere: Boolean = false): (suspend (Set<PostId>) -> Unit)? =
+    if (codexId !in newPostCodexIds) null else { seen ->
+        val keys = data.fileMirrors.withCopies(seen).mapTo(mutableSetOf()) { it.markKey() }
+        if (everywhere) data.markKeysSeen(keys) else data.markNewPostsSeen(codexId, keys)
+    }
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 
@@ -87,9 +90,10 @@ internal fun rememberNewPostsSeen(data: DataDependencies, followed: List<Creator
 
 private suspend fun DataDependencies.markPostsSeen(seen: Set<PostId>, followed: List<CreatorProfile>) {
     if (followed.isNotEmpty()) CreatorFollowsRepository(settingsRepository).markShownMembers(followed, seen)
-    val keys = seen.mapTo(mutableSetOf()) { it.markKey() }
-    newPostCodexIds.forEach { markNewPostsSeen(it, keys) }
+    markKeysSeen(seen.mapTo(mutableSetOf()) { it.markKey() })
 }
+
+private suspend fun DataDependencies.markKeysSeen(keys: Set<String>) = newPostCodexIds.forEach { markNewPostsSeen(it, keys) }
 
 private suspend fun DataDependencies.markNewPostsSeen(codexId: String, shown: Set<String>) {
     when (codexId) {
@@ -103,7 +107,7 @@ internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: Vie
     newPostsCollection(session?.context)?.let { collection ->
         viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + key) }
     }
-    newPostCodexIds.forEach { markNewPostsSeen(it, setOf(key)) }
+    markKeysSeen(fileMirrors.withCopies(setOf(post.id)).mapTo(mutableSetOf()) { it.markKey() })
 }
 
 private class OpenedNewPosts(val markKeys: Set<String>) : ViewModel()

@@ -17,14 +17,15 @@ class UnitAlertsOracleTest {
     private val profile = CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1")
     private val alternate = CreatorProfile(SourceKey.IWARA, "Alt", "2", uploadsQuery = "user:2")
 
-    private class Oracle {
+    private class Member {
         val arrived = mutableListOf<String>()
         val seen = mutableSetOf<String>()
         val unannounced = mutableSetOf<String>()
         var comeback = false
         var lastArrival: Long? = null
-        val credits = mutableListOf<Long>()
+        var baselineAt: Long? = null
         val unread get() = arrived.count { it !in seen }
+        val hasEvidence get() = unannounced.any { it !in seen }
     }
 
     @Test fun `every history follows the owner's wording whatever path stored the data`() = runTest {
@@ -32,16 +33,28 @@ class UnitAlertsOracleTest {
             val random = Random(seed)
             val store = InMemoryUiRestoreRepository()
             val alerts = UnitAlerts(store)
-            val oracle = Oracle()
-            var follow = FollowedCreator(profile, "m").let { it.copy(seenPostIds = listOf("seed"), latestPostIds = listOf("seed")) }
+            val head = Member()
+            var other = Member()
+            val credits = mutableListOf<Long>()
+            fun blank(profile: CreatorProfile, membership: String) =
+                FollowedCreator(profile, membership).copy(seenPostIds = listOf("seed"), latestPostIds = listOf("seed"))
+            var headFollow = blank(profile, "m")
+            var otherFollow = blank(alternate, "n")
             var now = 1_000L
             var counter = 0
             var extraFollowed = false
             var linked = false
+            fun grouped() = extraFollowed && linked
+            fun members() = if (grouped()) listOf(head, other) else listOf(head)
             suspend fun units() = creatorUnits(
-                listOfNotNull(follow, FollowedCreator(alternate, "n").takeIf { extraFollowed }),
+                listOfNotNull(headFollow, otherFollow.takeIf { extraFollowed }),
                 if (linked) listOf(listOf(profile, alternate)) else emptyList(),
             )
+            suspend fun alertsUnchanged(label: String, change: () -> Unit) {
+                val before = store.observeUnitAlerts().first()
+                change()
+                assertEquals(label, before, store.observeUnitAlerts().first())
+            }
             alerts.sync(units(), now)
             repeat(40) { step ->
                 now += when (random.nextInt(4)) {
@@ -51,69 +64,84 @@ class UnitAlertsOracleTest {
                     else -> hour
                 }
                 val label = "seed $seed step $step"
-                when (random.nextInt(6)) {
+                val pickOther = grouped() && random.nextBoolean()
+                val target = if (pickOther) other else head
+                when (random.nextInt(7)) {
                     0, 1 -> {
                         val fresh = List(random.nextInt(1, 4)) { "p${counter++}" }
-                        val before = store.observeUnitAlerts().first()
-                        follow = follow.withMarks(follow.marks.checked(fresh.reversed() + follow.latestPostIds, now))
-                        assertEquals(label, before, store.observeUnitAlerts().first())
-                        if (oracle.unannounced.none { it !in oracle.seen }) oracle.comeback = false
-                        oracle.lastArrival?.let { if (now - it >= 60 * day) oracle.comeback = true }
-                        oracle.lastArrival = now
-                        oracle.arrived += fresh.reversed()
-                        oracle.unannounced += fresh
+                        alertsUnchanged(label) {
+                            if (pickOther) otherFollow = otherFollow.withMarks(otherFollow.marks.checked(fresh.reversed() + otherFollow.latestPostIds, now))
+                            else headFollow = headFollow.withMarks(headFollow.marks.checked(fresh.reversed() + headFollow.latestPostIds, now))
+                        }
+                        if (!target.hasEvidence) target.comeback = false
+                        (target.lastArrival ?: target.baselineAt)?.let { if (now - it >= 60 * day) target.comeback = true }
+                        target.lastArrival = now
+                        target.baselineAt = target.baselineAt ?: now
+                        target.arrived += fresh.reversed()
+                        target.unannounced += fresh
                     }
                     2 -> {
-                        val unread = oracle.arrived.filter { it !in oracle.seen }
-                        val read = unread.filter { random.nextBoolean() }.toSet()
-                        val before = store.observeUnitAlerts().first()
-                        follow = follow.withMarks(follow.marks.seen { it in read })
-                        assertEquals(label, before, store.observeUnitAlerts().first())
-                        if (read.isNotEmpty()) { oracle.seen += read; oracle.credits.clear() }
+                        val read = target.arrived.filter { it !in target.seen }.filter { random.nextBoolean() }.toSet()
+                        alertsUnchanged(label) {
+                            if (pickOther) otherFollow = otherFollow.withMarks(otherFollow.marks.seen { it in read })
+                            else headFollow = headFollow.withMarks(headFollow.marks.seen { it in read })
+                        }
+                        if (read.isNotEmpty()) { target.seen += read; credits.clear() }
+                    }
+                    6 -> {
+                        alertsUnchanged(label) {
+                            if (pickOther) otherFollow = otherFollow.withMarks(otherFollow.marks.checked(otherFollow.latestPostIds, now))
+                            else headFollow = headFollow.withMarks(headFollow.marks.checked(headFollow.latestPostIds, now))
+                        }
+                        target.baselineAt = target.baselineAt ?: now
                     }
                     5 -> {
-                        val grouped = extraFollowed && linked
+                        val before = grouped()
                         if (random.nextBoolean()) extraFollowed = !extraFollowed else linked = !linked
+                        if (!grouped()) { otherFollow = blank(alternate, "n"); other = Member() }
                         alerts.sync(units(), now)
-                        if (grouped != (extraFollowed && linked)) oracle.credits.clear()
+                        if (before != grouped()) credits.clear()
                     }
-                    3 -> if (random.nextInt(4) == 0) { alerts.engage(CheckUnitId("creator:m")); oracle.credits.clear() }
+                    3 -> if (random.nextInt(4) == 0) { alerts.engage(CheckUnitId("creator:m")); credits.clear() }
                     else -> {
                         val mode = random.nextInt(3)
                         val posted = mutableListOf<CheckedUnit>()
-                        var consumedThrough: Long? = null
                         alerts.announce(
                             now,
                             live = { units() },
                             post = { units -> posted += units; if (mode == 0) emptySet() else units.mapTo(HashSet()) { it.id } },
                             consume = { units ->
-                                consumedThrough = units.single().unannouncedThrough
-                                follow = follow.withMarks(follow.marks.announced(follow.unannouncedPostIds.toSet()))
+                                units.single()
+                                headFollow = headFollow.withMarks(headFollow.marks.announced(headFollow.unannouncedPostIds.toSet()))
+                                otherFollow = otherFollow.withMarks(otherFollow.marks.announced(otherFollow.unannouncedPostIds.toSet()))
                             },
                         )
-                        val hasEvidence = oracle.unannounced.any { it !in oracle.seen }
-                        val ignored = oracle.credits.size >= 3 && now - oracle.credits.first() >= 30 * day
-                        val expectPost = hasEvidence && oracle.unread > 0 && (oracle.comeback || !ignored)
+                        val hasEvidence = members().any { it.hasEvidence }
+                        val unread = members().sumOf { it.unread }
+                        val comeback = members().any { it.hasEvidence && it.comeback }
+                        val ignored = credits.size >= 3 && now - credits.first() >= 30 * day
+                        val expectPost = hasEvidence && unread > 0 && (comeback || !ignored)
                         assertEquals("$label post", expectPost, posted.isNotEmpty())
-                        if (hasEvidence && oracle.unread > 0 && oracle.comeback) assertTrue("$label comeback", posted.isNotEmpty())
-                        if (posted.isNotEmpty()) assertEquals("$label comeback flag", oracle.comeback, posted.single().comeback)
+                        if (hasEvidence && unread > 0 && comeback) assertTrue("$label comeback", posted.isNotEmpty())
+                        if (posted.isNotEmpty()) assertEquals("$label comeback flag", comeback, posted.single().comeback)
                         when {
-                            oracle.unread == 0 -> { oracle.credits.clear(); oracle.unannounced.clear(); oracle.comeback = false }
+                            unread == 0 -> { credits.clear(); members().forEach { it.unannounced.clear(); it.comeback = false } }
                             !hasEvidence -> Unit
-                            !expectPost -> { oracle.unannounced.clear() }
+                            !expectPost -> members().forEach { it.unannounced.clear() }
                             mode == 0 -> Unit
                             else -> {
-                                if (oracle.comeback) oracle.credits.clear()
-                                oracle.credits += now
-                                oracle.unannounced.clear()
-                                oracle.comeback = false
+                                if (comeback) credits.clear()
+                                credits += now
+                                members().forEach { it.unannounced.clear(); it.comeback = false }
                             }
                         }
                         val alert = store.observeUnitAlerts().first().getValue("creator:m")
-                        assertEquals("$label pending", oracle.credits.size, alert.pending)
-                        assertEquals("$label evidence", oracle.unannounced.any { it !in oracle.seen }, follow.unannounced)
+                        assertEquals("$label pending", credits.size, alert.pending)
+                        assertEquals("$label evidence", head.hasEvidence, headFollow.unannounced)
+                        if (grouped()) assertEquals("$label linked evidence", other.hasEvidence, otherFollow.unannounced)
                     }
                 }
+                assertEquals("$label unread", members().sumOf { it.unread }, units().single { it.id.value == "creator:m" }.unread)
             }
         }
     }

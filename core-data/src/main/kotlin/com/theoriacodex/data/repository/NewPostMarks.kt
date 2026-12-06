@@ -13,6 +13,7 @@ data class NewPostMarks(
     @SerialName("addedAt") val addedAtEpochMs: Long? = null,
     @SerialName("unannounced") val unannouncedPostIds: List<String> = emptyList(),
     @SerialName("comeback") val comeback: Boolean = false,
+    @SerialName("baselineAt") val baselineAtEpochMs: Long? = null,
 ) {
     val newPostIds: List<String> get() = latestPostIds.filter { it !in seenPostIds }
     val newPostCount: Int get() = newPostIds.size
@@ -20,7 +21,10 @@ data class NewPostMarks(
 
     fun checked(ids: List<String>, atEpochMs: Long, sourceOf: (String) -> String = { "" }): NewPostMarks {
         val page = ids.distinct().take(MAX_NEW_POST_MARK_IDS)
-        if (checkedAtEpochMs == null && latestPostIds.isEmpty()) return copy(latestPostIds = page, checkedAtEpochMs = atEpochMs).including(page)
+        val baseline = baselineAtEpochMs ?: atEpochMs
+        if (checkedAtEpochMs == null && latestPostIds.isEmpty()) {
+            return copy(latestPostIds = page, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline).including(page)
+        }
         val previous = latestPostIds.toHashSet()
         val seen = seenPostIds.toHashSet()
         val known = previous + seen
@@ -32,12 +36,13 @@ data class NewPostMarks(
         }
         val carried = latestPostIds.filter { sourceOf(it) !in bySource.keys }
         val latest = (page.filter { it in known || it in added } + carried).distinct().take(MAX_NEW_POST_MARK_IDS)
-        if (added.isEmpty()) return copy(latestPostIds = latest, checkedAtEpochMs = atEpochMs)
-        val afterHiatus = addedAtEpochMs?.let { atEpochMs - it >= UnitAlertRules.HIATUS_MS } == true
+        if (added.isEmpty()) return copy(latestPostIds = latest, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline)
+        val afterHiatus = (addedAtEpochMs ?: baselineAtEpochMs)?.let { atEpochMs - it >= UnitAlertRules.HIATUS_MS } == true
         return copy(
             latestPostIds = latest,
             checkedAtEpochMs = atEpochMs,
             addedAtEpochMs = atEpochMs,
+            baselineAtEpochMs = baseline,
             unannouncedPostIds = (added + unannouncedPostIds).distinct().take(MAX_NEW_POST_MARK_IDS),
             comeback = (comeback && unannounced) || afterHiatus,
         )
