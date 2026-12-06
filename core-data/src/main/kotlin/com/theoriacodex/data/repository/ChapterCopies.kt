@@ -55,13 +55,3 @@ private fun List<StoredSeriesEntry>.byGroup(group: String): StoredSeriesEntry? {
     return firstOrNull { it.entry.translatorGroup?.trim() == wanted }
         ?: matchKey(wanted).takeIf(String::isNotEmpty)?.let { key -> firstOrNull { it.entry.translatorGroup?.let(::matchKey) == key } }
 }
-
-fun List<StoredSeriesEntry>.chapterCopies(): List<List<StoredSeriesEntry>> {
-    val copies = copyGroups()
-    if (copies.isEmpty()) return map(::listOf)
-    val emitted = HashSet<Float>()
-    return mapNotNull { row ->
-        val group = row.entry.number?.let(copies::get)?.takeIf { row in it } ?: return@mapNotNull listOf(row)
-        group.takeIf { emitted.add(row.entry.number!!) }
-    }
-}

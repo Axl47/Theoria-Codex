@@ -18,7 +18,6 @@ import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesUpdate
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.UiRestoreRepository
-import com.theoriacodex.data.repository.readingChapters
 import kotlinx.coroutines.flow.first
 
 internal class AnnouncePass(
@@ -68,10 +67,9 @@ internal class AnnouncePass(
                 val after = maxOf(alerts[unit.id]?.baselineAt ?: 0L, alerts[unit.id]?.announcedAt ?: 0L)
                 val through = unit.unannouncedThrough ?: Long.MAX_VALUE
                 val repository = seriesRepository ?: return@mapNotNull null
-                val stored = repository.series(input.id) ?: return@mapNotNull null
-                val entries = repository.entries(input.id).readingChapters(stored).asReversed()
-                    .filter { chapter -> chapter.entry.sourceOrder >= 0 && !chapter.done && chapter.copies.minOf { it.firstSeenAtEpochMs } in (after + 1)..through }.map { it.entry.entry }
-                SeriesUpdate(stored.series, entries).takeIf { entries.isNotEmpty() }
+                val stored = repository.series(input.id)?.series ?: return@mapNotNull null
+                val entries = repository.entries(input.id).filter { it.sourceOrder >= 0 && !it.read && it.firstSeenAtEpochMs in (after + 1)..through }.map { it.entry }
+                SeriesUpdate(stored, entries).takeIf { entries.isNotEmpty() }
             }
             val ids = notifySeriesUpdates(context, updates)
             credited += series.filter { unit -> seriesInputs[unit.id]?.id in ids }.map { it.id }

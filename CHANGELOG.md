@@ -41,7 +41,7 @@
 
 ### Fixed
 
-- Finishing a chapter from one group no longer leaves another group's copy of the same chapter as next: Continue, the reader's next chapter, Next unread downloads, unread counts and new-chapter notifications treat them as one chapter.
+- Finishing a chapter from one group no longer leaves another group's copy of the same chapter as next: Continue, the reader's next chapter, Next unread downloads and unread counts treat them as one chapter. New-chapter notices and auto-download still treat another group's copy as new.
 - A link opened while App Lock is on is no longer lost when you return to the app from its icon before unlocking.
 - Importing a Codex file no longer replaces the details of posts you had already saved in other Codices.
 - A Codex file that is too large, made by a newer version, or not a Codex file now says which, instead of always blaming the file size.

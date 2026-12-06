@@ -99,7 +99,6 @@ class ChapterCopiesTest {
             assertEquals(ordered.toSet(), chapters.flatMap { it.copies }.toSet())
             assertEquals(chapters.map { it.copies.first() }, ordered.filter { row -> chapters.any { it.copies.first() == row } })
             assertTrue(chapters.all { it.entry in it.copies && it.done == it.copies.any(StoredSeriesEntry::read) })
-            assertEquals(entries.inReadingOrder().chapterCopies(), chapters.map { it.copies })
         }
     }
 
