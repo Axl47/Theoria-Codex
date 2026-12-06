@@ -70,7 +70,7 @@ class AniyomiSeriesSource internal constructor(
             }
         }
         if (seasons.isNotEmpty() && failures.size == seasons.size) failures.mostUseful()?.let { throw it }
-        return SeriesEntries(entries)
+        return SeriesEntries(entries, partial = failures.isNotEmpty())
     }
 
     private suspend fun episodes(series: Series, anime: SAnime, season: String?): List<SeriesEntry> =

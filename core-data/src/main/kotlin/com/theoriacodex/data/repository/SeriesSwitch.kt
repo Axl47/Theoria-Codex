@@ -7,10 +7,13 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.seriesKind
+import java.io.IOException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class NoChaptersToMoveToException : Exception("The series switched to lists no chapters")
+
+class PartlyListedException : IOException("Part of the series switched to didn't load")
 
 suspend fun SeriesRepository.switchSource(
     from: SeriesId,
@@ -22,6 +25,7 @@ suspend fun SeriesRepository.switchSource(
     val moved = refreshLocks.getOrPut(source.key, ::Mutex).withLock {
         val details = source.details(to)
         val listed = fetchEntries(source, details)
+        if (listed.partial) throw PartlyListedException()
         moveSeries(from, listed.memoOn(details), listed.entries)
     }
     if (!moved) return false

@@ -72,17 +72,17 @@ class SeriesSeasonsTest {
         val collecting = launch { page.state.collect {} }
         advanceUntilIdle()
 
-        page.download(DownloadChoice.ALL)
+        page.download(DownloadChoice.ALL, page.state.value.seasons.addresses)
         advanceUntilIdle()
         assertEquals(listOf(second, first).addresses().toSet(), downloads.states(id).first().keys)
 
         page.selectSeason("Season 2")
         advanceUntilIdle()
-        page.download(DownloadChoice.ALL)
+        page.download(DownloadChoice.ALL, page.state.value.seasons.addresses)
         advanceUntilIdle()
         page.selectSeason("Season 1")
         advanceUntilIdle()
-        page.deleteDownloads()
+        page.deleteDownloads(page.state.value.seasons.addresses)
         advanceUntilIdle()
         assertEquals(setOf(laterFirst.entry.address), downloads.states(id).first().keys)
         collecting.cancel()
@@ -101,7 +101,7 @@ class SeriesSeasonsTest {
         advanceUntilIdle()
 
         assertEquals(listOf("Season 2"), page.state.value.seasons.titles)
-        page.deleteDownloads()
+        page.deleteDownloads(page.state.value.seasons.addresses)
         advanceUntilIdle()
         assertEquals(setOf(gone.entry.address), downloads.states(id).first().keys)
         collecting.cancel()
@@ -120,9 +120,27 @@ class SeriesSeasonsTest {
 
         page.selectSeason("Season 1")
         advanceUntilIdle()
-        page.download(DownloadChoice.NEXT_UNREAD)
+        page.download(DownloadChoice.NEXT_UNREAD, page.state.value.seasons.addresses)
         advanceUntilIdle()
         assertEquals(earlier.addresses().toSet(), downloads.states(id).first().keys)
+        collecting.cancel()
+    }
+
+    @Test
+    fun `a delete acts on the season its menu showed even if the selection changes before the tap (ADR 0256)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val downloads = testDownloads(folder, repository, StandardTestDispatcher(testScheduler))
+        downloads.download(id, listOf(laterFirst, second, first).addresses())
+        val page = page(SavedStateHandle(), downloads)
+        val collecting = launch { page.state.collect {} }
+        advanceUntilIdle()
+
+        val shown = page.state.value.seasons.addresses
+        page.selectSeason("Season 2")
+        advanceUntilIdle()
+        page.deleteDownloads(shown)
+        advanceUntilIdle()
+        assertEquals(setOf(laterFirst.entry.address), downloads.states(id).first().keys)
         collecting.cancel()
     }
 

@@ -292,15 +292,9 @@ class SeriesPageViewModel(
         if (state.value.downloads[entry] == null) download(id, listOf(entry)) else delete(id, entry)
     }
 
-    fun download(choice: DownloadChoice) {
-        val season = state.value.seasons.addresses
-        changeDownloads { download(id, choice, season) }
-    }
+    fun download(choice: DownloadChoice, season: Set<String>?) = changeDownloads { download(id, choice, season) }
 
-    fun deleteDownloads() {
-        val season = state.value.seasons.addresses
-        changeDownloads { if (season == null) deleteSeries(id) else delete(id, season) }
-    }
+    fun deleteDownloads(season: Set<String>?) = changeDownloads { if (season == null) deleteSeries(id) else delete(id, season) }
 
     fun selectSeason(title: String) {
         savedState[SEASON_KEY] = title

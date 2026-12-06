@@ -394,10 +394,9 @@ class AniyomiSeriesSourceTest {
         val show = Series(SeriesId(series.key, "/a/1"), "Show")
         val stored = listOf(SeriesEntry("/s/1\n/e/old", "Old", season = "Before"), SeriesEntry("/s/10\n/e/other", "Other"))
 
-        assertEquals(
-            listOf(SeriesEntry("/s/2\n/e/new", "New", season = "Two"), SeriesEntry("/s/1\n/e/old", "Old", season = "One")),
-            series.entries(show, stored).entries,
-        )
+        val partly = series.entries(show, stored)
+        assertEquals(listOf(SeriesEntry("/s/2\n/e/new", "New", season = "Two"), SeriesEntry("/s/1\n/e/old", "Old", season = "One")), partly.entries)
+        assertTrue(partly.partial)
         down = setOf("/s/1", "/s/2")
         assertFailsWith<SourceAdapterException> { series.entries(show, stored) }
         Unit

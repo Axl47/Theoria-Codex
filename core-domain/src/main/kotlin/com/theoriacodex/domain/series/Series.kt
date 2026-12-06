@@ -59,7 +59,7 @@ val SeriesEntry.title: String get() = season?.let { "$it · $name" } ?: name
 
 const val MAX_MEMO_LENGTH = 8_192
 
-data class SeriesEntries(val entries: List<SeriesEntry>, val seriesMemo: String? = null) {
+data class SeriesEntries(val entries: List<SeriesEntry>, val seriesMemo: String? = null, val partial: Boolean = false) {
     fun memoOn(series: Series): Series = seriesMemo?.let { series.copy(memo = it) } ?: series
 }
 

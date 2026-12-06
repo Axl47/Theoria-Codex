@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
+import com.theoriacodex.data.repository.PartlyListedException
 import com.theoriacodex.data.repository.SeriesUpdate
 import com.theoriacodex.data.repository.checkFollowed
 import com.theoriacodex.data.repository.switchSource
@@ -118,6 +119,22 @@ class SeriesMoveTest {
     }
 
     @Test
+    fun `a destination with a season that did not load moves nothing, deletes nothing and keeps the progress (ADR 0256)`() = runTest {
+        readOld()
+        source.chapters = listOf(SeriesEntry("/n1", "Ch. 1", 1f))
+        source.partial = true
+        val before = repository.entries(old.id)
+        var removed = false
+
+        assertTrue(runCatching { repository.switchSource(old.id, source, new) { removed = true } }.exceptionOrNull() is PartlyListedException)
+
+        assertFalse(removed)
+        assertTrue(repository.series(old.id)!!.followed)
+        assertEquals(before, repository.entries(old.id))
+        assertNull(repository.series(new.id))
+    }
+
+    @Test
     fun `progress on chapters the old source no longer lists also refuses a series without chapters (ADR 0015, 0028)`() = runTest {
         readOld()
         repository.store(old, listOf(SeriesEntry("/o4", "Chapter 4", 4f)))
@@ -150,12 +167,13 @@ class SeriesMoveTest {
 private class Listing(id: String) : SeriesSource {
     var chapters = emptyList<SeriesEntry>()
     var fails = false
+    var partial = false
     override val key = SourceKey.parseOrThrow(id)
     override val name = id
     override val language = "en"
     override suspend fun popular(page: Int) = SeriesPage(emptyList(), false)
     override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>) = popular(page)
     override suspend fun details(series: Series): Series = if (fails) throw IllegalStateException("down") else series
-    override suspend fun entries(series: Series, stored: List<SeriesEntry>) = SeriesEntries(chapters)
+    override suspend fun entries(series: Series, stored: List<SeriesEntry>) = SeriesEntries(chapters, partial = partial)
     override suspend fun media(entry: SeriesEntry) = EntryMedia.Pages(emptyList())
 }
