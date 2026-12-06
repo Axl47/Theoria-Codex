@@ -86,7 +86,6 @@ internal fun ViewerPostPagerSurface(
                 viewerGestureHandler(
                     swipe, dismissDrag, screen, controls, haptics, flingVelocity, scope, frame.uiState.controls.slideshow,
                     openNextChapter = nextPostOpener(frame.navigation.currentIndex, frame, swipe, config).takeIf { vertical && frame.reading },
-                    verticalSeries = vertical && frame.reading,
                 ),
             )
             .graphicsLayer { translationX = swipe.edgeOffset },
@@ -121,7 +120,6 @@ private fun viewerGestureHandler(
     scope: CoroutineScope,
     slideshowRunning: Boolean,
     openNextChapter: (() -> Unit)?,
-    verticalSeries: Boolean,
 ) = object : ViewerGestureHandler {
     override fun onPress() {
         if (slideshowRunning) controls.stopSlideshow()
@@ -138,10 +136,7 @@ private fun viewerGestureHandler(
         if (viewerDismissCommits(dismissDrag.progress, velocityY, flingVelocity)) controls.requestDismiss()
     }
     override fun onInfoSwipe() {
-        if (verticalSeries) {
-            openNextChapter?.invoke()
-            return
-        }
+        if (openNextChapter != null) return openNextChapter()
         controls.setInfoSheetVisible(true)
         controls.markInteraction()
     }

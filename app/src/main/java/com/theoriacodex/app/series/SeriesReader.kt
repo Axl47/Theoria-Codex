@@ -28,13 +28,11 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
-import com.theoriacodex.domain.series.missingChapters
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.seriesReadingMode
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.floor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -67,8 +65,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         forcePeek: Boolean = false,
     ): ViewerSession? {
         val stored = series.repository.series(id) ?: return null
-        val listed = series.repository.entries(id)
-        val entries = listed.readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
+        val entries = series.repository.entries(id).readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
         val start = entries.indexOfFirst { it.entry.address == entryAddress }.takeIf { it >= 0 } ?: return null
         val explicitStart = sessionId == null || forcePeek
         val trackProgress = !forcePeek && !(peekIfStarted && series.repository.hasAnyProgress(id))
@@ -89,7 +86,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                     entry.resumePageOffset()?.let { postId(entry) to ViewerPageFraction(entry.resumePageIndex(), it) }
                 }.toMap() - setOfNotNull(picked)
                 ViewerSession(
-                    posts, context, initialMediaIndices = resume, series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions, missingBefore(entries, listed, id.source)),
+                    posts, context, initialMediaIndices = resume, series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions),
                     stripMarks = marks,
                 )
             }
@@ -210,15 +207,6 @@ internal class SeriesReader(private val series: SeriesDependencies) {
 
     private suspend fun source(key: SourceKey) =
         checkNotNull(series.source(key)) { "The extension for this series is not installed" }
-}
-
-private fun missingBefore(chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>, source: SourceKey): Map<PostId, List<IntRange>> {
-    val numbers = listed.filter { it.sourceOrder >= 0 }.mapNotNullTo(sortedSetOf()) { entry ->
-        entry.entry.number?.takeIf { it.isFinite() && it == floor(it) && it >= 0f && it < Int.MAX_VALUE.toFloat() }?.toInt()
-    }
-    return chapters.zipWithNext().mapNotNull { (before, after) ->
-        missingChapters(before.entry.number, after.entry.number, numbers).takeIf { it.isNotEmpty() }?.let { PostId(source, after.entry.address) to it }
-    }.toMap()
 }
 
 private fun withPictures(marks: Map<PostId, ViewerStripMark>, posts: List<Post>, downloads: Map<String, List<ImageRef>>, lead: Int) =

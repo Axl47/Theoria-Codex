@@ -96,10 +96,11 @@ internal fun BoxScope.ViewerChromeOverlays(
     trail: ViewerTrail,
 ) {
     val selection = frame.selection
+    val navigation = frame.navigation
     val watching = frame.watching
     OpenInfoSheetForFocusedComment(comments, selection.post, frame.uiState.controls.panel == ViewerPanel.INFO, controls)
     LaunchedEffect(selection.post.id) { screen.trailForks.follow(selection.post.id) }
-    val swipingToAnotherPost = swipe.loadTarget?.let { it.postIndex != frame.navigation.currentIndex } == true
+    val swipingToAnotherPost = swipe.loadTarget?.let { it.postIndex != navigation.currentIndex } == true
     LaunchedEffect(swipingToAnotherPost) { if (swipingToAnotherPost) screen.trailForks.leave() }
     ViewerDockSaveRanking(frame, saveContext)
     val fadesWhileScrubbing = rememberViewerScrubFade(screen)
@@ -123,7 +124,6 @@ internal fun BoxScope.ViewerChromeOverlays(
     ViewerTopBarOverlay(watching, frame, screen, controls, episodeStream, config, trail, host.onAction, fadesWhileScrubbing)
     ViewerRelatedStripOverlay(frame, screen, controls, swipe, pendingPostId, relatedShelf, fadesWhileScrubbing)
     ViewerSaveFanOverlay(screen.saveFan)
-    ViewerChapterTransitionCard(frame, screen)
     if (watching && !frame.inPictureInPicture) {
         ViewerEpisodeSheets(
             streams = selection.media?.streams.orEmpty(),

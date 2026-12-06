@@ -50,8 +50,6 @@ internal class ViewerScreenState {
 
     val saveFan = ViewerSaveFanState()
 
-    val chapterTransitions = ViewerChapterTransitions()
-
     val trailForks = ViewerTrailForks()
 
     var infoSheetTarget by mutableStateOf(InfoSheetTarget.Top)

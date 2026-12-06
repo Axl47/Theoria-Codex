@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +61,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -189,17 +187,9 @@ internal fun ViewerVerticalGallery(
                 assistive = assistive,
             )
         }
-        verticalGalleryTail(frame, postPage, pageState, onOpenNext)
-    }
-}
-
-private fun LazyListScope.verticalGalleryTail(frame: ViewerFrame, postPage: Int, pageState: ViewerPageState, onOpenNext: (() -> Unit)?) {
-    val next = frame.posts.getOrNull(postPage + 1)
-    if (onOpenNext != null) {
-        val missing = (frame.uiState.series as? ViewerSeries.Reading)?.missingBefore?.get(next?.id)
-        item(key = "next") { VerticalGalleryNextCard(next, missing, Modifier.padding(bottom = viewerDockInset()), onOpenNext) }
-    } else if (frame.reading && !pageState.loadingGalleryMedia()) {
-        item(key = "end") { VerticalGalleryEndCard(Modifier.padding(bottom = viewerDockInset())) }
+        if (onOpenNext != null) {
+            item(key = "next") { VerticalGalleryNextCard(frame.posts.getOrNull(postPage + 1), Modifier.padding(bottom = viewerDockInset()), onOpenNext) }
+        }
     }
 }
 
@@ -442,15 +432,7 @@ internal fun visiblePartShift(pageOffset: Int, pageSize: Int, viewportStart: Int
 }
 
 @Composable
-private fun VerticalGalleryEndCard(modifier: Modifier) {
-    Text(
-        "No next chapter", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp), textAlign = TextAlign.Center,
-    )
-}
-
-@Composable
-private fun VerticalGalleryNextCard(next: Post?, missing: List<IntRange>?, modifier: Modifier, onOpen: () -> Unit) {
+private fun VerticalGalleryNextCard(next: Post?, modifier: Modifier, onOpen: () -> Unit) {
     next ?: return
     val context = LocalContext.current
     val location = next.preview.localPath ?: next.preview.url
@@ -466,10 +448,9 @@ private fun VerticalGalleryNextCard(next: Post?, missing: List<IntRange>?, modif
         Column(Modifier.weight(1f)) {
             Text("Next", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
             Text(
-                next.chapterLabel(), color = Color.White, style = MaterialTheme.typography.titleSmall,
+                next.title ?: next.id.source.displayName(), color = Color.White, style = MaterialTheme.typography.titleSmall,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            missing?.let { Text(it.missingChaptersLabel(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium) }
         }
     }
 }

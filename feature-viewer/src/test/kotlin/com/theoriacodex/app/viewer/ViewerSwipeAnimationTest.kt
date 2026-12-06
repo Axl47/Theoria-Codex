@@ -124,24 +124,6 @@ class ViewerSwipeAnimationTest {
         assertEquals(0, compose.onNodeWithContentDescription("Media actions").fetchSemanticsNode().positionInRoot.x.toInt())
     }
 
-    @Test fun `two TalkBack page turns during one settle advance two pages (ADR 0254)`() {
-        val image = ImageRef(url = null, localPath = "/missing/swipe.jpg", mime = "image/jpeg")
-        val post = slidePosts(gallery = true).first().copy(media = List(4) { image.copy(localPath = "/missing/page-$it.jpg") })
-        val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("swipe"), listOf(post), requiresResolution = { false }))
-        setSlideContent(state, ViewerReturnTransition(), post, listOf(post), related = false, inverted = false)
-        compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
-        fun turnNext() = compose.runOnIdle {
-            compose.onNodeWithContentDescription("Media actions").fetchSemanticsNode()
-                .config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].first { it.label == "Next page" }.action()
-        }
-        turnNext()
-        compose.mainClock.advanceTimeBy(32)
-        turnNext()
-        compose.mainClock.advanceTimeBy(800)
-        compose.runOnIdle { assertEquals(2, state.value.currentPage?.selectedMediaIndex) }
-    }
-
     @Test fun `a long pull closes the viewer and a short one returns`() {
         val posts = slidePosts(gallery = false)
         val actions = mutableListOf<com.theoriacodex.app.viewer.state.ViewerAction>()

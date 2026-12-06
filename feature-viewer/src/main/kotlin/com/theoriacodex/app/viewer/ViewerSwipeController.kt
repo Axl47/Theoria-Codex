@@ -27,7 +27,6 @@ internal class ViewerSwipeContext(
     val commit: (PostId, mediaIndex: Int) -> Unit,
     val onLeave: () -> Unit,
     val onLimit: () -> Unit,
-    val onBlocked: (origin: ViewerHorizontalSwipeTarget, ViewerHorizontalSwipeDirection) -> Unit,
     val flingVelocity: Float,
 )
 
@@ -72,20 +71,15 @@ internal class ViewerSwipeController(
             pendingOrigin = null
             return
         }
-        baseline = commitCaught(caught)
-        dragging = true
-    }
-
-    private fun commitCaught(caught: Settle): Float {
         settleJob?.cancel()
         settle = null
         settling = false
-        val displacement = displacementFrom(caught.target)
+        baseline = displacementFrom(caught.target)
         if (caught.commits) {
             context.commit(caught.postId, caught.target.mediaIndex)
             pendingOrigin = Origin(caught.postId, caught.target.mediaIndex)
         }
-        return displacement
+        dragging = true
     }
 
     private fun displacementFrom(target: ViewerHorizontalSwipeTarget): Float {
@@ -126,7 +120,6 @@ internal class ViewerSwipeController(
             displacement, rawDisplacement * sign, velocity, pager.viewerPageExtent(), current.flingVelocity, pager.viewerCommitFraction(),
         )
         val target = direction?.let { current.target(origin, it) }
-        if (direction != null && target == null) current.onBlocked(origin, direction)
         settleTo(target ?: origin, -velocity, commits = target != null)
     }
 
@@ -137,12 +130,10 @@ internal class ViewerSwipeController(
     fun navigateTo(target: ViewerHorizontalSwipeTarget) = settleTo(target, 0f, commits = true)
 
     fun turn(direction: ViewerHorizontalSwipeDirection) {
-        settle?.let { commitCaught(it) }
         val origin = origin()
         val target = context.target(origin, direction)
         if (target != null) return navigateTo(target)
         context.onLimit()
-        context.onBlocked(origin, direction)
     }
 
     fun reset() {
