@@ -388,7 +388,13 @@ class AniyomiSeriesSourceTest {
         val source = ServerSource(
             details = { SAnime.create().apply { fetch_type = FetchType.Seasons } },
             seasons = listOf(season("/s/1", "One", 1.0), season("/s/2", "Two", 2.0)),
-            episodesOf = { season -> if (season.url in down) throw IOException("down") else listOf(SEpisode.create().apply { url = "/e/new"; name = "New" }) },
+            episodesOf = { season ->
+                when {
+                    season.url !in down -> listOf(SEpisode.create().apply { url = "/e/new"; name = "New" })
+                    season.url == "/s/2" -> throw HostUnavailableException("checked.example", HostOutageKind.CHALLENGE)
+                    else -> throw IOException("down")
+                }
+            },
         )
         val series = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
         val show = Series(SeriesId(series.key, "/a/1"), "Show")
@@ -398,8 +404,14 @@ class AniyomiSeriesSourceTest {
         assertEquals(listOf(SeriesEntry("/s/2\n/e/new", "New", season = "Two"), SeriesEntry("/s/1\n/e/old", "Old", season = "One")), partly.entries)
         assertTrue(partly.partial)
         down = setOf("/s/1", "/s/2")
-        assertFailsWith<SourceAdapterException> { series.entries(show, stored) }
-        Unit
+        assertTrue(assertFailsWith<SourceAdapterException> { series.entries(show, stored) }.isBrowserCheck())
+        val blankSeasons = ServerSource(
+            details = { SAnime.create().apply { fetch_type = FetchType.Seasons } },
+            seasons = listOf(season("", "Blank", 1.0), season(" ", "Blank too", 2.0)),
+            episodes = listOf(SEpisode.create().apply { url = "/e/1"; name = "E" }),
+        )
+        val blank = AniyomiSeriesSource(blankSeasons, HostServices(ExtensionImages()))
+        assertTrue(runCatching { blank.entries(Series(SeriesId(blank.key, "/a/2"), "Other"), emptyList()) }.isFailure)
     }
 
     @Test

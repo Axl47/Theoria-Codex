@@ -63,9 +63,14 @@ class AniyomiSeriesSource internal constructor(
         val labels = uniqueLabels(seasons.map { runCatching { it.title }.getOrDefault("") }) { "Season $it" }
         val failures = mutableListOf<Throwable>()
         val entries = seasons.zip(labels).sortedByDescending { it.first.season_number }.flatMap { (season, label) ->
-            runCatchingExceptionsPreservingCancellation { calls.calling { episodes(series, season, label) } }.getOrElse { error ->
+            runCatchingExceptionsPreservingCancellation {
+                calls.calling {
+                    check(season.url.isNotBlank()) { "A season has no address" }
+                    episodes(series, season, label)
+                }
+            }.getOrElse { error ->
                 failures += error
-                val prefix = runCatching { season.url }.getOrNull()?.plus(SEASON_SEPARATOR) ?: return@getOrElse emptyList()
+                val prefix = runCatching { season.url }.getOrNull()?.takeIf(String::isNotBlank)?.plus(SEASON_SEPARATOR) ?: return@getOrElse emptyList()
                 stored.filter { it.address.startsWith(prefix) }.map { it.copy(season = label) }
             }
         }

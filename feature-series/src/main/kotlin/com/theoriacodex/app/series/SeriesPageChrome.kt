@@ -261,7 +261,7 @@ private fun SeriesTopBarSearchRow(
 }
 
 @Composable
-private fun SeriesDownloadMenu(
+internal fun SeriesDownloadMenu(
     state: SeriesPageState,
     onDownload: (DownloadChoice, Set<String>?) -> Unit,
     onDeleteDownloads: (Set<String>?) -> Unit,
@@ -276,7 +276,9 @@ private fun SeriesDownloadMenu(
         }) {
             Icon(Icons.Outlined.Download, contentDescription = DOWNLOAD)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        val current = state.seasons.addresses
+        LaunchedEffect(current) { if (season != current) open = false }
+        DropdownMenu(expanded = open && season == current, onDismissRequest = { open = false }) {
             fun choose(action: () -> Unit) {
                 open = false
                 action()
