@@ -48,7 +48,7 @@ class UnitsTest {
     @Test fun `a comeback from either member makes the unit a comeback`() {
         val a = profile(SourceKey.PIXIV, "1")
         val b = profile(SourceKey.DANBOORU, "2")
-        val back = NewPostMarks().checked(listOf("p"), 0L).checked(listOf("n", "p"), 1L).announced(1L)
+        val back = NewPostMarks().checked(listOf("p"), 0L).checked(listOf("n", "p"), 1L).let { it.announced(it.unannouncedPostIds.toSet()) }
             .checked(listOf("m", "n", "p"), 100 * day)
         val unit = creatorUnits(listOf(follow(a, "ma"), follow(b, "mb", back)), listOf(listOf(a, b))).single()
         assertTrue(unit.comeback)

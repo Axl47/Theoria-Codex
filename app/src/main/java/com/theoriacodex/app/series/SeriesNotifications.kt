@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.R
+import com.theoriacodex.app.checks.canPostOn
 import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.data.repository.ChapterName
 import com.theoriacodex.data.repository.DrainProgress
@@ -39,13 +40,13 @@ internal suspend fun notifySeriesUpdates(context: Context, updates: List<SeriesU
     val manager = context.getSystemService(NotificationManager::class.java)
     if (updates.isEmpty() || !manager.areNotificationsEnabled()) return emptySet()
     val credited = LinkedHashSet<SeriesId>()
-    for ((index, update) in updates.take(MAX_SERIES_NOTIFICATIONS_PER_PASS).withIndex()) {
+    for ((index, update) in updates.withIndex()) {
         val tag = update.series.id.toString()
         val replacing = manager.activeNotifications.any { it.id == SERIES_NOTIFICATION_ID && it.tag == tag }
         if (!replacing && manager.activeNotifications.size >= ACTIVE_NOTIFICATION_GUARD) continue
         if (index > 0) delay(POST_SPACING_MS)
         postPrivately(context, tag, SERIES_NOTIFICATION_ID) { locked -> postSeriesUpdate(context, manager, update, locked) }
-        if (manager.activeNotifications.any { it.id == SERIES_NOTIFICATION_ID && it.tag == tag && it.notification.channelId == NEW_CHAPTERS_CHANNEL }) credited += update.series.id
+        if (manager.canPostOn(NEW_CHAPTERS_CHANNEL)) credited += update.series.id
     }
     if (credited.isNotEmpty()) postPrivately(context, null, SUMMARY_NOTIFICATION_ID) { postSeriesSummary(context, manager) }
     return credited

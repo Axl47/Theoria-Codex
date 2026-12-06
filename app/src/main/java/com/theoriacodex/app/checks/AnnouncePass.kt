@@ -46,7 +46,7 @@ internal class AnnouncePass(
                 seenAlerts = current
                 unitsOf(current).also { live = it }.units
             },
-            post = { units -> post(units, live.series, seenAlerts) },
+            post = { units -> post(units, live, seenAlerts, now) },
             consume = { units -> consume(units, live.pending) },
         )
         reconcileSkipped(now)
@@ -54,9 +54,11 @@ internal class AnnouncePass(
 
     private suspend fun post(
         units: List<CheckedUnit>,
-        seriesInputs: Map<CheckUnitId, SeriesCheckInput>,
+        live: LiveUnits,
         alerts: Map<CheckUnitId, UnitAlert>,
+        now: Long,
     ): Set<CheckUnitId> {
+        val seriesInputs = live.series
         val (series, posts) = units.partition { it.kind == CheckUnitKind.SERIES }
         val credited = HashSet<CheckUnitId>()
         if (series.isNotEmpty()) {
@@ -72,14 +74,23 @@ internal class AnnouncePass(
             val ids = notifySeriesUpdates(context, updates)
             credited += series.filter { unit -> seriesInputs[unit.id]?.id in ids }.map { it.id }
         }
-        if (posts.isNotEmpty()) credited += postNewPosts(context, posts)
+        if (posts.isNotEmpty()) {
+            val thisPass = posts.mapTo(HashSet()) { it.id }
+            val carried = live.units.filter { unit ->
+                unit.kind != CheckUnitKind.SERIES && unit.id !in thisPass && unit.unread > 0 &&
+                    UnitAlertRules.effective(alerts[unit.id], unit.witness).pending > 0 && !UnitAlertRules.skipped(unit, alerts[unit.id], now)
+            }
+            credited += postNewPosts(context, posts, carried)
+        }
         return credited
     }
 
-    private suspend fun consume(units: List<CheckedUnit>, pending: Map<String, Set<String>>) {
-        val creators = units.filter { it.kind == CheckUnitKind.CREATOR }.flatMap { it.members }.associate { it.key to pending[it.key].orEmpty() }
+    private suspend fun consume(units: List<CheckedUnit>, pending: Map<CheckUnitId, Set<String>>) {
+        val creators = units.filter { it.kind == CheckUnitKind.CREATOR }.flatMap { it.members }
+            .associate { it.key to pending[CheckUnitId("creator:${it.key}")].orEmpty() }
         if (creators.isNotEmpty()) CreatorFollowsRepository(settings).markAnnounced(creators)
-        val searches = units.filter { it.kind == CheckUnitKind.SEARCH }.associate { it.members.single().key to pending[it.members.single().key].orEmpty() }
+        val searches = units.filter { it.kind == CheckUnitKind.SEARCH }
+            .associate { it.members.single().key to pending[CheckUnitId("search:${it.members.single().key}")].orEmpty() }
         if (searches.isNotEmpty()) {
             uiRestore.updateSavedSearchNewPosts { state ->
                 state.copy(marks = state.marks.mapValues { (id, marks) -> searches[id]?.let(marks::announced) ?: marks })

@@ -11,7 +11,7 @@ data class SeriesCheckInput(
     val arrivals: List<SeriesArrival>,
 )
 
-fun seriesUnitId(id: SeriesId): CheckUnitId = CheckUnitId("series:$id")
+fun seriesUnitId(id: SeriesId): CheckUnitId = CheckUnitId("series:${id.source.id}:${id.address}")
 
 fun seriesUnits(inputs: List<SeriesCheckInput>, alerts: Map<CheckUnitId, UnitAlert>): List<CheckedUnit> =
     inputs.map { input ->

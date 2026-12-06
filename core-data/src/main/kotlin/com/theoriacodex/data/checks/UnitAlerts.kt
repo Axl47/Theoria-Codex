@@ -27,12 +27,11 @@ class UnitAlerts(private val store: UnitAlertStore) {
         val units = live(stored)
         val effective = units.associate { it.id to UnitAlertRules.effective(stored[it.id], it.witness) }
         val unannounced = units.filter { it.unannounced }
-        val caughtUp = unannounced.filter { it.unread == 0 }
-        val due = unannounced.filter { it.unread > 0 }
+        val due = unannounced
         val notify = due.filter { it.comeback || !UnitAlertRules.ignored(effective.getValue(it.id), now) }
         val silent = due - notify.toSet()
         val credited = if (notify.isEmpty()) emptySet() else post(notify.sortedByDescending { it.comeback }).intersect(notify.mapTo(HashSet()) { it.id })
-        val consumed = caughtUp + silent + notify.filter { it.id in credited }
+        val consumed = silent + notify.filter { it.id in credited }
         val comebacks = notify.filter { it.comeback && it.id in credited }.mapTo(HashSet()) { it.id }
         if (comebacks.isNotEmpty()) writeCounters(units, now, comebacks, emptySet())
         if (consumed.isNotEmpty()) consume(consumed)

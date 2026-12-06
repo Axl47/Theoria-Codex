@@ -76,7 +76,7 @@ class UnitAlertsOracleTest {
                             post = { units -> posted += units; if (mode == 0) emptySet() else units.mapTo(HashSet()) { it.id } },
                             consume = { units ->
                                 consumedThrough = units.single().unannouncedThrough
-                                follow = follow.withMarks(follow.marks.announced(consumedThrough ?: 0L))
+                                follow = follow.withMarks(follow.marks.announced(follow.unannouncedPostIds.toSet()))
                             },
                         )
                         val hasEvidence = oracle.unannounced.any { it !in oracle.seen }

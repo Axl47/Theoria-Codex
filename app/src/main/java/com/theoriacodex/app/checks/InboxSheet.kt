@@ -21,11 +21,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.ui.AppRoute
@@ -57,9 +61,9 @@ internal fun InboxSheet(shell: TheoriaShell, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val units by remember(container) { container.observeUnits() }.collectAsStateWithLifecycle(null)
-    val alerts by remember(container) { container.data.unitAlerts.observe() }.collectAsStateWithLifecycle(emptyMap())
+    var skippedOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { cancelSkipped(context) }
-    val rows = units?.let { inboxRows(it.units, alerts, System.currentTimeMillis()) }.orEmpty()
+    val rows = units?.let { inboxRows(it.units, it.alerts, System.currentTimeMillis()) }.orEmpty()
     val (skipped, fresh) = rows.partition { it.skipped }
     fun open(unit: CheckedUnit) = scope.launch {
         val destination: (() -> Unit)? = when (unit.kind) {
@@ -79,9 +83,14 @@ internal fun InboxSheet(shell: TheoriaShell, onDismiss: () -> Unit) {
             items(fresh, key = { it.unit.id.value }) { row -> InboxItem(row, onClick = { open(row.unit) }) }
             if (skipped.isNotEmpty()) {
                 item("skipped-heading") {
-                    Text("Skipped (${skipped.size})", Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Skipped (${skipped.size})",
+                        Modifier.fillMaxWidth().clickable { skippedOpen = !skippedOpen }.padding(horizontal = 16.dp, vertical = 12.dp)
+                            .semantics { stateDescription = if (skippedOpen) "Expanded" else "Collapsed" },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                 }
-                items(skipped, key = { it.unit.id.value }) { row ->
+                if (skippedOpen) items(skipped, key = { it.unit.id.value }) { row ->
                     InboxItem(row, onClick = { open(row.unit) }) {
                         TextButton(onClick = { scope.launch { container.data.unitAlerts.engage(row.unit.id) } }) { Text("Resume updates") }
                     }

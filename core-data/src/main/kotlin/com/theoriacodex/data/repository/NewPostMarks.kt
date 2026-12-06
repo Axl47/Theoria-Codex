@@ -43,9 +43,6 @@ data class NewPostMarks(
         )
     }
 
-    fun announced(through: Long): NewPostMarks =
-        if (unannouncedPostIds.isNotEmpty() && (addedAtEpochMs ?: 0L) <= through) copy(unannouncedPostIds = emptyList(), comeback = false) else this
-
     fun announced(ids: Set<String>): NewPostMarks {
         val remaining = unannouncedPostIds.filter { it !in ids }
         val next = copy(unannouncedPostIds = remaining)
@@ -55,7 +52,8 @@ data class NewPostMarks(
     fun seen(shown: (String) -> Boolean = { true }): NewPostMarks = including(latestPostIds.filter(shown))
 
     fun including(ids: Collection<String>): NewPostMarks {
-        val seen = (ids + seenPostIds).distinct()
+        val already = seenPostIds.toHashSet()
+        val seen = (ids.filter { it !in already } + seenPostIds).distinct()
         val excess = seen.size - MAX_NEW_POST_MARK_IDS
         if (excess <= 0) return copy(seenPostIds = seen)
         val current = latestPostIds.toSet()

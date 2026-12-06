@@ -60,8 +60,10 @@ class RoomSeriesRepository(
     override fun observeCheckInputs(): Flow<List<SeriesCheckInput>> = dao.observeArrivals()
         .map { rows ->
             rows.groupBy { it.source to it.address }.map { (key, group) ->
-                val arrivals = group.mapNotNull { row -> row.firstSeenAtEpochMs?.let { SeriesArrival(it, row.read == true) } }
-                SeriesCheckInput(SeriesId(SourceKey.parseOrThrow(key.first), key.second), group.first().title, arrivals.count { it.read }, arrivals)
+                val arrivals = group.mapNotNull { row ->
+                    row.firstSeenAtEpochMs?.let { SeriesArrival(it, row.read == true || (row.sourceOrder ?: 0) < 0) }
+                }
+                SeriesCheckInput(SeriesId(SourceKey.parseOrThrow(key.first), key.second), group.first().title, group.count { it.read == true }, arrivals)
             }
         }
         .distinctUntilChanged().flowOn(Dispatchers.Default)

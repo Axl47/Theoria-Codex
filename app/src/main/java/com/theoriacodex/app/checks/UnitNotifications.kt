@@ -25,28 +25,31 @@ private const val SKIPPED_COUNT_EXTRA = "skipped_count"
 
 internal val INBOX_URI: Uri = Uri.parse("theoriacodex://inbox")
 
-internal suspend fun postNewPosts(context: Context, units: List<CheckedUnit>): Set<CheckUnitId> {
+internal suspend fun postNewPosts(context: Context, units: List<CheckedUnit>, carried: List<CheckedUnit> = emptyList()): Set<CheckUnitId> {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (units.isEmpty() || !manager.areNotificationsEnabled()) return emptySet()
     manager.createNotificationChannel(NotificationChannel(NEW_POSTS_CHANNEL, "New posts", NotificationManager.IMPORTANCE_DEFAULT))
+    if (!manager.canPostOn(NEW_POSTS_CHANNEL)) return emptySet()
     val ordered = units.sortedByDescending { it.comeback }
+    val named = ordered + carried.filter { carriedUnit -> manager.shows(NEW_POSTS_NOTIFICATION_ID, NEW_POSTS_CHANNEL) && ordered.none { it.id == carriedUnit.id } }
     postPrivately(context, null, NEW_POSTS_NOTIFICATION_ID) { locked ->
         val builder = inboxNotification(context, NEW_POSTS_CHANNEL).setContentTitle("New posts")
         if (!locked) {
-            val names = ordered.take(NEW_POSTS_NAMED).map { it.title.ellipsized() }
-            val more = ordered.size - names.size
+            val names = named.take(NEW_POSTS_NAMED).map { it.title.ellipsized() }
+            val more = named.size - names.size
             val lines = if (more > 0) names + "+$more more" else names
             builder.setContentText(lines.joinToString(", ")).setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
         }
         manager.notify(NEW_POSTS_NOTIFICATION_ID, builder.build())
     }
-    return if (manager.shows(NEW_POSTS_NOTIFICATION_ID, NEW_POSTS_CHANNEL)) ordered.mapTo(HashSet()) { it.id } else emptySet()
+    return ordered.mapTo(HashSet()) { it.id }
 }
 
 internal suspend fun postSkipped(context: Context, members: List<CheckedUnit>): Boolean {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return false
     manager.createNotificationChannel(NotificationChannel(SKIPPED_CHANNEL, "Skipped updates", NotificationManager.IMPORTANCE_LOW))
+    if (!manager.canPostOn(SKIPPED_CHANNEL)) return false
     postPrivately(context, null, SKIPPED_NOTIFICATION_ID) { locked ->
         val builder = inboxNotification(context, SKIPPED_CHANNEL)
         if (locked) builder.setContentTitle("Skipped updates")
@@ -61,8 +64,11 @@ internal suspend fun postSkipped(context: Context, members: List<CheckedUnit>): 
         }
         manager.notify(SKIPPED_NOTIFICATION_ID, builder.build())
     }
-    return manager.shows(SKIPPED_NOTIFICATION_ID, SKIPPED_CHANNEL)
+    return true
 }
+
+internal fun NotificationManager.canPostOn(channel: String): Boolean =
+    areNotificationsEnabled() && getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
 
 private fun NotificationManager.shows(id: Int, channel: String): Boolean =
     activeNotifications.any { it.id == id && it.tag == null && it.notification.channelId == channel }

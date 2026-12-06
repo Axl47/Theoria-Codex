@@ -77,8 +77,8 @@ interface SeriesRepository {
 
     fun observeCheckInputs(): Flow<List<SeriesCheckInput>> = observeFollowed().map { followed ->
         followed.map { item ->
-            val stored = entries(item.series.id).filter { it.sourceOrder >= 0 }
-            SeriesCheckInput(item.series.id, item.series.title, stored.count { it.read }, stored.map { SeriesArrival(it.firstSeenAtEpochMs, it.read) })
+            val stored = entries(item.series.id)
+            SeriesCheckInput(item.series.id, item.series.title, stored.count { it.read }, stored.map { SeriesArrival(it.firstSeenAtEpochMs, it.read || it.sourceOrder < 0) })
         }
     }
 

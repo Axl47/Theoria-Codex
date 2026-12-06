@@ -23,10 +23,9 @@ import kotlinx.coroutines.flow.map
 internal class LiveUnits(
     val units: List<CheckedUnit>,
     val series: Map<CheckUnitId, SeriesCheckInput>,
-    val pending: Map<String, Set<String>> = emptyMap(),
+    val pending: Map<CheckUnitId, Set<String>> = emptyMap(),
+    val alerts: Map<CheckUnitId, UnitAlert> = emptyMap(),
 )
-
-internal fun creatorUnitsOf(follows: List<FollowedCreator>) = creatorUnits(follows)
 
 internal fun buildUnits(
     inputs: List<SeriesCheckInput>,
@@ -35,9 +34,11 @@ internal fun buildUnits(
     marks: SavedSearchNewPosts,
     alerts: Map<CheckUnitId, UnitAlert>,
 ): LiveUnits = LiveUnits(
-    seriesUnits(inputs, alerts) + creatorUnitsOf(creators) + searchUnits(searches, marks.marks),
+    seriesUnits(inputs, alerts) + creatorUnits(creators) + searchUnits(searches, marks.marks),
     inputs.associateBy { seriesUnitId(it.id) },
-    creators.associate { it.membershipId to it.unannouncedPostIds.toSet() } + searches.associate { it.id to marks.marks[it.id]?.unannouncedPostIds.orEmpty().toSet() },
+    creators.associate { CheckUnitId("creator:${it.membershipId}") to it.unannouncedPostIds.toSet() } +
+        searches.associate { CheckUnitId("search:${it.id}") to marks.marks[it.id]?.unannouncedPostIds.orEmpty().toSet() },
+    alerts,
 )
 
 internal suspend fun TheoriaAppContainer.liveUnits(alerts: Map<CheckUnitId, UnitAlert>): LiveUnits = buildUnits(
@@ -65,5 +66,5 @@ internal fun TheoriaAppContainer.observeUnitIds(): Flow<List<CheckedUnit>> = com
 ) { ids, creators, searches ->
     val placeholders = ids.map { SeriesCheckInput(it, "", 0, emptyList()) }
     val alerts = ids.associate { seriesUnitId(it) to UnitAlert(baselineAt = 0L) }
-    seriesUnits(placeholders, alerts) + creatorUnitsOf(creators) + searchUnits(searches, emptyMap())
+    seriesUnits(placeholders, alerts) + creatorUnits(creators) + searchUnits(searches, emptyMap())
 }.distinctUntilChangedBy { units -> units.map { it.id } }

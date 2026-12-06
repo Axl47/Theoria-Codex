@@ -153,4 +153,20 @@ class AnnouncePassTest {
         assertTrue(showing().single().second.text().contains("+92 more"))
         assertEquals(100, alerts.observe().first().values.count { it.pending == 1 })
     }
+
+    @Test
+    fun `an aggregate that is still showing keeps naming creators announced earlier that are still unread (ADR 0250)`() = runBlocking {
+        lock(false)
+        val other = CreatorProfile(SourceKey.PIXIV, "Other Artist", "2", uploadsQuery = "user:2")
+        creators.follow(artist, listOf(post("seed")))
+        creators.follow(other, listOf(post("seed2")))
+        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
+        val follows = settings.observeSettings().first().followedCreators.associateBy { it.creator.profileId }
+        creators.recordChecks(mapOf(follows.getValue("1").membershipId to listOf(post("a1"), post("seed"))), day)
+        pass.run(day)
+        creators.recordChecks(mapOf(follows.getValue("2").membershipId to listOf(post("b1"), post("seed2"))), 2 * day)
+        pass.run(2 * day)
+        val text = showing().single().second.text()
+        assertTrue(text.contains("Other Artist") && text.contains("Private Artist"))
+    }
 }

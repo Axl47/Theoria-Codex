@@ -10,18 +10,21 @@ public final class SeriesArrivalRow {
     @NonNull @ColumnInfo(name = "title") public final String title;
     @Nullable @ColumnInfo(name = "first_seen_at_epoch_ms") public final Long firstSeenAtEpochMs;
     @Nullable @ColumnInfo(name = "is_read") public final Boolean read;
+    @Nullable @ColumnInfo(name = "source_order") public final Integer sourceOrder;
 
     public SeriesArrivalRow(
             @NonNull String source,
             @NonNull String address,
             @NonNull String title,
             @Nullable Long firstSeenAtEpochMs,
-            @Nullable Boolean read
+            @Nullable Boolean read,
+            @Nullable Integer sourceOrder
     ) {
         this.source = source;
         this.address = address;
         this.title = title;
         this.firstSeenAtEpochMs = firstSeenAtEpochMs;
         this.read = read;
+        this.sourceOrder = sourceOrder;
     }
 }

@@ -610,6 +610,21 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
+    fun `a chapter the source stops listing keeps its stamp and its read count in the check inputs (ADR 0250)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        repository.setFollowed(id, true)
+        repository.recordProgress(id, "/c/1", position = 2, length = 2)
+        val before = repository.observeCheckInputs().first().single()
+
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2")))
+
+        val after = repository.observeCheckInputs().first().single()
+        assertEquals(before.readCount, after.readCount)
+        assertEquals(2, after.arrivals.size)
+        assertEquals(1, after.arrivals.count { !it.read })
+    }
+
+    @Test
     fun `the check inputs and ids of followed series come from narrow queries and ignore unfollowed ones (ADR 0013)`() = runTest {
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         val other = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/b"), "Other")
