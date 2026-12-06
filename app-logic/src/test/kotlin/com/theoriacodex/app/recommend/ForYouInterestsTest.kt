@@ -58,7 +58,7 @@ class ForYouInterestsTest {
             .merge(history(SourceKey.DANBOORU, mapOf("blush" to 15), watched = mapOf("blush" to 5L)))
         val interests = ForYouInterests.prepare(SourceKey.GELBOORU, List(15) { listOf("blush", "miku") }, affinity).pick()
         assertEquals(listOf(listOf("miku")), interests.map { it.tags })
-        val chosen = ForYouInterests.prepare(SourceKey.GELBOORU, List(15) { listOf("blush", "miku") }, affinity.copy(explicit = setOf("blush"))).pick()
+        val chosen = ForYouInterests.prepare(SourceKey.GELBOORU, List(15) { listOf("blush", "miku") }, affinity.copy(standing = setOf("blush"))).pick()
         assertEquals(listOf(listOf("miku")), chosen.map { it.tags })
     }
 
@@ -70,7 +70,7 @@ class ForYouInterestsTest {
 
     @Test fun `a higher score leads a tag that is liked more (ADR 0071)`() {
         val documents = List(2) { listOf("alpha") } + List(3) { listOf("beta") }
-        val affinity = TagAffinityInputs(interest = mapOf("alpha" to 10.0, "beta" to 4.0))
+        val affinity = TagAffinityInputs(keptInterest = mapOf("alpha" to 10.0, "beta" to 4.0))
         val interests = ForYouInterests.prepare(SourceKey.GELBOORU, documents, affinity).pick()
         assertEquals(listOf(listOf("alpha"), listOf("beta")), interests.map { it.tags })
     }
@@ -114,7 +114,7 @@ class ForYouInterestsTest {
     }
 
     @Test fun `a saved tag leads a lane without any Like carrying it (ADR 0071)`() {
-        val affinity = TagAffinityInputs(interest = mapOf("fox ears" to EXPLICIT_WEIGHT), explicit = setOf("fox ears"))
+        val affinity = TagAffinityInputs(standing = setOf("fox ears"))
         assertEquals(listOf(listOf("fox_ears")), ForYouInterests.prepare(SourceKey.GELBOORU, emptyList(), affinity).pick().map { it.tags })
     }
 
@@ -173,7 +173,7 @@ class ForYouPictureInterestsTest {
         )
         assertTrue(TagAffinityInputs(pictures = evidence).pictureAffinity(source, "cat ears", "cat_ears").proven)
         assertFalse(TagAffinityInputs(pictures = evidence).pictureAffinity(source, "3d", "3d").proven)
-        val chosen = TagAffinityInputs(interest = mapOf("3d" to EXPLICIT_WEIGHT), explicit = setOf("3d"), pictures = evidence)
+        val chosen = TagAffinityInputs(standing = setOf("3d"), pictures = evidence)
         assertTrue(chosen.affinity(source, "3d").proven)
     }
 
@@ -188,7 +188,7 @@ class ForYouPictureInterestsTest {
             ),
             baseRates = mapOf("cat ears" to 0.05),
         )
-        val evidence = PictureEvidence.of(setOf(kept, keptToo, PostId(SourceKey.DANBOORU, "unanalysed")), index)
+        val evidence = PictureEvidence.of(setOf(kept, keptToo, PostId(SourceKey.DANBOORU, "unanalysed")).associateWith { 1.0 }, index)
         assertEquals(2, evidence.kept)
         assertEquals(setOf("cat ears"), evidence.keptByTag.keys)
         assertEquals(1.4, evidence.keptByTag.getValue("cat ears"), 1e-6)
@@ -223,20 +223,21 @@ private fun laneFixture() = ForYouInterests.prepare(
 )
 
 private fun history(source: SourceKey, kept: Map<String, Int>, watched: Map<String, Long>) = TagAffinityInputs(
-    interest = kept.mapValues { it.value.toDouble() },
+    keptInterest = kept.mapValues { it.value.toDouble() },
     watchedByTag = mapOf(source to watched), watchedBySource = mapOf(source to 100L),
     keptByTag = mapOf(source to kept), keptBySource = mapOf(source to 30),
 )
 
 private fun TagAffinityInputs.merge(other: TagAffinityInputs) = copy(
-    interest = interest + other.interest,
+    keptInterest = keptInterest + other.keptInterest,
     watchedByTag = watchedByTag + other.watchedByTag, watchedBySource = watchedBySource + other.watchedBySource,
     keptByTag = keptByTag + other.keptByTag, keptBySource = keptBySource + other.keptBySource,
+    keptRecency = keptRecency + other.keptRecency,
 )
 
 private fun likedOnly(documents: List<List<String>>): TagAffinityInputs {
     val counts = documents.flatMap { tags -> tags.map(::normalizeMatchToken).distinct() }.groupingBy { it }.eachCount()
-    return TagAffinityInputs(likedCounts = counts, likes = documents.size, interest = counts.mapValues { it.value.toDouble() })
+    return TagAffinityInputs(likedCounts = counts, likes = documents.size, keptInterest = counts.mapValues { it.value.toDouble() })
 }
 
 private class CountingRandom : Random() {

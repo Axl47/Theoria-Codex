@@ -13,7 +13,13 @@ import com.theoriacodex.data.repository.repositoryTestPost
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.CodexItem
 import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import kotlin.math.pow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -120,6 +126,10 @@ class SharedTagAffinityTest {
                 if (codexIds.any { ProfileLibraryIds.belongsTo(it, main) }) delay(5_000)
                 emitAll(inner.observeLibraryPosts(codexIds))
             }
+            override fun observeLibrarySaveDates(codexIds: Set<String>) = flow {
+                if (codexIds.any { ProfileLibraryIds.belongsTo(it, main) }) delay(5_000)
+                emitAll(inner.observeLibrarySaveDates(codexIds))
+            }
         }
         val affinity = share(settings, slowForMain)
         backgroundScope.launch { affinity.latest.collect {} }
@@ -162,6 +172,57 @@ class SharedTagAffinityTest {
         assertTrue("moth" in affinity.forProfile(main).interest)
     }
 
+    @Test
+    fun `searches keep the day they were made, so a repeated search lapses once it is old`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val main = settings.observeSettings().first().activeProfileId
+        val searchedAt = Instant.parse("2026-06-01T12:00:00Z")
+        val statistics = InMemoryStatisticsRepository(clock = Clock.fixed(searchedAt, ZoneOffset.UTC))
+        repeat(2) { statistics.recordSearch(main, setOf(SourceKey.GELBOORU), setOf(SearchTerm("wolf"))) }
+        fun explicitAfter(days: Long) = async {
+            share(settings, InMemoryCodexRepository(), statistics = statistics, now = searchedAt.plus(days, ChronoUnit.DAYS).toEpochMilli())
+                .forProfile(main).explicit
+        }
+
+        val fresh = explicitAfter(1)
+        val stale = explicitAfter(200)
+        runCurrent()
+
+        assertEquals(setOf("wolf"), fresh.await())
+        assertEquals(emptySet<String>(), stale.await())
+    }
+
+    @Test
+    fun `Codex posts weigh by their latest save, and a liked post saved later weighs by that save`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val main = settings.observeSettings().first().activeProfileId
+        val now = Instant.parse("2026-06-01T12:00:00Z").toEpochMilli()
+        val old = now - 200 * DAY_MS
+        val codexId = ProfileLibraryIds.codex(main, "a")
+        val otherCodex = ProfileLibraryIds.codex(main, "b")
+        val moth = tagged("m", "moth")
+        val lamp = tagged("l", "lamp")
+        val newt = tagged("n", "newt")
+        val codex = InMemoryCodexRepository()
+        codex.ensureCodex(codexId, "A")
+        codex.ensureCodex(otherCodex, "B")
+        codex.restoreItems(
+            listOf(CodexItem(codexId, moth.id, old), CodexItem(codexId, lamp.id, old), CodexItem(otherCodex, lamp.id, now), CodexItem(codexId, newt.id, now)),
+            listOf(moth, lamp, newt),
+        )
+        val likes = object : LikesRepository {
+            private val liked = listOf(LikedPost(main, newt.id, old, newt.rawTags))
+            override fun observeLikes(profileId: String) = flowOf(liked)
+            override fun observeLikedPostIds(profileId: String) = flowOf(liked.mapTo(mutableSetOf(), LikedPost::postId))
+        }
+
+        val interest = share(settings, codex, likes, now = now).forProfile(main).keptInterest
+
+        assertEquals(0.5.pow(200.0 / HALF_LIFE_DAYS), interest.getValue("moth"), 1e-9)
+        assertEquals(1.0, interest.getValue("lamp"), 1e-9)
+        assertEquals(1.0, interest.getValue("newt"), 1e-9)
+    }
+
     private fun tagged(id: String, tag: String) =
         repositoryTestPost(id).copy(rawTags = listOf(tag), canonicalTags = listOf(tag), taxonomy = emptyList())
 
@@ -176,8 +237,12 @@ class SharedTagAffinityTest {
         codex: CodexRepository,
         likes: LikesRepository = InMemoryLikesRepository(),
         statistics: InMemoryStatisticsRepository = InMemoryStatisticsRepository(),
+        now: Long = System.currentTimeMillis(),
     ) = shareTagAffinityInputs(
         backgroundScope, settings, likes, codex, InMemorySavedSearchRepository(), statistics,
         computationDispatcher = StandardTestDispatcher(testScheduler),
+        clock = { now },
     )
 }
+
+private const val DAY_MS = 86_400_000L

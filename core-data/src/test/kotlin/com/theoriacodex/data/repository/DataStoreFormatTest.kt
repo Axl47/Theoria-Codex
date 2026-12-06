@@ -154,8 +154,22 @@ class DataStoreFormatTest {
                     ),
                 ),
             ),
+            golden("statistics-searched-on.json") to StatisticsDataStoreFile(
+                statistics = searchedOnStatistics(),
+                profiles = mapOf(DEFAULT_MAIN_PROFILE_ID to ProfileStatisticsStoreRecord(years = mapOf("2026" to searchedOnStatistics()))),
+            ),
         )
     }
+
+    private fun searchedOnStatistics() = StatisticsStoreRecord(
+        history = mapOf("2026-11-02" to DailyActivity(searchCount = 2L)),
+        searchCount = 2L,
+        searchesBySource = mapOf("GELBOORU" to 2L, "PIXIV" to 2L),
+        searchesByTag = listOf(StatisticsTagCountRecord("GELBOORU", "dog", 2L)),
+        searchesByTypedTag = listOf(StatisticsTypedTagCountRecord("PIXIV", "a", "ARTIST", "artist", 2L)),
+        searchedOn = listOf(StatisticsTagDateRecord("GELBOORU", "dog", "2026-11-02")),
+        typedSearchedOn = listOf(StatisticsTypedTagDateRecord("PIXIV", "a", "ARTIST", "artist", "2026-11-02")),
+    )
 
     private fun fullStatistics() = StatisticsStoreRecord(
         history = mapOf("2026-11-02" to DailyActivity(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L)),

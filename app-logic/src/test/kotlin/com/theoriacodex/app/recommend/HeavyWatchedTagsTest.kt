@@ -58,7 +58,7 @@ class HeavyWatchedTagsTest {
         repository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
     }
 
-    private fun inputs(statistics: LifetimeStatistics) = tagAffinityInputs(likes, emptyList(), emptyList(), emptyList(), statistics)
+    private fun inputs(statistics: LifetimeStatistics) = tagAffinityInputs(likes, emptyList(), emptyList(), emptyList(), statistics, nowEpochMs = 0L)
 
     private fun provenInterests(inputs: TagAffinityInputs): List<String> =
         INTERESTS.map { it.tag }.filter { inputs.affinity(source, it).proven }.sortedByDescending { inputs.affinity(source, it).score }

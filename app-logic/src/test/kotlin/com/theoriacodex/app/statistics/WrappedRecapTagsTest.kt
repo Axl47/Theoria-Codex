@@ -17,10 +17,10 @@ class WrappedRecapTagsTest {
 
         assertEquals(listOf("long hair"), inputs.build().tags())
 
-        inputs.affinity = TagAffinityInputs(explicit = setOf("2d", "highres"), interest = mapOf("2d" to 3.0, "highres" to 3.0))
+        inputs.affinity = TagAffinityInputs(standing = setOf("2d", "highres"))
         assertEquals(listOf("long hair"), inputs.build().tags())
 
-        inputs.affinity = history().copy(explicit = setOf("2d", "highres", "long hair"))
+        inputs.affinity = history().copy(standing = setOf("2d", "highres", "long hair"))
         assertEquals(listOf("long hair"), inputs.build().tags())
     }
 

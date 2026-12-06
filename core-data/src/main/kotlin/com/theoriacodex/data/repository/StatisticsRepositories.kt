@@ -46,6 +46,22 @@ internal data class StatisticsTypedTagCountRecord(
 )
 
 @Serializable
+internal data class StatisticsTagDateRecord(
+    @SerialName("source") val source: String = "",
+    @SerialName("tag") val tag: String = "",
+    @SerialName("date") val date: String = "",
+)
+
+@Serializable
+internal data class StatisticsTypedTagDateRecord(
+    @SerialName("source") val source: String = "",
+    @SerialName("tag") val tag: String = "",
+    @SerialName("facet") val facet: String = "",
+    @SerialName("sourceNamespace") val sourceNamespace: String? = null,
+    @SerialName("date") val date: String = "",
+)
+
+@Serializable
 internal data class StatisticsStoreRecord(
     @SerialName("history") val history: Map<String, DailyActivity> = emptyMap(),
     @SerialName("codexStatistics") val codexStatistics: Map<String, CodexStatistics> = emptyMap(),
@@ -66,6 +82,8 @@ internal data class StatisticsStoreRecord(
     @SerialName("searchesByTagSeeded") val searchesByTagSeeded: Boolean = false,
     @SerialName("searchesByTypedTag") val searchesByTypedTag: List<StatisticsTypedTagCountRecord> = emptyList(),
     @SerialName("searchesByTypedTagSeeded") val searchesByTypedTagSeeded: Boolean = false,
+    @SerialName("searchedOn") val searchedOn: List<StatisticsTagDateRecord>? = null,
+    @SerialName("typedSearchedOn") val typedSearchedOn: List<StatisticsTypedTagDateRecord>? = null,
     @SerialName("forYouSearchCount") val forYouSearchCount: Long = 0L,
     @SerialName("forYouSaveCount") val forYouSaveCount: Long = 0L,
     @SerialName("postUrlCopyCount") val postUrlCopyCount: Long = 0L,
@@ -90,6 +108,7 @@ internal data class StatisticsStoreRecord(
                 searchCount = searchCount,
                 searchesBySource = searchesBySource.decodeSourceCounts(),
                 searchesByTag = decodeSearchedTagCounts(searchesByTag, searchesByTypedTag),
+                searchedOn = decodeSearchedOn(searchedOn.orEmpty(), typedSearchedOn.orEmpty()),
                 searchesByTagSeeded = searchesByTagSeeded,
                 searchesByTypedTagSeeded = searchesByTypedTagSeeded,
                 forYouSearchCount = forYouSearchCount,
@@ -169,6 +188,10 @@ internal data class StatisticsStoreRecord(
                 searchesByTagSeeded = normalized.searchesByTagSeeded,
                 searchesByTypedTag = normalized.searchesByTag.filterKeys { !it.term.isPortableGeneralTag }.encodeTypedTagCounts(),
                 searchesByTypedTagSeeded = normalized.searchesByTypedTagSeeded,
+                searchedOn = normalized.searchedOn.filterKeys { it.term.isPortableGeneralTag }.encodeSearchedOn()
+                    .takeIf(List<StatisticsTagDateRecord>::isNotEmpty),
+                typedSearchedOn = normalized.searchedOn.filterKeys { !it.term.isPortableGeneralTag }.encodeTypedSearchedOn()
+                    .takeIf(List<StatisticsTypedTagDateRecord>::isNotEmpty),
                 forYouSearchCount = normalized.forYouSearchCount,
                 forYouSaveCount = normalized.forYouSaveCount,
                 postUrlCopyCount = normalized.postUrlCopyCount,
@@ -226,6 +249,7 @@ internal object StatisticsPolicies {
         searchCount = op(current.searchCount, other.searchCount),
         searchesBySource = current.searchesBySource.mergeWith(other.searchesBySource, op),
         searchesByTag = current.searchesByTag.mergeWith(other.searchesByTag, op),
+        searchedOn = current.searchedOn.mergeWith(other.searchedOn, ::maxOf),
         searchesByTagSeeded = current.searchesByTagSeeded || other.searchesByTagSeeded,
         searchesByTypedTagSeeded = current.searchesByTypedTagSeeded || other.searchesByTypedTagSeeded,
         forYouSearchCount = op(current.forYouSearchCount, other.forYouSearchCount),
@@ -243,6 +267,7 @@ internal object StatisticsPolicies {
         }
 
     fun normalize(statistics: LifetimeStatistics, tagLimit: Int = WATCHED_TAGS_PER_SOURCE): LifetimeStatistics {
+        val searches = statistics.searchesByTag.normalizeSearchedTagCounts()
         return statistics.copy(
             history = statistics.history.mapValues { (_, day) -> day.normalizeNonNegative() },
             codexStatistics = statistics.codexStatistics.entries.mapNotNull { (codexId, codex) ->
@@ -261,7 +286,8 @@ internal object StatisticsPolicies {
             watchedByTag = statistics.watchedByTag.normalizeTagCounts(),
             searchCount = statistics.searchCount.coerceAtLeast(0L),
             searchesBySource = statistics.searchesBySource.normalizeCounts(),
-            searchesByTag = statistics.searchesByTag.normalizeSearchedTagCounts(),
+            searchesByTag = searches,
+            searchedOn = statistics.searchedOn.normalizeSearchedOn(searches.keys),
             forYouSearchCount = statistics.forYouSearchCount.coerceAtLeast(0L),
             forYouSaveCount = statistics.forYouSaveCount.coerceAtLeast(0L),
             postUrlCopyCount = statistics.postUrlCopyCount.coerceAtLeast(0L),
@@ -348,11 +374,15 @@ internal object StatisticsPolicies {
     ): LifetimeStatistics {
         var sourceCounts = current.searchesBySource
         sources.forEach { source -> sourceCounts = sourceCounts.increment(source) }
+        val keys = searchedKeys(sources, terms)
+        var tagCounts = current.searchesByTag
+        keys.forEach { key -> tagCounts = tagCounts.increment(key) }
         return current.copy(
             history = current.history.updateDay(date) { it.copy(searchCount = it.searchCount.saturatingAdd(1L)) },
             searchCount = current.searchCount.saturatingAdd(1L),
             searchesBySource = sourceCounts,
-            searchesByTag = current.searchesByTag.incrementTerms(sources, terms),
+            searchesByTag = tagCounts,
+            searchedOn = current.searchedOn + keys.associateWith { key -> maxOf(date, current.searchedOn[key] ?: date) },
         )
     }
 
@@ -575,17 +605,9 @@ private fun <K> Map<K, Long>.increment(key: K): Map<K, Long> {
 
 fun Query.searchedTerms(): Set<SearchTerm> = portableTermsForUnified().includeTerms.toSet()
 
-private fun Map<SearchedTagKey, Long>.incrementTerms(sources: Set<SourceKey>, terms: Set<SearchTerm>): Map<SearchedTagKey, Long> {
+private fun searchedKeys(sources: Set<SourceKey>, terms: Set<SearchTerm>): List<SearchedTagKey> {
     val normalizedTerms = terms.mapNotNullTo(linkedSetOf(), SearchTerm::normalizedForCountOrNull)
-    if (normalizedTerms.isEmpty() || sources.isEmpty()) return this
-    return toMutableMap().apply {
-        sources.forEach { source ->
-            normalizedTerms.forEach { term ->
-                val key = SearchedTagKey(source, term)
-                this[key] = (this[key] ?: 0L).saturatingAdd(1L)
-            }
-        }
-    }
+    return sources.flatMap { source -> normalizedTerms.map { term -> SearchedTagKey(source, term) } }
 }
 
 private fun SearchTerm.normalizedForCountOrNull(): SearchTerm? {
@@ -607,6 +629,43 @@ private fun decodeSearchedTagCounts(
         counts[key] = (counts[key] ?: 0L).saturatingAdd(record.count)
     }
     return counts
+}
+
+private fun decodeSearchedOn(
+    general: List<StatisticsTagDateRecord>,
+    typed: List<StatisticsTypedTagDateRecord>,
+): Map<SearchedTagKey, LocalDate> {
+    val dates = linkedMapOf<SearchedTagKey, LocalDate>()
+    fun put(source: String, term: SearchTerm?, date: String) {
+        val key = SourceKey.parse(source)?.let { parsed -> term?.normalizedForCountOrNull()?.let { SearchedTagKey(parsed, it) } } ?: return
+        val day = parseHistoryDay(date)
+        dates[key] = maxOf(day, dates[key] ?: day)
+    }
+    general.forEach { record -> put(record.source, SearchTerm(record.tag), record.date) }
+    typed.forEach { record ->
+        val facet = SearchFacet.entries.firstOrNull { it.name == record.facet }
+        put(record.source, facet?.let { SearchTerm(record.tag, it, record.sourceNamespace) }, record.date)
+    }
+    return dates
+}
+
+private fun Map<SearchedTagKey, LocalDate>.encodeSearchedOn(): List<StatisticsTagDateRecord> =
+    entries.sortedWith(compareBy({ it.key.source.id }, { it.key.term.value }))
+        .map { (key, date) -> StatisticsTagDateRecord(key.source.id, key.term.value, date.toString()) }
+
+private fun Map<SearchedTagKey, LocalDate>.encodeTypedSearchedOn(): List<StatisticsTypedTagDateRecord> =
+    entries.sortedWith(compareBy({ it.key.source.id }, { it.key.term.facet }, { it.key.term.sourceNamespace }, { it.key.term.value }))
+        .map { (key, date) ->
+            StatisticsTypedTagDateRecord(key.source.id, key.term.value, key.term.facet.name, key.term.sourceNamespace, date.toString())
+        }
+
+private fun Map<SearchedTagKey, LocalDate>.normalizeSearchedOn(counted: Set<SearchedTagKey>): Map<SearchedTagKey, LocalDate> {
+    val dates = linkedMapOf<SearchedTagKey, LocalDate>()
+    forEach { (key, date) ->
+        val normalized = key.term.normalizedForCountOrNull()?.let { SearchedTagKey(key.source, it) }?.takeIf { it in counted } ?: return@forEach
+        dates[normalized] = maxOf(date, dates[normalized] ?: date)
+    }
+    return dates
 }
 
 private fun Map<SearchedTagKey, Long>.encodeTypedTagCounts(): List<StatisticsTypedTagCountRecord> =

@@ -38,7 +38,7 @@ internal fun migrateLegacyStatistics(
             codexEntryCounts = entries[owner].orEmpty().associate { it.toPair() },
         )
         if (owner == targetMain) {
-            val base = legacy.copy(codexStatistics = owned.codexStatistics, codexEntryCounts = owned.codexEntryCounts)
+            val base = legacy.copy(codexStatistics = owned.codexStatistics, codexEntryCounts = owned.codexEntryCounts, searchedOn = emptyMap())
             migrateMain(owner, if (owner == DEFAULT_MAIN_PROFILE_ID) base else base.remapOwnedCodicesTo(owner))
         } else {
             val flagged = owned.copy(hasUndatedLegacyActivity = owned.hasActivity())

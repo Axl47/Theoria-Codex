@@ -40,6 +40,10 @@ interface CodexRepository {
         combine(codexIds.sorted().map { observeCodexPosts(it, CodexSortMode.NEWEST_SAVED) }) { lists ->
             lists.flatMap { it }.distinctBy(Post::id)
         }
+    fun observeLibrarySaveDates(codexIds: Set<String>): Flow<Map<PostId, Long>> = if (codexIds.isEmpty()) flowOf(emptyMap()) else
+        combine(codexIds.sorted().map(::observeCodexItems)) { lists ->
+            lists.flatMap { it }.groupBy(CodexItem::postId).mapValues { (_, items) -> items.maxOf(CodexItem::savedAtEpochMs) }
+        }
     fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = if (scope.codexIds.isEmpty()) flowOf(emptyList()) else
         combine(combine(scope.codexIds.sorted().map(::observeCodexItems)) { lists -> lists.flatMap { it } }, observeLibraryPosts(scope.codexIds), ::libraryPostsOf)
     suspend fun getPost(postId: com.theoriacodex.domain.model.PostId): Post?
@@ -267,6 +271,7 @@ data class LifetimeStatistics(
     val searchCount: Long = 0L,
     val searchesBySource: Map<SourceKey, Long> = emptyMap(),
     val searchesByTag: Map<SearchedTagKey, Long> = emptyMap(),
+    val searchedOn: Map<SearchedTagKey, java.time.LocalDate> = emptyMap(),
     val searchesByTagSeeded: Boolean = false,
     val searchesByTypedTagSeeded: Boolean = false,
     val forYouSearchCount: Long = 0L,
