@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 class CodexMoreLikeUiTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun show(itemCounts: Map<String, Int>, onMoreLike: ((String) -> Unit)?) {
+    private fun show(itemCounts: Map<String, Int>, onMoreLike: ((Codex) -> Unit)?) {
         compose.setContent { MaterialTheme {
             CodexListScreen(
                 codices = listOf(Codex("foxes", "Foxes", 1)), itemCounts = itemCounts, codexCoverCandidates = emptyMap(),
@@ -40,7 +40,7 @@ class CodexMoreLikeUiTest {
 
     @Test fun `the overflow offers More like this Codex and hands over the Codex id`() {
         val tapped = mutableListOf<String>()
-        show(mapOf("foxes" to 3), tapped::add)
+        show(mapOf("foxes" to 3)) { tapped += it.codexId }
 
         compose.onNodeWithText("More like this Codex").performClick()
 

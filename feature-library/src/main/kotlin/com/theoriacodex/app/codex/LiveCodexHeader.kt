@@ -3,6 +3,7 @@ package com.theoriacodex.app.codex
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Recommend
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,11 +32,15 @@ internal fun LiveCodexHeader(
     branches: String,
     manageLabel: String,
     onManage: () -> Unit,
+    onMoreLike: (List<Post>) -> Unit,
 ) {
     val state = owner.state.collectAsStateWithLifecycle().value
     SecondaryScreenAppBar(title = title, subtitle = "${feed.visiblePosts.size} posts", onBack = onBack,
         onTitleLongPress = onManage) {
         TextButton(onClick = onManage) { Text(manageLabel) }
+        IconButton(enabled = feed.visiblePosts.isNotEmpty(), onClick = { onMoreLike(feed.visiblePosts) }) {
+            Icon(Icons.Default.Recommend, contentDescription = "More like this Codex")
+        }
         IconButton(enabled = !state.loading, onClick = owner::refresh) {
             Icon(Icons.Default.Refresh, contentDescription = "Refresh $title")
         }

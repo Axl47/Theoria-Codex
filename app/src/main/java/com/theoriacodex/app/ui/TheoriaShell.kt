@@ -237,13 +237,24 @@ internal class ShellOverlays {
     var showFollowedCreators by mutableStateOf(false)
     var showSavedSearchManagement by mutableStateOf(false)
     var codexActionTargetId by mutableStateOf<String?>(null)
+    var codexActionPosts by mutableStateOf<List<Post>?>(null)
 
     fun openCollectionActions(id: String) {
         when (id) {
             FOLLOWED_CODEX_ID -> showFollowedCreators = true
             SAVED_SEARCHES_CODEX_ID -> showSavedSearchManagement = true
-            else -> codexActionTargetId = id
+            else -> openCodexActions(id, null)
         }
+    }
+
+    fun openCodexActions(id: String, displayed: List<Post>?) {
+        codexActionPosts = displayed
+        codexActionTargetId = id
+    }
+
+    fun closeCodexActions() {
+        codexActionTargetId = null
+        codexActionPosts = null
     }
 }
 
@@ -351,6 +362,7 @@ internal class TheoriaShell(
     private val fileCopies = FileCopyLookup(sources.registry, data.fileMirrors::copiesOf)
     val savedSearchActions = SavedSearchActions(owners.savedSearches::rename, owners.savedSearches::remove, ::editSavedSearch)
     val recentsClearWorkflow = RecentsClearWorkflow(data.recentsRepository)
+    val codexLane = codexLaneLauncher()
     val seriesReader = container.series?.let(::SeriesReader)
     val viewerRouteWorkflow = ViewerRouteWorkflow(
         data = data,

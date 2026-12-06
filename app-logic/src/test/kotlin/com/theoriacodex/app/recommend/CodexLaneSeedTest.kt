@@ -13,10 +13,9 @@ class CodexLaneSeedTest {
 
     private fun seed(
         posts: List<Post>,
-        affinity: TagAffinityInputs = TagAffinityInputs.Empty,
         selected: SourceKey? = null,
         sources: List<SourceKey> = enabled,
-    ) = codexLaneSeed("profile", "codex", "Foxes", posts, affinity, sources, selected)
+    ) = codexLaneSeed("profile", "codex", "Foxes", posts, sources, selected)
 
     @Test
     fun `the two most shared tags of each of the two biggest sources become lanes`() {
@@ -50,14 +49,10 @@ class CodexLaneSeedTest {
     }
 
     @Test
-    fun `file tags, image text tags and tags the user's history marks universal are never seeds (ADR 0248)`() {
-        val posts = listOf(post(SourceKey.GELBOORU, "a", "highres", "watermark", "common", "fox"), post(SourceKey.GELBOORU, "b", "highres", "common"))
-        val affinity = TagAffinityInputs(
-            watchedBySource = mapOf(SourceKey.GELBOORU to 100L),
-            watchedByTag = mapOf(SourceKey.GELBOORU to mapOf("common" to 90L)),
-        )
+    fun `file tags and image text tags are never seeds, but a Codex's one defining tag still launches (ADR 0248)`() {
+        val posts = listOf(post(SourceKey.GELBOORU, "a", "highres", "watermark", "fox"), post(SourceKey.GELBOORU, "b", "highres", "fox"))
 
-        assertEquals(listOf("fox"), seed(posts, affinity)?.lanes?.map(CodexLaneTag::tag))
+        assertEquals(listOf("fox"), seed(posts)?.lanes?.map(CodexLaneTag::tag))
     }
 
     @Test

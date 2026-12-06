@@ -247,7 +247,7 @@ private fun CodexActionRows(
     val close = { state.actionTarget = null }
     ActionMenuRow(Icons.Default.Sell, "Filter by tag", hasPosts) { close(); actions.filterByTag(codex.codexId) }
     actions.moreLikeCodex?.let { moreLike ->
-        ActionMenuRow(Icons.Default.Recommend, "More like this Codex", hasPosts) { close(); moreLike(codex.codexId) }
+        ActionMenuRow(Icons.Default.Recommend, "More like this Codex", hasPosts) { close(); moreLike(codex) }
     }
     ActionMenuRow(Icons.Default.Share, "Share") { close(); actions.shareCodex(codex.codexId) }
     ActionMenuDivider()
