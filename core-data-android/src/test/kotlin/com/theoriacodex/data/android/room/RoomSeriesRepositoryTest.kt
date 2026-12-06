@@ -597,7 +597,7 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
-    fun `a relisting where every address is new is held back and stamped with the newest known arrival (ADR 0250)`() = runTest {
+    fun `a relisting where every address is new is held back and stamped with the earliest known arrival (ADR 0250)`() = runTest {
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         now = 300L
         repository.store(series, listOf(SeriesEntry("/c/3", "Chapter 3"), SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
@@ -606,7 +606,7 @@ class RoomSeriesRepositoryTest {
         val announced = repository.storeEntries(id, listOf(SeriesEntry("/v2/2", "Chapter 2"), SeriesEntry("/v2/1", "Chapter 1")))
 
         assertTrue(announced.isEmpty())
-        assertEquals(listOf(300L, 300L), repository.entries(id).filter { it.entry.address.startsWith("/v2") }.map { it.firstSeenAtEpochMs })
+        assertEquals(listOf(100L, 100L), repository.entries(id).filter { it.entry.address.startsWith("/v2") }.map { it.firstSeenAtEpochMs })
     }
 
     @Test

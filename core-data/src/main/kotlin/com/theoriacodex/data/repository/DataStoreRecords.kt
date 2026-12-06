@@ -140,10 +140,9 @@ internal fun normalizeUiRestoreState(state: PersistedUiRestoreState): PersistedU
             marks = state.savedSearchNewPosts.marks.entries.take(MAX_SAVED_SEARCHES).associate { it.key to it.value },
         ),
         switchSourceSkipped = state.switchSourceSkipped.take(MAX_SWITCH_SOURCE_SKIPPED).toSet(),
-        unitAlerts = state.unitAlerts.entries.take(MAX_UNIT_ALERTS).associate { it.key to it.value },
+        unitAlerts = state.unitAlerts,
     )
 }
 
 private const val MAX_PERSISTED_FEED_FAB_STATES = 128
 private const val MAX_SWITCH_SOURCE_SKIPPED = 1024
-private const val MAX_UNIT_ALERTS = 1_000

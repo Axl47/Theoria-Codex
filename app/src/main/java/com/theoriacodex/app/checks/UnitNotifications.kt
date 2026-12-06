@@ -68,7 +68,7 @@ internal suspend fun postSkipped(context: Context, members: List<CheckedUnit>): 
 }
 
 internal fun NotificationManager.canPostOn(channel: String): Boolean =
-    areNotificationsEnabled() && getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+    areNotificationsEnabled() && (getNotificationChannel(channel)?.importance ?: NotificationManager.IMPORTANCE_NONE) != NotificationManager.IMPORTANCE_NONE
 
 private fun NotificationManager.shows(id: Int, channel: String): Boolean =
     activeNotifications.any { it.id == id && it.tag == null && it.notification.channelId == channel }

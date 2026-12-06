@@ -22,7 +22,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -59,7 +58,7 @@ internal fun InboxButton(onClick: () -> Unit) {
 internal fun InboxSheet(shell: TheoriaShell, onDismiss: () -> Unit) {
     val container = shell.container
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = shell.scope
     val units by remember(container) { container.observeUnits() }.collectAsStateWithLifecycle(null)
     LaunchedEffect(Unit) { cancelSkipped(context) }
     val rows = units?.let { inboxRows(it.units, it.alerts, System.currentTimeMillis()) }

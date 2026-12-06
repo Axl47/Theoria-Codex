@@ -39,6 +39,8 @@ internal suspend fun notifySeriesUpdate(context: Context, update: SeriesUpdate) 
 internal suspend fun notifySeriesUpdates(context: Context, updates: List<SeriesUpdate>): Set<SeriesId> {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (updates.isEmpty() || !manager.areNotificationsEnabled()) return emptySet()
+    manager.createNotificationChannel(NotificationChannel(NEW_CHAPTERS_CHANNEL, "New chapters and episodes", NotificationManager.IMPORTANCE_DEFAULT))
+    if (!manager.canPostOn(NEW_CHAPTERS_CHANNEL)) return emptySet()
     val credited = LinkedHashSet<SeriesId>()
     for ((index, update) in updates.withIndex()) {
         val tag = update.series.id.toString()
@@ -46,14 +48,13 @@ internal suspend fun notifySeriesUpdates(context: Context, updates: List<SeriesU
         if (!replacing && manager.activeNotifications.size >= ACTIVE_NOTIFICATION_GUARD) continue
         if (index > 0) delay(POST_SPACING_MS)
         postPrivately(context, tag, SERIES_NOTIFICATION_ID) { locked -> postSeriesUpdate(context, manager, update, locked) }
-        if (manager.canPostOn(NEW_CHAPTERS_CHANNEL)) credited += update.series.id
+        credited += update.series.id
     }
-    if (credited.isNotEmpty()) postPrivately(context, null, SUMMARY_NOTIFICATION_ID) { postSeriesSummary(context, manager) }
+    if (credited.isNotEmpty()) postPrivately(context, null, SUMMARY_NOTIFICATION_ID) { postSeriesSummary(context, manager, credited) }
     return credited
 }
 
 private fun postSeriesUpdate(context: Context, manager: NotificationManager, update: SeriesUpdate, locked: Boolean) {
-    manager.createNotificationChannel(NotificationChannel(NEW_CHAPTERS_CHANNEL, "New chapters and episodes", NotificationManager.IMPORTANCE_DEFAULT))
     fun notification() = Notification.Builder(context, NEW_CHAPTERS_CHANNEL)
         .setSmallIcon(R.drawable.ic_notification_series)
         .setGroup(NEW_CHAPTERS_GROUP)
@@ -77,9 +78,9 @@ private fun postSeriesUpdate(context: Context, manager: NotificationManager, upd
     manager.notify(tag, SERIES_NOTIFICATION_ID, builder.build())
 }
 
-private fun postSeriesSummary(context: Context, manager: NotificationManager) {
-    val showing = manager.activeNotifications.count { it.id == SERIES_NOTIFICATION_ID }
-    if (showing <= 1) return
+private fun postSeriesSummary(context: Context, manager: NotificationManager, posted: Set<SeriesId>) {
+    val showing = manager.activeNotifications.filter { it.id == SERIES_NOTIFICATION_ID }.mapNotNullTo(HashSet()) { it.tag } + posted.map { it.toString() }
+    if (showing.size <= 1) return
     val app = PendingIntent.getActivity(context, 0, Intent(context, SeriesNotificationActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
     manager.notify(
         SUMMARY_NOTIFICATION_ID,

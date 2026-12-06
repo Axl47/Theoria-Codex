@@ -136,7 +136,7 @@ class RoomSeriesRepository(
             else -> emptyList()
         }
         val heldBack = (newEntries - announced.toSet()).mapTo(HashSet()) { it.address }
-        val heldBackAt = minOf(now, if (known.isEmpty()) stored.followedAtEpochMs ?: now else known.values.maxOf { it.firstSeenAtEpochMs })
+        val heldBackAt = minOf(now, if (known.isEmpty()) stored.followedAtEpochMs ?: now else known.values.minOf { it.firstSeenAtEpochMs })
         val rows = current.mapIndexed { order, entry ->
             val kept = known[entry.address]
             val before = kept ?: moved[entry.address]

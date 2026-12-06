@@ -75,4 +75,4 @@ data class SavedSearchNewPosts(
 const val NEW_POSTS_CHECK_INTERVAL_MS = 3 * 60 * 60 * 1000L
 
 fun newPostsCheckDue(attemptsEpochMs: List<Long?>, nowEpochMs: Long): Boolean =
-    attemptsEpochMs.filterNotNull().maxOrNull()?.let { (nowEpochMs - it).let { elapsed -> elapsed < 0 || elapsed >= NEW_POSTS_CHECK_INTERVAL_MS } } ?: true
+    attemptsEpochMs.filterNotNull().maxOrNull()?.let { nowEpochMs - it >= NEW_POSTS_CHECK_INTERVAL_MS } ?: true

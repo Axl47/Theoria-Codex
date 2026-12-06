@@ -10,6 +10,7 @@ import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.newPostsCheckDue
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
+import com.theoriacodex.domain.series.SeriesId
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
@@ -27,17 +28,16 @@ internal suspend fun runBackgroundChecks(context: Context, container: TheoriaApp
     alerts.sync(container.liveUnits(alerts.observe().first()).units, started)
     pass.run(started)
     container.awaitSources()
-    val skippedMembers = skippedMembers(container, started)
+    val skipped = skippedUnits(container, started)
     withTimeoutOrNull(RUN_BUDGET) {
         coroutineScope {
-            launch { stage("series") { checkSeries(container, runEvery) } }
-            launch { stage("creators") { checkCreators(container, started, skippedMembers) } }
-            launch { stage("searches") { checkSearches(container, started, skippedMembers) } }
+            launch { stage("series") { checkSeries(container, runEvery, skipped, started) } }
+            launch { stage("creators") { checkCreators(container, started, skipped.members) } }
+            launch { stage("searches") { checkSearches(container, started, skipped.members) } }
         }
     }
     val finished = System.currentTimeMillis()
     pass.run(finished)
-    alerts.sync(container.liveUnits(alerts.observe().first()).units, finished)
 }
 
 private suspend fun stage(name: String, block: suspend () -> Unit) {
@@ -45,10 +45,12 @@ private suspend fun stage(name: String, block: suspend () -> Unit) {
         .onFailure { Diagnostics.report("checks", "The background check of $name failed", it) }
 }
 
-private suspend fun checkSeries(container: TheoriaAppContainer, runEvery: Duration) {
+private suspend fun checkSeries(container: TheoriaAppContainer, runEvery: Duration, skipped: Skipped, now: Long) {
     val series = container.series ?: return
     val timer = TimeSource.Monotonic.markNow()
-    val check = series.checkFollowed(runEvery)
+    val checkedAt = skipped.series.associateWith { series.repository.series(it)?.checkedAtEpochMs }
+    val eligible = eligibleSeries(series.repository.observeFollowedIds().first(), checkedAt, now)
+    val check = series.checkFollowed(runEvery, only = eligible)
     Diagnostics.report(
         "series",
         "Checked ${check.checked} followed series in ${timer.elapsedNow().inWholeSeconds} s, " +
@@ -56,11 +58,19 @@ private suspend fun checkSeries(container: TheoriaAppContainer, runEvery: Durati
     )
 }
 
-private suspend fun skippedMembers(container: TheoriaAppContainer, now: Long): Set<String> {
+internal fun eligibleSeries(followed: List<SeriesId>, skippedCheckedAt: Map<SeriesId, Long?>, now: Long): Set<SeriesId> =
+    followed.filterTo(HashSet()) { id -> id !in skippedCheckedAt || UnitAlertRules.skippedCheckDue(skippedCheckedAt[id], now) }
+
+private class Skipped(val members: Set<String>, val series: Set<SeriesId>)
+
+private suspend fun skippedUnits(container: TheoriaAppContainer, now: Long): Skipped {
     val alerts = container.data.unitAlerts.observe().first()
-    return container.liveUnits(alerts).units
-        .filter { UnitAlertRules.skipped(it, alerts[it.id], now) }
-        .flatMapTo(HashSet()) { unit -> unit.members.map { it.key } }
+    val live = container.liveUnits(alerts)
+    val skipped = live.units.filter { UnitAlertRules.skipped(it, alerts[it.id], now) }
+    return Skipped(
+        skipped.flatMapTo(HashSet()) { unit -> unit.members.map { it.key } },
+        skipped.mapNotNullTo(HashSet()) { live.series[it.id]?.id },
+    )
 }
 
 private suspend fun checkCreators(container: TheoriaAppContainer, now: Long, skipped: Set<String>) {
@@ -69,7 +79,7 @@ private suspend fun checkCreators(container: TheoriaAppContainer, now: Long, ski
         now,
         due = { follow ->
             newPostsCheckDue(listOf(follow.checkedAtEpochMs, follow.attemptedAtEpochMs), now) &&
-                (follow.membershipId !in skipped || UnitAlertRules.skippedCheckDue(follow.checkedAtEpochMs, now))
+                (follow.membershipId !in skipped || UnitAlertRules.skippedCheckDue(listOfNotNull(follow.checkedAtEpochMs, follow.attemptedAtEpochMs).maxOrNull(), now))
         },
         lanes = CheckLanes(perSource = 1),
     )
