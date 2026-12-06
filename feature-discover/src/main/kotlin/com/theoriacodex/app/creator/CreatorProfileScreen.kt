@@ -483,7 +483,7 @@ private fun CreatorFeedBody(
             )
         }
 
-        feed.visiblePosts.isEmpty() && state.results.isEmpty() && state.failedMembers.isNotEmpty() -> {
+        feed.visiblePosts.isEmpty() && state.failedMembers.isNotEmpty() -> {
             FeedFailureTile(failedMembersMessage(state), onRetry = { onAction(CreatorAction.Refresh) })
         }
 
