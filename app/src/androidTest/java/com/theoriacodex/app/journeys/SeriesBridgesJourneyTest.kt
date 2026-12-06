@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import com.theoriacodex.app.fixtures.JourneyTestActivity
 import com.theoriacodex.app.fixtures.series.FixtureSeries
 import com.theoriacodex.app.viewer.assumeTheEmulatorDecoderWorks
 import com.theoriacodex.domain.diagnostics.DiagnosticSink
@@ -77,12 +79,16 @@ class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
     }
 
     @Test
-    fun lookingUpAChapterPageOpensTheImageLookUp() {
+    fun lookingUpAChapterPageLooksUpThatPage() {
         launch()
         openFixtureChapter(number = 1, page = 2)
+        JourneyTestActivity.lastGrab = null
         lookUp()
 
         waitFor("the look-up sheet answers for the page", timeoutMillis = 20_000) { lookUpAnswered() }
+        val grabbed = checkNotNull(JourneyTestActivity.lastGrab).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        val secondPage = FixtureSeries.pageColor(FixtureSeries.pageUrl(FixtureSeries.chapter(1), 1))
+        assertEquals("the grab is of page 2", secondPage, grabbed.getPixel(grabbed.width / 2, grabbed.height / 2))
     }
 
     @Test
@@ -100,10 +106,11 @@ class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
         pressSystemBack()
         waitFor("the look-up sheet closes") { !lookUpAnswered() }
 
+        showControls("Play")
+        waitFor("the timeline shows again") { timelineFraction() != null }
         SystemClock.sleep(SETTLE_MS)
         val after = checkNotNull(timelineFraction())
         assertTrue("the episode moved from $beforeLookUp to $after", abs(after - beforeLookUp) < STILL_FRACTION)
-        showControls("Play")
     }
 
     private fun settledFraction(): Float {

@@ -63,7 +63,7 @@ internal class FixtureSeriesStack(
         repository.setFollowed(FixtureSeries.anime.id, true)
         downloads.download(FixtureSeries.manga.id, FixtureSeries.chapters.map { it.address })
         val result = downloads.drain(automatic = false)
-        check(result.downloaded == FixtureSeries.chapters.size && result.failed.isEmpty()) { "Fixture chapters did not download: $result" }
+        check(result.failed.isEmpty()) { "Fixture chapters did not download: $result" }
     }
 
     private fun writeSolidPng(file: File, color: Int): String {

@@ -46,7 +46,10 @@ class JourneyTestActivity : ViewerHostActivity() {
         setContent {
             CompositionLocalProvider(
                 LocalActivityResultRegistryOwner provides declinedNotificationAsks,
-                LocalPictureLookUp provides { png -> IncomingImages.offer(LookupPicture.Grabbed(png)) },
+                LocalPictureLookUp provides { png ->
+                    lastGrab = png
+                    IncomingImages.offer(LookupPicture.Grabbed(png))
+                },
             ) {
                 Box(Modifier.semantics { testTagsAsResourceId = true }) {
                     TheoriaAppContent(
@@ -74,5 +77,6 @@ class JourneyTestActivity : ViewerHostActivity() {
     companion object {
         val notificationAsks = AtomicInteger()
         @Volatile var fixtureContainer: TheoriaAppContainer? = null
+        @Volatile var lastGrab: ByteArray? = null
     }
 }
