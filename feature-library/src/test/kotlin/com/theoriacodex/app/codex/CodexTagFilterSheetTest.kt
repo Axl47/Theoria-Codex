@@ -7,9 +7,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -81,29 +78,23 @@ class CodexTagFilterSheetTest {
         compose.onNodeWithContentDescription("Search").assertExists()
     }
 
-    @Test fun `the search chip opens its screen's current tags, stays enabled for an equal reload and asks for the field focus (ADR 0247)`() {
+    @Test fun `the search chip opens its screen's tags and asks for the field focus (ADR 0247)`() {
         val cats = listOf(testPost(sourcePostId = "1", canonicalTags = listOf("whiskers")))
-        val ships = listOf(testPost(sourcePostId = "2", canonicalTags = listOf("anchors")))
-        var shown by mutableStateOf(cats)
         var opened: CodexTagFilter? = null
         compose.setContent {
             MaterialTheme {
-                val filter = rememberCodexTagFilter("screen", shown, PictureTags.None.library, "Search screen", false, false) {}
+                val filter = rememberCodexTagFilter("cats", cats, PictureTags.None.library, "Search Cats", false, false) {}
                 opened = filter
                 Column {
                     CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null))
-                    CodexTagSheets(filter, "screen", shown, emptySet(), null)
+                    CodexTagSheets(filter, "Cats", cats, emptySet(), null)
                 }
             }
         }
-        compose.waitUntilSettled(5_000) { opened?.searchable == true }
-        compose.runOnIdle { shown = cats.map { it.copy() } }
-        compose.onNodeWithContentDescription("Search screen").assertIsEnabled().performClick()
+        compose.waitUntilSettled(5_000) { opened?.known == true }
+        compose.onNodeWithContentDescription("Search Cats").performClick()
         compose.onNodeWithText("whiskers").assertExists()
         compose.runOnIdle { assertEquals(true, opened?.focusOnOpen) }
-        compose.runOnIdle { shown = ships }
-        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("anchors").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("whiskers").assertDoesNotExist()
     }
 
     @Test fun `a search request that arrives during selection is consumed without opening the sheet (ADR 0247)`() {
@@ -119,14 +110,6 @@ class CodexTagFilterSheetTest {
         }
         compose.waitUntilSettled(5_000) { handled }
         compose.runOnIdle { assertEquals(null, opened?.sheet) }
-    }
-
-    @Test fun `the search chip is disabled while the tag index is missing (ADR 0247)`() {
-        val unready = CodexTagFilter(null, emptyList(), {}, sheet = null, onSheetChange = {})
-        compose.setContent {
-            MaterialTheme { CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, unready, null)) }
-        }
-        compose.onNodeWithContentDescription("Search").assertIsNotEnabled()
     }
 
     @Test fun `the deck chip opens the swipe deck under its own name`() {

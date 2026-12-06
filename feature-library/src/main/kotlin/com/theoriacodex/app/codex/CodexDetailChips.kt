@@ -73,7 +73,6 @@ internal class CodexTagFilter(
     val sheet: CodexTagSheet?,
     val onSheetChange: (CodexTagSheet?) -> Unit,
     val focusOnOpen: Boolean = false,
-    val searchable: Boolean = index != null,
     val searchLabel: String = "Search",
     val openFocused: () -> Unit = { onSheetChange(CodexTagSheet.Filter) },
 ) {
@@ -108,10 +107,9 @@ internal fun rememberCodexTagFilter(
             onSheetRequestHandled()
         }
     }
-    val searchable = index != null && posts != null && index.source.posts == posts
     return CodexTagFilter(
         index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
-        searchable, searchLabel, openFocused,
+        searchLabel, openFocused,
     )
 }
 
@@ -203,14 +201,13 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
 private fun CodexTagFilterChip(filter: CodexTagFilter) {
     val selectedTags = filter.selectedTags
     if (selectedTags.isEmpty()) {
-        CodexSearchChip(filter.searchLabel, filter.searchable, filter.openFocused)
+        CodexSearchChip(filter.searchLabel, filter.openFocused)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         FilterChip(
             selected = true,
             onClick = filter.openFocused,
-            enabled = filter.searchable,
             label = {
                 Text(
                     selectedTags.joinToString(", "),
