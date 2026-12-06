@@ -646,6 +646,7 @@ internal class DefaultTheoriaAppContainer(
     suspend fun awaitDurableStores() = coroutineScope {
         appContext.deleteSharedPreferences("browser_verified_sites")
         siteProfiles.awaitReady()
+        forYouLaneDials.awaitReady()
         cookieBridge.updateSiteHosts(siteHosts(siteProfiles.observeProfiles().first()))
         cookieBridge.updateBuiltInAgents(builtInAgents.read())
         val settingsReady = async { settingsRepository.awaitReady() }

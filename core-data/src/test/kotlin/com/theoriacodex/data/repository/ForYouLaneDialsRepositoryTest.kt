@@ -2,6 +2,7 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.FileStateCell
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
+import com.theoriacodex.data.storage.UnsupportedStoreSchemaException
 import com.theoriacodex.data.storage.assertStoredFormat
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
@@ -92,6 +93,56 @@ class ForYouLaneDialsRepositoryTest {
         assertEquals(ForYouLaneDials(), repository.observe("main").first())
         assertEquals(listOf("For You lane dials"), registry.recoveries.value.map { it.logicalStore })
         assertTrue(directory.listFiles().orEmpty().any { it.name.startsWith("$FOR_YOU_LANE_DIALS_FILE_NAME.corrupt-") })
+    }
+
+    @Test
+    fun `a failed first read keeps the observation alive so a later write still reaches the same screen`() = runTest {
+        var failing = true
+        val cell = FileStateCell(load = { if (failing) throw IOException("busy") else emptyMap<String, ForYouLaneDials>() }, write = {})
+        val repository = CellForYouLaneDialsRepository(cell, { false }, { now })
+        val seen = mutableListOf<ForYouLaneDials>()
+        val watching = launch(UnconfinedTestDispatcher(testScheduler)) { repository.observe("main").collect { seen += it } }
+        assertEquals(listOf(ForYouLaneDials()), seen)
+
+        failing = false
+        repository.update("main") { it.copy(showLess = setOf(cat)) }
+
+        assertEquals(ForYouLaneDials(showLess = setOf(cat)), seen.last())
+        watching.cancel()
+    }
+
+    @Test
+    fun `a file a newer build wrote in a shape this build cannot read is refused and left as it was (ADR 0032)`() = runTest {
+        val directory = temporary.newFolder()
+        val file = directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME)
+        val newer = """{"schemaVersion":2,"profiles":[{"profile":"main","dials":{}}]}"""
+        file.writeText(newer)
+        val registry = FileStoreRecoveryRegistry()
+        val repository = FileBackedForYouLaneDialsRepository(
+            directory, ioDispatcher = UnconfinedTestDispatcher(testScheduler), recoveryRegistry = registry,
+        )
+
+        assertTrue(runCatching { repository.awaitReady() }.exceptionOrNull() is UnsupportedStoreSchemaException)
+        assertTrue(runCatching { repository.update("main") { it.copy(showLess = setOf(cat)) } }.isFailure)
+
+        assertEquals(newer, file.readText())
+        assertTrue(registry.recoveries.value.isEmpty())
+        assertEquals(listOf(FOR_YOU_LANE_DIALS_FILE_NAME), directory.list().orEmpty().toList())
+    }
+
+    @Test
+    fun `the same dials are written byte for byte whatever order they were made in`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        suspend fun written(vararg profiles: String, keys: List<ForYouLaneDialKey>): String {
+            val directory = temporary.newFolder()
+            val repository = FileBackedForYouLaneDialsRepository(directory, now = { now }, ioDispatcher = dispatcher)
+            profiles.forEach { profile ->
+                repository.update(profile) { ForYouLaneDials(keys.toSet(), keys.associateWith { 5_000L }) }
+            }
+            return directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME).readText()
+        }
+
+        assertEquals(written("alpha", "zeta", keys = listOf(cat, sky)), written("zeta", "alpha", keys = listOf(sky, cat)))
     }
 
     @Test
