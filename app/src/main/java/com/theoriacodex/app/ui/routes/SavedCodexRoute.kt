@@ -22,6 +22,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.theoriacodex.app.ui.navigation.LocalTriageOpener
+import com.theoriacodex.app.ui.navigation.TriageMode
+import com.theoriacodex.app.ui.navigation.TriageRequest
+import com.theoriacodex.app.ui.navigation.TriageSeed
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -214,13 +218,19 @@ private fun SavedCodexSection(
         newPostIds = state.newPostIds,
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
+    val triage = LocalTriageOpener.current
+    val swipeNew = remember(triage, id, posts, news) {
+        val unread = posts.filter { it.id.markKey() in news }
+        if (unread.isEmpty()) null
+        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread)) })
+    }
     ViewerReturnShelf(ViewerReturnShelfId.Saved(id), postIds, row) {
         PostShelfSection(title, count, posts, state.loading, feed?.shelfFailure(),
             actions.open, { liveOwner?.retry() }, actions.openActions,
             icon = savedCodexChildIcon(id),
             countSuffix = savedCodexCountSuffix(id, count),
             onMore = actions.openActions,
-            highlight = newPostsLabel(news.size)) {
+            highlight = newPostsLabel(news.size), onSwipe = swipeNew) {
             LazyRow(state = row, modifier = Modifier.height(rowHeight), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->

@@ -23,7 +23,9 @@ import com.theoriacodex.app.codex.LocalQuickSave
 import com.theoriacodex.app.codex.NewCodexOpener
 import com.theoriacodex.app.triage.TriageCardSupport
 import com.theoriacodex.app.triage.TriageChoice
+import com.theoriacodex.app.triage.TriageDecisionEvent
 import com.theoriacodex.app.triage.TriageDeck
+import com.theoriacodex.app.triage.markDecidedPosts
 import com.theoriacodex.app.triage.TriageDeckCallbacks
 import com.theoriacodex.app.triage.TriageDeckScreen
 import com.theoriacodex.app.triage.TriageDeckViewModel
@@ -40,6 +42,7 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -71,6 +74,8 @@ internal class TriageHandOffViewModel : ViewModel() {
     fun seedFor(request: TriageRequest): TriageSeed? = handed?.takeIf { it.first == request }?.second
 }
 
+internal class ClaimedTriageSeed(val seed: TriageSeed?) : ViewModel()
+
 @Composable
 internal fun rememberTriageHandOff(): TriageHandOffViewModel =
     viewModel(viewModelStoreOwner = LocalContext.current.findActivity() as ComponentActivity)
@@ -99,7 +104,7 @@ private suspend fun TheoriaShell.openTriage(request: TriageRequest, seed: Triage
 @Composable
 internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
     val handOff = rememberTriageHandOff()
-    val seed = handOff.seedFor(request)
+    val seed = viewModel<ClaimedTriageSeed>(key = "triage-seed") { ClaimedTriageSeed(handOff.seedFor(request)) }.seed
     val feed = remember(request, seed) { seed?.let { shell.triageFeed(request, it) } }
     if (seed == null || feed == null) {
         LaunchedEffect(request) { shell.navController.popBackStack() }
@@ -112,6 +117,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
         TriageDeckViewModel(
             feed, ShellTriageActions(shell), quickSave, query, handOff.viewModelScope, shell.triageRemoval(request),
             pictures = shell.features.pictureTags,
+            onDecision = shell.markSeenOnDecision(request, handOff.viewModelScope),
         )
     }
     val deck by owner.deck.state.collectAsStateWithLifecycle()
@@ -149,6 +155,11 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
             callbacks = shell.triageCallbacks(request, seed, query, owner.deck, LocalNewCodexOpener.current),
         )
     }
+}
+
+private fun TheoriaShell.markSeenOnDecision(request: TriageRequest, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
+    val markSeen = request.codexId?.let { newPostsSeenHandler(data, it) } ?: return {}
+    return markDecidedPosts(scope, markSeen)
 }
 
 private fun TheoriaShell.triageCallbacks(
