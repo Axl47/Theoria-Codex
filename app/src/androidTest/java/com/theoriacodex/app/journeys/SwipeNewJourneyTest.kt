@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.theoriacodex.app.library.LibrarySection
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.markKey
@@ -28,6 +29,52 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
         val fixtures = super.fixturePosts(media)
         uploads.addAll(fixtures.getValue(SourceKey.PIXIV))
         return fixtures + (SourceKey.PIXIV to uploads)
+    }
+
+    override fun customizePost(index: Int, post: Post): Post = post.copy(contentHash = "%032x".format(index))
+
+    @Test
+    fun swipingANewPostClearsItsMirrorOnTheLinkedProfileAndTheSearchThatAlsoHoldsIt() {
+        val pixiv = posts.getValue(SourceKey.PIXIV).first()
+        val gelbooru = posts.getValue(SourceKey.GELBOORU).first()
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) {
+            io { saved.id in container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks }
+        }
+        val now = System.currentTimeMillis()
+        val pixivProfile = requireNotNull(pixiv.creatorProfile)
+        val gelbooruProfile = requireNotNull(gelbooru.creatorProfile)
+        io {
+            container.data.settingsRepository.updateSettings { current ->
+                current.copy(
+                    followedCreators = listOf(
+                        FollowedCreator(pixivProfile, "a", latestPostIds = listOf(pixiv.id.sourcePostId), checkedAtEpochMs = now),
+                        FollowedCreator(gelbooruProfile, "b", latestPostIds = listOf(gelbooru.id.sourcePostId), checkedAtEpochMs = now),
+                    ),
+                    creatorAliases = listOf(listOf(pixivProfile, gelbooruProfile)),
+                )
+            }
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
+                state.copy(marks = mapOf(saved.id to NewPostMarks(emptyList(), listOf(pixiv.id.markKey()), now)))
+            }
+        }
+        library(LibrarySection.Saved)
+        waitFor("Followed shows its two unread marks") { compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isNotEmpty() }
+        activate(compose.onNodeWithContentDescription("Swipe new posts in Followed"))
+        val deck = compose.onNodeWithTag("triage-deck")
+        waitFor("the deck is displayed") { deck.isDisplayed() }
+
+        deck.performTouchInput { swipeLeft() }
+        waitFor("neither profile and no search holds an unread mark") {
+            io {
+                container.data.settingsRepository.observeSettings().first().followedCreators.all { it.newPostIds.isEmpty() } &&
+                    container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.values.all { it.newPostIds.isEmpty() }
+            }
+        }
+        pressSystemBack()
+        waitFor("Followed no longer counts anything new") { compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
