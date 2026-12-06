@@ -13,6 +13,7 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.SavedSearchNewPosts
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.series.SeriesId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -69,10 +70,23 @@ internal fun TheoriaAppContainer.observeUnitIds(): Flow<List<CheckedUnit>> = com
     series?.repository?.observeFollowedIds() ?: flowOf(emptyList()),
     data.settingsRepository.observeSettings().map { it.followedCreators to it.creatorAliases },
     data.savedSearches.observeSavedSearches(),
-) { ids, (creators, aliases), searches ->
+) { ids, (creators, aliases), searches -> unitIdsOf(ids, creators, aliases, searches) }
+    .distinctUntilChangedBy { units -> units.syncKey() }
+
+internal suspend fun TheoriaAppContainer.currentUnitIds(): List<CheckedUnit> {
+    val settings = data.settingsRepository.observeSettings().first()
+    return unitIdsOf(
+        series?.repository?.observeFollowedIds()?.first().orEmpty(),
+        settings.followedCreators,
+        settings.creatorAliases,
+        data.savedSearches.observeSavedSearches().first(),
+    )
+}
+
+private fun unitIdsOf(ids: List<SeriesId>, creators: List<FollowedCreator>, aliases: List<List<CreatorProfile>>, searches: List<SavedSearchEntry>): List<CheckedUnit> {
     val placeholders = ids.map { SeriesCheckInput(it, "", 0, emptyList()) }
     val alerts = ids.associate { seriesUnitId(it) to UnitAlert(baselineAt = 0L) }
-    buildUnits(placeholders, creators, aliases, searches, SavedSearchNewPosts(), alerts).units
-}.distinctUntilChangedBy { units -> units.syncKey() }
+    return buildUnits(placeholders, creators, aliases, searches, SavedSearchNewPosts(), alerts).units
+}
 
 internal fun List<CheckedUnit>.syncKey(): List<Pair<CheckUnitId, List<String>>> = map { unit -> unit.id to unit.members.map { it.key } }

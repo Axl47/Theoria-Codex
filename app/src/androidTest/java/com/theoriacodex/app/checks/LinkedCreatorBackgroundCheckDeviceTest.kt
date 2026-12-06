@@ -45,6 +45,9 @@ class LinkedCreatorBackgroundCheckDeviceTest {
         val settings = container.data.settingsRepository
         val follows = CreatorFollowsRepository(settings)
         suspend fun unitId() = settings.observeSettings().first().followedCreators.first { it.creator == primary }.let { CheckUnitId("creator:${it.membershipId}") }
+        check(settings.observeSettings().first().followedCreators.isEmpty() && container.data.savedSearches.observeSavedSearches().first().isEmpty() && container.series?.repository?.observeFollowedIds()?.first().orEmpty().isEmpty()) {
+            "The background job also checks other follows, searches and series on this install; run this test on a clean debug install"
+        }
         val originalInterval = settings.observeSettings().first().seriesUpdateInterval
         val originalLock = locked()
         try {
@@ -66,7 +69,7 @@ class LinkedCreatorBackgroundCheckDeviceTest {
             val named = shown(NEW_POSTS)!!.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString()
             assertEquals(1, Regex("Linked Probe Artist").findAll(named).count())
             assertFalse(named.contains("Linked Probe Alt"))
-            
+
             manager.cancelAll()
             lock(true)
             discover(follows, settings)

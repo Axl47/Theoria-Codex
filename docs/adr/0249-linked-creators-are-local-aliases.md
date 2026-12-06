@@ -80,6 +80,7 @@ only has to write this list.
 - `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `a linked unit is titled after the alias primary even when only a later member is followed (ADR 0249)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `syncing a changed member set restarts the alert so unlinking cannot revive an old count (ADR 0249)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `syncing placeholder series and search units keeps their ignored state (ADR 0249)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/checks/UnitsTest.kt`: `a sync reads its units only after an announcement pass in flight has finished (ADR 0249)`
 - `app/src/test/java/com/theoriacodex/app/checks/LiveUnitsSyncKeyTest.kt`: `following a non-head member of a linked creator changes the sync key though the unit id stays (ADR 0249)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/FollowedCodexFiltersTest.kt`: `a linked creator is one author option that selects every member (ADR 0249)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `undo anchors name the group, whichever member is tapped (ADR 0249)`

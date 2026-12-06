@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.launch
 import org.junit.Test
 
 class UnitsTest {
@@ -83,6 +84,34 @@ class UnitsTest {
         UnitAlerts(store).sync(listOf(series, search), 5L)
         assertEquals(ignored, stored.getValue(series.id.value))
         assertEquals(ignored, stored.getValue(search.id.value))
+    }
+
+    @Test fun `a sync reads its units only after an announcement pass in flight has finished (ADR 0249)`() = kotlinx.coroutines.runBlocking {
+        val a = profile(SourceKey.PIXIV, "1")
+        var stored = emptyMap<String, UnitAlert>()
+        val store = object : UnitAlertStore {
+            override fun observeUnitAlerts() = kotlinx.coroutines.flow.flowOf(stored)
+            override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) { stored = transform(stored) }
+        }
+        val alerts = UnitAlerts(store)
+        val inside = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var announcing = true
+        var syncSawAnnouncing: Boolean? = null
+        val units = creatorUnits(listOf(follow(a, "ma")))
+        val announce = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            alerts.announce(1L, live = { inside.complete(Unit); release.await(); announcing = false; units }, post = { emptySet() }, consume = {})
+        }
+        inside.await()
+        val sync = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            alerts.sync(2L) { syncSawAnnouncing = announcing; units }
+        }
+        kotlinx.coroutines.delay(100)
+        assertEquals(null, syncSawAnnouncing)
+        release.complete(Unit)
+        announce.join()
+        sync.join()
+        assertEquals(false, syncSawAnnouncing)
     }
 
     @Test fun `a comeback from either member makes the unit a comeback`() {
