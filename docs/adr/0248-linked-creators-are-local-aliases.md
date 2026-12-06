@@ -69,6 +69,7 @@ only has to write this list.
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a replaced group's late page is dropped (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0248)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure names every member so the page can show what could not load (ADR 0248)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `undo anchors name the group, whichever member is tapped (ADR 0248)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a group follow that would pass the limit follows nobody (ADR 0248)`
 - `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a linked page reloads once when its supported members change (ADR 0248)`
