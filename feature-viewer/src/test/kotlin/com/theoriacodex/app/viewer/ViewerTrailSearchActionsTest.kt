@@ -48,7 +48,7 @@ class ViewerTrailSearchActionsTest {
     }
 
     @Test
-    fun `a one-crumb tag trail shows both buttons and each tap reaches its action`() {
+    fun `a one-crumb tag trail shows both buttons and each tap reaches its action (ADR 0248)`() {
         show(listOf(tagged))
         compose.onNodeWithContentDescription("Save search").performClick()
         compose.onNodeWithContentDescription("Open in Search").performClick()

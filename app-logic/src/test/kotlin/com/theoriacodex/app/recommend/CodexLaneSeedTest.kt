@@ -50,7 +50,7 @@ class CodexLaneSeedTest {
     }
 
     @Test
-    fun `file tags, image text tags and tags the user's history marks universal are never seeds`() {
+    fun `file tags, image text tags and tags the user's history marks universal are never seeds (ADR 0248)`() {
         val posts = listOf(post(SourceKey.GELBOORU, "a", "highres", "watermark", "common", "fox"), post(SourceKey.GELBOORU, "b", "highres", "common"))
         val affinity = TagAffinityInputs(
             watchedBySource = mapOf(SourceKey.GELBOORU to 100L),

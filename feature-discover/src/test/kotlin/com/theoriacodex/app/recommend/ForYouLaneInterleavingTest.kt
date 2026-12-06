@@ -30,7 +30,7 @@ class ForYouLaneInterleavingTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    @Test fun `random interleavings of lane dials with every other Mix event keep the dial invariants`() {
+    @Test fun `random interleavings of lane dials with every other Mix event keep the dial invariants (ADR 0248)`() {
         repeat(SEQUENCES) { sequence -> Run(Random(sequence)).play(sequence) }
     }
 

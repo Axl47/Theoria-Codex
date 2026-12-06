@@ -21,13 +21,13 @@ import org.junit.Test
 class TagRecencyTest {
     private val source = SourceKey.GELBOORU
 
-    @Test fun `a like loses half its weight every sixty days and a future date counts as today`() {
+    @Test fun `a like loses half its weight every sixty days and a future date counts as today (ADR 0248)`() {
         assertEquals(1.0, recencyWeight(-DAY), 0.0)
         assertEquals(0.5, recencyWeight(HALF_LIFE_DAYS * DAY), 1e-12)
         assertEquals(0.25, MIN_EXPLICIT_SEARCH_WEIGHT, 1e-12)
     }
 
-    @Test fun `before enough history, three recent likes lead ten from six months ago`() {
+    @Test fun `before enough history, three recent likes lead ten from six months ago (ADR 0248)`() {
         val likes = likes("old", 10, daysAgo = 200) + likes("fresh", 3, daysAgo = 5)
 
         assertEquals("fresh", anchors(inputs(likes)).first())

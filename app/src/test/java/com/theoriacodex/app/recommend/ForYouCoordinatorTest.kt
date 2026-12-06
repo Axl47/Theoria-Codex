@@ -105,7 +105,7 @@ class ForYouCoordinatorTest {
         assertEquals(0, adapter.trendingRequests)
     }
 
-    @Test fun `a search that lapsed over two half-lives no longer seeds a lane`() = runTest {
+    @Test fun `a search that lapsed over two half-lives no longer seeds a lane (ADR 0248)`() = runTest {
         val searched = TagAffinityInputs(searched = mapOf("cloud" to 1.0), asOfEpochMs = 0L)
         val registry = registryOf(FakeAdapter(SourceKey.GELBOORU))
         val fresh = testForYouCoordinator(registry, tagAffinity = searched, clock = { 0L })

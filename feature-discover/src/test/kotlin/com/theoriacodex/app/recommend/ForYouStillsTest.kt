@@ -58,7 +58,7 @@ class ForYouStillsTest {
     private val ForYouDeckViewModel.posts get() = top.feed.value.posts
     private val ForYouDeckViewModel.current get() = checkNotNull(top.deck.state.value.current)
 
-    @Test fun `each media choice keeps only its members in the deck and the grid`() {
+    @Test fun `each media choice keeps only its members in the deck and the grid (ADR 0248)`() {
         listOf(false, true).forEach { grid ->
             val any = owner(ForYouMedia.Any, grid).posts
             assertTrue(any.any(::isAnimatedPost) && any.any { !isAnimatedPost(it) })

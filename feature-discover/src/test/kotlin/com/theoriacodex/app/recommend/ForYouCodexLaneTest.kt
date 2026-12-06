@@ -60,14 +60,14 @@ class ForYouCodexLaneTest {
         assertTrue(dealt.toString(), dealt.getValue("x") >= 2 * dealt.getValue("a"))
     }
 
-    @Test fun `a deck built around a Codex lane is not stored as the remembered deck`() {
+    @Test fun `a deck built around a Codex lane is not stored as the remembered deck (ADR 0248)`() {
         lanes.pendingSeed = seed()
         owner().also { it.synchronize(deckEnvironment()) }
 
         assertEquals(0, engine.remembered)
     }
 
-    @Test fun `the seed is taken once and a seed for another profile is dropped`() {
+    @Test fun `the seed is taken once and a seed for another profile is dropped (ADR 0248)`() {
         lanes.pendingSeed = seed(profileId = "someone else")
         val owner = owner().also { it.synchronize(deckEnvironment()) }
 

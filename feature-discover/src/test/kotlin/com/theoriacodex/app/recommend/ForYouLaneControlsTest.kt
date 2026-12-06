@@ -96,7 +96,7 @@ class ForYouLaneControlsTest {
 
     private suspend fun skipped() = verdicts.skippedBetween(DIAL_PROFILE, 0, Long.MAX_VALUE, 100).map { it.sourcePostId }.toSet()
 
-    @Test fun `a snoozed lane, its upcoming cards and its feed posts leave without a verdict or a hidden tag, and other lanes' posts with its tag stay`() = runTest {
+    @Test fun `a snoozed lane, its upcoming cards and its feed posts leave without a verdict or a hidden tag, and other lanes' posts with its tag stay (ADR 0248)`() = runTest {
         val tagged = object : ForYouRouteEngine by engine {
             override suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult =
                 engine.loadPage(continuation, sources).let { page ->
@@ -225,7 +225,7 @@ class ForYouLaneControlsTest {
         assertTrue(owner.posts.none { it.lane() == "b" })
     }
 
-    @Test fun `Show less sticks through a like, Reset, Undo and a relaunch, and Show more ends it`() {
+    @Test fun `Show less sticks through a like, Reset, Undo and a relaunch, and Show more ends it (ADR 0248)`() {
         val owner = owner()
         owner.showLess(laneId("a"))
         assertTrue(owner.softened("a"))

@@ -26,7 +26,7 @@ class ForYouLaneDialsRepositoryTest {
     private val cat = ForYouLaneDialKey.of(SourceKey.DANBOORU, "Cat_Ears")
 
     @Test
-    fun `dials survive reopening per profile and expired snoozes are ignored then dropped on the next write`() = runTest {
+    fun `dials survive reopening per profile and expired snoozes are ignored then dropped on the next write (ADR 0248)`() = runTest {
         val directory = temporary.newFolder()
         val repository = FileBackedForYouLaneDialsRepository(directory, now = { now }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
         repository.update("main") { it.copy(showLess = setOf(cat), snoozedUntil = mapOf(sky to 2_000L)) }

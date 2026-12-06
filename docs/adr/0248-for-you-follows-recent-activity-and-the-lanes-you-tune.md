@@ -32,16 +32,16 @@ Recent behaviour steers For You and a lane can be tuned without hiding a tag. Th
 
 ## Guarded by
 
-- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/TagRecencyTest.kt`: `a like loses half its weight every sixty days and a future date counts as today`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/TagRecencyTest.kt`: `before enough history, three recent likes lead ten from six months ago`
-- `app/src/test/java/com/theoriacodex/app/recommend/ForYouCoordinatorTest.kt`: `a search that lapsed over two half-lives no longer seeds a lane`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/ForYouLaneDialsRepositoryTest.kt`: `dials survive reopening per profile and expired snoozes are ignored then dropped on the next write`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneControlsTest.kt`: `a snoozed lane, its upcoming cards and its feed posts leave without a verdict or a hidden tag, and other lanes' posts with its tag stay`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneControlsTest.kt`: `Show less sticks through a like, Reset, Undo and a relaunch, and Show more ends it`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneInterleavingTest.kt`: `random interleavings of lane dials with every other Mix event keep the dial invariants`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouStillsTest.kt`: `each media choice keeps only its members in the deck and the grid`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCodexLaneTest.kt`: `the seed is taken once and a seed for another profile is dropped`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCodexLaneTest.kt`: `a deck built around a Codex lane is not stored as the remembered deck`
-- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/CodexLaneSeedTest.kt`: `file tags, image text tags and tags the user's history marks universal are never seeds`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailSearchActionsTest.kt`: `a one-crumb tag trail shows both buttons and each tap reaches its action`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/TagRecencyTest.kt`: `a like loses half its weight every sixty days and a future date counts as today (ADR 0248)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/TagRecencyTest.kt`: `before enough history, three recent likes lead ten from six months ago (ADR 0248)`
+- `app/src/test/java/com/theoriacodex/app/recommend/ForYouCoordinatorTest.kt`: `a search that lapsed over two half-lives no longer seeds a lane (ADR 0248)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/ForYouLaneDialsRepositoryTest.kt`: `dials survive reopening per profile and expired snoozes are ignored then dropped on the next write (ADR 0248)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneControlsTest.kt`: `a snoozed lane, its upcoming cards and its feed posts leave without a verdict or a hidden tag, and other lanes' posts with its tag stay (ADR 0248)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneControlsTest.kt`: `Show less sticks through a like, Reset, Undo and a relaunch, and Show more ends it (ADR 0248)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLaneInterleavingTest.kt`: `random interleavings of lane dials with every other Mix event keep the dial invariants (ADR 0248)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouStillsTest.kt`: `each media choice keeps only its members in the deck and the grid (ADR 0248)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCodexLaneTest.kt`: `the seed is taken once and a seed for another profile is dropped (ADR 0248)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCodexLaneTest.kt`: `a deck built around a Codex lane is not stored as the remembered deck (ADR 0248)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/CodexLaneSeedTest.kt`: `file tags, image text tags and tags the user's history marks universal are never seeds (ADR 0248)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailSearchActionsTest.kt`: `a one-crumb tag trail shows both buttons and each tap reaches its action (ADR 0248)`
 - Left to prose: that the 60-day half-life is the right feel, which only use can judge.
