@@ -585,6 +585,61 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
+    fun `a first listing stored after the follow stamps the entries it holds back with the follow time (ADR 0250)`() = runTest {
+        repository.store(series)
+        repository.setFollowed(id, true)
+        now = 500L
+
+        val announced = repository.storeEntries(id, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+
+        assertTrue(announced.isEmpty())
+        assertEquals(listOf(100L, 100L), repository.entries(id).map { it.firstSeenAtEpochMs })
+    }
+
+    @Test
+    fun `a relisting where every address is new is held back and stamped with the earliest known arrival (ADR 0250)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        now = 300L
+        repository.store(series, listOf(SeriesEntry("/c/3", "Chapter 3"), SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        now = 900L
+
+        val announced = repository.storeEntries(id, listOf(SeriesEntry("/v2/2", "Chapter 2"), SeriesEntry("/v2/1", "Chapter 1")))
+
+        assertTrue(announced.isEmpty())
+        assertEquals(listOf(100L, 100L), repository.entries(id).filter { it.entry.address.startsWith("/v2") }.map { it.firstSeenAtEpochMs })
+    }
+
+    @Test
+    fun `a chapter the source stops listing keeps its stamp and its read count in the check inputs (ADR 0250)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        repository.setFollowed(id, true)
+        repository.recordProgress(id, "/c/1", position = 2, length = 2)
+        val before = repository.observeCheckInputs().first().single()
+
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2")))
+
+        val after = repository.observeCheckInputs().first().single()
+        assertEquals(before.readCount, after.readCount)
+        assertEquals(2, after.arrivals.size)
+        assertEquals(1, after.arrivals.count { !it.read })
+    }
+
+    @Test
+    fun `the check inputs and ids of followed series come from narrow queries and ignore unfollowed ones (ADR 0013)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        val other = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/b"), "Other")
+        repository.store(other, listOf(SeriesEntry("/o/1", "One")))
+        repository.setFollowed(id, true)
+        repository.recordProgress(id, "/c/1", position = 2, length = 2)
+
+        assertEquals(listOf(id), repository.observeFollowedIds().first())
+        val input = repository.observeCheckInputs().first().single()
+        assertEquals("Series", input.title)
+        assertEquals(1, input.readCount)
+        assertEquals(listOf(100L to false, 100L to true), input.arrivals.map { it.firstSeenAtEpochMs to it.read }.sortedBy { it.second })
+    }
+
+    @Test
     fun `resumable is the newest read series with an unread entry, followed or not (ADR 0248)`() = runTest {
         val other = Series(SeriesId(id.source, "/series/b"), "Other")
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))

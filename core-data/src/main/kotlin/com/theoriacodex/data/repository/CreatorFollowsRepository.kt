@@ -18,13 +18,24 @@ data class FollowedCreator(
     val latestPostIds: List<String> = emptyList(),
     val checkedAtEpochMs: Long? = null,
     val attemptedAtEpochMs: Long? = null,
+    val addedAtEpochMs: Long? = null,
+    val unannouncedPostIds: List<String> = emptyList(),
+    val comeback: Boolean = false,
 ) {
-    val marks: NewPostMarks get() = NewPostMarks(seenPostIds, latestPostIds, checkedAtEpochMs)
+    val marks: NewPostMarks get() = NewPostMarks(seenPostIds, latestPostIds, checkedAtEpochMs, addedAtEpochMs, unannouncedPostIds, comeback)
+    val unannounced: Boolean get() = marks.unannounced
     val newPostCount: Int get() = marks.newPostCount
     val newPostIds: List<PostId> get() = marks.newPostIds.map { PostId(creator.source, it) }
 
     fun withMarks(marks: NewPostMarks) =
-        copy(seenPostIds = marks.seenPostIds, latestPostIds = marks.latestPostIds, checkedAtEpochMs = marks.checkedAtEpochMs)
+        copy(
+            seenPostIds = marks.seenPostIds,
+            latestPostIds = marks.latestPostIds,
+            checkedAtEpochMs = marks.checkedAtEpochMs,
+            addedAtEpochMs = marks.addedAtEpochMs,
+            unannouncedPostIds = marks.unannouncedPostIds,
+            comeback = marks.comeback,
+        )
 }
 
 data class RemovedFollow(val follow: FollowedCreator, val index: Int)
@@ -82,10 +93,21 @@ class CreatorFollowsRepository(private val settings: SettingsRepository) {
         if (results.isEmpty()) return
         settings.updateSettings { current -> current.copy(followedCreators = current.followedCreators.map { follow ->
             if (!results.containsKey(follow.membershipId)) return@map follow
+            if ((follow.attemptedAtEpochMs ?: 0L) > at) return@map follow
             val posts = results[follow.membershipId] ?: return@map follow.copy(attemptedAtEpochMs = at)
             val ids = posts.filter { it.id.source == follow.creator.source }.map { it.id.sourcePostId }
             follow.withMarks(follow.marks.checked(ids, at))
         }) }
+    }
+
+    suspend fun markAnnounced(announced: Map<String, Set<String>>) {
+        if (announced.isEmpty()) return
+        settings.updateSettings { current ->
+            current.copy(followedCreators = current.followedCreators.map { follow ->
+                val ids = announced[follow.membershipId] ?: return@map follow
+                follow.withMarks(follow.marks.announced(ids))
+            })
+        }
     }
 
     suspend fun markShown(creator: CreatorProfile, sourcePostIds: Collection<String>) {

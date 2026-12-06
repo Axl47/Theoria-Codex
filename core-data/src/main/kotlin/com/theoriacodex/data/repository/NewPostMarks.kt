@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.checks.UnitAlertRules
 import com.theoriacodex.domain.model.PostId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -9,20 +10,50 @@ data class NewPostMarks(
     @SerialName("seen") val seenPostIds: List<String> = emptyList(),
     @SerialName("latest") val latestPostIds: List<String> = emptyList(),
     @SerialName("checkedAt") val checkedAtEpochMs: Long? = null,
+    @SerialName("addedAt") val addedAtEpochMs: Long? = null,
+    @SerialName("unannounced") val unannouncedPostIds: List<String> = emptyList(),
+    @SerialName("comeback") val comeback: Boolean = false,
 ) {
     val newPostIds: List<String> get() = latestPostIds.filter { it !in seenPostIds }
     val newPostCount: Int get() = newPostIds.size
+    val unannounced: Boolean get() = unannouncedPostIds.any { it in newPostIds }
 
-    fun checked(ids: List<String>, atEpochMs: Long): NewPostMarks {
-        val latest = ids.distinct().take(MAX_NEW_POST_MARK_IDS)
-        val baseline = checkedAtEpochMs == null && seenPostIds.isEmpty()
-        return NewPostMarks(if (baseline) latest else seenPostIds, latest, atEpochMs)
+    fun checked(ids: List<String>, atEpochMs: Long, sourceOf: (String) -> String = { "" }): NewPostMarks {
+        val page = ids.distinct().take(MAX_NEW_POST_MARK_IDS)
+        if (checkedAtEpochMs == null && latestPostIds.isEmpty()) return copy(latestPostIds = page, checkedAtEpochMs = atEpochMs).including(page)
+        val previous = latestPostIds.toHashSet()
+        val seen = seenPostIds.toHashSet()
+        val known = previous + seen
+        val bySource = page.groupBy(sourceOf)
+        val added = LinkedHashSet<String>()
+        bySource.values.forEach { slice ->
+            val anchor = slice.indexOfFirst { it in previous }.takeIf { it >= 0 } ?: slice.indexOfFirst { it in known }
+            added += (if (anchor < 0) slice else slice.take(anchor)).filter { it !in seen }
+        }
+        val carried = latestPostIds.filter { sourceOf(it) !in bySource.keys }
+        val latest = (page.filter { it in known || it in added } + carried).distinct().take(MAX_NEW_POST_MARK_IDS)
+        if (added.isEmpty()) return copy(latestPostIds = latest, checkedAtEpochMs = atEpochMs)
+        val afterHiatus = addedAtEpochMs?.let { atEpochMs - it >= UnitAlertRules.HIATUS_MS } == true
+        return copy(
+            latestPostIds = latest,
+            checkedAtEpochMs = atEpochMs,
+            addedAtEpochMs = atEpochMs,
+            unannouncedPostIds = (added + unannouncedPostIds).distinct().take(MAX_NEW_POST_MARK_IDS),
+            comeback = (comeback && unannounced) || afterHiatus,
+        )
+    }
+
+    fun announced(ids: Set<String>): NewPostMarks {
+        val remaining = unannouncedPostIds.filter { it !in ids }
+        val next = copy(unannouncedPostIds = remaining)
+        return if (next.unannounced) next else next.copy(unannouncedPostIds = emptyList(), comeback = false)
     }
 
     fun seen(shown: (String) -> Boolean = { true }): NewPostMarks = including(latestPostIds.filter(shown))
 
     fun including(ids: Collection<String>): NewPostMarks {
-        val seen = (ids + seenPostIds).distinct()
+        val already = seenPostIds.toHashSet()
+        val seen = (ids.filter { it !in already } + seenPostIds).distinct()
         val excess = seen.size - MAX_NEW_POST_MARK_IDS
         if (excess <= 0) return copy(seenPostIds = seen)
         val current = latestPostIds.toSet()

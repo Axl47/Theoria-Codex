@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.checks.UnitAlert
+
 import com.theoriacodex.data.storage.AsynchronousStore
 import com.theoriacodex.data.storage.DurableStoreStatus
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
@@ -205,6 +207,13 @@ class DataStoreUiRestoreRepository(
 
     override suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts) {
         mutateState { current -> current.copy(savedSearchNewPosts = transform(current.savedSearchNewPosts)) }
+    }
+
+    override fun observeUnitAlerts(): Flow<Map<String, UnitAlert>> =
+        dataStore.data.map { it.toMemoryState().unitAlerts }.distinctUntilChanged()
+
+    override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) {
+        mutateState { current -> current.copy(unitAlerts = transform(current.unitAlerts)) }
     }
 
     override suspend fun setSearchScrollState(queryHash: String, state: SearchScrollState) {

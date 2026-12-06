@@ -51,6 +51,7 @@ data class SavedSearchQueryBranch(
 class SavedSearchFeedLoader(
     private val coordinator: SearchCoordinator,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val listingOnly: Boolean = false,
 ) {
     private var availableSources = coordinator.availableSources.toSet()
     private var runtime = SourceRuntimeSettings()
@@ -90,7 +91,8 @@ class SavedSearchFeedLoader(
     private suspend fun advance(part: SavedSearchQueryBranch): SavedSearchQueryBranch {
         if (!availableSources.containsAll(part.scope.explicitSources)) return part.copy(requestError = "Saved search sources are unavailable")
         return if (!part.started) {
-            when (val result = coordinator.executeInitial(part.query, part.scope, sourcesFor(part.scope))) {
+            val sources = sourcesFor(part.scope)
+            when (val result = if (listingOnly) coordinator.listInitial(part.query, part.scope, sources) else coordinator.executeInitial(part.query, part.scope, sources)) {
                 is SearchExecutionResult.Success -> part.copy(
                     posts = result.posts.keptByMedia(part.query).distinctByFile(), continuation = result.continuation,
                     started = true, failures = failures(emptyMap(), result.statuses), requestError = null,

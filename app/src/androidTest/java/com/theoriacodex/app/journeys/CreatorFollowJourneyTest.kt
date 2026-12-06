@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import com.theoriacodex.app.fixtures.JourneyTestActivity
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.CreatorFollowsRepository
@@ -18,6 +19,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CreatorFollowJourneyTest : AppJourneyFixture() {
+    @Test
+    fun theFirstFollowAsksForNotificationsAndDecliningKeepsTheFollow() {
+        openCreatorPage()
+        val asked = JourneyTestActivity.notificationAsks.get()
+        activate(compose.onNodeWithText("Follow"))
+        waitFor("the notification permission is asked once") { JourneyTestActivity.notificationAsks.get() == asked + 1 }
+        waitFor("the creator is followed") { follows().size == 1 }
+        waitFor("Following button is shown") { compose.onAllNodesWithText("Following").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test
     fun unfollowingOffersUndoInTheButtonAndUndoRestoresTheSameFollow() {
         openCreatorPage()

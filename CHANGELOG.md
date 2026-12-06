@@ -9,6 +9,7 @@
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
 - More like this Codex, in any Codex's actions and on the Followed and Searches pages, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
 - Save search and Open in Search sit at the start of a tagged Viewer trail.
+- Followed creators and saved searches are now checked in the background together with your series, and the Inbox button in Library › Saved lists everything new in one place, with a single "New posts" notification for creators and searches.
 - Share an image from any app to Theoria Codex, or use Search by image in Search, to see the copies already saved in your Library and search every site, or one, using the picture's predicted tags. The image never leaves your phone; only the tags you pick are searched.
 - Share a Custom Site from its page in Settings → Sites as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
 - Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
@@ -20,6 +21,8 @@
 
 ### Changed
 
+- Updates you have not opened for 30 days after three notifications stop notifying and collect in one Skipped notification and in the Inbox, where Resume updates turns them back on; a return after 60 quiet days always notifies.
+- Refreshing the Series tab no longer posts new-chapter notifications itself; the next background check does.
 - Search is one icon button at the start of every Codex's chip row (Codices, Likes, Followed, Searches and Library search), replacing the Tags chip, and sits in Library › Codices' header as the same button, searching that Codex or your whole Library. Library › Codices' Sort is now an icon.
 - Opening or picking a Codex file now asks "Import “name”?" with its post count before anything is saved, and always adds it as a new Codex.
 - Animated only set on a Codex's page or Library search now carries into the Viewer, so Similar in Library and other trails opened from there show only animated posts too.

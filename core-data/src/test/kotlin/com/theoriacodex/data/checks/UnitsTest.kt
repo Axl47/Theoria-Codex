@@ -1,0 +1,121 @@
+package com.theoriacodex.data.checks
+
+import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.NewPostMarks
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.SeriesId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UnitsTest {
+    private val day = 24 * 60 * 60 * 1000L
+    private fun profile(source: SourceKey, id: String) = CreatorProfile(source, "Artist $id", id, uploadsQuery = "user:$id")
+    private fun follow(profile: CreatorProfile, membership: String, marks: NewPostMarks = NewPostMarks()) =
+        FollowedCreator(profile, membership).let {
+            it.copy(seenPostIds = marks.seenPostIds, latestPostIds = marks.latestPostIds, checkedAtEpochMs = marks.checkedAtEpochMs,
+                addedAtEpochMs = marks.addedAtEpochMs, unannouncedPostIds = marks.unannouncedPostIds, comeback = marks.comeback)
+        }
+
+    @Test fun `an alias group is one unit named after its first followed member with distinct unread`() {
+        val a = profile(SourceKey.PIXIV, "1")
+        val b = profile(SourceKey.DANBOORU, "2")
+        val marksA = NewPostMarks().checked(listOf("p"), 0L).checked(listOf("n", "p"), 1L)
+        val marksB = NewPostMarks().checked(listOf("q"), 0L).checked(listOf("m", "q"), 1L)
+        val follows = listOf(follow(b, "mb", marksB), follow(a, "ma", marksA))
+        val units = creatorUnits(follows, groups = listOf(listOf(a, b)))
+        assertEquals(1, units.size)
+        val unit = units.single()
+        assertEquals(CheckUnitId("creator:ma"), unit.id)
+        assertEquals(listOf("ma", "mb"), unit.members.map { it.key })
+        assertEquals(2, unit.unread)
+        assertTrue(unit.unannounced)
+    }
+
+    @Test fun `the unit id changes only when the head follow changes`() {
+        val a = profile(SourceKey.PIXIV, "1")
+        val b = profile(SourceKey.DANBOORU, "2")
+        val follows = listOf(follow(a, "ma"), follow(b, "mb"))
+        assertEquals(listOf("creator:ma", "creator:mb"), creatorUnits(follows).map { it.id.value })
+        assertEquals(listOf("creator:ma"), creatorUnits(follows, listOf(listOf(a, b))).map { it.id.value })
+        assertEquals(listOf("creator:mb"), creatorUnits(follows, listOf(listOf(b, a))).map { it.id.value })
+        assertEquals(listOf("creator:mb"), creatorUnits(follows.drop(1), listOf(listOf(a, b))).map { it.id.value })
+    }
+
+    @Test fun `a comeback from either member makes the unit a comeback`() {
+        val a = profile(SourceKey.PIXIV, "1")
+        val b = profile(SourceKey.DANBOORU, "2")
+        val back = NewPostMarks().checked(listOf("p"), 0L).checked(listOf("n", "p"), 1L).let { it.announced(it.unannouncedPostIds.toSet()) }
+            .checked(listOf("m", "n", "p"), 100 * day)
+        val unit = creatorUnits(listOf(follow(a, "ma"), follow(b, "mb", back)), listOf(listOf(a, b))).single()
+        assertTrue(unit.comeback)
+        assertEquals(100 * day, unit.unannouncedThrough)
+    }
+
+    @Test fun `series new means unread arrivals after the baseline and a backlog is never new (ADR 0250)`() {
+        val id = SeriesId(SourceKey.PIXIV, "s")
+        val unitId = seriesUnitId(id)
+        val backlog = List(300) { SeriesArrival(10L, read = false) }
+        val alerts = mapOf(unitId to UnitAlert(baselineAt = 100L, witness = "0"))
+        val before = seriesUnits(listOf(SeriesCheckInput(id, "S", 0, backlog)), alerts).single()
+        assertEquals(0, before.unread)
+        assertFalse(before.unannounced)
+        val after = seriesUnits(listOf(SeriesCheckInput(id, "S", 0, backlog + SeriesArrival(200L, false))), alerts).single()
+        assertEquals(1, after.unread)
+        assertTrue(after.unannounced)
+        assertFalse(after.comeback)
+    }
+
+    @Test fun `a series arrival after sixty quiet days is a comeback and the batch itself is not its own previous arrival (ADR 0250)`() {
+        val id = SeriesId(SourceKey.PIXIV, "s")
+        val alerts = mapOf(seriesUnitId(id) to UnitAlert(baselineAt = 50L, announcedAt = 100L))
+        val arrivals = listOf(SeriesArrival(100L, true), SeriesArrival(100L + 70 * day, false), SeriesArrival(100L + 70 * day, false))
+        val unit = seriesUnits(listOf(SeriesCheckInput(id, "S", 1, arrivals)), alerts).single()
+        assertTrue(unit.comeback)
+        assertEquals(2, unit.unread)
+        val weekly = listOf(SeriesArrival(100L, true), SeriesArrival(100L + 7 * day, false))
+        assertFalse(seriesUnits(listOf(SeriesCheckInput(id, "S", 1, weekly)), alerts).single().comeback)
+    }
+
+    @Test fun `a series arrival after sixty quiet days is a comeback even when an earlier pending arrival is recent (ADR 0250)`() {
+        val id = SeriesId(SourceKey.PIXIV, "s")
+        val alerts = mapOf(seriesUnitId(id) to UnitAlert(baselineAt = 50L, announcedAt = 100L))
+        val arrivals = listOf(SeriesArrival(100L, true), SeriesArrival(100L + 3 * day, false), SeriesArrival(100L + 80 * day, false))
+        assertTrue(seriesUnits(listOf(SeriesCheckInput(id, "S", 1, arrivals)), alerts).single().comeback)
+    }
+
+    @Test fun `marking posts seen, as Swipe new does, moves a creator's witness, which a search shares, and clears the ignored count (ADR 0250)`() {
+        val creator = profile(SourceKey.PIXIV, "1")
+        val marks = NewPostMarks(latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1L)
+        val ignored = UnitAlert(baselineAt = 0L, witness = null, pending = 3, since = 0L)
+        fun unit(m: NewPostMarks) = creatorUnits(listOf(follow(creator, "m1", m))).single()
+        val creatorBefore = unit(marks)
+        val creatorAfter = unit(marks.seen { it == "a" })
+        assertNotEquals(creatorBefore.witness, creatorAfter.witness)
+        assertEquals(0, UnitAlertRules.effective(ignored.copy(witness = creatorBefore.witness), creatorAfter.witness).pending)
+    }
+
+    @Test fun `a series without an alert has nothing new until it is baselined`() {
+        val id = SeriesId(SourceKey.PIXIV, "s")
+        val unit = seriesUnits(listOf(SeriesCheckInput(id, "S", 0, listOf(SeriesArrival(5L, false)))), emptyMap()).single()
+        assertEquals(0, unit.unread)
+        assertNotEquals(null, unit.members.single().source)
+    }
+
+    @Test fun `inbox rows list only units with unread, newest activity first, and mark the skipped ones`() {
+        val a = unit("a", unread = 2, activity = 5L)
+        val b = unit("b", unread = 0, activity = 9L)
+        val c = unit("c", unread = 1, activity = 7L)
+        val ignored = UnitAlert(pending = 3, since = 0L)
+        val rows = inboxRows(listOf(a, b, c), mapOf(a.id to ignored), now = 31 * day)
+        assertEquals(listOf("c", "a"), rows.map { it.unit.id.value })
+        assertEquals(listOf(false, true), rows.map { it.skipped })
+    }
+
+    private fun unit(id: String, unread: Int, activity: Long) = CheckedUnit(
+        CheckUnitId(id), CheckUnitKind.SEARCH, id, unread, false, false, null, null, activity, emptyList(),
+    )
+}

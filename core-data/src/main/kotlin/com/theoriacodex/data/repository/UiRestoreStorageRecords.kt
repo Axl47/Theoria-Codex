@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.checks.UnitAlert
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -20,6 +21,8 @@ internal data class UiRestoreStoreRecord(
     val savedSearchNewPosts: SavedSearchNewPosts = SavedSearchNewPosts(),
     @SerialName("switchSourceSkipped")
     val switchSourceSkipped: List<String> = emptyList(),
+    @SerialName("unitAlerts")
+    val unitAlerts: Map<String, UnitAlert> = emptyMap(),
 ) {
     fun toMemoryState(): PersistedUiRestoreState {
         return PersistedUiRestoreState(
@@ -34,6 +37,7 @@ internal data class UiRestoreStoreRecord(
             librarySection = librarySection,
             savedSearchNewPosts = savedSearchNewPosts,
             switchSourceSkipped = switchSourceSkipped.mapNotNullTo(LinkedHashSet(), SourceKey::parse),
+            unitAlerts = unitAlerts,
         )
     }
 
@@ -49,6 +53,7 @@ internal data class UiRestoreStoreRecord(
                 librarySection = state.librarySection,
                 savedSearchNewPosts = state.savedSearchNewPosts,
                 switchSourceSkipped = state.switchSourceSkipped.map(SourceKey::id),
+                unitAlerts = state.unitAlerts,
             )
         }
     }
@@ -62,6 +67,7 @@ internal data class PersistedUiRestoreState(
     val librarySection: String? = null,
     val savedSearchNewPosts: SavedSearchNewPosts = SavedSearchNewPosts(),
     val switchSourceSkipped: Set<SourceKey> = emptySet(),
+    val unitAlerts: Map<String, UnitAlert> = emptyMap(),
 )
 
 @Serializable

@@ -34,6 +34,17 @@ public interface SeriesDao {
     @Query("SELECT EXISTS (SELECT 1 FROM series WHERE followed = 1)")
     Flow<Boolean> observeHasFollowed();
 
+    @Query("SELECT source, address FROM series WHERE followed = 1")
+    Flow<List<FollowedKeyRow>> observeFollowedKeys();
+
+    @Query("SELECT series.source AS source, series.address AS address, series.title AS title, "
+            + "series_entries.first_seen_at_epoch_ms AS first_seen_at_epoch_ms, series_entries.read AS is_read, "
+            + "series_entries.source_order AS source_order "
+            + "FROM series LEFT JOIN series_entries ON series_entries.source = series.source "
+            + "AND series_entries.series_address = series.address "
+            + "WHERE series.followed = 1")
+    Flow<List<SeriesArrivalRow>> observeArrivals();
+
     String RESUMABLE_SERIES = "SELECT series.source AS source, series.address AS address FROM series WHERE EXISTS "
             + "(SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0 "
