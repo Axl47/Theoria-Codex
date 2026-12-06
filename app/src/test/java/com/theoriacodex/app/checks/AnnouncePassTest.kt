@@ -139,4 +139,18 @@ class AnnouncePassTest {
         assertEquals(1, showing().size)
         assertEquals(1, alerts.observe().first().values.single().pending)
     }
+
+    @Test
+    fun `many creators discovered together share one New posts notification that credits every one`() = runBlocking {
+        lock(false)
+        (1..100).forEach { creators.follow(CreatorProfile(SourceKey.PIXIV, "Artist $it", "$it", uploadsQuery = "user:$it"), listOf(post("seed$it"))) }
+        alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
+        val follows = settings.observeSettings().first().followedCreators
+        creators.recordChecks(follows.associate { it.membershipId to listOf(post("new-${it.creator.profileId}"), post("seed${it.creator.profileId}")) }, day)
+
+        pass.run(day)
+        assertEquals(1, showing().size)
+        assertTrue(showing().single().second.text().contains("+92 more"))
+        assertEquals(100, alerts.observe().first().values.count { it.pending == 1 })
+    }
 }

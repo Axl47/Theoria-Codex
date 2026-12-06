@@ -4,6 +4,7 @@ import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import android.net.Uri
 import android.widget.Toast
@@ -30,6 +31,7 @@ import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellEffect
 import com.theoriacodex.app.appshell.AppShellUiState
 import com.theoriacodex.app.appshell.IncomingUriKind
+import com.theoriacodex.app.checks.InboxRequests
 import com.theoriacodex.app.series.SeriesNotificationActivity
 import com.theoriacodex.app.codex.CodexCommandHost
 import com.theoriacodex.app.codex.transfer.CodexImportHost
@@ -138,6 +140,19 @@ internal fun ShellIncomingUriEffects(
         deliveries.consume(pending)
     }
     ShellSeriesNotificationEffect(shell)
+    ShellInboxRequestEffect(shell)
+}
+
+@Composable
+private fun ShellInboxRequestEffect(shell: TheoriaShell) {
+    LaunchedEffect(shell) {
+        InboxRequests.requested.filter { it }.collect {
+            shell.appShellOwner.onAction(AppShellAction.ExternalEntry)
+            shell.awaitNavGraph()
+            shell.data.librarySections.select(LibrarySection.Saved)
+            shell.navigation.goToTab(TopLevelDestination.Library)
+        }
+    }
 }
 
 @Composable

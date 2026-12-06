@@ -5,6 +5,7 @@ import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.domain.series.SeriesEntry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.theoriacodex.app.checks.engageSeries
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -201,6 +202,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
     val sharedConsumed by entry.savedStateHandle.getStateFlow(ROUTE_SHARED_CONSUMED, false).collectAsStateWithLifecycle()
     val sharedFocus = remember(entry) { entry.arguments?.sharedFocus() }?.takeUnless { sharedConsumed }
     val carriedFocus = { sharedFocus?.entryNumber?.let { SharedEntryFocus(entryNumber = it) } }
+    LaunchedEffect(id) { shell.container.data.engageSeries(id) }
     SeriesPageScreen(
         viewModel = viewModel,
         onBack = { shell.navController.popBackStack() },

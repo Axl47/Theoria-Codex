@@ -90,6 +90,7 @@ import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.app.checks.engageCreator
 import com.theoriacodex.data.repository.followKey
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -278,6 +279,7 @@ private fun CreatorDestination(shell: TheoriaShell) {
         val fabRestoreState = shell.feedFabRestoreRegistry.state(fabContext) ?: return@BrowsingDestinationStateBoundary
         val followed = state.settings.followedCreators.any { it.creator.followKey() == creator.followKey() }
         val newPosts = rememberNewPostsSeen(shell.data, creator.takeIf { followed })
+        LaunchedEffect(creator.followKey(), followed) { if (followed) shell.data.engageCreator(creator) }
         CreatorRoute(
             coordinator = shell.features.creatorProfile,
             relatedPostsLoader = shell.features.relatedPosts,

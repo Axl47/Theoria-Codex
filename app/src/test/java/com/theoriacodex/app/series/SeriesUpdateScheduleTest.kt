@@ -9,6 +9,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ChapterName
+import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SavedSearchEntry
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.data.repository.SeriesUpdateInterval
 import com.theoriacodex.data.repository.SeriesUpdate
 import com.theoriacodex.domain.model.SourceKey
@@ -61,6 +68,24 @@ class SeriesUpdateScheduleTest {
 
         settings.value = AppSettings()
         followed.value = false
+        assertNull(job())
+        keeping.cancel()
+    }
+
+    @Test
+    fun `a followed creator or a saved search alone keeps the check scheduled, and removing the last one cancels it`() = runTest(UnconfinedTestDispatcher()) {
+        val searches = MutableStateFlow(emptyList<SavedSearchEntry>())
+        val keeping = launch { keepSeriesUpdatesScheduled(context, anythingToCheck(followed, settings, searches), settings) }
+        assertNull(job())
+
+        searches.value = listOf(SavedSearchEntry("s", "Search", RecentSearchEntry(Query(QueryMode.Unified, listOf("tag"), emptyList(), SortMode.NEWEST, null, null), "s", 1), 1))
+        assertTrue(job() != null)
+        searches.value = emptyList()
+        assertNull(job())
+
+        settings.value = AppSettings(followedCreators = listOf(FollowedCreator(CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1"), "m1")))
+        assertTrue(job() != null)
+        settings.value = AppSettings()
         assertNull(job())
         keeping.cancel()
     }

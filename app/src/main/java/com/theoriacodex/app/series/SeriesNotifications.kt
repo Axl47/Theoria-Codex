@@ -1,6 +1,8 @@
 package com.theoriacodex.app.series
 
 import android.app.Activity
+import com.theoriacodex.app.checks.INBOX_URI
+import com.theoriacodex.app.checks.InboxRequests
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -187,6 +189,7 @@ class SeriesNotificationActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val link = intent.data?.let(::seriesLinkOfUri)
+        if (intent.data == INBOX_URI) InboxRequests.requested.value = true
         if (link?.entry != null) getSystemService(NotificationManager::class.java).cancel(link.series.toString(), SERIES_NOTIFICATION_ID)
         opened.value = link
         startActivity(Intent(this, MainActivity::class.java))
