@@ -1,0 +1,241 @@
+package com.theoriacodex.app.viewer
+
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.text.CueGroup
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.media.SeriesHttpTransport
+import com.theoriacodex.data.repository.DownloadScheduler
+import com.theoriacodex.data.repository.DrainResult
+import com.theoriacodex.data.repository.EntryProgressRestore
+import com.theoriacodex.data.repository.FollowedSeries
+import com.theoriacodex.data.repository.HLS_MIME
+import com.theoriacodex.data.repository.OfflineMediaStore
+import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.SeriesRepository
+import com.theoriacodex.data.repository.StoredSeries
+import com.theoriacodex.data.repository.StoredSeriesEntry
+import com.theoriacodex.data.repository.offlineEntryMedia
+import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.MediaTrack
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.EntryMedia
+import com.theoriacodex.domain.series.Series
+import com.theoriacodex.domain.series.SeriesEntries
+import com.theoriacodex.domain.series.SeriesEntry
+import com.theoriacodex.domain.series.SeriesFilter
+import com.theoriacodex.domain.series.SeriesId
+import com.theoriacodex.domain.series.SeriesPage
+import com.theoriacodex.domain.series.SeriesSource
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class EpisodeDownloadDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val root = File(instrumentation.targetContext.cacheDir, "episode-download-device-test").apply { deleteRecursively() }
+    private val series = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/anime")
+    private val pool get() = deviceTestInfrastructure.viewerVideoPlayerPool
+
+    @After fun cleanUp() {
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun anEncryptedPlaylistWithSeparateAudioDownloadsThenPlaysAndSeeksOfflineWithItsSubtitle_adr_0252() {
+        val episode = download { base ->
+            listOf(
+                MediaStream(
+                    url = "$base/hls/with-audio.m3u8",
+                    label = "1080p",
+                    mime = HLS_MIME,
+                    headers = STREAM_FIXTURE_HEADERS,
+                    subtitles = listOf(MediaTrack("$base/subtitles/en.vtt", "English")),
+                ),
+            )
+        }
+
+        assertEquals(HLS_MIME, episode.mime)
+        playOffline(episode, subtitle = "English")
+    }
+
+    @Test
+    fun aSilentPlaylistOfAStreamWithSeparateAudioIsSkippedForADirectFileThatPlaysOffline_adr_0252() {
+        val episode = download { base ->
+            listOf(
+                MediaStream(
+                    url = "$base/episode",
+                    label = "HLS",
+                    mime = HLS_MIME,
+                    headers = STREAM_FIXTURE_HEADERS,
+                    audioTracks = listOf(MediaTrack("$base/hls/audio.m3u8", "Japanese")),
+                ),
+                MediaStream(url = "$base/clip.mp4", label = "720p", headers = STREAM_FIXTURE_HEADERS),
+            )
+        }
+
+        assertEquals("video/mp4", episode.mime)
+        playOffline(episode, subtitle = null)
+    }
+
+    @Test
+    fun aFragmentedPlaylistWhoseInitSegmentCarriesVideoAndAudioPassesTheTrackCheckAndPlaysOffline_adr_0252() {
+        val episode = download { base ->
+            listOf(
+                MediaStream(
+                    url = "$base/fmp4/index.m3u8",
+                    label = "720p",
+                    mime = HLS_MIME,
+                    headers = STREAM_FIXTURE_HEADERS,
+                    audioTracks = listOf(MediaTrack("$base/hls/audio.m3u8", "Japanese")),
+                ),
+            )
+        }
+
+        assertEquals(HLS_MIME, episode.mime)
+        playOffline(episode, subtitle = null)
+    }
+
+    private fun download(streams: (String) -> List<MediaStream>): MediaStream = runBlocking {
+        val assets = instrumentation.context.assets
+        val routes = streamFixtureRoutes(assets) + mapOf(
+            "/hls/with-audio.m3u8" to FixtureRoute.Body(WITH_AUDIO.encodeToByteArray()),
+            "/clip.mp4" to FixtureRoute.Body(assets.open("looping-clip.mp4").use { it.readBytes() }),
+        ) + assets.list(FMP4_FIXTURE).orEmpty().associate { name ->
+            "/fmp4/$name" to FixtureRoute.Body(assets.open("$FMP4_FIXTURE/$name").use { it.readBytes() })
+        }
+        val downloads = StreamFixtureServer(routes).use { server ->
+            val downloads = SeriesDownloads(
+                store = OfflineMediaStore(File(root, "store")),
+                queueFile = File(root, "queue.json"),
+                repository = OneEpisode(StoredSeries(Series(series, "Fixture anime"))),
+                source = { key -> EpisodeSource(key, streams(server.base)) },
+                covers = { null },
+                transport = SeriesHttpTransport(OkHttpClient(), root),
+                scheduler = NoScheduling,
+                deleteAfterReading = { false },
+            )
+            downloads.download(series, listOf("/e1"))
+            assertEquals(DrainResult(downloaded = 1), downloads.drain(automatic = false))
+            assertTrue(server.requests.all { it.authorised })
+            downloads
+        }
+        val media = checkNotNull(downloads.chapter(series, "/e1")).media
+        (offlineEntryMedia(media) as EntryMedia.Streams).streams.single()
+    }
+
+    private fun playOffline(stream: MediaStream, subtitle: String?) {
+        val cues = CopyOnWriteArrayList<String>()
+        val listener = object : Player.Listener {
+            override fun onCues(cueGroup: CueGroup) {
+                cueGroup.cues.mapNotNullTo(cues) { it.text?.toString() }
+            }
+        }
+        val request = VideoPlaybackRequest(stream.url, stream.headers, stream.mime, stream.subtitles, stream.audioTracks, cache = false)
+        val lease = onMain { pool.acquire(request, loop = false).also { it.player.addListener(listener) } }
+        val player = lease.player
+        try {
+            awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
+            skipIfTheEmulatorDecoderFailed(player)
+            subtitle?.let { label -> onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == label }.id) } }
+            val target = onMain { player.duration * 6 / 10 }
+            onMain {
+                player.seekTo(target)
+                player.play()
+            }
+            awaitOnMain { player.currentPosition > target + PLAYED_PAST_SEEK_MS || player.playerError != null }
+            skipIfTheEmulatorDecoderFailed(player)
+            if (subtitle != null) awaitOnMain { FIXTURE_CUE in cues || player.playerError != null }
+
+            onMain {
+                assertNull(player.playerError)
+                assertTrue(player.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected })
+            }
+            if (subtitle != null) assertTrue(cues.toString(), FIXTURE_CUE in cues)
+        } finally {
+            onMain {
+                player.removeListener(listener)
+                pool.recycle(lease)
+            }
+        }
+    }
+
+    private fun skipIfTheEmulatorDecoderFailed(player: Player) = onMain {
+        assumeTheEmulatorDecoderWorks((player.playerError?.cause as? MediaCodecDecoderException)?.codecInfo?.name)
+    }
+
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return requireNotNull(result).getOrThrow()
+    }
+
+    private fun awaitOnMain(timeoutMs: Long = 15_000L, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!onMain(condition)) {
+            check(System.currentTimeMillis() < deadline) { "Timed out waiting for playback" }
+            Thread.sleep(20L)
+        }
+    }
+
+    private class OneEpisode(private val stored: StoredSeries) : SeriesRepository {
+        override suspend fun series(id: SeriesId) = stored.takeIf { it.series.id == id }
+        override suspend fun entries(id: SeriesId) = listOf(StoredSeriesEntry(SeriesEntry("/e1", "Episode 1"), sourceOrder = 0, firstSeenAtEpochMs = 0L))
+        override fun observeFollowed(): Flow<List<FollowedSeries>> = emptyFlow()
+        override fun observeSeries(id: SeriesId): Flow<StoredSeries?> = emptyFlow()
+        override fun observeEntries(id: SeriesId): Flow<List<StoredSeriesEntry>> = emptyFlow()
+        override suspend fun store(series: Series, entries: List<SeriesEntry>?) = emptyList<SeriesEntry>()
+        override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>) = false
+        override suspend fun storeEntries(id: SeriesId, entries: List<SeriesEntry>, seriesMemo: String?) = emptyList<SeriesEntry>()
+        override suspend fun setFollowed(id: SeriesId, followed: Boolean) = Unit
+        override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+        override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
+        override suspend fun setPreferredGroup(id: SeriesId, group: String?) = Unit
+        override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit
+        override suspend fun setAllRead(id: SeriesId, read: Boolean) = EntryProgressRestore()
+        override suspend fun setEntriesRead(id: SeriesId, entryAddresses: List<String>, read: Boolean) = EntryProgressRestore()
+        override suspend fun restoreProgress(id: SeriesId, restore: EntryProgressRestore) = Unit
+        override suspend fun recordProgress(id: SeriesId, entryAddress: String, position: Long, length: Long?, pageOffset: Float?) = Unit
+    }
+
+    private class EpisodeSource(override val key: SourceKey, private val streams: List<MediaStream>) : SeriesSource {
+        override val name = "Fixture"
+        override val language = "en"
+        override suspend fun media(entry: SeriesEntry) = EntryMedia.Streams(streams)
+        override suspend fun popular(page: Int): SeriesPage = error("unused")
+        override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>): SeriesPage = error("unused")
+        override suspend fun details(series: Series): Series = series
+        override suspend fun entries(series: Series, stored: List<SeriesEntry>) = SeriesEntries(emptyList())
+    }
+
+    private object NoScheduling : DownloadScheduler {
+        override suspend fun schedule(automatic: Boolean) = Unit
+
+        override suspend fun ensureScheduled(automatic: Boolean) = Unit
+    }
+
+    private companion object {
+        const val FIXTURE_CUE = "Fixture cue"
+        const val FMP4_FIXTURE = "fmp4-fixture"
+        const val PLAYED_PAST_SEEK_MS = 300L
+        val WITH_AUDIO = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Japanese",DEFAULT=YES,URI="audio.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=60000,RESOLUTION=160x90,AUDIO="aud"
+            video.m3u8
+        """.trimIndent() + "\n"
+    }
+}

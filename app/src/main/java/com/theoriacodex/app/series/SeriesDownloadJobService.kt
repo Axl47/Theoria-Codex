@@ -9,14 +9,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
-import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.app.media.appLockEnabled
-import com.theoriacodex.app.media.UnsupportedMediaException
-import com.theoriacodex.app.media.decodableImageType
-import com.theoriacodex.app.media.downloadMediaFile
 import com.theoriacodex.data.repository.CacheSettings
-import com.theoriacodex.data.repository.ChapterUnavailable
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.DrainProgress
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
@@ -34,22 +29,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-
-internal suspend fun downloadChapterPage(url: String, file: File, client: OkHttpClient): String {
-    try {
-        downloadMediaFile(url, emptyMap(), file, client = client)
-    } catch (error: MediaHttpException) {
-        if (error.code == HTTP_NOT_FOUND || error.code == HTTP_GONE) throw ChapterUnavailable("A page is gone")
-        throw error
-    } catch (_: UnsupportedMediaException) {
-        throw ChapterUnavailable("A page is not an image")
-    }
-    return decodableImageType(file) ?: throw ChapterUnavailable("A page is not an image")
-}
-
-private const val HTTP_NOT_FOUND = 404
-private const val HTTP_GONE = 410
 
 internal class SeriesDownloadScheduler(
     private val context: Context,
@@ -100,7 +79,7 @@ class SeriesDownloadJobService : JobService() {
                     paused
                 }
             } finally {
-                userProgress.remove(params.jobId)
+                forgetProgress(params)
             }
             if (!params.isUserInitiatedJob) cancelDownloadProgress(this@SeriesDownloadJobService)
             runs.remove(params.jobId, coroutineContext.job)
@@ -115,7 +94,7 @@ class SeriesDownloadJobService : JobService() {
         val series = (application as TheoriaAppContainerOwner).awaitAppContainer().series ?: return false
         val result = series.downloads.drain(automatic) { progress -> showProgress(params, progress) }
         if (result.failed.isNotEmpty()) {
-            postPrivately(this, null, DOWNLOADS_FAILED_NOTIFICATION_ID) { notifyDownloadsFailed(this, result.failed, it) }
+            postPrivately(this, null, DOWNLOADS_FAILED_NOTIFICATION_ID) { notifyDownloadsFailed(this, result.failed, result.noSpace, it) }
         }
         val shared = result.waiting.map { it.series }.distinct().singleOrNull()?.let { series.repository.series(it)?.series }
         postPrivately(this, laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID) {
@@ -124,8 +103,12 @@ class SeriesDownloadJobService : JobService() {
         return result.retry
     }
 
+    private fun forgetProgress(params: JobParameters) {
+        userProgress.computeIfPresent(params.jobId) { _, record -> record.takeUnless { it.first === params } }
+    }
+
     override fun onStopJob(params: JobParameters): Boolean {
-        userProgress.remove(params.jobId)
+        forgetProgress(params)
         runs.remove(params.jobId)?.cancel()
         if (!params.isUserInitiatedJob) cancelDownloadProgress(this)
         return params.stopReason != JobParameters.STOP_REASON_USER

@@ -105,15 +105,18 @@ class AppLockNotificationsTest {
     }
 
     @Test
-    fun `download notices name their series and chapter only while the app lock is off`() {
-        val progress = DrainProgress("Private Series", "Chapter 5", series.id, 1, 3, 0, 10)
-        assertEquals("Private Series" to "Chapter 5 · 1 of 3", downloadProgressNotification(context, progress, locked = false).shown())
-        assertEquals("Downloading chapters" to "1 of 3", downloadProgressNotification(context, progress, locked = true).shown())
+    fun `download notices name their series and entry only while the app lock is off, in words that fit episodes too`() {
+        val progress = DrainProgress("Private Series", "Episode 5", series.id, 1, 3, 0.4f)
+        assertEquals("Private Series" to "Episode 5 · 1 of 3", downloadProgressNotification(context, progress, locked = false).shown())
+        assertEquals("Downloading" to "1 of 3", downloadProgressNotification(context, progress, locked = true).shown())
+        assertEquals(40, downloadProgressNotification(context, progress, locked = true).extras.getInt(Notification.EXTRA_PROGRESS))
 
         val failed = listOf(ChapterName(series.id, "Private Series", "Chapter 5"))
         assertEquals(ChaptersNotice("Private Series", "Chapter 5 could not be downloaded", series.id), failedNotice(failed, locked = false))
-        assertEquals(ChaptersNotice("1 chapter could not be downloaded", null, series.id), failedNotice(failed, locked = true))
-        assertEquals(ChaptersNotice("2 chapters waiting", "Extension unavailable", series.id), waitingNotice(2, series, locked = true))
+        assertEquals(ChaptersNotice("1 download failed", null, series.id), failedNotice(failed, locked = true))
+        assertEquals(ChaptersNotice("Private Series", "Chapter 5 · Not enough storage", series.id), failedNotice(failed, locked = false, noSpace = true))
+        assertEquals(ChaptersNotice("1 download failed", "Not enough storage", series.id), failedNotice(failed, locked = true, noSpace = true))
+        assertEquals(ChaptersNotice("2 downloads waiting", "Extension unavailable", series.id), waitingNotice(2, series, locked = true))
     }
 
     @Test

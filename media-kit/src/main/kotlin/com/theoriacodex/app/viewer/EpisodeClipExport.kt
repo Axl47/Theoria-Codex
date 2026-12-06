@@ -2,6 +2,8 @@
 
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.domain.model.sniffedSubtitleMimeType
+import com.theoriacodex.domain.model.subtitleMimeType
 import android.content.Context
 import android.util.Pair
 import kotlinx.coroutines.android.asCoroutineDispatcher

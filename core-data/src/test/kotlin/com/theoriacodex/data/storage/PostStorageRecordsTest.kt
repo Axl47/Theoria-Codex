@@ -39,6 +39,18 @@ class PostStorageRecordsTest {
     }
 
     @Test
+    fun `a media label is stored when set, omitted when null, and absent in older files (ADR 0038)`() {
+        val post = samplePost()
+        val labelled = post.copy(media = listOf(ImageRef(null, "/o/0", "text/vtt", label = "en")))
+        val json = DurableJson.encodeToString(PostStorageCodec.encode(labelled))
+        assertTrue(json, "\"label\":\"en\"" in json)
+        assertEquals(labelled, PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(json)))
+        val unlabelled = DurableJson.encodeToString(PostStorageCodec.encode(labelled.copy(media = listOf(ImageRef(null, "/o/0", "text/vtt")))))
+        assertTrue(unlabelled, "label" !in unlabelled)
+        assertNull(PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(unlabelled))?.media?.single()?.label)
+    }
+
+    @Test
     fun `an episode's streams reach no stored or backed-up record`() {
         val stream = MediaStream(
             "https://video.test/master.m3u8", "1080p · Server A", "application/x-mpegURL",

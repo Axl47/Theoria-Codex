@@ -17,7 +17,7 @@ Settings:
   task opens its own page.
 - Settings can be opened at any page (`closesFrom`). Back on that page closes Settings; Back on any other page returns
   to the Settings home. When Settings was opened at Compare, closing the comparison closes Settings too.
-- Delete after reading, which only applies to Series, sits in its own Series group right after Sources. The Series
+- Delete when finished, which only applies to Series, sits in its own Series group right after Sources. The Series
   group appears only in a build with extensions, where the app has a series container. Extensions sits above every
   group instead (ADR 0221). How often updates are checked, titled Check for updates, sits in Sources because one
   background job checks followed series, creators and saved searches (ADR 0250), so it shows in every build.

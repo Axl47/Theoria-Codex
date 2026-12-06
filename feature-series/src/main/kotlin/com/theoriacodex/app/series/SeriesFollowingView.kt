@@ -54,6 +54,7 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
+import com.theoriacodex.domain.series.seriesKind
 
 @Composable
 internal fun FollowingBody(
@@ -213,6 +214,7 @@ private fun HeldSeriesCard(
             expanded = held,
             actions = hold.actions(item),
             canDownload = hold.canDownload(item),
+            words = id.source.seriesKind.words,
             onChoose = SeriesActionHandlers({ hold.onMarkAllRead(id, it) }, { hold.onRefresh(id) }, onSwitchSource, shelves = onShelve)::run,
             onDownload = { hold.onDownload(id, it) },
             onDismiss = { held = false },

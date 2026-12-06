@@ -96,6 +96,7 @@ internal fun SeriesHoldMenu(
     expanded: Boolean,
     actions: SeriesActions,
     canDownload: Boolean,
+    words: EntryWords,
     onChoose: (SeriesAction) -> Unit,
     onDownload: (DownloadChoice) -> Unit,
     onDismiss: () -> Unit,
@@ -103,7 +104,7 @@ internal fun SeriesHoldMenu(
     var downloading by remember(expanded) { mutableStateOf(false) }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (downloading) {
-            DOWNLOAD_CHOICES.forEach { (choice, label) ->
+            downloadChoices(words).forEach { (choice, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = {
                     onDismiss()
                     onDownload(choice)
@@ -134,9 +135,9 @@ internal fun CoroutineScope.changeDownloads(change: suspend () -> Unit) = launch
     }
 }
 
-internal val DOWNLOAD_CHOICES = listOf(
-    DownloadChoice.NEXT_UNREAD to "Next ${SeriesDownloads.NEXT_UNREAD_COUNT} unread",
-    DownloadChoice.ALL_UNREAD to "All unread",
+internal fun downloadChoices(words: EntryWords) = listOf(
+    DownloadChoice.NEXT_UNREAD to "Next ${SeriesDownloads.NEXT_UNREAD_COUNT} ${words.notDone}",
+    DownloadChoice.ALL_UNREAD to "All ${words.notDone}",
     DownloadChoice.ALL to "All",
 )
 

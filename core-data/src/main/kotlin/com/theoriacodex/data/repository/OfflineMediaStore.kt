@@ -178,8 +178,10 @@ class OfflineMediaStore internal constructor(
                     }
                 }.awaitAll()
             }
-            currentCoroutineContext().ensureActive()
-            mutex.withLock { commit(post, stagedMedia, owner, admitted, staged) }
+            mutex.withLock {
+                currentCoroutineContext().ensureActive()
+                commit(post, stagedMedia, owner, admitted, staged)
+            }
         } finally {
             staged.deleteRecursively()
             activeStaging.remove(staged)

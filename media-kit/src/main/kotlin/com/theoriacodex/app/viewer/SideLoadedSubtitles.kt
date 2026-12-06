@@ -4,7 +4,6 @@ package com.theoriacodex.app.viewer
 
 import android.content.Context
 import android.os.Looper
-import androidx.core.net.toUri
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -17,36 +16,7 @@ import androidx.media3.extractor.text.SimpleSubtitleDecoder
 import androidx.media3.extractor.text.Subtitle
 import androidx.media3.extractor.text.SubtitleDecoder
 import androidx.media3.extractor.text.SubtitleDecoderException
-
-private const val SUBTITLE_SNIFF_BYTES = 512
-
-internal fun subtitleMimeType(location: String): String? =
-    when (location.toUri().lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase()) {
-        "vtt", "webvtt" -> MimeTypes.TEXT_VTT
-        "srt" -> MimeTypes.APPLICATION_SUBRIP
-        "ass", "ssa" -> MimeTypes.TEXT_SSA
-        "ttml", "dfxp", "xml" -> MimeTypes.APPLICATION_TTML
-        else -> null
-    }
-
-internal fun sniffedSubtitleMimeType(data: ByteArray, length: Int = data.size): String? {
-    val size = minOf(length, SUBTITLE_SNIFF_BYTES)
-    val charset = when {
-        size >= 2 && data[0] == 0xFE.toByte() && data[1] == 0xFF.toByte() -> Charsets.UTF_16BE
-        size >= 2 && data[0] == 0xFF.toByte() && data[1] == 0xFE.toByte() -> Charsets.UTF_16LE
-        else -> Charsets.UTF_8
-    }
-    val head = String(data, 0, size, charset).removePrefix("\uFEFF").trimStart()
-    return when {
-        head.startsWith("WEBVTT") -> MimeTypes.TEXT_VTT
-        head.startsWith("[Script Info]", ignoreCase = true) -> MimeTypes.TEXT_SSA
-        head.startsWith("<?xml") || head.startsWith("<tt") -> MimeTypes.APPLICATION_TTML
-        SRT_FIRST_CUE.containsMatchIn(head) -> MimeTypes.APPLICATION_SUBRIP
-        else -> null
-    }
-}
-
-private val SRT_FIRST_CUE = Regex("""^\d+[ \t]*\R\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}[ \t]*-->""")
+import com.theoriacodex.domain.model.sniffedSubtitleMimeType
 
 internal class SideLoadedSubtitleRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
     override fun buildTextRenderers(

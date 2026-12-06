@@ -5,6 +5,7 @@ import com.theoriacodex.app.ui.undo.PendingRemoval
 import com.theoriacodex.app.ui.undo.UndoLifetime
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.FakeSeriesTransport
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.ChapterDownload
 import com.theoriacodex.data.repository.DownloadScheduler
@@ -92,7 +93,7 @@ class OfflineStorageViewModelTest {
             val repository = seriesRepository(StoredSeries(Series(series, "Title")))
             val downloads = SeriesDownloads(
                 coordinator.store, temporary.root.resolve("queue.json"), repository, source = { null }, covers = SeriesCovers.Stored,
-                fetch = { _, _ -> error("unused") }, scheduler = NoScheduler, deleteAfterReading = { false },
+                transport = FakeSeriesTransport(), scheduler = NoScheduler, deleteAfterReading = { false },
             )
             downloads.download(series, listOf("/queued"))
             val owner = OfflineStorageViewModel(
@@ -108,6 +109,16 @@ class OfflineStorageViewModelTest {
             assertNull(coordinator.find(chapter.id))
             assertEquals(emptyMap<String, ChapterDownload>(), downloads.states(series).first())
         }
+    }
+
+    @Test fun `a series row counts its offline units in the kind's own word`() {
+        fun status(source: String, count: Int) =
+            offlineOwnerStatus(OfflineStorageOwner(seriesOfflineOwner(SeriesId(SourceKey.parseOrThrow(source), "/t")), "T", count))
+
+        assertEquals("3 episodes offline", status("custom_aniyomi_7", 3))
+        assertEquals("1 episode offline", status("custom_aniyomi_7", 1))
+        assertEquals("3 chapters offline", status("custom_mihon_7", 3))
+        assertEquals("2 posts offline", offlineOwnerStatus(OfflineStorageOwner("codex:a", "A", 2)))
     }
 
     @Test fun `disposable cache clearing reports retained active media without deleting offline copies`() = runBlocking {

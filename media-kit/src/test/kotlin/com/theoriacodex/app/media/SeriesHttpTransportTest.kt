@@ -1,0 +1,247 @@
+package com.theoriacodex.app.media
+
+import android.app.Application
+import com.theoriacodex.app.viewer.FixtureRoute
+import com.theoriacodex.app.viewer.STREAM_FIXTURE_HEADERS
+import com.theoriacodex.app.viewer.StreamFixtureServer
+import com.theoriacodex.data.repository.BodyTooLarge
+import com.theoriacodex.data.repository.ChapterUnavailable
+import com.theoriacodex.data.repository.HlsInit
+import com.theoriacodex.data.repository.HlsKey
+import com.theoriacodex.data.repository.HlsMedia
+import com.theoriacodex.data.repository.HlsMultivariant
+import com.theoriacodex.data.repository.HlsRendition
+import com.theoriacodex.data.repository.HlsVariant
+import com.theoriacodex.data.repository.HttpStatusException
+import com.theoriacodex.data.repository.NoSpaceLeft
+import com.theoriacodex.data.repository.TransitFailed
+import java.io.IOException
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class SeriesHttpTransportTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val video = ByteArray(300_000) { (it % 251).toByte() }
+    private val routes = mapOf(
+        "/v.mp4" to FixtureRoute.Body(video),
+        "/moved" to FixtureRoute.Redirect("/v.mp4"),
+        "/list.m3u8" to FixtureRoute.Body("#EXTM3U\n".repeat(10).toByteArray()),
+    )
+
+    private fun transport() = SeriesHttpTransport(OkHttpClient(), folder.root)
+
+    @Test fun `a file arrives whole with the stream's headers, reports its length first and its effective address after a redirect`() = runTest {
+        StreamFixtureServer(routes).use { server ->
+            val into = folder.newFile()
+            val reports = mutableListOf<Pair<Long, Long?>>()
+
+            val fetched = transport().file("${server.base}/moved", STREAM_FIXTURE_HEADERS, into) { done, total -> reports += done to total }
+
+            assertArrayEquals(video, into.readBytes())
+            assertEquals("${server.base}/v.mp4", fetched.url)
+            assertEquals(0L to video.size.toLong(), reports.first())
+            assertEquals(video.size.toLong() to video.size.toLong(), reports.last())
+            assertTrue(server.requests.all { it.authorised })
+        }
+    }
+
+    @Test fun `a segment's byte range is fetched as exactly that slice`() = runTest {
+        StreamFixtureServer(routes).use { server ->
+            val into = folder.newFile()
+
+            transport().file("${server.base}/v.mp4", STREAM_FIXTURE_HEADERS, into, range = 1_000L until 5_000L)
+
+            assertArrayEquals(video.copyOfRange(1_000, 5_000), into.readBytes())
+            assertEquals("bytes=1000-4999", server.ranges.single())
+        }
+    }
+
+    @Test fun `an answer that names an expired address carries its status`() = runTest {
+        StreamFixtureServer(routes).use { server ->
+            val forbidden = runCatching { transport().file("${server.base}/v.mp4", emptyMap(), folder.newFile()) }.exceptionOrNull()
+            val gone = runCatching { transport().text("${server.base}/missing", STREAM_FIXTURE_HEADERS, 1_000) }.exceptionOrNull()
+
+            assertEquals(403, (forbidden as HttpStatusException).code)
+            assertTrue(forbidden.expired)
+            assertEquals(404, (gone as HttpStatusException).code)
+        }
+    }
+
+    @Test fun `a body over its limit is refused`() = runTest {
+        StreamFixtureServer(routes).use { server ->
+            val large = runCatching { transport().text("${server.base}/list.m3u8", STREAM_FIXTURE_HEADERS, 20) }.exceptionOrNull()
+
+            assertTrue(large is BodyTooLarge)
+        }
+    }
+
+    @Test fun `a whole file or text answered with only part of it is refused, and a stream's own Range header is not sent with it, where the base saved the part as complete (ADR 0252)`() = runTest {
+        val sent = mutableListOf<String?>()
+        fun partial(contentRange: String, size: Int = 100) = SeriesHttpTransport(
+            OkHttpClient.Builder().addInterceptor { chain ->
+                sent += chain.request().header("Range")
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(206).message("Partial")
+                    .header("Content-Range", contentRange).body(ByteArray(size).toResponseBody()).build()
+            }.build(),
+            folder.root,
+        )
+        val range = mapOf("Range" to "bytes=0-99")
+
+        val failures = listOf(
+            runCatching { partial("bytes 0-99/1000").file("https://video.test/e.mp4", range, folder.newFile()) },
+            runCatching { partial("bytes 0-999/1000").file("https://video.test/e.mp4", range, folder.newFile()) },
+            runCatching { partial("bytes 0-99/1000").text("https://video.test/e.m3u8", range, 10_000) },
+            runCatching { partial("bytes 0-999/1000").text("https://video.test/e.m3u8", range, 10_000) },
+            runCatching { partial("bytes 0-99/100", size = 120).file("https://video.test/e.mp4", emptyMap(), folder.newFile()) },
+            runCatching { partial("bytes 0-49/1000").file("https://video.test/s.ts", emptyMap(), folder.newFile(), range = 0L until 100L) },
+        ).map { it.exceptionOrNull() }
+
+        failures.forEach { assertTrue(it.toString(), it is TransitFailed) }
+        assertEquals(List<String?>(5) { null } + "bytes=0-99", sent)
+    }
+
+    @Test fun `only network failures count as transit, so a caller's own failure and a page's status pass through untouched (ADR 0252)`() = runTest {
+        fun answering(code: Int) = SeriesHttpTransport(
+            OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("Fixture").body(ByteArray(100).toResponseBody()).build()
+            }.build(),
+            folder.root,
+        )
+        val unreachable = SeriesHttpTransport(OkHttpClient.Builder().addInterceptor { throw IOException("Connection reset") }.build(), folder.root)
+
+        val full = runCatching { answering(200).file("https://video.test/e.mp4", emptyMap(), folder.newFile()) { _, _ -> throw NoSpaceLeft() } }.exceptionOrNull()
+        val busy = runCatching { answering(503).page("https://pages.test/1", folder.newFile()) }.exceptionOrNull()
+        val reset = runCatching { unreachable.page("https://pages.test/1", folder.newFile()) }.exceptionOrNull()
+
+        assertTrue(full.toString(), full is NoSpaceLeft)
+        assertEquals(503, (busy as HttpStatusException).code)
+        assertTrue(reset.toString(), reset is TransitFailed)
+    }
+
+    @Test fun `a multivariant playlist maps its variants and audio renditions, leaving out seek-preview variants`() {
+        val text = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Japanese",DEFAULT=YES,URI="audio/ja.m3u8"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",URI="audio/en.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="aud"
+            720/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360
+            360/index.m3u8
+            #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=50000,RESOLUTION=640x360,URI="360/iframes.m3u8"
+        """.trimIndent()
+
+        val parsed = transport().playlist(text, "https://cdn.test/show/master.m3u8") as HlsMultivariant
+
+        assertEquals(
+            listOf(
+                HlsVariant("https://cdn.test/show/720/index.m3u8", 800_000, "aud", "avc1.64001f,mp4a.40.2", "1280x720"),
+                HlsVariant("https://cdn.test/show/360/index.m3u8", 300_000, null, null, "640x360"),
+            ),
+            parsed.variants,
+        )
+        assertEquals(
+            listOf(
+                HlsRendition("https://cdn.test/show/audio/ja.m3u8", "aud", "Japanese", default = true),
+                HlsRendition("https://cdn.test/show/audio/en.m3u8", "aud", "English", default = false),
+            ),
+            parsed.audio,
+        )
+    }
+
+    @Test fun `an audio rendition muxed into the video keeps its place and default flag without an address (ADR 0252)`() {
+        val text = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Japanese",DEFAULT=YES,AUTOSELECT=YES
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",URI="audio/en.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="aud"
+            720/index.m3u8
+        """.trimIndent()
+
+        val parsed = transport().playlist(text, "https://cdn.test/show/master.m3u8") as HlsMultivariant
+
+        assertEquals(
+            listOf(
+                HlsRendition(null, "aud", "Japanese", default = true),
+                HlsRendition("https://cdn.test/show/audio/en.m3u8", "aud", "English", default = false),
+            ),
+            parsed.audio,
+        )
+    }
+
+    @Test fun `a media playlist resolves segments, keys, init segments and byte ranges against its address`() {
+        val text = """
+            #EXTM3U
+            #EXT-X-VERSION:7
+            #EXT-X-TARGETDURATION:4
+            #EXT-X-MEDIA-SEQUENCE:9
+            #EXT-X-KEY:METHOD=AES-128,URI="../keys/k1",IV=0x0000000000000000000000000000000A
+            #EXT-X-MAP:URI="init.mp4",BYTERANGE="700@0"
+            #EXTINF:4.0,
+            #EXT-X-BYTERANGE:1000@700
+            media.m4s
+            #EXT-X-DISCONTINUITY
+            #EXT-X-KEY:METHOD=NONE
+            #EXTINF:2.5,
+            https://other.test/s2.m4s
+            #EXT-X-ENDLIST
+        """.trimIndent()
+
+        val parsed = transport().playlist(text, "https://cdn.test/show/720/index.m3u8") as HlsMedia
+        val (first, second) = parsed.segments
+
+        assertTrue(parsed.ended)
+        assertFalse(parsed.protected)
+        assertEquals("https://cdn.test/show/720/media.m4s", first.url)
+        assertEquals(700L until 1_700L, first.range)
+        assertEquals(4_000_000L, first.durationUs)
+        assertEquals(9L, first.sequence)
+        assertEquals(HlsKey("https://cdn.test/show/keys/k1", "0x0000000000000000000000000000000A"), first.key)
+        assertEquals(HlsInit("https://cdn.test/show/720/init.mp4", 0L until 700L, first.key), first.init)
+        assertEquals("https://other.test/s2.m4s", second.url)
+        assertEquals(null, second.key)
+        assertEquals(10L, second.sequence)
+        assertEquals(first.discontinuity + 1, second.discontinuity)
+    }
+
+    @Test fun `a live, VOD, sample-encrypted, foreign-key or gapped playlist says so (ADR 0252)`() {
+        val live = transport().playlist("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n", "https://cdn.test/live.m3u8") as HlsMedia
+        val sampled = transport().playlist(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://key\",KEYFORMAT=\"identity\"\n#EXTINF:4.0,\na.ts\n#EXT-X-ENDLIST\n",
+            "https://cdn.test/drm.m3u8",
+        ) as HlsMedia
+
+        val foreign = transport().playlist(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://keys.test/k\",KEYFORMAT=\"com.vendor.drm\"\n#EXTINF:4.0,\na.ts\n#EXT-X-ENDLIST\n",
+            "https://cdn.test/vendor.m3u8",
+        ) as HlsMedia
+        val gapped = transport().playlist(
+            "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n#EXT-X-GAP\n#EXTINF:4.0,\nb.ts\n#EXT-X-ENDLIST\n",
+            "https://cdn.test/gap.m3u8",
+        ) as HlsMedia
+
+        val vod = transport().playlist("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n", "https://cdn.test/vod.m3u8") as HlsMedia
+
+        assertFalse(live.ended)
+        assertTrue(vod.ended)
+        assertTrue(sampled.protected)
+        assertTrue(foreign.protected)
+        assertTrue(gapped.gaps)
+        assertEquals(null, transport().playlist("not a playlist", "https://cdn.test/x.m3u8"))
+    }
+}

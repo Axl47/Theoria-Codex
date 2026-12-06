@@ -82,6 +82,7 @@ import com.theoriacodex.data.repository.DownloadChoice
 import com.theoriacodex.domain.model.SortChoice
 import com.theoriacodex.domain.model.SortDirection
 import com.theoriacodex.domain.series.Series
+import com.theoriacodex.domain.series.SeriesKind
 
 @Composable
 internal fun SeriesPageTopBar(
@@ -277,7 +278,7 @@ private fun SeriesDownloadMenu(
                 action()
             }
             if (!state.sourceMissing) {
-                DOWNLOAD_CHOICES.forEach { (choice, label) ->
+                downloadChoices(state.kind.words).forEach { (choice, label) ->
                     DropdownMenuItem(text = { Text(label) }, onClick = { choose { onDownload(choice) } })
                 }
             }
@@ -287,7 +288,7 @@ private fun SeriesDownloadMenu(
                 onClick = { choose(onDeleteDownloads) },
             )
             val stored = state.stored
-            if (stored?.followed == true) {
+            if (stored != null && state.offersDownloadNew) {
                 HorizontalDivider()
                 DownloadNewChaptersItem(stored.downloadNewChapters) { choose { onDownloadNewChapters(it) } }
             }
@@ -321,6 +322,9 @@ private fun SeriesOverflowMenu(
         }
     }
 }
+
+internal val SeriesPageState.offersDownloadNew: Boolean
+    get() = stored?.followed == true && kind == SeriesKind.MANGA
 
 @Composable
 private fun DownloadNewChaptersItem(on: Boolean, onChange: (Boolean) -> Unit) {
