@@ -75,8 +75,8 @@ internal class CodexTagFilter(
 ) {
     val known: Boolean get() = index != null
     val ready: Boolean get() = known || selected.isEmpty()
-    val tags: List<CodexTag> get() = index?.let { known -> known.missing(selected).let { gone -> if (gone.isEmpty()) known.tags else known.tags + gone } }.orEmpty()
-    val chipTags: List<CodexTag> get() = index?.chipTags.orEmpty()
+    val tags: List<CodexTag> get() = index?.takeIf { searchable }?.let { known -> known.missing(selected).let { gone -> if (gone.isEmpty()) known.tags else known.tags + gone } }.orEmpty()
+    val chipTags: List<CodexTag> get() = index?.takeIf { searchable }?.chipTags.orEmpty()
     val selectedTags: List<String> get() = selected.map { key -> index?.label(key) ?: key }
 
     fun toggle(key: String) = onSelectedChange(if (key in selected) selected - key else selected + key)
@@ -92,7 +92,8 @@ internal fun rememberCodexTagFilter(
     sheetRequested: Boolean,
     onSheetRequestHandled: () -> Unit,
 ): CodexTagFilter {
-    val index = rememberCodexTagIndex(posts, predicted)
+    val indexed = rememberCodexTagIndex(posts, predicted)
+    val index = indexed?.index
     var keys by rememberSaveable(stateKey, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
     var sheet by rememberSaveable { mutableStateOf<CodexTagSheet?>(null) }
     var focusOnOpen by rememberSaveable { mutableStateOf(false) }
@@ -104,23 +105,30 @@ internal fun rememberCodexTagFilter(
             onSheetRequestHandled()
         }
     }
-    val searchable = index != null && posts != null && index.source.posts == posts
+    val searchable = indexed != null && indexed.forPosts == posts
     return CodexTagFilter(
         index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
         searchable, searchLabel, openFocused,
     )
 }
 
+internal class CodexIndexedTags(val forPosts: List<Post>, val index: CodexTagIndex)
+
+private class CodexTagSources(val forPosts: List<Post>, val source: CodexSourceTags)
+
 @Composable
-internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<PredictedTagIndex>): CodexTagIndex? {
+internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<PredictedTagIndex>): CodexIndexedTags? {
     val predictions by predicted.collectAsStateWithLifecycle()
-    val source by produceState<CodexSourceTags?>(null, posts) {
-        value = posts?.let { loaded -> value?.takeIf { it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded) } }
+    val sources by produceState<CodexTagSources?>(null, posts) {
+        value = posts?.let { loaded ->
+            val reused = value?.source?.takeIf { it.covers(loaded) }
+            CodexTagSources(loaded, reused ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded) })
+        }
     }
-    val index by produceState<CodexTagIndex?>(null, source, predictions) {
-        value = source?.let { built -> withContext(Dispatchers.Default) { CodexTagIndex(built, predictions) } }
+    val indexed by produceState<CodexIndexedTags?>(null, sources, predictions) {
+        value = sources?.let { built -> withContext(Dispatchers.Default) { CodexIndexedTags(built.forPosts, CodexTagIndex(built.source, predictions)) } }
     }
-    return index
+    return indexed
 }
 
 private val TagKeysSaver = Saver<MutableState<List<String>>, ArrayList<String>>(

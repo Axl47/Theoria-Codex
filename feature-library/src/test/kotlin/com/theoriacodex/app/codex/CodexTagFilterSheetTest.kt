@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -75,10 +76,10 @@ class CodexTagFilterSheetTest {
         compose.onNodeWithContentDescription("Search").assertExists()
     }
 
-    @Test fun `the search chip opens its screen's current tags, stays enabled for an equal reload and asks for the field focus (ADR 0247)`() {
-        val cats = listOf(testPost(sourcePostId = "1", canonicalTags = listOf("whiskers")))
-        val ships = listOf(testPost(sourcePostId = "2", canonicalTags = listOf("anchors")))
-        var shown by mutableStateOf(cats)
+    @Test fun `the search chip follows a reordered or reloaded list, and a refresh keeps a typed draft (ADR 0247)`() {
+        val whiskers = testPost(sourcePostId = "1", canonicalTags = listOf("whiskers"))
+        val anchors = testPost(sourcePostId = "2", canonicalTags = listOf("anchors"))
+        var shown by mutableStateOf(listOf(whiskers, anchors), referentialEqualityPolicy())
         var opened: CodexTagFilter? = null
         compose.setContent {
             MaterialTheme {
@@ -91,13 +92,22 @@ class CodexTagFilterSheetTest {
             }
         }
         compose.waitUntilSettled(5_000) { opened?.searchable == true }
-        compose.runOnIdle { shown = cats.map { it.copy() } }
+        compose.runOnIdle { shown = listOf(anchors, whiskers) }
+        compose.waitUntilSettled(5_000) { opened?.searchable == true }
+        compose.runOnIdle { shown = shown.map { it.copy() } }
+        compose.waitUntilSettled(5_000) { opened?.searchable == true }
         compose.onNodeWithContentDescription("Search screen").assertIsEnabled().performClick()
-        compose.onNodeWithText("whiskers").assertExists()
         compose.runOnIdle { assertEquals(true, opened?.focusOnOpen) }
-        compose.runOnIdle { shown = ships }
-        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("anchors").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("whiskers").assertDoesNotExist()
+        compose.onNodeWithText("Filter tags").performTextInput("wh")
+        compose.runOnIdle { shown = shown + testPost(sourcePostId = "3", canonicalTags = listOf("whales")) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("whales").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("wh").assertExists()
+    }
+
+    @Test fun `tags and suggestions from a stale index are not offered (ADR 0247)`() {
+        val stale = CodexTagFilter(index, emptyList(), {}, sheet = null, onSheetChange = {}, searchable = false)
+        assertEquals(emptyList<CodexTag>(), stale.tags)
+        assertEquals(emptyList<CodexTag>(), stale.chipTags)
     }
 
     @Test fun `a search request that arrives during selection is consumed without opening the sheet (ADR 0247)`() {
