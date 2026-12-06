@@ -3,8 +3,8 @@ package com.theoriacodex.app.creator
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.Post
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -50,31 +50,27 @@ suspend fun loadMergedCreatorPage(
     supports: (CreatorProfile) -> Boolean,
     load: suspend (CreatorProfile, String?) -> Page<Post>,
 ): MergedCreatorPage {
-    val cursors = if (pageToken == null) members.map { MemberCursor(it.followKey(), null) } else decodeMemberCursors(pageToken)
     val byKey = members.associateBy(CreatorProfile::followKey)
-    val unsupported = members.filterNot(supports).mapTo(mutableSetOf(), CreatorProfile::followKey)
+    val cursors = pageToken?.let(::decodeMemberCursors) ?: members.map { MemberCursor(it.followKey(), null) }
     val attempts = cursors.mapNotNull { cursor -> byKey[cursor.key]?.takeIf(supports)?.let { it to cursor.token } }
     require(attempts.isNotEmpty()) { "Creator browsing is not available for the linked profiles." }
     val results = coroutineScope {
         attempts.map { (member, token) ->
-            async {
-                try { Result.success(load(member, token)) }
-                catch (error: CancellationException) { throw error }
-                catch (error: Exception) { Result.failure(error) }
-            }
+            async { runCatchingExceptionsPreservingCancellation { load(member, token) } }
         }.awaitAll()
     }
     val pages = results.mapNotNull { it.getOrNull() }
     if (pages.isEmpty()) throw results.first().exceptionOrNull() ?: IllegalStateException("Could not load creator uploads")
-    val failed = unsupported + attempts.indices.filter { results[it].isFailure }.map { attempts[it].first.followKey() }
-    val next = attempts.indices.mapNotNull { index ->
-        val page = results[index].getOrNull() ?: return@mapNotNull null
-        val (member, asked) = attempts[index]
-        val token = page.nextPageToken?.takeIf { it.isNotBlank() && it != asked } ?: return@mapNotNull null
-        MemberCursor(member.followKey(), token)
+    val failed = members.filterNot(supports).map(CreatorProfile::followKey) +
+        attempts.filterIndexed { index, _ -> results[index].isFailure }.map { it.first.followKey() }
+    val next = attempts.mapIndexedNotNull { index, (member, asked) ->
+        results[index].getOrNull()?.nextPageToken
+            ?.takeIf { it.isNotBlank() && it != asked }
+            ?.let { MemberCursor(member.followKey(), it) }
     }
-    val items = buildList {
-        for (row in 0 until (pages.maxOfOrNull { it.items.size } ?: 0)) pages.forEach { page -> page.items.getOrNull(row)?.let(::add) }
-    }
-    return MergedCreatorPage(Page(items.distinctBy(Post::id), encodeMemberCursors(next)), failed)
+    return MergedCreatorPage(Page(interleave(pages.map(Page<Post>::items)), encodeMemberCursors(next)), failed.toSet())
 }
+
+private fun interleave(lists: List<List<Post>>): List<Post> = buildList {
+    for (row in 0 until (lists.maxOfOrNull { it.size } ?: 0)) lists.forEach { items -> items.getOrNull(row)?.let(::add) }
+}.distinctBy(Post::id)

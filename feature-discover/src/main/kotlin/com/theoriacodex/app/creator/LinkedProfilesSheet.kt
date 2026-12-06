@@ -41,32 +41,36 @@ internal fun LinkedProfilesSheet(
             SheetHeader("Linked profiles", "Close linked profiles", onDismiss)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 items(members, key = { "member:${it.followKey()}" }) { member ->
-                    ListItem(
-                        headlineContent = { Text(member.displayName) },
-                        supportingContent = {
-                            Text(member.source.displayName())
-                            if (member.followKey() in failedMembers) {
-                                Text("Could not load", color = MaterialTheme.colorScheme.error)
-                            }
-                        },
-                        trailingContent = {
-                            if (members.size > 1) TextButton(onClick = { onUnlink(member) }) { Text("Unlink") }
-                        },
-                    )
+                    MemberRow(member, member.followKey() in failedMembers, members.size > 1) { onUnlink(member) }
                 }
                 if (candidates.isNotEmpty()) {
                     item(key = "link-another") {
                         Text("Link another", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                     }
-                    items(candidates, key = { "candidate:${it.followKey()}" }) { candidate ->
-                        ListItem(
-                            modifier = Modifier.clickable { onLink(candidate) },
-                            headlineContent = { Text(candidate.displayName) },
-                            supportingContent = { Text(candidate.source.displayName()) },
-                        )
-                    }
+                    items(candidates, key = { "candidate:${it.followKey()}" }) { candidate -> CandidateRow(candidate) { onLink(candidate) } }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun MemberRow(member: CreatorProfile, failed: Boolean, unlinkable: Boolean, onUnlink: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(member.displayName) },
+        supportingContent = {
+            Text(member.source.displayName())
+            if (failed) Text("Could not load", color = MaterialTheme.colorScheme.error)
+        },
+        trailingContent = { if (unlinkable) TextButton(onClick = onUnlink) { Text("Unlink") } },
+    )
+}
+
+@Composable
+private fun CandidateRow(candidate: CreatorProfile, onLink: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onLink),
+        headlineContent = { Text(candidate.displayName) },
+        supportingContent = { Text(candidate.source.displayName()) },
+    )
 }

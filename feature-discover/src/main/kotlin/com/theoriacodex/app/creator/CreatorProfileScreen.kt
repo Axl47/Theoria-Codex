@@ -12,6 +12,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.theoriacodex.app.media.animatedDurationRangeLabel
 import com.theoriacodex.app.ui.components.FilterChoiceChip
 import com.theoriacodex.app.ui.components.FilterSection
+import com.theoriacodex.app.ui.components.FeedScrollSignal
 import com.theoriacodex.app.ui.components.rememberFeedScrollSignal
 import android.content.Context
 import android.content.Intent
@@ -135,11 +136,7 @@ fun CreatorProfileScreen(
         CreatorNotSelected()
         return
     }
-    onNewPostsSeen?.let { seen ->
-        key(creatorGroupKey(state.members)) {
-            SeenPostsEffect(gridState, newPostIds, seen, covered = { showFilterSheet || showLinked })
-        }
-    }
+    CreatorSeenPosts(state, gridState, newPostIds, onNewPostsSeen) { showFilterSheet || showLinked }
     val cards = rememberFeedCardEnvironment(
         pixivUgoiraClient, marks.liked, feed.durations.knownDurationMsByPostId, durations, onToggleLike, resolvePostById,
     )
@@ -149,14 +146,7 @@ fun CreatorProfileScreen(
         modifier = Modifier.nestedScroll(filterScroll.connection),
         contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
-            FeedFilterFab(
-                modifier = Modifier.padding(bottom = 8.dp),
-                labels = creatorFilterLabels(fabRestoreState, feed),
-                contentDescription = "Filter creator ${state.selectedFeed.noun}",
-                onClick = { showFilterSheet = true },
-                onClear = clearFilters,
-                scrollSignal = filterScroll,
-            )
+            CreatorFilterFab(state.selectedFeed, creatorFilterLabels(fabRestoreState, feed), filterScroll, clearFilters) { showFilterSheet = true }
         },
     ) { padding ->
         Column(
@@ -184,13 +174,39 @@ fun CreatorProfileScreen(
     }
     if (showLinked) {
         LinkedProfilesSheet(
-            members = state.members.ifEmpty { listOf(creator) },
-            failedMembers = state.failedMembers,
-            candidates = linkCandidates(),
-            onLink = onLink,
-            onUnlink = onUnlink,
-            onDismiss = { showLinked = false },
-        )
+            state.members.ifEmpty { listOf(creator) }, state.failedMembers, linkCandidates(), onLink, onUnlink,
+        ) { showLinked = false }
+    }
+}
+
+@Composable
+private fun CreatorFilterFab(
+    feed: AccountFeed,
+    labels: List<String>,
+    scrollSignal: FeedScrollSignal,
+    onClear: () -> () -> Unit,
+    onClick: () -> Unit,
+) {
+    FeedFilterFab(
+        modifier = Modifier.padding(bottom = 8.dp),
+        labels = labels,
+        contentDescription = "Filter creator ${feed.noun}",
+        onClick = onClick,
+        onClear = onClear,
+        scrollSignal = scrollSignal,
+    )
+}
+
+@Composable
+private fun CreatorSeenPosts(
+    state: CreatorUiState,
+    gridState: LazyStaggeredGridState,
+    newPostIds: Set<PostId>,
+    onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
+    covered: () -> Boolean,
+) {
+    onNewPostsSeen?.let { seen ->
+        key(creatorGroupKey(state.members)) { SeenPostsEffect(gridState, newPostIds, seen, covered = covered) }
     }
 }
 
