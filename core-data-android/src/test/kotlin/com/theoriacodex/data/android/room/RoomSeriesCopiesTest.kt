@@ -10,6 +10,7 @@ import com.theoriacodex.domain.series.SeriesId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import com.theoriacodex.data.repository.readingChapters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -88,6 +89,69 @@ class RoomSeriesCopiesTest {
         assertEquals("Group B", repository.series(moved.id)!!.preferredGroup)
         repository.setPreferredGroup(moved.id, " ")
         assertNull(repository.series(moved.id)!!.preferredGroup)
+    }
+
+    @Test
+    fun `a copy the source stops listing changes neither its chapter's arrival nor the read count (ADR 0250, 0253)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/c/2a", "Chapter 2", 2f, "A")))
+        repository.setFollowed(id, true)
+        now = 200L
+        repository.storeEntries(id, listOf(SeriesEntry("/c/2b", "Chapter 2", 2f, "B"), SeriesEntry("/c/2a", "Chapter 2", 2f, "A")))
+        repository.setEntriesRead(id, listOf("/c/2a", "/c/2b"), read = true)
+        val before = repository.observeCheckInputs().first().single()
+
+        repository.storeEntries(id, listOf(SeriesEntry("/c/2b", "Chapter 2", 2f, "B")))
+
+        val after = repository.observeCheckInputs().first().single()
+        assertEquals(1, after.readCount)
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun `a first listing whose copies of a chapter straddle the follow announces it in no group, whichever is preferred (ADR 0250, 0253)`() = runTest {
+        val day = 24 * 60 * 60 * 1_000L
+        now = 10 * day
+        listOf("A", "B").forEach { preferred ->
+            val other = SeriesId(id.source, "/series/$preferred")
+            repository.store(Series(other, "Other"))
+            repository.setFollowed(other, true)
+            repository.setPreferredGroup(other, preferred)
+            val listing = listOf(
+                SeriesEntry("/c/2b", "Chapter 2", 2f, "B", uploadedAtEpochMs = now),
+                SeriesEntry("/c/2a", "Chapter 2", 2f, "A", uploadedAtEpochMs = now - 5 * day),
+            )
+
+            assertEquals(preferred, emptyList<SeriesEntry>(), repository.storeEntries(other, listing))
+        }
+    }
+
+    @Test
+    fun `groups padded with a tab are told apart the same way by the Following count and by Continue (ADR 0253)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/c/2t", "Chapter 2", 2f, "A\t"), SeriesEntry("/c/2a", "Chapter 2", 2f, " A")))
+        repository.setFollowed(id, true)
+        repository.setEntriesRead(id, listOf("/c/2a"), read = true)
+
+        val unread = repository.series(id)!!.let { stored -> repository.entries(id).readingChapters(stored).count { !it.done } }
+        assertEquals(unread, repository.observeFollowed().first().single().unreadCount)
+        assertEquals(0, unread)
+    }
+
+    @Test
+    fun `an older unfinished series still resumes behind twenty newer ones finished through one group's copies (ADR 0248, 0253)`() = runTest {
+        val older = Series(SeriesId(id.source, "/series/older"), "Older")
+        repository.store(older, listOf(SeriesEntry("/o/2", "Two"), SeriesEntry("/o/1", "One")))
+        now = 50L
+        repository.recordProgress(older.id, "/o/1", position = 9, length = 9)
+        repeat(SeriesDao.RESUMABLE_CANDIDATES) { index ->
+            val finished = SeriesId(id.source, "/series/f$index")
+            repository.store(Series(finished, "F$index"), copies.drop(2))
+            now = 100L + index
+            repository.recordProgress(finished, "/c/1", position = 9, length = 9)
+            repository.recordProgress(finished, "/c/2a", position = 9, length = 9)
+            repository.storeEntries(finished, copies.drop(1))
+        }
+
+        assertEquals("/o/2", repository.observeResumable().first()?.entry?.entry?.address)
     }
 
     private val copies = listOf(

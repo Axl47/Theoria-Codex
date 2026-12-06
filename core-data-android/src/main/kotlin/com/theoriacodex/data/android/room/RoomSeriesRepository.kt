@@ -47,12 +47,10 @@ class RoomSeriesRepository(
     override fun observeFollowed(): Flow<List<FollowedSeries>> = dao.observeFollowed()
         .map { rows ->
             rows.map { row ->
-                val series = row.series.toStored().series
-                val chapters = series.id.source.seriesKind == SeriesKind.MANGA
                 FollowedSeries(
-                    series = series,
-                    unreadCount = if (chapters) row.unreadChapters else row.unreadCount,
-                    entryCount = if (chapters) row.listedChapters else row.entryCount,
+                    series = row.series.toStored().series,
+                    unreadCount = row.unreadCount,
+                    entryCount = row.entryCount,
                     followedAtEpochMs = row.series.followedAtEpochMs,
                     lastReadAtEpochMs = row.lastReadAtEpochMs,
                     lastUpdatedAtEpochMs = row.lastUpdatedAtEpochMs,
@@ -170,7 +168,7 @@ class RoomSeriesRepository(
             known.isEmpty() -> datedAfterFollowing(stored, newEntries)
             else -> emptyList()
         }
-        val announced = fresh.oneCopyEach(stored, current, newEntries.mapTo(HashSet()) { it.address })
+        val announced = fresh.oneCopyEach(stored, current)
         val heldBack = (newEntries - fresh.toSet()).mapTo(HashSet()) { it.address }
         val heldBackAt = minOf(now, if (known.isEmpty()) stored.followedAtEpochMs ?: now else known.values.minOf { it.firstSeenAtEpochMs })
         val rows = current.mapIndexed { order, entry ->
@@ -334,17 +332,18 @@ private fun List<SeriesArrivalRow>.arrivalChapters(kind: SeriesKind): List<List<
     if (kind != SeriesKind.MANGA) return entries.map(::listOf)
     val byAddress = entries.associateBy { it.entryAddress }
     return entries.map { row ->
-        StoredSeriesEntry(SeriesEntry(row.entryAddress!!, "", row.number, row.translatorGroup), row.sourceOrder ?: NOT_LISTED, row.firstSeenAtEpochMs ?: 0L)
+        StoredSeriesEntry(SeriesEntry(row.entryAddress!!, "", row.number, row.translatorGroup), sourceOrder = 0, firstSeenAtEpochMs = 0L)
     }.chapterCopies().map { copies -> copies.map { byAddress.getValue(it.entry.address) } }
 }
 
-private fun List<SeriesEntry>.oneCopyEach(stored: StoredSeries, current: List<SeriesEntry>, added: Set<String>): List<SeriesEntry> {
+private fun List<SeriesEntry>.oneCopyEach(stored: StoredSeries, current: List<SeriesEntry>): List<SeriesEntry> {
     if (isEmpty() || stored.series.id.source.seriesKind != SeriesKind.MANGA) return this
+    val fresh = mapTo(HashSet()) { it.address }
     val listed = current.mapIndexed { order, entry -> StoredSeriesEntry(entry, order, 0L) }
-    val held = listed.readingChapters(stored, anchor = null).flatMapTo(HashSet()) { chapter ->
+    val held = listed.readingChapters(stored).flatMapTo(HashSet()) { chapter ->
         when {
             chapter.copies.size == 1 -> emptyList()
-            chapter.addresses.all(added::contains) -> chapter.addresses - chapter.entry.entry.address
+            chapter.addresses.all(fresh::contains) -> chapter.addresses - chapter.entry.entry.address
             else -> chapter.addresses
         }
     }

@@ -259,8 +259,7 @@ class SeriesPageViewModel(
     }
 
     fun setEntryRead(entryAddress: String, read: Boolean) {
-        val positions = state.value.positions
-        val addresses = if (!read && positions.grouped) positions.copiesOf(entryAddress) else listOf(entryAddress)
+        val addresses = if (read) listOf(entryAddress) else state.value.positions.copiesOf(entryAddress)
         viewModelScope.launch { repository.setEntriesRead(id, addresses, read) }
     }
 
@@ -337,7 +336,7 @@ private fun applyChapterOptions(
     val filtered = positions.shown(entries).filter { entry ->
         matchesFilter(entry, downloads, options.filter, positions) && matchesQuery(entry, needle)
     }
-    return filtered.sortedWith(chapterComparator(options.sort, options.descending))
+    return filtered.sortedWith(chapterComparator(options.sort, options.descending, positions::newestFirst))
 }
 
 private fun matchesFilter(
@@ -356,8 +355,8 @@ private fun matchesQuery(entry: StoredSeriesEntry, needle: String): Boolean =
         entry.entry.name.contains(needle, ignoreCase = true) ||
         entry.entry.translatorGroup?.contains(needle, ignoreCase = true) == true
 
-private fun chapterComparator(sort: ChapterSort, descending: Boolean): Comparator<StoredSeriesEntry> = when (sort) {
-    ChapterSort.SOURCE_ORDER -> if (descending) compareBy { it.sourceOrder } else compareByDescending { it.sourceOrder }
+private fun chapterComparator(sort: ChapterSort, descending: Boolean, newestFirst: (StoredSeriesEntry) -> Int): Comparator<StoredSeriesEntry> = when (sort) {
+    ChapterSort.SOURCE_ORDER -> if (descending) compareBy(newestFirst).thenBy { it.sourceOrder } else compareByDescending(newestFirst).thenByDescending { it.sourceOrder }
     ChapterSort.CHAPTER_NUMBER -> if (descending) {
         compareBy<StoredSeriesEntry>({ it.entry.number == null }, { -(it.entry.number ?: 0f) }, { it.sourceOrder })
     } else {

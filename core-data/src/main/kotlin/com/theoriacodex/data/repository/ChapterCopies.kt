@@ -31,7 +31,7 @@ fun List<StoredSeriesEntry>.copyGroups(): Map<Float, List<StoredSeriesEntry>> = 
     .filter { it.sourceOrder >= 0 && it.entry.number != null }
     .groupBy { it.entry.number!! }
     .filterValues { rows ->
-        val groups = rows.map { it.entry.translatorGroup?.trim().orEmpty() }
+        val groups = rows.map { it.entry.translatorGroup?.trim(' ').orEmpty() }
         rows.size > 1 && groups.none(String::isEmpty) && groups.toSet().size == rows.size
     }
 
@@ -41,11 +41,10 @@ private fun List<StoredSeriesEntry>.representative(
     present: Set<String>,
 ): StoredSeriesEntry {
     anchored?.takeIf { it in this }?.let { return it }
-    val preferred = preferredGroup?.let(::byGroup)
     val downloaded = filter { it.entry.address in present }
-    return preferred?.takeIf { it in downloaded }
+    return preferredGroup?.let(downloaded::byGroup)
         ?: downloaded.firstOrNull()
-        ?: preferred
+        ?: preferredGroup?.let(::byGroup)
         ?: anchored?.entry?.translatorGroup?.let(::byGroup)
         ?: firstOrNull { it.hasProgress }
         ?: first()

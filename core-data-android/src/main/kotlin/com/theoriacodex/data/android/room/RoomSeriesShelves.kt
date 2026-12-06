@@ -27,10 +27,15 @@ class RoomSeriesShelves(private val database: TheoriaRoomDatabase) : SeriesShelf
         }
         .distinctUntilChanged().flowOn(Dispatchers.Default)
 
-    override suspend fun create(name: String): SeriesShelf? {
+    override suspend fun create(name: String, member: SeriesId?): SeriesShelf? {
         val named = shelfName(name) ?: return null
         return database.withTransaction {
-            dao.insertShelf(SeriesShelfEntity(0, named)).takeIf { it > 0 }?.let { SeriesShelf(it, named) }
+            dao.insertShelf(SeriesShelfEntity(0, named)).takeIf { it > 0 }?.let { id ->
+                if (member != null && dao.seriesExists(member.source.id, member.address)) {
+                    dao.insertMembers(listOf(SeriesShelfMemberEntity(id, member.source.id, member.address)))
+                }
+                SeriesShelf(id, named)
+            }
         }
     }
 

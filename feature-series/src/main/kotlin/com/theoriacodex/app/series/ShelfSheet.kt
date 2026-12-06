@@ -1,10 +1,10 @@
 package com.theoriacodex.app.series
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 object NoSeriesShelves : SeriesShelfRepository {
     override fun observeShelves(): Flow<List<SeriesShelf>> = flowOf(emptyList())
     override fun observeMembers(): Flow<Map<SeriesId, Set<Long>>> = flowOf(emptyMap())
-    override suspend fun create(name: String): SeriesShelf? = null
+    override suspend fun create(name: String, member: SeriesId?): SeriesShelf? = null
     override suspend fun rename(id: Long, name: String): Boolean = false
     override suspend fun remove(id: Long): RemovedShelf? = null
     override suspend fun restore(removed: RemovedShelf) = Unit
@@ -60,12 +60,9 @@ internal fun ShelfSheet(series: SeriesId, shelves: SeriesShelfRepository, onDism
         val named = shelfName(name)
         if (named != null) {
             scope.launch {
-                val made = shelves.create(named)
+                val made = shelves.create(named, member = series)
                 taken = made == null
-                if (made != null) {
-                    name = ""
-                    shelves.setMember(made.id, series, true)
-                }
+                if (made != null) name = ""
             }
         }
     }
@@ -74,7 +71,7 @@ internal fun ShelfSheet(series: SeriesId, shelves: SeriesShelfRepository, onDism
         all.forEach { shelf ->
             val checked = shelf.id in member
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { scope.launch { shelves.setMember(shelf.id, series, !checked) } },
+                Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) { scope.launch { shelves.setMember(shelf.id, series, it) } },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked, onCheckedChange = null, Modifier.padding(12.dp))

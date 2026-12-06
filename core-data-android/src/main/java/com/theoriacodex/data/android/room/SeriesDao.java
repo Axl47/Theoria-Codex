@@ -12,17 +12,19 @@ import kotlinx.coroutines.flow.Flow;
 public interface SeriesDao {
     String ENTRY_HAS_PROGRESS = "(series_entries.read = 1 OR series_entries.last_page > 0)";
 
-    String COPIES = "COUNT(*) > 1 AND COUNT(NULLIF(TRIM(e.translator_group), '')) = COUNT(*) "
+    String COPIES = "NOT (e.source GLOB 'custom_aniyomi_[0-9]*' AND SUBSTR(e.source, 16) NOT GLOB '*[^0-9]*') "
+            + "AND COUNT(*) > 1 AND COUNT(NULLIF(TRIM(e.translator_group), '')) = COUNT(*) "
             + "AND COUNT(DISTINCT TRIM(e.translator_group)) = COUNT(*)";
 
     String CHAPTERS_OF_SERIES = "FROM series_entries e WHERE e.source = series.source AND e.series_address = series.address "
             + "AND e.source_order >= 0 GROUP BY COALESCE(e.number, e.address)";
 
-    @Query("SELECT series.*, (SELECT COUNT(*) FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.read = 0 "
-            + "AND series_entries.source_order >= 0) AS unread_count, "
-            + "(SELECT COUNT(*) FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0) AS entry_count, "
+    String UNREAD_CHAPTERS = "(SELECT COALESCE(SUM(chapter), 0) FROM (SELECT CASE WHEN " + COPIES + " THEN MAX(e.read) = 0 "
+            + "ELSE SUM(e.read = 0) END AS chapter " + CHAPTERS_OF_SERIES + "))";
+
+    @Query("SELECT series.*, " + UNREAD_CHAPTERS + " AS unread_count, "
+            + "(SELECT COALESCE(SUM(chapter), 0) FROM (SELECT CASE WHEN " + COPIES + " THEN 1 "
+            + "ELSE COUNT(*) END AS chapter " + CHAPTERS_OF_SERIES + ")) AS entry_count, "
             + "(SELECT MAX(COALESCE(uploaded_at_epoch_ms, first_seen_at_epoch_ms)) FROM series_entries "
             + "WHERE series_entries.source = series.source AND series_entries.series_address = series.address "
             + "AND series_entries.source_order >= 0) AS last_updated_at_epoch_ms, "
@@ -31,11 +33,7 @@ public interface SeriesDao {
             + "AS last_read_at_epoch_ms, "
             + "(series.last_opened_entry IS NOT NULL OR EXISTS (SELECT 1 FROM series_entries "
             + "WHERE series_entries.source = series.source AND series_entries.series_address = series.address "
-            + "AND " + ENTRY_HAS_PROGRESS + ")) AS started, "
-            + "(SELECT COALESCE(SUM(chapter), 0) FROM (SELECT CASE WHEN " + COPIES + " THEN MAX(e.read) = 0 "
-            + "ELSE SUM(e.read = 0) END AS chapter " + CHAPTERS_OF_SERIES + ")) AS unread_chapters, "
-            + "(SELECT COALESCE(SUM(chapter), 0) FROM (SELECT CASE WHEN " + COPIES + " THEN 1 "
-            + "ELSE COUNT(*) END AS chapter " + CHAPTERS_OF_SERIES + ")) AS listed_chapters "
+            + "AND " + ENTRY_HAS_PROGRESS + ")) AS started "
             + "FROM series WHERE followed = 1")
     Flow<List<FollowedSeriesRow>> observeFollowed();
 
@@ -60,8 +58,7 @@ public interface SeriesDao {
             + "(SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0 "
             + "AND series_entries.last_read_at_epoch_ms IS NOT NULL) "
-            + "AND EXISTS (SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.read = 0 AND series_entries.source_order >= 0) "
+            + "AND " + UNREAD_CHAPTERS + " > 0 "
             + "ORDER BY (SELECT MAX(last_read_at_epoch_ms) FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0) DESC, "
             + "series.source ASC, series.address ASC LIMIT " + RESUMABLE_CANDIDATES;

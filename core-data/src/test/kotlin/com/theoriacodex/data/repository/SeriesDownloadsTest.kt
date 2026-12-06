@@ -224,6 +224,17 @@ class SeriesDownloadsTest {
         assertEquals(setOf("/c2", "/c3"), Harness(this).downloads.downloaded(id))
     }
 
+    @Test fun `delete after reading removes another group's downloaded copy of a chapter read in one group (ADR 0253)`() = runTest {
+        val entries = listOf("3" to "A", "2b" to "B", "2a" to "A").mapIndexed { order, (name, group) ->
+            StoredSeriesEntry(SeriesEntry("/c$name", name, number = name.take(1).toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0, read = name == "2a")
+        }
+        val stored = StoredSeries(Series(id, "Title"), lastOpenedEntry = "/c3")
+        listOf("/c2b", "/c3").forEach { address -> store().saveChapter(id, address) }
+
+        Harness(this, stored, entries, deleteAfterReading = true).downloads.resume()
+        assertEquals(setOf("/c3"), Harness(this).downloads.downloaded(id))
+    }
+
     @Test fun `a queue left by a process that ended resumes`() = runTest {
         Harness(this).downloads.download(id, listOf("/c1"))
 

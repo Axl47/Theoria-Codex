@@ -49,7 +49,7 @@ internal fun rememberShelfTools(viewModel: SeriesTabViewModel): ShelfTools {
             onRename = viewModel::renameShelf,
             onDelete = { id ->
                 viewModel.removeShelf(id) { removed ->
-                    undo.offer(undo.scope, UndoOffer(SHELF_DELETED, UndoAnchor.App) { viewModel.restoreShelf(removed) })
+                    undo.offer(undo.scope, UndoOffer(SHELF_DELETED, UndoAnchor.App) { viewModel.shelves.restore(removed) })
                 }
             },
         )

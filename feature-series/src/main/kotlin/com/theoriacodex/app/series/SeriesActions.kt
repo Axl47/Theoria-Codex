@@ -59,7 +59,7 @@ internal class SeriesActionHandlers(
 
 internal fun SeriesPageState.actions(canSwitchSource: Boolean) = SeriesActions(
     words = kind.words,
-    anyUnfinished = entries.any { !it.read },
+    anyUnfinished = entries.any { !positions.done(it) },
     anyProgress = entries.any { it.read || it.position > 0 },
     canRefresh = !sourceMissing && !refreshing,
     canSwitchSource = canSwitchSource,

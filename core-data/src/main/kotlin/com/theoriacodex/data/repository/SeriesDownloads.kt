@@ -195,7 +195,7 @@ class SeriesDownloads(
             val id = seriesIdOfOfflineOwner(owner) ?: return@forEach
             val chapters = posts.mapTo(HashSet()) { it.sourcePostId }
             val series = repository.series(id) ?: return@forEach
-            val read = repository.entries(id).filter { it.read }.mapTo(HashSet()) { it.entry.address }
+            val read = repository.entries(id).readingChapters(series).filter { it.done }.flatMapTo(HashSet()) { it.addresses }
             (chapters intersect read).minus(setOfNotNull(series.lastOpenedEntry)).forEach {
                 if (!noReaderOpen()) return
                 delete(id, it)

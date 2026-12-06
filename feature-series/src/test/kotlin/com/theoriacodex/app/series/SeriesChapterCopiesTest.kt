@@ -58,9 +58,10 @@ class SeriesChapterCopiesTest {
         entries: List<StoredSeriesEntry>,
         preferred: String? = null,
         downloads: Map<String, ChapterDownload> = emptyMap(),
+        lastOpened: String? = null,
     ): SeriesPageViewModel {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val stored = StoredSeries(Series(ID, "Title"), preferredGroup = preferred)
+        val stored = StoredSeries(Series(ID, "Title"), preferredGroup = preferred, lastOpenedEntry = lastOpened)
         val viewModel = SeriesPageViewModel(
             ID, Restored(stored, entries), loadSources = { emptyList() },
             downloadStates = flowOf(downloads), ioDispatcher = StandardTestDispatcher(testScheduler),
@@ -79,6 +80,27 @@ class SeriesChapterCopiesTest {
 
         viewModel.setPreferredGroup("Beta")
         advanceUntilIdle()
+        assertEquals(listOf("/13", "/12b", "/11"), viewModel.shown())
+    }
+
+    @Test
+    fun `chapters keep their reading order when copies are interleaved, grouped or not (ADR 0253)`() = runTest {
+        assertEquals(listOf("/13", "/12b"), page(interleaved, preferred = "Beta").shown())
+        assertEquals(listOf("/13", "/12b", "/12a"), page(interleaved).shown())
+    }
+
+    @Test
+    fun `with every copy listed, another group's copy of a read chapter shows read and leaves nothing to mark read (ADR 0253)`() = runTest {
+        val viewModel = page(listOf(row("/12b", 0, 12f, "Beta"), row("/12a", 1, 12f, "Alpha", read = true)))
+
+        assertEquals(listOf(true, true), viewModel.state.value.visibleEntries.map { it.read })
+        assertFalse(viewModel.state.value.actions(canSwitchSource = false).anyUnfinished)
+    }
+
+    @Test
+    fun `a chosen group's copy is listed even for the chapter opened last in another group (ADR 0253)`() = runTest {
+        val viewModel = page(listOf(row("/11", 4), row("/12a", 3, 12f, "Alpha", read = true), row("/12b", 2, 12f, "Beta"), row("/13", 1)), preferred = "Beta", lastOpened = "/12a")
+
         assertEquals(listOf("/13", "/12b", "/11"), viewModel.shown())
     }
 

@@ -69,6 +69,15 @@ class ChapterCopiesTest {
     }
 
     @Test
+    fun `a downloaded copy whose group matches the preferred one loosely beats another downloaded group (ADR 0253)`() {
+        val copies = listOf(chapter("/3x", 3f, "Group A", order = 1), chapter("/3z", 3f, "group-a", order = 2), chapter("/3y", 3f, "C", order = 3))
+
+        val shown = copies.readingChapters(manga(preferred = "Group A"), present = setOf("/3y", "/3z")).single().entry.entry.address
+
+        assertEquals("/3z", shown)
+    }
+
+    @Test
     fun `every row lands in exactly one chapter, in reading order, and each chapter shows one of its copies`() {
         val random = Random(253)
         repeat(500) {

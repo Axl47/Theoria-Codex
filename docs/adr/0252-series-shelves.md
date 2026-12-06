@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-A long Following list needs the reader's own grouping (#296), and readers moving from Mihon or Aniyomi already have it as categories. A grouping has to survive a source switch, a backup and the clean-up that drops series nobody follows or started, and must stay local like the rest of the library.
+A long Following list needs the reader's own grouping, and readers moving from Mihon or Aniyomi already have it as categories. A grouping has to survive a source switch, a backup and the clean-up that drops series nobody follows or started, and must stay local like the rest of the library.
 
 ## Decision
 

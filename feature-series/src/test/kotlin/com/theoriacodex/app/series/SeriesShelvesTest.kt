@@ -115,7 +115,7 @@ class SeriesShelfFilterTest {
         assertEquals(listOf("Later"), viewModel.content.value.shelves.map { it.name })
         assertEquals(3, viewModel.content.value.following?.size)
 
-        viewModel.restoreShelf(removed!!)
+        viewModel.shelves.restore(removed!!)
         advanceUntilIdle()
         assertEquals(listOf("Alpha"), viewModel.content.value.following?.map { it.series.title })
         collecting.cancel()

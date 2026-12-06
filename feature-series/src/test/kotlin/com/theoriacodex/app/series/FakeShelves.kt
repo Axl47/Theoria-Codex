@@ -20,9 +20,12 @@ internal class FakeShelves(vararg names: String) : SeriesShelfRepository {
 
     override fun observeMembers(): Flow<Map<SeriesId, Set<Long>>> = members
 
-    override suspend fun create(name: String): SeriesShelf? {
+    override suspend fun create(name: String, member: SeriesId?): SeriesShelf? {
         val named = shelfName(name)?.takeIf { wanted -> shelves.value.none { it.name == wanted } } ?: return null
-        return SeriesShelf(nextId++, named).also { made -> shelves.update { it + made } }
+        return SeriesShelf(nextId++, named).also { made ->
+            shelves.update { it + made }
+            if (member != null) setMember(made.id, member, true)
+        }
     }
 
     override suspend fun rename(id: Long, name: String): Boolean {

@@ -298,10 +298,6 @@ class SeriesTabViewModel(
         viewModelScope.launch { shelves.remove(id)?.let(onRemoved) }
     }
 
-    fun restoreShelf(removed: RemovedShelf) {
-        viewModelScope.launch { shelves.restore(removed) }
-    }
-
     fun unfollow(id: SeriesId) {
         viewModelScope.launch { repository.setFollowed(id, false) }
     }

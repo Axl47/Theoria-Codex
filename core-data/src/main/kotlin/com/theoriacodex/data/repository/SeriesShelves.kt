@@ -12,7 +12,7 @@ interface SeriesShelfRepository {
 
     fun observeMembers(): Flow<Map<SeriesId, Set<Long>>>
 
-    suspend fun create(name: String): SeriesShelf?
+    suspend fun create(name: String, member: SeriesId? = null): SeriesShelf?
 
     suspend fun rename(id: Long, name: String): Boolean
 

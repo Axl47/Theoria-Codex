@@ -67,9 +67,12 @@ class RoomSeriesShelvesTest {
     fun `a series that is not stored, or a shelf that is gone, takes no membership (ADR 0252)`() = runTest {
         series.store(Series(ids[0], "a"))
         val weekly = shelves.create("Weekly")!!
+        assertEquals(mapOf(ids[0] to setOf(shelves.create("Later", member = ids[0])!!.id)), shelves.observeMembers().first())
+        shelves.setMember(shelves.observeMembers().first().getValue(ids[0]).single(), ids[0], member = false)
+        assertTrue(shelves.create("Never", member = ids[1]) != null)
 
         shelves.setMember(weekly.id, ids[1], member = true)
-        shelves.setMember(weekly.id + 1, ids[0], member = true)
+        shelves.setMember(Long.MAX_VALUE, ids[0], member = true)
 
         assertTrue(shelves.observeMembers().first().isEmpty())
     }

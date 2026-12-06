@@ -19,10 +19,11 @@ class ChapterPositions(
     private val firstUnread = chapters.indexOfFirst { !it.done }
 
     fun shown(entries: List<StoredSeriesEntry>): List<StoredSeriesEntry> {
-        if (!grouped) return entries
         val representatives = chapters.mapTo(HashSet()) { it.entry.entry.address }
-        return entries.filter { it.entry.address in representatives }.map { if (done(it) && !it.read) it.copy(read = true) else it }
+        return entries.filter { !grouped || it.entry.address in representatives }.map { if (done(it) && !it.read) it.copy(read = true) else it }
     }
+
+    fun newestFirst(entry: StoredSeriesEntry): Int = positions[entry.entry.address]?.let { chapters.lastIndex - it } ?: entry.sourceOrder
 
     fun done(entry: StoredSeriesEntry): Boolean = positions[entry.entry.address]?.let { chapters[it].done } ?: entry.read
 
@@ -38,7 +39,7 @@ internal fun chapterPositions(stored: StoredSeries?, entries: List<StoredSeriesE
     if (stored == null) {
         ChapterPositions(entries.inReadingOrder().map { ReadingChapter(it) })
     } else {
-        ChapterPositions(entries.readingChapters(stored, present = downloads.onDevice()), grouped = stored.preferredGroup != null)
+        ChapterPositions(entries.readingChapters(stored, anchor = null, present = downloads.onDevice()), grouped = stored.preferredGroup != null)
     }
 
 internal fun Map<String, ChapterDownload>.onDevice(): Set<String> = filterValues { it == ChapterDownload.OnDevice }.keys
