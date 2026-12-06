@@ -20,7 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-internal enum class SeriesAction { MARK_ALL_DONE, MARK_ALL_NOT_DONE, REFRESH, SWITCH_SOURCE }
+internal enum class SeriesAction { MARK_ALL_DONE, MARK_ALL_NOT_DONE, REFRESH, SWITCH_SOURCE, FIND_ART }
 
 internal data class SeriesMenuItem(val action: SeriesAction, val label: String, val enabled: Boolean)
 
@@ -30,6 +30,7 @@ internal data class SeriesActions(
     val anyProgress: Boolean,
     val canRefresh: Boolean,
     val canSwitchSource: Boolean,
+    val canFindArt: Boolean = false,
 ) {
     val items: List<SeriesMenuItem>
         get() = listOfNotNull(
@@ -37,6 +38,7 @@ internal data class SeriesActions(
             SeriesMenuItem(SeriesAction.MARK_ALL_NOT_DONE, "Mark all as ${words.notDone}", anyProgress),
             SeriesMenuItem(SeriesAction.REFRESH, "Refresh", canRefresh),
             SeriesMenuItem(SeriesAction.SWITCH_SOURCE, SWITCH_SOURCE, true).takeIf { canSwitchSource },
+            SeriesMenuItem(SeriesAction.FIND_ART, FIND_ART, true).takeIf { canFindArt },
         )
 }
 
@@ -44,21 +46,24 @@ internal class SeriesActionHandlers(
     private val markAllRead: (Boolean) -> Unit,
     private val refresh: () -> Unit,
     private val switchSource: () -> Unit,
+    private val findArt: () -> Unit = {},
 ) {
     fun run(action: SeriesAction) = when (action) {
         SeriesAction.MARK_ALL_DONE -> markAllRead(true)
         SeriesAction.MARK_ALL_NOT_DONE -> markAllRead(false)
         SeriesAction.REFRESH -> refresh()
         SeriesAction.SWITCH_SOURCE -> switchSource()
+        SeriesAction.FIND_ART -> findArt()
     }
 }
 
-internal fun SeriesPageState.actions(canSwitchSource: Boolean) = SeriesActions(
+internal fun SeriesPageState.actions(canSwitchSource: Boolean, canFindArt: Boolean = false) = SeriesActions(
     words = kind.words,
     anyUnfinished = entries.any { !it.read },
     anyProgress = entries.any { it.read || it.position > 0 },
     canRefresh = !sourceMissing && !refreshing,
     canSwitchSource = canSwitchSource,
+    canFindArt = canFindArt,
 )
 
 internal fun FollowedSeries.actions(sources: List<SeriesSource>?, checking: Boolean): SeriesActions {
@@ -131,4 +136,5 @@ internal fun downloadChoices(words: EntryWords) = listOf(
 )
 
 internal const val DOWNLOAD = "Download"
+internal const val FIND_ART = "Find art"
 internal const val MORE_OPTIONS = "More options"

@@ -1,7 +1,6 @@
 package com.theoriacodex.app.imagelookup
 
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.vision.PictureResult
@@ -35,7 +34,7 @@ internal sealed interface ImageLookupState {
 }
 
 internal class ImageLookupViewModel(
-    private val read: suspend (Uri) -> IncomingPicture?,
+    private val read: suspend (LookupPicture) -> IncomingPicture?,
     private val analyse: suspend (Bitmap) -> PictureResult,
     private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>,
     private val resolve: suspend (PostId) -> Post?,
@@ -45,15 +44,15 @@ internal class ImageLookupViewModel(
 ) : ViewModel() {
     private val lookup = SoleJob(scopeOverride ?: viewModelScope)
     private val mutableState = MutableStateFlow<ImageLookupState>(ImageLookupState.Idle)
-    private var looking: Uri? = null
+    private var looking: LookupPicture? = null
 
     val state: StateFlow<ImageLookupState> = mutableState.asStateFlow()
 
-    fun start(uri: Uri) {
-        looking = uri
+    fun start(source: LookupPicture) {
+        looking = source
         mutableState.value = ImageLookupState.Reading
         lookup.launchReplacing {
-            val picture = read(uri)
+            val picture = read(source)
             if (picture == null) {
                 publish(ImageLookupState.Unreadable)
                 return@launchReplacing

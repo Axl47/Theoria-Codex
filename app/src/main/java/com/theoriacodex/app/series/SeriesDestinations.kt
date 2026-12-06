@@ -74,20 +74,25 @@ private const val ROUTE_ENTRY_OPENED = "routeEntryOpened"
 internal const val ROUTE_SHARED_CONSUMED = "routeSharedConsumed"
 private const val OPENED_FROM_LINK = "Progress unchanged"
 
-internal class SeriesGenreRequests {
-    private val mutablePending = MutableStateFlow<Pair<SourceKey, String>?>(null)
-    val pending: StateFlow<Pair<SourceKey, String>?> = mutablePending.asStateFlow()
+internal sealed interface SeriesSearchRequest {
+    data class Genre(val source: SourceKey, val genre: String) : SeriesSearchRequest
+    data class Title(val text: String) : SeriesSearchRequest
+}
 
-    fun request(source: SourceKey, genre: String) {
-        mutablePending.value = source to genre
+internal class SeriesSearchRequests {
+    private val mutablePending = MutableStateFlow<SeriesSearchRequest?>(null)
+    val pending: StateFlow<SeriesSearchRequest?> = mutablePending.asStateFlow()
+
+    fun request(request: SeriesSearchRequest) {
+        mutablePending.value = request
     }
 
-    fun consume(request: Pair<SourceKey, String>) {
+    fun consume(request: SeriesSearchRequest) {
         if (mutablePending.value == request) mutablePending.value = null
     }
 }
 
-internal val LocalSeriesGenreSearch = staticCompositionLocalOf { SeriesGenreRequests() }
+internal val LocalSeriesSearch = staticCompositionLocalOf { SeriesSearchRequests() }
 
 @Composable
 internal fun SeriesTabDestination(shell: TheoriaShell) {
@@ -106,12 +111,19 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
     }
     val tabShown = LocalTabShown.current
     LaunchedEffect(viewModel, tabShown) { viewModel.followShown(snapshotFlow(tabShown)) }
-    val genreRequests = LocalSeriesGenreSearch.current
-    val pendingGenre by genreRequests.pending.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingGenre) {
-        pendingGenre?.let { request ->
-            genreRequests.consume(request)
-            viewModel.openGenreSearch(request.first, request.second)
+    val searchRequests = LocalSeriesSearch.current
+    val pendingSearch by searchRequests.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingSearch) {
+        pendingSearch?.let { request ->
+            searchRequests.consume(request)
+            when (request) {
+                is SeriesSearchRequest.Genre -> viewModel.openGenreSearch(request.source, request.genre)
+                is SeriesSearchRequest.Title -> {
+                    viewModel.chooseView(SeriesView.BROWSE)
+                    viewModel.chooseKind(null)
+                    viewModel.search(request.text)
+                }
+            }
         }
     }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
@@ -177,7 +189,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
     val source = entry.arguments?.getString("source")?.let(SourceKey::parse) ?: return
     val id = SeriesId(source, entry.arguments?.getString("address") ?: return)
     val chapterPreferences = remember(shell.appContext) { SharedPreferencesSeriesChapterPreferences(shell.appContext) }
-    val genreRequests = LocalSeriesGenreSearch.current
+    val searchRequests = LocalSeriesSearch.current
     val link = remember(entry) { entry.arguments?.pageLink() }
     val viewModel = viewModel {
         SeriesPageViewModel(
@@ -215,8 +227,9 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
             }
         },
         onOpenEntry = openEntry,
+        onFindArt = shell::findArt,
         onSearchGenre = { genre ->
-            genreRequests.request(id.source, genre)
+            searchRequests.request(SeriesSearchRequest.Genre(id.source, genre))
             shell.navigation.goToTab(TopLevelDestination.Series)
         },
         sharedFocus = sharedFocus,

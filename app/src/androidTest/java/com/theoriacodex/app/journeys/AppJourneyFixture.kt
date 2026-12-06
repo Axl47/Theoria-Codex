@@ -94,6 +94,8 @@ abstract class AppJourneyFixture {
 
     protected open val providerShapedSources: Set<SourceKey> = emptySet()
 
+    protected open val withSeries: Boolean = false
+
     protected open fun customizePost(index: Int, post: Post): Post = post
 
     protected fun solidImage(name: String, color: Int): ImageRef {
@@ -129,7 +131,10 @@ abstract class AppJourneyFixture {
     private fun openGraph() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         container = io {
-            JourneyAppContainer(context, directory, posts, scope, pageSize = 20, providerShapedSources = providerShapedSources)
+            JourneyAppContainer(
+                context, directory, posts, scope, pageSize = 20, providerShapedSources = providerShapedSources,
+                episodeVideo = if (withSeries) File(checkNotNull(assetVideo("resume-clip.mp4", "series-episode").localPath)) else null,
+            )
                 .also { it.awaitReady() }
         }
     }

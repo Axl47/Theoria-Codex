@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.LookupPicture
 import com.theoriacodex.app.imagelookup.isImageShare
 import com.theoriacodex.app.imagelookup.sharedImageUri
 import kotlinx.coroutines.launch
@@ -46,7 +47,7 @@ class MainActivity : ViewerHostActivity() {
     }
 
     private val deliveries = IncomingDeliveries()
-    private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(deliveries::image) }
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { deliveries.image(LookupPicture.Shared(it)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +59,7 @@ class MainActivity : ViewerHostActivity() {
             TheoriaApp(
                 incomingUri = deliveries.uri,
                 onIncomingUriConsumed = { handled -> deliveries.consumed(handled, intent) },
+                onGrabbedPicture = { png -> deliveries.image(LookupPicture.Grabbed(png)) },
             )
         }
     }
@@ -85,7 +87,7 @@ internal class IncomingDeliveries {
 
     fun receive(intent: Intent) {
         if (intent.isImageShare()) {
-            intent.sharedImageUri()?.let(::image)
+            intent.sharedImageUri()?.let { image(LookupPicture.Shared(it)) }
             intent.retireIncomingPayload()
             return
         }
@@ -93,7 +95,7 @@ internal class IncomingDeliveries {
         IncomingImages.supersede()
     }
 
-    fun image(picture: Uri) {
+    fun image(picture: LookupPicture) {
         uri = null
         IncomingImages.offer(picture)
     }

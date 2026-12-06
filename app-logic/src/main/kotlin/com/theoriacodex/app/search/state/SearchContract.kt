@@ -272,6 +272,7 @@ sealed interface SearchAction {
     ) : DraftEdit
     data class SelectSuggestionScope(val scope: FacetedSearchScope) : SearchAction
     data class AutocompleteChanged(val input: String) : SearchAction
+    data class StartTitleSearch(val input: String) : SearchAction
     data object RefreshAutocomplete : SearchAction
     data object ClearAutocomplete : SearchAction
     data object UndoSearch : SearchAction
