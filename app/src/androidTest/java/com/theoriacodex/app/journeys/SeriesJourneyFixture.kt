@@ -1,0 +1,44 @@
+package com.theoriacodex.app.journeys
+
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import com.theoriacodex.app.fixtures.series.FixtureSeries
+import com.theoriacodex.domain.series.Series
+
+abstract class SeriesJourneyFixture : AppJourneyFixture() {
+    final override val withSeries = true
+
+    protected fun openFixtureSeriesPage(series: Series = FixtureSeries.manga) {
+        tab("Series")
+        val card = compose.onNodeWithText(series.title)
+        waitFor("the Series tab lists ${series.title}") { card.isDisplayed() }
+        activate(card)
+    }
+
+    protected fun openFixtureChapter(number: Int, group: String? = null, page: Int = 1) {
+        val chapter = FixtureSeries.chapter(number, group)
+        if (page > 1) {
+            io { checkNotNull(container.series).repository.recordProgress(FixtureSeries.manga.id, chapter.address, page.toLong(), chapter.pages.toLong(), null) }
+        }
+        openFixtureSeriesPage()
+        val row = compose.onNode(hasText(chapter.name) and hasText(chapter.group, substring = true) and hasClickAction())
+        waitFor("the series page lists ${chapter.name} from ${chapter.group}") { row.isDisplayed() }
+        activate(row)
+        awaitViewer()
+    }
+
+    protected fun openFixtureEpisode() {
+        openFixtureSeriesPage(FixtureSeries.anime)
+        val row = compose.onNode(hasText(FixtureSeries.EPISODE_NAME) and hasClickAction())
+        waitFor("the series page lists ${FixtureSeries.EPISODE_NAME}") { row.isDisplayed() }
+        activate(row)
+        awaitViewer()
+    }
+
+    private fun awaitViewer() {
+        waitFor("the Viewer opens", timeoutMillis = 20_000) { compose.onNodeWithContentDescription("Media actions", useUnmergedTree = true).isDisplayed() }
+    }
+}
