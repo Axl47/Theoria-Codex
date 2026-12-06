@@ -76,8 +76,9 @@ class AnnouncePassTest {
     fun `linking two followed creators changes nothing else yet leaves one unit, one alert and one notification naming the creator once (ADR 0249)`() = runBlocking {
         lock(false)
         val other = CreatorProfile(SourceKey.IWARA, "Alt Name", "2", uploadsQuery = "user:2")
-        creators.follow(artist, listOf(post("seed")))
-        creators.follow(other, listOf(post("seed2")))
+        fun postOf(creator: CreatorProfile, id: String) = testPost(source = creator.source, sourcePostId = id)
+        creators.follow(artist, listOf(postOf(artist, "seed")))
+        creators.follow(other, listOf(postOf(other, "seed2")))
         suspend fun units(): List<CheckedUnit> {
             val current = settings.observeSettings().first()
             return buildUnits(emptyList(), current.followedCreators, current.creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units
@@ -85,17 +86,20 @@ class AnnouncePassTest {
         alerts.sync(units(), 0L)
         assertEquals(2, alerts.observe().first().size)
 
-        creators.linkCreators(artist, other)
+        creators.linkCreators(other, artist)
         assertEquals(1, units().size)
         alerts.sync(units(), 0L)
         val follows = settings.observeSettings().first().followedCreators
-        assertEquals(setOf(CheckUnitId("creator:${follows.first().membershipId}")), alerts.observe().first().keys)
+        assertEquals(setOf(CheckUnitId("creator:${follows.first { it.creator == other }.membershipId}")), alerts.observe().first().keys)
 
-        creators.recordChecks(follows.associate { it.membershipId to listOf(post("n-${it.membershipId}")) + it.latestPostIds.map(::post) }, day)
+        creators.recordChecks(follows.associate { it.membershipId to listOf(postOf(it.creator, "n-${it.membershipId}")) + it.latestPostIds.map { id -> postOf(it.creator, id) } }, day)
+        assertTrue(settings.observeSettings().first().followedCreators.all { it.unannounced })
         pass.run(day)
+        assertTrue(settings.observeSettings().first().followedCreators.none { it.unannounced })
         val text = showing().single().second.text()
-        assertTrue(text.contains("Private Artist"))
-        assertFalse(text.contains("Alt Name"))
+        assertTrue(text.contains("Alt Name"))
+        assertFalse(text.contains("Private Artist"))
+        assertEquals(1, alerts.observe().first().values.single().pending)
     }
 
     @Test

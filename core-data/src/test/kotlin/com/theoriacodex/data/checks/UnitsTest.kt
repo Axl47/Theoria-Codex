@@ -45,6 +45,32 @@ class UnitsTest {
         assertEquals(listOf("creator:mb"), creatorUnits(follows.drop(1), listOf(listOf(a, b))).map { it.id.value })
     }
 
+    @Test fun `a linked unit is titled after the alias primary even when only a later member is followed (ADR 0249)`() {
+        val primary = profile(SourceKey.PIXIV, "1")
+        val alternate = profile(SourceKey.DANBOORU, "2")
+        val unit = creatorUnits(listOf(follow(alternate, "mb")), listOf(listOf(primary, alternate))).single()
+        assertEquals("Artist 1", unit.title)
+        assertEquals(CheckUnitId("creator:mb"), unit.id)
+    }
+
+    @Test fun `syncing a changed member set restarts the alert so unlinking cannot revive an old count (ADR 0249)`() = kotlinx.coroutines.runBlocking {
+        val a = profile(SourceKey.PIXIV, "1")
+        val b = profile(SourceKey.DANBOORU, "2")
+        val follows = listOf(follow(a, "ma"), follow(b, "mb"))
+        val alone = creatorUnits(follows).first()
+        val linked = creatorUnits(follows, listOf(listOf(a, b))).single()
+        var stored = mapOf(alone.id.value to UnitAlert(baselineAt = 0L, witness = alone.witness, pending = 3, since = 0L))
+        val store = object : UnitAlertStore {
+            override fun observeUnitAlerts() = kotlinx.coroutines.flow.flowOf(stored)
+            override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) { stored = transform(stored) }
+        }
+        val alerts = UnitAlerts(store)
+        alerts.sync(listOf(linked), 1L)
+        assertEquals(0, stored.getValue(linked.id.value).pending)
+        alerts.sync(listOf(alone), 2L)
+        assertEquals(0, stored.getValue(alone.id.value).pending)
+    }
+
     @Test fun `a comeback from either member makes the unit a comeback`() {
         val a = profile(SourceKey.PIXIV, "1")
         val b = profile(SourceKey.DANBOORU, "2")
