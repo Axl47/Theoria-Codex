@@ -41,6 +41,7 @@ import org.junit.Test
 
 internal val NOON: Long = LocalDate.of(2026, 12, 6).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 internal val NEXT_MIDNIGHT: Long = LocalDate.of(2026, 12, 7).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+private const val HOUR_MS = 3_600_000L
 internal val DIAL_PROFILE = AppSettings().activeProfileId
 
 internal fun dialKey(tag: String) = ForYouLaneDialKey.of(DECK_SOURCE, tag)
@@ -313,6 +314,21 @@ class ForYouLaneControlsTest {
 
         assertEquals(listOf("a", "b", "c"), owner.labels)
         assertTrue(owner.posts.any { it.lane() == "b" })
+    }
+
+    @Test fun `a wall clock that moves back while a snooze is armed does not end it early, and it still ends at its deadline (ADR 0248)`() = runTest {
+        val owner = owner()
+        owner.snooze(laneId("b"))
+        now = NOON - 3 * HOUR_MS
+
+        testScheduler.advanceTimeBy(NEXT_MIDNIGHT - NOON)
+        testScheduler.runCurrent()
+        assertEquals(listOf("a", "c"), owner.labels)
+
+        now = NEXT_MIDNIGHT
+        testScheduler.advanceTimeBy(4 * HOUR_MS)
+        testScheduler.runCurrent()
+        assertEquals(listOf("a", "b", "c"), owner.labels)
     }
 
     @Test fun `a lane restore that fails keeps the wake for the next event (ADR 0248)`() = runTest {

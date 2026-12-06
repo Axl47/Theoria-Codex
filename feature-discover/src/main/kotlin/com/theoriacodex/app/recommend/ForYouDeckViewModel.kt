@@ -160,7 +160,7 @@ class ForYouDeckViewModel(
         viewModelScope.launch {
             engine.codexSeeds.collect { launched ->
                 val profileId = inputs?.profileId
-                if (launched != null && profileId != null) engine.takeCodexSeed(profileId)?.let(::launchCodexLane)
+                if (launched != null && launched.profileId == profileId) engine.takeCodexSeed(launched.profileId)?.let(::launchCodexLane)
             }
         }
         viewModelScope.launch {

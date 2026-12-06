@@ -109,7 +109,7 @@ internal class ForYouLaneControls(
         armedFor = next
         expiry = next?.let { until ->
             scope.launch {
-                delay((until - clock()).coerceAtLeast(1))
+                do delay((until - clock()).coerceAtLeast(1)) while (clock() < until)
                 expiry = null
                 arm(after = until)
                 onChanged()
