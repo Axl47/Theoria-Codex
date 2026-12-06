@@ -15,7 +15,9 @@ import com.theoriacodex.app.triage.TriageReversal
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
+import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
@@ -76,7 +78,11 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
     }
 
     val requests = mutableListOf<String>()
+    val planned = mutableListOf<ForYouFeedRequest>()
     var builds = 0
+    var lastDeck: List<Post> = emptyList()
+
+    override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = lastDeck
 
     override fun availableSources(settings: AppSettings): List<SourceKey> = sources
 
@@ -85,14 +91,15 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
         planGate?.await()
         check(!failLanes) { "down" }
         val hidden = request.settings.forYouBlacklistByProfile[request.settings.activeProfileId].orEmpty()
-        return tags.filterNot { hidden.hidesSeed(DECK_SOURCE, listOf(it)) }.map { tag ->
-            val query = forYouSourceQuery(DECK_SOURCE, listOf(tag), SortMode.NEWEST)
-            ForYouLane(DECK_SOURCE, listOf(tag), FeedCursor(query, mapOf(DECK_SOURCE to query), pageTokens = mapOf(DECK_SOURCE to null)))
+        planned += request
+        return tags.map { it.split('+') }.filterNot { hidden.hidesSeed(DECK_SOURCE, it) || it.matchesDial(DECK_SOURCE, request.snoozed) }.map { tags ->
+            val query = forYouSourceQuery(DECK_SOURCE, tags, SortMode.NEWEST)
+            ForYouLane(DECK_SOURCE, tags, FeedCursor(query, mapOf(DECK_SOURCE to query), pageTokens = mapOf(DECK_SOURCE to null)))
         }
     }
 
     override suspend fun loadPage(continuation: FeedCursor, sources: Set<SourceKey>): UnifiedSearchResult {
-        val tag = continuation.query.includeTags.single()
+        val tag = continuation.query.includeTags.joinToString("+")
         val page = continuation.pageTokens[DECK_SOURCE]?.toInt() ?: 0
         requests += "$tag:$page"
         held[tag]?.await()
@@ -193,9 +200,11 @@ internal fun deckWiring(
     pictures: PictureTags = PictureTags.None,
     clock: () -> Long = AtomicLong()::incrementAndGet,
     reconnections: Flow<Unit> = emptyFlow(),
+    dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(clock),
+    related: RelatedPostsLoading = NoRelatedPosts,
 ) = ForYouDeckWiring(
-    actions, quickSave, trails::open, NoRelatedPosts, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
-    copiesOf = copiesOf, clock = clock, pictures = pictures,
+    actions, quickSave, trails::open, related, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,
+    copiesOf = copiesOf, clock = clock, pictures = pictures, dials = dials,
 )
 
 internal class FakePictureTags(ready: Boolean = true, private val predicted: Map<String, List<PredictedTag>> = emptyMap()) : PictureTags {
@@ -237,4 +246,5 @@ internal fun deckEnvironment(
     grid: Boolean = false,
     kept: Set<PostId> = emptySet(),
     creatorBrowsingSources: Set<SourceKey> = emptySet(),
-) = ForYouEnvironment(settings, selectedSource = null, SortMode.NEWEST, animatedOnly = false, grid, kept, creatorBrowsingSources)
+    media: ForYouMedia = ForYouMedia.Any,
+) = ForYouEnvironment(settings, selectedSource = null, SortMode.NEWEST, media, grid, kept, creatorBrowsingSources)

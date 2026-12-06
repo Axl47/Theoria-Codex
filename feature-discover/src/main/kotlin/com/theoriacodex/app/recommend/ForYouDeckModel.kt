@@ -11,7 +11,9 @@ import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.triage.TriageFeedSnapshot
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
+import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -40,19 +42,20 @@ class ForYouDeckWiring(
     val copiesOf: (Post) -> Set<PostId> = { setOf(it.id) },
     val clock: () -> Long = System::currentTimeMillis,
     val pictures: PictureTags = PictureTags.None,
+    val dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(clock),
 )
 
 data class ForYouEnvironment(
     val settings: AppSettings,
     val selectedSource: SourceKey?,
     val sortMode: SortMode,
-    val animatedOnly: Boolean,
+    val media: ForYouMedia,
     val grid: Boolean,
     val kept: Set<PostId>,
     val creatorBrowsingSources: Set<SourceKey>,
 )
 
-data class ForYouLaneChoice(val laneId: String, val label: String, val cooled: Boolean = false)
+data class ForYouLaneChoice(val laneId: String, val label: String, val cooled: Boolean = false, val softened: Boolean = false)
 
 enum class ForYouMixState {
     Dealing,
@@ -110,7 +113,7 @@ internal data class MixInputs(
     val sources: List<SourceKey>,
     val source: SourceKey?,
     val sort: SortMode,
-    val animatedOnly: Boolean,
+    val media: ForYouMedia,
 )
 
 internal val LOADING_FEED = TriageFeedSnapshot(emptyList(), canLoadMore = true, loadingMore = true)

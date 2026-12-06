@@ -97,7 +97,9 @@ internal class ForYouMix(
 
     var lanes: List<MixLane> = all
         private set
+    val every: List<MixLane> get() = all
     var steering = DeckSteering()
+    var baseWeights: Map<String, Double> = emptyMap()
     var released: List<Post> = leading
         private set
 
@@ -123,8 +125,11 @@ internal class ForYouMix(
         seen(post.id) || post.id in dealt || copiesOf(post).any { seen(it) || it in dealt }
 
     fun deal(size: Int, seen: (PostId) -> Boolean) {
-        if (!ready) return
-        val batch = nextBatch(lanes.map { DeckLane(it.origin, it.buffer) }, steering, { seen(it) || it in dealt }, size, copiesOf)
+        if (!ready && lanes.isNotEmpty()) return
+        val batch = nextBatch(
+            lanes.map { DeckLane(it.origin, it.buffer) }, steering, { seen(it) || it in dealt }, size,
+            baseWeight = { baseWeights[it] ?: 1.0 }, copiesOf = copiesOf,
+        )
         steering = batch.steering
         lanes.forEach { lane -> batch.taken[lane.origin.laneId]?.let(lane::drop) }
         batch.cards.forEach { card ->
@@ -134,6 +139,8 @@ internal class ForYouMix(
         released = released + batch.cards.map(DeckCard::post)
         short = size - batch.cards.size
     }
+
+    fun softened(laneId: String): Boolean = (baseWeights[laneId] ?: 1.0) < 1.0
 
     fun hideLanes(hidden: (ForYouLane) -> Boolean) {
         val shown = all.filterNot { hidden(it.lane) }

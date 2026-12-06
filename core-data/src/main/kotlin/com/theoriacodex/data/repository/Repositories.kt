@@ -611,6 +611,7 @@ data class FeedFabRestoreState(
     @SerialName("followedSources") val followedSources: List<String> = emptyList(),
     @SerialName("followedAuthors") val followedAuthors: List<String> = emptyList(),
     @SerialName("animatedOnly") val animatedOnly: Boolean = false,
+    @SerialName("stillsOnly") val stillsOnly: Boolean = false,
     @SerialName("hideLiked") val hideLiked: Boolean = false,
     @SerialName("hideSaved") val hideSaved: Boolean = false,
     @SerialName("hideWatched") val hideWatched: Boolean = false,

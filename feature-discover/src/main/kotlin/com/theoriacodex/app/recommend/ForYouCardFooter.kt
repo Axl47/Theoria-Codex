@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.creator.creatorProfileActions
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
-import com.theoriacodex.app.ui.components.TrailChip
+import com.theoriacodex.app.tags.TagChipAction
 import com.theoriacodex.app.ui.components.TrailChipGap
 import com.theoriacodex.app.ui.navigation.TrailFork
 import com.theoriacodex.app.ui.navigation.TrailRequest
@@ -32,7 +32,14 @@ import com.theoriacodex.app.ui.navigation.trailForks
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 
-internal class ForYouPill(val key: String, val label: String, val icon: ImageVector?, val origin: Boolean, val open: () -> Unit)
+internal class ForYouPill(
+    val key: String,
+    val label: String,
+    val icon: ImageVector?,
+    val origin: Boolean,
+    val actions: List<TagChipAction> = emptyList(),
+    val open: () -> Unit,
+)
 
 @Composable
 internal fun ForYouCardFooter(
@@ -47,7 +54,7 @@ internal fun ForYouCardFooter(
     val affinity by LocalTagAffinityInputs.current.collectAsStateWithLifecycle()
     val origin = owner.originOf(post.id).takeIf { level.fork == null }
         ?.takeUnless { it is DeckOrigin.Lane && lanes.none { lane -> lane.laneId == it.laneId } }
-    val pills = remember(post, affinity, feedShare, similarSupported, creatorBrowsingSources, level, origin) {
+    val pills = remember(post, affinity, feedShare, similarSupported, creatorBrowsingSources, level, origin, lanes) {
         val creator = creatorProfileActions(post, creatorBrowsingSources).firstNotNullOfOrNull { it.profile }
             ?.takeUnless { (level.fork as? TrailRequest.Creator)?.creator == it }
         val similar = similarSupported && (level.fork as? TrailRequest.Similar)?.from?.id != post.id
@@ -60,10 +67,13 @@ internal fun ForYouCardFooter(
         }
         val open = { fork: TrailFork -> { owner.fork(fork.request(post, level.query)) } }
         val lead = when (origin) {
-            is DeckOrigin.Lane -> ForYouPill(ORIGIN_KEY, origin.label, Icons.Outlined.AutoAwesome, origin = true) { owner.focusLane(origin.laneId, post) }
-            else -> leading?.let { ForYouPill(ORIGIN_KEY, it.label, it.icon, origin = true, open(it)) }
+            is DeckOrigin.Lane -> {
+                val actions = lanes.firstOrNull { it.laneId == origin.laneId }?.let { forYouLaneActions(it, owner) }.orEmpty()
+                ForYouPill(ORIGIN_KEY, origin.label, Icons.Outlined.AutoAwesome, origin = true, actions) { owner.focusLane(origin.laneId, post) }
+            }
+            else -> leading?.let { ForYouPill(ORIGIN_KEY, it.label, it.icon, origin = true, open = open(it)) }
         }
-        listOfNotNull(lead) + forks.filterNot { it == leading }.map { ForYouPill(it.key, it.label, it.icon, origin = false, open(it)) }
+        listOfNotNull(lead) + forks.filterNot { it == leading }.map { ForYouPill(it.key, it.label, it.icon, origin = false, open = open(it)) }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
         key(level.id) { ForYouPillRow(pills) }
@@ -83,13 +93,13 @@ internal fun ForYouPillRow(pills: List<ForYouPill>) {
     ) {
         items(pills, key = { it.key }) { pill ->
             val colors = MaterialTheme.colorScheme
-            TrailChip(
+            ForYouLaneChip(
                 pill.label,
                 pill.icon,
                 container = if (pill.origin) colors.primaryContainer else colors.surfaceContainerHigh,
                 content = if (pill.origin) colors.onPrimaryContainer else colors.onSurface,
-                onClickLabel = "Open ${pill.label}",
                 onClick = pill.open,
+                actions = pill.actions,
                 modifier = Modifier.testTag(if (pill.origin) FOR_YOU_ORIGIN_TAG else "$FOR_YOU_FORK_TAG_PREFIX${pill.key}"),
             )
         }

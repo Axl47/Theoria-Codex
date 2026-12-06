@@ -16,6 +16,7 @@ import com.theoriacodex.app.di.CustomSitesControllerImpl
 import com.theoriacodex.app.di.CustomSourceRuntime
 import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.sourceauth.InMemorySiteCredentialsStore
+import com.theoriacodex.data.repository.FileBackedForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemorySiteProfileRepository
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
@@ -152,6 +153,7 @@ class JourneyAppContainer(
         galleryReadingModes = FileBackedGalleryReadingModeRepository(storageDirectory),
         savedSearches = FileBackedSavedSearchRepository(storageDirectory),
         forYouVerdicts = RoomForYouVerdictRepository(database, profileWriteGuard),
+        forYouLaneDials = FileBackedForYouLaneDialsRepository(storageDirectory, profileWriteGuard::isRetired),
         visualSignatures = RoomVisualSignatureRepository(database),
         writeBehind = writeBehind,
         fileMirrors = fileMirrors,
@@ -190,7 +192,10 @@ class JourneyAppContainer(
         CodexTransferService(content, content, data.cacheRepository, registry, canonicalizePost = offline::withoutOfflineLocations),
         profileDeletion = ProfileDeletionService(settings, content,
             storageDirectory.resolve("pending_profile_deletion.json"), profileWriteGuard,
-            removeProfileStatistics = { statistics.deleteProfileStatistics(it) }),
+            removeProfileStatistics = {
+                statistics.deleteProfileStatistics(it)
+                data.forYouLaneDials.deleteProfile(it)
+            }),
         profileBackup = ProfileBackupService(settings, RoomProfileBackupStore(database), data.savedSearches,
             data.readingPositions, storageDirectory.resolve("pending_profile_restore.json"), siteProfiles = siteProfiles),
     )

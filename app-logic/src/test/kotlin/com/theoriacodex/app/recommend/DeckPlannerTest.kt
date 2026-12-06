@@ -112,6 +112,26 @@ class DeckPlannerTest {
         assertEquals(listOf("s1", "a2"), batch.cards.map { it.post.id.sourcePostId })
     }
 
+    @Test fun `a softened lane is dealt by its effective weight in both credit and debit`() {
+        val softened = { id: String -> if (id == "a") 0.25 else 1.0 }
+        assertEquals(4, dealtFromA(DeckSteering(), softened, 20))
+        assertEquals(8, dealtFromA(DeckSteering(), softened, 40))
+    }
+
+    @Test fun `a softened lane keeps its share after a like, Reset and Undo, and multiplies with session cooling`() {
+        val softened = { id: String -> if (id == "a") 0.25 else 1.0 }
+        val cooled = skips(skipsToHalve())
+        assertEquals(4, dealtFromA(cooled.after(ForYouVerdictKind.LIKED, a), softened, 20))
+        assertEquals(4, dealtFromA(cooled.warmed(), softened, 20))
+        assertEquals(4, dealtFromA(cooled.undone(before = DeckSteering(), post = id("a1")), softened, 20))
+        assertEquals(2, dealtFromA(cooled, softened, 18))
+    }
+
+    private fun dealtFromA(steering: DeckSteering, baseWeight: (String) -> Double, size: Int): Int {
+        val lanes = listOf(lane(a, *Array(size) { "a$it" }), lane(b, *Array(size) { "b$it" }))
+        return nextBatch(lanes, steering, { false }, size, baseWeight = baseWeight).cards.count { it.origin == a }
+    }
+
     private fun skips(count: Int) = (1..count).fold(DeckSteering()) { steering, _ -> steering.after(ForYouVerdictKind.SKIPPED, a) }
     private fun skipsToHalve() = (1..100).first { skips(it).weight("a") < 1.0 }
     private fun lane(origin: DeckOrigin.Lane, vararg ids: String) = DeckLane(origin, ids.map(::post))

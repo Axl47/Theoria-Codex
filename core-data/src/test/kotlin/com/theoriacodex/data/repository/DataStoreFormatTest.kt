@@ -79,6 +79,9 @@ class DataStoreFormatTest {
         assertStoredFormat(
             golden("ui-restore-full.json") to full,
             golden("ui-restore-switch-source.json") to UiRestoreDataStoreFile(state = UiRestoreStoreRecord(switchSourceSkipped = listOf("custom_mihon_7"))),
+            golden("ui-restore-stills-only.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(feedFabRestoreStates = mapOf("for-you" to FeedFabRestoreState(stillsOnly = true))),
+            ),
             retiredKeys = setOf("state.feedFabRestoreStates{}.searchAnimationByScope{}.animatedOnly"),
         )
     }

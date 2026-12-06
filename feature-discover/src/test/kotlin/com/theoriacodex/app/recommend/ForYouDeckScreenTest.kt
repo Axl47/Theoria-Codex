@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -80,7 +82,7 @@ class ForYouDeckScreenTest {
     private var settings = AppSettings()
     private var grid by mutableStateOf(false)
     private var sort by mutableStateOf(SortMode.NEWEST)
-    private var animated by mutableStateOf(false)
+    private var media by mutableStateOf(ForYouMedia.Any)
     private var liked by mutableStateOf(emptySet<PostId>())
 
     private val opened = mutableListOf<Pair<String, PostId>>()
@@ -104,10 +106,11 @@ class ForYouDeckScreenTest {
                         onSelectProfile = { selectedProfiles += it },
                         onSelectSource = {},
                         onSelectSort = { sort = it },
-                        onAnimatedOnlyChange = { animated = it },
+                        onAnimatedOnlyChange = { media = if (it) ForYouMedia.Animated else ForYouMedia.Any },
+                        onStillsOnlyChange = { media = if (it) ForYouMedia.Stills else ForYouMedia.Any },
                         onResetFilters = {
                             sort = SortMode.NEWEST
-                            animated = false
+                            media = ForYouMedia.Any
                         },
                         onGridChange = { shown ->
                             grid = shown
@@ -123,7 +126,7 @@ class ForYouDeckScreenTest {
                     )
                     val cards = rememberFeedCardEnvironment(null, liked, emptyMap(), FeedDurations.NONE, {})
                     val config = ForYouScreenConfig(
-                        sort, animated, grid, setOf(DECK_SOURCE), FeedDurations.NONE,
+                        sort, media, grid, setOf(DECK_SOURCE), FeedDurations.NONE,
                         TriageCardSupport(cards, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }),
                         isSearchSaved = { it in savedSearches },
                     )
@@ -408,11 +411,16 @@ class ForYouDeckScreenTest {
         compose.onNodeWithTag(FOR_YOU_FILTERS_TAG).performClick()
         compose.onNodeWithText("Animated only").performClick()
         compose.onNodeWithText(sortModeLabel(SortMode.POPULAR)).performClick()
-        compose.runOnIdle { assertEquals(SortMode.POPULAR to true, sort to animated) }
+        compose.runOnIdle { assertEquals(SortMode.POPULAR to ForYouMedia.Animated, sort to media) }
         compose.onNodeWithTag(FOR_YOU_FILTERS_ACTIVE_TAG, useUnmergedTree = true).assertExists()
 
+        compose.onNodeWithText("Stills only").performClick()
+        compose.runOnIdle { assertEquals(ForYouMedia.Stills, media) }
+        compose.onNodeWithText("Stills only").assertIsSelected()
+        compose.onNodeWithText("Animated only").assertIsNotSelected()
+
         compose.onNodeWithText("Reset").performClick()
-        compose.runOnIdle { assertEquals(SortMode.NEWEST to false, sort to animated) }
+        compose.runOnIdle { assertEquals(SortMode.NEWEST to ForYouMedia.Any, sort to media) }
         compose.onNodeWithTag(FOR_YOU_FILTERS_ACTIVE_TAG, useUnmergedTree = true).assertDoesNotExist()
     }
 

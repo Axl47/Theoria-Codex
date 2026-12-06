@@ -14,8 +14,6 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -35,10 +33,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.search.sortModeLabel
+import com.theoriacodex.app.tags.TagChipAction
 import com.theoriacodex.app.ui.components.FeedFilterSheet
 import com.theoriacodex.app.ui.components.FilterChoiceChip
 import com.theoriacodex.app.ui.components.FilterSection
@@ -114,6 +112,7 @@ internal fun ForYouFilterSheet(
     config: ForYouScreenConfig,
     callbacks: ForYouDeckCallbacks,
     lanes: List<ForYouLaneChoice>,
+    laneActions: (ForYouLaneChoice) -> List<TagChipAction>,
     onFocusLane: (laneId: String) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
@@ -123,7 +122,7 @@ internal fun ForYouFilterSheet(
         if (lanes.isNotEmpty()) {
             FilterSection("Mix") {
                 lanes.forEach { lane ->
-                    MixLaneChip(lane) {
+                    MixLaneChip(lane, laneActions(lane)) {
                         onDismiss()
                         onFocusLane(lane.laneId)
                     }
@@ -136,7 +135,10 @@ internal fun ForYouFilterSheet(
             }
         }
         FilterSection("Show") {
-            FilterChoiceChip("Animated only", config.animatedOnly) { callbacks.onAnimatedOnlyChange(!config.animatedOnly) }
+            val animated = config.media == ForYouMedia.Animated
+            val stills = config.media == ForYouMedia.Stills
+            FilterChoiceChip("Animated only", animated) { callbacks.onAnimatedOnlyChange(!animated) }
+            FilterChoiceChip("Stills only", stills) { callbacks.onStillsOnlyChange(!stills) }
         }
         Row(
             Modifier
@@ -156,13 +158,13 @@ internal fun ForYouFilterSheet(
 }
 
 @Composable
-private fun MixLaneChip(lane: ForYouLaneChoice, onClick: () -> Unit) {
-    AssistChip(
-        onClick = onClick,
-        label = { Text(lane.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) },
+private fun MixLaneChip(lane: ForYouLaneChoice, actions: List<TagChipAction>, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    ForYouLaneChip(
+        lane.label, icon = null, container = colors.surfaceContainerHigh, content = colors.onSurface, onClick = onClick, actions = actions,
         modifier = Modifier
             .testTag("$FOR_YOU_MIX_LANE_TAG_PREFIX${lane.laneId}")
-            .alpha(if (lane.cooled) COOLED_ALPHA else 1f)
+            .alpha(if (lane.cooled || lane.softened) COOLED_ALPHA else 1f)
             .semantics { if (lane.cooled) stateDescription = "Cooled" },
     )
 }

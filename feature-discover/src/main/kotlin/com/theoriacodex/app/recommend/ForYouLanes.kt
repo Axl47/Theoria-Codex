@@ -4,7 +4,6 @@ import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.app.source.inPresentationOrder
-import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.mapConcurrent
@@ -36,22 +35,23 @@ internal class ForYouLanesLoader(
             .inPresentationOrder()
         val profile = request.settings.activeProfileId
         val blocked = request.settings.forYouBlacklistByProfile[profile].orEmpty()
-        val interests = interestSeeds(sources, profile, blocked)
-        val seeds = interests.ifEmpty { trendingSeeds(sources, blocked) }
+        val skipped = { seed: LaneSeed -> blocked.hidesSeed(seed.source, seed.tags) || seed.tags.matchesDial(seed.source, request.snoozed) }
+        val interests = interestSeeds(sources, profile, skipped)
+        val seeds = interests.ifEmpty { trendingSeeds(sources, skipped) }
         seeds.inTurnBySource().take(LANE_LIMIT).map { (source, tags) -> lane(source, tags, request) }
     }
 
     private suspend fun interestSeeds(
         sources: List<SourceKey>,
         profile: String,
-        blocked: List<ForYouBlacklistEntry>,
+        skipped: (LaneSeed) -> Boolean,
     ): List<LaneSeed> {
         val affinity = tagAffinity(profile)
         if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return emptyList()
         val training = crossSourceTraining(affinity.liked, store)
         return sources.mapConcurrent { source ->
             availableInterests(source, training, affinity).map { LaneSeed(source, it.tags) }
-        }.flatten().filterNot { blocked.hidesSeed(it.source, it.tags) }
+        }.flatten().filterNot(skipped)
     }
 
     private suspend fun availableInterests(source: SourceKey, training: CrossSourceTraining, affinity: TagAffinityInputs): List<ForYouInterest> {
@@ -73,10 +73,10 @@ internal class ForYouLanesLoader(
         return emptyList()
     }
 
-    private suspend fun trendingSeeds(sources: List<SourceKey>, blocked: List<ForYouBlacklistEntry>): List<LaneSeed> =
+    private suspend fun trendingSeeds(sources: List<SourceKey>, skipped: (LaneSeed) -> Boolean): List<LaneSeed> =
         sources.mapConcurrent { source ->
             trendingTags(source).filterNot { isFileTag(normalizeMatchToken(it)) }.map { LaneSeed(source, listOf(it)) }
-                .filterNot { blocked.hidesSeed(it.source, it.tags) }.take(TRENDING_LANES_PER_SOURCE)
+                .filterNot(skipped).take(TRENDING_LANES_PER_SOURCE)
         }.flatten()
 
     private suspend fun trendingTags(source: SourceKey): List<String> {
@@ -93,7 +93,7 @@ internal class ForYouLanesLoader(
     }
 
     private fun lane(source: SourceKey, tags: List<String>, request: ForYouFeedRequest): ForYouLane {
-        val media = if (request.animatedOnly) MediaFilter.ANIMATED else MediaFilter.ANY
+        val media = if (request.media == ForYouMedia.Animated) MediaFilter.ANIMATED else MediaFilter.ANY
         return ForYouLane(
             source, tags,
             FeedCursor(

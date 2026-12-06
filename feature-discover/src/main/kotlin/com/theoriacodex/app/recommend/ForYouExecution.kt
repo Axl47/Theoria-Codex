@@ -1,7 +1,9 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.feed.FeedCursor
+import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
@@ -13,8 +15,30 @@ data class ForYouFeedRequest(
     val availableSources: List<SourceKey>,
     val selectedSource: SourceKey?,
     val sortMode: SortMode,
-    val animatedOnly: Boolean = false,
+    val media: ForYouMedia = ForYouMedia.Any,
+    val snoozed: Set<ForYouLaneDialKey> = emptySet(),
 )
+
+enum class ForYouMedia(internal val key: String) {
+    Any("false"),
+    Animated("true"),
+    Stills("stills"),
+    ;
+
+    fun admits(post: Post): Boolean = when (this) {
+        Any -> true
+        Animated -> isAnimatedPost(post)
+        Stills -> !isAnimatedPost(post)
+    }
+
+    companion object {
+        fun of(animatedOnly: Boolean, stillsOnly: Boolean): ForYouMedia = when {
+            stillsOnly -> Stills
+            animatedOnly -> Animated
+            else -> Any
+        }
+    }
+}
 
 data class ForYouLane(val source: SourceKey, val tags: List<String>, val cursor: FeedCursor) {
     val id: String get() = "${source.id}:${tags.sorted().joinToString("+")}"
@@ -36,4 +60,4 @@ interface ForYouRouteEngine {
 }
 
 internal fun ForYouFeedRequest.deckKey(): String =
-    listOf(settings.activeProfileId, selectedSource?.id.orEmpty(), sortMode.name, animatedOnly.toString()).joinToString("|")
+    listOf(settings.activeProfileId, selectedSource?.id.orEmpty(), sortMode.name, media.key).joinToString("|")

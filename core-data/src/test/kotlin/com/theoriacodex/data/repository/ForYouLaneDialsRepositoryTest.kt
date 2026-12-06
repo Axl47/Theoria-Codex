@@ -1,0 +1,121 @@
+package com.theoriacodex.data.repository
+
+import com.theoriacodex.data.storage.FileStateCell
+import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
+import com.theoriacodex.data.storage.assertStoredFormat
+import com.theoriacodex.domain.model.SourceKey
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ForYouLaneDialsRepositoryTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    private var now = 1_000L
+    private val sky = ForYouLaneDialKey.of(SourceKey.GELBOORU, "sky")
+    private val cat = ForYouLaneDialKey.of(SourceKey.DANBOORU, "Cat_Ears")
+
+    @Test
+    fun `dials survive reopening per profile and expired snoozes are ignored then dropped on the next write`() = runTest {
+        val directory = temporary.newFolder()
+        val repository = FileBackedForYouLaneDialsRepository(directory, now = { now }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        repository.update("main") { it.copy(showLess = setOf(cat), snoozedUntil = mapOf(sky to 2_000L)) }
+        repository.update("second") { it.copy(snoozedUntil = mapOf(cat to 1_500L)) }
+
+        val reopened = FileBackedForYouLaneDialsRepository(directory, now = { now }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        val main = reopened.observe("main").first()
+        assertEquals(ForYouLaneDials(setOf(cat), mapOf(sky to 2_000L)), main)
+        assertEquals("cat ears", cat.tag)
+
+        now = 1_600L
+        assertEquals(emptySet<ForYouLaneDialKey>(), reopened.observe("second").first().snoozedAt(now))
+        assertEquals(setOf(sky), main.snoozedAt(now))
+        reopened.update("main") { it }
+        reopened.update("main") { it.copy(showLess = emptySet()) }
+        assertEquals(ForYouLaneDials(), reopened.observe("second").first())
+        assertEquals(ForYouLaneDials(snoozedUntil = mapOf(sky to 2_000L)), reopened.observe("main").first())
+    }
+
+    @Test
+    fun `a write that fails publishes nothing and the stored value stays`() = runTest {
+        var failing = false
+        val cell = FileStateCell(emptyMap<String, ForYouLaneDials>()) { if (failing) throw IOException("disk full") }
+        val repository = CellForYouLaneDialsRepository(cell, { false }, { now })
+        repository.update("main") { it.copy(showLess = setOf(cat)) }
+
+        failing = true
+        val failure = runCatching { repository.update("main") { it.copy(snoozedUntil = mapOf(sky to 9_000L)) } }
+        assertTrue(failure.isFailure)
+        assertEquals(ForYouLaneDials(showLess = setOf(cat)), repository.observe("main").first())
+    }
+
+    @Test
+    fun `a write queued for a profile that was deleted meanwhile does not bring it back`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val retired = mutableSetOf<String>()
+        var writes = 0
+        val cell = FileStateCell(emptyMap<String, ForYouLaneDials>()) { if (writes++ == 1) gate.await() }
+        val repository = CellForYouLaneDialsRepository(cell, retired::contains, { now })
+        repository.update("gone") { it.copy(showLess = setOf(sky)) }
+
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        launch(dispatcher) { repository.update("main") { it.copy(showLess = setOf(cat)) } }
+        launch(dispatcher) { repository.deleteProfile("gone") }
+        launch(dispatcher) { repository.update("gone") { it.copy(snoozedUntil = mapOf(sky to 9_000L)) } }
+        retired += "gone"
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(ForYouLaneDials(), repository.observe("gone").first())
+        assertEquals(ForYouLaneDials(showLess = setOf(cat)), repository.observe("main").first())
+    }
+
+    @Test
+    fun `an unreadable file is set aside and reads as no dials (ADR 0032)`() = runTest {
+        val directory = temporary.newFolder()
+        directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME).writeText("{not json")
+        val registry = FileStoreRecoveryRegistry()
+        val repository = FileBackedForYouLaneDialsRepository(
+            directory, ioDispatcher = UnconfinedTestDispatcher(testScheduler), recoveryRegistry = registry,
+        )
+
+        assertEquals(ForYouLaneDials(), repository.observe("main").first())
+        assertEquals(listOf("For You lane dials"), registry.recoveries.value.map { it.logicalStore })
+        assertTrue(directory.listFiles().orEmpty().any { it.name.startsWith("$FOR_YOU_LANE_DIALS_FILE_NAME.corrupt-") })
+    }
+
+    @Test
+    fun `the golden is what the store writes and pins every key (ADR 0034)`() = runTest {
+        val golden = checkNotNull(javaClass.getResource("/golden/for-you-lane-dials/written.json")).readText()
+        val dials = ForYouLaneDials(setOf(cat), mapOf(sky to 1_765_000_000_000L))
+        assertStoredFormat(
+            golden to ForYouLaneDialsFile(
+                profiles = mapOf(
+                    "main" to ForYouLaneDialsRecord(
+                        showLess = listOf(ForYouLaneDialRecord("DANBOORU", "cat ears")),
+                        snoozed = listOf(ForYouLaneSnoozeRecord("GELBOORU", "sky", 1_765_000_000_000L)),
+                    ),
+                ),
+            ),
+        )
+
+        val directory = temporary.newFolder()
+        val repository = FileBackedForYouLaneDialsRepository(directory, now = { 0L }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        repository.update("main") { dials }
+        assertEquals(golden, directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME).readText())
+
+        directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME).writeText(golden)
+        val reopened = FileBackedForYouLaneDialsRepository(directory, now = { 0L }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        assertEquals(dials, reopened.observe("main").first())
+    }
+}
