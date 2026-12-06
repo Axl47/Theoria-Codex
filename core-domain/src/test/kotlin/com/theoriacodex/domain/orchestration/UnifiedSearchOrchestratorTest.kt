@@ -488,8 +488,7 @@ class UnifiedSearchOrchestratorTest {
         )
 
         assertEquals(listOf("d1", "g1", "d2"), result.items.map { it.id.sourcePostId })
-        assertEquals(listOf("g2"), result.absorbed.keys.map { it.sourcePostId })
-        assertEquals("d1", result.absorbed.values.single().id.sourcePostId)
+        assertEquals(mapOf("g2" to "d1"), result.absorbed.entries.associate { it.key.sourcePostId to it.value.id.sourcePostId })
     }
 
     @Test
