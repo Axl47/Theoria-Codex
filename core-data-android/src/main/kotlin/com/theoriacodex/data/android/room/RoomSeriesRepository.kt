@@ -58,11 +58,11 @@ class RoomSeriesRepository(
             val stored = row?.toStored()
             when {
                 stored == null -> Resolved(null)
-                rows.isEmpty() || rows.any { it.source != row.source || it.seriesAddress != row.address } -> null
+                rows.isEmpty() || rows.any { it.entry.source != row.source || it.entry.seriesAddress != row.address } -> null
                 else -> {
-                    val entries = rows.map(SeriesEntryEntity::toStored)
+                    val entries = rows.map { it.entry.toStored() }
                     Resolved(
-                        continueEntry(stored, entries)?.takeIf { !it.read }
+                        continueEntry(stored.copy(lastOpenedEntry = rows.first().openedEntry), entries)?.takeIf { !it.read }
                             ?.let { entry -> ResumableSeries(stored.series, entry, entries.mapNotNull { it.lastReadAtEpochMs }.max()) },
                     )
                 }
@@ -70,6 +70,8 @@ class RoomSeriesRepository(
         }.filterNotNull().map { it.resumable }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private class Resolved(val resumable: ResumableSeries?)
+
+    override fun observeLastReadAt(): Flow<Long?> = dao.observeLastReadAt().map<Long?, Long?> { it }.distinctUntilChanged()
 
     override fun observeHasFollowed(): Flow<Boolean> = dao.observeHasFollowed().distinctUntilChanged()
 

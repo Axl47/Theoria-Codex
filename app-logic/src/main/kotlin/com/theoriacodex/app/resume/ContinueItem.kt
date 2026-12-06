@@ -26,6 +26,7 @@ fun continueItem(
     watched: List<RecentPostEntry>,
     positions: List<ReadingPosition>,
     series: ResumableSeries?,
+    lastSeriesReadAtEpochMs: Long?,
     searches: List<RecentSearchEntry>,
     nowEpochMs: Long,
 ): ContinueItem? {
@@ -34,7 +35,7 @@ fun continueItem(
     val galleries = watched.filter { it.inProgress() }.mapNotNull { entry ->
         lastViewed[entry.post.id to entry.section]?.let { at -> ContinueItem.Gallery(entry, at) }
     }
-    val newestWatched = watched.maxOfOrNull(RecentPostEntry::viewedAtEpochMs) ?: Long.MIN_VALUE
+    val newestWatched = maxOf(watched.maxOfOrNull(RecentPostEntry::viewedAtEpochMs) ?: Long.MIN_VALUE, lastSeriesReadAtEpochMs ?: Long.MIN_VALUE)
     val search = searches.filterNot { it.isRetiredForYouSearch || it.searchedAtEpochMs < newestWatched }
         .maxByOrNull(RecentSearchEntry::searchedAtEpochMs)?.let(ContinueItem::Search)
     return (galleries + listOfNotNull(series?.let(ContinueItem::Chapter), search))

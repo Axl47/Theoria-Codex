@@ -46,9 +46,13 @@ public interface SeriesDao {
     @Query("SELECT * FROM series WHERE (source, address) = (" + RESUMABLE_SERIES + ")")
     Flow<SeriesEntity> observeResumable();
 
-    @Query("SELECT * FROM series_entries WHERE source_order >= 0 AND (source, series_address) = (" + RESUMABLE_SERIES + ") "
-            + "ORDER BY source_order ASC")
-    Flow<List<SeriesEntryEntity>> observeResumableEntries();
+    @Query("SELECT series_entries.*, (SELECT last_opened_entry FROM series WHERE series.source = series_entries.source "
+            + "AND series.address = series_entries.series_address) AS opened_entry FROM series_entries "
+            + "WHERE source_order >= 0 AND (source, series_address) = (" + RESUMABLE_SERIES + ") ORDER BY source_order ASC")
+    Flow<List<ResumableEntryRow>> observeResumableEntries();
+
+    @Query("SELECT MAX(last_read_at_epoch_ms) FROM series_entries")
+    Flow<Long> observeLastReadAt();
 
     @Query("SELECT * FROM series WHERE source = :source AND address = :address LIMIT 1")
     Flow<SeriesEntity> observeSeries(String source, String address);

@@ -27,10 +27,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.recents.recentSearchPresentation
+import com.theoriacodex.app.resume.CONTINUE_WINDOW_MS
 import com.theoriacodex.app.resume.ContinueItem
 import com.theoriacodex.app.source.displayName
-import com.theoriacodex.data.repository.RecentPostEntry
-import com.theoriacodex.data.repository.RecentPostSection
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ContinueStrip(shell: TheoriaShell) {
@@ -41,6 +41,10 @@ internal fun ContinueStrip(shell: TheoriaShell) {
     LaunchedEffect(owner, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { owner.refresh() } }
     val item by owner.item.collectAsStateWithLifecycle()
     val shown = item ?: return
+    LaunchedEffect(shown) {
+        delay((shown.atEpochMs + CONTINUE_WINDOW_MS - System.currentTimeMillis()).coerceAtLeast(0L))
+        owner.refresh()
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(CONTINUE_STRIP_TAG)
             .clickable { shell.resume(shown) }.padding(horizontal = 4.dp),

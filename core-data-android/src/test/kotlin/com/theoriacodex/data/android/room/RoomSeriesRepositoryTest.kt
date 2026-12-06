@@ -622,6 +622,19 @@ class RoomSeriesRepositoryTest {
         assertEquals("/series/b", resumable?.series?.id?.address)
         assertEquals(200L, resumable?.lastReadAtEpochMs)
     }
+
+    @Test
+    fun `resuming follows the newest opened chapter and reports the last read time (ADR 0248)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/c/3", "Chapter 3"), SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
+        now = 200L
+        repository.recordProgress(id, "/c/1", position = 3, length = 9)
+        assertEquals("/c/1", repository.observeResumable().first()?.entry?.entry?.address)
+        now = 300L
+        repository.setEntriesRead(id, listOf("/c/1"), read = true)
+        repository.recordProgress(id, "/c/2", position = 2, length = 9)
+        assertEquals("/c/2", repository.observeResumable().first()?.entry?.entry?.address)
+        assertEquals(300L, repository.observeLastReadAt().first())
+    }
 }
 
 private const val UPDATE_TIMEOUT_MS = 5_000L

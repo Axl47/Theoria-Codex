@@ -43,44 +43,50 @@ class ContinueItemTest {
 
     @Test
     fun `a gallery is in progress between its first and last page only (ADR 0248)`() {
-        assertNull(continueItem(listOf(gallery("a", 10, 1, now - DAY)), positions(listOf(gallery("a", 10, 1, now - DAY))), null, emptyList(), now))
-        assertNull(continueItem(listOf(gallery("a", 10, 10, now - DAY)), positions(listOf(gallery("a", 10, 10, now - DAY))), null, emptyList(), now))
-        assertNull(continueItem(listOf(gallery("a", 2, 2, now - DAY)), positions(listOf(gallery("a", 2, 2, now - DAY))), null, emptyList(), now))
-        assertNull(continueItem(listOf(gallery("a", 10, 5, now - DAY, unknownLength = true)), positions(listOf(gallery("a", 10, 5, now - DAY, unknownLength = true))), null, emptyList(), now))
-        assertTrue(continueItem(listOf(gallery("a", 10, 5, now - DAY)), positions(listOf(gallery("a", 10, 5, now - DAY))), null, emptyList(), now) is ContinueItem.Gallery)
+        assertNull(continueItem(listOf(gallery("a", 10, 1, now - DAY)), positions(listOf(gallery("a", 10, 1, now - DAY))), null, null, emptyList(), now))
+        assertNull(continueItem(listOf(gallery("a", 10, 10, now - DAY)), positions(listOf(gallery("a", 10, 10, now - DAY))), null, null, emptyList(), now))
+        assertNull(continueItem(listOf(gallery("a", 2, 2, now - DAY)), positions(listOf(gallery("a", 2, 2, now - DAY))), null, null, emptyList(), now))
+        assertNull(continueItem(listOf(gallery("a", 10, 5, now - DAY, unknownLength = true)), positions(listOf(gallery("a", 10, 5, now - DAY, unknownLength = true))), null, null, emptyList(), now))
+        assertTrue(continueItem(listOf(gallery("a", 10, 5, now - DAY)), positions(listOf(gallery("a", 10, 5, now - DAY))), null, null, emptyList(), now) is ContinueItem.Gallery)
     }
 
     @Test
     fun `the newest activity wins and anything older than the window is gone (ADR 0248)`() {
         val old = gallery("old", 10, 5, now - 20 * DAY)
         val recent = gallery("recent", 10, 5, now - 3 * DAY)
-        assertEquals(recent, (continueItem(listOf(old, recent), positions(old, recent), null, emptyList(), now) as ContinueItem.Gallery).entry)
-        assertNull(continueItem(listOf(old), positions(old), null, emptyList(), now))
+        assertEquals(recent, (continueItem(listOf(old, recent), positions(old, recent), null, null, emptyList(), now) as ContinueItem.Gallery).entry)
+        assertNull(continueItem(listOf(old), positions(old), null, null, emptyList(), now))
         val series = chapter(now - DAY)
-        assertEquals(series, (continueItem(listOf(recent), positions(recent), series, emptyList(), now) as ContinueItem.Chapter).resumable)
-        assertNull(continueItem(emptyList(), emptyList(), chapter(now - 15 * DAY), emptyList(), now))
+        assertEquals(series, (continueItem(listOf(recent), positions(recent), series, null, emptyList(), now) as ContinueItem.Chapter).resumable)
+        assertNull(continueItem(emptyList(), emptyList(), chapter(now - 15 * DAY), null, emptyList(), now))
     }
 
     @Test
     fun `a search stands only while nothing was opened after it (ADR 0248)`() {
         val opened = gallery("single", 1, 1, now - DAY)
-        assertNull(continueItem(listOf(opened), positions(opened), null, listOf(search(now - 2 * DAY)), now))
-        val kept = continueItem(listOf(opened), positions(opened), null, listOf(search(now - DAY / 2)), now)
+        assertNull(continueItem(listOf(opened), positions(opened), null, null, listOf(search(now - 2 * DAY)), now))
+        val kept = continueItem(listOf(opened), positions(opened), null, null, listOf(search(now - DAY / 2)), now)
         assertTrue(kept is ContinueItem.Search)
-        assertNull(continueItem(emptyList(), emptyList(), null, listOf(search(now - 15 * DAY)), now))
+        assertNull(continueItem(emptyList(), emptyList(), null, null, listOf(search(now - 15 * DAY)), now))
     }
 
     @Test
     fun `a gallery's reading time, not its first view, ranks it and a gallery without a reading position never shows (ADR 0248)`() {
         val entry = gallery("a", 10, 5, now - 30 * DAY)
         val recentlyRead = listOf(ReadingPosition(entry.post.id, entry.section, 5, now - DAY))
-        assertEquals(now - DAY, continueItem(listOf(entry), recentlyRead, null, emptyList(), now)?.atEpochMs)
-        assertNull(continueItem(listOf(entry), emptyList(), null, emptyList(), now))
+        assertEquals(now - DAY, continueItem(listOf(entry), recentlyRead, null, null, emptyList(), now)?.atEpochMs)
+        assertNull(continueItem(listOf(entry), emptyList(), null, null, emptyList(), now))
+    }
+
+    @Test
+    fun `a chapter finished after a search supersedes it though the series is no longer resumable (ADR 0248)`() {
+        assertNull(continueItem(emptyList(), emptyList(), null, now - DAY / 2, listOf(search(now - DAY)), now))
+        assertTrue(continueItem(emptyList(), emptyList(), null, now - 2 * DAY, listOf(search(now - DAY)), now) is ContinueItem.Search)
     }
 
     @Test
     fun `nothing in progress is no item`() {
-        assertNull(continueItem(emptyList(), emptyList(), null, emptyList(), now))
+        assertNull(continueItem(emptyList(), emptyList(), null, null, emptyList(), now))
     }
 
     private companion object {

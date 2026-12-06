@@ -75,6 +75,8 @@ interface SeriesRepository {
 
     fun observeResumable(): Flow<ResumableSeries?> = flowOf(null)
 
+    fun observeLastReadAt(): Flow<Long?> = flowOf(null)
+
     fun observeSeries(id: SeriesId): Flow<StoredSeries?>
 
     fun observeEntries(id: SeriesId): Flow<List<StoredSeriesEntry>>
