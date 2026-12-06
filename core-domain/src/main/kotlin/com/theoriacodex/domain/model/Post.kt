@@ -167,14 +167,14 @@ private class FileSieve {
     private val ids = HashSet<PostId>()
     private val owners = HashMap<String, PostId>()
     private val pictures = PictureHashIndex<PostId>()
-    val folded = LinkedHashMap<PostId, Set<PostId>>()
+    val folded = LinkedHashMap<PostId, MutableSet<PostId>>()
 
     fun admit(post: Post): Boolean {
         if (!ids.add(post.id)) return false
         val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
         if (owner != null) {
             post.contentHash?.let { owners.putIfAbsent(it, owner) }
-            folded[owner] = folded[owner].orEmpty() + post.id
+            folded.getOrPut(owner) { LinkedHashSet() } += post.id
             return false
         }
         remember(post)
