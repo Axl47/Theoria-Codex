@@ -30,6 +30,7 @@ class EpisodeDownloadJourneyTest : SeriesJourneyFixture() {
 
         openFixtureSeriesPage(FixtureSeries.anime)
         val marks = compose.onAllNodesWithContentDescription("Download")
+        waitFor("the series page offers downloads") { marks.fetchSemanticsNodes().isNotEmpty() }
         activate(marks[marks.fetchSemanticsNodes().withIndex().minBy { it.value.boundsInRoot.top }.index])
         activate(compose.onNodeWithText("All"))
         val downloads = checkNotNull(container.series).downloads
