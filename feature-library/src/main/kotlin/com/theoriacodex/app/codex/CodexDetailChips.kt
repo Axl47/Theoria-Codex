@@ -68,15 +68,14 @@ internal class CodexTagFilter(
     val onSelectedChange: (List<String>) -> Unit,
     val sheet: CodexTagSheet?,
     val onSheetChange: (CodexTagSheet?) -> Unit,
-    val searchable: Boolean,
     val focusOnOpen: Boolean = false,
     val searchLabel: String = "Search",
     val openFocused: () -> Unit = { onSheetChange(CodexTagSheet.Filter) },
 ) {
     val known: Boolean get() = index != null
     val ready: Boolean get() = known || selected.isEmpty()
-    val tags: List<CodexTag> get() = index?.takeIf { searchable }?.let { known -> known.missing(selected).let { gone -> if (gone.isEmpty()) known.tags else known.tags + gone } }.orEmpty()
-    val chipTags: List<CodexTag> get() = index?.takeIf { searchable }?.chipTags.orEmpty()
+    val tags: List<CodexTag> get() = index?.let { known -> known.missing(selected).let { gone -> if (gone.isEmpty()) known.tags else known.tags + gone } }.orEmpty()
+    val chipTags: List<CodexTag> get() = index?.chipTags.orEmpty()
     val selectedTags: List<String> get() = selected.map { key -> index?.label(key) ?: key }
 
     fun toggle(key: String) = onSelectedChange(if (key in selected) selected - key else selected + key)
@@ -92,8 +91,7 @@ internal fun rememberCodexTagFilter(
     sheetRequested: Boolean,
     onSheetRequestHandled: () -> Unit,
 ): CodexTagFilter {
-    val indexed = rememberCodexTagIndex(posts, predicted)
-    val index = indexed?.index
+    val index = rememberCodexTagIndex(posts, predicted)
     var keys by rememberSaveable(stateKey, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
     var sheet by rememberSaveable { mutableStateOf<CodexTagSheet?>(null) }
     var focusOnOpen by rememberSaveable { mutableStateOf(false) }
@@ -105,30 +103,22 @@ internal fun rememberCodexTagFilter(
             onSheetRequestHandled()
         }
     }
-    val searchable = indexed != null && indexed.forPosts == posts
     return CodexTagFilter(
-        index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, searchable, focusOnOpen,
+        index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
         searchLabel, openFocused,
     )
 }
 
-internal class CodexIndexedTags(val forPosts: List<Post>, val index: CodexTagIndex)
-
-private class CodexTagSources(val forPosts: List<Post>, val source: CodexSourceTags)
-
 @Composable
-internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<PredictedTagIndex>): CodexIndexedTags? {
+internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<PredictedTagIndex>): CodexTagIndex? {
     val predictions by predicted.collectAsStateWithLifecycle()
-    val sources by produceState<CodexTagSources?>(null, posts) {
-        value = posts?.let { loaded ->
-            val reused = value?.source?.takeIf { it.covers(loaded) }
-            CodexTagSources(loaded, reused ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded) })
-        }
+    val source by produceState<CodexSourceTags?>(null, posts) {
+        value = posts?.let { loaded -> value?.takeIf { it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded) } }
     }
-    val indexed by produceState<CodexIndexedTags?>(null, sources, predictions) {
-        value = sources?.let { built -> withContext(Dispatchers.Default) { CodexIndexedTags(built.forPosts, CodexTagIndex(built.source, predictions)) } }
+    val index by produceState<CodexTagIndex?>(null, source, predictions) {
+        value = source?.let { built -> withContext(Dispatchers.Default) { CodexTagIndex(built, predictions) } }
     }
-    return indexed
+    return index
 }
 
 private val TagKeysSaver = Saver<MutableState<List<String>>, ArrayList<String>>(
@@ -185,14 +175,13 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
 private fun CodexTagFilterChip(filter: CodexTagFilter) {
     val selectedTags = filter.selectedTags
     if (selectedTags.isEmpty()) {
-        CodexSearchChip(filter.searchLabel, filter.searchable, filter.openFocused)
+        CodexSearchChip(filter.searchLabel, filter.known, filter.openFocused)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         FilterChip(
             selected = true,
             onClick = filter.openFocused,
-            enabled = filter.searchable,
             label = {
                 Text(
                     selectedTags.joinToString(", "),
