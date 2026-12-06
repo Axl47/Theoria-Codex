@@ -40,6 +40,7 @@ fun FollowedCodexFilters(
     onChange: (FeedFabRestoreState) -> Unit,
     onManage: () -> Unit,
 ) {
+    val groups = remember(follows, aliases) { follows.groupBy { creatorGroupKey(aliases.membersOf(it.creator)) }.values.toList() }
     FilterSection("Source") {
         FilterChoiceChip("All", state.followedSources.isEmpty()) { onChange(state.copy(followedSources = emptyList())) }
         follows.map { it.creator.source }.distinct().forEach { source ->
@@ -57,10 +58,11 @@ fun FollowedCodexFilters(
     OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
         label = { Text("Find author") }, modifier = Modifier.fillMaxWidth())
     TextButton(onClick = { onChange(state.copy(followedAuthors = emptyList())) }) {
-        Text(if (state.followedAuthors.isEmpty()) "All authors" else "All authors (${state.followedAuthors.size} selected)")
+        val chosen = groups.count { group -> group.any { it.creator.followKey() in state.followedAuthors } }
+        Text(if (chosen == 0) "All authors" else "All authors ($chosen selected)")
     }
-    val options = remember(follows, aliases, state.followedSources, query) {
-        follows.groupBy { creatorGroupKey(aliases.membersOf(it.creator)) }.values.filter { group ->
+    val options = remember(groups, aliases, state.followedSources, query) {
+        groups.filter { group ->
             group.any { state.followedSources.isEmpty() || it.creator.source.id in state.followedSources } &&
                 aliases.membersOf(group.first().creator).any { it.displayName.contains(query.trim(), ignoreCase = true) }
         }
@@ -70,7 +72,7 @@ fun FollowedCodexFilters(
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { group ->
             val keys = group.map { it.creator.followKey() }
-            val selected = keys.all { it in state.followedAuthors }
+            val selected = keys.any { it in state.followedAuthors }
             Row(Modifier.weight(1f).testTag("followed-author:${keys.first()}")
                 .toggleable(value = selected, role = Role.Checkbox,
                     onValueChange = { onChange(state.copy(followedAuthors = state.followedAuthors.toggledAll(keys))) }),
@@ -86,4 +88,4 @@ fun FollowedCodexFilters(
 private fun List<String>.toggled(value: String): List<String> = if (value in this) this - value else this + value
 
 private fun List<String>.toggledAll(values: List<String>): List<String> =
-    if (values.all { it in this }) this - values.toSet() else this + values.filter { it !in this }
+    if (values.any { it in this }) this - values.toSet() else this + values

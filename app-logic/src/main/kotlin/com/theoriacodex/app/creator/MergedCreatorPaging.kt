@@ -30,7 +30,7 @@ internal fun decodeMemberCursors(encoded: String): List<MemberCursor> {
         val colon = encoded.indexOf(':', at)
         require(colon > at) { "Invalid creator page token" }
         val length = encoded.substring(at + 1, colon).toIntOrNull()
-        require(length != null && length >= 0 && colon + 1 + length <= encoded.length) { "Invalid creator page token" }
+        require(length != null && length >= 0 && length <= encoded.length - colon - 1) { "Invalid creator page token" }
         return encoded.substring(colon + 1, colon + 1 + length).also { at = colon + 1 + length }
     }
     while (at < encoded.length) {

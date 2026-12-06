@@ -287,7 +287,7 @@ private fun CreatorDestination(shell: TheoriaShell) {
         val followed = followedMembers.size == members.size
         val unitId = remember(follows, state.settings.creatorAliases, members) { creatorUnitId(follows, state.settings.creatorAliases, members) }
         LaunchedEffect(unitId) { unitId?.let { shell.data.unitAlerts.engage(it) } }
-        val newPosts = rememberNewPostsSeen(shell.data, followedMembers)
+        val newPosts = rememberNewPostsSeen(shell.data, remember(follows) { follows.map { it.creator } })
         CreatorRoute(
             coordinator = shell.features.creatorProfile,
             relatedPostsLoader = shell.features.relatedPosts,
