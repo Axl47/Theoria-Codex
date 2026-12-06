@@ -183,6 +183,22 @@ class EpisodeDownloadsTest {
         assertFalse(pendingFolderLeft())
     }
 
+    @Test fun `a playlist with no audio of a stream that offers audio separately is skipped for the next stream that is saved (ADR 0252)`() = runTest {
+        val harness = Harness(this)
+        harness.transport.serve("$HOST/video.m3u8", media(segment("v1.ts"), segment("v2.ts", sequence = 1)))
+        harness.transport.bodies["$HOST/v1.ts"] = ByteArray(20) { 1 }
+        harness.transport.bodies["$HOST/v2.ts"] = ByteArray(20) { 2 }
+        harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
+        harness.transport.tracks = { file -> FileTracks(video = true, audio = file.length() != 20L) }
+        val silent = hlsStream("$HOST/video.m3u8").copy(audioTracks = listOf(MediaTrack("$HOST/audio.m3u8", "Japanese")))
+        harness.streams = { listOf(silent, fileStream("$HOST/good.mp4")) }
+
+        assertEquals(DrainResult(downloaded = 1), harness.drain())
+
+        assertArrayEquals(FakeSeriesTransport.MP4, harness.saved().media.single().file().readBytes())
+        assertFalse(pendingFolderLeft())
+    }
+
     @Test fun `a stream whose body is a playlist is saved as HLS whatever its address and type say`() = runTest {
         val harness = Harness(this)
         val text = "#EXTM3U\n#EXT-X-ENDLIST\n"

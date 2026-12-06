@@ -121,11 +121,13 @@ internal class EpisodeDownloads(
             playlists.forEachIndexed { index, ref -> tasks[ref] = { file -> file.writeText(layout.playlists[index]); HLS_MIME } }
             val keys = Keys(stream)
             val done = AtomicInteger()
+            val audioRequired = audio == null && stream.audioTracks.isNotEmpty()
             progress.report(0f)
             files.forEachIndexed { index, ref ->
                 val part = layout.files[index]
                 tasks[ref] = { file ->
                     segment(stream, part, file, keys)
+                    if (index == 0 && audioRequired && !transport.tracks(file).audio) throw NotDownloadable()
                     progress.report(done.incrementAndGet().toFloat() / files.size)
                     part.mime
                 }
