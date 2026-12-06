@@ -9,6 +9,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.domain.model.PostId
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal class ViewerVideoPositions(watching: ViewerSeries.Watching? = null) {
     private var retainedPosts = emptySet<PostId>()
@@ -43,6 +46,15 @@ internal class ViewerVideoPositions(watching: ViewerSeries.Watching? = null) {
         val offer = key to capture
         leaving = offer
         return AutoCloseable { if (leaving === offer) leaving = null }
+    }
+
+    suspend fun grabFrame(key: ViewerMediaKey): ImageBitmap? {
+        val offer = leaving?.takeIf { it.first == key } ?: return null
+        return withTimeoutOrNull(VIEWER_FRAME_GRAB_TIMEOUT_MS) {
+            suspendCancellableCoroutine { waiting ->
+                offer.second { frame -> if (leaving === offer && waiting.isActive) waiting.resume(frame.image) }
+            }
+        }
     }
 
     fun captureLeaving() {
@@ -97,6 +109,7 @@ internal const val VIEWER_EPISODE_END_MARGIN_MS = 5_000L
 private const val VIEWER_EXPLICIT_END_MARGIN_MS = 1_000L
 private const val VIEWER_RESUME_FRAME_LIMIT = 4
 private const val VIEWER_RESUME_FRAME_DRIFT_MS = 1_000L
+private const val VIEWER_FRAME_GRAB_TIMEOUT_MS = 2_000L
 
 internal class ViewerVideoPositionStore : ViewModel() {
     private var session: ViewerSessionIdentity? = null

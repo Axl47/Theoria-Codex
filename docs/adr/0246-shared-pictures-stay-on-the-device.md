@@ -15,7 +15,7 @@ taken through a different decoder or size can differ by more bits than the same-
 
 ## Decision
 
-An image arrives only through `SEND` with an `image/*` type, or through the system photo picker. `MainActivity`'s
+An image arrives only through `SEND` with an `image/*` type, through the system photo picker, or as a page or frame grabbed by Look up in a series chapter's or episode's info sheet. `MainActivity`'s
 `IncomingDeliveries` takes it before the link and Codex-import routes and offers it to `IncomingImages`, so it is
 never classified as a link or an import and never stored in saved state: a lookup that the process outlives is
 dropped rather than replayed. A fresh share leaves the Activity's intent as soon as it is offered, and a share the
@@ -34,8 +34,10 @@ claimed once, and an offer still waiting when the activity finishes is dropped w
 after App Lock opens, inside the activity that holds the grant; a profile change looks the open picture up again
 in the new profile.
 
-`readIncomingPicture` opens only `content` addresses, decodes at most `PICTURE_INPUT_PX` on its longest side
-(animated images give their first frame where the platform decoder reads them), and hashes the same address with
+A grab enters through the same `IncomingDeliveries.image` as a share, so it clears a link waiting in the activity and follows the same latest-wins rules from the moment its bytes arrive; a later share, pick, link or file replaces it. It carries its own immutable PNG bytes (`LookupPicture.Grabbed`, at most 1080 px on the long edge) rather than an address, so the picture decoded, hashed and refreshed is always that grab's own, and nothing is written to disk or saved state. A manga page is grabbed from the image cache only, never the network, from that page's own addresses (never the series cover the chapter carries as its preview); any cached copy of the page's own address is the right picture whether or not it has painted yet. The grab is of the page the user tapped Look up on, even if they move on before it finishes; a second tap replaces it, and leaving the Viewer cancels it. Look up is offered only when the picture engine exists.
+
+`readIncomingPicture` opens only `content` addresses or a grab's own bytes, decodes at most `PICTURE_INPUT_PX` on its longest side
+(animated images give their first frame where the platform decoder reads them), and hashes the same address (or the grab's bytes) with
 `localPictureHash`, which uses the Library's own still decode, so identical bytes give identical hashes. The
 bitmap goes only to that hash and to `PictureTagger.analyzePicture`, which runs the local model without storing
 or remembering anything. The hash and embedding go only to the Library similarity engine ([0245](0245-library-likeness.md)). The lookup's dependencies are function values over pictures, hashes, embeddings and post ids, so nothing that can reach the network is handed to it. `OnDeviceImageImportRule` only stops the lookup package from naming a network client, image loader, app container or source adapter type; the host composable still holds the shell, so the boundary that keeps the picture local is those function values and `localPictureHash`'s network-disabled decode, not the rule. Saved matches show only previews already on the phone, preferring a downloaded copy, so no request reveals which post matched before the person opens one. Only the predicted
@@ -48,7 +50,7 @@ Matching depends on what the Library has indexed; sites that do not use the tagg
 little for its tags, as for any unified tag search. Process death during a lookup loses it, and the person
 shares again.
 
-Latest-wins is enforced across five holders (the activity's `IncomingDeliveries`, `IncomingImages`, the shell's saved
+Grabbed pictures add no holder: they ride the activity's `IncomingDeliveries` and `IncomingImages` like shares. Latest-wins is enforced across five holders (the activity's `IncomingDeliveries`, `IncomingImages`, the shell's saved
 pending link, the Codex import prompt, and Pixiv sign-in), with known limits, all shared with earlier releases or
 not competing for the screen. Delivery identity is the address alone and the shell's steps run in Compose effects, so
 work an older delivery already started can still finish under the latest one. A slow post, creator, or series link can
@@ -73,6 +75,8 @@ it was not needed for this feature.
 - `app/src/main/java/com/theoriacodex/app/ui/IncomingDeliveryRule.kt`: `ShellDeliveries`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `ImageLookupRequest`, `isImageShare`, `sharedImageUri`, `readIncomingPicture`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `ImageLookupViewModel`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `LookupPicture`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPictureGrab.kt`: `ViewerPictureGrabber`, `pageGrabLocations`, `cachedPagePicture`, `LocalPictureLookUp`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupTags.kt`: `lookupTags`, `sourcesFitting`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupSheet.kt`: `FoundContent`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostActionSheet.kt`: `PostThumbnail`
@@ -85,19 +89,23 @@ it was not needed for this feature.
 - `app/src/androidTest/java/com/theoriacodex/app/SharedPayloadSavedStateDeviceTest.kt`: `aPictureSharedToAClosedAppNeverReachesSavedState_adr_0246`
 - `app/src/androidTest/java/com/theoriacodex/app/SharedPayloadSavedStateDeviceTest.kt`: `aPictureSharedToARunningAppNeverReachesSavedState_adr_0246`
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
-- `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `whatever order images, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `whatever order images, grabbed pages or frames, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `the review's orders end on the latest delivery alone (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `a restored activity takes its waiting link from saved state and clears what the system redelivers (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `handing off one link never clears a newer one that arrived meanwhile (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `the latest delivery wins across images, site links, Codex files and other links, whatever arrives in between (ADR 0246)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/transfer/CodexImportWorkflowTest.kt`: `another delivery withdraws a file still being read or awaiting confirmation, never a running import (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `the reader opens only content addresses, never a file path (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a grabbed page or frame takes the image route and clears a link still waiting in the activity (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupViewModelTest.kt`: `a grabbed page or frame is looked up again from its own bytes when the profile changes (ADR 0246)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PictureHashParityTest.kt`: `a grabbed page or frame hashes from its bytes exactly as the same file would (ADR 0246)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerPictureGrabTest.kt`: `a second tap replaces a grab still capturing, and only the second picture is looked up (ADR 0246)`, `a page grab reads only that page's own addresses, never the series cover (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupViewModelTest.kt`: `a second picture replaces the first, and the first's late answer is never shown (ADR 0246)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/PictureHashParityTest.kt`: `a shared picture hashes exactly as the Library hashes the same bytes, and the Library's hash is unchanged (ADR 0111, 0246)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/PreviewPictureHasherTest.kt`: `a shared picture is hashed through the Library's own still decode, read locally and never cached (ADR 0246)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture from outside the Library is analysed without being stored or remembered (ADR 0246)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/PostThumbnailRequestTest.kt`: `a cached-only thumbnail never asks the network for its preview (ADR 0246)`
 - `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/OnDeviceImageImportRuleTest.kt`: `a network client, image loader or source adapter import is reported (ADR 0246)`
-- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel( private val read: suspend (Uri) -> IncomingPicture?, private val analyse: suspend (Bitmap) -> PictureResult, private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>, private val resolve: suspend (PostId) -> Post?, private val baseRates: suspend () -> Map<String, Double>, private val modelId: () -> String?, scopeOverride: CoroutineScope? = null, ) : ViewModel()`
+- `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `internal class ImageLookupViewModel( private val read: suspend (LookupPicture) -> IncomingPicture?, private val analyse: suspend (Bitmap) -> PictureResult, private val copies: suspend (hash: Long?, embedding: ByteArray?, embeddingModelId: String?) -> List<LibraryCopy>, private val resolve: suspend (PostId) -> Post?, private val baseRates: suspend () -> Map<String, Double>, private val modelId: () -> String?, scopeOverride: CoroutineScope? = null, ) : ViewModel()`
 - Left to prose: a delivery that arrives between the shell composing a pending link or file and its effect starting; the ordering tests settle each delivery synchronously.
 - Left to prose: that the similarity engine and the search stack keep the hash, embedding and unselected tags local; they are other records' code.

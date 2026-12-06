@@ -118,9 +118,13 @@ private suspend fun pictureHashOf(bitmap: Bitmap): Long? = withContext(Dispatche
     PerceptualHash.ofArgb(pixels, bitmap.width, bitmap.height)
 }
 
-suspend fun localPictureHash(context: Context, uri: Uri): Long? {
+suspend fun localPictureHash(context: Context, uri: Uri): Long? = localStillHash(context, uri)
+
+suspend fun localPictureHash(context: Context, png: ByteArray): Long? = localStillHash(context, png)
+
+private suspend fun localStillHash(context: Context, picture: Any): Long? {
     val request = ImageRequest.Builder(context)
-        .data(uri)
+        .data(picture)
         .allowHardware(false)
         .size(PreviewPictureHasher.DECODE_PX, PreviewPictureHasher.DECODE_PX)
         .precision(Precision.INEXACT)

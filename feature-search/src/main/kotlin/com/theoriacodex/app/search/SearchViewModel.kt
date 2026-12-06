@@ -168,6 +168,8 @@ class SearchViewModel(
 
             is SearchAction.AutocompleteChanged -> suggestionRefresh.refreshAutocomplete(action.input)
 
+            is SearchAction.StartTitleSearch -> runAfterRestoration { startTitleSearch(action.input) }
+
             SearchAction.RefreshAutocomplete -> suggestionRefresh.refreshAutocomplete(mutableState.value.suggestions.input)
 
             SearchAction.ClearAutocomplete -> clearSuggestionState()
@@ -362,6 +364,18 @@ class SearchViewModel(
     private fun applyHistoricalQuery(query: Query, sourceScope: SearchSourceScope) {
         endSavedSearchEdit()
         if (restoreDraft(query, sourceScope)) runDraft()
+    }
+
+    private fun startTitleSearch(input: String) {
+        liveSearch.cancel()
+        draftStaged = false
+        firstSearchSuperseded = false
+        endSavedSearchEdit()
+        val unified = SearchDraftReducer.selectMode(mutableState.value, QueryMode.Unified).state
+        mutableState.value = SearchDraftReducer.clearDraft(unified).state
+        persistDraftQuery()
+        suggestionRefresh.refreshAutocomplete(input)
+        effectChannel.trySend(SearchEffect.OpenComposer)
     }
 
     private fun editSavedSearch(action: SearchAction.EditSavedSearch) {

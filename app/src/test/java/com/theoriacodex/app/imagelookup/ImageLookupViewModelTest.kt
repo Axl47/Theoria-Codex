@@ -2,7 +2,6 @@ package com.theoriacodex.app.imagelookup
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.core.net.toUri
 import com.theoriacodex.app.vision.PictureResult
 import com.theoriacodex.domain.model.ImageRef
@@ -36,8 +35,8 @@ class ImageLookupViewModelTest {
     val timeout: Timeout = Timeout.seconds(20)
 
     private val scope = TestScope(UnconfinedTestDispatcher())
-    private val first = "content://shared/first".toUri()
-    private val second = "content://shared/second".toUri()
+    private val first = LookupPicture.Shared("content://shared/first".toUri())
+    private val second = LookupPicture.Shared("content://shared/second".toUri())
     private val pictures = mapOf(first to picture(), second to picture())
     private val character = PredictedTag("hatsune_miku", 0.9f, PredictedTag.Kind.CHARACTER)
     private val solo = PredictedTag("solo", 0.95f, PredictedTag.Kind.GENERAL)
@@ -56,7 +55,7 @@ class ImageLookupViewModelTest {
         analyse: suspend (Bitmap) -> PictureResult = { PictureResult.Analysed(listOf(solo), byteArrayOf(1)) },
         copies: suspend (Long?, ByteArray?, String?) -> List<LibraryCopy> = { _, _, _ -> emptyList() },
     ) = ImageLookupViewModel(
-        read = { uri: Uri -> pictures[uri]?.let { IncomingPicture(it, uri.hashCode().toLong()) } },
+        read = { picture: LookupPicture -> pictures[picture]?.let { IncomingPicture(it, picture.hashCode().toLong()) } },
         analyse = analyse,
         copies = copies,
         resolve = { id -> post(id.sourcePostId) },
@@ -116,6 +115,24 @@ class ImageLookupViewModelTest {
     }
 
     @Test
+    fun `a grabbed page or frame is looked up again from its own bytes when the profile changes (ADR 0246)`() {
+        val grabbed = LookupPicture.Grabbed(byteArrayOf(9))
+        val read = mutableListOf<LookupPicture>()
+        val viewModel = ImageLookupViewModel(
+            read = { picture -> read += picture; IncomingPicture(picture(), null) },
+            analyse = { PictureResult.Unavailable }, copies = { _, _, _ -> emptyList() }, resolve = { null },
+            baseRates = { emptyMap() }, modelId = { null }, scopeOverride = scope,
+        )
+
+        viewModel.start(grabbed)
+        viewModel.refresh()
+
+        assertEquals(2, read.size)
+        assertTrue(read.all { it === grabbed })
+        assertTrue(viewModel.state.value is ImageLookupState.Found)
+    }
+
+    @Test
     fun `without the model the Library is still searched by picture hash and tags ask for the model`() {
         val asked = mutableListOf<Triple<Long?, ByteArray?, String?>>()
         val viewModel = lookup(analyse = { PictureResult.Unavailable }, copies = { hash, embedding, model ->
@@ -150,7 +167,7 @@ class ImageLookupViewModelTest {
         assertFalse(found.tagsNeedModel)
         assertEquals(listOf(solo), found.tags.map(LookupTag::tag))
 
-        viewModel.start("content://shared/gone".toUri())
+        viewModel.start(LookupPicture.Shared("content://shared/gone".toUri()))
         assertEquals(ImageLookupState.Unreadable, viewModel.state.value)
     }
 

@@ -18,7 +18,7 @@ internal class ShellDeliveries(
                 appShell.state.value.pendingIncomingUri?.takeIf { it.kind != IncomingUriKind.PIXIV_AUTH_CALLBACK }
                     ?.let(::consume)
                 imports.withdrawPrompt()
-                lookup.start(request.uri)
+                lookup.start(request.picture)
             }
             is ImageLookupRequest.Close -> lookup.dismiss()
         }

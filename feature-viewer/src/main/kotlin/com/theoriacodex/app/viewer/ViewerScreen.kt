@@ -190,8 +190,9 @@ private fun ViewerLoadedScreen(
             )
         }
     }
+    val grabber = rememberViewerPictureGrabber(videoPositions)
     if (uiState.controls.panel == ViewerPanel.INFO && !inPictureInPicture) {
-        ViewerInfoSheet(selection, controls, host, config, uiState.series, videoPositions, saveContext.query, contextActions, comments, trail)
+        ViewerInfoSheet(selection, controls, host, config, uiState.series, videoPositions, saveContext.query, contextActions, comments, trail, grabber)
     }
 }
 
