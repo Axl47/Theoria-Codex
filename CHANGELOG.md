@@ -4,8 +4,8 @@
 
 ### Added
 
-- Play next and Add to queue in any post's menu line posts up to play right after the one you're viewing, in the order you chose, from any grid or feed. Remove from queue takes one back off. The queue lasts until the app closes.
-- Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search, plays it lean-back: stills stay for five seconds, GIFs, animated WebP and ugoira loop until five seconds have passed, and videos play through, every page of a multi-page post included. Anything that can't load is skipped. Pausing, pressing the picture, swiping or Back stops it, and a live feed waits up to 30 seconds for its next page before stopping.
+- Play next and Add to queue in a post's menu, from any grid or feed, play it right after the post you're viewing or open next. Remove from queue takes it off. The queue lasts until the app closes.
+- Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search, plays it hands-free: stills stay for five seconds, GIFs, animated WebP and ugoira loop for at least five seconds, and videos play through, every page of a multi-page post included. Anything that can't play is skipped, and it keeps going in picture-in-picture. Pausing, pressing the picture, swiping or Back stops it.
 - Smart Codices: tap Save while filtering in Library search to keep those filters as a Codex that fills itself. Posts that match the tags, Picture Tags, creator, source, language, animated-only or full-color filters join it as you like, save and tag them, offline too, and it opens in the Viewer like any Codex.
 - Smart Codex of look-alikes in a post's menu on Library and Codex grids makes a Smart Codex of the saved posts whose pictures look most like that one, once picture analysis is set up.
 - Change a Smart Codex's rule from its own page: its tag chips and Filters edit the rule directly, and the Look-alikes chip removes the picture match. Smart Codices are marked on their Library tile, are kept in backups, and are never offered as save targets or for Remove, Clean, Share, Download or offline copies.
