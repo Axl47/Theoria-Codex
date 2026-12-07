@@ -1,0 +1,35 @@
+# 0259. A Channel advances on reducer deadlines tied to a visit, skips what cannot play, and stops when the user acts
+
+Status: Accepted
+
+## Context
+
+A lean-back Channel plays a Codex, Smart Codex, For You lane or Saved Search through the Viewer, moving on by itself across stills, GIFs, animated WebP, ugoira and videos. The slideshow it grew from stalled on media that never loaded, never completed or failed, stopped at the end of the loaded page of a live feed, and let late player callbacks act on whatever post was current when they arrived: a post id, load generation and timestamp cannot tell a revisit, a gate closing and reopening, or a stopped Channel apart.
+
+## Decision
+
+- The Channel is the Viewer's slideshow (`ViewerControlsState.slideshow`); Play Next keeps ADR 0217. Its facts are reducer state (`ViewerChannel`), and `reduceViewerState` takes the time, so the rules are pure and tested on virtual time.
+- `ViewerUiState.visit` is a monotonic number the reducer raises once per effective change of what the Channel may act on: session, selected media, load generation, Channel on or off, and, while the Channel runs, the gate opening or closing (`withVisit`). A completion carries the visit its renderer read at emission, and only while that renderer's media and generation were current (`completionVisit`); a deadline carries the visit it was computed for. A fact from another visit never moves the page; a stale end of a one-shot still playing is replayed, never counted.
+- The gate is open when no `ViewerBlocker` is set (the Viewer hidden: paused, in picture-in-picture, uncomposed, under App Lock or a covering level; a finger down), no panel is open and the overview is closed. `HIDDEN` is set synchronously on `ON_PAUSE` and on dispose, and cleared only on the first frame after resuming outside picture-in-picture (`ViewerChannelEffects`). A closed gate has no deadline, and a completion behind it replays.
+- One deadline at a time (`channelDeadline`), driven by `ViewerChannelEffects`' clock sending `AdvanceDue`: media not ready skips after `VIEWER_CHANNEL_LOAD_MS` from its selection (a retry does not renew it); a still finishes `VIEWER_SLIDESHOW_IMAGE_MS` after it is ready; an animation finishes at the end of the first loop that ends at least that long after it was ready, with no loop cap (videos repeat in the player and finish on a loop report); a clip with a known length that stops reporting is skipped at twice its length plus `VIEWER_CHANNEL_STALL_SLACK_MS`, and one without a known length finishes after `VIEWER_CHANNEL_UNTIMED_MS`. A fatal media error or failed lookup skips at once.
+- A finished visit moves to the next page of the post, or the next post in queue order; a failed lookup skips the whole post. With nothing next, a live feed that can still grow is asked again and waited on for `VIEWER_CHANNEL_WAIT_MS` (`SourceChanged`, reported after the same snapshot's posts are appended); otherwise, or after `VIEWER_CHANNEL_MAX_FAILURES` failures in a row, the Channel stops and shows the controls, with no message.
+- The user always wins: pressing the media, pausing, dismissing and a new session stop the Channel; a finger down suspends it and letting go restarts the current dwell. Starting a Channel restarts animated media from its first frame, so a resumed tail never counts as a pass.
+
+## Consequences
+
+A Channel never depends on a renderer to complete: every state has a deadline or waits on the user. A clip without a known length is cut after two minutes. Folding Play Next onto the same visit model would delete ADR 0217's separate dwell clock.
+
+## Applies to
+
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerChannel.kt`: `ViewerChannel`, `ViewerBlocker`, `channelDeadline`, `advanceDue`, `completeChannelPlayback`, `withVisit`, `completionVisit`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `reduceViewerState`, `completePlayback`, `setSlideshow`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerChannelEffects.kt`: `ViewerChannelEffects`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerRendererContract.kt`: `viewerRendererEvents`
+- `app/src/main/java/com/theoriacodex/app/ui/routes/ViewerRoute.kt`: `appendLiveSourcePosts`
+
+## Guarded by
+
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/state/ViewerChannelInterleavingTest.kt`: `random interleavings never move the page on a stale or blocked event (ADR 0259)`, `an outgoing page's late completion after A to B to A never moves A (ADR 0259)`, `a stopped Channel's completion arriving in Play Next mode never moves the page (ADR 0259)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/state/ViewerChannelRulesTest.kt`: `media that never gets ready is skipped after thirty seconds and a retry does not renew the time (ADR 0259)`, `a one second GIF replays until five seconds and leaves at the end of that loop (ADR 0259)`, `media that cannot play is skipped at once and five failures in a row stop the Channel (ADR 0259)`, `the end of a live feed waits for the next page, takes it once, and stops after thirty seconds (ADR 0259)`, `the user always wins - pause, dismiss and a new session stop it, a hidden Viewer has no deadline (ADR 0259)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChannelLeakTest.kt`: `a Channel ends with the players it started with across advances, failures, swipes and Back (ADR 0259)`
+- Left to prose: device callback order around pause and picture-in-picture, checked by the device journey's logs.

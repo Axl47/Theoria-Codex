@@ -26,7 +26,7 @@ class ViewerChannelInterleavingTest {
         assertEquals(1, state.act(lateFromA.copy(visit = state.visit)).currentPageIndex)
     }
 
-    @Test fun `an outgoing page's late completion after A to B to A never moves A`() {
+    @Test fun `an outgoing page's late completion after A to B to A never moves A (ADR 0259)`() {
         var state = channel(post("a", GIF), post("b", GIF), post("c", GIF)).ready()
         val lateFromFirstVisit = state.completion()
         state = state.act(ViewerAction.SelectPage(1)).ready().act(ViewerAction.SelectPage(0)).ready()
@@ -50,7 +50,7 @@ class ViewerChannelInterleavingTest {
         assertEquals(state.controls.playback.restartRequest, after.controls.playback.restartRequest)
     }
 
-    @Test fun `a stopped Channel's completion arriving in Play Next mode never moves the page`() {
+    @Test fun `a stopped Channel's completion arriving in Play Next mode never moves the page (ADR 0259)`() {
         var state = channel(post("a", VIDEO), post("b", VIDEO)).act(ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT)).ready()
         now += 6_000L
         val pending = state.completion()
@@ -71,7 +71,7 @@ class ViewerChannelInterleavingTest {
         assertEquals(1, state.act(state.completion()).currentPageIndex)
     }
 
-    @Test fun `random interleavings never move the page on a stale or blocked event`() {
+    @Test fun `random interleavings never move the page on a stale or blocked event (ADR 0259)`() {
         repeat(SEEDS) { seed -> interleave(Random(seed), seed) }
     }
 

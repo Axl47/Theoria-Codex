@@ -33,7 +33,7 @@ class ViewerChannelRulesTest {
         assertEquals(0, state.act(ViewerAction.AdvanceDue(state.visit - 1)).currentPageIndex)
     }
 
-    @Test fun `media that never gets ready is skipped after thirty seconds and a retry does not renew the time`() {
+    @Test fun `media that never gets ready is skipped after thirty seconds and a retry does not renew the time (ADR 0259)`() {
         var state = channel(post("a", IMAGE), post("b", IMAGE))
         val media = requireNotNull(state.currentMedia)
         now = 10_000L
@@ -55,7 +55,7 @@ class ViewerChannelRulesTest {
         assertEquals(1, state.complete(looped = true).currentPageIndex)
     }
 
-    @Test fun `a one second GIF replays until five seconds and leaves at the end of that loop (ADR 0217)`() {
+    @Test fun `a one second GIF replays until five seconds and leaves at the end of that loop (ADR 0259)`() {
         var state = channel(post("a", GIF), post("b", IMAGE)).ready()
         (1..4).forEach { second ->
             now = second * 1_000L
@@ -73,7 +73,7 @@ class ViewerChannelRulesTest {
         assertEquals(idle.controls.playback.restartRequest + 1, idle.act(ViewerAction.SetSlideshow(true)).controls.playback.restartRequest)
     }
 
-    @Test fun `media that cannot play is skipped at once and five failures in a row stop the Channel`() {
+    @Test fun `media that cannot play is skipped at once and five failures in a row stop the Channel (ADR 0259)`() {
         var state = channel(*Array(7) { post("p$it", IMAGE) })
         repeat(4) { index ->
             state = state.fail()
@@ -113,7 +113,7 @@ class ViewerChannelRulesTest {
         assertTrue(ended.controls.chromeVisible)
     }
 
-    @Test fun `the end of a live feed waits for the next page, takes it once, and stops after thirty seconds`() {
+    @Test fun `the end of a live feed waits for the next page, takes it once, and stops after thirty seconds (ADR 0259)`() {
         var state = channel(post("a", IMAGE)).act(ViewerAction.SourceChanged(identity, ViewerSourceFacts(canLoadMore = true))).ready()
         now = 5_000L
         state = state.due()
@@ -138,7 +138,7 @@ class ViewerChannelRulesTest {
         assertEquals(1, failed.currentPageIndex)
     }
 
-    @Test fun `the user always wins - pause, dismiss and a new session stop it, a hidden Viewer has no deadline`() {
+    @Test fun `the user always wins - pause, dismiss and a new session stop it, a hidden Viewer has no deadline (ADR 0259)`() {
         val state = channel(post("a", GIF), post("b", IMAGE)).ready()
         assertFalse(state.act(ViewerAction.Pause).controls.slideshow)
         assertFalse(state.act(ViewerAction.PrepareDismiss).controls.slideshow)

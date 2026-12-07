@@ -34,7 +34,7 @@ class ViewerChannelLeakTest {
     private val owner = testViewerOwner()
     private val shown = mutableStateOf(true)
 
-    @Test fun `a Channel ends with the players it started with across advances, failures, swipes and Back`() {
+    @Test fun `a Channel ends with the players it started with across advances, failures, swipes and Back (ADR 0259)`() {
         val start = pool.activePlayerCount()
         val posts = listOf(video("a"), video("b"), post("still"), video("c"), video("d"))
         owner.replaceSession(session("channel", posts))
