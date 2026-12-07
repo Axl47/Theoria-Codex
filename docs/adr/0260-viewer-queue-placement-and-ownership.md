@@ -28,3 +28,4 @@ The queue survives closing and reopening the Viewer but not the app being killed
 
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/state/ViewerQueueOrderTest.kt`: `a queued post plays right after the current one and is skipped at its old place (ADR 0260)`, `playing a queued post keeps it where it was shown, and the rest of the queue follows it (ADR 0260)`, `a hidden Viewer does not own the queue, so its order stays the stream (ADR 0260)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerQueueOwnerTest.kt`: `a queued post is played once, by the Viewer on top, even with two Viewers open (ADR 0260)`, `playing a queued post while the queue reports back at once leaves one consistent order (ADR 0260)`
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerQueueJourneyTest.kt`: `queuedPostsPlayInOrderRightAfterTheOpenedPostAndLeaveTheQueue_adr_0260`
