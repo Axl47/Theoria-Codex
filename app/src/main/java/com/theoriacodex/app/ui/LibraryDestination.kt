@@ -214,9 +214,7 @@ internal fun CodexLibraryDestination(
         data = shell.data,
         sources = shell.sources,
         savedSortFor = shell::savedCodexSort,
-        members = remember(shell, actionCodexId) {
-            shell.codexMembers().takeIf { actionCodexId == null || ProfileLibraryIds.isSmartCodex(actionCodexId) }
-        },
+        members = remember(shell, actionCodexId) { shell.codexMembersFor(actionCodexId) },
     ) { state ->
         ReportLaunchContent(TopLevelDestination.Library)
         CodexListScreen(
@@ -273,3 +271,6 @@ private fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
     feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
         ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
         ?: CodexSortMode.NEWEST_SAVED
+
+private fun TheoriaShell.codexMembersFor(actionCodexId: String?) =
+    codexMembers().takeIf { actionCodexId == null || ProfileLibraryIds.isSmartCodex(actionCodexId) }

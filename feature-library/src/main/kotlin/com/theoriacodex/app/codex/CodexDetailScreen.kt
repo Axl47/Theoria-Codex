@@ -164,7 +164,7 @@ fun CodexDetailScreen(
     if (codexName == null) return CodexUnavailable(loading, onBack)
     val filterScroll = rememberFeedScrollSignal()
     val resetAll = { onFabRestoreStateChange(FeedFabRestoreState(sortMode = sortMode.name)) }
-    val resetView = if (smart == null) resetAll else ({ onFabRestoreStateChange(fabRestoreState.withViewDefaults()) })
+    val resetView = smart.viewReset(resetAll) { onFabRestoreStateChange(fabRestoreState.withViewDefaults()) }
     val canRemove = smart == null && customHeader == null
     val viewFilters = if (smart == null) filters else CodexCollectionFilters(animatedDurationRange = filters.animatedDurationRange)
     val chips = CodexDetailChips(
@@ -180,8 +180,8 @@ fun CodexDetailScreen(
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { CodexDetailUndo(codexId) },
         floatingActionButton = {
-            if (smart == null || smart.rule != null) CodexDetailFilterFab(
-                viewFilters, customFiltersActive, fabRestoreState, filterScroll, resetView, smart != null, onFabRestoreStateChange,
+            CodexDetailFilterFab(
+                viewFilters, customFiltersActive, fabRestoreState, filterScroll, resetView, smart, onFabRestoreStateChange,
                 onClick = { overlays.filterSheet = true },
             )
         },
@@ -201,6 +201,9 @@ fun CodexDetailScreen(
     )
     CodexPostOverlays(overlays, sheetActions, smartEntries, predictedTags)
 }
+
+private fun CodexSmartMode?.viewReset(resetAll: () -> Unit, resetDurations: () -> Unit): () -> Unit =
+    if (this == null) resetAll else resetDurations
 
 private class CodexFilterOptions(val sources: List<SourceKey>, val language: Boolean, val fullColor: Boolean)
 
@@ -311,11 +314,12 @@ private fun CodexDetailFilterFab(
     fabRestoreState: FeedFabRestoreState,
     filterScroll: FeedScrollSignal,
     resetFilters: () -> Unit,
-    viewOnly: Boolean,
+    smart: CodexSmartMode?,
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit,
     onClick: () -> Unit,
 ) {
     val latest by rememberUpdatedState(fabRestoreState)
+    if (smart != null && smart.rule == null) return
     FeedFilterFab(
         modifier = Modifier.padding(bottom = 8.dp),
         labels = codexFilterLabels(filters, customFiltersActive),
@@ -324,7 +328,7 @@ private fun CodexDetailFilterFab(
         onClear = {
             val previous = fabRestoreState
             resetFilters()
-            ({ onFabRestoreStateChange(if (viewOnly) latest.withDurations(previous) else previous) })
+            ({ onFabRestoreStateChange(if (smart != null) latest.withDurations(previous) else previous) })
         },
         scrollSignal = filterScroll,
     )
