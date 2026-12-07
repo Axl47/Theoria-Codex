@@ -4,9 +4,12 @@ import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerBlocker
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,6 +50,17 @@ class ViewerQueueOwnerTest {
         queue.playNext(stream[0])
         assertTrue(queue.entries.value.isEmpty())
         assertEquals(listOf("a", "b", "c"), owner.order())
+    }
+
+    @Test fun `a queued post that needs a lookup is looked up as soon as it becomes the next post (ADR 0260)`() = runTest {
+        val started = mutableListOf<PostId>()
+        val queued = post("queued", SourceKey.HITOMI, emptyList())
+        val owner = followed(testViewerOwner(postResolver = singlePostResolver { _, id -> started += id; post(id.sourcePostId, id.source) }, scopeOverride = this, queue = queue), "lookahead")
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), requireNotNull(owner.state.value.currentMedia).key, 0L))
+        runCurrent()
+        queue.playNext(queued)
+        runCurrent()
+        assertTrue("the queued neighbour's lookup started", queued.id in started)
     }
 
     private fun kotlinx.coroutines.test.TestScope.followed(owner: ViewerViewModel, id: String): ViewerViewModel {
