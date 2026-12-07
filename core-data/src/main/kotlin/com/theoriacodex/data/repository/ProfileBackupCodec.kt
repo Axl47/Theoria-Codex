@@ -24,11 +24,14 @@ private const val CREATOR_ALIASES_VERSION = 7
 
 private const val SERIES_SHELVES_VERSION = 8
 
-private const val PROFILE_BACKUP_VERSION = 8
+private const val SMART_CODICES_VERSION = 9
+
+private const val PROFILE_BACKUP_VERSION = 9
 
 private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), ProfileStatisticsStoreRecord.serializer())
 
 private fun ProfileBackup.version(statistics: StatisticsStoreRecord?) = when {
+    library.codices.any { it.smartRule != null } -> SMART_CODICES_VERSION
     library.holdsShelfData() -> SERIES_SHELVES_VERSION
     settings.creatorAliases.isNotEmpty() -> CREATOR_ALIASES_VERSION
     profileStatistics != null -> PROFILE_STATISTICS_VERSION
@@ -153,6 +156,7 @@ class ProfileBackupCodec {
                 put("tag", tag.tag)
                 put("group", tag.groupIndex)
             } })
+            codex.smartRule?.let { put("smartRule", SmartRuleCodec.element(it)) }
         } })
         put("items", backupArray(library.items) { item -> buildJsonObject {
             put("codexId", item.codexId)
@@ -191,15 +195,20 @@ class ProfileBackupCodec {
                 throw IllegalArgumentException("Invalid backup field: $it")
             }
         }
+        val codexObjects = root.backupObjects("codices", 10_000)
+        if (version < SMART_CODICES_VERSION) {
+            require(codexObjects.none { "smartRule" in it }) { "Invalid backup field: smartRule" }
+        }
         val posts = root.backupObjects("posts").map(::decodeBackupPost)
         val postsById = posts.associateBy { it.id }
         return BackupLibrary(
-            codices = root.backupObjects("codices", 10_000).map { codex ->
+            codices = codexObjects.map { codex ->
                 Codex(codex.backupString("id"), codex.backupString("name"), codex.backupLong("createdAt"),
                     codex.backupObjects("automaticTags", 10_000).map { tag ->
                         CodexAutomaticTag(SourceKey.parseOrThrow(tag.backupString("source")),
                             tag.backupString("tag"), tag.backupInt("group"))
-                    })
+                    },
+                    codex["smartRule"]?.takeUnless { it is JsonNull }?.let(SmartRuleCodec::decodeElement))
             },
             items = root.backupObjects("items").map {
                 CodexItem(it.backupString("codexId"), it.backupId(), it.backupLong("savedAt"))
@@ -263,7 +272,11 @@ private fun validate(backup: ProfileBackup) {
         require(codex.automaticTags == CodexLikesPolicy.normalizeAutomaticTags(codex.automaticTags)) {
             "Backup contains invalid automatic tag groups"
         }
+        val smart = ProfileLibraryIds.isSmartCodex(codex.codexId)
+        require(smart == (codex.smartRule != null)) { "Backup contains a Smart Codex rule mismatch" }
+        require(!smart || codex.automaticTags.isEmpty()) { "Backup gives a Smart Codex automatic tags" }
     }
+    require(library.items.none { ProfileLibraryIds.isSmartCodex(it.codexId) }) { "Backup stores items in a Smart Codex" }
     require(library.items.distinctBy { it.codexId to it.postId }.size == library.items.size)
     require(library.likes.distinctBy { it.profileId to it.postId }.size == library.likes.size)
     require(library.watched.distinctBy { it.post.id to it.section }.size == library.watched.size)

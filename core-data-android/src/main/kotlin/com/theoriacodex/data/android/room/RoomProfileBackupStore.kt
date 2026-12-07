@@ -81,7 +81,7 @@ class RoomProfileBackupStore(
             library.posts.forEach(sharedPosts::insertIfMissing)
             var displayOrder = dao.codices().size
             library.codices.forEach { codex ->
-                if (dao.insertCodex(CodexEntity(codex.codexId, codex.name, codex.createdAtEpochMs, displayOrder)) != -1L) {
+                if (dao.insertCodex(codex.toEntity(displayOrder)) != -1L) {
                     displayOrder += 1
                     collectionsAdded += 1
                     dao.insertAutomaticTags(codex.automaticTags.map { it.toEntity(codex.codexId) })
@@ -90,7 +90,7 @@ class RoomProfileBackupStore(
             library.items.forEach { item -> dao.insertCodexItem(item.toEntity()) }
             library.likes.forEach { like ->
                 val systemCodexId = ProfileLibraryIds.likes(like.profileId)
-                if (dao.insertCodex(CodexEntity(systemCodexId, "Likes", like.likedAtEpochMs, displayOrder)) != -1L) {
+                if (dao.insertCodex(CodexEntity(systemCodexId, "Likes", like.likedAtEpochMs, displayOrder, null)) != -1L) {
                     displayOrder += 1
                 }
                 dao.insertCodexItem(CodexItemEntity(systemCodexId, like.postId.source.id,
