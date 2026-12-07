@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
@@ -72,8 +73,10 @@ internal fun ViewerAnimatedWebPPlayer(
     ViewerWebPTiming(state, sourceKey)
     ViewerWebPCompletion(state.drawable, controls.loopPlayback, events.onPlaybackCompleted)
     val drawable = state.drawable
+    var handledRestart by remember(drawable) { mutableLongStateOf(controls.restartRequest) }
     LaunchedEffect(drawable, controls.restartRequest) {
-        if (drawable != null && controls.restartRequest > 0L && controls.isActive && !drawable.isRunning) {
+        if (drawable != null && controls.restartRequest != handledRestart && controls.isActive) {
+            handledRestart = controls.restartRequest
             drawable.reset()
             drawable.start()
         }
