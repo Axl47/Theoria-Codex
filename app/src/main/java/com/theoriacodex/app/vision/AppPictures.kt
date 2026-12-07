@@ -48,6 +48,7 @@ class AppPictures(
     val descriptionModel: VisualModelStore,
     val descriptions: DescriptionIndex,
     val descriptionProgress: Flow<DescriptionProgress>,
+    val descriptionSearch: LibraryDescriptionSearch,
 ) {
     suspend fun indexLibrary(): Boolean {
         val held = hashes.drain()
@@ -69,6 +70,7 @@ class AppPictures(
     suspend fun releaseModels() {
         tagger.release()
         descriptions.release()
+        descriptionSearch.release()
     }
 }
 
@@ -96,17 +98,22 @@ fun <S> appPictures(
     val tags = LibraryVisionBackfill(tagger, signatures, hot = { power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE }, reachable)
     val likeness = LibraryLikeness(signatures, tagger.ready, { tagger.modelId }, tagger::remembered, { tagger.analyze(it) }, libraryScope)
     lateinit var descriptions: DescriptionIndex
+    lateinit var descriptionSearch: LibraryDescriptionSearch
     val descriptionModel = VisualModelStore(
         VisualModelSpec.clipB32Description(BuildConfig.DESCRIPTION_MODEL_BASE_URL), File(app.noBackupFilesDir, "models-description"), client, scope,
-    ) { descriptions.forget() }
+    ) {
+        descriptionSearch.release()
+        descriptions.forget()
+    }
     descriptions = DescriptionIndex(descriptionModel, vectors, pictures, scope)
+    descriptionSearch = LibraryDescriptionSearch(descriptionModel, vectors, { tagger.library.value }, scope)
     scope.launch {
         runCatchingPreservingCancellation { descriptions.reconcile() }
             .onFailure { Diagnostics.report("vision", "Old description vectors could not be removed", it) }
     }
     return AppPictures(
         model, tagger, hashes, tags, likeness, signatures.observeVisionProgress(model.id), signatures.observeLibraryChanges(),
-        descriptionModel, descriptions, vectors.observeDescriptionProgress(descriptionModel.id),
+        descriptionModel, descriptions, vectors.observeDescriptionProgress(descriptionModel.id), descriptionSearch,
     )
 }
 

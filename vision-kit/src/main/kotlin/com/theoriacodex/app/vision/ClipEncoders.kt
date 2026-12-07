@@ -11,7 +11,7 @@ interface ClipImageModel : AutoCloseable {
 }
 
 interface ClipTextModel : AutoCloseable {
-    fun embed(ids: IntArray): FloatArray
+    fun embed(phrase: String): FloatArray
 }
 
 class ClipImageEncoder(modelFile: File, threads: Int = WdTaggerRunner.DEFAULT_THREADS) : ClipImageModel {
@@ -23,10 +23,11 @@ class ClipImageEncoder(modelFile: File, threads: Int = WdTaggerRunner.DEFAULT_TH
     override fun close() = session.close()
 }
 
-class ClipTextEncoder(modelFile: File, threads: Int = WdTaggerRunner.DEFAULT_THREADS) : ClipTextModel {
+class ClipTextEncoder(modelFile: File, mergesFile: File, threads: Int = WdTaggerRunner.DEFAULT_THREADS) : ClipTextModel {
+    private val tokenizer = mergesFile.bufferedReader().use(::ClipTokenizer)
     private val session = LiteRtSession(modelFile, threads)
 
-    override fun embed(ids: IntArray): FloatArray = session.run { it.writeInt(ids) }.single()
+    override fun embed(phrase: String): FloatArray = session.run { it.writeInt(tokenizer.encode(phrase)) }.single()
 
     override fun close() = session.close()
 }
