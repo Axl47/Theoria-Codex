@@ -6,15 +6,23 @@ object ProfileLibraryIds {
     const val CODEX_PREFIX = "profile_codex"
     const val LIKES_PREFIX = "system_likes_codex"
     const val VIRTUAL_CODEX_PREFIX = "system:"
+    private const val SMART_MARKER = "smart-"
 
     fun likes(profileId: String): String =
         if (profileId == DEFAULT_MAIN_PROFILE_ID) LIKES_PREFIX else "${LIKES_PREFIX}_$profileId"
 
     fun codex(profileId: String, uniqueId: String): String = "${CODEX_PREFIX}_${profileId}_$uniqueId"
 
+    fun smartCodex(profileId: String, uniqueId: String): String = codex(profileId, "$SMART_MARKER$uniqueId")
+
+    fun isSmartCodex(codexId: String): Boolean =
+        codexId.startsWith("${CODEX_PREFIX}_") && codexId.substringAfterLast('_').startsWith(SMART_MARKER)
+
+    fun holdsItems(codexId: String): Boolean = !codexId.startsWith(VIRTUAL_CODEX_PREFIX) && !isSmartCodex(codexId)
+
     fun libraryScope(profileId: String, codexIds: Iterable<String>): LibraryScope = LibraryScope(
         profileId,
-        codexIds.filterTo(mutableSetOf(likes(profileId))) { !it.startsWith(VIRTUAL_CODEX_PREFIX) && belongsTo(it, profileId) },
+        codexIds.filterTo(mutableSetOf(likes(profileId))) { holdsItems(it) && belongsTo(it, profileId) },
     )
 
     fun belongsTo(codexId: String, profileId: String): Boolean = when {

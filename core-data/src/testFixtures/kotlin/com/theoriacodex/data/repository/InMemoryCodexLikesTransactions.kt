@@ -38,6 +38,7 @@ class InMemoryCodexLikesTransactions(
         name: String,
         posts: List<Post>,
     ): CodexBulkImportResult {
+        check(!ProfileLibraryIds.isSmartCodex(codexId)) { "A Smart Codex holds no items" }
         val codex = codices.ensureCodex(codexId, name)
         val uniquePosts = posts.distinctBy(Post::id)
         val before = codices.observeCodexItems(codex.codexId).first().map { it.postId }.toSet()

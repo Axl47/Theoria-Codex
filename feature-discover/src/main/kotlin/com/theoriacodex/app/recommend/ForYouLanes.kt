@@ -15,6 +15,7 @@ import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.recommendation.CrossSourceTraining
+import com.theoriacodex.domain.tags.isFileTag
 import com.theoriacodex.domain.tags.normalizeMatchToken
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher

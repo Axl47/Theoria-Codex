@@ -5,6 +5,7 @@ import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.BackupSeries
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.ProfileBackupStore
+import com.theoriacodex.data.repository.SmartRuleCodec
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
@@ -35,7 +36,8 @@ class RoomProfileBackupStore(
                 dao.automaticTagsForCodex(row.codexId).map {
                     CodexAutomaticTag(SourceKey.parseOrThrow(it.source), it.tagDisplay, it.groupIndex)
                 }.sortedWith(compareBy<CodexAutomaticTag> { it.source }.thenBy { it.groupIndex }
-                    .thenBy { sourceTagKey(it.source, it.tag) }))
+                    .thenBy { sourceTagKey(it.source, it.tag) }),
+                row.smartRule?.let(SmartRuleCodec::decode))
         }
         val items = dao.codexItems().map {
             CodexItem(it.codexId, PostId(SourceKey.parseOrThrow(it.source), it.sourcePostId), it.savedAtEpochMs)
@@ -81,7 +83,7 @@ class RoomProfileBackupStore(
             library.posts.forEach(sharedPosts::insertIfMissing)
             var displayOrder = dao.codices().size
             library.codices.forEach { codex ->
-                if (dao.insertCodex(CodexEntity(codex.codexId, codex.name, codex.createdAtEpochMs, displayOrder)) != -1L) {
+                if (dao.insertCodex(codex.toEntity(displayOrder)) != -1L) {
                     displayOrder += 1
                     collectionsAdded += 1
                     dao.insertAutomaticTags(codex.automaticTags.map { it.toEntity(codex.codexId) })
@@ -90,7 +92,7 @@ class RoomProfileBackupStore(
             library.items.forEach { item -> dao.insertCodexItem(item.toEntity()) }
             library.likes.forEach { like ->
                 val systemCodexId = ProfileLibraryIds.likes(like.profileId)
-                if (dao.insertCodex(CodexEntity(systemCodexId, "Likes", like.likedAtEpochMs, displayOrder)) != -1L) {
+                if (dao.insertCodex(CodexEntity(systemCodexId, "Likes", like.likedAtEpochMs, displayOrder, null)) != -1L) {
                     displayOrder += 1
                 }
                 dao.insertCodexItem(CodexItemEntity(systemCodexId, like.postId.source.id,

@@ -1,5 +1,7 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.data.repository.ProfileLibraryIds
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -125,7 +127,7 @@ internal fun rememberCleaningReview(codexId: String?, onOpen: () -> Unit): ((Set
 }
 
 internal fun codexCleaningComparisons(target: Codex, codices: List<Codex>): List<Codex> =
-    codices.filter { it.codexId != target.codexId && !isVirtualCodex(it.codexId) }
+    codices.filter { it.codexId != target.codexId && !isVirtualCodex(it.codexId) && ProfileLibraryIds.holdsItems(it.codexId) }
 
 internal fun codexCleaningRemovalCount(selected: Set<String>, matches: Map<String, Set<PostId>>): Int? {
     if (selected.isEmpty() || !matches.keys.containsAll(selected)) return null

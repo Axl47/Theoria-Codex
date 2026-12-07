@@ -4,6 +4,9 @@
 
 ### Added
 
+- Smart Codices: tap Save while filtering in Library search to keep those filters as a Codex that fills itself. Posts that match the tags, Picture Tags, creator, source, language, animated-only or full-color filters join it as you like, save and tag them, offline too, and it opens in the Viewer like any Codex.
+- Smart Codex of look-alikes in a post's menu on Library and Codex grids makes a Smart Codex of the saved posts whose pictures look most like that one, once picture analysis is set up.
+- Change a Smart Codex's rule from its own page: its tag chips and Filters edit the rule directly, and the Look-alikes chip removes the picture match. Smart Codices are marked on their Library tile, are kept in backups, and are never offered as save targets or for Remove, Clean, Share, Download or offline copies.
 - Hold a series tag on a post (Hitomi and nhentai label them) and choose Find … in Series to search your installed manga and anime extensions for it.
 - Find art in a series page's menu opens Search across your sites with the series title typed in, so its suggestions show the right series tag.
 - Look up in a chapter's or episode's info sheet sends the page on screen or the current frame to the same on-device look-up as a shared image: copies already in your Library, and searches by its predicted tags. The picture never leaves your phone.

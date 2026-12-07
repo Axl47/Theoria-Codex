@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -64,7 +65,12 @@ internal class CodexDetailChips(
     val tagFilter: CodexTagFilter,
     val onTriage: (() -> Unit)?,
     val onSortUnfiled: (() -> Unit)? = null,
+    val actionChips: List<CodexActionChip> = emptyList(),
 )
+
+class CodexActionChip(val key: String, val label: String, val icon: ImageVector, val onClick: () -> Unit, val closes: Boolean = false)
+
+internal class CodexTagSelection(val selected: List<String>, val onChange: (List<String>) -> Unit)
 
 internal class CodexTagFilter(
     val index: CodexTagIndex?,
@@ -93,10 +99,12 @@ internal fun rememberCodexTagFilter(
     searchLabel: String = "Search",
     selecting: Boolean = false,
     sheetRequested: Boolean,
+    bound: CodexTagSelection? = null,
     onSheetRequestHandled: () -> Unit,
 ): CodexTagFilter {
     val index = rememberCodexTagIndex(posts, predicted)
-    var keys by rememberSaveable(stateKey, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
+    var transient by rememberSaveable(stateKey, saver = TagKeysSaver) { mutableStateOf(emptyList()) }
+    val keys = bound?.selected ?: transient
     var sheet by rememberSaveable { mutableStateOf<CodexTagSheet?>(null) }
     var focusOnOpen by rememberSaveable { mutableStateOf(false) }
     val openFocused = { sheet = CodexTagSheet.Filter; focusOnOpen = true }
@@ -108,7 +116,7 @@ internal fun rememberCodexTagFilter(
         }
     }
     return CodexTagFilter(
-        index, keys, { keys = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
+        index, keys, bound?.onChange ?: { transient = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
         searchLabel, openFocused,
     )
 }
@@ -116,8 +124,11 @@ internal fun rememberCodexTagFilter(
 @Composable
 internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<PredictedTagIndex>): CodexTagIndex? {
     val predictions by predicted.collectAsStateWithLifecycle()
-    val source by produceState<CodexSourceTags?>(null, posts) {
-        value = posts?.let { loaded -> value?.takeIf { it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded) } }
+    val aliases = LocalCodexCreatorAliases.current
+    val source by produceState<CodexSourceTags?>(null, posts, aliases) {
+        value = posts?.let { loaded ->
+            value?.takeIf { it.aliases == aliases && it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded, aliases, value) }
+        }
     }
     val index by produceState<CodexTagIndex?>(null, source, predictions) {
         value = source?.let { built -> withContext(Dispatchers.Default) { CodexTagIndex(built, predictions) } }
@@ -169,6 +180,14 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
     ) {
         item(key = "search") { CodexTagFilterChip(filter) }
         item(key = "sort") { CodexSortChip(chips.sortMode, chips.sortOptions, chips.onSortChange) }
+        items(chips.actionChips, key = { "action:${it.key}" }) { chip ->
+            AssistChip(
+                onClick = chip.onClick,
+                label = { Text(chip.label) },
+                leadingIcon = { Icon(chip.icon, contentDescription = null, Modifier.size(18.dp)) },
+                trailingIcon = if (chip.closes) ({ Icon(Icons.Default.Close, contentDescription = "Remove", Modifier.size(18.dp)) }) else null,
+            )
+        }
         chips.onTriage?.let { triage ->
             item(key = "triage") {
                 AssistChip(

@@ -1,0 +1,180 @@
+package com.theoriacodex.app.codex
+
+import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.InMemoryCodexRepository
+import com.theoriacodex.data.repository.LibraryPost
+import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.domain.model.CodexLanguageFilter
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SmartCodexRule
+import com.theoriacodex.domain.model.SmartRuleEdit
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.libraryEvidence
+import com.theoriacodex.domain.tags.libraryPictureEvidence
+import com.theoriacodex.domain.tags.normalizeMatchToken
+import com.theoriacodex.domain.vision.LibraryMatch
+import com.theoriacodex.domain.vision.LibraryScope
+import com.theoriacodex.domain.vision.LikenessSearch
+import com.theoriacodex.domain.vision.PictureLikeness
+import com.theoriacodex.domain.vision.PictureTags
+import com.theoriacodex.domain.vision.PredictedTag
+import com.theoriacodex.domain.vision.PredictedTagIndex
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CodexMembersFlowTest {
+    private val profile = "flow-${System.nanoTime()}"
+    private val likes = ProfileLibraryIds.likes(profile)
+    private val vocabulary = (0 until 6).map { "tag $it" }
+    private val sources = listOf(SourceKey.PIXIV, SourceKey.DANBOORU, SourceKey.NHENTAI)
+    private val aliases = MutableStateFlow<List<List<CreatorProfile>>>(emptyList())
+    private val predicted = MutableStateFlow(PredictedTagIndex.Empty)
+    private val pictures = object : PictureTags by PictureTags.None {
+        override val library = predicted
+    }
+    private val likeness = object : PictureLikeness by PictureLikeness.None {
+        override val ready = MutableStateFlow(true)
+        override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) =
+            LikenessSearch.Found((0 until 40 step 3).map { LibraryMatch(post(it).id, 0.9f) })
+    }
+
+    @Test fun `tile counts match an independent oracle after every like, removal, rule edit, alias change and picture tag change (ADR 0257)`() = runTest {
+        val random = Random(11)
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex(likes, "Likes")
+        val shelf = repository.ensureCodex(ProfileLibraryIds.codex(profile, "shelf"), "Shelf").codexId
+        repository.addItems(likes, (0 until 20).map(::post))
+        val smart = listOf(
+            SmartCodexRule(tags = listOf(normalizeMatchToken("tag 1"))),
+            SmartCodexRule(source = SourceKey.NHENTAI, language = CodexLanguageFilter.ENGLISH),
+            SmartCodexRule(tags = listOf("creator:${SourceKey.PIXIV.id}:1")),
+            SmartCodexRule(lookAlike = post(0).id),
+        ).mapIndexed { index, rule -> repository.createSmartCodex(profile, "Smart $index", rule).codexId }
+        val latest = collect(repository)
+        var next = 100
+        repeat(150) { step ->
+            when (random.nextInt(6)) {
+                0 -> repository.addItems(if (random.nextBoolean()) likes else shelf, listOf(post(next++)))
+                1 -> repository.removeItems(likes, setOf(post(random.nextInt(next)).id))
+                2 -> repository.editSmartRule(smart.random(random), randomEdit(random))
+                3 -> aliases.value = if (aliases.value.isEmpty()) listOf(listOf(creator(1), creator(2))) else emptyList()
+                4 -> predicted.value = PredictedTagIndex((0 until next).filter { random.nextInt(3) == 0 }.associate { post(it).id to listOf(PredictedTag("tag 1", 0.9f, PredictedTag.Kind.GENERAL)) })
+                else -> repository.addItems(shelf, listOf(post(random.nextInt(next))))
+            }
+            advanceTimeBy(6_000)
+            advanceUntilIdle()
+            val expected = oracle(repository, smart)
+            assertEquals("step $step", expected, smart.map { latest.value[it]?.count })
+        }
+    }
+
+    @Test fun `a re-opened grid shows the last-known counts at once and then corrects them (ADR 0257)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex(likes, "Likes")
+        repository.addItems(likes, (0 until 5).map(::post))
+        val id = repository.createSmartCodex(profile, "All", SmartCodexRule()).codexId
+        val members = CodexMembers(repository, aliases, pictures, likeness, StandardTestDispatcher(testScheduler))
+        assertEquals(5, members.summaries(profile).first()[id]?.count)
+        repository.addItems(likes, listOf(post(50)))
+        assertEquals(listOf(5, 6), members.summaries(profile).take(2).toList().map { it[id]?.count })
+    }
+
+    @Test fun `nothing reads the Library while no grid collects the tiles (ADR 0257)`() = runTest {
+        val collectors = AtomicInteger()
+        val reads = AtomicInteger()
+        val repository = CountingLibrary(InMemoryCodexRepository(), collectors, reads)
+        repository.ensureCodex(likes, "Likes")
+        repository.addItems(likes, (0 until 5).map(::post))
+        repository.createSmartCodex(profile, "All", SmartCodexRule())
+        val members = CodexMembers(repository, aliases, pictures, likeness, StandardTestDispatcher(testScheduler))
+        members.summaries(profile).first { it.values.single().count == 5 }
+        advanceUntilIdle()
+        val before = reads.get()
+        repository.addItems(likes, listOf(post(60)))
+        advanceUntilIdle()
+        assertEquals(0, collectors.get())
+        assertEquals(before, reads.get())
+        assertNotEquals(0, before)
+    }
+
+    private fun TestScope.collect(repository: CodexRepository): MutableStateFlow<Map<String, SmartCodexSummary>> {
+        val latest = MutableStateFlow<Map<String, SmartCodexSummary>>(emptyMap())
+        val members = CodexMembers(repository, aliases, pictures, likeness, StandardTestDispatcher(testScheduler))
+        backgroundScope.launch { members.summaries(profile).collect { latest.value = it } }
+        return latest
+    }
+
+    private suspend fun oracle(repository: CodexRepository, ids: List<String>): List<Int?> {
+        val codices = repository.observeCodices().first()
+        val scope = ProfileLibraryIds.libraryScope(profile, codices.map { it.codexId })
+        val library = repository.observeLibrary(scope).first().map(LibraryPost::post)
+        val looks = (0 until 40 step 3).map { post(it).id }.toSet() + post(0).id
+        return ids.map { id ->
+            val rule = codices.first { it.codexId == id }.readableSmartRule ?: return@map null
+            library.count { post ->
+                (rule.lookAlike == null || (library.any { it.id == rule.lookAlike } && post.id in looks)) &&
+                    filterCodexCollectionPosts(listOf(post), rule.collectionFilters()).isNotEmpty() &&
+                    keysOf(post).containsAll(rule.tags)
+            }
+        }
+    }
+
+    private fun keysOf(post: Post): Set<String> =
+        (libraryEvidence(post, aliases.value::creatorKey) + predicted.value[post.id]?.let(::libraryPictureEvidence).orEmpty()).mapTo(HashSet()) { it.first }
+
+    private fun randomEdit(random: Random): SmartRuleEdit = when (random.nextInt(4)) {
+        0 -> SmartRuleEdit.AddTag(normalizeMatchToken(vocabulary.random(random)))
+        1 -> SmartRuleEdit.RemoveTag(normalizeMatchToken(vocabulary.random(random)))
+        2 -> SmartRuleEdit.SetFilters(random.nextBoolean(), sources.random(random).takeIf { random.nextBoolean() }, CodexLanguageFilter.ANY, false)
+        else -> SmartRuleEdit.RemoveLookAlike
+    }
+
+    private fun creator(index: Int) = CreatorProfile(SourceKey.PIXIV, "artist $index", profileId = "$index")
+
+    private fun post(index: Int): Post {
+        val source = sources[index % sources.size]
+        val tags = vocabulary.filterIndexed { tag, _ -> (index + tag) % 3 == 0 } +
+            listOfNotNull("english".takeIf { source == SourceKey.NHENTAI && index % 2 == 0 })
+        return testPost(
+            source = source,
+            sourcePostId = "p$index",
+            preview = ImageRef("https://example.com/$index.jpg", null, "image/jpeg", isAnimated = index % 4 == 1),
+            canonicalTags = tags,
+            authorName = null,
+        ).copy(creatorProfiles = listOf(CreatorProfile(source, "artist ${index / 3 % 3}", profileId = "${index / 3 % 3}")))
+    }
+
+    private class CountingLibrary(
+        private val delegate: CodexRepository,
+        private val collectors: AtomicInteger,
+        private val reads: AtomicInteger,
+    ) : CodexRepository by delegate {
+        override fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> =
+            delegate.observeLibrary(scope)
+                .onStart { collectors.incrementAndGet() }
+                .onCompletion { collectors.decrementAndGet() }
+                .let { flow -> kotlinx.coroutines.flow.flow { flow.collect { reads.incrementAndGet(); emit(it) } } }
+    }
+}

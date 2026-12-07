@@ -2,6 +2,8 @@ package com.theoriacodex.app.recommend
 
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.isFileTag
+import com.theoriacodex.domain.tags.isImageTextTag
 import com.theoriacodex.domain.tags.normalizeMatchToken
 
 data class CodexLaneTag(val source: SourceKey, val tag: String)

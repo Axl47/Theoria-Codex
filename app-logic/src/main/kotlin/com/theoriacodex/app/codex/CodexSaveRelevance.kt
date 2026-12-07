@@ -4,10 +4,11 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.query.matchesIncludeTermGroups
+import com.theoriacodex.domain.tags.evidence
 import com.theoriacodex.domain.tags.normalizeMatchToken
+import com.theoriacodex.domain.tags.providedTags
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import com.theoriacodex.domain.vision.saveVisualEvidence
-import com.theoriacodex.app.recommend.evidence
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ln
 
@@ -111,6 +112,6 @@ class TagRarity private constructor(private val posts: Int, private val postsByT
 }
 
 private fun Post.matchingTags(predicted: PredictedTagIndex): Map<String, Double> {
-    val provided = canonicalTags.ifEmpty { rawTags }.map(::normalizeMatchToken).filter(String::isNotBlank).associateWith { 1.0 }
+    val provided = providedTags(this).map(::normalizeMatchToken).filter(String::isNotBlank).associateWith { 1.0 }
     return predicted.evidence(id) + provided
 }

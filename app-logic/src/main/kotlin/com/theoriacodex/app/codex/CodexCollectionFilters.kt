@@ -3,6 +3,7 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.filterSearchResults
+import com.theoriacodex.domain.model.CodexLanguageFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SearchFacet
@@ -19,13 +20,6 @@ data class CodexCollectionFilters(
     val isActive: Boolean
         get() = animatedOnly || !animatedDurationRange.isFullRange || source != null ||
             language != CodexLanguageFilter.ANY || fullColorOnly
-}
-
-enum class CodexLanguageFilter(val tag: String?) {
-    ANY(null),
-    ENGLISH("english"),
-    CHINESE("chinese"),
-    JAPANESE("japanese"),
 }
 
 fun filterCodexCollectionPosts(

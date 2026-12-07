@@ -43,11 +43,11 @@ class ProfileBackupSiteProfilesTest {
     }
 
     @Test
-    fun `version 1 backups still decode and versions below 1 or past 8 are refused (ADR 0024)`() {
+    fun `version 1 backups still decode and versions below 1 or past 9 are refused (ADR 0024)`() {
         val v2 = codec.encode(emptyBackup()).toString(Charsets.UTF_8)
 
         assertEquals(emptyList<SiteProfile>(), codec.decode(v2.replace("\"version\":2", "\"version\":1").toByteArray()).customSources)
-        listOf(0, 9).forEach { version ->
+        listOf(0, 10).forEach { version ->
             assertTrue(runCatching { codec.decode(v2.replace("\"version\":2", "\"version\":$version").toByteArray()) }.isFailure)
         }
     }

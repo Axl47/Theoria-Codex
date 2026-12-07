@@ -5,6 +5,7 @@ import com.theoriacodex.data.repository.FileBackedCacheRepository
 import com.theoriacodex.data.repository.InMemoryCacheRepository
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
@@ -15,6 +16,7 @@ import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.theoriacodex.app.search.state.emptySearchQuery
+import com.theoriacodex.domain.model.SmartCodexRule
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -169,5 +171,15 @@ class CodexCollectionSourceTest {
         assertEquals(emptyList<String>(), subscribed)
         source.observeActionOptions("active", setOf(SourceKey.PIXIV)).first()
         assertEquals(listOf("active"), subscribed)
+    }
+
+    @Test
+    fun `a Smart Codex has no stored count, so its tile waits for its members instead of showing 0 (ADR 0257)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex("hand", "Hand")
+        val smartId = repository.createSmartCodex(DEFAULT_MAIN_PROFILE_ID, "Smart", SmartCodexRule()).codexId
+        val source = CodexCollectionSource(repository, folder.root, InMemoryCacheRepository())
+
+        assertEquals(mapOf("hand" to 0), source.observe(setOf("hand", smartId)).first().itemCounts)
     }
 }
