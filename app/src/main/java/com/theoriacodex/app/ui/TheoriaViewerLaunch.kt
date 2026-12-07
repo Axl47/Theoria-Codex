@@ -57,6 +57,7 @@ internal suspend fun TheoriaShell.openFeedViewer(
     saveQuery: Query? = null,
     channel: ViewerChannelStart? = null,
 ) {
+    if (channel == null) channelStart.cancel()
     val likeAction = feedLikeAction(source)
     val relatedBinding = ViewerRelatedBinding(source, routes.feed(source)?.viewerFeed?.queryHash.orEmpty())
     val session = viewerRouteWorkflow.prepareResumableSession(
@@ -75,6 +76,12 @@ internal suspend fun TheoriaShell.openFeedViewer(
 }
 
 internal class ViewerChannelStart(val owns: () -> Boolean)
+
+internal fun TheoriaShell.channelOrigin(): () -> Boolean {
+    val entry = navController.currentBackStackEntry
+    val tab = navigation.homeTabRoute
+    return { navController.currentBackStackEntry === entry && navigation.homeTabRoute == tab }
+}
 
 private fun ViewerSession.channelStart(channel: ViewerChannelStart?) =
     if (channel == null) this else copy(initialMediaIndices = emptyMap())
@@ -100,10 +107,8 @@ internal class CodexChannel(
 }
 
 internal fun TheoriaShell.playCodex(codexId: String, displayed: List<Post>?) {
-    val origin = navController.currentBackStackEntry
-    CodexChannel(channelStart, codexMembers()::posts) { posts, context ->
-        playChannel(posts, context) { navController.currentBackStackEntry === origin }
-    }.play(codexId, displayed)
+    val owns = channelOrigin()
+    CodexChannel(channelStart, codexMembers()::posts) { posts, context -> playChannel(posts, context, owns) }.play(codexId, displayed)
 }
 
 internal suspend fun TheoriaShell.playChannel(posts: List<Post>, context: ViewerLaunchContext, owns: () -> Boolean) {
@@ -125,6 +130,7 @@ private fun TheoriaShell.openStaticViewer(
     saveContext: Boolean,
     filters: SearchVisibilityFilters,
 ) {
+    channelStart.cancel()
     scope.launch {
         val session = viewerRouteWorkflow.prepareResumableSession(
             ViewerSession(posts = visiblePosts, context = context, liveSearchBinding = false, searchVisibilityFilters = filters),
@@ -148,6 +154,7 @@ internal fun TheoriaShell.openRecentSection(
         scrollOffsetHint = 0,
         recentsSection = section,
     )
+    channelStart.cancel()
     scope.launch {
         val session = viewerRouteWorkflow.prepareResumableSession(
             ViewerSession(posts = posts, context = context),
