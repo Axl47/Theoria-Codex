@@ -1,5 +1,8 @@
 package com.theoriacodex.app.codex
 
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.AutoAwesome
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.app.ui.codexMorph
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -48,7 +51,7 @@ fun savedCodexCountSuffix(codexId: String, count: Int): String? = when (codexId)
 internal fun CodexCoverTile(
     codexId: String,
     name: String,
-    itemCount: Int,
+    itemCount: Int?,
     covers: List<CodexCoverCandidate>,
     onOpen: () -> Unit,
     onOpenActions: () -> Unit,
@@ -88,7 +91,10 @@ internal fun CodexCoverTile(
                     name, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                     color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(itemCount.toString(), style = MaterialTheme.typography.labelLarge, color = textColor)
+                if (ProfileLibraryIds.isSmartCodex(codexId)) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = "Smart Codex", Modifier.size(16.dp), tint = textColor)
+                }
+                itemCount?.let { Text(it.toString(), style = MaterialTheme.typography.labelLarge, color = textColor) }
             }
         }
     }

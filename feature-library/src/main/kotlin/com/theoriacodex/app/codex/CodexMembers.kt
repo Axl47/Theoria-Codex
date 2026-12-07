@@ -17,6 +17,7 @@ import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTagIndex
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 
 const val LOOK_ALIKE_LIMIT = 500
 const val LOOK_ALIKE_LIKENESS = 0.85f
@@ -85,6 +88,8 @@ class CodexMembers(
             .map { codices -> SmartScope.of(profileId, codices) }
             .distinctUntilChanged()
             .flatMapLatest { smart -> if (smart.rules.isEmpty()) flowOf(emptyMap()) else evaluate(smart) }
+            .onEach { lastKnown[profileId] = it }
+            .onStart { lastKnown[profileId]?.let { emit(it) } }
             .flowOn(dispatcher)
 
     private fun evaluate(smart: SmartScope): Flow<Map<String, SmartCodexSummary>> {
@@ -115,6 +120,8 @@ class CodexMembers(
         return SmartCodexSummary(members?.size, members.orEmpty().take(SMART_COVER_LIMIT))
     }
 }
+
+private val lastKnown = ConcurrentHashMap<String, Map<String, SmartCodexSummary>>()
 
 private data class SmartScope(val rules: Map<String, SmartCodexRule?>, val scope: LibraryScope) {
     companion object {

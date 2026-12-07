@@ -37,6 +37,7 @@ import com.theoriacodex.app.media.MediaDurationStates
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import com.theoriacodex.app.codex.CodexCoverCandidate
+import com.theoriacodex.app.codex.CodexMembers
 import com.theoriacodex.app.codex.codexBelongsToProfile
 import com.theoriacodex.app.codex.codexTakesSaves
 import com.theoriacodex.app.di.DataDependencies
@@ -210,6 +211,7 @@ internal fun CodexDestinationStateBoundary(
     data: DataDependencies,
     sources: SourceDependencies,
     savedSortFor: (String) -> CodexSortMode = { CodexSortMode.NEWEST_SAVED },
+    members: CodexMembers? = null,
     content: @Composable (CodexDestinationState) -> Unit,
 ) {
     val settingsState = rememberRetained("settings") { data.settingsRepository.observeSettings() }
@@ -227,14 +229,21 @@ internal fun CodexDestinationStateBoundary(
         val visible = remember(codices, profile.profileId) {
             codices.filter { codexBelongsToProfile(it.codexId, profile.profileId) }
         }
-        val collection = rememberCodexCollection(data)
+        val stored = rememberCodexCollection(data)
+        val smart = members?.let { engine ->
+            remember(source, engine, profile.profileId) { source.observeSmart(engine, profile.profileId) }
+                .collectAsStateWithLifecycle(null).value
+        }
+        val collection = remember(stored, smart) {
+            smart?.let { stored.copy(itemCounts = stored.itemCounts + it.itemCounts, coverCandidates = stored.coverCandidates + it.coverCandidates) } ?: stored
+        }
         val itemCounts = remember(collection.itemCounts, visible) {
             visible.mapNotNull { codex -> collection.itemCounts[codex.codexId]?.let { codex.codexId to it } }.toMap()
         }
         val observeActions = remember(source, availableSources) {
             { id: String -> source.observeActionOptions(id, availableSources) }
         }
-        CodexContentWarmUp(data, itemCounts, savedSortFor)
+        CodexContentWarmUp(data, itemCounts.filterKeys(ProfileLibraryIds::holdsItems), savedSortFor)
         val libraryUsage = if (settings.codexLibrarySort.usesUsage) {
             key(profile.profileId) {
                 rememberRetained("library-usage:${profile.profileId}") {

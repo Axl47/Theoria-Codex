@@ -94,7 +94,7 @@ class SmartCodexMembersTest {
 
     private fun randomTags(): List<String> =
         (vocabulary + "blue sky").shuffled(random).take(random.nextInt(0, 3)).map(::normalizeMatchToken) +
-            listOfNotNull("creator:pixiv:${random.nextInt(5)}".takeIf { random.nextInt(4) == 0 })
+            listOfNotNull("creator:${SourceKey.PIXIV.id}:${random.nextInt(5)}".takeIf { random.nextInt(4) == 0 })
 
     private fun randomRule() = SmartCodexRule(
         tags = randomTags(),
