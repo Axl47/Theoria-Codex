@@ -205,6 +205,7 @@ private fun CodexActionSheet(
 ) {
     val isLikesCodex = codex.codexId == presentation.likesCodexId
     val holdsItems = ProfileLibraryIds.holdsItems(codex.codexId)
+    val hasPosts = (presentation.itemCounts[codex.codexId] ?: 0) > 0
     ActionMenuSheet(onDismiss = { state.actionTarget = null }) {
         CodexActionHeader(codex, presentation)
         if (!isLikesCodex && holdsItems) {
@@ -217,7 +218,8 @@ private fun CodexActionSheet(
             codex = codex,
             isLikesCodex = isLikesCodex,
             holdsItems = holdsItems,
-            hasPosts = (presentation.itemCounts[codex.codexId] ?: 0) > 0,
+            hasPosts = hasPosts,
+            hasShownPosts = presentation.actionPosts?.isNotEmpty() ?: hasPosts,
             renameInPlace = presentation.renameInPlace,
             state = state,
             actions = actions,
@@ -245,15 +247,16 @@ private fun CodexActionRows(
     isLikesCodex: Boolean,
     holdsItems: Boolean,
     hasPosts: Boolean,
+    hasShownPosts: Boolean,
     renameInPlace: Boolean,
     state: CodexListUiState,
     actions: CodexListActions,
 ) {
     val close = { state.actionTarget = null }
-    actions.playCodex?.let { play -> ActionMenuRow(Icons.Default.PlayArrow, "Play", hasPosts) { close(); play(codex.codexId) } }
+    actions.playCodex?.let { play -> ActionMenuRow(Icons.Default.PlayArrow, "Play", hasShownPosts) { close(); play(codex.codexId) } }
     ActionMenuRow(Icons.Default.Sell, "Filter by tag", hasPosts) { close(); actions.filterByTag(codex.codexId) }
     actions.moreLikeCodex?.let { moreLike ->
-        ActionMenuRow(Icons.Default.Recommend, "More like this Codex", hasPosts) { close(); moreLike(codex) }
+        ActionMenuRow(Icons.Default.Recommend, "More like this Codex", hasShownPosts) { close(); moreLike(codex) }
     }
     if (holdsItems) {
         ActionMenuRow(Icons.Default.Share, "Share") { close(); actions.shareCodex(codex.codexId) }
