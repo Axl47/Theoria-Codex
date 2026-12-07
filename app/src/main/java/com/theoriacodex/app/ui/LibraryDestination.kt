@@ -217,6 +217,7 @@ internal fun CodexLibraryDestination(
         members = remember(shell, actionCodexId) { shell.codexMembersFor(actionCodexId) },
     ) { state ->
         ReportLaunchContent(TopLevelDestination.Library)
+        val shown = shell.overlays.codexActionPosts?.value.takeIf { actionCodexId != null }
         CodexListScreen(
             codices = state.visibleCodices,
             itemCounts = state.itemCounts,
@@ -224,13 +225,9 @@ internal fun CodexLibraryDestination(
             observeActionOptions = state.observeActionOptions,
             onOpenCodex = { codexId -> shell.navController.navigate(AppRoute.codexDetail(codexId)) },
             onImportCodex = { shell.codexImportLauncher.launch(arrayOf("application/json", "text/json", "text/plain")) },
-            onDownloadCodex = { codexId ->
-                shell.scope.launch(start = CoroutineStart.UNDISPATCHED) { shell.downloadCodex(codexId) }
-            },
+            onDownloadCodex = { codexId -> shell.scope.launch(start = CoroutineStart.UNDISPATCHED) { shell.downloadCodex(codexId) } },
             onMakeAvailableOffline = shell.transfers.offline::makeAvailableOffline,
-            onShareCodex = { codexId ->
-                shell.scope.launch(start = CoroutineStart.UNDISPATCHED) { shell.shareCodex(codexId) }
-            },
+            onShareCodex = { codexId -> shell.scope.launch(start = CoroutineStart.UNDISPATCHED) { shell.shareCodex(codexId) } },
             onFilterByTag = shell::openCodexTagSheet,
             onCleanCodex = { targetId, comparisonIds ->
                 commands.clean(state.activeProfile.profileId, targetId, comparisonIds, undoAnchor)
@@ -259,8 +256,9 @@ internal fun CodexLibraryDestination(
             renameInPlace = fromDetail,
             onSearchLibrary = { shell.openLibrarySearch(state.activeProfile.profileId) }
                 .takeIf { state.visibleCodices.any { (state.itemCounts[it.codexId] ?: 0) > 0 } },
-            onPlayCodex = { codexId -> shell.playCodex(codexId, shell.overlays.codexActionPosts) },
-            onMoreLikeCodex = { codex -> shell.moreLikeCodex(codex.codexId, codex.name, shell.overlays.codexActionPosts) },
+            actionPosts = shown,
+            onPlayCodex = { codexId -> shell.playCodex(codexId, shown) },
+            onMoreLikeCodex = { codex -> shell.moreLikeCodex(codex.codexId, codex.name, shown) },
         )
     }
 }

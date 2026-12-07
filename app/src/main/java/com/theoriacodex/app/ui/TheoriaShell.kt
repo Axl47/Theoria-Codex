@@ -240,7 +240,7 @@ internal class ShellOverlays {
     var showFollowedCreators by mutableStateOf(false)
     var showSavedSearchManagement by mutableStateOf(false)
     var codexActionTargetId by mutableStateOf<String?>(null)
-    var codexActionPosts by mutableStateOf<List<Post>?>(null)
+    var codexActionPosts by mutableStateOf<State<List<Post>>?>(null)
 
     fun openCollectionActions(id: String) {
         when (id) {
@@ -250,7 +250,7 @@ internal class ShellOverlays {
         }
     }
 
-    fun openCodexActions(id: String, displayed: List<Post>?) {
+    fun openCodexActions(id: String, displayed: State<List<Post>>?) {
         codexActionPosts = displayed
         codexActionTargetId = id
     }

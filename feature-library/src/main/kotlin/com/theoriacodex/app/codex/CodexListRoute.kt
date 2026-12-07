@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.data.repository.CodexLibrarySort
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
 import com.theoriacodex.app.ui.undo.PendingRemoval
@@ -52,6 +53,7 @@ fun CodexListScreen(
     reorderFailures: Flow<List<String>> = emptyFlow(),
     renameInPlace: Boolean = false,
     onSearchLibrary: (() -> Unit)? = null,
+    actionPosts: List<Post>? = null,
     onMoreLikeCodex: ((Codex) -> Unit)? = null,
     onPlayCodex: ((String) -> Unit)? = null,
 ) {
@@ -76,6 +78,7 @@ fun CodexListScreen(
         pendingDeletes = deletes.pending,
         reorderFailures = reorderFailures,
         renameInPlace = renameInPlace,
+        actionPosts = actionPosts,
     )
     val actions = CodexListActions(
         onOpenCodex, onImportCodex, onDownloadCodex, onShareCodex, onFilterByTag,

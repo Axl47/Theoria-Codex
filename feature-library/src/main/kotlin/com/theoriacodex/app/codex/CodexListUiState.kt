@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.theoriacodex.data.repository.CodexLibrarySort
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.app.ui.undo.PendingRemoval
@@ -42,6 +43,7 @@ internal data class CodexListPresentation(
     val pendingDeletes: Map<String, PendingRemoval> = emptyMap(),
     val reorderFailures: Flow<List<String>> = emptyFlow(),
     val renameInPlace: Boolean = false,
+    val actionPosts: List<Post>? = null,
 ) {
     val libraryCodices: List<Codex> get() = codices.filterNot { it.codexId == likesCodexId }
 

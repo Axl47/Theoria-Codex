@@ -20,8 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,7 +36,7 @@ import com.theoriacodex.domain.model.Post
 
 class CodexHeaderActions(
     val onRename: ((String) -> Unit)?,
-    val onOpenActions: ((List<Post>) -> Unit)?,
+    val onOpenActions: ((State<List<Post>>) -> Unit)?,
     val onTopUpOffline: (() -> Unit)?,
 )
 
@@ -53,6 +55,7 @@ internal fun CodexEditableHeader(
     onRemovePosts: ((List<Post>) -> Unit)?,
 ) {
     val selected = { posts.filter { it.id in editSelection.selectedPostIds } }
+    val shown = rememberUpdatedState(visiblePosts)
     CodexTitleBar(
         codexName = codexName,
         summary = codexItemSummary(
@@ -77,7 +80,7 @@ internal fun CodexEditableHeader(
                 Icon(Icons.Default.Checklist, contentDescription = "Select posts")
             }
             headerActions.onOpenActions?.let { open ->
-                IconButton(onClick = { open(visiblePosts) }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+                IconButton(onClick = { open(shown) }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
             }
         }
     }
