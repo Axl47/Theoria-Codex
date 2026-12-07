@@ -42,4 +42,13 @@ class CodexCreatorKeysTest {
         assertEquals(listOf("Mika" to 3, "Mika" to 1), index(listOf(group)).tags.map { it.tag to it.count })
         assertEquals(listOf("Mika" to 2, "Mika" to 1, "Mika (sub)" to 1), index(emptyList()).tags.map { it.tag to it.count })
     }
+
+    @Test fun `creators without a profile stay apart by name within their source`() {
+        val bare = listOf(
+            post("5", CreatorProfile(SourceKey.GELBOORU, "Aoi")),
+            post("6", CreatorProfile(SourceKey.GELBOORU, "Ren")),
+            post("7", CreatorProfile(SourceKey.GELBOORU, "aoi")),
+        )
+        assertEquals(listOf(2, 1), CodexTagIndex(CodexSourceTags(bare, emptyList())).tags.map { it.count })
+    }
 }

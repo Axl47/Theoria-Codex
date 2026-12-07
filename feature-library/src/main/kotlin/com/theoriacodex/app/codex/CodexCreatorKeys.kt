@@ -5,10 +5,13 @@ import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.groupOf
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.tags.CreatorKey
+import com.theoriacodex.domain.tags.normalizeMatchToken
 
 val LocalCodexCreatorAliases = compositionLocalOf<List<List<CreatorProfile>>> { emptyList() }
 
 internal fun List<List<CreatorProfile>>.creatorKey(creator: CreatorProfile): CreatorKey {
     val primary = groupOf(creator)?.first() ?: creator
-    return CreatorKey(primary.followKey(), primary.displayName)
+    val identified = listOf(primary.profileId, primary.uploadsQuery, primary.profileUrl).any { !it.isNullOrBlank() }
+    val key = if (identified) primary.followKey() else "${primary.source.id}:name:${normalizeMatchToken(primary.displayName)}"
+    return CreatorKey(key, primary.displayName)
 }
