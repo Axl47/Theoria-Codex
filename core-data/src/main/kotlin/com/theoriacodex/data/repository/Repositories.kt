@@ -12,6 +12,8 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
+import com.theoriacodex.domain.model.SmartCodexRule
+import com.theoriacodex.domain.model.SmartRuleEdit
 import com.theoriacodex.domain.model.SortChoice
 import com.theoriacodex.domain.model.SortDirection
 import com.theoriacodex.domain.model.SourceKey
@@ -29,6 +31,8 @@ interface CodexRepository {
     fun observeCodex(codexId: String): Flow<Codex?>
     suspend fun ensureCodex(codexId: String, name: String): Codex
     suspend fun createCodex(name: String): Codex
+    suspend fun createSmartCodex(profileId: String, name: String, rule: SmartCodexRule): Codex
+    suspend fun editSmartRule(codexId: String, edit: SmartRuleEdit): Boolean
     suspend fun renameCodex(codexId: String, name: String)
     suspend fun setAutomaticTag(codexId: String, tag: CodexAutomaticTag, enabled: Boolean)
     suspend fun deleteCodexForUndo(codexId: String): DeletedCodexSnapshot?

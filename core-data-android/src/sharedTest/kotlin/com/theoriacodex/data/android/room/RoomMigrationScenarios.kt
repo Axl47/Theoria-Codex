@@ -34,6 +34,7 @@ object RoomMigrationScenarios {
         24 to ::previewFailuresArriveEmpty,
         25 to ::groupsAndLayoutsArriveEmpty,
         26 to ::seasonsArriveEmpty,
+        27 to ::smartRulesArriveEmpty,
     )
 
     fun verdictsAndSignaturesArrive(helper: MigrationTestHelper) {
@@ -170,6 +171,11 @@ object RoomMigrationScenarios {
     fun seasonsArriveEmpty(helper: MigrationTestHelper) = step(helper, 26, SERIES_TABLES, { seedSeries() }) { table, row ->
         if (table == "series_entries") row + ("season" to null) else row
     }
+
+    fun smartRulesArriveEmpty(helper: MigrationTestHelper) = step(helper, 27, listOf("codices"), {
+        insert("codices", mapOf("codex_id" to "saved", "name" to "Saved", "created_at_epoch_ms" to 1L, "display_order" to 0))
+        insert("codices", mapOf("codex_id" to "profile_codex_profile-b_cats", "name" to "Cats", "created_at_epoch_ms" to 2L, "display_order" to 1))
+    }) { _, row -> row + ("smart_rule" to null) }
 
     private fun step(
         helper: MigrationTestHelper,

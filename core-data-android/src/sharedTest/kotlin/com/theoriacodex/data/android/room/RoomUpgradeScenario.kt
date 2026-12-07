@@ -76,7 +76,7 @@ object RoomUpgradeScenario {
                     setPreferredGroup(seriesId, "Group")
                 }
                 RoomSeriesShelves(database).run { setMember(checkNotNull(create("Weekly")).id, seriesId, member = true) }
-                assertEquals(27, database.openHelper.readableDatabase.version)
+                assertEquals(28, database.openHelper.readableDatabase.version)
                 database.openHelper.readableDatabase.query(
                     "SELECT name FROM sqlite_master WHERE name = 'viewer_translation_cache'",
                 ).use { assertFalse(it.moveToFirst()) }
