@@ -150,7 +150,6 @@ class ViewerViewModel(
         }
         if (action is ViewerAction.RequestPageResolution && !mayResolve(action.postId)) return
         var before = ViewerUiState.Empty
-        var consumed = emptySet<Long>()
         val reduction = synchronized(lock) {
             if (action is ViewerAction.ReplaceSession) resetSessionWork(action)
             val nowMs = viewerChannelNowMs()
@@ -158,8 +157,6 @@ class ViewerViewModel(
             val reduced = reduceViewerState(before, action, nowMs)
             val shared = if (action is ViewerAction.ReplaceSession) queue.entries.value else emptyList()
             val result = if (action is ViewerAction.ReplaceSession) replacedSession(before, reduced, action, shared, nowMs) else reduced
-            val offered = before.queue.entries + (action as? ViewerAction.QueueChanged)?.entries.orEmpty() + shared
-            consumed = offered.mapTo(mutableSetOf()) { it.id } - result.state.queue.entries.mapTo(mutableSetOf()) { it.id }
             result.also {
                 mutableState.value = result.state
                 noteVisit(result.state)
@@ -167,7 +164,6 @@ class ViewerViewModel(
                 noteFirstMediaShown(result.state)
             }
         }
-        consumed.forEach(queue::consume)
         reduction.effects.forEach(::handleEffect)
         if (neighboursMayHaveMoved(action, before, reduction.state)) {
             reconcileResolutionLookahead()
@@ -186,7 +182,9 @@ class ViewerViewModel(
         val started = if (action.session != before.session || before.pages.isEmpty()) {
             reduceViewerState(replaced.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(replaced.state.series)), nowMs)
         } else replaced
-        return reduceViewerState(started.state, queueChanged(shared), nowMs)
+        val queued = reduceViewerState(started.state, queueChanged(shared), nowMs)
+        val earlier = if (started === replaced) replaced.effects else replaced.effects.filterIsInstance<ViewerEffect.ConsumeQueue>() + started.effects
+        return queued.copy(effects = earlier + queued.effects)
     }
 
     private fun mayResolve(postId: PostId): Boolean {
@@ -380,6 +378,7 @@ class ViewerViewModel(
         if (effect.session != state.value.session) return
         when (effect) {
             is ViewerEffect.ResolvePost -> launchResolution(effect)
+            is ViewerEffect.ConsumeQueue -> effect.entryIds.forEach(queue::consume)
             is ViewerEffect.Route -> effectChannel.trySend(effect)
         }
     }

@@ -109,7 +109,11 @@ fun reduceViewerState(state: ViewerUiState, action: ViewerAction, nowMs: Long = 
     val clip = reduction.state.controls.clip
     val clipped = if (clip == null || clip.mediaKey == reduction.state.currentMedia?.key) reduction.state else
         reduction.state.copy(controls = reduction.state.controls.copy(clip = null))
-    return reduction.copy(state = clipped.settled(state, nowMs))
+    val settled = clipped.settled(state, nowMs)
+    val consumed = clipped.queue.entries.map { it.id } - settled.queue.entries.mapTo(mutableSetOf()) { it.id }
+    val session = settled.session
+    if (consumed.isEmpty() || session == null) return reduction.copy(state = settled)
+    return reduction.copy(state = settled, effects = reduction.effects + ViewerEffect.ConsumeQueue(session, consumed))
 }
 
 private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs: Long): ViewerReduction {

@@ -69,6 +69,13 @@ class ViewerQueueOwnerTest {
         return owner
     }
 
+    @Test fun `a Viewer without a session leaves the shared queue alone (ADR 0260)`() = runTest {
+        val empty = testViewerOwner(queue = queue)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { empty.followQueue() }
+        queue.add(post("x"))
+        assertEquals(listOf("x"), queue.entries.value.map { it.post.id.sourcePostId })
+    }
+
     @Test fun `the queue empties when the profile changes, not when the same profile is reported again`() {
         queue.belongTo("first")
         queue.add(post("x"))

@@ -141,6 +141,11 @@ sealed interface ViewerEffect {
         val postId: PostId,
     ) : ViewerEffect
 
+    data class ConsumeQueue(
+        override val session: ViewerSessionIdentity,
+        val entryIds: List<Long>,
+    ) : ViewerEffect
+
     sealed interface Route : ViewerEffect
 
     data class SavePost(
