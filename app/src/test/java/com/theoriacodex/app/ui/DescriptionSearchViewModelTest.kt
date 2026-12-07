@@ -83,6 +83,18 @@ class DescriptionSearchViewModelTest {
     }
 
     @Test
+    fun `a phrase restored after the process ended ranks again under its old revision, so the list keeps its place (ADR 0261)`() = runTest {
+        val restored = DescriptionSearchViewModel(SavedStateHandle(mapOf("phrase" to "red dress", "phrase-revision" to 3)), search) {
+            LibraryScope("p", setOf("c"))
+        }
+
+        search.answer("red dress", ranked("again"))
+
+        assertEquals(ranked("again"), restored.phrase.value.result)
+        assertEquals(3, restored.phrase.value.revision)
+    }
+
+    @Test
     fun `a ranking that throws shows search failed (ADR 0261)`() = runTest {
         val previous = Diagnostics.install { _, _, _ -> }
         val failing = object : DescriptionSearch by search {

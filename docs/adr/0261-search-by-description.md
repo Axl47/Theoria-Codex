@@ -48,7 +48,7 @@ search, about half of it reading and scoring the vectors.
 - **UI.** Only when the model is ready does the tag sheet offer the typed text as a description search, by the
   keyboard's Search action or a chip; a blank field's Search action just closes the sheet. The applied phrase replaces the sort chip and hides Save, because a Smart
   Codex rule cannot hold a phrase. The header adds how many posts were not searched yet. The phrase lives only
-  in the screen's saved state, capped at 300 characters. A new result scrolls the list to its top once. A result is dropped as soon as the model stops being ready, and the list says
+  in the screen's saved state, capped at 300 characters. Applying or clearing a phrase bumps a revision kept beside it, and a result under a new revision scrolls the list to its top once; a restored phrase keeps its revision and its place. A result is dropped as soon as the model stops being ready, and the list says
   the model isn't downloaded.
 
 ## Consequences
@@ -86,6 +86,6 @@ Settings again, and until then Library search works without description search.
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PictureTaggerTest.kt`: `installed files that no longer match their pins are removed with the model's rows instead of retried (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/ModelHolderTest.kt`: `a reused model that fails on a picture is replaced and tried once more, and a failure on the fresh one reaches the caller (ADR 0261)`, `running out of memory closes the model and reports it as model-wide (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PicturePreprocessorTest.kt`: `a transparent picture reads the same whatever was drawn before it (ADR 0261)`
-- `app/src/test/java/com/theoriacodex/app/ui/DescriptionSearchViewModelTest.kt`: `a phrase replaced while ranking never shows the old result (ADR 0261)`, `deleting the model while ranking shows not downloaded at once (ADR 0261)`, `applying the same phrase again ranks it again as a new result (ADR 0261)`, `a ranking that throws shows search failed (ADR 0261)`
+- `app/src/test/java/com/theoriacodex/app/ui/DescriptionSearchViewModelTest.kt`: `a phrase replaced while ranking never shows the old result (ADR 0261)`, `deleting the model while ranking shows not downloaded at once (ADR 0261)`, `applying the same phrase again ranks it again as a new result (ADR 0261)`, `a phrase restored after the process ended ranks again under its old revision, so the list keeps its place (ADR 0261)`, `a ranking that throws shows search failed (ADR 0261)`
 - `app/src/androidTest/java/com/theoriacodex/app/vision/DescriptionSearchDeviceTest.kt`: `aDownloadedModelIndexesStillsAndRanksAPhraseOfflineInLibrarySearch_adr_0261`
 - Left to prose: recall on real Libraries, which only the owner's phone check can judge, and that the phrase never leaves the screen's saved state.

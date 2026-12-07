@@ -22,28 +22,27 @@ internal class DescriptionSearchViewModel(
     private val search: DescriptionSearch,
     private val scope: suspend () -> LibraryScope,
 ) : ViewModel() {
-    private val applied = MutableStateFlow(0)
-    private val state = MutableStateFlow(PhraseState(search.ready.value, saved[PHRASE], null))
+    private val state = MutableStateFlow(PhraseState(search.ready.value, saved[PHRASE], null, saved[REVISION] ?: 0))
     val phrase: StateFlow<PhraseState> = state.asStateFlow()
 
     init {
         viewModelScope.launch {
-            combine(saved.getStateFlow<String?>(PHRASE, null), search.ready, applied) { phrase, ready, _ -> phrase to ready }
-                .collectLatest { (phrase, ready) ->
-                    val revision = state.value.revision
+            combine(saved.getStateFlow(REVISION, 0), search.ready) { revision, ready -> revision to ready }
+                .collectLatest { (revision, ready) ->
+                    val phrase = saved.get<String>(PHRASE)
                     state.value = PhraseState(ready, phrase, if (phrase != null && !ready) PhraseRank.Unavailable else null, revision)
-                    if (phrase != null && ready) state.value = state.value.copy(result = rank(phrase), revision = revision + 1)
+                    if (phrase != null && ready) state.value = state.value.copy(result = rank(phrase))
                 }
         }
     }
 
-    fun apply(phrase: String) {
-        val capped = phrase.take(MAX_PHRASE)
-        if (saved.get<String>(PHRASE) == capped) applied.value++ else saved[PHRASE] = capped
-    }
+    fun apply(phrase: String) = change(phrase.take(MAX_PHRASE))
 
-    fun clear() {
-        saved[PHRASE] = null
+    fun clear() = change(null)
+
+    private fun change(phrase: String?) {
+        saved[PHRASE] = phrase
+        saved[REVISION] = (saved.get<Int>(REVISION) ?: 0) + 1
     }
 
     private suspend fun rank(phrase: String): PhraseRank = runCatchingPreservingCancellation { search.rank(phrase, scope()) }
@@ -54,6 +53,7 @@ internal class DescriptionSearchViewModel(
 
     private companion object {
         const val PHRASE = "phrase"
+        const val REVISION = "phrase-revision"
         const val MAX_PHRASE = 300
     }
 }
