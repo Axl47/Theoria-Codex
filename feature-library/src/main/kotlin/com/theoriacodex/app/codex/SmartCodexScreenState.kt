@@ -21,7 +21,7 @@ import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import kotlinx.coroutines.flow.StateFlow
 
-class CodexSmartMode(val rule: SmartCodexRule?, val onEdit: (SmartRuleEdit) -> Unit)
+class CodexSmartMode(val rule: SmartCodexRule?, val library: List<Post>, val onEdit: (SmartRuleEdit) -> Unit)
 
 class SmartCodexEntries(val offerSave: Boolean, val lookAlikesReady: Boolean, val onCreate: (SmartCodexRule, String) -> Unit)
 
@@ -46,8 +46,10 @@ class SmartRuleEdits {
         return written
     }
 
-    private data class Pending(val edit: SmartRuleEdit, val written: Boolean = false, val writtenOver: SmartRule? = null) {
-        fun appliesOver(stored: SmartRule?) = !written || writtenOver == stored
+    private class Pending(val edit: SmartRuleEdit, val written: Boolean = false, val writtenOver: SmartRule? = null) {
+        fun appliesOver(stored: SmartRule?) = !written || writtenOver === stored
+
+        fun copy(writtenOver: SmartRule?, written: Boolean) = Pending(edit, written, writtenOver)
     }
 }
 
@@ -63,9 +65,9 @@ fun rememberSmartCodexMembers(
     val index = if (rule.tags.isEmpty()) null else rememberCodexTagIndex(library, predicted)
     val ready by likeness.ready.collectAsStateWithLifecycle()
     val predictions by predicted.collectAsStateWithLifecycle()
-    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule.lookAlike, library, ready, predictions) {
+    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule.lookAlike, library, ready, predictions, scope) {
         val anchor = rule.lookAlike
-        value = if (anchor == null || library == null) LookAlikes.Pending else LookAlikes.Done(lookAlikeIds(likeness, anchor, library, scope))
+        value = if (anchor == null || library == null) LookAlikes.Pending else LookAlikes.Done(lookAlikeIds(likeness, anchor, library, scope, predictions))
     }
     if (library == null) return SmartCodexMembersState(null, null)
     val found = (lookAlikes as? LookAlikes.Done)?.ids

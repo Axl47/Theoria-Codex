@@ -15,3 +15,11 @@ internal fun List<List<CreatorProfile>>.creatorKey(creator: CreatorProfile): Cre
     val key = if (identified) primary.followKey() else "${primary.source.id}:name:${normalizeMatchToken(primary.displayName)}"
     return CreatorKey(key, primary.displayName)
 }
+
+internal fun List<List<CreatorProfile>>.currentTagKey(key: String): String {
+    val followKey = key.removePrefix(CREATOR_TAG_PREFIX).takeIf { it != key } ?: return key
+    val group = firstOrNull { members -> members.any { it.followKey() == followKey } } ?: return key
+    return CREATOR_TAG_PREFIX + creatorKey(group.first()).key
+}
+
+private const val CREATOR_TAG_PREFIX = "creator:"

@@ -59,18 +59,32 @@ class SmartCodexMembersTest {
         assertEquals(library, smartCodexMembers(library, SmartCodexRule(), null, null))
     }
 
-    @Test fun `look-alikes keep the anchor and matches above the likeness floor, and an anchor gone from the Library matches nothing (ADR 0257)`() = runTest {
+    @Test fun `look-alikes keep the anchor and matches above the likeness floor, an anchor gone from the Library matches nothing, and an unanalysed one has no answer yet (ADR 0257)`() = runTest {
         val anchor = library[0]
         val likeness = object : PictureLikeness by PictureLikeness.None {
             override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) =
                 LikenessSearch.Found(listOf(LibraryMatch(library[5].id, 0.9f), LibraryMatch(library[6].id, 0.84f)))
         }
         val scope = LibraryScope("main", setOf("likes"))
-        assertEquals(setOf(anchor.id, library[5].id), lookAlikeIds(likeness, anchor.id, library, scope))
-        assertEquals(emptySet<PostId>(), lookAlikeIds(likeness, PostId(SourceKey.PIXIV, "gone"), library, scope))
-        assertNull(lookAlikeIds(PictureLikeness.None, anchor.id, library, scope))
+        assertEquals(setOf(anchor.id, library[5].id), lookAlikeIds(likeness, anchor.id, library, scope, predicted))
+        assertEquals(emptySet<PostId>(), lookAlikeIds(likeness, PostId(SourceKey.PIXIV, "gone"), library, scope, predicted))
+        assertNull(lookAlikeIds(PictureLikeness.None, anchor.id, library, scope, predicted))
+        assertNull(lookAlikeIds(likeness, library[1].id, library, scope, predicted))
         val members = smartCodexMembers(library, SmartCodexRule(lookAlike = anchor.id), index, setOf(anchor.id, library[5].id))
         assertEquals(listOf(anchor, library[5]), members)
+    }
+
+    @Test fun `a creator rule keeps matching after its creator is linked under another primary (ADR 0257)`() {
+        val primary = CreatorProfile(SourceKey.PIXIV, "artist 1", profileId = "1")
+        val linked = CreatorProfile(SourceKey.PIXIV, "artist 2", profileId = "2")
+        val aliases = listOf(listOf(primary, linked))
+        val linkedIndex = CodexTagIndex(CodexSourceTags(library, aliases), predicted)
+        val group = setOf(primary, linked)
+
+        val members = smartCodexMembers(library, SmartCodexRule(tags = listOf("creator:${SourceKey.PIXIV.id}:2")), linkedIndex, null).orEmpty()
+
+        assertEquals(library.filter { post -> post.creatorProfiles.any { it in group } }, members)
+        assert(members.any { linked in it.creatorProfiles })
     }
 
     @Test fun `keying a Library that gained a post from the previous keys matches keying it from scratch`() {

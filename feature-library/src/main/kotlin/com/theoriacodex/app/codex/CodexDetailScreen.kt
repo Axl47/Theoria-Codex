@@ -77,6 +77,7 @@ import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -144,13 +145,16 @@ fun CodexDetailScreen(
     val overlays = remember { CodexDetailOverlays() }
     var editSelection by rememberCodexEditSelection(posts)
     val gridState = rememberRetainedFeedGridState("codex-detail:$codexId")
-    val sourceOptions = remember(posts, availableSources) { codexSearchSourceOptions(posts, availableSources).map(CodexSearchSourceOption::source) }
+    val optionPosts = smart?.library ?: posts
+    val sourceOptions = remember(optionPosts, availableSources) {
+        codexSearchSourceOptions(optionPosts, availableSources).map(CodexSearchSourceOption::source)
+    }
     val supportsLanguage = remember(sourceOptions) { supportsCodexLanguageFilter(sourceOptions.toSet()) }
     val supportsFullColor = remember(sourceOptions) { supportsCodexFullColorFilter(sourceOptions.toSet()) }
     val filters = remember(fabRestoreState) { fabRestoreState.savedCollectionFilters() }
     val tagFilter = rememberCodexTagFilter(
         codexId, posts.takeUnless { loading && it.isEmpty() }, predictedTags, "Search ${codexName.orEmpty()}".trim(), editSelection.active,
-        tagSheetRequested, smart?.tagSelection(), onTagSheetRequestHandled,
+        tagSheetRequested, smart?.tagSelection(LocalCodexCreatorAliases.current), onTagSheetRequestHandled,
     )
     val feed = rememberCodexDetailFeed(codexId, posts, filters, durations, related, sortMode, tagFilter.index, tagFilter.selected)
     val applyFilters = { updated: CodexCollectionFilters -> onFabRestoreStateChange(fabRestoreState.withCollectionFilters(updated)) }
@@ -195,7 +199,7 @@ fun CodexDetailScreen(
         onGoToSearch, onToggleLike, onSavePostToDevice, { onAddPostsToAnotherCodex(listOf(it)) },
         { post: Post -> onRemovePosts(listOf(post)) }.takeIf { canRemove }, related?.let { shelf -> shelf.controller::show },
     )
-    CodexPostOverlays(overlays, sheetActions, smartEntries, predictedTags)
+    CodexPostOverlays(overlays, sheetActions, smartEntries.takeIf { customHeader == null }, predictedTags)
 }
 
 private fun CodexSmartMode?.resetView(view: FeedFabRestoreState, sortMode: CodexSortMode): FeedFabRestoreState =
@@ -263,7 +267,7 @@ private fun CodexDetailBody(
             codexId, codexName, posts, feed.visiblePosts, filtersActive || customFiltersActive, editSelection, headerActions,
             onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts,
         )
-        if ((posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty()) && !editSelection.active) CodexDetailChipRow(chips)
+        if ((posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty() || chips.actionChips.isNotEmpty()) && !editSelection.active) CodexDetailChipRow(chips)
         val cards = rememberFeedCardEnvironment(
             pixivUgoiraClient, likedPostIds, feed.durations.knownDurationMsByPostId, durations, onToggleLike,
             newPostIds = newPostIds,
@@ -355,10 +359,14 @@ private fun FeedFabRestoreState.withViewDefaults() = FeedFabRestoreState().let {
     copy(durationMinBucket = defaults.durationMinBucket, durationMaxBucket = defaults.durationMaxBucket)
 }
 
-private fun CodexSmartMode.tagSelection(): CodexTagSelection = CodexTagSelection(rule?.tags.orEmpty()) { next ->
-    val current = rule?.tags.orEmpty()
-    (current - next.toSet()).forEach { onEdit(SmartRuleEdit.RemoveTag(it)) }
-    (next - current.toSet()).forEach { onEdit(SmartRuleEdit.AddTag(it)) }
+private fun CodexSmartMode.tagSelection(aliases: List<List<CreatorProfile>>): CodexTagSelection {
+    val stored = rule?.tags.orEmpty()
+    val shown = stored.map(aliases::currentTagKey).distinct()
+    return CodexTagSelection(shown) { next ->
+        val removed = shown - next.toSet()
+        stored.filter { aliases.currentTagKey(it) in removed }.forEach { onEdit(SmartRuleEdit.RemoveTag(it)) }
+        (next - shown.toSet()).forEach { onEdit(SmartRuleEdit.AddTag(it)) }
+    }
 }
 
 private fun CodexSmartMode.lookAlikeChip(): CodexActionChip? = rule?.lookAlike?.let {

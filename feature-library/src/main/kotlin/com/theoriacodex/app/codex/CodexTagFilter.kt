@@ -54,8 +54,10 @@ internal class CodexTagIndex(val source: CodexSourceTags, private val predicted:
 
     fun label(key: String): String = dictionary.id(key)?.let(dictionary::label) ?: key
 
-    fun missing(selected: Collection<String>): List<CodexTag> =
-        selected.distinct().filter { dictionary.id(it) == null }.map { key -> CodexTag(key, key, 0) }
+    fun missing(selected: Collection<String>): List<CodexTag> {
+        val listed = tags.mapTo(HashSet(), CodexTag::key)
+        return selected.distinct().filter { it !in listed }.map { key -> CodexTag(label(key), key, 0) }
+    }
 
     fun filter(candidates: List<Post>, selected: Collection<String>): List<Post> {
         if (selected.isEmpty()) return candidates

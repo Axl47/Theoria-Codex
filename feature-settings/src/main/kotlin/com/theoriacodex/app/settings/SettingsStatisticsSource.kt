@@ -61,11 +61,11 @@ class SettingsStatisticsSource(
     }
 
     private fun observeProfiles(profiles: Flow<List<RecommendationProfile>>): Flow<List<ProfileStatistics>> {
-        val owned = combine(codexRepository.holdingCodices(), profiles, ::Pair).flatMapLatest { (codices, known) ->
+        val owned = combine(codexRepository.observeCodices().distinctUntilChanged(), profiles, ::Pair).flatMapLatest { (codices, known) ->
             if (known.isEmpty()) return@flatMapLatest flowOf(emptyList())
             combine(known.map { profile ->
                 val profileCodices = codices.filter { codexBelongsToProfile(it.codexId, profile.profileId) }
-                codexRepository.observeSavedPostIds(profileCodices.mapTo(linkedSetOf(), Codex::codexId))
+                codexRepository.observeSavedPostIds(profileCodices.holdingIds())
                     .map { savedPostIds -> OwnedProfileContent(profile, profileCodices, savedPostIds) }
             }) { it.toList() }
         }
@@ -100,14 +100,14 @@ class SettingsStatisticsSource(
     )).distinctBy(Codex::codexId)
 
     private fun observeProfileContent(profileId: String): Flow<SettingsStatisticsContent> {
-        return codexRepository.holdingCodices().flatMapLatest { allCodices ->
+        return codexRepository.observeCodices().distinctUntilChanged().flatMapLatest { allCodices ->
             val visibleCodices = allCodices.filter { codex ->
                 codexBelongsToProfile(codex.codexId, profileId)
             }
             if (visibleCodices.isEmpty()) {
                 flowOf(SettingsStatisticsContent())
             } else {
-                codexRepository.observeLibraryPosts(visibleCodices.mapTo(linkedSetOf()) { it.codexId })
+                codexRepository.observeLibraryPosts(visibleCodices.holdingIds())
                     .map { SettingsStatisticsContent(visibleCodices, it) }
             }
         }
@@ -134,5 +134,4 @@ private data class SettingsStatisticsContent(
     val posts: List<Post> = emptyList(),
 )
 
-private fun CodexRepository.holdingCodices(): Flow<List<Codex>> =
-    observeCodices().map { codices -> codices.filter { ProfileLibraryIds.holdsItems(it.codexId) } }.distinctUntilChanged()
+private fun List<Codex>.holdingIds(): Set<String> = mapNotNullTo(linkedSetOf()) { codex -> codex.codexId.takeIf(ProfileLibraryIds::holdsItems) }

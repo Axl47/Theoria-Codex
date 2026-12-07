@@ -88,7 +88,7 @@ class CodexCollectionSource(
         members.summaries(profileId).map { summaries ->
             val thumbnails = storageDirectory.resolve("cache/thumbnails").listFiles().orEmpty().toList()
             CodexCollectionPresentation(
-                itemCounts = summaries.mapNotNull { (id, summary) -> summary.count?.let { id to it } }.toMap(),
+                itemCounts = summaries.mapValues { (_, summary) -> summary.count },
                 coverCandidates = summaries.mapValues { (_, summary) -> resolveCodexCoverCandidates(storageDirectory, summary.coverPosts, thumbnails) },
             )
         }.flowOn(dispatcher)

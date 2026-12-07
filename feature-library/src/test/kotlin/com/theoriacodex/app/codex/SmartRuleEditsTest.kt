@@ -32,6 +32,13 @@ class SmartRuleEditsTest {
         assertEquals(listOf("cat"), edits.shown(updated)?.tags)
     }
 
+    @Test fun `an acknowledged edit is never reapplied when the stored rule later returns to its old value (ADR 0257)`() = runTest {
+        val edits = SmartRuleEdits()
+        edits.send(stored, SmartRuleEdit.AddTag("cat")) { true }
+        assertEquals(listOf("fox", "cat"), edits.shown(SmartRule.Readable(SmartCodexRule(tags = listOf("fox", "cat"))))?.tags)
+        assertEquals(listOf("fox"), edits.shown(SmartRule.Readable(SmartCodexRule(tags = listOf("fox"))))?.tags)
+    }
+
     @Test fun `a failed write drops its edit and reports the failure`() = runTest {
         val edits = SmartRuleEdits()
         assertFalse(edits.send(stored, SmartRuleEdit.AddTag("cat")) { error("disk full") })

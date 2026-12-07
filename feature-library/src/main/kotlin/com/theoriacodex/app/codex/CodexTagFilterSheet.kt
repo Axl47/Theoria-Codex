@@ -42,7 +42,7 @@ internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> U
     var text by rememberSaveable { mutableStateOf("") }
     val normalized = text.normalizedTagFilterText()
     val tags = remember(filter.index, filter.selected) { filter.tags }
-    val shown = remember(tags, normalized) { if (normalized.isEmpty()) tags else tags.filter { normalized in it.key } }
+    val shown = remember(tags, normalized) { if (normalized.isEmpty()) tags else tags.filter { normalized in it.key || normalized in it.tag.normalizedTagFilterText() } }
     val focus = remember { FocusRequester() }
     ExpandedBottomSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
