@@ -76,6 +76,7 @@ class ForYouDeckViewModel(
     private val playing = MutableStateFlow<ForYouLevel?>(null)
 
     val playRequest: StateFlow<ForYouLevel?> = playing.asStateFlow()
+    private var playArmed = false
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
@@ -334,13 +335,21 @@ class ForYouDeckViewModel(
                 spec == null -> messageChannel.trySend("Couldn't open ${label ?: request.name()}")
                 else -> {
                     val level = push(request, spec, label ?: spec.label, carried = from.deck.state.value.current?.takeIf { !grid && it.id == carry?.id })
-                    if (play) playing.value = level
+                    if (play && playArmed) playing.value = level
                 }
             }
         }
     }
 
-    fun playLane(laneId: String) = focusLane(laneId, play = true)
+    fun playLane(laneId: String) {
+        playArmed = true
+        focusLane(laneId, play = true)
+    }
+
+    fun dropPlay() {
+        playArmed = false
+        playing.value = null
+    }
 
     fun takePlay(level: ForYouLevel): Boolean = playing.compareAndSet(level, null)
 

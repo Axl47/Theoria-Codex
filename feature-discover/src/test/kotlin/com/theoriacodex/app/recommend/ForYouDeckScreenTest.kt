@@ -62,6 +62,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -335,6 +336,24 @@ class ForYouDeckScreenTest {
             assertEquals(null, owner.playRequest.value)
             owner.popTo(0)
             assertFalse(owns())
+        }
+    }
+
+    @Test fun `a lane Play still loading when the deck leaves the screen never plays`() {
+        trails.tag = listOf(testPost(DECK_SOURCE, "t-1"))
+        val owner = render()
+        val current = compose.runOnIdle { checkNotNull(owner.levels.value.single().deck.state.value.current).id }
+        val lane = compose.runOnIdle { owner.originOf(current) as DeckOrigin.Lane }
+        val gate = CompletableDeferred<Unit>().also { trails.gate = it }
+        compose.runOnIdle {
+            owner.playLane(lane.laneId)
+            owner.dropPlay()
+            gate.complete(Unit)
+        }
+        compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").assertTextEquals(lane.label)
+        compose.runOnIdle {
+            assertEquals(null, owner.playRequest.value)
+            assertTrue(played.isEmpty())
         }
     }
 

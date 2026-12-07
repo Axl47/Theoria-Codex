@@ -201,6 +201,7 @@ private fun TheoriaShell.openForYouPost(level: ForYouLevel, post: PostId, scroll
 }
 
 private fun TheoriaShell.playForYouPost(level: ForYouLevel, post: PostId, owns: () -> Boolean) {
+    if (navigation.homeTabRoute != TopLevelDestination.ForYou.route || navController.currentDestination?.route != AppRoute.Home) return
     val origin = channelOrigin()
     channelStart.launchReplacing { launchForYouPost(level, post, 0, ViewerChannelStart { owns() && origin() }) }
 }

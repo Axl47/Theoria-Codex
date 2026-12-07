@@ -2,6 +2,7 @@ package com.theoriacodex.app.recommend
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ internal fun ForYouLaneChip(
 @Composable
 internal fun ForYouPlayEffect(owner: ForYouDeckViewModel, onPlayPost: ForYouPlayPost) {
     val play by owner.playRequest.collectAsStateWithLifecycle()
+    DisposableEffect(owner) { onDispose { owner.dropPlay() } }
     LaunchedEffect(play) {
         val level = play ?: return@LaunchedEffect
         try {
