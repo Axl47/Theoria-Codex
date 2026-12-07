@@ -187,7 +187,9 @@ object SearchStateReducer {
     fun play(state: SearchUiState, action: SearchAction.PlayResults): SearchReduction {
         val cleared = state.copy(playRequestId = null)
         val first = action.visibleResults.firstOrNull()
-        if (state.playRequestId != state.execution.lastCompletedRequestId || first == null) return SearchReduction(cleared)
+        val requestId = state.playRequestId ?: return SearchReduction(cleared)
+        val completed = state.execution.lastCompletedRequestId?.let { it >= requestId } == true
+        if (!completed || state.playWaiting || first == null) return SearchReduction(cleared)
         return reduce(cleared, SearchAction.OpenResult(first.id, action.visibleResults, 0, action.visibilityFilters, startsChannel = true))
     }
 
@@ -226,6 +228,7 @@ object SearchStateReducer {
         val page = change.request.isPage
         return SearchReduction(
             state.copy(
+                playRequestId = state.playRequestId.takeIf { page },
                 content = state.content.copy(error = null),
                 execution = state.execution.copy(
                     request = change.request,

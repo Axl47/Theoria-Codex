@@ -158,23 +158,28 @@ class SearchStateContractTest {
     }
 
     @Test
-    fun `Play opens the first visible result of its own request once, and nothing when the request was replaced or found nothing`() {
+    fun `Play opens the first visible result of its own request once, and nothing when the request was replaced, never armed or found nothing`() {
         val first = post("first")
         val second = post("second")
         val done = SearchUiState(playRequestId = 7L, execution = SearchExecutionUiState(lastCompletedRequestId = 7L))
         val waiting = SearchUiState(playRequestId = 7L, execution = SearchExecutionUiState(request = SearchRequest(7L, SearchRequestKind.REPLACE, emptySearchQuery())))
+        fun begin(state: SearchUiState, kind: SearchRequestKind) = SearchStateReducer.reduce(state, SearchStateChange.BeginRequest(SearchRequest(8L, kind, emptySearchQuery()))).state
+        fun play(state: SearchUiState, posts: List<Post> = listOf(first, second)) = SearchStateReducer.play(state, SearchAction.PlayResults(posts, SearchVisibilityFilters()))
 
-        val played = SearchStateReducer.play(done, SearchAction.PlayResults(listOf(first, second), SearchVisibilityFilters()))
-        val replaced = SearchStateReducer.play(done.copy(execution = SearchExecutionUiState(lastCompletedRequestId = 8L)), SearchAction.PlayResults(listOf(first), SearchVisibilityFilters()))
-        val empty = SearchStateReducer.play(done, SearchAction.PlayResults(emptyList(), SearchVisibilityFilters()))
+        val played = play(done)
+        val pageAfter = play(begin(done, SearchRequestKind.PAGE).copy(execution = SearchExecutionUiState(lastCompletedRequestId = 8L)))
+        val replaced = play(begin(done, SearchRequestKind.REPLACE))
+        val unarmed = play(SearchUiState())
+        val empty = play(done, emptyList())
         val manual = SearchStateReducer.reduce(waiting, SearchAction.OpenResult(second.id, listOf(first, second), 0))
 
         val effect = played.effects.single() as SearchEffect.OpenViewer
         assertTrue(effect.startsChannel)
         assertEquals(0, effect.context.startIndex)
+        assertTrue("a later page of the same search keeps the Play", (pageAfter.effects.single() as SearchEffect.OpenViewer).startsChannel)
         assertTrue(waiting.playWaiting)
-        assertEquals(listOf(null, null, null, null), listOf(played, replaced, empty, manual).map { it.state.playRequestId })
-        assertTrue(replaced.effects.isEmpty() && empty.effects.isEmpty())
+        assertEquals(listOf(null, null, null, null, null), listOf(played, replaced, unarmed, empty, manual).map { it.state.playRequestId })
+        assertTrue(replaced.effects.isEmpty() && unarmed.effects.isEmpty() && empty.effects.isEmpty())
         assertFalse((manual.effects.single() as SearchEffect.OpenViewer).startsChannel)
     }
 
