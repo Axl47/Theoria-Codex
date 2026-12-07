@@ -1,9 +1,7 @@
 package com.theoriacodex.app.vision
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
+import android.graphics.Color
 import java.io.File
 
 interface ClipImageModel : AutoCloseable {
@@ -33,26 +31,16 @@ class ClipTextEncoder(modelFile: File, mergesFile: File, threads: Int = WdTagger
 }
 
 internal class ClipPreprocessor {
-    private val square = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
-    private val canvas = Canvas(square)
-    private val pixels = IntArray(SIDE * SIDE)
+    private val square = SquarePicture(SIDE, SquarePicture.Fit.COVER, Color.BLACK)
     private val input = FloatArray(3 * SIDE * SIDE)
 
     fun input(picture: Bitmap): FloatArray {
-        val scale = SIDE / minOf(picture.width, picture.height).toFloat()
-        val width = picture.width * scale
-        val height = picture.height * scale
-        val left = (SIDE - width) / 2f
-        val top = (SIDE - height) / 2f
-        canvas.drawBitmap(picture, null, RectF(left, top, left + width, top + height), FILTER)
-        square.getPixels(pixels, 0, SIDE, 0, 0, SIDE, SIDE)
-        argbToNormalizedRgbPlanes(pixels, input)
+        argbToNormalizedRgbPlanes(square.pixels(picture), input)
         return input
     }
 
     companion object {
         const val SIDE = 224
-        private val FILTER = Paint(Paint.FILTER_BITMAP_FLAG)
     }
 }
 
