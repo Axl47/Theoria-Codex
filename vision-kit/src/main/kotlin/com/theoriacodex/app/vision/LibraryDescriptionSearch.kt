@@ -23,14 +23,13 @@ import kotlinx.coroutines.withContext
 class LibraryDescriptionSearch(
     private val store: VisualModelStore,
     private val vectors: DescriptionVectorRepository,
-    private val tags: () -> PredictedTagIndex,
+    private val tags: suspend () -> PredictedTagIndex,
     scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val pageSize: Int = PAGE_SIZE,
     openModel: (model: File, merges: File) -> ClipTextModel = ::ClipTextEncoder,
 ) : DescriptionSearch {
-    override val ready: StateFlow<Boolean> =
-        store.states.map { it == ModelState.Ready }.stateIn(scope, SharingStarted.Eagerly, store.states.value == ModelState.Ready)
+    override val ready: StateFlow<Boolean> = store.ready
 
     private val holder = ModelHolder(scope) { openModel(store.file(VisualModelSpec.CLIP_TEXT), store.file(VisualModelSpec.CLIP_MERGES)) }
 
@@ -40,11 +39,11 @@ class LibraryDescriptionSearch(
             .getOrElse { error -> return@withContext unreadable(error, installation) }
         val query = PictureVector.of(PictureEmbedding.encode(embedding)) ?: return@withContext PhraseRank.Failed
         val tagTerm = DescriptionRanking.tagTerm(phrase, tags())
+        val notSearched = vectors.undescribed(scope, installation.modelId)
         val cosines = runCatchingPreservingCancellation { cosines(query, scope, installation.modelId) }.getOrElse { error ->
             Diagnostics.report("vision", "The description index could not be read", error)
             return@withContext PhraseRank.Failed
         }
-        val notSearched = vectors.undescribed(scope, installation.modelId)
         if (store.installation.value != installation) return@withContext PhraseRank.Unavailable
         PhraseRank.Ranked(DescriptionRanking.scores(cosines, tagTerm), DescriptionRanking.shown(cosines.size), notSearched)
     }

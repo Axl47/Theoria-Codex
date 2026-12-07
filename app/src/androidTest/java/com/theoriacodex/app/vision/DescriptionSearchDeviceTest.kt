@@ -13,7 +13,6 @@ import com.theoriacodex.app.codex.PhraseSearch
 import com.theoriacodex.app.viewer.BenchMediaServer
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomDescriptionVectorRepository
-import com.theoriacodex.data.android.room.RoomVisualSignatureRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.domain.model.ImageRef
@@ -77,7 +76,7 @@ class DescriptionSearchDeviceTest {
             index = DescriptionIndex(store, vectors, Stills(), scope)
             store.download()
             assertEquals(ModelState.Ready, withTimeout(TIMEOUT_MS) { store.states.first { it == ModelState.Ready || it is ModelState.Failed } })
-            assertFalse(LibraryVisionBackfill(absentTagger(), RoomVisualSignatureRepository(database), hot = { false }).drain(index))
+            assertFalse(StillDrain(hot = { false }).drain(index))
             val search = LibraryDescriptionSearch(store, vectors, { PredictedTagIndex.Empty }, scope)
             val online = listOf("red", "blue").map { search.rank("$it fabric", library) }
             server.close()
@@ -123,11 +122,6 @@ class DescriptionSearchDeviceTest {
             val bytes = File(served, file.name).readBytes()
             ModelFile(file.name, bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
         }
-    }
-
-    private fun absentTagger(): PictureTagger {
-        val wd = VisualModelStore(VisualModelSpec.wdVitTaggerV3("http://127.0.0.1:9/"), File(installed, "wd"), OkHttpClient(), scope) { }
-        return PictureTagger(wd, RoomVisualSignatureRepository(database), Stills(), scope)
     }
 
     private inner class Stills : PictureSource {

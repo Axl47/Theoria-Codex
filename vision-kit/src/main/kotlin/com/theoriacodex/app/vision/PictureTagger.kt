@@ -64,12 +64,17 @@ class PictureTagger(
 
     val modelId: String get() = store.id
 
-    override val ready: StateFlow<Boolean> =
-        store.states.map { it == ModelState.Ready }.stateIn(scope, SharingStarted.Eagerly, store.states.value == ModelState.Ready)
+    override val ready: StateFlow<Boolean> = store.ready
 
     override val library: StateFlow<PredictedTagIndex> = ready.flatMapLatest { ready ->
         if (!ready) flowOf(PredictedTagIndex.Empty) else combine(stored(), flow { emit(baseRates()) }, ::PredictedTagIndex)
     }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, PredictedTagIndex.Empty)
+
+    suspend fun loadedLibrary(): PredictedTagIndex {
+        val current = library.value
+        if (!ready.value || current !== PredictedTagIndex.Empty) return current
+        return PredictedTagIndex(signatures.predictedTags(store.id), baseRates())
+    }
 
     override fun known(id: PostId): List<PredictedTag>? {
         if (!ready.value) return null
@@ -220,7 +225,7 @@ class PictureTagger(
                 holder.release()
                 store.intact(installation)
             }
-            if (error is ModelLoadFailed || vocabulary == null || !ready.value) PictureResult.Unavailable else PictureResult.Unanalysable
+            if (error is ModelLoadFailed || error is ModelExhausted || vocabulary == null || !ready.value) PictureResult.Unavailable else PictureResult.Unanalysable
         }
     }
 

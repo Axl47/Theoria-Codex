@@ -6,11 +6,7 @@ import com.theoriacodex.data.repository.DescriptionRow
 import com.theoriacodex.data.repository.DescriptionVector
 import com.theoriacodex.data.repository.DescriptionVectorRepository
 import com.theoriacodex.data.repository.SignaturePage
-import com.theoriacodex.data.repository.PictureVision
 import com.theoriacodex.data.repository.VisionCommit
-import com.theoriacodex.data.repository.VisionProgress
-import com.theoriacodex.data.repository.VisualSignatureRepository
-import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -52,13 +48,14 @@ class DescriptionIndexTest {
 
     private class Vectors(private val library: List<Post>) : DescriptionVectorRepository {
         val stored = LinkedHashMap<PostId, ByteArray?>()
+        val resting = mutableListOf<PostId>()
 
         override suspend fun putDescriptions(entries: List<DescriptionVector>) {
             entries.forEach { stored[it.postId] = it.embedding }
         }
 
         override suspend fun libraryPostsWithoutDescription(modelId: String, limit: Int, skip: Int): List<Post> =
-            library.filter { it.id !in stored }.drop(skip).take(limit)
+            library.filter { it.id !in stored && it.id !in resting }.drop(skip).take(limit)
 
         override suspend fun descriptions(scope: LibraryScope, modelId: String, afterRowId: Long, limit: Int): SignaturePage<DescriptionRow> =
             error("not read while indexing")
@@ -109,19 +106,20 @@ class DescriptionIndexTest {
     private fun picture(side: Int) = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
 
     @Test
-    fun `an unreachable preview first in the Library does not stop the pass, and is left for the next run`() = runBlocking {
+    fun `an unreachable preview first in the Library does not stop the pass, is stamped as failed, and is left for the next run`() = runBlocking {
         val posts = listOf(post("dead")) + List(12) { post("p$it") } + post("blank")
         val vectors = Vectors(posts)
         val index = DescriptionIndex(
             readyStore(), vectors, Pictures(still = { if (it.id.sourcePostId == "dead") null else picture(4) }, hasStill = { it.id.sourcePostId != "blank" }),
-            scope, openModel = { Embedder() },
+            scope, vectors.resting::addAll, openModel = { Embedder() },
         )
 
-        assertFalse(LibraryVisionBackfill(dummyTagger(), NoSignatures, hot = { false }).drain(index))
+        assertFalse(StillDrain(hot = { false }).drain(index))
+        assertEquals(listOf(post("dead").id), vectors.resting)
 
         assertEquals((posts - post("dead")).map(Post::id).toSet(), vectors.stored.keys)
         assertNull(vectors.stored.getValue(post("blank").id))
-        assertEquals(listOf("dead"), vectors.libraryPostsWithoutDescription("m", 10, 0).map { it.id.sourcePostId })
+        assertEquals(emptyList<Post>(), vectors.libraryPostsWithoutDescription("m", 10, 0))
     }
 
     @Test
@@ -137,7 +135,7 @@ class DescriptionIndexTest {
             Embedder { embedding.complete(Unit); runBlocking { release.await() } }
         })
 
-        val pass = scope.async { LibraryVisionBackfill(dummyTagger(), NoSignatures, hot = { false }).drain(index) }
+        val pass = scope.async { StillDrain(hot = { false }).drain(index) }
         embedding.await()
         val deleting = scope.async { store.delete() }
         release.complete(Unit)
@@ -147,24 +145,4 @@ class DescriptionIndexTest {
         assertEquals(emptyMap<PostId, ByteArray?>(), vectors.stored)
         assertEquals(ModelState.Absent, store.states.value)
     }
-
-    private object NoSignatures : VisualSignatureRepository {
-        override fun observePictureHashes(): Flow<Map<PostId, Long>> = flowOf(emptyMap())
-        override suspend fun putHashes(hashes: Map<PostId, Long?>) = Unit
-        override suspend fun failPreviews(postIds: Collection<PostId>) = error("the description pass never stamps previews")
-        override suspend fun libraryPostsWithoutSignature(limit: Int, skip: Int): List<Post> = emptyList()
-        override suspend fun putVision(entries: List<PictureVision>) = Unit
-        override suspend fun libraryPostsWithoutVision(modelId: String, limit: Int, skip: Int): List<Post> = emptyList()
-        override suspend fun libraryPostsAwaitingFrames(modelId: String, limit: Int, skip: Int): List<Post> = emptyList()
-        override suspend fun failFrames(postId: PostId, modelId: String, permanently: Boolean) = Unit
-        override suspend fun unwantFrames(postIds: List<PostId>, modelId: String) = Unit
-        override fun observeVisionChanges(): Flow<Unit> = flowOf(Unit)
-        override suspend fun predictedTags(modelId: String): Map<PostId, List<PredictedTag>> = emptyMap()
-        override fun observeVisionProgress(modelId: String): Flow<VisionProgress> = flowOf(VisionProgress(0, 0, 0))
-        override fun observeLibraryTotal(): Flow<Int> = flowOf(0)
-        override suspend fun clearVision() = Unit
-    }
-
-    private fun dummyTagger(): PictureTagger =
-        PictureTagger(VisualModelStore(VisualModelSpec.wdVitTaggerV3("https://models.test/"), folder.newFolder(), OkHttpClient(), scope) { }, NoSignatures, Pictures({ null }), scope)
 }

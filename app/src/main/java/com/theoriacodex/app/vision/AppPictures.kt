@@ -23,6 +23,8 @@ import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.DescriptionProgress
 import com.theoriacodex.data.repository.DescriptionVectorRepository
 import com.theoriacodex.domain.diagnostics.Diagnostics
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
@@ -55,12 +57,12 @@ class AppPictures(
         val tagsLeft = try {
             tags.drain()
         } finally {
-            tagger.release()
+            withContext(NonCancellable) { tagger.release() }
         }
         val descriptionsLeft = try {
-            tags.drain(descriptions)
+            tags.stills.drain(descriptions)
         } finally {
-            descriptions.release()
+            withContext(NonCancellable) { descriptions.release() }
         }
         return tagsLeft || descriptionsLeft || held
     }
@@ -105,8 +107,8 @@ fun <S> appPictures(
         descriptionSearch.release()
         descriptions.forget()
     }
-    descriptions = DescriptionIndex(descriptionModel, vectors, pictures, scope)
-    descriptionSearch = LibraryDescriptionSearch(descriptionModel, vectors, { tagger.library.value }, scope)
+    descriptions = DescriptionIndex(descriptionModel, vectors, pictures, scope, signatures::failPreviews)
+    descriptionSearch = LibraryDescriptionSearch(descriptionModel, vectors, tagger::loadedLibrary, scope)
     scope.launch {
         runCatchingPreservingCancellation { descriptions.reconcile() }
             .onFailure { Diagnostics.report("vision", "Old description vectors could not be removed", it) }

@@ -41,6 +41,33 @@ class ModelHolderTest {
         ModelHolder<PictureModel>(CoroutineScope(StandardTestDispatcher(testScheduler)), idleMs = IDLE, open = counting::open)
 
     @Test
+    fun `a reused model that fails on a picture is replaced and tried once more, and a failure on the fresh one reaches the caller (ADR 0261)`() = runTest {
+        val counting = Counting()
+        val holder = holder(counting)
+        holder.use { }
+        var calls = 0
+
+        holder.use { if (calls++ == 0) error("broken session") }
+        val fresh = runCatching { holder.use { error("unreadable picture") } }
+
+        assertEquals(2, calls)
+        assertEquals(3, counting.opens.get())
+        assertEquals(2, counting.closes.get())
+        assertEquals("unreadable picture", fresh.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `running out of memory closes the model and reports it as model-wide (ADR 0261)`() = runTest {
+        val counting = Counting()
+        val holder = holder(counting)
+
+        val failure = runCatching { holder.use { throw OutOfMemoryError("full") } }.exceptionOrNull()
+
+        assertEquals(true, failure is ModelExhausted)
+        assertEquals(1, counting.closes.get())
+    }
+
+    @Test
     fun `loads once for consecutive uses and closes after the idle delay (ADR 0096)`() = runTest {
         val counting = Counting()
         val holder = holder(counting)

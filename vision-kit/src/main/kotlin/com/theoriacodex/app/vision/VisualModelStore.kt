@@ -16,7 +16,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -86,6 +91,7 @@ class VisualModelStore(
     val totalBytes: Long get() = spec.totalBytes
     val states: StateFlow<ModelState> = state.asStateFlow()
     val installation: StateFlow<Installation?> = current.asStateFlow()
+    val ready: StateFlow<Boolean> = state.map { it == ModelState.Ready }.stateIn(scope, SharingStarted.Eagerly, state.value == ModelState.Ready)
 
     fun file(file: ModelFile): File = File(directory, file.name)
 
@@ -121,8 +127,13 @@ class VisualModelStore(
 
     private suspend fun remove(final: ModelState) {
         settle(ModelState.Absent)
+        val discarded = File(directory.parentFile, "${directory.name}.removed")
+        withContext(Dispatchers.IO) {
+            discarded.deleteRecursively()
+            if (!directory.renameTo(discarded)) directory.deleteRecursively()
+        }
         onDeleted()
-        withContext(Dispatchers.IO) { directory.deleteRecursively() }
+        withContext(Dispatchers.IO) { discarded.deleteRecursively() }
         settle(final)
     }
 
@@ -139,6 +150,10 @@ class VisualModelStore(
                 if (!file(file).isFile) fetch(file) { done -> state.value = ModelState.Downloading(before + done, spec.totalBytes) }
                 before += file.bytes
             }
+        }
+        if (!currentCoroutineContext().isActive) {
+            directory.deleteRecursively()
+            return
         }
         settle(
             outcome.fold(

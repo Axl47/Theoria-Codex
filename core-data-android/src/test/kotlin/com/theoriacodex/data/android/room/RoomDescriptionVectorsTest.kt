@@ -31,7 +31,7 @@ class RoomDescriptionVectorsTest {
 
     @After fun close() = database.close()
 
-    @Test fun `posts still to describe are every Library post without a row for this model, except recently failed previews`() = runTest {
+    @Test fun `posts still to describe are every Library post without a row for this model, except recently failed previews, which are not counted as waiting either`() = runTest {
         library.ensureCodex("mine", "Mine")
         library.addItems("mine", listOf("done", "unanalysable", "old-model", "failed", "fresh").map(::post))
         library.toggleLikeAndSyncSystemCodex("other", "likes-other", "Likes", post("their-like"), emptyList())
@@ -42,6 +42,7 @@ class RoomDescriptionVectorsTest {
 
         assertEquals(setOf("old-model", "fresh", "their-like"), missing.toSet())
         assertEquals(1, vectors.libraryPostsWithoutDescription("m2", limit = 10, skip = 2).size)
+        assertEquals(2, vectors.undescribed(LibraryScope("me", setOf("mine")), "m2"))
     }
 
     @Test fun `a profile reads only its own Library's vectors for this model, page by page, and counts what is not described yet`() = runTest {

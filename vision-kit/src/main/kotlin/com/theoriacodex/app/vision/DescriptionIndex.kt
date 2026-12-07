@@ -21,13 +21,13 @@ class DescriptionIndex(
     private val vectors: DescriptionVectorRepository,
     private val pictures: PictureSource,
     scope: CoroutineScope,
+    private val failPreviews: suspend (Collection<PostId>) -> Unit = {},
     openModel: (File) -> ClipImageModel = ::ClipImageEncoder,
 ) : PictureIndex {
     private val holder = ModelHolder(scope) { openModel(store.file(VisualModelSpec.CLIP_IMAGE)) }
     private val commits = Mutex()
 
-    override val ready: StateFlow<Boolean> =
-        store.states.map { it == ModelState.Ready }.stateIn(scope, SharingStarted.Eagerly, store.states.value == ModelState.Ready)
+    override val ready: StateFlow<Boolean> = store.ready
 
     override suspend fun pending(limit: Int, skip: Int): List<Post> = vectors.libraryPostsWithoutDescription(store.id, limit, skip)
 
@@ -39,6 +39,7 @@ class DescriptionIndex(
             PictureResult.Analysed(emptyList(), PictureEmbedding.encode(holder.use { it.embed(picture) }))
         }.getOrElse { error ->
             Diagnostics.report("vision", "The description model could not read a picture", error)
+            if (error is ModelExhausted) return PictureResult.Unavailable
             if (error !is ModelLoadFailed) return PictureResult.Unanalysable
             holder.release()
             store.intact(installation)
@@ -46,7 +47,10 @@ class DescriptionIndex(
         }
     }
 
-    override suspend fun unreachable(posts: List<PostId>): Boolean = false
+    override suspend fun unreachable(posts: List<PostId>): Boolean {
+        failPreviews(posts)
+        return true
+    }
 
     @OptIn(VisionCommit::class)
     override suspend fun store(results: Map<Post, PictureResult>): Boolean = commits.withLock {

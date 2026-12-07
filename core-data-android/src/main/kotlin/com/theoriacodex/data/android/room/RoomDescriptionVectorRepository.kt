@@ -46,7 +46,7 @@ class RoomDescriptionVectorRepository(
         }
 
     override suspend fun undescribed(scope: LibraryScope, modelId: String): Int =
-        withContext(Dispatchers.IO) { dao.undescribed(scope.profileId, scope.codexIds.toList(), modelId) }
+        withContext(Dispatchers.IO) { dao.undescribed(scope.profileId, scope.codexIds.toList(), modelId, clock() - PREVIEW_RETRY_MS) }
 
     override fun observeDescriptionProgress(modelId: String): Flow<DescriptionProgress> =
         dao.observeProgress(modelId).map { DescriptionProgress(it.searchable, it.unanalysable, it.total) }.distinctUntilChanged()

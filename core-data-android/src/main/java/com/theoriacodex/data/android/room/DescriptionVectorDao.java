@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.Flow;
 
 @Dao
 interface DescriptionVectorDao {
+    String PREVIEW_RESTING = "AND NOT EXISTS (SELECT 1 FROM post_visual_signatures AS signature WHERE signature.source = posts.source "
+            + "AND signature.source_post_id = posts.source_post_id AND signature.preview_failed_at_epoch_ms > :failedSinceEpochMs) ";
+
     @Query("INSERT INTO post_description_vectors (source, source_post_id, model_id, embedding, indexed_at_epoch_ms) "
             + "SELECT :source, :sourcePostId, :modelId, :embedding, :indexedAtEpochMs WHERE EXISTS "
             + "(SELECT 1 FROM posts WHERE source = :source AND source_post_id = :sourcePostId) "
@@ -19,8 +22,7 @@ interface DescriptionVectorDao {
 
     @Query("SELECT posts.* FROM posts WHERE NOT EXISTS (SELECT 1 FROM post_description_vectors AS vector "
             + "WHERE vector.source = posts.source AND vector.source_post_id = posts.source_post_id AND vector.model_id = :modelId) "
-            + "AND NOT EXISTS (SELECT 1 FROM post_visual_signatures AS signature WHERE signature.source = posts.source "
-            + "AND signature.source_post_id = posts.source_post_id AND signature.preview_failed_at_epoch_ms > :failedSinceEpochMs) "
+            + PREVIEW_RESTING
             + "AND (EXISTS (SELECT 1 FROM codex_items WHERE codex_items.source = posts.source "
             + "AND codex_items.source_post_id = posts.source_post_id) "
             + "OR EXISTS (SELECT 1 FROM liked_posts WHERE liked_posts.source = posts.source "
@@ -40,11 +42,12 @@ interface DescriptionVectorDao {
 
     @Query("SELECT COUNT(*) FROM posts WHERE NOT EXISTS (SELECT 1 FROM post_description_vectors AS vector "
             + "WHERE vector.source = posts.source AND vector.source_post_id = posts.source_post_id AND vector.model_id = :modelId) "
+            + PREVIEW_RESTING
             + "AND (EXISTS (SELECT 1 FROM codex_items WHERE codex_items.source = posts.source "
             + "AND codex_items.source_post_id = posts.source_post_id AND +codex_items.codex_id IN (:codexIds)) "
             + "OR EXISTS (SELECT 1 FROM liked_posts WHERE liked_posts.profile_id = :profileId "
             + "AND liked_posts.source = posts.source AND liked_posts.source_post_id = posts.source_post_id))")
-    int undescribed(String profileId, List<String> codexIds, String modelId);
+    int undescribed(String profileId, List<String> codexIds, String modelId, long failedSinceEpochMs);
 
     @Query("SELECT COALESCE(SUM(vector.embedding IS NOT NULL), 0) AS searchable, "
             + "COALESCE(SUM(vector.embedding IS NULL), 0) AS unanalysable, "

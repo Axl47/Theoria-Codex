@@ -1,5 +1,6 @@
 package com.theoriacodex.app.vision
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,7 +22,7 @@ class ModelHolder<M : AutoCloseable>(
     suspend fun <T> use(block: (M) -> T): T = lock.withLock {
         closing?.cancel()
         try {
-            withContext(Dispatchers.Default) { block(model ?: load()) }
+            withContext(Dispatchers.Default) { run(block) }
         } finally {
             closing = scope.launch {
                 delay(idleMs)
@@ -34,6 +35,22 @@ class ModelHolder<M : AutoCloseable>(
         lock.withLock {
             closing?.cancel()
             closeModel()
+        }
+    }
+
+    private fun <T> run(block: (M) -> T): T {
+        val reused = model
+        return try {
+            block(reused ?: load())
+        } catch (error: Error) {
+            closeModel()
+            throw ModelExhausted(error)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (reused == null || error is ModelLoadFailed) throw error
+            closeModel()
+            block(load())
         }
     }
 
@@ -54,3 +71,5 @@ class ModelHolder<M : AutoCloseable>(
 }
 
 class ModelLoadFailed(cause: Throwable) : Exception("The model could not be loaded", cause)
+
+class ModelExhausted(cause: Throwable) : Exception("The model ran out of resources", cause)
