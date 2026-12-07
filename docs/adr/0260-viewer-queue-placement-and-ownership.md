@@ -10,7 +10,7 @@ Status: Accepted
 
 - `ViewerQueue` is one in-memory list for the app run, shared through the app container; it is never persisted and holds each post id once. Play next puts an entry first, Add to queue last; queueing a post already queued moves it.
 - The Viewer's order is the stream minus every queued or played-from-queue id, with each played entry put back right after the post it followed (else after the stream post it was queued from) and the pending entries right after the current post (`withQueue`, the move rule).
-- The queue belongs to the profile it was filled in: switching profiles clears it (`ActiveProfileCoordinationEffect`), so one profile's picks never play in another's Viewer. Queueing the post a Viewer already shows takes it off the queue in place, since it is already playing.
+- The queue belongs to the profile it was filled in: it remembers that profile's id and empties only when another profile becomes active (`ViewerQueue.belongTo`), not on a rename or an unlock, so one profile's picks never play in another's Viewer. Queueing the post a Viewer already shows takes it off the queue in place, since it is already playing.
 - Only the Viewer on top owns the queue: not hidden and not a series (`queueOwner`). A covered or stopped Viewer takes no pending posts, and the posts it already played stay where it played them; a Viewer in picture-in-picture is still on top and keeps the queue.
 - When the owner selects a pending post, the reducer records it as played, following the previous current post (or in place when it was already current), and the view model removes it from `ViewerQueue` after releasing its lock, so a collector reporting back at once sees one consistent order. A post queued again after playing becomes pending again.
 

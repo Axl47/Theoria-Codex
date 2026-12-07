@@ -137,7 +137,7 @@ private fun TheoriaAppShellContent(
     ActiveProfileCoordinationEffect(
         settingsRepository = shell.data.settingsRepository,
         onProfileChanged = { profile ->
-            shell.features.viewerQueue.clear()
+            shell.features.viewerQueue.belongTo(profile.profileId)
             runCatchingPreservingCancellation { shell.workflows.likesCodexSync.ensureProfileCodex(profile) }
                 .onFailure { Diagnostics.report("startup", "The profile's Likes Codex could not be created", it) }
         },

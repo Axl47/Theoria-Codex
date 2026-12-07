@@ -69,6 +69,15 @@ class ViewerQueueOwnerTest {
         return owner
     }
 
+    @Test fun `the queue empties when the profile changes, not when the same profile is reported again`() {
+        queue.belongTo("first")
+        queue.add(post("x"))
+        queue.belongTo("first")
+        assertEquals(listOf("x"), queue.entries.value.map { it.post.id.sourcePostId })
+        queue.belongTo("second")
+        assertTrue(queue.entries.value.isEmpty())
+    }
+
     private fun ViewerViewModel.order() = viewerPostNavigation(state.value).pages.map { it.post.id.sourcePostId }
 
     private fun ViewerViewModel.pageOf(id: String) = state.value.pages.indexOfFirst { it.post.id.sourcePostId == id }

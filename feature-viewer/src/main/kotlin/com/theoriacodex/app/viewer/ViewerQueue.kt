@@ -27,7 +27,10 @@ class ViewerQueue {
 
     fun consume(entryId: Long) = mutableEntries.update { current -> current.filterNot { it.id == entryId } }
 
-    fun clear() {
-        mutableEntries.value = emptyList()
+    private var profileId: String? = null
+
+    fun belongTo(profileId: String) {
+        if (this.profileId != null && this.profileId != profileId) mutableEntries.value = emptyList()
+        this.profileId = profileId
     }
 }
