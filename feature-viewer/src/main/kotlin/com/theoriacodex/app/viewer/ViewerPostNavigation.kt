@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerRelatedNavigation
 import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.inShownOrder
 import com.theoriacodex.app.viewer.state.queueAnchor
 import com.theoriacodex.app.viewer.state.withQueue
 import com.theoriacodex.domain.model.Post
@@ -15,6 +16,7 @@ data class ViewerPostNavigation(
     val currentIndex: Int,
     val stripAnchorIndex: Int,
     val branchAnchor: PostId?,
+    val history: List<PostId>,
 ) {
     val neighbours: List<ViewerPageState>
         get() = listOfNotNull(pages.getOrNull(currentIndex + 1), pages.getOrNull(currentIndex - 1))
@@ -26,7 +28,8 @@ fun viewerPostNavigation(state: ViewerUiState, pendingPostId: PostId? = null): V
     val originalPosts = originals.map { it.post }
     val currentId = state.currentPage?.post?.id
     val branch = state.related.navigation?.takeIf { currentId in it.postIds || pendingPostId in it.postIds }
-    val ids = (branch?.let { branchDisplayOrder(originalPosts, it, pendingPostId) } ?: originalPosts.map { it.id }).withQueue(state, currentId)
+    val history = (branch?.let { branchDisplayOrder(originalPosts, it, pendingPostId) } ?: originalPosts.map { it.id }).inShownOrder(state, currentId)
+    val ids = history.withQueue(state, currentId)
     val indices = ids.mapNotNull(indicesById::get)
     val pages = indices.map(state.pages::get)
     val anchor = when (currentId) {
@@ -39,6 +42,7 @@ fun viewerPostNavigation(state: ViewerUiState, pendingPostId: PostId? = null): V
         currentIndex = pages.indexOfFirst { it.post.id == currentId }.coerceAtLeast(0),
         stripAnchorIndex = originalPosts.indexOfFirst { it.id == anchor }.coerceAtLeast(0),
         branchAnchor = branch?.anchor,
+        history = history,
     )
 }
 

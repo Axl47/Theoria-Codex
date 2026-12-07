@@ -13,7 +13,7 @@ import org.junit.Test
 class ViewerQueuePlacementPropertyTest {
     private val identity = ViewerSessionIdentity(value = "placement", queryHash = "query")
 
-    @Test fun `random queueing, playing, jumping, paging and new sessions keep one order with the queue next and played posts where they were shown (ADR 0260)`() {
+    @Test fun `random queueing, removing, playing, jumping, paging, hiding and new sessions keep one order with the queue next and played posts where they were shown (ADR 0260)`() {
         repeat(SEQUENCES) { seed -> Run(seed).play() }
     }
 
@@ -24,20 +24,32 @@ class ViewerQueuePlacementPropertyTest {
         private val outside = List(OUTSIDE_POSTS) { post("q$it") }
         private val queuedEver = mutableSetOf<PostId>()
         private val played = mutableSetOf<PostId>()
+        private val playedAt = mutableMapOf<PostId, Pair<Int, List<PostId>>>()
+        private val queuedAt = mutableMapOf<PostId, Int>()
+        private var removed: PostId? = null
+        private var turn = 0
         private var identity = this@ViewerQueuePlacementPropertyTest.identity
         private var sessions = 0
         private var before = emptyList<PostId>()
         private var pendingBefore = emptySet<PostId>()
+        private var hiddenBefore = false
         private val log = mutableListOf<String>()
         private var shared = listOf<ViewerQueueEntry>()
         private var nextEntry = 1L
         private var state = createViewerUiState(identity, stream.toList())
 
-        fun play() = repeat(STEPS) {
+        fun play() = repeat(STEPS) { step ->
+            turn = step
+            removed = null
             before = viewerPostNavigation(state).pages.map { it.post.id }
             pendingBefore = state.queue.entries.mapTo(mutableSetOf()) { it.post.id }
+            hiddenBefore = hidden
             step()
-            state.currentPage?.post?.id?.takeIf { it in pendingBefore }?.let(played::add)
+            state.currentPage?.post?.id?.takeIf { it in pendingBefore }?.let { id ->
+                played += id
+                val pendingNow = state.queue.entries.mapTo(mutableSetOf()) { it.post.id }
+                playedAt[id] = turn to viewerPostNavigation(state).pages.map { it.post.id }.filterNot { it in pendingNow }
+            }
             check()
         }
 
@@ -46,17 +58,33 @@ class ViewerQueuePlacementPropertyTest {
             when (random.nextInt(OPERATIONS)) {
                 0 -> queue((stream + outside).random(random), first = false)
                 1 -> queue((stream + outside).random(random), first = true)
-                2 -> navigation.pages.getOrNull(navigation.currentIndex + 1)?.let { select(it.post.id, "advance") }
-                3 -> select(navigation.pages.random(random).post.id, "jump")
+                2 -> if (!hidden) navigation.pages.getOrNull(navigation.currentIndex + 1)?.let { select(it.post.id, "advance") }
+                3 -> if (!hidden) select(navigation.pages.random(random).post.id, "jump")
                 4 -> played.randomOrNull(random)?.let { id -> queue(postOf(id), first = random.nextBoolean()) }
                 5 -> appendPage()
-                else -> newSession()
+                6 -> newSession()
+                7 -> shared.randomOrNull(random)?.let(::remove)
+                else -> {
+                    log += if (hidden) "show" else "hide"
+                    act(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = !hidden))
+                }
             }
+        }
+
+        private val hidden get() = ViewerBlocker.HIDDEN in state.blockers
+
+        private fun remove(entry: ViewerQueueEntry) {
+            log += "remove ${entry.post.id.sourcePostId}"
+            shared = shared - entry
+            removed = entry.post.id
+            if (entry.post.id in playedAt) played += entry.post.id
+            act(ViewerAction.QueueChanged(shared))
         }
 
         private fun queue(post: Post, first: Boolean) {
             log += "${if (first) "play next" else "add"} ${post.id.sourcePostId}"
             queuedEver += post.id
+            queuedAt[post.id] = turn
             played -= post.id
             val entry = ViewerQueueEntry(nextEntry++, post)
             val rest = shared.filterNot { it.post.id == post.id }
@@ -84,6 +112,7 @@ class ViewerQueuePlacementPropertyTest {
             act(ViewerAction.ReplaceSession(identity, stream.toList(), initialPageIndex = start))
             act(ViewerAction.QueueChanged(shared))
             played.clear()
+            playedAt.clear()
             before = emptyList()
             queuedEver.retainAll(shared.mapTo(mutableSetOf()) { it.post.id })
         }
@@ -103,18 +132,41 @@ class ViewerQueuePlacementPropertyTest {
             val navigation = viewerPostNavigation(state)
             val ids = navigation.pages.map { it.post.id }
             val current = state.currentPage?.post?.id
-            val pending = state.queue.entries.map { it.post.id }.filterNot { it == current }
-            val required = stream.map { it.id } + state.queue.entries.map { it.post.id } + played
+            val owned = if (hidden) emptyList() else state.queue.entries.map { it.post.id }
+            val pending = owned.filterNot { it == current }
+            val required = stream.map { it.id } + owned + played
             val untouched = stream.map { it.id }.filterNot { it in queuedEver }
             val where = "seed $seed after ${log.joinToString(", ")}: ${ids.map { it.sourcePostId }}, current ${current?.sourcePostId}"
             assertEquals("a post shows twice, $where", ids.distinct(), ids)
             required.forEach { id -> assertTrue("${id.sourcePostId} is missing, $where", id in ids) }
             assertEquals("the queue is not next, $where", pending, ids.drop(navigation.currentIndex + 1).take(pending.size))
             assertEquals("never-queued posts left stream order, $where", untouched, ids.filter { it in untouched })
+            removed?.takeUnless { it in state.queue.entries.map { entry -> entry.post.id } }?.let { checkRemoved(it, ids, untouched, where) }
             val pendingNow = state.queue.entries.mapTo(mutableSetOf()) { it.post.id }
+            if (hidden != hiddenBefore && before.isNotEmpty()) {
+                val queued = pendingNow + pendingBefore
+                assertEquals("hiding or showing moved a post that is not queued, $where", before.filterNot { it in queued }, ids.filterNot { it in queued })
+            }
             val stable = ids.filter { it in before && it !in pendingNow && it !in pendingBefore }
             played.filter { it in stable }.forEach { moved ->
                 assertEquals("played ${moved.sourcePostId} moved among shown posts, $where", before.filter { it in stable }.relativeTo(moved), stable.relativeTo(moved))
+            }
+        }
+
+        private fun checkRemoved(id: PostId, ids: List<PostId>, untouched: List<PostId>, where: String) {
+            val pendingNow = state.queue.entries.mapTo(mutableSetOf()) { it.post.id }
+            val shownAt = playedAt[id]
+            when {
+                shownAt != null -> {
+                    val (at, snapshot) = shownAt
+                    val stable = { other: PostId -> other == id || other in ids && other in snapshot && other !in pendingNow && (queuedAt[other] ?: -1) < at }
+                    assertEquals("removed ${id.sourcePostId} left where it was shown, $where", snapshot.filter(stable).relativeTo(id), ids.filter(stable).relativeTo(id))
+                }
+                stream.any { it.id == id } -> {
+                    val slots = { other: PostId -> other == id || other in untouched }
+                    assertEquals("removed ${id.sourcePostId} left its stream slot, $where", stream.map { it.id }.filter(slots), ids.filter(slots))
+                }
+                else -> assertTrue("removed ${id.sourcePostId} was never shown but stayed, $where", id !in ids)
             }
         }
 
@@ -137,6 +189,6 @@ class ViewerQueuePlacementPropertyTest {
         const val FIRST_PAGE = 6
         const val LATER_POSTS = 4
         const val OUTSIDE_POSTS = 3
-        const val OPERATIONS = 7
+        const val OPERATIONS = 9
     }
 }

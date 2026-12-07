@@ -21,9 +21,16 @@ internal val ViewerUiState.pendingQueue: List<ViewerQueueEntry>
 internal fun ViewerUiState.consumingCurrent(previous: ViewerUiState): ViewerUiState {
     val current = currentPage?.post?.id ?: return this
     val entry = pendingQueue.firstOrNull { it.post.id == current } ?: return this
-    val waiting = pendingQueue.mapTo(mutableSetOf()) { it.post.id } - current
-    val shown = viewerPostNavigation(previous).pages.map { it.post.id }.filterNot { it in waiting }
-    return copy(queue = queue.copy(entries = queue.entries - entry, shown = if (current in shown) shown else shown + current))
+    val origin = previous.takeIf { it.session == session } ?: this
+    val history = viewerPostNavigation(origin).history.toMutableList()
+    val after = origin.currentPage?.post?.id?.takeIf { it != current && it in history }
+    if (after != null) {
+        history -= current
+        history.add(history.indexOf(after) + 1, current)
+    } else if (current !in history) {
+        history += current
+    }
+    return copy(queue = queue.copy(entries = queue.entries - entry, shown = history))
 }
 
 internal fun ViewerUiState.queueChanged(entries: List<ViewerQueueEntry>, added: List<ViewerPageState>): ViewerUiState = copy(
@@ -36,15 +43,13 @@ internal fun ViewerUiState.queueAnchor(postId: PostId): PostId? {
     return queue.shown.take(at).lastOrNull { it !in queue.extraPostIds && it !in related.extraPostIds }
 }
 
-internal fun List<PostId>.withQueue(state: ViewerUiState, currentId: PostId?): List<PostId> {
-    val pending = state.pendingQueue.map { it.post.id }.filterNot { it == currentId }
-    if (pending.isEmpty() && state.queue.shown.isEmpty()) return this
+internal fun List<PostId>.inShownOrder(state: ViewerUiState, currentId: PostId?): List<PostId> {
+    if (state.queue.shown.isEmpty()) return if (currentId == null || currentId in this) this else this + currentId
     val present = toSet() + state.queue.extraPostIds
-    val order = state.queue.shown.filter { it in present && it !in pending }.distinct().toMutableList()
+    val order = state.queue.shown.filter { it in present }.distinct().toMutableList()
     val placed = order.toMutableSet()
     var furthest = -1
     for (id in this) {
-        if (id in pending) continue
         if (id in placed) {
             furthest = maxOf(furthest, order.indexOf(id))
         } else {
@@ -53,6 +58,13 @@ internal fun List<PostId>.withQueue(state: ViewerUiState, currentId: PostId?): L
         }
     }
     if (currentId != null && currentId !in placed) order += currentId
-    if (currentId != null) order.addAll(order.indexOf(currentId) + 1, pending)
+    return order
+}
+
+internal fun List<PostId>.withQueue(state: ViewerUiState, currentId: PostId?): List<PostId> {
+    val pending = state.pendingQueue.map { it.post.id }.filterNot { it == currentId }
+    if (pending.isEmpty() || currentId == null) return this
+    val order = filterNot { it in pending }.toMutableList()
+    order.addAll(order.indexOf(currentId) + 1, pending)
     return order
 }
