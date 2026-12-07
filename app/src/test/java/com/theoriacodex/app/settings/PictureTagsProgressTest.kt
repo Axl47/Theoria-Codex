@@ -1,5 +1,6 @@
 package com.theoriacodex.app.settings
 
+import com.theoriacodex.data.repository.DescriptionProgress
 import com.theoriacodex.data.repository.VisionProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -22,5 +23,15 @@ class PictureTagsProgressTest {
         )
         assertEquals(LibraryProgress("768 of 768 Library posts tagged", null, null), libraryProgress(VisionProgress(tagged = 768, awaitingFrames = 0, total = 768)))
         assertNull(libraryProgress(VisionProgress(tagged = 0, awaitingFrames = 0, total = 0)))
+    }
+
+    @Test
+    fun `posts without a readable picture leave the description count, and a finished index shows no charging line`() {
+        assertEquals(
+            LibraryProgress("40 of 98 Library posts searchable", null, "Finishes while the phone is charging on Wi-Fi"),
+            descriptionProgress(DescriptionProgress(searchable = 40, unanalysable = 2, total = 100)),
+        )
+        assertEquals(LibraryProgress("98 of 98 Library posts searchable", null, null), descriptionProgress(DescriptionProgress(98, 2, 100)))
+        assertNull(descriptionProgress(DescriptionProgress(0, 3, 3)))
     }
 }
