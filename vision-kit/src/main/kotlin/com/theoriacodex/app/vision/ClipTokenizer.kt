@@ -65,8 +65,9 @@ class ClipTokenizer(merges: Reader) {
         private const val END_TEXT = "<|endoftext|>"
         private const val WORD_END = "</w>"
         private const val BYTE_MASK = 0xFF
-        private val TOKEN = Regex("""(?U)<\|startoftext\|>|<\|endoftext\|>|'s|'t|'re|'ve|'m|'ll|'d|[\p{L}]+|[\p{N}]|[^\s\p{L}\p{N}]+""")
-        private val SPACES = Regex("""(?U)\s+""")
+        private const val SPACE = """\s\p{Z}\u001c-\u001f\u0085"""
+        private val TOKEN = Regex("""<\|startoftext\|>|<\|endoftext\|>|'s|'t|'re|'ve|'m|'ll|'d|[\p{L}]+|[\p{N}]|[^$SPACE\p{L}\p{N}]+""")
+        private val SPACES = Regex("""[$SPACE]+""")
         private val ENTITY = Regex("""&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);""")
         private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
 
