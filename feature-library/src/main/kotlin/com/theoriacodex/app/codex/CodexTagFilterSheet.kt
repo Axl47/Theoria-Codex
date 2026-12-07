@@ -56,7 +56,7 @@ internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> U
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TagFilterField(text, { text = it }, Modifier.weight(1f).focusRequester(focus), onSearch = applyPhrase.takeIf { phrase != null })
+                TagFilterField(text, { text = it }, Modifier.weight(1f).focusRequester(focus), onSearch = applyPhrase.takeIf { phraseSearch != null })
                 onSearchSites?.let { search -> TextButton(onClick = search) { Text("Search sites") } }
             }
             CodexTagFilterList(shown, filter, emptyText = if (tags.isEmpty()) "No tags" else "No matching tags", phrase, applyPhrase)
@@ -80,7 +80,7 @@ private fun CodexTagFilterList(tags: List<CodexTag>, filter: CodexTagFilter, emp
                 )
             }
         }
-        items(rows.size, key = { rows[it].first().key }) { index ->
+        items(rows.size, key = { "tag:${rows[it].first().key}" }) { index ->
             TagChipRow {
                 rows[index].forEach { tag ->
                     FilterChip(

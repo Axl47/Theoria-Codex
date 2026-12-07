@@ -108,11 +108,13 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
 
 @Composable
 private fun rememberPhraseSearch(shell: TheoriaShell, profileId: String): PhraseSearch {
+    val search = shell.features.descriptionSearch
+    val codices = shell.data.codexRepository
     val owner = viewModel(key = "description-search-$profileId") {
-        DescriptionSearchViewModel(createSavedStateHandle(), shell.features.descriptionSearch) { libraryScope(profileId, shell.data.codexRepository) }
+        DescriptionSearchViewModel(createSavedStateHandle(), search) { libraryScope(profileId, codices) }
     }
     val state by owner.phrase.collectAsStateWithLifecycle()
-    return remember(owner, state) { PhraseSearch(state.ready, state.phrase, state.result, owner::apply, owner::clear) }
+    return remember(owner, state) { PhraseSearch(state.ready, state.phrase, state.result, owner::apply, owner::clear, state.revision) }
 }
 
 internal const val LIBRARY_VIEWER_PREFIX = "library:"

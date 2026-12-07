@@ -108,7 +108,7 @@ object SettingDestinations {
     val Extensions = SettingDestination("extensions", "Extensions", listOf("series", "manga", "repositories", "plugins"))
     val Downloads = SettingDestination("downloads", "Downloads", listOf("download", "quality", "metered", "roaming"))
     val Controls = SettingDestination("controls", "Controls", listOf("gestures", "swipes"))
-    val PictureTags = SettingDestination("picture-tags", "Picture tags", listOf("tagger", "model", "on-device", "image", "ai"))
+    val PictureTags = SettingDestination("picture-tags", "Picture tags", listOf("tagger", "model", "on-device", "image", "ai", "description", "search by description"))
     val Storage = SettingDestination("storage", "Storage & caching", listOf("cache", "space", "clear"))
     val Backup = SettingDestination("backup", "Backup", listOf("restore", "export", "import", "mihon", "tachiyomi", "aniyomi"))
     val WhatsNew = SettingDestination("whats-new", "What's new", listOf("changelog", "release notes", "version"))

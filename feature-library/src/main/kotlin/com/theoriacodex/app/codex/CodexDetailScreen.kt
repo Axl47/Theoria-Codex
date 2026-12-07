@@ -159,9 +159,7 @@ fun CodexDetailScreen(
     )
     val applyFilters = { updated: CodexCollectionFilters -> onFabRestoreStateChange(fabRestoreState.withCollectionFilters(updated)) }
     if (!loading && smart == null) CodexFilterReconciliationEffect(filters, options, applyFilters)
-    val resolveAllDurations = feed.durationFilterActive || sortMode.usesDuration
-    LaunchedEffect(resolveAllDurations) { durations.onFilterChanged(resolveAllDurations) }
-    DurationRouteEnvironmentEffect(gridState, durations.onEnvironmentChanged)
+    CodexFeedEffects(feed, sortMode, durations, gridState, phraseSearch)
     if (codexName == null) return CodexUnavailable(loading, onBack)
     val filterScroll = rememberFeedScrollSignal()
     val resetAll = { onFabRestoreStateChange(FeedFabRestoreState(sortMode = sortMode.name)) }
@@ -190,7 +188,7 @@ fun CodexDetailScreen(
     ) { padding ->
         CodexDetailBody(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
-            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, loading || !tagFilter.ready || phraseSearch?.ranking == true, gridState,
+            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, loading || !tagFilter.ready || phraseSearch?.waiting(feed.current) == true, gridState,
             pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove },
             liveOwner, onNewPostsSeen,
         )
@@ -202,6 +200,14 @@ fun CodexDetailScreen(
         { post: Post -> onRemovePosts(listOf(post)) }.takeIf { canRemove }, related?.let { shelf -> shelf.controller::show },
     )
     CodexPostOverlays(overlays, sheetActions, smartEntries, predictedTags)
+}
+
+@Composable
+private fun CodexFeedEffects(feed: FeedView, sortMode: CodexSortMode, durations: FeedDurations, gridState: LazyStaggeredGridState, phrase: PhraseSearch?) {
+    val resolveAllDurations = feed.durationFilterActive || sortMode.usesDuration
+    LaunchedEffect(resolveAllDurations) { durations.onFilterChanged(resolveAllDurations) }
+    DurationRouteEnvironmentEffect(gridState, durations.onEnvironmentChanged)
+    PhraseScrollEffect(phrase?.revision ?: 0, feed.current, gridState)
 }
 
 private fun CodexSmartMode?.viewReset(resetAll: () -> Unit, resetDurations: () -> Unit): () -> Unit =
@@ -344,6 +350,8 @@ internal data class CodexPostFilter(
     val tagKeys: List<String>,
     val phrase: PhraseOrder?,
 ) : FeedPostFilter {
+    override val incremental: Boolean get() = phrase == null
+
     override fun filter(posts: List<Post>, knownDurationMsByPostId: Map<PostId, Long>): List<Post> {
         val collection = filterCodexCollectionPosts(phrase?.rank(posts) ?: posts, filters, knownDurationMsByPostId)
         val tagged = when {

@@ -35,7 +35,7 @@ class PhraseSearchTest {
     private val applied = mutableListOf<String>()
 
     private fun search(ready: Boolean = true, phrase: String? = null, result: PhraseRank? = null) =
-        PhraseSearch(ready, phrase, result, applied::add) { applied += "cleared" }
+        PhraseSearch(ready, phrase, result, applied::add, onClear = { applied += "cleared" })
 
     @Test fun `a typed phrase is offered first and Search applies it and closes the sheet`() {
         var dismissed = 0

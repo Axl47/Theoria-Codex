@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-internal data class PhraseState(val ready: Boolean, val phrase: String?, val result: PhraseRank?)
+internal data class PhraseState(val ready: Boolean, val phrase: String?, val result: PhraseRank?, val revision: Int = 0)
 
 internal class DescriptionSearchViewModel(
     private val saved: SavedStateHandle,
@@ -30,15 +30,16 @@ internal class DescriptionSearchViewModel(
         viewModelScope.launch {
             combine(saved.getStateFlow<String?>(PHRASE, null), search.ready, applied) { phrase, ready, _ -> phrase to ready }
                 .collectLatest { (phrase, ready) ->
-                    state.value = PhraseState(ready, phrase, if (phrase != null && !ready) PhraseRank.Unavailable else null)
-                    if (phrase != null && ready) state.value = state.value.copy(result = rank(phrase))
+                    val revision = state.value.revision
+                    state.value = PhraseState(ready, phrase, if (phrase != null && !ready) PhraseRank.Unavailable else null, revision)
+                    if (phrase != null && ready) state.value = state.value.copy(result = rank(phrase), revision = revision + 1)
                 }
         }
     }
 
     fun apply(phrase: String) {
-        saved[PHRASE] = phrase
-        applied.value++
+        val capped = phrase.take(MAX_PHRASE)
+        if (saved.get<String>(PHRASE) == capped) applied.value++ else saved[PHRASE] = capped
     }
 
     fun clear() {
@@ -53,5 +54,6 @@ internal class DescriptionSearchViewModel(
 
     private companion object {
         const val PHRASE = "phrase"
+        const val MAX_PHRASE = 300
     }
 }

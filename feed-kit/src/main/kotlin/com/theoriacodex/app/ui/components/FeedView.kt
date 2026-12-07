@@ -30,6 +30,8 @@ fun interface FeedPostFilter {
     fun filter(posts: List<Post>, knownDurationMsByPostId: Map<PostId, Long>): List<Post>
 
     fun withDateRange(range: DateRange.Between?): FeedPostFilter = this
+
+    val incremental: Boolean get() = true
 }
 
 private data class VisibilityPostFilter(
@@ -54,6 +56,7 @@ class FeedView(
     val visiblePosts: List<Post>,
     val related: RelatedFeedPresentation,
     val postFilter: FeedPostFilter,
+    val current: Boolean = true,
 )
 
 @Composable
@@ -75,7 +78,8 @@ fun rememberFeedView(
     })
     val markInputs = filters.markInputs(marks.liked, marks.saved, marks.watched, retained)
     val filter = postFilter ?: VisibilityPostFilter(filters, markInputs.liked, markInputs.saved, markInputs.watched, markInputs.retained)
-    val visiblePosts = rememberCarriedFilter(presented, metadata, filter, retainKey = retainKey, filter = filter::filter)
+    val carried = rememberCarriedFilter(presented, metadata, filter, retainKey = retainKey)
+    val visiblePosts = carried.visible
     val related = rememberRelatedFeedPresentation(
         retainKey = retainKey,
         canonicalPosts = posts,
@@ -89,7 +93,7 @@ fun rememberFeedView(
         durationFilterActive = durationFilterActive,
         pendingLikePostIds = marks.pendingLikes,
     )
-    return remember(filters, metadata, durationFilterActive, visiblePosts, related, filter) {
-        FeedView(filters, metadata, durationFilterActive, visiblePosts, related, filter)
+    return remember(filters, metadata, durationFilterActive, visiblePosts, related, filter, carried.current) {
+        FeedView(filters, metadata, durationFilterActive, visiblePosts, related, filter, carried.current)
     }
 }

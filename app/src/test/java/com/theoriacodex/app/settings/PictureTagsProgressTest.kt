@@ -1,5 +1,7 @@
 package com.theoriacodex.app.settings
 
+import com.theoriacodex.app.vision.ModelFailure
+import com.theoriacodex.app.vision.ModelState
 import com.theoriacodex.data.repository.DescriptionProgress
 import com.theoriacodex.data.repository.VisionProgress
 import org.junit.Assert.assertEquals
@@ -33,5 +35,13 @@ class PictureTagsProgressTest {
         )
         assertEquals(LibraryProgress("98 of 98 Library posts searchable", null, null), descriptionProgress(DescriptionProgress(98, 2, 100)))
         assertNull(descriptionProgress(DescriptionProgress(0, 3, 3)))
+    }
+
+    @Test
+    fun `the Picture tags entry reads On while either model is installed and stays Off while one is unpublished`() {
+        assertEquals("On", modelsSummary(ModelState.Absent, ModelState.Ready))
+        assertEquals("Off", modelsSummary(ModelState.Absent, ModelState.Failed(ModelFailure.MISSING)))
+        assertEquals("Downloading 50%", modelsSummary(ModelState.Ready, ModelState.Downloading(5, 10)))
+        assertEquals("Download failed", modelsSummary(ModelState.Failed(ModelFailure.NETWORK), ModelState.Absent))
     }
 }

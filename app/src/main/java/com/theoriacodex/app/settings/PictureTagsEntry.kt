@@ -37,15 +37,21 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun rememberPictureTagsEntry(pictures: AppPictures, scope: CoroutineScope): SettingsPicturesEntry {
-    val state by pictures.model.states.collectAsStateWithLifecycle()
-    val summary = when (val model = state) {
-        ModelState.Absent -> "Off"
-        is ModelState.Downloading -> "Downloading ${percent(model.bytes, model.total)}%"
-        ModelState.Ready -> "On"
-        is ModelState.Failed -> "Download failed"
-    }
+    val tagger by pictures.model.states.collectAsStateWithLifecycle()
+    val description by pictures.descriptionModel.states.collectAsStateWithLifecycle()
+    val summary = modelsSummary(tagger, description)
     return remember(pictures, summary) {
         SettingsPicturesEntry(summary) { onBack -> PictureTagsPage(pictures, scope, onBack) }
+    }
+}
+
+internal fun modelsSummary(vararg states: ModelState): String {
+    val downloading = states.filterIsInstance<ModelState.Downloading>().firstOrNull()
+    return when {
+        downloading != null -> "Downloading ${percent(downloading.bytes, downloading.total)}%"
+        ModelState.Ready in states -> "On"
+        states.any { it is ModelState.Failed && it.reason != ModelFailure.MISSING } -> "Download failed"
+        else -> "Off"
     }
 }
 
