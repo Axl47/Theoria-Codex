@@ -20,8 +20,10 @@ import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-class CodexSmartMode(val rule: SmartCodexRule?, val onEdit: (SmartRuleEdit) -> Unit)
+class CodexSmartMode(val rule: SmartCodexRule?, val library: List<Post>, val onEdit: (SmartRuleEdit) -> Unit)
 
 class SmartCodexEntries(val offerSave: Boolean, val lookAlikesReady: Boolean, val onCreate: (SmartCodexRule, String) -> Unit)
 
@@ -29,26 +31,39 @@ internal data class SmartCodexDraft(val rule: SmartCodexRule, val name: String)
 
 class SmartCodexMembersState(val members: List<Post>?, val message: String?)
 
-class SmartRuleEdits {
+class SmartRuleEdits(private val stored: () -> SmartRule?) {
     private val pending = mutableStateListOf<Pending>()
+    private val writes = Mutex()
 
     fun shown(stored: SmartRule?): SmartCodexRule? {
         val rule = (stored as? SmartRule.Readable)?.rule ?: return null
-        return pending.filter { it.appliesOver(stored) }.fold(rule) { current, entry -> current.apply(entry.edit) }
+        return pending.fold(rule) { current, entry -> current.apply(entry.edit) }
     }
 
-    suspend fun send(stored: SmartRule?, edit: SmartRuleEdit, write: suspend (SmartRuleEdit) -> Boolean): Boolean {
-        pending.removeAll { !it.appliesOver(stored) }
+    fun retire() {
+        val rule = (stored() as? SmartRule.Readable)?.rule ?: return
+        while (pending.firstOrNull()?.let { it.written && rule.apply(it.edit) == rule } == true) pending.removeAt(0)
+    }
+
+    suspend fun send(edit: SmartRuleEdit, write: suspend (SmartRuleEdit) -> Boolean): Boolean {
         val entry = Pending(edit)
         pending += entry
-        val written = runCatchingPreservingCancellation { write(edit) }.getOrDefault(false)
-        if (written) pending[pending.indexOf(entry)] = entry.copy(writtenOver = stored, written = true) else pending.remove(entry)
+        var written = false
+        try {
+            written = writes.withLock { runCatchingPreservingCancellation { write(edit) }.getOrDefault(false) }
+        } finally {
+            val index = pending.indexOf(entry)
+            when {
+                index < 0 -> Unit
+                written -> pending[index] = Pending(edit, written = true)
+                else -> pending.removeAt(index)
+            }
+            retire()
+        }
         return written
     }
 
-    private data class Pending(val edit: SmartRuleEdit, val written: Boolean = false, val writtenOver: SmartRule? = null) {
-        fun appliesOver(stored: SmartRule?) = !written || writtenOver == stored
-    }
+    private class Pending(val edit: SmartRuleEdit, val written: Boolean = false)
 }
 
 @Composable
@@ -63,9 +78,9 @@ fun rememberSmartCodexMembers(
     val index = if (rule.tags.isEmpty()) null else rememberCodexTagIndex(library, predicted)
     val ready by likeness.ready.collectAsStateWithLifecycle()
     val predictions by predicted.collectAsStateWithLifecycle()
-    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule.lookAlike, library, ready, predictions) {
+    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule.lookAlike, library, ready, predictions, scope) {
         val anchor = rule.lookAlike
-        value = if (anchor == null || library == null) LookAlikes.Pending else LookAlikes.Done(lookAlikeIds(likeness, anchor, library, scope))
+        value = if (anchor == null || library == null) LookAlikes.Pending else LookAlikes.Done(lookAlikeIds(likeness, anchor, library, scope, predictions))
     }
     if (library == null) return SmartCodexMembersState(null, null)
     val found = (lookAlikes as? LookAlikes.Done)?.ids

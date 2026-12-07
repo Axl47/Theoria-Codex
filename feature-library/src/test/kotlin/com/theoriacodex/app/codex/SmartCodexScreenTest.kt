@@ -46,6 +46,7 @@ class SmartCodexScreenTest {
     private fun render(
         smart: CodexSmartMode? = null,
         entries: SmartCodexEntries? = null,
+        posts: List<Post> = listOf(post),
         filters: FeedFabRestoreState = FeedFabRestoreState(),
         predicted: PredictedTagIndex = PredictedTagIndex.Empty,
     ) {
@@ -54,7 +55,7 @@ class SmartCodexScreenTest {
             MaterialTheme {
                 CodexDetailScreen(
                     codexId = "codex",
-                    codexName = "Codex", posts = listOf<Post>(post), sortMode = CodexSortMode.NEWEST_SAVED,
+                    codexName = "Codex", posts = posts, sortMode = CodexSortMode.NEWEST_SAVED,
                     availableSources = emptySet(),
                     onOpenViewer = { _, _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {},
                     onBack = {},
@@ -75,12 +76,20 @@ class SmartCodexScreenTest {
 
     @Test fun `a Smart Codex offers no Remove and its look-alike anchor is a chip that drops it (ADR 0257)`() {
         val edits = mutableListOf<SmartRuleEdit>()
-        render(smart = CodexSmartMode(SmartCodexRule(lookAlike = post.id)) { edits += it })
+        render(smart = CodexSmartMode(SmartCodexRule(lookAlike = post.id), listOf(post)) { edits += it })
 
         compose.onNodeWithContentDescription("Select posts").performClick()
         compose.onNodeWithContentDescription("Not selected").performClick()
         compose.onNodeWithText("Remove").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+        compose.onNodeWithText("Look-alikes").performClick()
+        compose.runOnIdle { assertEquals(listOf(SmartRuleEdit.RemoveLookAlike), edits) }
+    }
+
+    @Test fun `a Smart Codex whose anchor left the Library still offers the chip that drops it (ADR 0257)`() {
+        val edits = mutableListOf<SmartRuleEdit>()
+        render(smart = CodexSmartMode(SmartCodexRule(lookAlike = post.id), listOf(post)) { edits += it }, posts = emptyList())
 
         compose.onNodeWithText("Look-alikes").performClick()
         compose.runOnIdle { assertEquals(listOf(SmartRuleEdit.RemoveLookAlike), edits) }

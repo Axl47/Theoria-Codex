@@ -10,10 +10,11 @@ A Smart Codex gathers posts by a rule: source tags, predicted Picture Tags, a so
 
 - A Smart Codex is a `codices` row whose id carries the Smart marker (`ProfileLibraryIds.smartCodex`) and whose `smart_rule` column holds the rule. It owns no `codex_posts` rows: Room, the in-memory repository and backups all refuse items in it, and `ProfileLibraryIds.holdsItems` is false for it.
 - Its members are always computed, by one function, `smartCodexMembers`: posts in the look-alike set when the rule has an anchor, then the collection filters, then the tag index, every tag required. `CodexMembers` runs it for the Library tiles and for `posts(codexId)`, and the Codex screen runs it on the rows it already shows, so the three cannot disagree.
-- A look-alike rule keeps the anchor and Library posts at or above `LOOK_ALIKE_LIKENESS`, at most `LOOK_ALIKE_LIMIT`. An anchor gone from the Library matches nothing. While a tag index or picture matching has no answer yet, members are unknown, not empty.
-- A rule is stored strictly: anything this build did not write reads as `SmartRule.Unreadable`, is shown as unreadable and written back unchanged, never widened into a broader rule.
-- The Codex screen edits the rule in place: its tag chips and Filters write `SmartRuleEdit`s, shown at once through `SmartRuleEdits` and kept until the stored rule changes. Sort and duration stay per-view, as on any Codex.
-- Everything that puts items into a Codex or takes them out skips Smart ids: save targets (`codexTakesSaves`), cleaning, Remove (on the Codex screen and in the Viewer), Share, Download and offline copies.
+- A look-alike rule keeps the anchor and Library posts at or above `LOOK_ALIKE_LIKENESS`, at most `LOOK_ALIKE_LIMIT`. An anchor gone from the Library matches nothing. An anchor not yet analysed, or picture matching that is not ready, has no answer: the screen says so and the tile counts 0, so count sorting never waits on it.
+- A creator condition is stored by the creator's own key and resolved through the current alias groups when matching (`currentTagKey`), so linking or merging creators never drops a rule's posts.
+- A rule is stored strictly: anything this build did not write reads as `SmartRule.Unreadable`, is shown as unreadable and kept as its JSON value, never widened into a broader rule. Only this app writes the column and backups, so hand-made JSON such as duplicate keys is out of scope.
+- The Codex screen edits the rule in place: its tag chips and Filters write `SmartRuleEdit`s from the app scope, so leaving the screen never cancels one. `SmartRuleEdits` writes edits one at a time and shows each at once. After its write, an edit is retired for good, in write order, as soon as the stored rule already holds it, so snapshots that arrive late or coalesced never hide a newer edit and a rule that later returns to an old value never gets the edit reapplied. Its Filters offer every source and language of the profile's Library plus whatever the rule already holds, so a condition that emptied the Codex can still be removed. Sort and duration stay per-view, as on any Codex: the filter button's Clear and its undo touch only the duration, while the sheet's Reset also resets the rule's filters.
+- Everything that puts items into a Codex or takes them out skips Smart ids: save targets (`codexTakesSaves`), cleaning, Remove (on the Codex screen and in the Viewer), Share, Download and offline copies. Statistics keep a Smart Codex's usage and leave it out only of saved-post counts.
 - Library tiles: stored summaries skip Smart ids, so a Smart tile is pending until `CodexMembers.summaries` gives its count. A re-opened grid shows the last-known counts of this app run at once, then the corrected ones. Count sorting waits while any count is pending (`awaitingSortInputs`), so a tile moves at most once. Nothing evaluates while no grid collects.
 
 ## Consequences
@@ -31,6 +32,8 @@ The cost is reading the whole Library on each evaluation. On a 20,000-post Libra
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupCodec.kt`: `isSmartCodex`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexMembers.kt`: `smartCodexMembers`, `lookAlikeIds`, `CodexMembers.posts`, `CodexMembers.summaries`, `lastKnown`, `LOOK_ALIKE_LIKENESS`, `LOOK_ALIKE_LIMIT`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SmartCodexScreenState.kt`: `SmartRuleEdits`, `rememberSmartCodexMembers`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCreatorKeys.kt`: `currentTagKey`
+- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SettingsStatisticsSource.kt`: `holdingIds`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCollectionSource.kt`: `observe`, `observeSmart`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexListUiState.kt`: `awaitingSortInputs`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/codex/CodexProfileMembership.kt`: `codexTakesSaves`
@@ -41,11 +44,13 @@ The cost is reading the whole Library on each evaluation. On a 20,000-post Libra
 
 ## Guarded by
 
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SmartCodexMembersTest.kt`: `members of a random rule are the posts that pass every condition on their own (ADR 0257)`, `look-alikes keep the anchor and matches above the likeness floor, and an anchor gone from the Library matches nothing (ADR 0257)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SmartCodexMembersTest.kt`: `members of a random rule are the posts that pass every condition on their own (ADR 0257)`, `look-alikes keep the anchor and matches above the likeness floor, an anchor gone from the Library matches nothing, and an unanalysed one has no answer yet (ADR 0257)`, `a creator rule keeps matching after its creator is linked under another primary (ADR 0257)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexMembersFlowTest.kt`: `tile counts match an independent oracle after every like, removal, rule edit, alias change and picture tag change (ADR 0257)`, `a re-opened grid shows the last-known counts at once and then corrects them (ADR 0257)`, `nothing reads the Library while no grid collects the tiles (ADR 0257)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCollectionSourceTest.kt`: `a Smart Codex has no stored count, so its tile waits for its members instead of showing 0 (ADR 0257)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SmartCodexLibraryUiTest.kt`: `a Smart tile is marked and its sheet offers no Share, Download, offline or Clean (ADR 0257)`, `only item-holding Codices of the profile take saves (ADR 0257)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SmartCodexScreenTest.kt`: `a Smart Codex offers no Remove and its look-alike anchor is a chip that drops it (ADR 0257)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SmartCodexScreenTest.kt`: `a Smart Codex offers no Remove and its look-alike anchor is a chip that drops it (ADR 0257)`, `a Smart Codex whose anchor left the Library still offers the chip that drops it (ADR 0257)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SmartRuleEditsTest.kt`: `an acknowledged edit is never reapplied when the stored rule later returns to its old value (ADR 0257)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomSmartCodexGuardTest.kt`: `empty-Codex cleanup never deletes a Smart Codex, which holds no items by design (ADR 0257)`
 - `app/src/test/java/com/theoriacodex/app/ui/routes/SmartCodexViewerTest.kt`: `the Viewer opened from a Smart Codex offers no Remove from Codex (ADR 0257)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SmartCodexBackupTest.kt`: `a Smart Codex takes neither automatic tags nor items (ADR 0257)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SmartCodexRuleCodecTest.kt`: `anything this build did not write stays unreadable instead of widening the rule (ADR 0257)`

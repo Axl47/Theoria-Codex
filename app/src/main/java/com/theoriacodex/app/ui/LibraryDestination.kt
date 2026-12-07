@@ -57,6 +57,7 @@ import com.theoriacodex.app.ui.routes.RecentsDestinationState
 import com.theoriacodex.app.ui.routes.RecentsDestinationStateBoundary
 import com.theoriacodex.app.ui.routes.SavedCodexRoute
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -213,7 +214,7 @@ internal fun CodexLibraryDestination(
         data = shell.data,
         sources = shell.sources,
         savedSortFor = shell::savedCodexSort,
-        members = remember(shell) { shell.codexMembers() },
+        members = remember(shell, actionCodexId) { shell.codexMembersFor(actionCodexId) },
     ) { state ->
         ReportLaunchContent(TopLevelDestination.Library)
         CodexListScreen(
@@ -270,3 +271,6 @@ private fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
     feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
         ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
         ?: CodexSortMode.NEWEST_SAVED
+
+private fun TheoriaShell.codexMembersFor(actionCodexId: String?) =
+    codexMembers().takeIf { actionCodexId == null || ProfileLibraryIds.isSmartCodex(actionCodexId) }
