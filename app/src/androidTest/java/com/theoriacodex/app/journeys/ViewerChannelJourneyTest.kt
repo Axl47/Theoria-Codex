@@ -1,7 +1,6 @@
 package com.theoriacodex.app.journeys
 
 import android.graphics.Color
-import android.os.Build
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onRoot
@@ -17,7 +16,6 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class ViewerChannelJourneyTest : AppJourneyFixture() {
@@ -40,9 +38,11 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
     fun aChannelCrossesStillsGifVideoAndWebpSkipsABrokenImageGivesAStillPosterFiveSecondsThenStopsAndEndsWithThePlayersItStartedWith_adr_0259() {
         openRecentSearch(RECENT_SEARCH)
         val first = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV)[0].id))
-        waitFor("the grid's video card autoplays") { first.isDisplayed() && players.feedPreviewPlayerPool.activePlayerCount() > 0 }
-        val feedPlayers = players.feedPreviewPlayerPool.activePlayerCount()
-        val viewerPlayers = players.viewerVideoPlayerPool.activePlayerCount()
+        var feedPlayers = 0
+        waitFor("the grid's video card autoplays") {
+            first.isDisplayed() && feedPlayerCount().also { feedPlayers = it } > 0
+        }
+        val viewerPlayers = viewerPlayerCount()
         activate(first)
         activate(compose.onNodeWithContentDescription("Start slideshow"))
 
@@ -60,18 +60,23 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         Thread.sleep(STOPPED_MS)
         assertEquals("a stopped Channel stays on its post", stoppedOn, watched().size)
 
+        val beforeBack = playbackErrors.recorded()
         pressSystemBack()
         waitFor("the grid is back and the Viewer's players are released", diagnostics = {
-            "viewer ${players.viewerVideoPlayerPool.activePlayerCount()} (started $viewerPlayers)"
-        }) { first.isDisplayed() && players.viewerVideoPlayerPool.activePlayerCount() == viewerPlayers }
-        assumeTrue(
-            "Android 17 drops the grid card's player after a Viewer return (#885)",
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN,
-        )
-        waitFor("the grid has its own players back", diagnostics = {
-            "feed ${players.feedPreviewPlayerPool.activePlayerCount()} (started $feedPlayers)"
-        }) { players.feedPreviewPlayerPool.activePlayerCount() == feedPlayers }
+            "viewer ${viewerPlayerCount()} (started $viewerPlayers)"
+        }) { first.isDisplayed() && viewerPlayerCount() == viewerPlayers }
+        skippingTheEmulatorDecoder(VideoSurface.FEED, since = beforeBack) {
+            waitFor("the grid has its own players back", diagnostics = {
+                "feed ${feedPlayerCount()} (started $feedPlayers)"
+            }) { feedPlayerCount() == feedPlayers }
+            Thread.sleep(GRID_HOLD_MS)
+            assertEquals("the grid keeps its own players after the Viewer", feedPlayers, feedPlayerCount())
+        }
     }
+
+    private fun feedPlayerCount(): Int = compose.runOnUiThread { players.feedPreviewPlayerPool.activePlayerCount() }
+
+    private fun viewerPlayerCount(): Int = compose.runOnUiThread { players.viewerVideoPlayerPool.activePlayerCount() }
 
     private fun ids(range: IntRange): List<PostId> = range.map { posts.getValue(SourceKey.PIXIV)[it].id }
 
@@ -93,5 +98,6 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         const val CROSSING_MS = 240_000L
         const val SKIP_GAP_MS = 60_000L
         const val STOPPED_MS = 8_000L
+        const val GRID_HOLD_MS = 3_000L
     }
 }
