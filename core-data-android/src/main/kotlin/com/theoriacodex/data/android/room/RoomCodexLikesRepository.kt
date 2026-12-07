@@ -243,7 +243,7 @@ class RoomCodexLikesRepository(
     }
 
     override suspend fun deleteCodexIfEmpty(codexId: String): Boolean = database.withTransaction {
-        if (dao.codex(codexId) == null || dao.itemsForCodex(codexId).isNotEmpty()) return@withTransaction false
+        if (ProfileLibraryIds.isSmartCodex(codexId) || dao.codex(codexId) == null || dao.itemsForCodex(codexId).isNotEmpty()) return@withTransaction false
         deleteCodex(codexId)
         true
     }

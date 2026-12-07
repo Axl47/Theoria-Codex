@@ -126,17 +126,19 @@ class CodexMembersFlowTest {
         return latest
     }
 
-    private suspend fun oracle(repository: CodexRepository, ids: List<String>): List<Int?> {
+    private suspend fun oracle(repository: CodexRepository, ids: List<String>): List<Int> {
         val codices = repository.observeCodices().first()
         val scope = ProfileLibraryIds.libraryScope(profile, codices.map { it.codexId })
         val library = repository.observeLibrary(scope).first().map(LibraryPost::post)
         val looks = (0 until 40 step 3).map { post(it).id }.toSet() + post(0).id
         return ids.map { id ->
-            val rule = codices.first { it.codexId == id }.readableSmartRule ?: return@map null
+            val rule = codices.first { it.codexId == id }.readableSmartRule ?: return@map 0
+            val anchored = rule.lookAlike?.let { anchor -> predicted.value[anchor] != null && library.any { it.id == anchor } }
+            val tags = rule.tags.map(aliases.value::currentTagKey)
             library.count { post ->
-                (rule.lookAlike == null || (library.any { it.id == rule.lookAlike } && post.id in looks)) &&
+                (anchored == null || (anchored && post.id in looks)) &&
                     filterCodexCollectionPosts(listOf(post), rule.collectionFilters()).isNotEmpty() &&
-                    keysOf(post).containsAll(rule.tags)
+                    keysOf(post).containsAll(tags)
             }
         }
     }
@@ -144,10 +146,11 @@ class CodexMembersFlowTest {
     private fun keysOf(post: Post): Set<String> =
         (libraryEvidence(post, aliases.value::creatorKey) + predicted.value[post.id]?.let(::libraryPictureEvidence).orEmpty()).mapTo(HashSet()) { it.first }
 
-    private fun randomEdit(random: Random): SmartRuleEdit = when (random.nextInt(4)) {
+    private fun randomEdit(random: Random): SmartRuleEdit = when (random.nextInt(5)) {
         0 -> SmartRuleEdit.AddTag(normalizeMatchToken(vocabulary.random(random)))
         1 -> SmartRuleEdit.RemoveTag(normalizeMatchToken(vocabulary.random(random)))
-        2 -> SmartRuleEdit.SetFilters(random.nextBoolean(), sources.random(random).takeIf { random.nextBoolean() }, CodexLanguageFilter.ANY, false)
+        2 -> SmartRuleEdit.SetAnimatedOnly(random.nextBoolean())
+        3 -> SmartRuleEdit.SetSource(sources.random(random).takeIf { random.nextBoolean() })
         else -> SmartRuleEdit.RemoveLookAlike
     }
 

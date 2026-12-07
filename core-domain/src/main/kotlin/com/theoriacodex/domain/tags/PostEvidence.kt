@@ -14,7 +14,7 @@ import com.theoriacodex.domain.vision.tokens
 
 data class CreatorKey(val key: String, val label: String)
 
-private const val CREATOR_KEY_PREFIX = "creator:"
+const val CREATOR_KEY_PREFIX = "creator:"
 
 fun libraryEvidence(post: Post, creatorKey: (CreatorProfile) -> CreatorKey): List<Pair<String, String>> {
     val words = buildList {

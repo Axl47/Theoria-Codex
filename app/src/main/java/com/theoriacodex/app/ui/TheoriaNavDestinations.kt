@@ -227,6 +227,7 @@ private fun CodexDetailContent(
         { shell.overlays.showSavedSearchManagement = true }, shell.savedSearchActions, shell::moreLikeCodex,
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
+    val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     CodexDetailScreen(
         codexId = codexId,
         codexName = state.codex?.name,
@@ -270,8 +271,8 @@ private fun CodexDetailContent(
         liveOwner = liveOwner,
         predictedTags = shell.features.pictureTags.library,
         smartEntries = rememberSmartCodexEntries(
-            shell, ProfileLibraryIds.statisticsOwner(codexId, shell.owners.settings.state.value.activeProfile.profileId), offerSave = false, fabRestoreState,
-        ),
+            shell, ProfileLibraryIds.statisticsOwner(codexId, activeProfileId), offerSave = false, fabRestoreState,
+        ).takeIf { virtualUi == null },
     )
 }
 

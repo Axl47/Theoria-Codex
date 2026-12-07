@@ -582,14 +582,15 @@ abstract class LibraryRepositoryContract {
     }
 
     @Test
-    fun `rule edits apply to the latest stored rule, so two editors keep each other's changes`() = runTest {
+    fun `rule edits change one field of the latest stored rule, so edits sent from a stale screen keep each other's changes (ADR 0257)`() = runTest {
         val repository = createCodexRepository()
         val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule(tags = listOf("cat")))
 
         assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.AddTag("dog")))
-        assertTrue(repository.editSmartRule(
-            smart.codexId, SmartRuleEdit.SetFilters(true, SourceKey.PIXIV, CodexLanguageFilter.ENGLISH, true),
-        ))
+        listOf(
+            SmartRuleEdit.SetAnimatedOnly(true), SmartRuleEdit.SetSource(SourceKey.PIXIV),
+            SmartRuleEdit.SetLanguage(CodexLanguageFilter.ENGLISH), SmartRuleEdit.SetFullColorOnly(true),
+        ).forEach { assertTrue(repository.editSmartRule(smart.codexId, it)) }
         assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.RemoveTag("cat")))
         assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.AddTag("dog")))
 

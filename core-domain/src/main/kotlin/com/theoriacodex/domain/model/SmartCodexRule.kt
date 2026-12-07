@@ -24,23 +24,19 @@ sealed interface SmartRule {
 sealed interface SmartRuleEdit {
     data class AddTag(val key: String) : SmartRuleEdit
     data class RemoveTag(val key: String) : SmartRuleEdit
-    data class SetFilters(
-        val animatedOnly: Boolean,
-        val source: SourceKey?,
-        val language: CodexLanguageFilter,
-        val fullColorOnly: Boolean,
-    ) : SmartRuleEdit
+    data class SetAnimatedOnly(val enabled: Boolean) : SmartRuleEdit
+    data class SetSource(val source: SourceKey?) : SmartRuleEdit
+    data class SetLanguage(val language: CodexLanguageFilter) : SmartRuleEdit
+    data class SetFullColorOnly(val enabled: Boolean) : SmartRuleEdit
     data object RemoveLookAlike : SmartRuleEdit
 }
 
 fun SmartCodexRule.apply(edit: SmartRuleEdit): SmartCodexRule = when (edit) {
     is SmartRuleEdit.AddTag -> if (edit.key in tags) this else copy(tags = tags + edit.key)
     is SmartRuleEdit.RemoveTag -> copy(tags = tags - edit.key)
-    is SmartRuleEdit.SetFilters -> copy(
-        animatedOnly = edit.animatedOnly,
-        source = edit.source,
-        language = edit.language,
-        fullColorOnly = edit.fullColorOnly,
-    )
+    is SmartRuleEdit.SetAnimatedOnly -> copy(animatedOnly = edit.enabled)
+    is SmartRuleEdit.SetSource -> copy(source = edit.source)
+    is SmartRuleEdit.SetLanguage -> copy(language = edit.language)
+    is SmartRuleEdit.SetFullColorOnly -> copy(fullColorOnly = edit.enabled)
     SmartRuleEdit.RemoveLookAlike -> copy(lookAlike = null)
 }
