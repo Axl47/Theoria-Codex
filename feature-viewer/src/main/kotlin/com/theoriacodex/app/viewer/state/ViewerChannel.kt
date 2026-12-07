@@ -118,6 +118,7 @@ private fun ViewerUiState.nextVisit(before: ViewerUiState, nowMs: Long): ViewerU
 private fun ViewerUiState.settleChannel(nowMs: Long): ViewerUiState {
     if (!controls.slideshow) return this
     if (currentMedia == null) return stopChannel()
+    if (currentMedia?.ready != true && channel.readyAtMs != null) return copy(channel = channel.copy(readyAtMs = null))
     if (!gateOpen) return this
     if (channel.finishedAtMs == null) {
         val resolutionFailed = currentPage?.resolution?.status == ViewerResolutionStatus.FAILED

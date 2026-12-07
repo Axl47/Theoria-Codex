@@ -57,6 +57,18 @@ class ViewerChannelRulesTest {
         assertEquals(1, state.due().currentPageIndex)
     }
 
+    @Test fun `media a lookup replaces gets its own five seconds from when the new file is ready (ADR 0259)`() {
+        var state = channel(post("a", IMAGE), post("b", IMAGE)).ready()
+        now = 4_000L
+        state = state.act(ViewerAction.ResolutionCompleted(identity, post("a", VIDEO)))
+        assertEquals(false, state.currentMedia?.ready)
+        state = state.ready()
+        now = 6_000L
+        assertEquals(0, state.complete(looped = true).currentPageIndex)
+        now = 9_000L
+        assertEquals(1, state.complete(looped = true).currentPageIndex)
+    }
+
     @Test fun `a video moves on at the first loop past five seconds, even in loop mode`() {
         var state = channel(post("a", VIDEO), post("b", IMAGE)).ready()
         assertEquals(ViewerPlaybackMode.LOOP, state.controls.playbackMode)
