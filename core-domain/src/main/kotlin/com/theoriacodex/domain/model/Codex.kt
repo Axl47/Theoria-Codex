@@ -5,6 +5,7 @@ data class Codex(
     val name: String,
     val createdAtEpochMs: Long,
     val automaticTags: List<CodexAutomaticTag> = emptyList(),
+    val smartRule: SmartRule? = null,
 )
 
 data class CodexAutomaticTag(
