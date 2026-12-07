@@ -37,7 +37,7 @@ class ViewerChannelPictureInPictureTest {
         override val lifecycle: Lifecycle get() = registry
     }
 
-    @Test fun `picture-in-picture keeps a Channel running and the queue owned, whichever arrives first, and leaving the screen hides it (ADR 0259)`() {
+    @Test fun `picture-in-picture keeps a Channel running and the queue owned, whichever arrives first, and closing the window hides it at once (ADR 0259)`() {
         owner.replaceSession(session("pip", listOf(post("a"), post("b"))))
         compose.setContent {
             val uiState by owner.state.collectAsState()
@@ -54,9 +54,9 @@ class ViewerChannelPictureInPictureTest {
         enterPictureInPicture(pauseFirst = false)
         assertShown("picture-in-picture, then paused")
 
-        compose.runOnIdle { host.registry.currentState = Lifecycle.State.CREATED }
         compose.runOnIdle {
-            assertTrue("a stopped window hides the Viewer", ViewerBlocker.HIDDEN in owner.state.value.blockers)
+            host.registry.currentState = Lifecycle.State.CREATED
+            assertTrue("a stopped window hides the Viewer before Compose runs again", ViewerBlocker.HIDDEN in owner.state.value.blockers)
             assertFalse(owner.state.value.queueOwner)
         }
     }

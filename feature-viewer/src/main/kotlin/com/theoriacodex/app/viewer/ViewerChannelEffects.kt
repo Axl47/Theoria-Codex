@@ -31,7 +31,7 @@ internal fun ViewerChannelEffects(uiState: ViewerUiState, screen: ViewerScreenSt
     val pictureInPicture by rememberUpdatedState(inPictureInPicture)
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && !pictureInPicture) dispatch(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true))
+            if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_PAUSE && !pictureInPicture) dispatch(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true))
         }
         owner.lifecycle.addObserver(observer)
         onDispose {
