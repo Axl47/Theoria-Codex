@@ -12,12 +12,7 @@ class LibraryVisionBackfill(
     private val tagger: PictureTagger,
     private val signatures: VisualSignatureRepository,
     private val hot: () -> Boolean,
-    private val reachable: (Post) -> Boolean = { true },
 ) {
-    val stills = StillDrain(hot, reachable)
-
-    suspend fun drain(): Boolean = stills.drain(tagger)
-
     suspend fun drainFrames(): Boolean {
         val tried = HashSet<PostId>()
         val run = FrameRun()

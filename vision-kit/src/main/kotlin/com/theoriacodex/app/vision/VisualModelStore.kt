@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
@@ -16,9 +17,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -76,6 +74,7 @@ class VisualModelStore(
     private val directory = File(root, spec.id.replace(Regex("[^A-Za-z0-9._-]"), "_"))
     private val state = MutableStateFlow(if (installed()) ModelState.Ready else ModelState.Absent.also { directory.deleteRecursively() })
     private var generation = 0L
+    private val readyState = MutableStateFlow(state.value == ModelState.Ready)
     private val current = MutableStateFlow(if (state.value == ModelState.Ready) Installation(spec.id, ++generation) else null)
     private val lock = Mutex()
     private var download: Job? = null
@@ -91,7 +90,7 @@ class VisualModelStore(
     val totalBytes: Long get() = spec.totalBytes
     val states: StateFlow<ModelState> = state.asStateFlow()
     val installation: StateFlow<Installation?> = current.asStateFlow()
-    val ready: StateFlow<Boolean> = state.map { it == ModelState.Ready }.stateIn(scope, SharingStarted.Eagerly, state.value == ModelState.Ready)
+    val ready: StateFlow<Boolean> = readyState.asStateFlow()
 
     fun file(file: ModelFile): File = File(directory, file.name)
 
@@ -118,14 +117,19 @@ class VisualModelStore(
     suspend fun intact(installation: Installation): Boolean = lock.withLock {
         if (current.value != installation) return@withLock false
         if (verified == installation) return@withLock true
-        val damaged = withContext(Dispatchers.IO) { spec.files.filterNot { sha256(file(it)) == it.sha256 } }
+        val damaged = runCatchingPreservingCancellation {
+            withContext(Dispatchers.IO) { spec.files.filterNot { sha256(file(it)) == it.sha256 } }
+        }.getOrElse { error ->
+            Diagnostics.report("vision", "The ${spec.name} files could not be checked", error)
+            return@withLock true
+        }
         if (damaged.isEmpty()) return@withLock true.also { verified = installation }
         Diagnostics.report("vision", "The ${spec.name} files were damaged and were removed", IOException(damaged.joinToString { it.name }))
         remove(ModelState.Failed(ModelFailure.MISMATCH))
         false
     }
 
-    private suspend fun remove(final: ModelState) {
+    private suspend fun remove(final: ModelState) = withContext(NonCancellable) {
         settle(ModelState.Absent)
         val discarded = File(directory.parentFile, "${directory.name}.removed")
         withContext(Dispatchers.IO) {
@@ -139,6 +143,7 @@ class VisualModelStore(
 
     private fun settle(next: ModelState) {
         current.value = if (next == ModelState.Ready) Installation(spec.id, ++generation) else null
+        readyState.value = next == ModelState.Ready
         state.value = next
     }
 
@@ -216,11 +221,12 @@ class VisualModelStore(
 
     private fun installed(): Boolean = spec.files.all { file(it).length() == it.bytes }
 
-    private fun sha256(file: File): String? = runCatching {
+    private fun sha256(file: File): String? {
+        if (!file.isFile) return null
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input -> input.chunks { buffer, read -> digest.update(buffer, 0, read) } }
-        digest.digest().toHexString()
-    }.getOrNull()
+        return digest.digest().toHexString()
+    }
 
     private inline fun InputStream.chunks(each: (ByteArray, Int) -> Unit) {
         val buffer = ByteArray(BUFFER_BYTES)

@@ -280,6 +280,20 @@ class VisualModelStoreTest {
     }
 
     @Test
+    fun `files that cannot be read for the check are kept and checked again on the next failure (ADR 0261)`() = runBlocking {
+        val store = installedStore()
+        val installation = checkNotNull(store.installation.value)
+        store.modelFile.setReadable(false)
+
+        assertTrue(store.intact(installation))
+        store.modelFile.setReadable(true)
+        store.modelFile.writeBytes(ByteArray(modelBytes.size))
+
+        assertFalse(store.intact(installation))
+        assertEquals(1, deleted.get())
+    }
+
+    @Test
     fun `files that match their pins are kept when the model will not load, and checked once per installation`() = runBlocking {
         val store = installedStore()
         val installation = checkNotNull(store.installation.value)

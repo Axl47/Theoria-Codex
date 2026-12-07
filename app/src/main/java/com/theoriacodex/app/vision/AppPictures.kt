@@ -43,6 +43,7 @@ class AppPictures(
     val model: VisualModelStore,
     val tagger: PictureTagger,
     private val hashes: LibraryPictureBackfill,
+    private val stills: StillDrain,
     val tags: LibraryVisionBackfill,
     val likeness: PictureLikeness,
     val progress: Flow<VisionProgress>,
@@ -55,12 +56,12 @@ class AppPictures(
     suspend fun indexLibrary(): Boolean {
         val held = hashes.drain()
         val tagsLeft = try {
-            tags.drain()
+            stills.drain(tagger)
         } finally {
             withContext(NonCancellable) { tagger.release() }
         }
         val descriptionsLeft = try {
-            tags.stills.drain(descriptions)
+            stills.drain(descriptions)
         } finally {
             withContext(NonCancellable) { descriptions.release() }
         }
@@ -97,7 +98,8 @@ fun <S> appPictures(
     val pictures = AppPictureSource(app, ugoira, offlineCopy, resolvePost)
     tagger = PictureTagger(model, signatures, pictures, scope)
     val power = app.getSystemService(PowerManager::class.java)
-    val tags = LibraryVisionBackfill(tagger, signatures, hot = { power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE }, reachable)
+    val hot = { power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE }
+    val tags = LibraryVisionBackfill(tagger, signatures, hot)
     val likeness = LibraryLikeness(signatures, tagger.ready, { tagger.modelId }, tagger::remembered, { tagger.analyze(it) }, libraryScope)
     lateinit var descriptions: DescriptionIndex
     lateinit var descriptionSearch: LibraryDescriptionSearch
@@ -110,11 +112,12 @@ fun <S> appPictures(
     descriptions = DescriptionIndex(descriptionModel, vectors, pictures, scope, signatures::failPreviews)
     descriptionSearch = LibraryDescriptionSearch(descriptionModel, vectors, tagger::loadedLibrary, scope)
     scope.launch {
+        runCatchingPreservingCancellation { tagger.reconcile() }.onFailure { Diagnostics.report("vision", "Old picture tags could not be removed", it) }
         runCatchingPreservingCancellation { descriptions.reconcile() }
             .onFailure { Diagnostics.report("vision", "Old description vectors could not be removed", it) }
     }
     return AppPictures(
-        model, tagger, hashes, tags, likeness, signatures.observeVisionProgress(model.id), signatures.observeLibraryChanges(),
+        model, tagger, hashes, StillDrain(hot, reachable), tags, likeness, signatures.observeVisionProgress(model.id), signatures.observeLibraryChanges(),
         descriptionModel, descriptions, vectors.observeDescriptionProgress(descriptionModel.id), descriptionSearch,
     )
 }

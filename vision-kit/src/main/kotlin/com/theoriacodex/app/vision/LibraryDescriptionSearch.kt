@@ -14,10 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 
 class LibraryDescriptionSearch(
@@ -38,14 +35,16 @@ class LibraryDescriptionSearch(
         val embedding = runCatchingPreservingCancellation { holder.use { it.embed(phrase) } }
             .getOrElse { error -> return@withContext unreadable(error, installation) }
         val query = PictureVector.of(PictureEmbedding.encode(embedding)) ?: return@withContext PhraseRank.Failed
-        val tagTerm = DescriptionRanking.tagTerm(phrase, tags())
-        val notSearched = vectors.undescribed(scope, installation.modelId)
-        val cosines = runCatchingPreservingCancellation { cosines(query, scope, installation.modelId) }.getOrElse { error ->
+        val ranked = runCatchingPreservingCancellation {
+            val tagTerm = DescriptionRanking.tagTerm(phrase, tags())
+            val notSearched = vectors.undescribed(scope, installation.modelId)
+            val cosines = cosines(query, scope, installation.modelId)
+            PhraseRank.Ranked(DescriptionRanking.scores(cosines, tagTerm), DescriptionRanking.shown(cosines.size), notSearched)
+        }.getOrElse { error ->
             Diagnostics.report("vision", "The description index could not be read", error)
             return@withContext PhraseRank.Failed
         }
-        if (store.installation.value != installation) return@withContext PhraseRank.Unavailable
-        PhraseRank.Ranked(DescriptionRanking.scores(cosines, tagTerm), DescriptionRanking.shown(cosines.size), notSearched)
+        if (store.installation.value != installation) PhraseRank.Unavailable else ranked
     }
 
     suspend fun release() = holder.release()

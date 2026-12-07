@@ -16,7 +16,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 internal enum class LibraryJob(private val job: AppJob) {
@@ -95,9 +94,7 @@ class LibraryFrameJobService : LibraryJobService(LibraryJob.FRAMES) {
 }
 
 internal suspend fun keepLibraryPicturesScheduled(context: Context, pictures: AppPictures) {
-    val ready = combine(pictures.model.states, pictures.descriptionModel.states) { tags, descriptions ->
-        (tags == ModelState.Ready) to (descriptions == ModelState.Ready)
-    }.distinctUntilChanged()
+    val ready = combine(pictures.model.ready, pictures.descriptionModel.ready, ::Pair)
     combine(ready, pictures.libraryChanges) { _, _ -> }
         .collect { LibraryJob.entries.forEach { it.schedule(context) } }
 }

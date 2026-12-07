@@ -9,10 +9,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -55,7 +52,7 @@ class DescriptionIndex(
 
     @OptIn(VisionCommit::class)
     override suspend fun store(results: Map<Post, PictureResult>): Boolean = commits.withLock {
-        if (store.states.value != ModelState.Ready) return@withLock false
+        if (!ready.value) return@withLock false
         val entries = results.mapNotNull { (post, result) ->
             when (result) {
                 is PictureResult.Analysed -> DescriptionVector(post.id, store.id, result.embedding)
@@ -75,7 +72,7 @@ class DescriptionIndex(
 
     @OptIn(VisionCommit::class)
     suspend fun reconcile() = commits.withLock {
-        vectors.clearDescriptions(keepModelId = store.id.takeIf { store.states.value == ModelState.Ready })
+        vectors.clearDescriptions(keepModelId = store.id.takeIf { ready.value })
     }
 
     suspend fun release() = holder.release()

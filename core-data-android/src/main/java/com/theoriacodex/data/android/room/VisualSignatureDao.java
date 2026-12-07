@@ -98,7 +98,7 @@ interface VisualSignatureDao {
     int libraryTotal();
 
     @Query("UPDATE post_visual_signatures SET model_id = NULL, embedding = NULL, predicted_tags = NULL, frame_state = 0, "
-            + "frame_attempts = 0")
+            + "frame_attempts = 0 WHERE model_id IS NOT NULL OR frame_state != 0 OR frame_attempts != 0")
     void clearVision();
 
     @Query("DELETE FROM post_visual_signatures WHERE phash_checked = 0 AND preview_failed_at_epoch_ms IS NULL")

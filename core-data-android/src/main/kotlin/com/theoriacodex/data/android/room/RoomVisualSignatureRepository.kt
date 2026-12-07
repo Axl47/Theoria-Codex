@@ -157,7 +157,7 @@ class RoomVisualSignatureRepository(
     }
 }
 
-internal val LIBRARY_TABLES = arrayOf("codex_items", "liked_posts")
+private val LIBRARY_TABLES = arrayOf("codex_items", "liked_posts")
 
 internal fun <R, T : Any> List<R>.page(limit: Int, rowId: (R) -> Long, decode: (R) -> T?): SignaturePage<T> =
     SignaturePage(mapNotNull(decode), lastOrNull()?.takeIf { size == limit }?.let(rowId))

@@ -16,9 +16,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -130,6 +132,26 @@ class PictureTaggerTest {
         assertEquals(1, signatures.cleared)
         assertFalse(tagger.ready.value)
         assertFalse(damaged.files.any(java.io.File::exists))
+    }
+
+    @Test
+    fun `a removal ended by process death keeps model and rows before the rename, and start-up removes both after it (ADR 0261)`() = runBlocking {
+        val spec = VisualModelSpec.wdVitTaggerV3("https://models.test/")
+        val signatures = RecordingSignatures()
+        val placing = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
+        spec.files.forEach { file -> placing.file(file).apply { parentFile!!.mkdirs() }.writeBytes(ByteArray(file.bytes.toInt())) }
+        val directory = placing.files.first().parentFile!!
+        val beforeRename = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
+        PictureTagger(beforeRename, signatures, Stills(), scope).reconcile()
+        assertEquals(listOf(ModelState.Ready, 0), listOf(beforeRename.states.value, signatures.cleared))
+
+        val discarded = java.io.File(directory.parentFile, "${directory.name}.removed")
+        check(directory.renameTo(discarded))
+        val afterRename = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
+        PictureTagger(afterRename, signatures, Stills(), scope).reconcile()
+
+        assertEquals(listOf(ModelState.Absent, 1), listOf(afterRename.states.value, signatures.cleared))
+        withTimeout(5_000) { while (discarded.exists()) delay(10) }
     }
 
     private class Stills(private val picture: Bitmap? = null) : PictureSource {
