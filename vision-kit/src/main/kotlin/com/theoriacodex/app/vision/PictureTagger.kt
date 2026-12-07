@@ -55,7 +55,7 @@ class PictureTagger(
 ) : PictureTags {
     private val vocabularyLock = Mutex()
     private var vocabulary: TagVocabulary? = null
-    private val holder = PictureModelHolder(scope) { openModel(store.modelFile, checkNotNull(vocabulary).size) }
+    private val holder = ModelHolder(scope) { openModel(store.file(VisualModelSpec.WD_MODEL), checkNotNull(vocabulary).size) }
     private val session = SessionAnalyses()
     private val looks = SharedFlights<PostId, PictureResult>(scope)
 
@@ -196,6 +196,7 @@ class PictureTagger(
     }
 
     private suspend fun analyzePictures(weighted: List<WeightedPicture>): PictureResult {
+        val installation = store.installation.value ?: return PictureResult.Unavailable
         return runCatchingPreservingCancellation {
             val words = vocabulary()
             val analyses = weighted.map { picture -> holder.use { model -> model.analyze(picture.bitmap) } }
@@ -206,12 +207,22 @@ class PictureTagger(
             )
         }.getOrElse { error ->
             Diagnostics.report("vision", "The picture tagger could not read a picture", error)
-            if (error is PictureModelHolder.LoadFailed || vocabulary == null || !ready.value) PictureResult.Unavailable else PictureResult.Unanalysable
+            if (error is ModelLoadFailed) {
+                holder.release()
+                store.intact(installation)
+            }
+            if (error is ModelLoadFailed || vocabulary == null || !ready.value) PictureResult.Unavailable else PictureResult.Unanalysable
         }
     }
 
     private suspend fun vocabulary(): TagVocabulary = vocabularyLock.withLock {
-        vocabulary ?: withContext(Dispatchers.IO) { store.vocabularyFile.reader().use(TagVocabulary::read) }.also { vocabulary = it }
+        vocabulary ?: withContext(Dispatchers.IO) {
+            try {
+                store.file(VisualModelSpec.WD_VOCABULARY).reader().use(TagVocabulary::read)
+            } catch (error: Exception) {
+                throw ModelLoadFailed(error)
+            }
+        }.also { vocabulary = it }
     }
 
     private companion object {

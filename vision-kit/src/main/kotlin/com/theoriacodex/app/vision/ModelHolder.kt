@@ -9,16 +9,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-class PictureModelHolder(
+class ModelHolder<M : AutoCloseable>(
     private val scope: CoroutineScope,
     private val idleMs: Long = IDLE_MS,
-    private val open: () -> PictureModel,
+    private val open: () -> M,
 ) {
     private val lock = Mutex()
-    private var model: PictureModel? = null
+    private var model: M? = null
     private var closing: Job? = null
 
-    suspend fun <T> use(block: (PictureModel) -> T): T = lock.withLock {
+    suspend fun <T> use(block: (M) -> T): T = lock.withLock {
         closing?.cancel()
         try {
             withContext(Dispatchers.Default) { block(model ?: load()) }
@@ -37,13 +37,11 @@ class PictureModelHolder(
         }
     }
 
-    private fun load(): PictureModel = try {
+    private fun load(): M = try {
         open().also { model = it }
     } catch (error: Throwable) {
-        throw LoadFailed(error)
+        throw ModelLoadFailed(error)
     }
-
-    class LoadFailed(cause: Throwable) : Exception("The picture model could not be loaded", cause)
 
     private fun closeModel() {
         model?.close()
@@ -54,3 +52,5 @@ class PictureModelHolder(
         const val IDLE_MS = 60_000L
     }
 }
+
+class ModelLoadFailed(cause: Throwable) : Exception("The model could not be loaded", cause)

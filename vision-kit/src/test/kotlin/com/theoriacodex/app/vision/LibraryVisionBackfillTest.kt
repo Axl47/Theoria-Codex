@@ -125,18 +125,19 @@ class LibraryVisionBackfillTest {
 
     private val model = ByteArray(1_000) { it.toByte() }
     private val words = "tag_id,name,category,count\n1,solo,0,10\n".toByteArray()
+    private val modelFile = ModelFile(VisualModelSpec.WD_MODEL.name, model.size.toLong(), sha(model))
     private val spec = VisualModelSpec(
-        "test-model-1", "https://models.test/", ModelFile("model.tflite", model.size.toLong(), sha(model)),
-        ModelFile("tags.csv", words.size.toLong(), sha(words)),
+        "test-model-1", "test model", "https://models.test/",
+        listOf(modelFile, ModelFile(VisualModelSpec.WD_VOCABULARY.name, words.size.toLong(), sha(words))),
     )
 
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun readyStore(onDeleted: suspend () -> Unit = {}): VisualModelStore {
         val folders = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
-        folders.modelFile.parentFile!!.mkdirs()
-        folders.modelFile.writeBytes(model)
-        folders.vocabularyFile.writeBytes(words)
+        folders.file(spec.files[0]).parentFile!!.mkdirs()
+        folders.file(spec.files[0]).writeBytes(model)
+        folders.file(spec.files[1]).writeBytes(words)
         return VisualModelStore(spec, folder.root, OkHttpClient(), scope, onDeleted)
     }
 
@@ -221,9 +222,24 @@ class LibraryVisionBackfillTest {
         assertTrue(backfill(tagger, library).drain())
         assertEquals(emptyList<PictureVision>(), library.stored)
 
-        installed.modelFile.delete()
+        installed.file(spec.files[0]).delete()
         val gone = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
         assertFalse(backfill(PictureTagger(gone, library, Pictures(still = { picture }), scope), library).drain())
+    }
+
+    @Test
+    fun `a model whose installed bytes were damaged is removed with its rows instead of being retried`() = runBlocking {
+        val library = Library(listOf(post("a")))
+        library.putVision(listOf(PictureVision(post("old").id, spec.id, null, emptyList())))
+        val damaged = readyStore(onDeleted = { library.clearVision() })
+        damaged.file(spec.files[0]).writeBytes(ByteArray(model.size))
+        val tagger = PictureTagger(damaged, library, Pictures(still = { Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888) }), scope)
+
+        assertFalse(backfill(tagger, library).drain())
+
+        assertEquals(ModelState.Failed(ModelFailure.MISMATCH), damaged.states.value)
+        assertEquals(emptyList<PictureVision>(), library.stored)
+        assertFalse(damaged.file(spec.files[0]).exists())
     }
 
     @Test
@@ -655,11 +671,11 @@ class LibraryVisionBackfillTest {
     @Test
     fun `a malformed vocabulary leaves the store Ready and the picture Unavailable for a later try (ADR 0097, 0101)`() = runBlocking {
         val garbage = "garbage".toByteArray()
-        val malformed = spec.copy(vocabulary = ModelFile("tags.csv", garbage.size.toLong(), sha(garbage)))
+        val malformed = spec.copy(files = listOf(modelFile, ModelFile(VisualModelSpec.WD_VOCABULARY.name, garbage.size.toLong(), sha(garbage))))
         val placed = VisualModelStore(malformed, folder.root, OkHttpClient(), scope) { }
-        placed.modelFile.parentFile!!.mkdirs()
-        placed.modelFile.writeBytes(model)
-        placed.vocabularyFile.writeBytes(garbage)
+        placed.file(malformed.files[0]).parentFile!!.mkdirs()
+        placed.file(malformed.files[0]).writeBytes(model)
+        placed.file(malformed.files[1]).writeBytes(garbage)
         val store = VisualModelStore(malformed, folder.root, OkHttpClient(), scope) { }
         val tagger = PictureTagger(store, Library(listOf(post("a"))), Pictures(still = { Pattern.TOP.bitmap() }), scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
 

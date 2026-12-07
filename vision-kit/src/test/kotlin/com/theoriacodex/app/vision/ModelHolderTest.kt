@@ -22,7 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class PictureModelHolderTest {
+class ModelHolderTest {
     private class Counting {
         val opens = AtomicInteger()
         val closes = AtomicInteger()
@@ -38,7 +38,7 @@ class PictureModelHolderTest {
     }
 
     private fun TestScope.holder(counting: Counting) =
-        PictureModelHolder(CoroutineScope(StandardTestDispatcher(testScheduler)), idleMs = IDLE, open = counting::open)
+        ModelHolder<PictureModel>(CoroutineScope(StandardTestDispatcher(testScheduler)), idleMs = IDLE, open = counting::open)
 
     @Test
     fun `loads once for consecutive uses and closes after the idle delay (ADR 0096)`() = runTest {
@@ -109,7 +109,7 @@ class PictureModelHolderTest {
     fun `release waits for the picture under way before closing the model (ADR 0096)`() = runBlocking {
         val counting = Counting()
         val holderScope = CoroutineScope(Job() + Dispatchers.Default)
-        val holder = PictureModelHolder(holderScope, idleMs = IDLE, open = counting::open)
+        val holder = ModelHolder<PictureModel>(holderScope, idleMs = IDLE, open = counting::open)
         val started = CompletableDeferred<Unit>()
         val closedDuringUse = AtomicInteger(-1)
         val running = launch(Dispatchers.Default) {

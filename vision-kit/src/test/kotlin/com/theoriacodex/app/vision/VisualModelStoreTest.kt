@@ -47,10 +47,16 @@ class VisualModelStoreTest {
     private val vocabularyBytes = "tag_id,name,category,count\n1,solo,0,10\n".toByteArray()
     private val spec = VisualModelSpec(
         id = "test-model-1",
+        name = "test model",
         baseUrl = "https://models.test/",
-        model = ModelFile("model.tflite", modelBytes.size.toLong(), sha256(modelBytes)),
-        vocabulary = ModelFile("tags.csv", vocabularyBytes.size.toLong(), sha256(vocabularyBytes)),
+        files = listOf(
+            ModelFile("model.tflite", modelBytes.size.toLong(), sha256(modelBytes)),
+            ModelFile("tags.csv", vocabularyBytes.size.toLong(), sha256(vocabularyBytes)),
+        ),
     )
+
+    private val VisualModelStore.modelFile get() = file(spec.files[0])
+    private val VisualModelStore.vocabularyFile get() = file(spec.files[1])
 
     @After
     fun tearDown() = scope.cancel()
@@ -61,7 +67,7 @@ class VisualModelStoreTest {
 
     private fun storeOver(client: OkHttpClient) = VisualModelStore(spec, folder.root, client, scope) { deleted.incrementAndGet() }
 
-    private fun serving(model: ByteArray = modelBytes) = client { name -> ok(if (name == spec.model.name) model else vocabularyBytes) }
+    private fun serving(model: ByteArray = modelBytes) = client { name -> ok(if (name == spec.files[0].name) model else vocabularyBytes) }
 
     private fun File.leftovers() = listFiles().orEmpty().map(File::getName).sorted()
 
@@ -89,7 +95,7 @@ class VisualModelStoreTest {
 
         store.download()
 
-        assertEquals(ModelState.Failed(mismatch = true), store.awaitSettled())
+        assertEquals(ModelState.Failed(ModelFailure.MISMATCH), store.awaitSettled())
         assertFalse(store.modelFile.exists())
         assertTrue(store.modelFile.parentFile!!.leftovers().none { it.endsWith(".part") || it == "model.tflite" })
     }
@@ -97,13 +103,13 @@ class VisualModelStoreTest {
     @Test
     fun `a download that fails on its second file leaves neither file behind (ADR 0101)`() {
         val tampered = vocabularyBytes.copyOf().also { it[3] = (it[3] + 1).toByte() }
-        val failures = listOf(ok(tampered) to true, Response.Builder().code(500).message("Server Error").body(ByteArray(0).toResponseBody()) to false)
-        for ((second, mismatch) in failures) {
-            val store = storeOver(client { name -> if (name == spec.model.name) ok(modelBytes) else second })
+        val failures = listOf(ok(tampered) to ModelFailure.MISMATCH, Response.Builder().code(500).message("Server Error").body(ByteArray(0).toResponseBody()) to ModelFailure.NETWORK)
+        for ((second, reason) in failures) {
+            val store = storeOver(client { name -> if (name == spec.files[0].name) ok(modelBytes) else second })
 
             store.download()
 
-            assertEquals(ModelState.Failed(mismatch = mismatch), store.awaitSettled())
+            assertEquals(ModelState.Failed(reason), store.awaitSettled())
             assertFalse(store.modelFile.parentFile!!.exists())
         }
     }
@@ -114,7 +120,7 @@ class VisualModelStoreTest {
 
         store.download()
 
-        assertEquals(ModelState.Failed(mismatch = true), store.awaitSettled())
+        assertEquals(ModelState.Failed(ModelFailure.MISMATCH), store.awaitSettled())
         assertFalse(store.modelFile.exists())
     }
 
@@ -123,12 +129,12 @@ class VisualModelStoreTest {
         var healthy = false
         val store = storeOver(
             client { name ->
-                if (healthy) ok(if (name == spec.model.name) modelBytes else vocabularyBytes)
+                if (healthy) ok(if (name == spec.files[0].name) modelBytes else vocabularyBytes)
                 else Response.Builder().code(503).message("Unavailable").body(ByteArray(0).toResponseBody())
             },
         )
         store.download()
-        assertEquals(ModelState.Failed(mismatch = false), store.awaitSettled())
+        assertEquals(ModelState.Failed(ModelFailure.NETWORK), store.awaitSettled())
 
         healthy = true
         store.download()
@@ -216,10 +222,10 @@ class VisualModelStoreTest {
     @Test
     fun `delete during a download stops it and nothing is left or restored (ADR 0101)`() = runBlocking {
         val reading = CountDownLatch(1)
-        val slowSpec = spec.copy(model = spec.model.copy(bytes = 50_000_000L))
+        val slowSpec = spec.copy(files = listOf(spec.files[0].copy(bytes = 50_000_000L), spec.files[1]))
         val client = client { name ->
             Response.Builder().code(200).message("OK").body(
-                if (name == slowSpec.model.name) StallingStream(reading).source().buffer().asResponseBody("application/octet-stream".toMediaType())
+                if (name == slowSpec.files[0].name) StallingStream(reading).source().buffer().asResponseBody("application/octet-stream".toMediaType())
                 else ByteArrayInputStream(vocabularyBytes).source().buffer().asResponseBody(),
             )
         }
@@ -234,6 +240,84 @@ class VisualModelStoreTest {
         assertFalse(store.modelFile.parentFile!!.exists())
         assertEquals(1, deleted.get())
     }
+
+    @Test
+    fun `an unpublished model answers Missing after one request and never asks again by itself`() = runBlocking {
+        val requested = mutableListOf<String>()
+        val store = storeOver(client { name -> requested += name; notFound() })
+
+        store.download()
+
+        assertEquals(ModelState.Failed(ModelFailure.MISSING), store.awaitSettled())
+        delay(200)
+        assertEquals(listOf("model.tflite"), requested)
+        assertFalse(store.modelFile.parentFile!!.exists())
+        assertEquals(null, store.installation.value)
+    }
+
+    @Test
+    fun `a published first file with a missing later one is a failed download, not an unpublished model`() {
+        val store = storeOver(client { name -> if (name == spec.files[0].name) ok(modelBytes) else notFound() })
+
+        store.download()
+
+        assertEquals(ModelState.Failed(ModelFailure.NETWORK), store.awaitSettled())
+        assertFalse(store.modelFile.parentFile!!.exists())
+    }
+
+    @Test
+    fun `installed files that no longer match their pins are removed when the model will not load`() = runBlocking {
+        val store = installedStore()
+        val installation = checkNotNull(store.installation.value)
+        store.modelFile.writeBytes(ByteArray(modelBytes.size))
+
+        assertFalse(store.intact(installation))
+
+        assertEquals(ModelState.Failed(ModelFailure.MISMATCH), store.states.value)
+        assertEquals(null, store.installation.value)
+        assertFalse(store.modelFile.parentFile!!.exists())
+        assertEquals(1, deleted.get())
+    }
+
+    @Test
+    fun `files that match their pins are kept when the model will not load, and checked once per installation`() = runBlocking {
+        val store = installedStore()
+        val installation = checkNotNull(store.installation.value)
+
+        assertTrue(store.intact(installation))
+        store.modelFile.writeBytes(ByteArray(modelBytes.size))
+        assertTrue(store.intact(installation))
+
+        assertEquals(ModelState.Ready, store.states.value)
+        assertEquals(0, deleted.get())
+    }
+
+    @Test
+    fun `a load failure from an earlier installation leaves a reinstalled model alone`() = runBlocking {
+        val store = installedStore()
+        val earlier = checkNotNull(store.installation.value)
+        store.delete()
+        store.download()
+        assertEquals(ModelState.Ready, store.awaitSettled())
+        val reinstalled = checkNotNull(store.installation.value)
+        store.modelFile.writeBytes(ByteArray(modelBytes.size))
+
+        assertFalse(store.intact(earlier))
+
+        assertTrue(reinstalled.generation > earlier.generation)
+        assertEquals(ModelState.Ready, store.states.value)
+        assertTrue(store.modelFile.isFile)
+    }
+
+    private fun installedStore(): VisualModelStore {
+        val first = storeOver(serving())
+        first.modelFile.parentFile!!.mkdirs()
+        first.modelFile.writeBytes(modelBytes)
+        first.vocabularyFile.writeBytes(vocabularyBytes)
+        return storeOver(serving()).also { assertEquals(ModelState.Ready, it.states.value) }
+    }
+
+    private fun notFound() = Response.Builder().code(404).message("Not Found").body(ByteArray(0).toResponseBody())
 
     private fun client(serve: (name: String) -> Response.Builder): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(

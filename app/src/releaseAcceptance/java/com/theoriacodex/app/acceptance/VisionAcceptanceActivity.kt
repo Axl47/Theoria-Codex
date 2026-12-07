@@ -106,7 +106,7 @@ private class VisionPhases(
         pictures.model.download()
         val state = pictures.model.states.first { it == ModelState.Ready || it is ModelState.Failed }
         check(state == ModelState.Ready) { "download ended $state" }
-        val bytes = pictures.model.modelFile.length() + pictures.model.vocabularyFile.length()
+        val bytes = pictures.model.files.sumOf { it.length() }
         check(bytes == pictures.model.totalBytes)
         return "bytes=$bytes ms=${SystemClock.elapsedRealtime() - started}"
     }
@@ -275,7 +275,7 @@ private class VisionPhases(
     private suspend fun delete(): String {
         pictures.model.delete()
         check(pictures.model.states.value == ModelState.Absent)
-        check(!pictures.model.modelFile.exists() && !pictures.model.vocabularyFile.exists())
+        check(pictures.model.files.none { it.exists() })
         checkNotNull(withTimeoutOrNull(IDLE_WAIT_MS) { pictures.tagger.library.first { it == PredictedTagIndex.Empty } }) { "index kept" }
         val progress = pictures.progress.first()
         check(progress.tagged == 0) { "after delete: $progress" }
