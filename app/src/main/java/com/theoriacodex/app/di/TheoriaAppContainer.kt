@@ -103,6 +103,7 @@ import com.theoriacodex.app.vision.AppPictures
 import com.theoriacodex.app.vision.activeLibraryScope
 import com.theoriacodex.app.vision.appPictures
 import com.theoriacodex.app.vision.keepLibraryPicturesScheduled
+import com.theoriacodex.domain.vision.DescriptionSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.data.android.room.RoomMediaDurationRepository
@@ -223,6 +224,7 @@ data class FeatureDependencies(
     val postDownloads: PostDownloads,
     val pictureTags: PictureTags = PictureTags.None,
     val pictureLikeness: PictureLikeness = PictureLikeness.None,
+    val descriptionSearch: DescriptionSearch = DescriptionSearch.None,
 )
 
 data class WorkflowDependencies(
@@ -603,6 +605,7 @@ internal class DefaultTheoriaAppContainer(
             settingsRepository, sources, sourceReadiness::await),
         pictureTags = pictures.tagger,
         pictureLikeness = pictures.likeness,
+        descriptionSearch = pictures.descriptionSearch,
     )
 
     override val workflows = WorkflowDependencies(

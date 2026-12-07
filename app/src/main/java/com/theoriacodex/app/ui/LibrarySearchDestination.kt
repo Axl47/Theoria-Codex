@@ -11,6 +11,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.LibrarySearchHeader
+import com.theoriacodex.app.codex.PhraseSearch
+import com.theoriacodex.app.vision.libraryScope
+import androidx.compose.runtime.remember
+import androidx.lifecycle.createSavedStateHandle
 import com.theoriacodex.app.codex.usesUsage
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CodexRepository
@@ -69,10 +73,11 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
     SideEffect { durationOwner.synchronize(identity = libraryId, posts = posts.orEmpty(), resolveInBackground = resolveDurations) }
     val available by shell.sources.availableSources.collectAsStateWithLifecycle()
     val tagSheet = entry.codexTagSheetRequest()
+    val phraseSearch = rememberPhraseSearch(shell, profileId)
     CodexDetailScreen(
         codexId = libraryId,
         codexName = "Library",
-        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size) { shell.navController.popBackStack() } },
+        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size, phraseSearch.notSearched) { shell.navController.popBackStack() } },
         loading = posts == null,
         posts = posts.orEmpty(),
         sortMode = sortMode,
@@ -97,7 +102,17 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
         predictedTags = shell.features.pictureTags.library,
         usageSorts = false,
         smartEntries = rememberSmartCodexEntries(shell, profileId, offerSave = true, fabRestoreState),
+        phraseSearch = phraseSearch,
     )
+}
+
+@Composable
+private fun rememberPhraseSearch(shell: TheoriaShell, profileId: String): PhraseSearch {
+    val owner = viewModel(key = "description-search-$profileId") {
+        DescriptionSearchViewModel(createSavedStateHandle(), shell.features.descriptionSearch) { libraryScope(profileId, shell.data.codexRepository) }
+    }
+    val state by owner.phrase.collectAsStateWithLifecycle()
+    return remember(owner, state) { PhraseSearch(state.ready, state.phrase, state.result, owner::apply, owner::clear) }
 }
 
 internal const val LIBRARY_VIEWER_PREFIX = "library:"

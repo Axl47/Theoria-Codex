@@ -14,6 +14,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 
 class LibraryDescriptionSearch(
@@ -25,6 +29,9 @@ class LibraryDescriptionSearch(
     private val pageSize: Int = PAGE_SIZE,
     openModel: (model: File, merges: File) -> ClipTextModel = ::ClipTextEncoder,
 ) : DescriptionSearch {
+    override val ready: StateFlow<Boolean> =
+        store.states.map { it == ModelState.Ready }.stateIn(scope, SharingStarted.Eagerly, store.states.value == ModelState.Ready)
+
     private val holder = ModelHolder(scope) { openModel(store.file(VisualModelSpec.CLIP_TEXT), store.file(VisualModelSpec.CLIP_MERGES)) }
 
     override suspend fun rank(phrase: String, scope: LibraryScope): PhraseRank = withContext(dispatcher) {

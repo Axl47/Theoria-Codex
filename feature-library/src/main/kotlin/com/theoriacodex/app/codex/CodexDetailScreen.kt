@@ -142,6 +142,7 @@ fun CodexDetailScreen(
     smart: CodexSmartMode? = null,
     actionChips: List<CodexActionChip> = emptyList(),
     smartEntries: SmartCodexEntries? = null,
+    phraseSearch: PhraseSearch? = null,
 ) {
     val overlays = remember { CodexDetailOverlays() }
     var editSelection by rememberCodexEditSelection(posts)
@@ -155,6 +156,7 @@ fun CodexDetailScreen(
     )
     val feed = rememberCodexDetailFeed(
         codexId, posts, filters, durations, related, sortMode, tagFilter.index, tagFilter.selected.takeIf { smart == null }.orEmpty(),
+        phraseSearch?.order,
     )
     val applyFilters = { updated: CodexCollectionFilters -> onFabRestoreStateChange(fabRestoreState.withCollectionFilters(updated)) }
     if (!loading && smart == null) CodexFilterReconciliationEffect(filters, options, applyFilters)
@@ -173,7 +175,11 @@ fun CodexDetailScreen(
         tagFilter,
         rememberCodexTriageAction(codexId, real = canRemove, seed = feed.triageSeed()),
         rememberSortUnfiledAction(codexId, posts),
-        actionChips + listOfNotNull(smart?.lookAlikeChip(), smartEntries?.saveChip(filters, tagFilter) { overlays.smartDraft = it }),
+        actionChips + listOfNotNull(
+            smart?.lookAlikeChip(),
+            smartEntries?.takeUnless { phraseSearch?.applied == true }?.saveChip(filters, tagFilter) { overlays.smartDraft = it },
+        ),
+        phraseSearch,
     )
     Scaffold(
         modifier = Modifier.nestedScroll(filterScroll.connection),
@@ -188,13 +194,13 @@ fun CodexDetailScreen(
     ) { padding ->
         CodexDetailBody(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
-            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, loading || !tagFilter.ready, gridState, pixivUgoiraClient, resolvePostById,
-            durations, onOpenViewer, { overlays.actionPost = it }, emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove },
+            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, loading || !tagFilter.ready || phraseSearch?.ranking == true, gridState,
+            pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove },
             liveOwner, onNewPostsSeen,
         )
     }
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
-    CodexTagSheets(tagFilter, codexName, posts, availableSources, onSearchSites)
+    CodexTagSheets(tagFilter, codexName, posts, availableSources, onSearchSites, phraseSearch?.takeIf { it.ready })
     val sheetActions = CodexPostSheetActions(
         onGoToSearch, onToggleLike, onSavePostToDevice, { onAddPostsToAnotherCodex(listOf(it)) },
         { post: Post -> onRemovePosts(listOf(post)) }.takeIf { canRemove }, related?.let { shelf -> shelf.controller::show },
@@ -281,7 +287,8 @@ private fun CodexDetailBody(
             codexId, codexName, posts, feed.visiblePosts, filtersActive || customFiltersActive, editSelection, headerActions,
             onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts,
         )
-        if ((posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty() || chips.actionChips.isNotEmpty()) && !editSelection.active) CodexDetailChipRow(chips)
+        val chipsWanted = posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty() || chips.actionChips.isNotEmpty() || chips.phraseSearch?.applied == true
+        if (chipsWanted && !editSelection.active) CodexDetailChipRow(chips)
         val cards = rememberFeedCardEnvironment(
             pixivUgoiraClient, likedPostIds, feed.durations.knownDurationMsByPostId, durations, onToggleLike,
             newPostIds = newPostIds,
@@ -335,18 +342,20 @@ private fun CodexDetailFilterFab(
     )
 }
 
-private data class CodexPostFilter(
+internal data class CodexPostFilter(
     val filters: CodexCollectionFilters,
     val index: CodexTagIndex?,
     val tagKeys: List<String>,
+    val phrase: PhraseOrder?,
 ) : FeedPostFilter {
     override fun filter(posts: List<Post>, knownDurationMsByPostId: Map<PostId, Long>): List<Post> {
-        val collection = filterCodexCollectionPosts(posts, filters, knownDurationMsByPostId)
-        return when {
+        val collection = filterCodexCollectionPosts(phrase?.rank(posts) ?: posts, filters, knownDurationMsByPostId)
+        val tagged = when {
             tagKeys.isEmpty() -> collection
             index == null -> emptyList()
             else -> index.filter(collection, tagKeys)
         }
+        return phrase?.let { tagged.take(it.shown) } ?: tagged
     }
 }
 
@@ -360,6 +369,7 @@ internal fun rememberCodexDetailFeed(
     sortMode: CodexSortMode,
     tagIndex: CodexTagIndex? = null,
     tagKeys: List<String> = emptyList(),
+    phrase: PhraseOrder? = null,
 ): FeedView {
     val visibility = remember(filters.animatedOnly, filters.animatedDurationRange) {
         SearchVisibilityFilters(animatedOnly = filters.animatedOnly, animatedDurationRange = filters.animatedDurationRange)
@@ -367,8 +377,8 @@ internal fun rememberCodexDetailFeed(
     return rememberFeedView(
         "codex-detail:$codexId", posts, visibility, durations, relatedShelf?.state ?: RelatedPostsUiState.Idle,
         revealInOrder = !sortMode.usesDuration,
-        postFilter = remember(filters, tagIndex.takeIf { tagKeys.isNotEmpty() }, tagKeys) {
-            CodexPostFilter(filters, tagIndex.takeIf { tagKeys.isNotEmpty() }, tagKeys)
+        postFilter = remember(filters, tagIndex.takeIf { tagKeys.isNotEmpty() }, tagKeys, phrase) {
+            CodexPostFilter(filters, tagIndex.takeIf { tagKeys.isNotEmpty() }, tagKeys, phrase)
         },
     )
 }

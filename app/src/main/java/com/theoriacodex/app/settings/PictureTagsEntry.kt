@@ -93,10 +93,10 @@ internal fun PictureTagsPage(pictures: AppPictures, scope: CoroutineScope, onBac
     }
 }
 
-private class ModelCopy(val title: String?, val pitch: String, val attribution: String, val deleteTitle: String, val deleted: String)
+internal class ModelCopy(val title: String?, val pitch: String, val attribution: String, val deleteTitle: String, val deleted: String)
 
 @Composable
-private fun ModelGroup(copy: ModelCopy, model: VisualModelStore, scope: CoroutineScope, ready: @Composable () -> Unit) {
+internal fun ModelGroup(copy: ModelCopy, model: VisualModelStore, scope: CoroutineScope, ready: @Composable () -> Unit) {
     val context = LocalContext.current
     val state by model.states.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable(model.id) { mutableStateOf(false) }

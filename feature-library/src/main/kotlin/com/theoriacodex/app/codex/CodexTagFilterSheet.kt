@@ -38,12 +38,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> Unit)?, onDismiss: () -> Unit) {
+internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> Unit)?, phraseSearch: PhraseSearch? = null, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val normalized = text.normalizedTagFilterText()
     val tags = remember(filter.index, filter.selected) { filter.tags }
     val shown = remember(tags, normalized) { if (normalized.isEmpty()) tags else tags.filter { normalized in it.key || normalized in it.tag.normalizedTagFilterText() } }
     val focus = remember { FocusRequester() }
+    val phrase = text.trim().takeIf { phraseSearch != null && it.isNotEmpty() }
+    val applyPhrase = {
+        if (phrase != null) phraseSearch?.onApply(phrase)
+        onDismiss()
+    }
     ExpandedBottomSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Row(
@@ -51,20 +56,21 @@ internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> U
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TagFilterField(text, { text = it }, Modifier.weight(1f).focusRequester(focus))
+                TagFilterField(text, { text = it }, Modifier.weight(1f).focusRequester(focus), onSearch = applyPhrase.takeIf { phrase != null })
                 onSearchSites?.let { search -> TextButton(onClick = search) { Text("Search sites") } }
             }
-            CodexTagFilterList(shown, filter, emptyText = if (tags.isEmpty()) "No tags" else "No matching tags")
+            CodexTagFilterList(shown, filter, emptyText = if (tags.isEmpty()) "No tags" else "No matching tags", phrase, applyPhrase)
         }
     }
     if (filter.focusOnOpen) LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
 @Composable
-private fun CodexTagFilterList(tags: List<CodexTag>, filter: CodexTagFilter, emptyText: String) {
+private fun CodexTagFilterList(tags: List<CodexTag>, filter: CodexTagFilter, emptyText: String, phrase: String? = null, onPhrase: () -> Unit = {}) {
     val rows = remember(tags) { tags.tagChipChunks() }
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-        if (rows.isEmpty()) {
+        phrase?.let { typed -> item(key = "phrase") { PhraseChip(typed, selected = false, onClick = onPhrase) } }
+        if (rows.isEmpty() && phrase == null) {
             item(key = "empty") {
                 Text(
                     emptyText,
@@ -104,12 +110,13 @@ internal fun CodexTagSheets(
     posts: List<Post>,
     availableSources: Set<SourceKey>,
     onSearch: ((SourceKey, Query) -> Unit)?,
+    phraseSearch: PhraseSearch? = null,
 ) {
     val onSheetChange = filter.onSheetChange
     when (filter.sheet.takeIf { filter.known }) {
         null -> Unit
         CodexTagSheet.Filter ->
-            CodexTagFilterSheet(filter, onSearch?.let { { onSheetChange(CodexTagSheet.SearchSites) } }) { onSheetChange(null) }
+            CodexTagFilterSheet(filter, onSearch?.let { { onSheetChange(CodexTagSheet.SearchSites) } }, phraseSearch) { onSheetChange(null) }
         CodexTagSheet.SearchSites -> {
             val search = onSearch ?: return
             val options by produceState<CodexSiteSearchOptions?>(null, posts, availableSources) {
