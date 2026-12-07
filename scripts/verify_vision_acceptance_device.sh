@@ -97,7 +97,7 @@ wait_job() {
 phase download
 if [[ -n "$description_dir" ]]; then
   description_requests() { grep -c '^/clip-' "$served" || true; }
-  : >"$served"
+  [[ "$(description_requests)" == 0 ]] || { echo "Description search asked before any tap." >&2; exit 1; }
   phase description-unpublished
   [[ "$(description_requests)" == 1 ]] || { echo "Unpublished download made $(description_requests) requests." >&2; exit 1; }
   phase description-absent

@@ -24,23 +24,31 @@ search, about half of it reading and scoring the vectors.
   Settings says "Not available yet." with Check again. Nothing is requested until a tap, each tap makes one
   request, and nothing is retried or reported to Diagnostics. Any other failure is "Download failed.".
 - **Shared lifecycle.** Both models share `VisualModelStore`. Delete and reject run under the store's lock:
-  state leaves Ready first, then `onDeleted` clears the model's rows, then the files go. Commits check Ready
-  under their own lock, so a batch finishing after a delete writes nothing. A load failure re-hashes the
-  installed files once per installation: files that no longer match their pins are removed along with their
-  rows (Failed, mismatch); files that still match are kept, and the pass ends.
+  state leaves Ready first, the installation's folder is moved aside so a restart cannot find it, then
+  `onDeleted` clears the model's rows, then the moved files go (start-up sweeps any left behind). Commits
+  check Ready under their own lock, so a batch finishing after a delete writes nothing. They do not check
+  which installation started the batch: rows carry the model id, and every installation of one id holds the
+  same pinned bytes, so a batch from an earlier installation writes what the current one would. A load failure
+  re-hashes the installed files once per installation: files that no longer match their pins are removed
+  along with their rows (Failed, mismatch); files that still match are kept, and the job tries again later with
+  its backoff.
+- **Failures.** A picture that fails on a reused model session is tried once more on a fresh one; only a
+  failure on the fresh session marks the picture unreadable. Running out of memory closes the session and
+  ends the pass for a later run, like a load failure, and never marks a picture. Previews that cannot be
+  reached are stamped with the shared preview-failure time and are not counted as waiting until it expires.
 - **Index.** The charging-only Library job runs the description pass after the tagger's (ADR 0094), through
   the same `PictureIndex` drain. It reads stills only (a video's poster), and stores one int8 vector per post
   and model id in `post_description_vectors`, or NULL when the picture cannot be read. At start, rows of any
   other model id are cleared, and all rows go when the model is absent.
 - **Ranking.** `DescriptionRanking` scores a post as the z-score of its cosine to the phrase plus
   `TAG_WEIGHT` times the mean confidence of the tagger's stored predictions over every vocabulary tag the phrase
-  matches (`PhraseTags`: all of the tag's words appear, ignoring stop words and a plural s). A post below
+  matches (`PhraseTags`: all of the tag's words appear, with stop words and one plural ending removed from both sides). A post below
   `FLOOR` never shows. Collection and tag filters apply to every eligible post in match order, and then at most
   `shown` posts remain (2% of the searched posts, between 50 and 300). Equal scores keep Library order.
 - **UI.** Only when the model is ready does the tag sheet offer the typed text as a description search, by the
-  keyboard's Search action or a chip. The applied phrase replaces the sort chip and hides Save, because a Smart
+  keyboard's Search action or a chip; a blank field's Search action just closes the sheet. The applied phrase replaces the sort chip and hides Save, because a Smart
   Codex rule cannot hold a phrase. The header adds how many posts were not searched yet. The phrase lives only
-  in the screen's saved state. A result is dropped as soon as the model stops being ready, and the list says
+  in the screen's saved state, capped at 300 characters. A new result scrolls the list to its top once. A result is dropped as soon as the model stops being ready, and the list says
   the model isn't downloaded.
 
 ## Consequences
@@ -48,7 +56,8 @@ search, about half of it reading and scoring the vectors.
 The app stays whole while the release is unpublished, and publishing it needs no app change. Recall on the
 owner's own Library can only be judged on the phone. `FLOOR` and `TAG_WEIGHT` are the two values that phone
 check moves. Video frames are not described (stills only), so a video whose poster misleads ranks by its
-poster. Pinning a new model id removes the old files and index at start and re-indexes while charging.
+poster. Pinning a new model id removes the old files and index at start; the person downloads the new model from
+Settings again, and until then Library search works without description search.
 
 ## Applies to
 
@@ -75,5 +84,8 @@ poster. Pinning a new model id removes the old files and index at start and re-i
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/DescriptionRankingTest.kt`: `posts below the floor never show, a matching tag outranks a closer picture, and equal pictures score only by tags (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/DescriptionIndexTest.kt`: `a batch finishing after the model was deleted writes nothing, and the rows are gone (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PictureTaggerTest.kt`: `installed files that no longer match their pins are removed with the model's rows instead of retried (ADR 0261)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/ModelHolderTest.kt`: `a reused model that fails on a picture is replaced and tried once more, and a failure on the fresh one reaches the caller (ADR 0261)`, `running out of memory closes the model and reports it as model-wide (ADR 0261)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PicturePreprocessorTest.kt`: `a transparent picture reads the same whatever was drawn before it (ADR 0261)`
+- `app/src/test/java/com/theoriacodex/app/ui/DescriptionSearchViewModelTest.kt`: `a phrase replaced while ranking never shows the old result (ADR 0261)`, `deleting the model while ranking shows not downloaded at once (ADR 0261)`, `applying the same phrase again ranks it again as a new result (ADR 0261)`, `a ranking that throws shows search failed (ADR 0261)`
 - `app/src/androidTest/java/com/theoriacodex/app/vision/DescriptionSearchDeviceTest.kt`: `aDownloadedModelIndexesStillsAndRanksAPhraseOfflineInLibrarySearch_adr_0261`
 - Left to prose: recall on real Libraries, which only the owner's phone check can judge, and that the phrase never leaves the screen's saved state.
