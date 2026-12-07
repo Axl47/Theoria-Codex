@@ -24,7 +24,9 @@ class ViewerQueueJourneyTest : AppJourneyFixture() {
         activate(card(0))
         activate(compose.onNodeWithContentDescription("Start slideshow"))
 
-        waitFor("the Channel plays the queue, then the stream", timeoutMillis = PLAY_MS) { watched().take(4) == ids(0, NEXT, LATER, 1) }
+        waitFor("the Channel plays the queue, then the stream", timeoutMillis = PLAY_MS, diagnostics = {
+            "watched ${watched().map { it.sourcePostId }}, queue ${container.features.viewerQueue.entries.value.map { it.post.id.sourcePostId }}"
+        }) { watched().take(4) == ids(0, NEXT, LATER, 1) }
         assertTrue(container.features.viewerQueue.entries.value.isEmpty())
     }
 

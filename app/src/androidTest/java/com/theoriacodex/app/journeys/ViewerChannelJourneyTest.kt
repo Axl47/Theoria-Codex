@@ -1,7 +1,10 @@
 package com.theoriacodex.app.journeys
 
 import android.graphics.Color
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,20 +34,24 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
     fun aChannelCrossesStillsGifVideoAndWebpThenStopsAndEndsWithThePlayersItStartedWith_adr_0259() {
         openRecentSearch(RECENT_SEARCH)
         val first = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV)[0].id))
-        waitFor("search results show") { first.isDisplayed() }
+        waitFor("the grid's video card autoplays") { first.isDisplayed() && players.feedPreviewPlayerPool.activePlayerCount() > 0 }
         val feedPlayers = players.feedPreviewPlayerPool.activePlayerCount()
         val viewerPlayers = players.viewerVideoPlayerPool.activePlayerCount()
         activate(first)
         activate(compose.onNodeWithContentDescription("Start slideshow"))
 
         waitFor("the Channel plays the GIF, the video and the WebP in order", timeoutMillis = CROSSING_MS) { watched().take(5) == ids(0..4) }
-        activate(compose.onNodeWithContentDescription("Stop slideshow"))
+        compose.onRoot().performTouchInput { click(center) }
+        waitFor("a tap stops the Channel and shows its controls") { compose.onNodeWithContentDescription("Start slideshow").isDisplayed() }
         val stoppedOn = watched().size
         Thread.sleep(STOPPED_MS)
         assertEquals("a stopped Channel stays on its post", stoppedOn, watched().size)
 
         pressSystemBack()
-        waitFor("the grid is back with its own players and the Viewer's released") {
+        waitFor("the grid is back with its own players and the Viewer's released", diagnostics = {
+            "viewer ${players.viewerVideoPlayerPool.activePlayerCount()} (started $viewerPlayers), " +
+                "feed ${players.feedPreviewPlayerPool.activePlayerCount()} (started $feedPlayers)"
+        }) {
             first.isDisplayed() &&
                 players.viewerVideoPlayerPool.activePlayerCount() == viewerPlayers &&
                 players.feedPreviewPlayerPool.activePlayerCount() == feedPlayers

@@ -4,6 +4,8 @@
 
 ### Added
 
+- Play next and Add to queue in any post's menu line posts up to play right after the one you're viewing, in the order you chose, from any grid or feed. Remove from queue takes one back off. The queue lasts until the app closes.
+- Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search, plays it lean-back: stills stay for five seconds, GIFs, animated WebP and ugoira loop until five seconds have passed, and videos play through, every page of a multi-page post included. Anything that can't load is skipped. Pausing, pressing the picture, swiping or Back stops it, and a live feed waits up to 30 seconds for its next page before stopping.
 - Smart Codices: tap Save while filtering in Library search to keep those filters as a Codex that fills itself. Posts that match the tags, Picture Tags, creator, source, language, animated-only or full-color filters join it as you like, save and tag them, offline too, and it opens in the Viewer like any Codex.
 - Smart Codex of look-alikes in a post's menu on Library and Codex grids makes a Smart Codex of the saved posts whose pictures look most like that one, once picture analysis is set up.
 - Change a Smart Codex's rule from its own page: its tag chips and Filters edit the rule directly, and the Look-alikes chip removes the picture match. Smart Codices are marked on their Library tile, are kept in backups, and are never offered as save targets or for Remove, Clean, Share, Download or offline copies.
@@ -35,6 +37,7 @@
 
 ### Changed
 
+- The Viewer's playback mode that moves to the next post when one ends is now called Next post, so it isn't confused with the new queue.
 - The Settings row that sets how often Theoria checks for new chapters is now Check for updates, under Sources, because it also covers followed creators and saved searches.
 - Updates you have not opened for 30 days after three notifications stop notifying and collect in one Skipped notification and in the Inbox, where Resume updates turns them back on; a return after 60 quiet days always notifies.
 - Refreshing the Series tab no longer posts new-chapter notifications itself; the next background check does.

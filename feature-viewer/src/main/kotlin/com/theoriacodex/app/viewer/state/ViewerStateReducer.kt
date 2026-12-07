@@ -533,7 +533,7 @@ internal fun ViewerUiState.advanceInQueue(skipsPost: Boolean = false): ViewerRed
 }
 
 private fun ViewerUiState.setSlideshow(running: Boolean): ViewerUiState {
-    if (!running) return copy(controls = controls.copy(slideshow = false), blockers = lastingBlockers())
+    if (!running) return stopChannel()
     if (controls.slideshow) return this
     val started = restartPlayback()
     return started.copy(controls = started.controls.copy(
