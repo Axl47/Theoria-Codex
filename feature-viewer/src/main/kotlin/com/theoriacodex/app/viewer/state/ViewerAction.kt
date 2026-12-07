@@ -49,14 +49,14 @@ sealed interface ViewerAction {
     data class PlaybackCompleted(
         val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val atMs: Long, val visit: Long, val looped: Boolean = false,
     ) : ViewerAction
-    data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ViewerAction
-    data class AdvanceDue(val visit: Long) : ViewerAction
-    data class SetBlocker(val blocker: ViewerBlocker, val active: Boolean) : ViewerAction
-    data class SourceChanged(val session: ViewerSessionIdentity, val facts: ViewerSourceFacts) : ViewerAction
-    data class QueueChanged(val entries: List<ViewerQueueEntry>, val resolutionRequiredPostIds: Set<PostId> = emptySet()) : ViewerAction
-    data class QueueConsumed(val entryId: Long, val follows: PostId?) : ViewerAction
+    data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ChannelAction
+    data class AdvanceDue(val visit: Long) : ChannelAction
+    data class SetBlocker(val blocker: ViewerBlocker, val active: Boolean) : ChannelAction
+    data class SourceChanged(val session: ViewerSessionIdentity, val facts: ViewerSourceFacts) : ChannelAction
+    data class QueueChanged(val entries: List<ViewerQueueEntry>, val resolutionRequiredPostIds: Set<PostId> = emptySet()) : ChannelAction
+    data class QueueConsumed(val entryId: Long, val follows: PostId?) : ChannelAction
     data class RestartDwell(val atMs: Long, val interacting: Boolean) : ViewerAction
-    data class SetSlideshow(val running: Boolean) : ViewerAction
+    data class SetSlideshow(val running: Boolean) : ChannelAction
     data object Play : ViewerAction
     data object Pause : ViewerAction
     data object TogglePlayback : ViewerAction
@@ -69,6 +69,7 @@ sealed interface ViewerAction {
     data class AdjustSubtitleDelay(val adjustment: SubtitleAdjustment) : ViewerAction
     data class SetLocked(val locked: Boolean) : ViewerAction
     data object ToggleFillScreen : ViewerAction
+    sealed interface ChannelAction : ViewerAction
     sealed interface Clip : ViewerAction
     data object StartClip : Clip
     data class SetClipRange(val range: EpisodeClipRange) : Clip

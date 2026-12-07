@@ -130,13 +130,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
         is ViewerAction.PlaybackCompleted -> state.completePlayback(action, nowMs)
-        is ViewerAction.DurationKnown -> state.ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(durationMs = action.durationMs) } }
-        is ViewerAction.AdvanceDue -> ViewerReduction(state.advanceDue(action, nowMs))
-        is ViewerAction.SetBlocker -> ViewerReduction(state.copy(blockers = if (action.active) state.blockers + action.blocker else state.blockers - action.blocker))
-        is ViewerAction.SourceChanged -> state.ifCurrentSession(action.session) { copy(source = action.facts) }
-        is ViewerAction.QueueChanged -> ViewerReduction(state.queueChanged(action.entries, state.newQueuePages(action)))
-        is ViewerAction.QueueConsumed -> ViewerReduction(state.queueConsumed(action.entryId, action.follows))
-        is ViewerAction.SetSlideshow -> ViewerReduction(state.setSlideshow(action.running))
+        is ViewerAction.ChannelAction -> state.reduceChannelAction(action, nowMs)
         ViewerAction.Play -> ViewerReduction(state.setPlaying(true))
         ViewerAction.Pause -> ViewerReduction(state.setPlaying(false).stopChannel())
         ViewerAction.TogglePlayback -> ViewerReduction(
@@ -177,6 +171,16 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         ViewerAction.PrepareDismiss -> ViewerReduction(state.prepareDismiss())
         ViewerAction.Dismiss -> ViewerReduction(state, listOf(ViewerEffect.Dismiss(session)))
     }
+}
+
+private fun ViewerUiState.reduceChannelAction(action: ViewerAction.ChannelAction, nowMs: Long): ViewerReduction = when (action) {
+    is ViewerAction.DurationKnown -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(durationMs = action.durationMs) } }
+    is ViewerAction.AdvanceDue -> ViewerReduction(advanceDue(action, nowMs))
+    is ViewerAction.SetBlocker -> ViewerReduction(copy(blockers = if (action.active) blockers + action.blocker else blockers - action.blocker))
+    is ViewerAction.SourceChanged -> ifCurrentSession(action.session) { copy(source = action.facts) }
+    is ViewerAction.QueueChanged -> ViewerReduction(queueChanged(action.entries, newQueuePages(action)))
+    is ViewerAction.QueueConsumed -> ViewerReduction(queueConsumed(action.entryId, action.follows))
+    is ViewerAction.SetSlideshow -> ViewerReduction(setSlideshow(action.running))
 }
 
 private fun ViewerUiState.reduceClipAction(session: ViewerSessionIdentity, action: ViewerAction.Clip): ViewerReduction {
@@ -243,38 +247,39 @@ private fun ViewerUiState.chooseStream(label: String): ViewerUiState {
 }
 
 private fun ViewerUiState.replaceSession(action: ViewerAction.ReplaceSession): ViewerReduction {
-    return ViewerReduction(
-        createViewerUiState(
-            session = action.session,
-            posts = action.posts,
-            initialPageIndex = action.initialPageIndex,
-            requiresResolution = { post -> post.id in action.resolutionRequiredPostIds },
-            series = action.series,
-            initialMediaIndices = action.initialMediaIndices + if (session == action.session) {
-                pages.associate { it.post.id to it.targetMediaIndex }
-            } else {
-                emptyMap()
-            },
-        ).let { replacement ->
-            replacement.copy(
-                controls = replacement.controls.copy(
-                    playbackMode = controls.playbackMode,
-                    chromeVisible = if (session == action.session) controls.chromeVisible else replacement.controls.chromeVisible,
-                    slideshow = if (session == action.session) controls.slideshow else action.startsChannel && action.series == null,
-                    locked = session == action.session && controls.locked && action.series is ViewerSeries.Watching,
-                    fillScreen = session == action.session && controls.fillScreen && action.series is ViewerSeries.Watching,
-                    episode = if (session == action.session) controls.episode else ViewerEpisodeChoice(),
-                ),
-                related = if (session == action.session) related else ViewerRelatedBranch(),
-                visit = visit,
-                blockers = blockers,
-                channel = if (session == action.session) channel else ViewerChannel(),
-                source = if (session == action.session) source else ViewerSourceFacts(),
-                queue = ViewerQueueState(),
-            )
-        },
+    val continues = session == action.session
+    val replacement = createViewerUiState(
+        session = action.session,
+        posts = action.posts,
+        initialPageIndex = action.initialPageIndex,
+        requiresResolution = { post -> post.id in action.resolutionRequiredPostIds },
+        series = action.series,
+        initialMediaIndices = action.initialMediaIndices + if (continues) pages.associate { it.post.id to it.targetMediaIndex } else emptyMap(),
+    )
+    return ViewerReduction(if (continues) replacement.continuing(this, action) else replacement.starting(this, action))
+}
+
+private fun ViewerUiState.continuing(previous: ViewerUiState, action: ViewerAction.ReplaceSession): ViewerUiState {
+    val watching = action.series is ViewerSeries.Watching
+    val carried = previous.controls
+    return copy(
+        controls = controls.copy(
+            playbackMode = carried.playbackMode, chromeVisible = carried.chromeVisible, slideshow = carried.slideshow,
+            locked = carried.locked && watching, fillScreen = carried.fillScreen && watching, episode = carried.episode,
+        ),
+        related = previous.related, visit = previous.visit, blockers = previous.blockers,
+        channel = previous.channel, source = previous.source, queue = ViewerQueueState(),
     )
 }
+
+private fun ViewerUiState.starting(previous: ViewerUiState, action: ViewerAction.ReplaceSession): ViewerUiState = copy(
+    controls = controls.copy(
+        playbackMode = previous.controls.playbackMode, slideshow = action.startsChannel && action.series == null,
+        locked = false, fillScreen = false, episode = ViewerEpisodeChoice(),
+    ),
+    related = ViewerRelatedBranch(), visit = previous.visit, blockers = previous.blockers,
+    channel = ViewerChannel(), source = ViewerSourceFacts(), queue = ViewerQueueState(),
+)
 
 private fun ViewerUiState.appendPosts(action: ViewerAction.AppendPosts): ViewerUiState = copy(
     pages = pages + action.posts.map { post ->

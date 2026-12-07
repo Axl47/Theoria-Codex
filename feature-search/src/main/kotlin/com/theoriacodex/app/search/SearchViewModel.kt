@@ -189,8 +189,7 @@ class SearchViewModel(
             SearchAction.SettleSearch -> if (liveSearch.cancel()) applyDraft() else settlement.settle()
 
             is SearchAction.ApplyHistoricalQuery -> runAfterRestoration {
-                applyHistoricalQuery(action.query, action.sourceScope)
-                if (action.play) mutableState.value = mutableState.value.let { it.copy(playRequestId = it.execution.activeRequestId) }
+                applyHistoricalQuery(action.query, action.sourceScope, action.play)
             }
 
             is SearchAction.PlayResults -> publishReduction(SearchStateReducer.play(mutableState.value, action))
@@ -369,9 +368,11 @@ class SearchViewModel(
         restore()
     }
 
-    private fun applyHistoricalQuery(query: Query, sourceScope: SearchSourceScope) {
+    private fun applyHistoricalQuery(query: Query, sourceScope: SearchSourceScope, play: Boolean = false) {
         endSavedSearchEdit()
-        if (restoreDraft(query, sourceScope)) runDraft()
+        if (!restoreDraft(query, sourceScope)) return
+        runDraft()
+        if (play) mutableState.value = mutableState.value.let { it.copy(playRequestId = it.execution.activeRequestId) }
     }
 
     private fun startTitleSearch(input: String) {

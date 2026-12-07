@@ -159,12 +159,11 @@ private fun ViewerLoadedScreen(
     val chromeStage = rememberViewerChromeStage(chromeVisible)
     val controls = rememberViewerControls(onAction, screen, uiState.overview.visible, chromeVisibleState, opening, returning)
     val frame = rememberViewerFrame(uiState, navigation, posts, selection, chromeVisibleState, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
-    ViewerChannelEffects(uiState, screen, inPictureInPicture, onAction)
     val flingVelocity = with(LocalDensity.current) { VIEWER_FLING_VELOCITY.toPx() }
     val swipe = rememberViewerSwipe(frame, postPagerState, config, screen, controls, flingVelocity, scope, videoPositions, onAction)
-    val channelWaiting = uiState.controls.slideshow && uiState.channel.finishedAtMs != null
-    val loadMoreFromStrip = rememberViewerLoadMore(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource, channelWaiting, onAction)
-    LaunchedEffect(channelWaiting, loadingMoreFromSource) { if (channelWaiting) loadMoreFromStrip() }
+    val loadMoreFromStrip = rememberViewerChannel(
+        uiState, screen, inPictureInPicture, ViewerSourceSize(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource), onAction,
+    )
     ViewerFrameEffects(
         frame, screen, controls, swipe, dismissDrag, postPagerState, pendingPostId, canLoadMoreFromSource,
         loadingMoreFromSource, loadMoreFromStrip, onAction, host.onVisiblePostChanged.takeIf { trail.replay == null }, config,
@@ -248,6 +247,23 @@ private fun viewerChromeVisible(
     val tuning = uiState.controls.panel == ViewerPanel.SUBTITLE_TUNING
     val wanted = (uiState.controls.chromeVisible || touchExplorationEnabled || uiState.controls.clip != null) && !locked && !tuning
     return wanted && !inPictureInPicture && !returning && !opening && !dismissDrag.active
+}
+
+private class ViewerSourceSize(val loaded: Int, val canLoadMore: Boolean, val loading: Boolean)
+
+@Composable
+private fun rememberViewerChannel(
+    uiState: ViewerUiState,
+    screen: ViewerScreenState,
+    inPictureInPicture: Boolean,
+    source: ViewerSourceSize,
+    onAction: (ViewerAction) -> Unit,
+): () -> Unit {
+    ViewerChannelEffects(uiState, screen, inPictureInPicture, onAction)
+    val waiting = uiState.controls.slideshow && uiState.channel.finishedAtMs != null
+    val loadMore = rememberViewerLoadMore(source.loaded, source.canLoadMore, source.loading, waiting, onAction)
+    LaunchedEffect(waiting, source.loading) { if (waiting) loadMore() }
+    return loadMore
 }
 
 @Composable
