@@ -26,4 +26,8 @@ class ViewerQueue {
     fun remove(postId: PostId) = mutableEntries.update { current -> current.filterNot { it.post.id == postId } }
 
     fun consume(entryId: Long) = mutableEntries.update { current -> current.filterNot { it.id == entryId } }
+
+    fun clear() {
+        mutableEntries.value = emptyList()
+    }
 }
