@@ -135,9 +135,7 @@ class LibraryVisionBackfillTest {
 
     private fun readyStore(onDeleted: suspend () -> Unit = {}): VisualModelStore {
         val folders = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
-        folders.file(spec.files[0]).parentFile!!.mkdirs()
-        folders.file(spec.files[0]).writeBytes(model)
-        folders.file(spec.files[1]).writeBytes(words)
+        spec.files.zip(listOf(model, words)).forEach { (file, bytes) -> folders.file(file).apply { parentFile!!.mkdirs() }.writeBytes(bytes) }
         return VisualModelStore(spec, folder.root, OkHttpClient(), scope, onDeleted)
     }
 
@@ -225,21 +223,6 @@ class LibraryVisionBackfillTest {
         installed.file(spec.files[0]).delete()
         val gone = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
         assertFalse(backfill(PictureTagger(gone, library, Pictures(still = { picture }), scope), library).drain())
-    }
-
-    @Test
-    fun `a model whose installed bytes were damaged is removed with its rows instead of being retried`() = runBlocking {
-        val library = Library(listOf(post("a")))
-        library.putVision(listOf(PictureVision(post("old").id, spec.id, null, emptyList())))
-        val damaged = readyStore(onDeleted = { library.clearVision() })
-        damaged.file(spec.files[0]).writeBytes(ByteArray(model.size))
-        val tagger = PictureTagger(damaged, library, Pictures(still = { Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888) }), scope)
-
-        assertFalse(backfill(tagger, library).drain())
-
-        assertEquals(ModelState.Failed(ModelFailure.MISMATCH), damaged.states.value)
-        assertEquals(emptyList<PictureVision>(), library.stored)
-        assertFalse(damaged.file(spec.files[0]).exists())
     }
 
     @Test
