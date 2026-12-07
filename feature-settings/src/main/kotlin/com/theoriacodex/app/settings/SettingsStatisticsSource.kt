@@ -1,5 +1,6 @@
 package com.theoriacodex.app.settings
 
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.app.statistics.codexStatistics
 import com.theoriacodex.app.codex.codexBelongsToProfile
 import com.theoriacodex.app.statistics.AppUsageTracker
@@ -60,7 +61,7 @@ class SettingsStatisticsSource(
     }
 
     private fun observeProfiles(profiles: Flow<List<RecommendationProfile>>): Flow<List<ProfileStatistics>> {
-        val owned = combine(codexRepository.observeCodices(), profiles, ::Pair).flatMapLatest { (codices, known) ->
+        val owned = combine(codexRepository.holdingCodices(), profiles, ::Pair).flatMapLatest { (codices, known) ->
             if (known.isEmpty()) return@flatMapLatest flowOf(emptyList())
             combine(known.map { profile ->
                 val profileCodices = codices.filter { codexBelongsToProfile(it.codexId, profile.profileId) }
@@ -99,7 +100,7 @@ class SettingsStatisticsSource(
     )).distinctBy(Codex::codexId)
 
     private fun observeProfileContent(profileId: String): Flow<SettingsStatisticsContent> {
-        return codexRepository.observeCodices().flatMapLatest { allCodices ->
+        return codexRepository.holdingCodices().flatMapLatest { allCodices ->
             val visibleCodices = allCodices.filter { codex ->
                 codexBelongsToProfile(codex.codexId, profileId)
             }
@@ -132,3 +133,6 @@ private data class SettingsStatisticsContent(
     val codices: List<Codex> = emptyList(),
     val posts: List<Post> = emptyList(),
 )
+
+private fun CodexRepository.holdingCodices(): Flow<List<Codex>> =
+    observeCodices().map { codices -> codices.filter { ProfileLibraryIds.holdsItems(it.codexId) } }.distinctUntilChanged()
