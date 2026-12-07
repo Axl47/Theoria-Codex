@@ -384,5 +384,5 @@ internal class ViewerRelatedShelves(private val feedOwner: (ViewerStreamSource) 
 internal const val STATS_LIST_QUERY_HASH_PREFIX = "stats-list:"
 
 internal fun ViewerLaunchContext.removableCodexId(): String? = queryHash.removePrefix("codex:").takeIf { id ->
-    streamSource == ViewerStreamSource.CODEX && id != queryHash && id != SAVED_CODEX_ID && !isVirtualCodex(id)
+    streamSource == ViewerStreamSource.CODEX && id != queryHash && id != SAVED_CODEX_ID && !isVirtualCodex(id) && ProfileLibraryIds.holdsItems(id)
 }

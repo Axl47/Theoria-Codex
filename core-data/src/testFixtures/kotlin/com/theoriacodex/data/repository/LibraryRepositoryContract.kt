@@ -1,16 +1,23 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.model.CodexAutomaticTag
+import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.CodexLanguageFilter
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SearchTerm
+import com.theoriacodex.domain.model.SmartCodexRule
+import com.theoriacodex.domain.model.SmartRule
+import com.theoriacodex.domain.model.SmartRuleEdit
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -530,6 +537,110 @@ abstract class LibraryRepositoryContract {
         )
         assertEquals(liked, repository.getPost(liked.id))
         assertNull(transactions.clearLikesAndLikedMemberships("nobody", "system_likes_codex").undo)
+    }
+
+    @Test
+    fun `a Smart Codex stores its rule at the end of the order and holds no items`() = runTest {
+        val repository = createCodexRepository()
+        val plain = repository.createCodex("Plain")
+        val rule = SmartCodexRule(tags = listOf("cat"), animatedOnly = true, lookAlike = PostId(SourceKey.PIXIV, "7"))
+
+        val smart = repository.createSmartCodex("profile-main", " Plain ", rule)
+
+        assertTrue(ProfileLibraryIds.isSmartCodex(smart.codexId))
+        assertTrue(ProfileLibraryIds.belongsTo(smart.codexId, "profile-main"))
+        assertEquals("Plain 2", smart.name)
+        assertEquals(SmartRule.Readable(rule), smart.smartRule)
+        assertEquals(listOf(plain.codexId, smart.codexId), repository.observeCodices().first().map { it.codexId })
+        assertEquals(smart, repository.observeCodex(smart.codexId).first())
+        assertNull(plain.smartRule)
+    }
+
+    @Test
+    fun `no path stores an item in a Smart Codex`() = runTest {
+        val repository = createCodexRepository()
+        val transactions = transactionsFor(repository)
+        val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule())
+        val saved = repositoryTestPost("saved")
+        val imported = repositoryTestPost("imported")
+        val restored = repositoryTestPost("restored")
+        val liked = repositoryTestPost("liked")
+
+        assertEquals(0, repository.addItems(smart.codexId, listOf(saved)))
+        repository.restoreItems(listOf(CodexItem(smart.codexId, restored.id, 5L)), listOf(restored))
+        assertTrue(runCatching { transactions.importCodex(smart.codexId, "Smart", listOf(imported)) }.isFailure)
+        transactions.toggleLikeAndSyncSystemCodex(
+            "profile-main", ProfileLibraryIds.likes("profile-main"), "Likes", liked, emptyList(),
+            eligibleAutomaticCodexIds = setOf(smart.codexId),
+        )
+        repository.setAutomaticTag(smart.codexId, CodexAutomaticTag(SourceKey.PIXIV, "cat"), true)
+
+        assertTrue(repository.observeCodexItems(smart.codexId).first().isEmpty())
+        assertTrue(repository.observeCodex(smart.codexId).first()!!.automaticTags.isEmpty())
+        listOf(saved, imported, restored).forEach { assertNull(repository.getPost(it.id)) }
+        assertEquals(liked, repository.getPost(liked.id))
+    }
+
+    @Test
+    fun `rule edits change one field of the latest stored rule, so edits sent from a stale screen keep each other's changes (ADR 0257)`() = runTest {
+        val repository = createCodexRepository()
+        val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule(tags = listOf("cat")))
+
+        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.AddTag("dog")))
+        listOf(
+            SmartRuleEdit.SetAnimatedOnly(true), SmartRuleEdit.SetSource(SourceKey.PIXIV),
+            SmartRuleEdit.SetLanguage(CodexLanguageFilter.ENGLISH), SmartRuleEdit.SetFullColorOnly(true),
+        ).forEach { assertTrue(repository.editSmartRule(smart.codexId, it)) }
+        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.RemoveTag("cat")))
+        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.AddTag("dog")))
+
+        assertEquals(
+            SmartRule.Readable(SmartCodexRule(listOf("dog"), true, SourceKey.PIXIV, CodexLanguageFilter.ENGLISH, true)),
+            repository.observeCodex(smart.codexId).first()!!.smartRule,
+        )
+    }
+
+    @Test
+    fun `a rule edit is refused for a Codex without a rule and drops the look-alike anchor on request`() = runTest {
+        val repository = createCodexRepository()
+        val plain = repository.createCodex("Plain")
+        val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule(lookAlike = PostId(SourceKey.PIXIV, "7")))
+
+        assertFalse(repository.editSmartRule(plain.codexId, SmartRuleEdit.AddTag("cat")))
+        assertFalse(repository.editSmartRule("missing", SmartRuleEdit.AddTag("cat")))
+        assertNull(repository.observeCodex(plain.codexId).first()!!.smartRule)
+        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.RemoveLookAlike))
+        assertEquals(SmartRule.Readable(SmartCodexRule()), repository.observeCodex(smart.codexId).first()!!.smartRule)
+    }
+
+    @Test
+    fun `a deleted Smart Codex returns with its rule`() = runTest {
+        val repository = createCodexRepository()
+        repository.createCodex("First")
+        val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule(tags = listOf("cat")))
+        repository.createCodex("Last")
+
+        val snapshot = checkNotNull(repository.deleteCodexForUndo(smart.codexId))
+        assertNull(repository.observeCodex(smart.codexId).first())
+        repository.restoreDeletedCodex(snapshot)
+
+        val restored = repository.observeCodices().first()
+        assertEquals(listOf("First", "Smart", "Last"), restored.map { it.name })
+        assertEquals(SmartRule.Readable(SmartCodexRule(tags = listOf("cat"))), restored[1].smartRule)
+    }
+
+    @Test
+    fun `Smart Codices stay out of the Library scope`() = runTest {
+        val repository = createCodexRepository()
+        val plain = repository.createCodex("Plain")
+        val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule())
+        val ids = repository.observeCodices().first().map { it.codexId }
+
+        assertEquals(
+            setOf(ProfileLibraryIds.likes("profile-main"), plain.codexId),
+            ProfileLibraryIds.libraryScope("profile-main", ids).codexIds,
+        )
+        assertFalse(ProfileLibraryIds.holdsItems(smart.codexId))
     }
 
     private fun sampleQuery(includeTags: List<String> = listOf("landscape")): Query {

@@ -2,8 +2,6 @@ package com.theoriacodex.app.statistics
 
 import com.theoriacodex.app.recommend.TagAffinityInputs
 import com.theoriacodex.app.recommend.affinity
-import com.theoriacodex.app.recommend.isFileTag
-import com.theoriacodex.app.recommend.isImageTextTag
 import com.theoriacodex.app.recommend.trainingTagsFor
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.CreatorRole
@@ -15,6 +13,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.canonicalHitomiArtistIdentity
 import com.theoriacodex.domain.model.canonicalNhentaiArtistIdentity
 import com.theoriacodex.domain.model.nhentaiArtistCreatorProfile
+import com.theoriacodex.domain.tags.isFileTag
+import com.theoriacodex.domain.tags.isImageTextTag
 import com.theoriacodex.domain.tags.normalizeMatchToken
 
 internal fun wrappedTagsSlide(library: YearLibrary, affinity: TagAffinityInputs): WrappedSlide.Tags? {

@@ -19,13 +19,18 @@ import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.LibraryPost
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
+import com.theoriacodex.data.repository.SmartRuleCodec
 import com.theoriacodex.data.repository.SourceLibraryPresence
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SmartCodexRule
+import com.theoriacodex.domain.model.SmartRule
+import com.theoriacodex.domain.model.SmartRuleEdit
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.apply
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -134,9 +139,37 @@ class RoomCodexLikesRepository(
                 resolvedName,
                 clock(),
                 codices.size,
+                null,
             )
             check(dao.insertCodex(created) != -1L) { "Generated Codex id already exists" }
             created.toDomain()
+        }
+    }
+
+    override suspend fun createSmartCodex(profileId: String, name: String, rule: SmartCodexRule): Codex {
+        return database.withTransaction {
+            val codices = dao.codices()
+            val resolvedName = CodexLikesPolicy.resolveUniqueCodexName(
+                name,
+                codices.map { entity -> entity.toDomain() },
+            )
+            var codexId = ProfileLibraryIds.smartCodex(profileId, newId())
+            while (dao.codex(codexId) != null) codexId = ProfileLibraryIds.smartCodex(profileId, newId())
+            writeGuard.requireCodexWritable(codexId)
+            val created = CodexEntity(codexId, resolvedName, clock(), codices.size, SmartRuleCodec.encode(rule))
+            check(dao.insertCodex(created) != -1L) { "Generated Codex id already exists" }
+            created.toDomain()
+        }
+    }
+
+    override suspend fun editSmartRule(codexId: String, edit: SmartRuleEdit): Boolean {
+        if (!ProfileLibraryIds.isSmartCodex(codexId)) return false
+        return database.withTransaction {
+            writeGuard.requireCodexWritable(codexId)
+            val stored = (dao.codex(codexId)?.smartRule?.let(SmartRuleCodec::decode) as? SmartRule.Readable)
+                ?: return@withTransaction false
+            dao.updateSmartRule(codexId, SmartRuleCodec.encode(stored.rule.apply(edit)))
+            true
         }
     }
 
@@ -166,6 +199,7 @@ class RoomCodexLikesRepository(
     }
 
     override suspend fun setAutomaticTag(codexId: String, tag: CodexAutomaticTag, enabled: Boolean) {
+        if (ProfileLibraryIds.isSmartCodex(codexId)) return
         database.withTransaction {
             if (dao.codex(codexId) == null) return@withTransaction
             val current = dao.automaticTagsForCodex(codexId).mapNotNull { entity ->
@@ -209,7 +243,7 @@ class RoomCodexLikesRepository(
     }
 
     override suspend fun deleteCodexIfEmpty(codexId: String): Boolean = database.withTransaction {
-        if (dao.codex(codexId) == null || dao.itemsForCodex(codexId).isNotEmpty()) return@withTransaction false
+        if (ProfileLibraryIds.isSmartCodex(codexId) || dao.codex(codexId) == null || dao.itemsForCodex(codexId).isNotEmpty()) return@withTransaction false
         deleteCodex(codexId)
         true
     }
@@ -220,7 +254,7 @@ class RoomCodexLikesRepository(
             writeGuard.requireCodexWritable(codex.codexId)
             val current = dao.codices()
             val name = CodexLikesPolicy.resolveUniqueCodexName(codex.name, current.map { it.toDomain() }, excludeCodexId = codex.codexId)
-            if (dao.insertCodex(CodexEntity(codex.codexId, name, codex.createdAtEpochMs, current.size)) != -1L) {
+            if (dao.insertCodex(codex.toEntity(current.size, name)) != -1L) {
                 if (codex.automaticTags.isNotEmpty()) dao.insertAutomaticTags(codex.automaticTags.map { it.toEntity(codex.codexId) })
                 reorderCodex(codex.codexId, snapshot.position)
             }
@@ -283,6 +317,7 @@ class RoomCodexLikesRepository(
         return database.withTransaction {
             writeGuard.requireCodexWritable(codexId)
             check(dao.codex(codexId) != null) { "The selected Codex no longer exists" }
+            if (ProfileLibraryIds.isSmartCodex(codexId)) return@withTransaction 0
             posts.distinctBy(Post::id).count { post -> saveItem(codexId, post, clock()) }
         }
     }
@@ -315,6 +350,7 @@ class RoomCodexLikesRepository(
                 writeGuard.requireCodexWritable(item.codexId)
                 val post = postsById[item.postId] ?: return@forEach
                 if (
+                    !ProfileLibraryIds.isSmartCodex(item.codexId) &&
                     dao.codex(item.codexId) != null &&
                     dao.codexItem(item.codexId, item.postId.source.id, item.postId.sourcePostId) == null
                 ) {
@@ -346,6 +382,7 @@ class RoomCodexLikesRepository(
         posts: List<Post>,
     ): CodexBulkImportResult {
         return database.withTransaction {
+            check(!ProfileLibraryIds.isSmartCodex(codexId)) { "A Smart Codex holds no items" }
             val codex = ensureCodexInside(codexId, name)
             val uniquePosts = posts.distinctBy(Post::id)
             val newPosts = uniquePosts.filter { post -> sharedPosts.insertIfMissing(post).also { if (it) rememberPicture(post) } }
@@ -483,13 +520,16 @@ class RoomCodexLikesRepository(
                 resolvedName,
                 existing.createdAtEpochMs,
                 existing.displayOrder,
+                existing.smartRule,
             ).toDomain(dao.automaticTagsForCodex(existing.codexId))
         }
+        check(!ProfileLibraryIds.isSmartCodex(codexId)) { "A Smart Codex is made only by its own creator" }
         val created = CodexEntity(
             codexId,
             resolvedName,
             clock(),
             current.size,
+            null,
         )
         dao.insertCodex(created)
         return created.toDomain()

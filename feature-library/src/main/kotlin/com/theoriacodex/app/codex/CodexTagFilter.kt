@@ -1,24 +1,29 @@
 package com.theoriacodex.app.codex
 
-import com.theoriacodex.app.tags.postActionTerms
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.tags.normalizeMatchToken
-import com.theoriacodex.domain.vision.PredictedTag
+import com.theoriacodex.domain.tags.libraryEvidence
+import com.theoriacodex.domain.tags.libraryPictureEvidence
 import com.theoriacodex.domain.vision.PredictedTagIndex
-import com.theoriacodex.domain.vision.PredictedTagUse
-import com.theoriacodex.domain.vision.tokens
 import java.util.IdentityHashMap
 
 internal data class CodexTag(val tag: String, val key: String, val count: Int)
 
-internal class CodexSourceTags(val posts: List<Post>) {
-    internal val keys = TagKeys()
-    internal val idsByPost = IdentityHashMap<Post, IntArray>(posts.size)
+internal class CodexSourceTags(
+    val posts: List<Post>,
+    val aliases: List<List<CreatorProfile>> = emptyList(),
+    previous: CodexSourceTags? = null,
+) {
+    internal val keys: TagKeys = previous?.takeIf { it.aliases == aliases }?.keys?.copy() ?: TagKeys()
+    internal val idsByPost: IdentityHashMap<Post, IntArray> = IdentityHashMap(posts.size)
     internal val counts: IntArray
 
     init {
-        posts.forEach { post -> if (post !in idsByPost) idsByPost[post] = keys.idsOf(sourceTagLabels(post)) }
+        val reused: IdentityHashMap<Post, IntArray>? = previous?.takeIf { it.aliases == aliases }?.idsByPost
+        posts.forEach { post ->
+            if (post !in idsByPost) idsByPost[post] = reused?.get(post) ?: keys.idsOf(libraryEvidence(post, aliases::creatorKey))
+        }
         counts = IntArray(keys.size)
         posts.forEach { post -> idsByPost.getValue(post).forEach { id -> counts[id]++ } }
     }
@@ -32,7 +37,7 @@ internal class CodexTagIndex(val source: CodexSourceTags, private val predicted:
     private val dictionary = source.keys.copy()
     private val predictedIds: Map<PostId, IntArray> = buildMap {
         source.posts.forEach { post ->
-            if (post.id !in this) predicted[post.id]?.let { put(post.id, dictionary.idsOf(predictedTagLabels(it))) }
+            if (post.id !in this) predicted[post.id]?.let { put(post.id, dictionary.idsOf(libraryPictureEvidence(it))) }
         }
     }
 
@@ -49,8 +54,10 @@ internal class CodexTagIndex(val source: CodexSourceTags, private val predicted:
 
     fun label(key: String): String = dictionary.id(key)?.let(dictionary::label) ?: key
 
-    fun missing(selected: Collection<String>): List<CodexTag> =
-        selected.distinct().filter { dictionary.id(it) == null }.map { key -> CodexTag(key, key, 0) }
+    fun missing(selected: Collection<String>): List<CodexTag> {
+        val listed = tags.mapTo(HashSet(), CodexTag::key)
+        return selected.distinct().filter { it !in listed }.map { key -> CodexTag(label(key), key, 0) }
+    }
 
     fun filter(candidates: List<Post>, selected: Collection<String>): List<Post> {
         if (selected.isEmpty()) return candidates
@@ -67,7 +74,7 @@ internal class CodexTagIndex(val source: CodexSourceTags, private val predicted:
     }
 
     private fun keysOf(post: Post): Set<String> =
-        (sourceTagLabels(post) + predicted[post.id]?.let(::predictedTagLabels).orEmpty()).mapTo(HashSet()) { it.first }
+        (libraryEvidence(post, source.aliases::creatorKey) + predicted[post.id]?.let(::libraryPictureEvidence).orEmpty()).mapTo(HashSet()) { it.first }
 }
 
 internal class TagKeys private constructor(
@@ -106,15 +113,5 @@ internal class TagKeys private constructor(
 }
 
 private fun IntArray.holds(id: Int): Boolean = binarySearch(id) >= 0
-
-private fun sourceTagLabels(post: Post): List<Pair<String, String>> = buildList {
-    postActionTerms(post).forEach { term -> if (!term.value.startsWith("-")) add(term.value) }
-    post.taxonomy.forEach { term -> if (!term.value.trim().startsWith("-")) term.translation?.let(::add) }
-    post.creatorProfiles.forEach { creator -> add(creator.displayName) }
-    if (post.creatorProfiles.isEmpty()) post.authorName?.let(::add)
-}.mapNotNull { label -> normalizeMatchToken(label).takeIf(String::isNotBlank)?.let { it to label.trim() } }
-
-private fun predictedTagLabels(tags: List<PredictedTag>): List<Pair<String, String>> =
-    tags.tokens(PredictedTagUse.EVIDENCE).keys.filter(String::isNotBlank).map { it to it }
 
 const val CODEX_TAG_CHIP_LIMIT = 12

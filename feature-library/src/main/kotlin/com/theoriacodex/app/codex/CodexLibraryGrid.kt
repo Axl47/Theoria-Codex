@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,7 +94,7 @@ private fun CodexLibraryTile(
     CodexCoverTile(
         codexId = codex.codexId,
         name = codex.name,
-        itemCount = presentation.itemCounts[codex.codexId] ?: 0,
+        itemCount = presentation.itemCounts[codex.codexId] ?: 0.takeIf { ProfileLibraryIds.holdsItems(codex.codexId) },
         covers = presentation.coverCandidates[codex.codexId].orEmpty(),
         onOpen = { actions.openCodex(codex.codexId) },
         onOpenActions = { state.actionTarget = codex },

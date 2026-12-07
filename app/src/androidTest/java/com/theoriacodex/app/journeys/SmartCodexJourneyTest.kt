@@ -1,0 +1,87 @@
+package com.theoriacodex.app.journeys
+
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import com.theoriacodex.app.codex.profileScopedCodexId
+import com.theoriacodex.app.library.LibrarySection
+import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
+import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.domain.model.SmartRule
+import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SmartCodexJourneyTest : AppJourneyFixture() {
+    private val pixiv get() = posts.getValue(SourceKey.PIXIV)
+
+    @Test
+    fun smartCodexSavedFromLibrarySearchFollowsRuleEditsAndLikesAndOpensInTheViewerWithoutRemove() {
+        io {
+            container.content.ensureCodex(profileScopedCodexId(DEFAULT_MAIN_PROFILE_ID, "hand"), "Hand")
+                .also { container.content.addItems(it.codexId, pixiv.take(6)) }
+        }
+        launch()
+        library(LibrarySection.Codices)
+        activate(compose.onNodeWithContentDescription("Search Library"))
+        val tagField = compose.onNodeWithText("Filter tags")
+        waitFor("Library search opens on the Tags sheet") { tagField.isDisplayed() }
+        tagField.performTextInput("blue")
+        activate(compose.onAllNodes(hasText("blue", substring = false) and hasClickAction() and !hasSetTextAction())[0])
+        pressSystemBack()
+
+        activate(compose.onNodeWithText("Save", substring = false))
+        activate(compose.onNode(hasText("Save", substring = false) and hasAnyAncestor(isDialog())))
+        val smartId = smartCodexId()
+        waitFor("the new Smart Codex shows its three blue posts") { compose.onNodeWithText("3 posts").isDisplayed() }
+
+        activate(compose.onNodeWithContentDescription("Clear tags"))
+        waitFor("clearing the rule's tag widens it to the whole Library") { compose.onNodeWithText("6 posts").isDisplayed() }
+        waitFor("the cleared tag is written to the stored rule") {
+            (io { container.content.observeCodex(smartId).first() }?.smartRule as? SmartRule.Readable)?.rule?.tags?.isEmpty() == true
+        }
+
+        io { container.content.addItems(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), listOf(pixiv[10])) }
+        waitFor("a like joins the Smart Codex without a network") { compose.onNodeWithText("7 posts").isDisplayed() }
+
+        pressSystemBack()
+        pressSystemBack()
+        library(LibrarySection.Codices)
+        val tile = compose.onNode(hasText("blue", substring = false) and hasText("7", substring = false))
+        waitFor("the Smart tile shows its count") { tile.isDisplayed() }
+        waitFor("the Smart tile is marked") { compose.onNodeWithContentDescription("Smart Codex").isDisplayed() }
+        tab("Search")
+        library(LibrarySection.Codices)
+        waitFor("a re-opened grid shows the last-known count at once", timeoutMillis = 1_000) { tile.isDisplayed() }
+
+        activate(tile)
+        activate(compose.onNodeWithTag(searchCardTestTag(pixiv[10].id)))
+        waitFor("the Viewer opens on the liked post") {
+            io { container.data.recentsRepository.observeWatchedPosts().first().any { it.post.id == pixiv[10].id } }
+        }
+        activate(compose.onNodeWithContentDescription("Info", substring = true))
+        activate(compose.onNodeWithContentDescription("More post actions"))
+        waitFor("the post menu opens") { compose.onAllNodes(isPopup()).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, compose.onAllNodesWithText("Remove from Codex").fetchSemanticsNodes().size)
+    }
+
+    private fun smartCodexId(): String {
+        var id: String? = null
+        waitFor("the Smart Codex is stored") {
+            id = io { container.content.observeCodices().first() }.map { it.codexId }.firstOrNull(ProfileLibraryIds::isSmartCodex)
+            id != null
+        }
+        return checkNotNull(id)
+    }
+}

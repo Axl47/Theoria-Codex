@@ -6,6 +6,7 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.Codex
+import com.theoriacodex.domain.model.CodexLanguageFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey

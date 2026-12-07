@@ -7,6 +7,7 @@ import androidx.room.Embedded;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
+import com.theoriacodex.data.repository.ProfileLibraryIds;
 import java.util.List;
 import kotlinx.coroutines.flow.Flow;
 
@@ -29,6 +30,9 @@ public interface CodexLikesDao {
 
     @Query("UPDATE codices SET name = :name WHERE codex_id = :codexId")
     int updateCodexName(String codexId, String name);
+
+    @Query("UPDATE codices SET smart_rule = :smartRule WHERE codex_id = :codexId AND smart_rule IS NOT :smartRule")
+    int updateSmartRule(String codexId, String smartRule);
 
     @Query("UPDATE codices SET display_order = :displayOrder WHERE codex_id = :codexId")
     int updateCodexOrder(String codexId, int displayOrder);
@@ -133,7 +137,11 @@ public interface CodexLikesDao {
     List<CodexItemEntity> overlappingItems(String targetId, List<String> comparisonIds);
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    long insertCodexItem(CodexItemEntity entity);
+    long insertCodexItemRow(CodexItemEntity entity);
+
+    default long insertCodexItem(CodexItemEntity entity) {
+        return ProfileLibraryIds.INSTANCE.isSmartCodex(entity.getCodexId()) ? -1L : insertCodexItemRow(entity);
+    }
 
     @Query("SELECT * FROM codex_items WHERE codex_id = :codexId AND source = :source "
             + "AND source_post_id = :sourcePostId LIMIT 1")

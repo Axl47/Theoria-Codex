@@ -9,6 +9,10 @@ import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.SmartCodexRule
+import com.theoriacodex.domain.model.SmartRule
+import com.theoriacodex.domain.model.SmartRuleEdit
+import com.theoriacodex.domain.model.apply
 import com.theoriacodex.domain.model.SourceKey
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +60,7 @@ class InMemoryCodexRepository : CodexRepository {
                     updated
                 }
             } else {
+                check(!ProfileLibraryIds.isSmartCodex(codexId)) { "A Smart Codex is made only by its own creator" }
                 val created = Codex(
                     codexId = codexId,
                     name = resolvedName,
@@ -80,6 +85,32 @@ class InMemoryCodexRepository : CodexRepository {
             )
             codices.value = codices.value + created
             created
+        }
+    }
+
+    override suspend fun createSmartCodex(profileId: String, name: String, rule: SmartCodexRule): Codex {
+        return mutex.withLock {
+            val created = Codex(
+                codexId = ProfileLibraryIds.smartCodex(profileId, UUID.randomUUID().toString()),
+                name = CodexLikesPolicy.resolveUniqueCodexName(requestedName = name, existingCodices = codices.value),
+                createdAtEpochMs = System.currentTimeMillis(),
+                smartRule = SmartRule.Readable(rule),
+            )
+            codices.value = codices.value + created
+            created
+        }
+    }
+
+    override suspend fun editSmartRule(codexId: String, edit: SmartRuleEdit): Boolean {
+        if (!ProfileLibraryIds.isSmartCodex(codexId)) return false
+        return mutex.withLock {
+            val stored = codices.value.firstOrNull { it.codexId == codexId }?.smartRule as? SmartRule.Readable
+                ?: return@withLock false
+            val edited = SmartRule.Readable(stored.rule.apply(edit))
+            if (edited != stored) {
+                codices.value = codices.value.map { if (it.codexId == codexId) it.copy(smartRule = edited) else it }
+            }
+            true
         }
     }
 
@@ -110,6 +141,7 @@ class InMemoryCodexRepository : CodexRepository {
     }
 
     override suspend fun setAutomaticTag(codexId: String, tag: CodexAutomaticTag, enabled: Boolean) {
+        if (ProfileLibraryIds.isSmartCodex(codexId)) return
         mutex.withLock {
             codices.value = codices.value.map { codex ->
                 if (codex.codexId == codexId) {
@@ -153,7 +185,9 @@ class InMemoryCodexRepository : CodexRepository {
     }
 
     override suspend fun deleteCodexIfEmpty(codexId: String): Boolean = mutex.withLock {
-        if (codices.value.none { it.codexId == codexId } || itemsByCodex.value[codexId].orEmpty().isNotEmpty()) return@withLock false
+        if (ProfileLibraryIds.isSmartCodex(codexId) || codices.value.none { it.codexId == codexId } || itemsByCodex.value[codexId].orEmpty().isNotEmpty()) {
+            return@withLock false
+        }
         removeCodex(codexId)
         true
     }
@@ -191,6 +225,7 @@ class InMemoryCodexRepository : CodexRepository {
     override suspend fun addItems(codexId: String, posts: List<Post>): Int {
         return mutex.withLock {
             check(codices.value.any { it.codexId == codexId }) { "The selected Codex no longer exists" }
+            if (ProfileLibraryIds.isSmartCodex(codexId)) return@withLock 0
             val existing = itemsByCodex.value[codexId].orEmpty()
             val existingIds = existing.mapTo(mutableSetOf(), CodexItem::postId)
             val uniquePosts = posts.distinctBy(Post::id)
@@ -250,7 +285,7 @@ class InMemoryCodexRepository : CodexRepository {
             val restoredPosts = mutableMapOf<PostId, Post>()
             val restoredItems = itemsByCodex.value.toMutableMap()
             items.groupBy(CodexItem::codexId).forEach { (codexId, snapshots) ->
-                if (codexId !in validCodexIds) return@forEach
+                if (codexId !in validCodexIds || ProfileLibraryIds.isSmartCodex(codexId)) return@forEach
                 val existing = restoredItems[codexId].orEmpty()
                 val existingIds = existing.mapTo(mutableSetOf(), CodexItem::postId)
                 val additions = snapshots.filter { item ->

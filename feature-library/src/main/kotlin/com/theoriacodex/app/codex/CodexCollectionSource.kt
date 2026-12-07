@@ -72,7 +72,7 @@ class CodexCollectionSource(
     }
 
     fun observe(codexIds: Set<String>): Flow<CodexCollectionPresentation> =
-        combine(repository.observeCodexSummaries(codexIds), cacheRepository.observeNamedThumbnailRevisions()) { summaries, revision ->
+        combine(repository.observeCodexSummaries(codexIds.filterNotTo(linkedSetOf(), ProfileLibraryIds::isSmartCodex)), cacheRepository.observeNamedThumbnailRevisions()) { summaries, revision ->
             val thumbnails = storageDirectory.resolve("cache/thumbnails").listFiles().orEmpty().toList()
             CodexCollectionPresentation(
                 itemCounts = summaries.associate { it.codexId to it.itemCount },
@@ -81,6 +81,15 @@ class CodexCollectionSource(
                 } + listOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID).associateWith {
                     resolveNamedCodexCoverCandidates(storageDirectory, it, revision, thumbnails)
                 },
+            )
+        }.flowOn(dispatcher)
+
+    fun observeSmart(members: CodexMembers, profileId: String): Flow<CodexCollectionPresentation> =
+        members.summaries(profileId).map { summaries ->
+            val thumbnails = storageDirectory.resolve("cache/thumbnails").listFiles().orEmpty().toList()
+            CodexCollectionPresentation(
+                itemCounts = summaries.mapValues { (_, summary) -> summary.count },
+                coverCandidates = summaries.mapValues { (_, summary) -> resolveCodexCoverCandidates(storageDirectory, summary.coverPosts, thumbnails) },
             )
         }.flowOn(dispatcher)
 

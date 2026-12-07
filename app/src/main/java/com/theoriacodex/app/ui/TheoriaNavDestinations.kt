@@ -167,6 +167,8 @@ private fun CodexDetailEntry(
                 onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
             )
             CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
+        } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
+            SmartCodexDestination(shell, entry, codexId)
         } else {
             CodexDetailDestination(shell, codexId, entry.codexTagSheetRequest())
         }
@@ -225,6 +227,7 @@ private fun CodexDetailContent(
         { shell.overlays.showSavedSearchManagement = true }, shell.savedSearchActions, shell::moreLikeCodex,
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
+    val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     CodexDetailScreen(
         codexId = codexId,
         codexName = state.codex?.name,
@@ -267,6 +270,9 @@ private fun CodexDetailContent(
         onTagSheetRequestHandled = tagSheet.onHandled,
         liveOwner = liveOwner,
         predictedTags = shell.features.pictureTags.library,
+        smartEntries = rememberSmartCodexEntries(
+            shell, ProfileLibraryIds.statisticsOwner(codexId, activeProfileId), offerSave = false, fabRestoreState,
+        ).takeIf { virtualUi == null },
     )
 }
 

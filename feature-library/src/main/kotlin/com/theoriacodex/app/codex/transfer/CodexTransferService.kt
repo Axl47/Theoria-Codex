@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex.transfer
 
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.app.codex.encodeCodexShareFile
 import com.theoriacodex.app.codex.CodexSharePost
 import com.theoriacodex.app.codex.CodexShareRead
@@ -91,6 +92,7 @@ class CodexTransferService constructor(
     }
 
     private suspend fun exportInside(codexId: String): CodexExportResult {
+        if (!ProfileLibraryIds.holdsItems(codexId)) return CodexExportResult.NotFound
         val codex = codexRepository.observeCodex(codexId).first() ?: return CodexExportResult.NotFound
         val posts = codexRepository.observeCodexPosts(codexId, CodexSortMode.NEWEST_SAVED).first()
         return CodexExportResult.Success(

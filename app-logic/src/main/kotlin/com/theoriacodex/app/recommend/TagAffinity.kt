@@ -13,10 +13,13 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.recommendation.LikedTagDocument
+import com.theoriacodex.domain.tags.UNIVERSAL_WATCHED_SHARE
+import com.theoriacodex.domain.tags.evidence
+import com.theoriacodex.domain.tags.isFileTag
+import com.theoriacodex.domain.tags.isImageTextTag
 import com.theoriacodex.domain.tags.normalizeMatchToken
+import com.theoriacodex.domain.tags.providedTags
 import com.theoriacodex.domain.vision.PredictedTagIndex
-import com.theoriacodex.domain.vision.PredictedTagUse
-import com.theoriacodex.domain.vision.tokens
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -150,9 +153,6 @@ data class PictureEvidence(
         }
     }
 }
-
-fun PredictedTagIndex.evidence(id: PostId): Map<String, Double> =
-    get(id)?.tokens(PredictedTagUse.EVIDENCE).orEmpty().filterKeys { !isImageTextTag(it) && (baseRates[it] ?: 0.0) < UNIVERSAL_WATCHED_SHARE }
 
 data class TagAffinity(
     val tag: String,
@@ -346,19 +346,19 @@ fun shareTagAffinityInputs(
     )
 }
 
-internal fun <T> Flow<T>.throttleLatest(period: Duration): Flow<T> = conflate().transform { value ->
+fun <T> Flow<T>.throttleLatest(period: Duration): Flow<T> = conflate().transform { value ->
     emit(value)
     delay(period)
 }
 
 private fun retryDelayMs(attempt: Long): Long = RETRY_BASE_MS shl attempt.coerceAtMost(RETRY_MAX_DOUBLINGS).toInt()
 
-internal val TAG_AFFINITY_STATISTICS_PERIOD = 5.seconds
+val TAG_AFFINITY_STATISTICS_PERIOD = 5.seconds
 private const val RETRY_BASE_MS = 1_000L
 private const val RETRY_MAX_DOUBLINGS = 6L
 
 fun tagAffinities(post: Post, inputs: TagAffinityInputs, feedShare: Map<String, Double> = emptyMap()): List<TagAffinity> =
-    post.canonicalTags.ifEmpty { post.rawTags }
+    providedTags(post)
         .filter(String::isNotBlank)
         .distinctBy(::normalizeMatchToken)
         .map { tag -> inputs.affinity(post.id.source, tag, feedShare) }
@@ -418,7 +418,7 @@ private fun TagAffinityInputs.historyScore(
 
 fun feedTagShare(posts: List<Post>): Map<String, Double> {
     if (posts.size < MIN_FEED_POSTS) return emptyMap()
-    return posts.map { it.canonicalTags.ifEmpty { it.rawTags } }.tokenCounts().mapValues { (_, count) -> count.toDouble() / posts.size }
+    return posts.map(::providedTags).tokenCounts().mapValues { (_, count) -> count.toDouble() / posts.size }
 }
 
 private fun List<String>.matchTokens(): List<String> = map(::normalizeMatchToken).filter(String::isNotBlank).distinct()
@@ -432,29 +432,10 @@ private const val MIN_SEARCHES_FOR_INTEREST = 2
 
 private const val UNKNOWN_TAG_INTEREST = 0.5
 private const val MIN_WATCHED_FOR_SHARE = 20L
-private const val UNIVERSAL_WATCHED_SHARE = 0.5
 private const val MIN_LIKES_FOR_SHARE = 4
 private const val UNIVERSAL_LIKED_SHARE = 0.85
 private const val MIN_FEED_POSTS = 10
 
-fun isImageTextTag(token: String): Boolean = token in IMAGE_TEXT_TAGS || IMAGE_TEXT_ENDINGS.any(token::endsWith)
-
-private val IMAGE_TEXT_TAGS = setOf("artist name", "character name", "copyright name", "signature", "watermark", "web address", "dated")
-private val IMAGE_TEXT_ENDINGS = listOf(" username", " logo", " watermark")
-
-fun isFileTag(token: String): Boolean =
-    token in FILE_TAGS || FILE_TAG_PREFIXES.any(token::startsWith) || FILE_TAG_ENDINGS.any(token::endsWith) ||
-        (token.startsWith("bad ") && token.endsWith(" id"))
-
-private val FILE_TAGS = setOf(
-    "2d", "3d", "3dcg", "3d animation", "3d model", "cgi", "render", "source filmmaker", "sfm", "mmd", "blender", "koikatsu",
-    "animated", "animation", "gif", "webm", "mp4", "video", "loop", "looping animation", "ugoira", "うごイラ", "60fps",
-    "sound", "audio", "has audio", "no audio", "no sound", "sound effects", "voice acted", "voice acting",
-    "lowres", "highres", "absurdres", "incredibly absurdres", "4k", "huge filesize", "tagme", "commentary", "translated",
-    "partially translated", "md5 mismatch", "duplicate",
-)
-private val FILE_TAG_PREFIXES = listOf("animated ", "audible ", "longer than ", "shorter than ")
-private val FILE_TAG_ENDINGS = listOf(" (medium)", " (software)", " (artwork)", " commentary", " request")
 private const val MIN_KEPT_FOR_LIFT = 20
 private const val MIN_KEPT_FOR_TAG = 2
 private const val MIN_INFORMATIVE_LIFT = 2.0

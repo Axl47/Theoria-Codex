@@ -5,14 +5,15 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.recommendation.CrossSourceTraining
 import com.theoriacodex.domain.recommendation.LikedTagDocument
 import com.theoriacodex.domain.recommendation.PixivTagDictionary
+import com.theoriacodex.domain.tags.evidence
 import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 class ForYouInterestsTest {
     @Test fun `shuffle samples one stable weight per tag before sorting a large interest set`() {

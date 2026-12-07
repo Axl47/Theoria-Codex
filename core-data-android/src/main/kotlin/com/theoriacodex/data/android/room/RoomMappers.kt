@@ -3,6 +3,7 @@ package com.theoriacodex.data.android.room
 import com.theoriacodex.data.repository.CodexLikesPolicy
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SmartRuleCodec
 import com.theoriacodex.data.storage.RecentSearchPayloadCodec
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
@@ -34,8 +35,12 @@ internal fun CodexEntity.toDomain(automaticTagEntities: List<CodexAutomaticTagEn
         automaticTags = CodexLikesPolicy.normalizeAutomaticTags(
             automaticTagEntities.mapNotNull(CodexAutomaticTagEntity::toDomainOrNull),
         ),
+        smartRule = smartRule?.let(SmartRuleCodec::decode),
     )
 }
+
+internal fun Codex.toEntity(displayOrder: Int, name: String = this.name): CodexEntity =
+    CodexEntity(codexId, name, createdAtEpochMs, displayOrder, smartRule?.let(SmartRuleCodec::stored))
 
 internal fun CodexAutomaticTagEntity.toDomainOrNull(): CodexAutomaticTag? {
     val sourceKey = SourceKey.parse(source) ?: return null

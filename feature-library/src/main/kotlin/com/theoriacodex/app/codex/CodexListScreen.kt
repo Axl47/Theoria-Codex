@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import kotlinx.coroutines.flow.flowOf
 import com.theoriacodex.app.library.LibrarySectionHeader
 import com.theoriacodex.app.ui.undo.SurfaceLeaveEffect
@@ -202,9 +203,10 @@ private fun CodexActionSheet(
     actions: CodexListActions,
 ) {
     val isLikesCodex = codex.codexId == presentation.likesCodexId
+    val holdsItems = ProfileLibraryIds.holdsItems(codex.codexId)
     ActionMenuSheet(onDismiss = { state.actionTarget = null }) {
         CodexActionHeader(codex, presentation)
-        if (!isLikesCodex) {
+        if (!isLikesCodex && holdsItems) {
             ActionMenuFollowUpRow(Icons.Default.AutoAwesome, "Auto-save") {
                 state.autoSaveTarget = codex
                 state.actionTarget = null
@@ -213,6 +215,7 @@ private fun CodexActionSheet(
         CodexActionRows(
             codex = codex,
             isLikesCodex = isLikesCodex,
+            holdsItems = holdsItems,
             hasPosts = (presentation.itemCounts[codex.codexId] ?: 0) > 0,
             renameInPlace = presentation.renameInPlace,
             state = state,
@@ -223,7 +226,7 @@ private fun CodexActionSheet(
 
 @Composable
 private fun CodexActionHeader(codex: Codex, presentation: CodexListPresentation) {
-    val itemCount = presentation.itemCounts[codex.codexId] ?: 0
+    val itemCount = presentation.itemCounts[codex.codexId]
     ActionMenuHeader(
         title = codex.name,
         image = { modifier ->
@@ -231,7 +234,7 @@ private fun CodexActionHeader(codex: Codex, presentation: CodexListPresentation)
                 Icon(Icons.Default.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        details = { ActionMenuDetailText(codexPostCount(itemCount)) },
+        details = { itemCount?.let { ActionMenuDetailText(codexPostCount(it)) } },
     )
 }
 
@@ -239,6 +242,7 @@ private fun CodexActionHeader(codex: Codex, presentation: CodexListPresentation)
 private fun CodexActionRows(
     codex: Codex,
     isLikesCodex: Boolean,
+    holdsItems: Boolean,
     hasPosts: Boolean,
     renameInPlace: Boolean,
     state: CodexListUiState,
@@ -249,13 +253,15 @@ private fun CodexActionRows(
     actions.moreLikeCodex?.let { moreLike ->
         ActionMenuRow(Icons.Default.Recommend, "More like this Codex", hasPosts) { close(); moreLike(codex) }
     }
-    ActionMenuRow(Icons.Default.Share, "Share") { close(); actions.shareCodex(codex.codexId) }
-    ActionMenuDivider()
-    ActionMenuRow(Icons.Default.Download, "Download") { close(); actions.downloadCodex(codex.codexId) }
-    actions.makeAvailableOffline?.let { makeOffline -> CodexOfflineMenuRow(codex.codexId, close, makeOffline) }
+    if (holdsItems) {
+        ActionMenuRow(Icons.Default.Share, "Share") { close(); actions.shareCodex(codex.codexId) }
+        ActionMenuDivider()
+        ActionMenuRow(Icons.Default.Download, "Download") { close(); actions.downloadCodex(codex.codexId) }
+        actions.makeAvailableOffline?.let { makeOffline -> CodexOfflineMenuRow(codex.codexId, close, makeOffline) }
+    }
     ActionMenuDivider()
     if (!renameInPlace) ActionMenuRow(Icons.Default.Edit, "Rename") { state.renameTarget = codex; close() }
-    ActionMenuRow(Icons.Default.CleaningServices, "Clean") { close(); state.cleaningTargetId = codex.codexId }
+    if (holdsItems) ActionMenuRow(Icons.Default.CleaningServices, "Clean") { close(); state.cleaningTargetId = codex.codexId }
     ActionMenuRow(
         icon = Icons.Default.Delete,
         label = if (isLikesCodex) "Clear likes" else "Delete Codex",
