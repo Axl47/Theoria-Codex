@@ -4,30 +4,47 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.RectF
 
 internal class PicturePreprocessor {
-    private val square = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
-    private val canvas = Canvas(square)
-    private val pixels = IntArray(SIDE * SIDE)
+    private val square = SquarePicture(SIDE, SquarePicture.Fit.CONTAIN, Color.WHITE)
     private val input = FloatArray(INPUT_SIZE)
 
     fun input(picture: Bitmap): FloatArray {
-        val longest = maxOf(picture.width, picture.height).toFloat()
-        val scale = SIDE / longest
-        val left = (longest - picture.width) / 2f * scale
-        val top = (longest - picture.height) / 2f * scale
-        canvas.drawColor(Color.WHITE)
-        canvas.drawBitmap(picture, null, RectF(left, top, left + picture.width * scale, top + picture.height * scale), FILTER)
-        square.getPixels(pixels, 0, SIDE, 0, 0, SIDE, SIDE)
-        argbToBgrPlanes(pixels, input)
+        argbToBgrPlanes(square.pixels(picture), input)
         return input
     }
 
     companion object {
         const val SIDE = PICTURE_INPUT_PX
         const val INPUT_SIZE = 3 * SIDE * SIDE
-        private val FILTER = Paint(Paint.FILTER_BITMAP_FLAG)
+    }
+}
+
+internal class SquarePicture(private val side: Int, private val fit: Fit, private val background: Int) {
+    enum class Fit { CONTAIN, COVER }
+
+    private val square = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    private val canvas = Canvas(square)
+    private val pixels = IntArray(side * side)
+
+    fun pixels(picture: Bitmap): IntArray {
+        val shortest = minOf(picture.width, picture.height).toFloat()
+        val longest = maxOf(picture.width, picture.height).toFloat()
+        val scale = side / if (fit == Fit.CONTAIN) longest else shortest
+        val width = picture.width * scale
+        val height = picture.height * scale
+        val left = (side - width) / 2f
+        val top = (side - height) / 2f
+        canvas.drawColor(background, PorterDuff.Mode.SRC)
+        canvas.drawBitmap(picture, null, RectF(left, top, left + width, top + height), FILTER)
+        square.getPixels(pixels, 0, side, 0, 0, side, side)
+        return pixels
+    }
+
+    private companion object {
+        val FILTER = Paint(Paint.FILTER_BITMAP_FLAG)
     }
 }
 

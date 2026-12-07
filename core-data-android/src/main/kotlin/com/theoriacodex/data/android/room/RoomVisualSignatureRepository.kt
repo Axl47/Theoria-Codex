@@ -117,8 +117,10 @@ class RoomVisualSignatureRepository(
     override fun observeVisionProgress(modelId: String): Flow<VisionProgress> =
         dao.observeVisionProgress(modelId, MAX_FRAME_ATTEMPTS).map { VisionProgress(it.tagged, it.awaitingFrames, it.total) }.distinctUntilChanged()
 
+    override fun observeLibraryChanges(): Flow<Unit> = database.invalidationTracker.createFlow(*LIBRARY_TABLES).map { }
+
     override fun observeLibraryTotal(): Flow<Int> =
-        database.invalidationTracker.createFlow(*LIBRARY).map { dao.libraryTotal() }.distinctUntilChanged().flowOn(Dispatchers.IO)
+        database.invalidationTracker.createFlow(*LIBRARY_TABLES).map { dao.libraryTotal() }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     @VisionCommit
     override suspend fun clearVision() {
@@ -152,12 +154,13 @@ class RoomVisualSignatureRepository(
 
     private companion object {
         const val SIGNATURES = "post_visual_signatures"
-        val LIBRARY = arrayOf("codex_items", "liked_posts")
     }
-
-    private fun <R, T : Any> List<R>.page(limit: Int, rowId: (R) -> Long, decode: (R) -> T?): SignaturePage<T> =
-        SignaturePage(mapNotNull(decode), lastOrNull()?.takeIf { size == limit }?.let(rowId))
-
-    private fun List<PostEntity>.decoded(): List<Post> =
-        mapNotNull { entity -> runCatching { LocalPostPayloadCodec.decode(entity) }.getOrNull() }
 }
+
+private val LIBRARY_TABLES = arrayOf("codex_items", "liked_posts")
+
+internal fun <R, T : Any> List<R>.page(limit: Int, rowId: (R) -> Long, decode: (R) -> T?): SignaturePage<T> =
+    SignaturePage(mapNotNull(decode), lastOrNull()?.takeIf { size == limit }?.let(rowId))
+
+internal fun List<PostEntity>.decoded(): List<Post> =
+    mapNotNull { entity -> runCatching { LocalPostPayloadCodec.decode(entity) }.getOrNull() }

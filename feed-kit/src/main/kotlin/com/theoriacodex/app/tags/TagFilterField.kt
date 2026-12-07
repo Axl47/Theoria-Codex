@@ -1,5 +1,7 @@
 package com.theoriacodex.app.tags
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -9,6 +11,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 
 @Composable
 fun TagFilterField(
@@ -16,6 +19,7 @@ fun TagFilterField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
+    onSearch: (() -> Unit)? = null,
 ) {
     val showButton = value.isNotEmpty() || onClose != null
     OutlinedTextField(
@@ -24,6 +28,8 @@ fun TagFilterField(
         modifier = modifier,
         label = { Text("Filter tags") },
         singleLine = true,
+        keyboardOptions = if (onSearch != null) KeyboardOptions(imeAction = ImeAction.Search) else KeyboardOptions.Default,
+        keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = if (showButton) {
             {

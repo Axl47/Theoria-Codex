@@ -125,18 +125,17 @@ class LibraryVisionBackfillTest {
 
     private val model = ByteArray(1_000) { it.toByte() }
     private val words = "tag_id,name,category,count\n1,solo,0,10\n".toByteArray()
+    private val modelFile = ModelFile(VisualModelSpec.WD_MODEL.name, model.size.toLong(), sha(model))
     private val spec = VisualModelSpec(
-        "test-model-1", "https://models.test/", ModelFile("model.tflite", model.size.toLong(), sha(model)),
-        ModelFile("tags.csv", words.size.toLong(), sha(words)),
+        "test-model-1", "test model", "https://models.test/",
+        listOf(modelFile, ModelFile(VisualModelSpec.WD_VOCABULARY.name, words.size.toLong(), sha(words))),
     )
 
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun readyStore(onDeleted: suspend () -> Unit = {}): VisualModelStore {
         val folders = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
-        folders.modelFile.parentFile!!.mkdirs()
-        folders.modelFile.writeBytes(model)
-        folders.vocabularyFile.writeBytes(words)
+        spec.files.zip(listOf(model, words)).forEach { (file, bytes) -> folders.file(file).apply { parentFile!!.mkdirs() }.writeBytes(bytes) }
         return VisualModelStore(spec, folder.root, OkHttpClient(), scope, onDeleted)
     }
 
@@ -176,7 +175,7 @@ class LibraryVisionBackfillTest {
         assertEquals(ModelState.Ready, store.states.value)
         val tagger = PictureTagger(store, library, Pictures(hasStill = { it.id.sourcePostId.startsWith("dead") }), scope)
 
-        assertFalse(backfill(tagger, library).drain())
+        assertFalse(drain(tagger))
 
         assertEquals(older.map(Post::id), library.stored.map(PictureVision::postId))
         assertEquals(dead.map(Post::id).toSet(), library.failed)
@@ -191,7 +190,7 @@ class LibraryVisionBackfillTest {
         val pictures = Pictures(still = { loaded += it.id.sourcePostId; Pattern.TOP.bitmap() })
         val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
 
-        assertTrue(LibraryVisionBackfill(tagger, library, hot = { false }) { !it.id.sourcePostId.startsWith("held") }.drain())
+        assertTrue(StillDrain(hot = { false }) { !it.id.sourcePostId.startsWith("held") }.drain(tagger))
 
         assertEquals(open.map { it.id.sourcePostId }, loaded)
         assertEquals(open.map(Post::id), library.stored.map(PictureVision::postId))
@@ -218,12 +217,12 @@ class LibraryVisionBackfillTest {
         val installed = readyStore()
         val picture = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         val tagger = PictureTagger(installed, library, Pictures(still = { picture }), scope)
-        assertTrue(backfill(tagger, library).drain())
+        assertTrue(drain(tagger))
         assertEquals(emptyList<PictureVision>(), library.stored)
 
-        installed.modelFile.delete()
+        installed.file(spec.files[0]).delete()
         val gone = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
-        assertFalse(backfill(PictureTagger(gone, library, Pictures(still = { picture }), scope), library).drain())
+        assertFalse(drain(PictureTagger(gone, library, Pictures(still = { picture }), scope)))
     }
 
     @Test
@@ -233,7 +232,7 @@ class LibraryVisionBackfillTest {
         val tagger = PictureTagger(readyStore(), library, Pictures(hasStill = { error("no post is read") }), scope, openModel = { _, _ -> PatternModel(analysed) })
         val result = tagger.analyzePicture(Pattern.TOP.bitmap()) as PictureResult.Analysed
         assertEquals(listOf("solo") to listOf(Pattern.TOP), result.tags.map(PredictedTag::tag) to analysed)
-        assertFalse(backfill(tagger, library).drain())
+        assertFalse(drain(tagger))
         assertEquals(emptyList<PictureVision>(), library.stored)
     }
 
@@ -249,7 +248,7 @@ class LibraryVisionBackfillTest {
         val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(analysed) })
         val backfill = backfill(tagger, library)
 
-        assertFalse(backfill.drain())
+        assertFalse(drain(tagger))
         assertEquals(listOf(VisionFrames.WANTED, VisionFrames.NONE), library.stored.map(PictureVision::frames))
         assertEquals(listOf(PredictedTag("solo", 0.9f, PredictedTag.Kind.GENERAL)), library.vision("video").tags)
         analysed.clear()
@@ -271,7 +270,7 @@ class LibraryVisionBackfillTest {
         val analysed = mutableListOf<Pattern>()
         val tagger = PictureTagger(readyStore(), library, Pictures(still = { Pattern.TOP.bitmap() }), scope, openModel = { _, _ -> PatternModel(analysed) })
 
-        assertFalse(backfill(tagger, library).drain())
+        assertFalse(drain(tagger))
 
         assertEquals(listOf(Pattern.TOP), analysed)
         assertEquals(VisionFrames.WANTED, library.vision("tagged-0").frames)
@@ -291,7 +290,7 @@ class LibraryVisionBackfillTest {
         )
         val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
         val backfill = backfill(tagger, library)
-        backfill.drain()
+        drain(tagger)
         val stills = library.stored.toList()
 
         assertFalse(backfill.drainFrames())
@@ -317,7 +316,7 @@ class LibraryVisionBackfillTest {
         )
         val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
         val backfill = backfill(tagger, library)
-        backfill.drain()
+        drain(tagger)
         gifPlays = false
 
         assertTrue(backfill.drainFrames())
@@ -334,9 +333,9 @@ class LibraryVisionBackfillTest {
             plays = { true },
             frames = { if (it.id.sourcePostId == "ok") PostFrames.Read(listOf(Pattern.LEFT.bitmap())) else PostFrames.Unreachable },
         )
-        val mixedBackfill = backfill(PictureTagger(readyStore(), mixed, mixedPictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) }), mixed)
-        mixedBackfill.drain()
-        assertFalse(mixedBackfill.drainFrames())
+        val mixedTagger = PictureTagger(readyStore(), mixed, mixedPictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
+        drain(mixedTagger)
+        assertFalse(backfill(mixedTagger, mixed).drainFrames())
     }
 
     @Test
@@ -346,7 +345,7 @@ class LibraryVisionBackfillTest {
         val pictures = Pictures(still = { Pattern.TOP.bitmap() }, plays = { true }, frames = { error("a warm device reads no frames") })
         val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
         val backfill = LibraryVisionBackfill(tagger, library, hot = { warm })
-        backfill.drain()
+        StillDrain(hot = { warm }).drain(tagger)
         warm = true
 
         assertTrue(backfill.drainFrames())
@@ -474,8 +473,8 @@ class LibraryVisionBackfillTest {
         val many = Library(List(9) { post("p$it") })
         val warming = PictureTagger(readyStore(), many, Pictures(still = { Pattern.TOP.bitmap() }), scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
 
-        assertTrue(LibraryVisionBackfill(tagger, library, hot = { true }).drain())
-        assertTrue(LibraryVisionBackfill(warming, many, hot = { many.stored.isNotEmpty() }).drain())
+        assertTrue(StillDrain(hot = { true }).drain(tagger))
+        assertTrue(StillDrain(hot = { many.stored.isNotEmpty() }).drain(warming))
 
         assertEquals(emptyList<PictureVision>(), library.stored)
         assertEquals(8, many.stored.size)
@@ -497,7 +496,7 @@ class LibraryVisionBackfillTest {
         )
         val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
         val backfill = backfill(tagger, library)
-        backfill.drain()
+        drain(tagger)
         val running = scope.launch { backfill.drainFrames() }
         withTimeout(5_000) { reading.await() }
 
@@ -578,7 +577,7 @@ class LibraryVisionBackfillTest {
             override fun close() = Unit
         }
         val indexing = PictureTagger(reinstalled, library, Pictures(still = { Pattern.TOP.bitmap() }), scope, openModel = { _, _ -> deletingAgain })
-        assertFalse(backfill(indexing, library).drain())
+        assertFalse(drain(indexing))
     }
 
     @Test
@@ -591,7 +590,7 @@ class LibraryVisionBackfillTest {
         )
         val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
 
-        assertFalse(backfill(tagger, library).drain())
+        assertFalse(drain(tagger))
         assertEquals(2, library.stored.size)
         assertNull(tagger.remembered(post("still").id))
         assertNull(tagger.remembered(post("video").id))
@@ -608,17 +607,17 @@ class LibraryVisionBackfillTest {
     }
 
     @Test
-    fun `a model that fails on a picture makes it Unanalysable (ADR 0097)`() = runBlocking {
+    fun `a picture the model cannot read is Unanalysable, and a failure inside the model run stores nothing for a later run (ADR 0097, 0261)`() = runBlocking {
         val library = Library(listOf(post("a")))
-        val pictures = Pictures(still = { Pattern.TOP.bitmap() })
-        val failing = object : PictureModel {
-            override fun analyze(picture: Bitmap): PictureAnalysis = error("this picture breaks the model")
-
-            override fun close() = Unit
-        }
-        val broken = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> failing })
-
-        assertEquals(PictureResult.Unanalysable, broken.analyze(post("a"), remember = false))
+        fun tagger(failure: () -> Nothing) = PictureTagger(readyStore(), library, Pictures(still = { Pattern.TOP.bitmap() }), scope, openModel = { _, _ ->
+            object : PictureModel {
+                override fun analyze(picture: Bitmap): PictureAnalysis = failure()
+                override fun close() = Unit
+            }
+        })
+        assertEquals(PictureResult.Unanalysable, tagger { readInput { error("unreadable") } }.analyze(post("a"), remember = false))
+        assertTrue(drain(tagger { error("broken runtime") }))
+        assertEquals(emptyList<PictureVision>(), library.stored)
     }
 
     @Test
@@ -655,11 +654,11 @@ class LibraryVisionBackfillTest {
     @Test
     fun `a malformed vocabulary leaves the store Ready and the picture Unavailable for a later try (ADR 0097, 0101)`() = runBlocking {
         val garbage = "garbage".toByteArray()
-        val malformed = spec.copy(vocabulary = ModelFile("tags.csv", garbage.size.toLong(), sha(garbage)))
+        val malformed = spec.copy(files = listOf(modelFile, ModelFile(VisualModelSpec.WD_VOCABULARY.name, garbage.size.toLong(), sha(garbage))))
         val placed = VisualModelStore(malformed, folder.root, OkHttpClient(), scope) { }
-        placed.modelFile.parentFile!!.mkdirs()
-        placed.modelFile.writeBytes(model)
-        placed.vocabularyFile.writeBytes(garbage)
+        placed.file(malformed.files[0]).parentFile!!.mkdirs()
+        placed.file(malformed.files[0]).writeBytes(model)
+        placed.file(malformed.files[1]).writeBytes(garbage)
         val store = VisualModelStore(malformed, folder.root, OkHttpClient(), scope) { }
         val tagger = PictureTagger(store, Library(listOf(post("a"))), Pictures(still = { Pattern.TOP.bitmap() }), scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
 
@@ -669,6 +668,7 @@ class LibraryVisionBackfillTest {
     }
 
     private fun backfill(tagger: PictureTagger, library: Library) = LibraryVisionBackfill(tagger, library, hot = { false })
+    private suspend fun drain(tagger: PictureTagger) = StillDrain(hot = { false }).drain(tagger)
 
     private class Pictures(
         private val hasStill: (Post) -> Boolean = { true },

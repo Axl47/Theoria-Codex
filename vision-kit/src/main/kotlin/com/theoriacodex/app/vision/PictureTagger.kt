@@ -52,24 +52,33 @@ class PictureTagger(
     private val pictures: PictureSource,
     scope: CoroutineScope,
     openModel: (File, Int) -> PictureModel = { file, size -> WdTaggerRunner(file, size) },
-) : PictureTags {
+) : PictureTags, PictureIndex {
     private val vocabularyLock = Mutex()
     private var vocabulary: TagVocabulary? = null
-    private val holder = PictureModelHolder(scope) { openModel(store.modelFile, checkNotNull(vocabulary).size) }
+    private val holder = ModelHolder(scope) { openModel(store.file(VisualModelSpec.WD_MODEL), checkNotNull(vocabulary).size) }
     private val session = SessionAnalyses()
     private val looks = SharedFlights<PostId, PictureResult>(scope)
 
     private val commits = Mutex()
-    private val current: Boolean get() = store.states.value == ModelState.Ready
 
     val modelId: String get() = store.id
 
-    override val ready: StateFlow<Boolean> =
-        store.states.map { it == ModelState.Ready }.stateIn(scope, SharingStarted.Eagerly, store.states.value == ModelState.Ready)
+    override val ready: StateFlow<Boolean> = store.ready
 
     override val library: StateFlow<PredictedTagIndex> = ready.flatMapLatest { ready ->
         if (!ready) flowOf(PredictedTagIndex.Empty) else combine(stored(), flow { emit(baseRates()) }, ::PredictedTagIndex)
     }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, PredictedTagIndex.Empty)
+
+    suspend fun loadedLibrary(): PredictedTagIndex {
+        val installation = store.installation.value ?: return PredictedTagIndex.Empty
+        val index = library.value.takeIf { it !== PredictedTagIndex.Empty } ?: PredictedTagIndex(signatures.predictedTags(store.id), baseRates())
+        return if (store.installation.value == installation) index else PredictedTagIndex.Empty
+    }
+
+    @OptIn(VisionCommit::class)
+    suspend fun reconcile() = store.settled { installed ->
+        commits.withLock { if (!installed) signatures.clearVision() }
+    }
 
     override fun known(id: PostId): List<PredictedTag>? {
         if (!ready.value) return null
@@ -87,6 +96,15 @@ class PictureTagger(
             vocabulary()
             holder.use { }
         }
+    }
+
+    override suspend fun pending(limit: Int, skip: Int): List<Post> = signatures.libraryPostsWithoutVision(store.id, limit, skip)
+
+    override suspend fun analyzeStill(post: Post): PictureResult = analyze(post, remember = false)
+
+    override suspend fun unreachable(posts: List<PostId>): Boolean {
+        signatures.failPreviews(posts)
+        return true
     }
 
     private fun stored(): Flow<Map<PostId, List<PredictedTag>>> {
@@ -108,14 +126,14 @@ class PictureTagger(
     private suspend fun remember(post: Post, result: PictureResult): PictureResult {
         if (result == PictureResult.Unavailable || result == PictureResult.Unreachable) return result
         return commits.withLock {
-            if (current) result.also { session[post.id] = result } else PictureResult.Unavailable
+            if (ready.value) result.also { session[post.id] = result } else PictureResult.Unavailable
         }
     }
 
     suspend fun analyzePicture(picture: Bitmap): PictureResult {
         if (!ready.value) return PictureResult.Unavailable
         val result = analyzePictures(listOf(WeightedPicture(picture, 1)))
-        return if (current) result else PictureResult.Unavailable
+        return if (ready.value) result else PictureResult.Unavailable
     }
 
     suspend fun analyzeFrames(post: Post): PictureResult {
@@ -156,8 +174,8 @@ class PictureTagger(
     }
 
     @OptIn(VisionCommit::class)
-    suspend fun store(results: Map<Post, PictureResult>): Boolean = commits.withLock {
-        if (!current) return@withLock false
+    override suspend fun store(results: Map<Post, PictureResult>): Boolean = commits.withLock {
+        if (!ready.value) return@withLock false
         val visions = results.mapNotNull { (post, result) ->
             val frames = if (pictures.plays(post)) VisionFrames.WANTED else VisionFrames.NONE
             when (result) {
@@ -173,13 +191,13 @@ class PictureTagger(
     @OptIn(VisionCommit::class)
     suspend fun playing(posts: List<Post>): List<Post> {
         val (playing, still) = posts.partition(pictures::plays)
-        if (still.isNotEmpty()) commits.withLock { if (current) signatures.unwantFrames(still.map(Post::id), store.id) }
+        if (still.isNotEmpty()) commits.withLock { if (ready.value) signatures.unwantFrames(still.map(Post::id), store.id) }
         return playing
     }
 
     @OptIn(VisionCommit::class)
     suspend fun storeFrames(postId: PostId, result: PictureResult): Boolean = commits.withLock {
-        if (!current) return@withLock false
+        if (!ready.value) return@withLock false
         when (result) {
             is PictureResult.Analysed ->
                 signatures.putVision(listOf(PictureVision(postId, store.id, result.embedding, result.tags, VisionFrames.READ)))
@@ -196,6 +214,7 @@ class PictureTagger(
     }
 
     private suspend fun analyzePictures(weighted: List<WeightedPicture>): PictureResult {
+        val installation = store.installation.value ?: return PictureResult.Unavailable
         return runCatchingPreservingCancellation {
             val words = vocabulary()
             val analyses = weighted.map { picture -> holder.use { model -> model.analyze(picture.bitmap) } }
@@ -206,12 +225,22 @@ class PictureTagger(
             )
         }.getOrElse { error ->
             Diagnostics.report("vision", "The picture tagger could not read a picture", error)
-            if (error is PictureModelHolder.LoadFailed || vocabulary == null || !ready.value) PictureResult.Unavailable else PictureResult.Unanalysable
+            if (error is ModelLoadFailed) {
+                holder.release()
+                store.intact(installation)
+            }
+            if (error is InputUnreadable && vocabulary != null && ready.value) PictureResult.Unanalysable else PictureResult.Unavailable
         }
     }
 
     private suspend fun vocabulary(): TagVocabulary = vocabularyLock.withLock {
-        vocabulary ?: withContext(Dispatchers.IO) { store.vocabularyFile.reader().use(TagVocabulary::read) }.also { vocabulary = it }
+        vocabulary ?: withContext(Dispatchers.IO) {
+            try {
+                store.file(VisualModelSpec.WD_VOCABULARY).reader().use(TagVocabulary::read)
+            } catch (error: Exception) {
+                throw ModelLoadFailed(error)
+            }
+        }.also { vocabulary = it }
     }
 
     private companion object {

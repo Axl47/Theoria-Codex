@@ -22,7 +22,8 @@ Indexing is slow by design. Loosening the duty cycle or the unreachable streak t
 
 ## Applies to
 
-- `vision-kit/src/main/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfill.kt`: `LibraryVisionBackfill`, `drain`, `drainFrames`, `writeThrough`, `settleStills`, `BATCH`, `UNREACHABLE_STREAK`
+- `vision-kit/src/main/kotlin/com/theoriacodex/app/vision/StillDrain.kt`: `StillDrain`, `drain`
+- `vision-kit/src/main/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfill.kt`: `LibraryVisionBackfill`, `drainFrames`, `writeThrough`, `settleStills`, `BATCH`, `UNREACHABLE_STREAK`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomVisualSignatureRepository.kt`: `observeLibraryTotal`, `observeVisionChanges`, `predictedTags`, `observeVisionProgress`
 - `app/src/main/java/com/theoriacodex/app/settings/PictureTagsEntry.kt`: `libraryProgress`
 

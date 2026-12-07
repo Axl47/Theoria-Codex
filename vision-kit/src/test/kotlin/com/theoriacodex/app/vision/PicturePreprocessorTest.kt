@@ -39,6 +39,19 @@ class PicturePreprocessorTest {
     }
 
     @Test
+    fun `a transparent picture reads the same whatever was drawn before it (ADR 0261)`() {
+        val clear = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.TRANSPARENT) }
+        val red = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val fresh = ClipPreprocessor().input(clear).copyOf()
+        val reused = ClipPreprocessor().apply { input(red) }.input(clear)
+        val tagger = PicturePreprocessor().apply { input(red) }.input(clear)
+
+        assertArrayEquals(fresh, reused, 0f)
+        assertArrayEquals(floatArrayOf(-1.7922626f, -1.7520971f, -1.4802197f), floatArrayOf(reused[0], reused[224 * 224], reused[2 * 224 * 224]), 1e-5f)
+        assertEquals(1f, tagger[448 * 224 + 224], 0f)
+    }
+
+    @Test
     fun `argbToBgrPlanes refuses an output of the wrong size`() {
         assertThrows(IllegalArgumentException::class.java) { argbToBgrPlanes(IntArray(2), FloatArray(5)) }
     }

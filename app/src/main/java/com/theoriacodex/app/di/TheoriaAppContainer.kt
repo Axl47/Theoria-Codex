@@ -95,6 +95,7 @@ import com.theoriacodex.data.storage.CorruptionRecovery
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomForYouVerdictRepository
+import com.theoriacodex.data.android.room.RoomDescriptionVectorRepository
 import com.theoriacodex.data.android.room.RoomVisualSignatureRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.VisualSignatureRepository
@@ -103,6 +104,7 @@ import com.theoriacodex.app.vision.AppPictures
 import com.theoriacodex.app.vision.activeLibraryScope
 import com.theoriacodex.app.vision.appPictures
 import com.theoriacodex.app.vision.keepLibraryPicturesScheduled
+import com.theoriacodex.domain.vision.DescriptionSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.data.android.room.RoomMediaDurationRepository
@@ -224,6 +226,7 @@ data class FeatureDependencies(
     val pictureTags: PictureTags = PictureTags.None,
     val pictureLikeness: PictureLikeness = PictureLikeness.None,
     val viewerQueue: ViewerQueue = ViewerQueue(),
+    val descriptionSearch: DescriptionSearch = DescriptionSearch.None,
 )
 
 data class WorkflowDependencies(
@@ -380,7 +383,7 @@ internal class DefaultTheoriaAppContainer(
         postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
     }
     override val pictures = appPictures(
-        appContext, httpClients.shared, visualSignatures, LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
+        appContext, httpClients.shared, visualSignatures, RoomDescriptionVectorRepository(contentDatabase), LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
         pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable,
         { activeLibraryScope(settingsRepository, codexRepository) }, durableStoreScope,
     )
@@ -604,6 +607,7 @@ internal class DefaultTheoriaAppContainer(
             settingsRepository, sources, sourceReadiness::await),
         pictureTags = pictures.tagger,
         pictureLikeness = pictures.likeness,
+        descriptionSearch = pictures.descriptionSearch,
     )
 
     override val workflows = WorkflowDependencies(
