@@ -27,6 +27,7 @@ import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.ViewerQueueEntry
+import com.theoriacodex.app.viewer.state.ViewerReduction
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.app.viewer.state.viewerChannelNowMs
@@ -153,15 +154,11 @@ class ViewerViewModel(
             if (action is ViewerAction.ReplaceSession) resetSessionWork(action)
             val nowMs = viewerChannelNowMs()
             before = mutableState.value
-            var result = reduceViewerState(before, action, nowMs)
-            if (action is ViewerAction.ReplaceSession &&
-                (action.session != mutableState.value.session || mutableState.value.pages.isEmpty())) {
-                result = reduceViewerState(result.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(result.state.series)), nowMs)
-            }
-            val offered = before.queue.entries + (action as? ViewerAction.QueueChanged)?.entries.orEmpty()
+            val reduced = reduceViewerState(before, action, nowMs)
             val shared = if (action is ViewerAction.ReplaceSession) queue.entries.value else emptyList()
-            if (action is ViewerAction.ReplaceSession) result = reduceViewerState(result.state, queueChanged(shared), nowMs)
-            consumed = (offered + shared).mapTo(mutableSetOf()) { it.id } - result.state.queue.entries.mapTo(mutableSetOf()) { it.id }
+            val result = if (action is ViewerAction.ReplaceSession) replacedSession(before, reduced, action, shared, nowMs) else reduced
+            val offered = before.queue.entries + (action as? ViewerAction.QueueChanged)?.entries.orEmpty() + shared
+            consumed = offered.mapTo(mutableSetOf()) { it.id } - result.state.queue.entries.mapTo(mutableSetOf()) { it.id }
             result.also {
                 mutableState.value = result.state
                 noteVisit(result.state)
@@ -177,6 +174,15 @@ class ViewerViewModel(
             reconcileResolutionLookahead()
             showComments()
         }
+    }
+
+    private fun replacedSession(
+        before: ViewerUiState, replaced: ViewerReduction, action: ViewerAction.ReplaceSession, shared: List<ViewerQueueEntry>, nowMs: Long,
+    ): ViewerReduction {
+        val started = if (action.session != before.session || before.pages.isEmpty()) {
+            reduceViewerState(replaced.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(replaced.state.series)), nowMs)
+        } else replaced
+        return reduceViewerState(started.state, queueChanged(shared), nowMs)
     }
 
     private fun mayResolve(postId: PostId): Boolean {
