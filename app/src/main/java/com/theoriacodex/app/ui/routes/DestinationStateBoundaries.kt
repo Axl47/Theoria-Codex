@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.codexBelongsToProfile
+import com.theoriacodex.app.codex.codexTakesSaves
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.related.ViewerFeedOwner
@@ -358,7 +359,8 @@ internal fun SaveToCodexDestinationStateBoundary(
     content: @Composable (SaveToCodexDestinationState) -> Unit,
 ) {
     val settings = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value?.settings ?: return
-    val codices = rememberRetained("save-codices") { data.codexRepository.observeCodices() }.value ?: return
+    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices() }.value ?: return
+    val codices = remember(stored) { stored.filter { ProfileLibraryIds.holdsItems(it.codexId) } }
     val collectionIds = remember(codices) { codices.mapTo(linkedSetOf(), Codex::codexId) }
     val collection = rememberCodexCollection(data)
     val containingCodexIds = remember(data.codexRepository, codices, posts) {
@@ -392,9 +394,7 @@ internal fun SaveToCodexDestinationStateBoundary(
             activeProfile = activeProfile,
             codicesByProfile = remember(codices, settings.recommendationProfiles) {
                 settings.recommendationProfiles.associate { profile ->
-                    profile.profileId to codices.filter {
-                        codexBelongsToProfile(it.codexId, profile.profileId)
-                    }
+                    profile.profileId to codices.filter { codexTakesSaves(it.codexId, profile.profileId) }
                 }
             },
             itemCounts = collection.itemCounts,

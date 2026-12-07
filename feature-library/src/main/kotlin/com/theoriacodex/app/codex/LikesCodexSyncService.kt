@@ -64,7 +64,7 @@ class LikesCodexSyncService constructor(
             .asSequence()
             .filter { codex ->
                 codex.codexId != systemCodexId &&
-                    codexBelongsToProfile(codex.codexId, profile.profileId)
+                    codexTakesSaves(codex.codexId, profile.profileId)
             }
             .mapTo(linkedSetOf()) { codex -> codex.codexId }
         val nowLiked = transactions.toggleLikeAndSyncSystemCodex(
