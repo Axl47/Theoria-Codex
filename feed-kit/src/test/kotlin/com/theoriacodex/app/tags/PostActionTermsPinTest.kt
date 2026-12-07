@@ -16,10 +16,10 @@ class PostActionTermsPinTest {
             post(
                 canonical = listOf("x"), raw = emptyList(),
                 taxonomy = listOf(
-                    PostTaxonomyTerm(" english ", SearchFacet.LANGUAGE), PostTaxonomyTerm("big_hat"),
-                    PostTaxonomyTerm("artist x", SearchFacet.ARTIST), PostTaxonomyTerm("tail", sourceNamespace = "female"),
+                    PostTaxonomyTerm(" english ", SearchFacet.LANGUAGE), PostTaxonomyTerm("big_hat", count = 12),
+                    PostTaxonomyTerm("artist x", SearchFacet.ARTIST, count = -1), PostTaxonomyTerm("tail", sourceNamespace = "female"),
                     PostTaxonomyTerm("beard", sourceNamespace = "male"), PostTaxonomyTerm("-sketch"), PostTaxonomyTerm(" "),
-                    PostTaxonomyTerm("big_hat"), PostTaxonomyTerm("miku", SearchFacet.CHARACTER, sourceNamespace = " "),
+                    PostTaxonomyTerm("big_hat", count = 3), PostTaxonomyTerm("miku", SearchFacet.CHARACTER, sourceNamespace = " "),
                 ),
             ),
             post(canonical = listOf(" cat ", "", "cat", "dog"), raw = listOf("raw"), taxonomy = emptyList()),
@@ -27,7 +27,8 @@ class PostActionTermsPinTest {
         )
         val rendered = posts.joinToString("\n") { post ->
             postActionTerms(post).joinToString { "${it.facet}/${it.sourceNamespace}/${it.value}" } + " | " +
-                postActionTermGroups(post).joinToString { group -> "${group.label}=${group.terms.map { it.value }}" }
+                postActionTermGroups(post).joinToString { group -> "${group.label}=${group.terms.map { it.value }}" } + " | counts=" +
+                postActionSuppliedCounts(post).entries.joinToString { "${it.key.facet}/${it.key.value}=${it.value}" }
         }
 
         assertEquals(PINNED, rendered)
@@ -41,9 +42,9 @@ class PostActionTermsPinTest {
 
     private companion object {
         val PINNED = """
-            |LANGUAGE/null/english, TAG/null/big_hat, ARTIST/null/artist x, TAG/female/tail, TAG/male/beard, TAG/null/-sketch, CHARACTER/null/miku | Artists=[artist x], Characters=[miku], Tags=[big_hat, -sketch], Female tags=[tail], Male tags=[beard], Languages=[english]
-            |TAG/null/cat, TAG/null/dog | Tags=[cat, dog]
-            |TAG/null/猫 | Tags=[猫]
+            |LANGUAGE/null/english, TAG/null/big_hat, ARTIST/null/artist x, TAG/female/tail, TAG/male/beard, TAG/null/-sketch, CHARACTER/null/miku | Artists=[artist x], Characters=[miku], Tags=[big_hat, -sketch], Female tags=[tail], Male tags=[beard], Languages=[english] | counts=TAG/big_hat=3
+            |TAG/null/cat, TAG/null/dog | Tags=[cat, dog] | counts=
+            |TAG/null/猫 | Tags=[猫] | counts=
         """.trimMargin()
     }
 }

@@ -57,6 +57,9 @@ class ForYouEvidencePinTest {
             val incoming = post(SourceKey.GELBOORU, "new", canonical = listOf("fox_ears", "solo"), raw = emptyList())
             val library = SavedLibrary(mapOf("a" to listOf(pixiv, negated), "b" to listOf(booru, gallery)), predicted)
             appendLine("saveRelevance=" + CodexSaveRelevance(listOf(incoming), predicted = predicted).scoreEach(library).rounded())
+            appendLine("taxonomy=" + listOf(pixiv, booru, gallery, negated).map { post ->
+                recommendationTaxonomyFor(post).map { "${it.facet}/${it.sourceNamespace}/${it.value}/${it.translation}" }
+            })
             appendLine("seed=" + codexLaneSeed("main", "c", "C", listOf(pixiv, booru, gallery, negated), listOf(SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.NHENTAI, SourceKey.DANBOORU), null)?.lanes)
         }
 
@@ -142,6 +145,7 @@ class ForYouEvidencePinTest {
             |training=[[猫, 青空], [fox_ears, 1girl, watermark], [full color], [-sketch, cat]]
             |rarity=[0.510826, 0.916291, 1.609438, 0.916291, 0.916291]
             |saveRelevance={a=0.000000, b=0.072557}
+            |taxonomy=[[TAG/null/猫/cat, TAG/null/青空/blue sky], [TAG/null/fox_ears/null, TAG/null/1girl/null, TAG/null/watermark/null], [TAG/null/full color/null], [TAG/null/-sketch/null, TAG/null/cat/null]]
             |seed=[CodexLaneTag(source=PIXIV, tag=猫), CodexLaneTag(source=PIXIV, tag=青空), CodexLaneTag(source=GELBOORU, tag=fox_ears), CodexLaneTag(source=GELBOORU, tag=1girl)]
             |""".trimMargin()
     }
