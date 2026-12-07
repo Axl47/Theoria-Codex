@@ -1,5 +1,7 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.app.codex.CodexSaveRelevance
+import com.theoriacodex.app.codex.SavedLibrary
 import com.theoriacodex.app.codex.TagRarity
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.LikedPost
@@ -52,6 +54,9 @@ class ForYouEvidencePinTest {
             appendLine("rarity=" + listOf("cat", "fox ears", "solo", "watermark", "full color").map { token ->
                 "%.6f".format(Locale.ROOT, TagRarity.of(listOf(pixiv, booru, gallery, negated), predicted).weight(token))
             })
+            val incoming = post(SourceKey.GELBOORU, "new", canonical = listOf("fox_ears", "solo"), raw = emptyList())
+            val library = SavedLibrary(mapOf("a" to listOf(pixiv, negated), "b" to listOf(booru, gallery)), predicted)
+            appendLine("saveRelevance=" + CodexSaveRelevance(listOf(incoming), predicted = predicted).scoreEach(library).rounded())
             appendLine("seed=" + codexLaneSeed("main", "c", "C", listOf(pixiv, booru, gallery, negated), listOf(SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.NHENTAI, SourceKey.DANBOORU), null)?.lanes)
         }
 
@@ -136,6 +141,7 @@ class ForYouEvidencePinTest {
             |picture=solo:0.000000/0.000000/true/false/false; fox_ears:0.600000/0.325781/false/false/false
             |training=[[猫, 青空], [fox_ears, 1girl, watermark], [full color], [-sketch, cat]]
             |rarity=[0.510826, 0.916291, 1.609438, 0.916291, 0.916291]
+            |saveRelevance={a=0.000000, b=0.072557}
             |seed=[CodexLaneTag(source=PIXIV, tag=猫), CodexLaneTag(source=PIXIV, tag=青空), CodexLaneTag(source=GELBOORU, tag=fox_ears), CodexLaneTag(source=GELBOORU, tag=1girl)]
             |""".trimMargin()
     }
