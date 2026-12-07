@@ -62,14 +62,14 @@ class CodexTagFilterTest {
     @Test fun `translations, creators and a site's author name are keys too, but not an exclusion's translation`() {
         val pixiv = testPost(sourcePostId = "7", canonicalTags = emptyList()).copy(
             taxonomy = listOf(PostTaxonomyTerm("傘", translation = "umbrella"), PostTaxonomyTerm("-雨", translation = "rain")),
-            creatorProfiles = listOf(CreatorProfile(SourceKey.PIXIV, "Mika Pikazo")),
+            creatorProfiles = listOf(CreatorProfile(SourceKey.PIXIV, "Mika Pikazo", profileId = "9")),
         )
         val custom = requireNotNull(SourceKey.parse("custom_example_org"))
         val other = testPost(source = custom, sourcePostId = "8", canonicalTags = listOf("sea"), authorName = "Booru Artist")
         val both = listOf(pixiv, other)
         val tagged = CodexTagIndex(CodexSourceTags(both))
         assertEquals(listOf(pixiv), tagged.filter(both, listOf("umbrella")))
-        assertEquals(listOf(pixiv), tagged.filter(both, listOf("mika pikazo")))
+        assertEquals(listOf(pixiv), tagged.filter(both, listOf("creator:${SourceKey.PIXIV.id}:9")))
         assertEquals(listOf(pixiv), tagged.filter(both, listOf("傘")))
         assertEquals(emptyList<Any>(), tagged.filter(both, listOf("rain")))
         assertEquals(listOf(other), tagged.filter(both, listOf("booru artist")))

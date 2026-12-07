@@ -116,8 +116,11 @@ internal fun rememberCodexTagFilter(
 @Composable
 internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<PredictedTagIndex>): CodexTagIndex? {
     val predictions by predicted.collectAsStateWithLifecycle()
-    val source by produceState<CodexSourceTags?>(null, posts) {
-        value = posts?.let { loaded -> value?.takeIf { it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded) } }
+    val aliases = LocalCodexCreatorAliases.current
+    val source by produceState<CodexSourceTags?>(null, posts, aliases) {
+        value = posts?.let { loaded ->
+            value?.takeIf { it.aliases == aliases && it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded, aliases) }
+        }
     }
     val index by produceState<CodexTagIndex?>(null, source, predictions) {
         value = source?.let { built -> withContext(Dispatchers.Default) { CodexTagIndex(built, predictions) } }

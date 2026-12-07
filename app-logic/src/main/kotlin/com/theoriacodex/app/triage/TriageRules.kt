@@ -1,7 +1,6 @@
 package com.theoriacodex.app.triage
 
 import com.theoriacodex.app.recommend.TagAffinityInputs
-import com.theoriacodex.app.recommend.isImageTextTag
 import com.theoriacodex.app.recommend.tagAffinities
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostTaxonomyTerm
@@ -9,7 +8,9 @@ import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.recommendation.crossSourceTagKey
 import com.theoriacodex.domain.recommendation.sharesBooruVocabulary
+import com.theoriacodex.domain.tags.isImageTextTag
 import com.theoriacodex.domain.tags.normalizeMatchToken
+import com.theoriacodex.domain.tags.providedTags
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTagUse
 import com.theoriacodex.domain.vision.tokens
@@ -50,7 +51,7 @@ fun hideCandidates(
 ): List<String> {
     val skipped = excluded.mapTo(mutableSetOf(), ::normalizeMatchToken)
     val nonContent = post.taxonomy.filterNot(PostTaxonomyTerm::isContentTag).mapTo(mutableSetOf()) { normalizeMatchToken(it.value) }
-    val order = post.canonicalTags.ifEmpty { post.rawTags }.map(::normalizeMatchToken).distinct()
+    val order = providedTags(post).map(::normalizeMatchToken).distinct()
         .withIndex().associate { it.value to it.index }
     return tagAffinities(post, affinity)
         .filterNot { it.universal || normalizeMatchToken(it.tag) in skipped }
