@@ -27,6 +27,24 @@ internal fun ViewerChannelEffects(uiState: ViewerUiState, screen: ViewerScreenSt
     SideEffect {
         screen.channelDeadline = deadline
     }
+    ViewerVisibilityEffect(inPictureInPicture, onAction)
+    LaunchedEffect(deadline) {
+        if (deadline == null) return@LaunchedEffect
+        while (true) {
+            val remainingMs = deadline.atMs - viewerChannelNowMs()
+            if (remainingMs > 0L) {
+                delay(remainingMs)
+            } else {
+                dispatch(ViewerAction.AdvanceDue(deadline.visit))
+                delay(VIEWER_CHANNEL_CLOCK_RETRY_MS)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerVisibilityEffect(inPictureInPicture: Boolean, onAction: (ViewerAction) -> Unit) {
+    val dispatch by rememberUpdatedState(onAction)
     val owner = LocalLifecycleOwner.current
     val pictureInPicture by rememberUpdatedState(inPictureInPicture)
     DisposableEffect(owner) {
@@ -43,18 +61,6 @@ internal fun ViewerChannelEffects(uiState: ViewerUiState, screen: ViewerScreenSt
     LaunchedEffect(lifecycleState, inPictureInPicture) {
         if (lifecycleState.shows(inPictureInPicture)) withFrameNanos { }
         dispatch(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = !owner.lifecycle.currentState.shows(pictureInPicture)))
-    }
-    LaunchedEffect(deadline) {
-        if (deadline == null) return@LaunchedEffect
-        while (true) {
-            val remainingMs = deadline.atMs - viewerChannelNowMs()
-            if (remainingMs > 0L) {
-                delay(remainingMs)
-            } else {
-                dispatch(ViewerAction.AdvanceDue(deadline.visit))
-                delay(VIEWER_CHANNEL_CLOCK_RETRY_MS)
-            }
-        }
     }
 }
 
