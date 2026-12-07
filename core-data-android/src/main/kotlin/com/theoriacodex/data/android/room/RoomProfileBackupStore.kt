@@ -5,6 +5,7 @@ import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.BackupSeries
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.ProfileBackupStore
+import com.theoriacodex.data.repository.SmartRuleCodec
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
@@ -35,7 +36,8 @@ class RoomProfileBackupStore(
                 dao.automaticTagsForCodex(row.codexId).map {
                     CodexAutomaticTag(SourceKey.parseOrThrow(it.source), it.tagDisplay, it.groupIndex)
                 }.sortedWith(compareBy<CodexAutomaticTag> { it.source }.thenBy { it.groupIndex }
-                    .thenBy { sourceTagKey(it.source, it.tag) }))
+                    .thenBy { sourceTagKey(it.source, it.tag) }),
+                row.smartRule?.let(SmartRuleCodec::decode))
         }
         val items = dao.codexItems().map {
             CodexItem(it.codexId, PostId(SourceKey.parseOrThrow(it.source), it.sourcePostId), it.savedAtEpochMs)
