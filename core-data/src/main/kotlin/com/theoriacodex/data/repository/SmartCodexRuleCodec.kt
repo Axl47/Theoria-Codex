@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 @OptIn(ExperimentalSerializationApi::class)
+@Suppress("StoredJsonUsesDurableJsonRule")
 internal val SmartRuleJson: Json = Json {
     ignoreUnknownKeys = false
     encodeDefaults = true
