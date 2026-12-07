@@ -26,6 +26,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -132,6 +134,24 @@ class ViewerViewModelTest {
         assertEquals(ViewerResolutionStatus.RESOLVED, owner.state.value.currentPage?.resolution?.status)
         assertEquals(1, owner.state.value.currentPage?.media?.size)
         assertEquals(posts[2].id, started.last())
+    }
+
+    @Test
+    fun `a queued post that needs a lookup is looked up as soon as it becomes the next post (ADR 0260)`() = runTest {
+        val started = mutableListOf<PostId>()
+        val queue = ViewerQueue()
+        val queued = post("queued", SourceKey.HITOMI, emptyList())
+        val owner = testViewerOwner(SavedStateHandle(), postResolver = singlePostResolver { _, id ->
+            started += id
+            post(id.sourcePostId, id.source)
+        }, scopeOverride = this, queue = queue)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { owner.followQueue() }
+        owner.replaceSession(session("queued-lookahead", listOf(post("first"), post("second"))))
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), requireNotNull(owner.state.value.currentMedia).key, 0L))
+        runCurrent()
+        queue.playNext(queued)
+        runCurrent()
+        assertTrue("the queued neighbour's lookup started", queued.id in started)
     }
 
     @Test

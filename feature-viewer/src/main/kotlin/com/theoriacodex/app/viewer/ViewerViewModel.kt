@@ -27,6 +27,7 @@ import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.ViewerQueueEntry
+import com.theoriacodex.app.viewer.state.queueOwner
 import com.theoriacodex.app.viewer.state.ViewerReduction
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
 import com.theoriacodex.app.viewer.state.reduceViewerState
@@ -168,13 +169,16 @@ class ViewerViewModel(
         }
         consumed.forEach(queue::consume)
         reduction.effects.forEach(::handleEffect)
-        if (action is ViewerAction.SelectPage || action is ViewerAction.Navigate ||
-            action is ViewerAction.ReplaceSession || action is ViewerAction.AppendPosts ||
-            action is ViewerAction.IncludeRelatedPosts || reduction.state.currentPage?.post?.id != before.currentPage?.post?.id) {
+        if (neighboursMayHaveMoved(action, before, reduction.state)) {
             reconcileResolutionLookahead()
             showComments()
         }
     }
+
+    private fun neighboursMayHaveMoved(action: ViewerAction, before: ViewerUiState, after: ViewerUiState): Boolean =
+        action is ViewerAction.SelectPage || action is ViewerAction.Navigate || action is ViewerAction.ReplaceSession ||
+            action is ViewerAction.AppendPosts || action is ViewerAction.IncludeRelatedPosts ||
+            after.currentPage?.post?.id != before.currentPage?.post?.id || after.queue != before.queue || after.queueOwner != before.queueOwner
 
     private fun replacedSession(
         before: ViewerUiState, replaced: ViewerReduction, action: ViewerAction.ReplaceSession, shared: List<ViewerQueueEntry>, nowMs: Long,
