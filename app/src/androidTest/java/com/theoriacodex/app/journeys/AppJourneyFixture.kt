@@ -62,6 +62,7 @@ import org.junit.Rule
 
 abstract class AppJourneyFixture {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val playbackErrors = PlaybackErrorRecorder()
     protected lateinit var container: JourneyAppContainer
     protected lateinit var posts: Map<SourceKey, List<Post>>
     protected lateinit var scenario: ActivityScenario<JourneyTestActivity>
@@ -327,6 +328,12 @@ abstract class AppJourneyFixture {
         }, condition = condition)
 
     protected fun <T> io(block: suspend () -> T): T = runBlocking(Dispatchers.IO) { block() }
+
+    protected fun skippingTheEmulatorDecoder(
+        surface: VideoSurface = VideoSurface.VIEWER,
+        since: Int = playbackErrors.recorded(),
+        journey: () -> Unit,
+    ) = playbackErrors.skippingTheEmulatorDecoder(surface, since, journey)
 
     @After
     fun closeFixture() {
