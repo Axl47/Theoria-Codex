@@ -294,6 +294,7 @@ private fun ViewerBackHandlers(
     val backDistance = with(LocalDensity.current) { VIEWER_BACK_DISTANCE.toPx() }
     PredictiveBackHandler(enabled = !screen.pendingDismiss && !frame.returning && !frame.locked && !frame.clipping && !frame.mediaOverviewVisible) { events ->
         var committed = false
+        controls.stopSlideshow()
         try {
             events.collect { dismissDrag.followBack(it.progress, it.swipeEdge == BackEventCompat.EDGE_LEFT, backDistance) }
             committed = true
