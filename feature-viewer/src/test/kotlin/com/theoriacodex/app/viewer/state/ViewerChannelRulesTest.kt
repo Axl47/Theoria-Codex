@@ -154,10 +154,11 @@ class ViewerChannelRulesTest {
         assertEquals(60_000L, shown.channel.readyAtMs)
     }
 
-    @Test fun `a Play launch starts the Channel once - the same session coming back keeps the user's stop, and a series never starts one`() {
+    @Test fun `a Play launch starts the Channel once, as the slideshow button does - the same session coming back keeps the user's stop, and a series never starts one`() {
         val other = identity.copy(value = "played")
         val started = createViewerUiState(identity, listOf(post("a", IMAGE))).act(ViewerAction.ReplaceSession(other, listOf(post("a", IMAGE)), startsChannel = true))
         assertTrue(started.controls.slideshow)
+        assertFalse("the picture opens without the controls over it", started.controls.chromeVisible)
         val stopped = started.act(ViewerAction.SetSlideshow(false))
         assertFalse(stopped.act(ViewerAction.ReplaceSession(other, listOf(post("a", IMAGE)), startsChannel = true)).controls.slideshow)
         val series = ViewerAction.ReplaceSession(identity.copy(value = "series"), listOf(post("a", IMAGE)), series = ViewerSeries.Watching(), startsChannel = true)

@@ -272,14 +272,17 @@ private fun ViewerUiState.continuing(previous: ViewerUiState, action: ViewerActi
     )
 }
 
-private fun ViewerUiState.starting(previous: ViewerUiState, action: ViewerAction.ReplaceSession): ViewerUiState = copy(
-    controls = controls.copy(
-        playbackMode = previous.controls.playbackMode, slideshow = action.startsChannel && action.series == null,
-        locked = false, fillScreen = false, episode = ViewerEpisodeChoice(),
-    ),
-    related = ViewerRelatedBranch(), visit = previous.visit, blockers = previous.blockers,
-    channel = ViewerChannel(), source = ViewerSourceFacts(), queue = ViewerQueueState(),
-)
+private fun ViewerUiState.starting(previous: ViewerUiState, action: ViewerAction.ReplaceSession): ViewerUiState {
+    val started = copy(
+        controls = controls.copy(
+            playbackMode = previous.controls.playbackMode, slideshow = false,
+            locked = false, fillScreen = false, episode = ViewerEpisodeChoice(),
+        ),
+        related = ViewerRelatedBranch(), visit = previous.visit, blockers = previous.blockers,
+        channel = ViewerChannel(), source = ViewerSourceFacts(), queue = ViewerQueueState(),
+    )
+    return if (action.startsChannel && action.series == null) started.setSlideshow(true) else started
+}
 
 private fun ViewerUiState.appendPosts(action: ViewerAction.AppendPosts): ViewerUiState = copy(
     pages = pages + action.posts.map { post ->
