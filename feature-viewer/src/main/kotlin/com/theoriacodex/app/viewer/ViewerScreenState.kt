@@ -153,7 +153,9 @@ internal class ViewerControls(
 
     fun onTimelineInteractionChanged(isActive: Boolean) {
         screen.timelineInteractionActive = isActive
-        if (isActive) markInteraction()
+        if (!isActive) return
+        stopSlideshow()
+        markInteraction()
     }
 
     fun back() {
