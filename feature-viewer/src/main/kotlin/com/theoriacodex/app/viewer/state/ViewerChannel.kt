@@ -77,16 +77,19 @@ internal fun ViewerUiState.lastingBlockers(): Set<ViewerBlocker> = blockers.filt
 
 internal fun ViewerUiState.withVisit(before: ViewerUiState, nowMs: Long): ViewerUiState {
     var previous = before
-    var state = this
-    repeat(pages.size + 2) {
-        val visited = if (previous.visitKey() == state.visitKey()) state else state.nextVisit(previous, nowMs)
+    var state = consumingCurrent(before)
+    repeat(2 * pages.size + 2) {
+        val visited = state.visitedAfter(previous, nowMs)
         val settled = visited.settleChannel(nowMs)
         if (settled == visited) return visited
         previous = visited
-        state = settled
+        state = settled.consumingCurrent(visited)
     }
-    return state.stopChannel()
+    return state.stopChannel().visitedAfter(state, nowMs)
 }
+
+private fun ViewerUiState.visitedAfter(previous: ViewerUiState, nowMs: Long): ViewerUiState =
+    if (previous.visitKey() == visitKey()) this else nextVisit(previous, nowMs)
 
 private data class ViewerVisitKey(
     val session: ViewerSessionIdentity?,

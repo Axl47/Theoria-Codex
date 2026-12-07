@@ -54,7 +54,6 @@ sealed interface ViewerAction {
     data class SetBlocker(val blocker: ViewerBlocker, val active: Boolean) : ChannelAction
     data class SourceChanged(val session: ViewerSessionIdentity, val facts: ViewerSourceFacts) : ChannelAction
     data class QueueChanged(val entries: List<ViewerQueueEntry>, val resolutionRequiredPostIds: Set<PostId> = emptySet()) : ChannelAction
-    data class QueueConsumed(val entryId: Long, val follows: PostId?) : ChannelAction
     data class RestartDwell(val atMs: Long, val interacting: Boolean) : ViewerAction
     data class SetSlideshow(val running: Boolean) : ChannelAction
     data object Play : ViewerAction

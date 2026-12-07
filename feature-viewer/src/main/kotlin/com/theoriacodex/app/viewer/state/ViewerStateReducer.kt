@@ -179,7 +179,6 @@ private fun ViewerUiState.reduceChannelAction(action: ViewerAction.ChannelAction
     is ViewerAction.SetBlocker -> ViewerReduction(copy(blockers = if (action.active) blockers + action.blocker else blockers - action.blocker))
     is ViewerAction.SourceChanged -> ifCurrentSession(action.session) { copy(source = action.facts) }
     is ViewerAction.QueueChanged -> ViewerReduction(queueChanged(action.entries, newQueuePages(action)))
-    is ViewerAction.QueueConsumed -> ViewerReduction(queueConsumed(action.entryId, action.follows))
     is ViewerAction.SetSlideshow -> ViewerReduction(setSlideshow(action.running))
 }
 

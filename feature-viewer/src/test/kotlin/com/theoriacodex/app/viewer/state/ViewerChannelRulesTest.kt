@@ -88,6 +88,17 @@ class ViewerChannelRulesTest {
         assertTrue(state.controls.chromeVisible)
     }
 
+    @Test fun `a run of posts whose lookups failed is skipped in one step and the Channel reaches the next good post`() {
+        var state = channel(post("a", IMAGE), post("f1", IMAGE), post("f2", IMAGE), post("f3", IMAGE), post("e", IMAGE))
+        listOf("f1", "f2", "f3").forEach { id -> state = state.act(ViewerAction.ResolutionFailed(identity, PostId(SourceKey.PIXIV, id), "gone", recoverable = false)) }
+        state = state.ready()
+        now = 5_000L
+        state = state.due()
+        assertEquals("e", state.currentPage?.post?.id?.sourcePostId)
+        assertTrue(state.controls.slideshow)
+        assertEquals(3, state.channel.failures)
+    }
+
     @Test fun `a success resets the failure count`() {
         var state = channel(post("a", IMAGE), post("b", IMAGE), post("c", IMAGE)).fail().ready()
         assertEquals(1, state.channel.failures)

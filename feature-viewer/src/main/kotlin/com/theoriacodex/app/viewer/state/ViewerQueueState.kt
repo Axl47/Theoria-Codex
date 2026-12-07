@@ -19,9 +19,10 @@ internal val ViewerUiState.queueOwner: Boolean
 internal val ViewerUiState.pendingQueue: List<ViewerQueueEntry>
     get() = if (queueOwner) queue.entries else emptyList()
 
-internal fun ViewerUiState.pendingEntryForCurrentPost(): ViewerQueueEntry? {
-    val current = currentPage?.post?.id ?: return null
-    return pendingQueue.firstOrNull { it.post.id == current }
+internal fun ViewerUiState.consumingCurrent(previous: ViewerUiState): ViewerUiState {
+    val current = currentPage?.post?.id ?: return this
+    val entry = pendingQueue.firstOrNull { it.post.id == current } ?: return this
+    return queueConsumed(entry, previous.currentPage?.post?.id?.takeIf { it != current })
 }
 
 internal fun ViewerUiState.queueChanged(entries: List<ViewerQueueEntry>, added: List<ViewerPageState>): ViewerUiState {
@@ -37,8 +38,7 @@ internal fun ViewerUiState.queueChanged(entries: List<ViewerQueueEntry>, added: 
     )
 }
 
-internal fun ViewerUiState.queueConsumed(entryId: Long, follows: PostId?): ViewerUiState {
-    val entry = queue.entries.firstOrNull { it.id == entryId } ?: return this
+private fun ViewerUiState.queueConsumed(entry: ViewerQueueEntry, follows: PostId?): ViewerUiState {
     val placed = follows?.let { ViewerPlayedEntry(entry.post.id, it, streamAnchor(it)) }
     return copy(
         queue = queue.copy(

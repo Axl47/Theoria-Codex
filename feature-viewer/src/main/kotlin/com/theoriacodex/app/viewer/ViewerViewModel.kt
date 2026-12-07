@@ -28,7 +28,6 @@ import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.ViewerQueueEntry
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
-import com.theoriacodex.app.viewer.state.pendingEntryForCurrentPost
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.app.viewer.state.viewerChannelNowMs
 import com.theoriacodex.domain.model.Post
@@ -149,7 +148,7 @@ class ViewerViewModel(
         }
         if (action is ViewerAction.RequestPageResolution && !mayResolve(action.postId)) return
         var before = ViewerUiState.Empty
-        var consumed: ViewerQueueEntry? = null
+        var consumed = emptySet<Long>()
         val reduction = synchronized(lock) {
             if (action is ViewerAction.ReplaceSession) resetSessionWork(action)
             val nowMs = viewerChannelNowMs()
@@ -159,11 +158,10 @@ class ViewerViewModel(
                 (action.session != mutableState.value.session || mutableState.value.pages.isEmpty())) {
                 result = reduceViewerState(result.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(result.state.series)), nowMs)
             }
-            if (action is ViewerAction.ReplaceSession) result = reduceViewerState(result.state, queueChanged(queue.entries.value), nowMs)
-            consumed = result.state.pendingEntryForCurrentPost()?.also { entry ->
-                val follows = before.currentPage?.post?.id?.takeIf { it != entry.post.id }
-                result = reduceViewerState(result.state, ViewerAction.QueueConsumed(entry.id, follows), nowMs)
-            }
+            val offered = before.queue.entries + (action as? ViewerAction.QueueChanged)?.entries.orEmpty()
+            val shared = if (action is ViewerAction.ReplaceSession) queue.entries.value else emptyList()
+            if (action is ViewerAction.ReplaceSession) result = reduceViewerState(result.state, queueChanged(shared), nowMs)
+            consumed = (offered + shared).mapTo(mutableSetOf()) { it.id } - result.state.queue.entries.mapTo(mutableSetOf()) { it.id }
             result.also {
                 mutableState.value = result.state
                 noteVisit(result.state)
@@ -171,7 +169,7 @@ class ViewerViewModel(
                 noteFirstMediaShown(result.state)
             }
         }
-        consumed?.let { queue.consume(it.id) }
+        consumed.forEach(queue::consume)
         reduction.effects.forEach(::handleEffect)
         if (action is ViewerAction.SelectPage || action is ViewerAction.Navigate ||
             action is ViewerAction.ReplaceSession || action is ViewerAction.AppendPosts ||

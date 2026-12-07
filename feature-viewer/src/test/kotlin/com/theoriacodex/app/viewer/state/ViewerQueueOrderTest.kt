@@ -7,6 +7,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewerQueueOrderTest {
@@ -22,7 +23,6 @@ class ViewerQueueOrderTest {
     @Test fun `playing a queued post keeps it where it was shown, and the rest of the queue follows it (ADR 0260)`() {
         var state = opened().queued(entry(1, "d"), entry(2, "x"))
         state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "d" }))
-        state = state.act(ViewerAction.QueueConsumed(1, follows = stream[0].id))
         assertEquals(listOf("a", "d", "x", "b", "c"), state.order())
         assertEquals(1, viewerPostNavigation(state).currentIndex)
     }
@@ -35,7 +35,7 @@ class ViewerQueueOrderTest {
     @Test fun `queueing a played post again moves it after the current post`() {
         var state = opened().queued(entry(1, "x"))
         state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "x" }))
-            .act(ViewerAction.QueueConsumed(1, follows = stream[0].id)).queued()
+            .queued()
         state = state.act(ViewerAction.SelectPage(1))
         assertEquals(listOf("a", "x", "b", "c", "d"), state.order())
         state = state.queued(entry(2, "x"))
@@ -45,8 +45,19 @@ class ViewerQueueOrderTest {
     @Test fun `a queued post outside the stream saves the post it followed as the place to come back to`() {
         var state = opened().queued(entry(1, "x"))
         state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "x" }))
-            .act(ViewerAction.QueueConsumed(1, follows = stream[0].id))
         assertEquals("a", state.forOriginalNavigation().currentPage?.post?.id?.sourcePostId)
+    }
+
+    @Test fun `a queued post whose lookup failed is played and skipped in its place, and the Channel goes on with the stream (ADR 0260)`() {
+        var state = createViewerUiState(identity, stream.take(2)).act(ViewerAction.SetSlideshow(true)).queued(entry(1, "x"))
+        state = state.act(ViewerAction.ResolutionFailed(identity, PostId(SourceKey.PIXIV, "x"), "gone", recoverable = false))
+        val media = requireNotNull(state.currentMedia)
+        state = state.act(ViewerAction.MediaReady(identity, media.key, media.loadGeneration))
+        state = reduceViewerState(state, ViewerAction.AdvanceDue(state.visit), VIEWER_SLIDESHOW_IMAGE_MS).state
+        assertEquals("b", state.currentPage?.post?.id?.sourcePostId)
+        assertTrue(state.controls.slideshow)
+        assertEquals(listOf("a", "x", "b"), state.order())
+        assertTrue(state.queue.entries.isEmpty())
     }
 
     private fun opened() = createViewerUiState(identity, stream)
