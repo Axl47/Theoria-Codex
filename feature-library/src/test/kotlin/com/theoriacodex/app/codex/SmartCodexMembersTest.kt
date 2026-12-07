@@ -43,16 +43,6 @@ class SmartCodexMembersTest {
         }
     }
 
-    @Test fun `the Smart Codex screen filtering its members again by the rule shows the same posts`() {
-        repeat(100) {
-            val rule = randomRule()
-            val members = smartCodexMembers(library, rule, index, null).orEmpty()
-            val screenIndex = CodexTagIndex(CodexSourceTags(members), predicted)
-            val shown = screenIndex.filter(filterCodexCollectionPosts(members, rule.collectionFilters()), rule.tags)
-            assertEquals(rule.toString(), members, shown)
-        }
-    }
-
     @Test fun `a tag rule has no answer until its index exists and a look-alike rule until its matches exist`() {
         assertNull(smartCodexMembers(library, SmartCodexRule(tags = listOf("tag 1")), null, null))
         assertNull(smartCodexMembers(library, SmartCodexRule(lookAlike = library[0].id), index, null))

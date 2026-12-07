@@ -16,49 +16,58 @@ class SmartRuleEditsTest {
     private var stored: SmartRule? = rule("fox")
     private val edits = SmartRuleEdits { stored }
 
-    @Test fun `an edit shows at once, stays shown after its write until the stored rule changes, then yields to storage`() = runTest {
+    @Test fun `an edit shows at once, stays shown after its write until storage holds it, then yields to storage`() = runTest {
         val write = CompletableDeferred<Boolean>()
         launch { edits.send(SmartRuleEdit.AddTag("cat")) { write.await() } }
         runCurrent()
-        assertEquals(listOf("fox", "cat"), edits.shown(stored)?.tags)
+        assertEquals(listOf("fox", "cat"), shown())
 
         write.complete(true)
         runCurrent()
-        assertEquals(listOf("fox", "cat"), edits.shown(stored)?.tags)
+        assertEquals(listOf("fox", "cat"), shown())
 
-        stored = rule("fox", "cat")
-        assertEquals(listOf("fox", "cat"), edits.shown(stored)?.tags)
+        store("fox", "cat")
         edits.send(SmartRuleEdit.RemoveTag("fox")) { true }
-        assertEquals(listOf("cat"), edits.shown(stored)?.tags)
+        assertEquals(listOf("cat"), shown())
     }
 
     @Test fun `an acknowledged edit is never reapplied when the stored rule later returns to its old value (ADR 0257)`() = runTest {
         edits.send(SmartRuleEdit.AddTag("cat")) { true }
-        stored = rule("fox", "cat")
-        assertEquals(listOf("fox", "cat"), edits.shown(stored)?.tags)
-        stored = rule("fox")
-        assertEquals(listOf("fox"), edits.shown(stored)?.tags)
+        store("fox", "cat")
+        assertEquals(listOf("fox", "cat"), shown())
+        store("fox")
+        assertEquals(listOf("fox"), shown())
     }
 
-    @Test fun `edits write one at a time and a queued edit stays shown when an earlier write lands first`() = runTest {
+    @Test fun `edits write one at a time and each stays shown until storage holds it, whatever order snapshots arrive in`() = runTest {
         val first = CompletableDeferred<Boolean>()
         val order = mutableListOf<String>()
         launch { edits.send(SmartRuleEdit.AddTag("cat")) { order += "cat"; first.await() } }
         launch { edits.send(SmartRuleEdit.AddTag("owl")) { order += "owl"; true } }
         runCurrent()
         assertEquals(listOf("cat"), order)
-        assertEquals(listOf("fox", "cat", "owl"), edits.shown(stored)?.tags)
 
         first.complete(true)
-        stored = rule("fox", "cat")
         runCurrent()
         assertEquals(listOf("cat", "owl"), order)
-        assertEquals(listOf("fox", "cat", "owl"), edits.shown(stored)?.tags)
+        assertEquals(listOf("fox", "cat", "owl"), shown())
 
-        stored = rule("fox", "cat", "owl")
-        assertEquals(listOf("fox", "cat", "owl"), edits.shown(stored)?.tags)
-        stored = rule("fox")
-        assertEquals(listOf("fox"), edits.shown(stored)?.tags)
+        store("fox", "cat")
+        assertEquals(listOf("fox", "cat", "owl"), shown())
+        store("fox", "cat", "owl")
+        store("fox")
+        assertEquals(listOf("fox"), shown())
+    }
+
+    @Test fun `a later edit undoing an earlier one is not retired before the earlier one lands`() = runTest {
+        edits.send(SmartRuleEdit.AddTag("cat")) { true }
+        edits.send(SmartRuleEdit.RemoveTag("cat")) { true }
+        assertEquals(listOf("fox"), shown())
+        store("fox", "cat")
+        assertEquals(listOf("fox"), shown())
+        store("fox")
+        store("fox", "cat")
+        assertEquals(listOf("fox", "cat"), shown())
     }
 
     @Test fun `a failed or cancelled write drops its edit`() = runTest {
@@ -67,11 +76,18 @@ class SmartRuleEditsTest {
         runCurrent()
         sending.cancel()
         runCurrent()
-        assertEquals(listOf("fox"), edits.shown(stored)?.tags)
+        assertEquals(listOf("fox"), shown())
     }
 
     @Test fun `an unreadable rule shows nothing to edit`() {
         assertNull(edits.shown(SmartRule.Unreadable("{")))
+    }
+
+    private fun shown() = edits.shown(stored)?.tags
+
+    private fun store(vararg tags: String) {
+        stored = rule(*tags)
+        edits.retire()
     }
 
     private fun rule(vararg tags: String) = SmartRule.Readable(SmartCodexRule(tags = tags.toList()))

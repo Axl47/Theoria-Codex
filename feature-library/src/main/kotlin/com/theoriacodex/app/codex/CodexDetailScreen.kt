@@ -319,6 +319,7 @@ private fun CodexDetailFilterFab(
     onClick: () -> Unit,
 ) {
     val latest by rememberUpdatedState(fabRestoreState)
+    val change by rememberUpdatedState(onFabRestoreStateChange)
     if (smart != null && smart.rule == null) return
     FeedFilterFab(
         modifier = Modifier.padding(bottom = 8.dp),
@@ -328,7 +329,7 @@ private fun CodexDetailFilterFab(
         onClear = {
             val previous = fabRestoreState
             resetFilters()
-            ({ onFabRestoreStateChange(if (smart != null) latest.withDurations(previous) else previous) })
+            ({ change(if (smart != null) latest.withDurations(previous) else previous) })
         },
         scrollSignal = filterScroll,
     )

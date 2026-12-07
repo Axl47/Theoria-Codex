@@ -37,12 +37,15 @@ class SmartRuleEdits(private val stored: () -> SmartRule?) {
 
     fun shown(stored: SmartRule?): SmartCodexRule? {
         val rule = (stored as? SmartRule.Readable)?.rule ?: return null
-        return pending.filter { it.appliesOver(stored) }.fold(rule) { current, entry -> current.apply(entry.edit) }
+        return pending.fold(rule) { current, entry -> current.apply(entry.edit) }
+    }
+
+    fun retire() {
+        val rule = (stored() as? SmartRule.Readable)?.rule ?: return
+        while (pending.firstOrNull()?.let { it.written && rule.apply(it.edit) == rule } == true) pending.removeAt(0)
     }
 
     suspend fun send(edit: SmartRuleEdit, write: suspend (SmartRuleEdit) -> Boolean): Boolean {
-        val before = stored()
-        pending.removeAll { !it.appliesOver(before) }
         val entry = Pending(edit)
         pending += entry
         var written = false
@@ -52,16 +55,15 @@ class SmartRuleEdits(private val stored: () -> SmartRule?) {
             val index = pending.indexOf(entry)
             when {
                 index < 0 -> Unit
-                written -> pending[index] = Pending(edit, written = true, writtenOver = stored())
+                written -> pending[index] = Pending(edit, written = true)
                 else -> pending.removeAt(index)
             }
+            retire()
         }
         return written
     }
 
-    private class Pending(val edit: SmartRuleEdit, val written: Boolean = false, val writtenOver: SmartRule? = null) {
-        fun appliesOver(stored: SmartRule?) = !written || writtenOver === stored
-    }
+    private class Pending(val edit: SmartRuleEdit, val written: Boolean = false)
 }
 
 @Composable

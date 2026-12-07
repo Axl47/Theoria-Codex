@@ -1,6 +1,7 @@
 package com.theoriacodex.app.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -134,6 +135,7 @@ private fun rememberSmartRule(shell: TheoriaShell, codexId: String): SmartRuleSt
     val stored = lookup?.codex?.smartRule
     val latest by rememberUpdatedState(stored)
     val edits = remember(codexId) { SmartRuleEdits { latest } }
+    LaunchedEffect(edits, stored) { edits.retire() }
     return SmartRuleState(lookup, edits.shown(stored)) { edit ->
         shell.scope.launch {
             if (!edits.send(edit) { repository.editSmartRule(codexId, it) }) shell.toast("Could not update Smart Codex")
