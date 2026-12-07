@@ -3,6 +3,8 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerRelatedNavigation
 import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.queueAnchor
+import com.theoriacodex.app.viewer.state.withQueue
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 
@@ -20,14 +22,18 @@ data class ViewerPostNavigation(
 
 fun viewerPostNavigation(state: ViewerUiState, pendingPostId: PostId? = null): ViewerPostNavigation {
     val indicesById = state.pages.mapIndexed { index, page -> page.post.id to index }.toMap()
-    val originals = state.pages.filterNot { it.post.id in state.related.extraPostIds }
+    val originals = state.pages.filterNot { it.post.id in state.related.extraPostIds || it.post.id in state.queue.extraPostIds }
     val originalPosts = originals.map { it.post }
     val currentId = state.currentPage?.post?.id
     val branch = state.related.navigation?.takeIf { currentId in it.postIds || pendingPostId in it.postIds }
-    val ids = branch?.let { branchDisplayOrder(originalPosts, it, pendingPostId) } ?: originalPosts.map { it.id }
+    val ids = (branch?.let { branchDisplayOrder(originalPosts, it, pendingPostId) } ?: originalPosts.map { it.id }).withQueue(state, currentId)
     val indices = ids.mapNotNull(indicesById::get)
     val pages = indices.map(state.pages::get)
-    val anchor = if (currentId in state.related.extraPostIds) state.related.navigation?.anchor else currentId
+    val anchor = when (currentId) {
+        in state.queue.extraPostIds -> currentId?.let(state::queueAnchor)
+        in state.related.extraPostIds -> state.related.navigation?.anchor
+        else -> currentId
+    }
     return ViewerPostNavigation(
         originalPosts = originalPosts, pages = pages, sourceIndices = indices,
         currentIndex = pages.indexOfFirst { it.post.id == currentId }.coerceAtLeast(0),
@@ -47,9 +53,12 @@ private fun branchDisplayOrder(originals: List<Post>, branch: ViewerRelatedNavig
 }
 
 internal fun ViewerUiState.forOriginalNavigation(): ViewerUiState {
-    val extras = related.extraPostIds
+    val extras = related.extraPostIds + queue.extraPostIds
     if (extras.isEmpty()) return this
     val originalPages = pages.filterNot { it.post.id in extras }
-    val selected = currentPage?.post?.id?.takeUnless { it in extras } ?: related.navigation?.anchor
+    val currentId = currentPage?.post?.id
+    val selected = currentId?.takeUnless { it in extras }
+        ?: currentId?.takeIf { it in queue.extraPostIds }?.let(::queueAnchor)
+        ?: related.navigation?.anchor
     return copy(pages = originalPages, currentPageIndex = originalPages.indexOfFirst { it.post.id == selected }.coerceAtLeast(0))
 }

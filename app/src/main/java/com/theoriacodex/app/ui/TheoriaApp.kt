@@ -296,7 +296,10 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
     val creatorSources = remember(shell) {
         shell.sources.availableSources.map { available -> shell.sources.registry.creatorBrowsingSources().intersect(available) }
     }.collectAsStateWithLifecycle(emptySet())
-    return remember(shell, liked, creatorSources) {
+    val queue = shell.features.viewerQueue
+    val queued = remember(queue) { queue.entries.map { entries -> entries.mapTo(mutableSetOf()) { it.post.id } } }
+        .collectAsStateWithLifecycle(emptySet())
+    return remember(shell, liked, creatorSources, queued) {
         PostMenuActions(
             shell::openOriginalPost, { url -> openInBrowser(shell.appContext, url) }, shell::findOnOtherSites,
             share = { url -> sharePostLink(shell.appContext, url) },
@@ -311,6 +314,10 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
             saveToDevice = shell::requestSaveToDevice,
             saveToCodex = { post -> shell.requestSaveToCodex(post) },
             creatorBrowsingSources = creatorSources,
+            queuedPostIds = queued,
+            playNext = { post -> queue.playNext(post); shell.owners.postMutations.feedback.add("Plays next") },
+            addToQueue = { post -> queue.add(post); shell.owners.postMutations.feedback.add("Added to queue") },
+            removeFromQueue = { post -> queue.remove(post.id) },
         )
     }
 }

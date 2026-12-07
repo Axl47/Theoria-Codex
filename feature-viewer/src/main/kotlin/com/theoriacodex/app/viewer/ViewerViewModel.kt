@@ -26,7 +26,9 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.ViewerQueueEntry
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
+import com.theoriacodex.app.viewer.state.pendingEntryForCurrentPost
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.app.viewer.state.viewerChannelNowMs
 import com.theoriacodex.domain.model.Post
@@ -84,6 +86,7 @@ class ViewerViewModel(
     scopeOverride: CoroutineScope? = null,
     commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
     private val admission: MediaAdmission = MediaAdmission.shared,
+    private val queue: ViewerQueue = ViewerQueue(),
 ) : ViewModel(), RouteStateOwner<ViewerUiState, ViewerAction, ViewerEffect.Route> {
     private val lock = Any()
     private val workScope = scopeOverride ?: viewModelScope
@@ -109,6 +112,14 @@ class ViewerViewModel(
     val session: StateFlow<ViewerSession?> = mutableSession.asStateFlow()
 
     val comments = PostCommentsController(commentsLoader, workScope, beforeFirstFetch = ::awaitFirstMediaShown)
+
+    suspend fun followQueue() {
+        queue.entries.collect { entries -> onAction(queueChanged(entries)) }
+    }
+
+    private fun queueChanged(entries: List<ViewerQueueEntry>) = ViewerAction.QueueChanged(
+        entries, mutableSession.value?.resolutionRequiredPostIds(entries.map { it.post }, ::requiresResolution).orEmpty(),
+    )
 
     val pendingRestoration: ViewerSessionIdentity?
         get() = state.value.takeIf { current -> current.pages.isEmpty() }?.session
@@ -138,6 +149,7 @@ class ViewerViewModel(
         }
         if (action is ViewerAction.RequestPageResolution && !mayResolve(action.postId)) return
         var before = ViewerUiState.Empty
+        var consumed: ViewerQueueEntry? = null
         val reduction = synchronized(lock) {
             if (action is ViewerAction.ReplaceSession) resetSessionWork(action)
             val nowMs = viewerChannelNowMs()
@@ -147,6 +159,11 @@ class ViewerViewModel(
                 (action.session != mutableState.value.session || mutableState.value.pages.isEmpty())) {
                 result = reduceViewerState(result.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(result.state.series)), nowMs)
             }
+            if (action is ViewerAction.ReplaceSession) result = reduceViewerState(result.state, queueChanged(queue.entries.value), nowMs)
+            consumed = result.state.pendingEntryForCurrentPost()?.also { entry ->
+                val follows = before.currentPage?.post?.id?.takeIf { it != entry.post.id }
+                result = reduceViewerState(result.state, ViewerAction.QueueConsumed(entry.id, follows), nowMs)
+            }
             result.also {
                 mutableState.value = result.state
                 noteVisit(result.state)
@@ -154,6 +171,7 @@ class ViewerViewModel(
                 noteFirstMediaShown(result.state)
             }
         }
+        consumed?.let { queue.consume(it.id) }
         reduction.effects.forEach(::handleEffect)
         if (action is ViewerAction.SelectPage || action is ViewerAction.Navigate ||
             action is ViewerAction.ReplaceSession || action is ViewerAction.AppendPosts ||
@@ -687,6 +705,7 @@ class ViewerViewModel(
             playbackModeProvider: () -> ViewerPlaybackMode,
             commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
             admission: MediaAdmission = MediaAdmission.shared,
+            queue: ViewerQueue = ViewerQueue(),
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ViewerViewModel(
@@ -696,6 +715,7 @@ class ViewerViewModel(
                     playbackModeProvider = playbackModeProvider,
                     commentsLoader = commentsLoader,
                     admission = admission,
+                    queue = queue,
                 )
             }
         }

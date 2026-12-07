@@ -1,5 +1,6 @@
 package com.theoriacodex.app.di
 
+import com.theoriacodex.app.viewer.ViewerQueue
 import com.theoriacodex.app.network.AppHttpClients
 import android.content.Context
 import android.util.Log
@@ -222,6 +223,7 @@ data class FeatureDependencies(
     val postDownloads: PostDownloads,
     val pictureTags: PictureTags = PictureTags.None,
     val pictureLikeness: PictureLikeness = PictureLikeness.None,
+    val viewerQueue: ViewerQueue = ViewerQueue(),
 )
 
 data class WorkflowDependencies(

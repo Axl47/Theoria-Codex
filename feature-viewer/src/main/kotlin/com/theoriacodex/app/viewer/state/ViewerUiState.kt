@@ -155,6 +155,7 @@ data class ViewerUiState(
     val blockers: Set<ViewerBlocker> = emptySet(),
     val channel: ViewerChannel = ViewerChannel(),
     val source: ViewerSourceFacts = ViewerSourceFacts(),
+    val queue: ViewerQueueState = ViewerQueueState(),
 ) {
     val currentPage: ViewerPageState?
         get() = pages.getOrNull(currentPageIndex)

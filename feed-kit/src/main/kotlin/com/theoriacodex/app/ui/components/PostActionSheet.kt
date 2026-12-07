@@ -102,6 +102,7 @@ fun PostActionSheet(
         SaveToCodexRow(post, saveToCodexLabel) { dismissThen { saveToCodex(post) } }
         val saveToDevice = onSaveToDevice ?: actions.saveToDevice
         ActionMenuRow(Icons.Default.Download, "Save to device") { dismissThen { saveToDevice(post) } }
+        actions.queueFor(post).forEach { action -> ActionMenuRow(action.icon, action.label) { dismissThen(action.run) } }
 
         val extraCreators = creatorActions.drop(1)
         if (extraCreators.isNotEmpty() || onStartOver != null || onGoToSearch != null) {

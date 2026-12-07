@@ -23,6 +23,7 @@ fun testViewerOwner(
     playbackModeProvider: () -> ViewerPlaybackMode = { ViewerPlaybackMode.LOOP },
     commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
     admission: MediaAdmission = MediaAdmission(),
+    queue: ViewerQueue = ViewerQueue(),
 ): ViewerViewModel = ViewerViewModel(
     savedStateHandle = savedStateHandle,
     postResolver = postResolver,
@@ -31,6 +32,7 @@ fun testViewerOwner(
     scopeOverride = scopeOverride,
     commentsLoader = commentsLoader,
     admission = admission,
+    queue = queue,
 )
 
 fun singlePostResolver(resolve: suspend (session: ViewerSessionIdentity, postId: PostId) -> Post?) =

@@ -134,6 +134,8 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.AdvanceDue -> ViewerReduction(state.advanceDue(action, nowMs))
         is ViewerAction.SetBlocker -> ViewerReduction(state.copy(blockers = if (action.active) state.blockers + action.blocker else state.blockers - action.blocker))
         is ViewerAction.SourceChanged -> state.ifCurrentSession(action.session) { copy(source = action.facts) }
+        is ViewerAction.QueueChanged -> ViewerReduction(state.queueChanged(action.entries, state.newQueuePages(action)))
+        is ViewerAction.QueueConsumed -> ViewerReduction(state.queueConsumed(action.entryId, action.follows))
         is ViewerAction.SetSlideshow -> ViewerReduction(state.setSlideshow(action.running))
         ViewerAction.Play -> ViewerReduction(state.setPlaying(true))
         ViewerAction.Pause -> ViewerReduction(state.setPlaying(false).stopChannel())
@@ -268,6 +270,7 @@ private fun ViewerUiState.replaceSession(action: ViewerAction.ReplaceSession): V
                 blockers = blockers,
                 channel = if (session == action.session) channel else ViewerChannel(),
                 source = if (session == action.session) source else ViewerSourceFacts(),
+                queue = ViewerQueueState(),
             )
         },
     )
@@ -381,6 +384,12 @@ private fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, nowM
             readied.copy(mediaError = null).channelMediaReady(action.key, nowMs)
         } else readied
     }
+
+private fun ViewerUiState.newQueuePages(action: ViewerAction.QueueChanged): List<ViewerPageState> {
+    val known = pages.mapTo(mutableSetOf()) { it.post.id }
+    return action.entries.map { it.post }.filter { it.id !in known }.distinctBy { it.id }
+        .map { post -> post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, emptyMap()) }
+}
 
 private fun ViewerUiState.withMedia(key: ViewerMediaKey, generation: Long, update: (ViewerMediaState) -> ViewerMediaState): ViewerUiState {
     val pageIndex = pages.indexOfFirst { page -> page.post.id == key.postId }

@@ -1,0 +1,30 @@
+# 0260. The Viewer queue is an app-run list placed by the move rule and consumed once by the Viewer on top
+
+Status: Accepted
+
+## Context
+
+"Play next" and "Add to queue" can be pressed on any grid or feed, while zero, one or several Viewers are open (a covered Viewer under another one, or one behind the app's pause). The pager and post navigation key pages by post id, so a post may appear only once in the order, and a queued post the user already watched must stay where it was shown instead of jumping when the queue changes.
+
+## Decision
+
+- `ViewerQueue` is one in-memory list for the app run, shared through the app container; it is never persisted and holds each post id once. Play next puts an entry first, Add to queue last; queueing a post already queued moves it.
+- The Viewer's order is the stream minus every queued or played-from-queue id, with each played entry put back right after the post it followed (else after the stream post it was queued from) and the pending entries right after the current post (`withQueue`, the move rule).
+- Only the Viewer on top owns the queue: not hidden and not a series (`queueOwner`). A covered or paused Viewer shows its plain stream.
+- When the owner selects a pending post, the reducer records it as played, following the previous current post (or in place when it was already current), and the view model removes it from `ViewerQueue` after releasing its lock, so a collector reporting back at once sees one consistent order. A post queued again after playing becomes pending again.
+
+## Consequences
+
+The queue survives closing and reopening the Viewer but not the app being killed, and has no up-next sheet: the only way to see it is to play. A Channel plays queued posts in the same order as manual swipes.
+
+## Applies to
+
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerQueue.kt`: `ViewerQueue`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerQueueState.kt`: `queueOwner`, `queueChanged`, `queueConsumed`, `withQueue`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `followQueue`, `onAction`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPostNavigation.kt`: `viewerPostNavigation`
+
+## Guarded by
+
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/state/ViewerQueueOrderTest.kt`: `a queued post plays right after the current one and is skipped at its old place (ADR 0260)`, `playing a queued post keeps it where it was shown, and the rest of the queue follows it (ADR 0260)`, `a hidden Viewer does not own the queue, so its order stays the stream (ADR 0260)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerQueueOwnerTest.kt`: `a queued post is played once, by the Viewer on top, even with two Viewers open (ADR 0260)`, `playing a queued post while the queue reports back at once leaves one consistent order (ADR 0260)`
