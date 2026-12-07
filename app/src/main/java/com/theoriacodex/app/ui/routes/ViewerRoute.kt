@@ -47,6 +47,7 @@ import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.viewer.ViewerMediaPrefetcher
 import com.theoriacodex.app.viewer.ViewerPostDurations
+import com.theoriacodex.app.viewer.state.ViewerSourceFacts
 import com.theoriacodex.app.viewer.ViewerPostResolver
 import com.theoriacodex.app.viewer.ViewerContextActions
 import com.theoriacodex.app.viewer.ViewerScreen
@@ -447,6 +448,9 @@ private fun ViewerLiveSourceMergeEffect(
         activeLiveSource?.queryHash,
         activeLiveSource?.results,
         activeLiveSource?.retainedLikedPostIds,
+        activeLiveSource?.canLoadMore,
+        activeLiveSource?.loadingMore,
+        activeLiveSource?.pageFailed,
         liveSourceState.likedPostIds,
         liveSourceState.savedPostIds,
         liveSourceState.watchedPostIds,
@@ -465,8 +469,12 @@ internal suspend fun appendLiveSourcePosts(
     val appended = withContext(background) {
         liveSourceState.visiblePostsFor(session)?.let { incoming -> newViewerPosts(basis.map { it.post }, incoming) }
     }
-    if (appended.isNullOrEmpty()) return
-    viewerOwner.appendSessionPosts(session, basis, appended)
+    if (!appended.isNullOrEmpty()) viewerOwner.appendSessionPosts(session, basis, appended)
+    val snapshot = liveSourceState.matching(session)?.takeIf { session.liveSearchBinding }
+    viewerOwner.reportSource(
+        session,
+        ViewerSourceFacts(canLoadMore = snapshot?.canLoadMore == true, loading = snapshot?.loadingMore == true, pageFailed = snapshot?.pageFailed == true),
+    )
 }
 
 private suspend fun handleViewerEffect(

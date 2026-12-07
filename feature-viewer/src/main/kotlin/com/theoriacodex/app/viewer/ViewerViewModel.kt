@@ -26,6 +26,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.ViewerSourceFacts
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.app.viewer.state.viewerChannelNowMs
 import com.theoriacodex.domain.model.Post
@@ -218,6 +219,11 @@ class ViewerViewModel(
             val post = session.posts.getOrNull(session.context.startIndex)
             if (target != null && post != null) comments.focus(post, target)
         }
+    }
+
+    fun reportSource(session: ViewerSession, facts: ViewerSourceFacts) {
+        val current = mutableSession.value ?: return
+        if (current.sessionId == session.sessionId) onAction(ViewerAction.SourceChanged(current.toViewerSessionIdentity(), facts))
     }
 
     fun appendSessionPosts(session: ViewerSession, basis: List<ViewerPageState>, posts: List<Post>) {

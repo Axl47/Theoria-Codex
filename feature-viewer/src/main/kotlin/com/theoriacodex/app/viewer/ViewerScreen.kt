@@ -162,7 +162,9 @@ private fun ViewerLoadedScreen(
     ViewerChannelEffects(uiState, screen, inPictureInPicture, onAction)
     val flingVelocity = with(LocalDensity.current) { VIEWER_FLING_VELOCITY.toPx() }
     val swipe = rememberViewerSwipe(frame, postPagerState, config, screen, controls, flingVelocity, scope, videoPositions, onAction)
-    val loadMoreFromStrip = rememberViewerLoadMore(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource, onAction)
+    val channelWaiting = uiState.controls.slideshow && uiState.channel.finishedAtMs != null
+    val loadMoreFromStrip = rememberViewerLoadMore(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource, channelWaiting, onAction)
+    LaunchedEffect(channelWaiting, loadingMoreFromSource) { if (channelWaiting) loadMoreFromStrip() }
     ViewerFrameEffects(
         frame, screen, controls, swipe, dismissDrag, postPagerState, pendingPostId, canLoadMoreFromSource,
         loadingMoreFromSource, loadMoreFromStrip, onAction, host.onVisiblePostChanged.takeIf { trail.replay == null }, config,
@@ -253,11 +255,12 @@ private fun rememberViewerLoadMore(
     postCount: Int,
     canLoadMoreFromSource: Boolean,
     loadingMoreFromSource: Boolean,
+    channelWaiting: Boolean,
     onAction: (ViewerAction) -> Unit,
 ): () -> Unit {
     val requestedAtSize = remember(postCount) { mutableIntStateOf(-1) }
     return {
-        if (!loadingMoreFromSource && canLoadMoreFromSource && requestedAtSize.intValue != postCount) {
+        if (!loadingMoreFromSource && canLoadMoreFromSource && (requestedAtSize.intValue != postCount || channelWaiting)) {
             requestedAtSize.intValue = postCount
             onAction(ViewerAction.LoadMore)
         }
