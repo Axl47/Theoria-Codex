@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 class ViewerQueue {
     private val nextId = AtomicLong(1L)
     private val mutableEntries = MutableStateFlow<List<ViewerQueueEntry>>(emptyList())
+    private var profileId: String? = null
     val entries: StateFlow<List<ViewerQueueEntry>> = mutableEntries
 
     fun playNext(post: Post) {
@@ -26,8 +27,6 @@ class ViewerQueue {
     fun remove(postId: PostId) = mutableEntries.update { current -> current.filterNot { it.post.id == postId } }
 
     fun consume(entryId: Long) = mutableEntries.update { current -> current.filterNot { it.id == entryId } }
-
-    private var profileId: String? = null
 
     fun belongTo(profileId: String) {
         if (this.profileId != null && this.profileId != profileId) mutableEntries.value = emptyList()

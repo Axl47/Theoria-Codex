@@ -122,7 +122,6 @@ fun rememberSearchScrollAndPaging(
     )
 }
 
-
 @Composable
 internal fun SearchPlayEffect(state: SearchUiState, feed: SearchFeed, pagingPaused: Boolean, onAction: (SearchAction) -> Unit) {
     val ready = state.playRequestId != null && !state.playWaiting && !feed.durationMetadata.readiness.isResolving
