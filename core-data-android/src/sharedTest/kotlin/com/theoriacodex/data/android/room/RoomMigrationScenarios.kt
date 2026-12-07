@@ -35,6 +35,7 @@ object RoomMigrationScenarios {
         25 to ::groupsAndLayoutsArriveEmpty,
         26 to ::seasonsArriveEmpty,
         27 to ::smartRulesArriveEmpty,
+        28 to ::descriptionVectorsArriveEmpty,
     )
 
     fun verdictsAndSignaturesArrive(helper: MigrationTestHelper) {
@@ -176,6 +177,27 @@ object RoomMigrationScenarios {
         insert("codices", mapOf("codex_id" to "saved", "name" to "Saved", "created_at_epoch_ms" to 1L, "display_order" to 0))
         insert("codices", mapOf("codex_id" to "profile_codex_profile-b_cats", "name" to "Cats", "created_at_epoch_ms" to 2L, "display_order" to 1))
     }) { _, row -> row + ("smart_rule" to null) }
+
+    fun descriptionVectorsArriveEmpty(helper: MigrationTestHelper) {
+        val name = "migration-28.db"
+        helper.createDatabase(name, 28).use {
+            it.execSQL("INSERT INTO posts(source,source_post_id,payload_json) VALUES('PIXIV','1','{}')")
+            it.execSQL("INSERT INTO post_visual_signatures(source,source_post_id,phash,indexed_at_epoch_ms) VALUES('PIXIV','1',94,1)")
+        }
+        helper.runMigrationsAndValidate(name, 29, true, migration(28)).use { database ->
+            assertEquals(listOf("0"), database.strings("SELECT COUNT(*) FROM post_description_vectors"))
+            assertEquals(listOf("94"), database.strings("SELECT phash FROM post_visual_signatures"))
+            database.execSQL(
+                "INSERT INTO post_description_vectors(source,source_post_id,model_id,embedding,indexed_at_epoch_ms) VALUES('PIXIV','1','a',NULL,1)",
+            )
+            database.execSQL(
+                "INSERT INTO post_description_vectors(source,source_post_id,model_id,embedding,indexed_at_epoch_ms) VALUES('PIXIV','1','b',NULL,1)",
+            )
+            database.execSQL("PRAGMA foreign_keys=ON")
+            database.execSQL("DELETE FROM posts WHERE source='PIXIV' AND source_post_id='1'")
+            assertEquals(listOf("0"), database.strings("SELECT COUNT(*) FROM post_description_vectors"))
+        }
+    }
 
     private fun step(
         helper: MigrationTestHelper,
