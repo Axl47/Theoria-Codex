@@ -14,11 +14,28 @@ interface PictureModel : AutoCloseable {
 }
 
 class WdTaggerRunner(modelFile: File, private val vocabularySize: Int, threads: Int = DEFAULT_THREADS) : PictureModel {
+    private val session = LiteRtSession(modelFile, threads)
+    private val preprocessor = PicturePreprocessor()
+
+    override fun analyze(picture: Bitmap): PictureAnalysis {
+        val read = session.run { it.writeFloat(preprocessor.input(picture)) }
+        val scores = read.single { it.size == vocabularySize }
+        val embedding = read.single { it !== scores }
+        return PictureAnalysis(embedding, scores)
+    }
+
+    override fun close() = session.close()
+
+    companion object {
+        const val DEFAULT_THREADS = 4
+    }
+}
+
+internal class LiteRtSession(modelFile: File, threads: Int) : AutoCloseable {
     private val environment = Environment.create()
     private val model: CompiledModel
     private val inputs: List<TensorBuffer>
     private val outputs: List<TensorBuffer>
-    private val preprocessor = PicturePreprocessor()
 
     init {
         val options = CompiledModel.Options(Accelerator.CPU).apply { cpuOptions = CompiledModel.CpuOptions(threads, null, null) }
@@ -45,22 +62,15 @@ class WdTaggerRunner(modelFile: File, private val vocabularySize: Int, threads: 
         }
     }
 
-    override fun analyze(picture: Bitmap): PictureAnalysis {
-        inputs.single().writeFloat(preprocessor.input(picture))
+    fun run(write: (TensorBuffer) -> Unit): List<FloatArray> {
+        write(inputs.single())
         model.run(inputs, outputs)
-        val read = outputs.map(TensorBuffer::readFloat)
-        val scores = read.single { it.size == vocabularySize }
-        val embedding = read.single { it !== scores }
-        return PictureAnalysis(embedding, scores)
+        return outputs.map(TensorBuffer::readFloat)
     }
 
     override fun close() {
         (inputs + outputs).forEach(TensorBuffer::close)
         model.close()
         environment.close()
-    }
-
-    companion object {
-        const val DEFAULT_THREADS = 4
     }
 }

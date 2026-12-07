@@ -14,33 +14,35 @@ class LibraryVisionBackfill(
     private val hot: () -> Boolean,
     private val reachable: (Post) -> Boolean = { true },
 ) {
-    suspend fun drain(): Boolean {
-        val held = HashSet<PostId>()
+    suspend fun drain(index: PictureIndex = tagger): Boolean {
+        val skipped = HashSet<PostId>()
         val tried = HashSet<PostId>()
-        while (tagger.ready.value) {
+        var held = false
+        while (index.ready.value) {
             if (hot()) return true
-            val listed = signatures.libraryPostsWithoutVision(tagger.modelId, BATCH, skip = held.size).filterNot { it.id in held }
-            if (listed.isEmpty() || listed.any { it.id in tried }) return held.isNotEmpty()
+            val listed = index.pending(BATCH, skip = skipped.size).filterNot { it.id in skipped }
+            if (listed.isEmpty() || listed.any { it.id in tried }) return held
             val started = TimeSource.Monotonic.markNow()
-            val results = analyzeReachable(listed, held)
+            val results = LinkedHashMap<Post, PictureResult>()
+            for (post in listed) {
+                if (reachable(post)) {
+                    results[post] = index.analyzeStill(post)
+                } else {
+                    skipped += post.id
+                    held = true
+                }
+            }
             if (results.isEmpty()) continue
-            if (PictureResult.Unavailable in results.values) return tagger.ready.value
+            if (PictureResult.Unavailable in results.values) return index.ready.value
             results.keys.mapTo(tried) { it.id }
             val (failed, limited) = results.filterValues { it == PictureResult.Unreachable }.keys.partition(reachable)
-            limited.mapTo(held) { it.id }
-            signatures.failPreviews(failed.map { it.id })
-            if (!tagger.store(results)) return false
+            if (limited.isNotEmpty()) held = true
+            limited.mapTo(skipped) { it.id }
+            if (!index.unreachable(failed.map { it.id })) failed.mapTo(skipped) { it.id }
+            if (!index.store(results)) return false
             delay(started.elapsedNow())
         }
         return false
-    }
-
-    private suspend fun analyzeReachable(posts: List<Post>, held: MutableSet<PostId>): Map<Post, PictureResult> {
-        val results = LinkedHashMap<Post, PictureResult>()
-        for (post in posts) {
-            if (reachable(post)) results[post] = tagger.analyze(post, remember = false) else held += post.id
-        }
-        return results
     }
 
     suspend fun drainFrames(): Boolean {

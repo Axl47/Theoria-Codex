@@ -1,5 +1,8 @@
 package com.theoriacodex.app.vision
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+
 import com.theoriacodex.data.repository.CodexSignatureRow
 import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.data.repository.LibrarySignatures
@@ -242,6 +245,8 @@ internal class FakeLibrarySignatures : LibrarySignatures {
     val scopes = ArrayList<LibraryScope>()
     var reads = 0
     var onRead: suspend () -> Unit = {}
+
+    override fun observeLibraryChanges(): Flow<Unit> = flowOf(Unit)
 
     fun library(name: String, hash: Long?, embedding: ByteArray?) {
         libraryRows += SignatureRow(libraryRows.size + 1L, id(name), hash, embedding)

@@ -35,6 +35,16 @@ data class VisualModelSpec(val id: String, val name: String, val baseUrl: String
 
         fun wdVitTaggerV3(baseUrl: String) =
             VisualModelSpec(id = "wd-vit-tagger-v3-int8@1", name = "picture tagger", baseUrl = baseUrl, files = listOf(WD_MODEL, WD_VOCABULARY))
+
+        val CLIP_MERGES = ModelFile("clip-bpe-merges.txt", 524_605L, "d308b7377a8ceaa9707a21614fe8c831b9196e197b7aeb69833359362907af02")
+        val CLIP_IMAGE =
+            ModelFile("clip-vit-b32-laion2b.image.int8.tflite", 89_299_264L, "8d77a71cdd6bfaf66cdafe3962f653f46a27daac646e55830597bbe19c9eb4ab")
+        val CLIP_TEXT =
+            ModelFile("clip-vit-b32-laion2b.text.int8.tflite", 65_072_960L, "ddf8d414fa878c30b58e99747491be513b3b94b4afc787a169fe3b7f564435be")
+
+        fun clipB32Description(baseUrl: String) = VisualModelSpec(
+            id = "clip-vit-b32-laion2b-int8@1", name = "description model", baseUrl = baseUrl, files = listOf(CLIP_MERGES, CLIP_IMAGE, CLIP_TEXT),
+        )
     }
 }
 
@@ -116,9 +126,8 @@ class VisualModelStore(
     }
 
     private fun settle(next: ModelState) {
-        if (next != ModelState.Ready) current.value = null
+        current.value = if (next == ModelState.Ready) Installation(spec.id, ++generation) else null
         state.value = next
-        if (next == ModelState.Ready) current.value = Installation(spec.id, ++generation)
     }
 
     private suspend fun fetchAll() {

@@ -54,6 +54,8 @@ interface LibrarySignatures {
     suspend fun codexSignatures(codexIds: Set<String>, modelId: String?, afterRowId: Long, limit: Int): SignaturePage<CodexSignatureRow>
 
     suspend fun signature(postId: PostId, modelId: String): StoredSignature?
+
+    fun observeLibraryChanges(): Flow<Unit>
 }
 
 class SignaturePage<T>(val rows: List<T>, val next: Long?)

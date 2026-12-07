@@ -94,6 +94,7 @@ import com.theoriacodex.data.storage.CorruptionRecovery
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomForYouVerdictRepository
+import com.theoriacodex.data.android.room.RoomDescriptionVectorRepository
 import com.theoriacodex.data.android.room.RoomVisualSignatureRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.VisualSignatureRepository
@@ -378,7 +379,7 @@ internal class DefaultTheoriaAppContainer(
         postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
     }
     override val pictures = appPictures(
-        appContext, httpClients.shared, visualSignatures, LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
+        appContext, httpClients.shared, visualSignatures, RoomDescriptionVectorRepository(contentDatabase), LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
         pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable,
         { activeLibraryScope(settingsRepository, codexRepository) }, durableStoreScope,
     )

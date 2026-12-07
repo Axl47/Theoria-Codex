@@ -117,6 +117,8 @@ class RoomVisualSignatureRepository(
     override fun observeVisionProgress(modelId: String): Flow<VisionProgress> =
         dao.observeVisionProgress(modelId, MAX_FRAME_ATTEMPTS).map { VisionProgress(it.tagged, it.awaitingFrames, it.total) }.distinctUntilChanged()
 
+    override fun observeLibraryChanges(): Flow<Unit> = database.invalidationTracker.createFlow(*LIBRARY_TABLES).map { }
+
     override fun observeLibraryTotal(): Flow<Int> =
         database.invalidationTracker.createFlow(*LIBRARY_TABLES).map { dao.libraryTotal() }.distinctUntilChanged().flowOn(Dispatchers.IO)
 

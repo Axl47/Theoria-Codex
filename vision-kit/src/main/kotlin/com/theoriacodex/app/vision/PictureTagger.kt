@@ -52,7 +52,7 @@ class PictureTagger(
     private val pictures: PictureSource,
     scope: CoroutineScope,
     openModel: (File, Int) -> PictureModel = { file, size -> WdTaggerRunner(file, size) },
-) : PictureTags {
+) : PictureTags, PictureIndex {
     private val vocabularyLock = Mutex()
     private var vocabulary: TagVocabulary? = null
     private val holder = ModelHolder(scope) { openModel(store.file(VisualModelSpec.WD_MODEL), checkNotNull(vocabulary).size) }
@@ -87,6 +87,15 @@ class PictureTagger(
             vocabulary()
             holder.use { }
         }
+    }
+
+    override suspend fun pending(limit: Int, skip: Int): List<Post> = signatures.libraryPostsWithoutVision(store.id, limit, skip)
+
+    override suspend fun analyzeStill(post: Post): PictureResult = analyze(post, remember = false)
+
+    override suspend fun unreachable(posts: List<PostId>): Boolean {
+        signatures.failPreviews(posts)
+        return true
     }
 
     private fun stored(): Flow<Map<PostId, List<PredictedTag>>> {
@@ -156,7 +165,7 @@ class PictureTagger(
     }
 
     @OptIn(VisionCommit::class)
-    suspend fun store(results: Map<Post, PictureResult>): Boolean = commits.withLock {
+    override suspend fun store(results: Map<Post, PictureResult>): Boolean = commits.withLock {
         if (!current) return@withLock false
         val visions = results.mapNotNull { (post, result) ->
             val frames = if (pictures.plays(post)) VisionFrames.WANTED else VisionFrames.NONE
