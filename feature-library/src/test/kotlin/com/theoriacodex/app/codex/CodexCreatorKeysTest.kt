@@ -30,7 +30,7 @@ class CodexCreatorKeysTest {
         assertEquals(listOf(library[0], library[3]), index().filter(library, listOf(pixivMika.key)))
     }
 
-    @Test fun `linked creators collapse to one chip named after the primary and match every linked profile`() {
+    @Test fun `linked creators collapse to one chip named after the primary and match every linked profile (ADR 0258)`() {
         val linked = index(listOf(listOf(mikaAlt, mika)))
         assertEquals(listOf("Mika (sub)" to 3, "Mika" to 1), linked.tags.map { it.tag to it.count })
         val chip = linked.tags.first()
@@ -43,7 +43,7 @@ class CodexCreatorKeysTest {
         assertEquals(listOf("Mika" to 2, "Mika" to 1, "Mika (sub)" to 1), index(emptyList()).tags.map { it.tag to it.count })
     }
 
-    @Test fun `creators without a profile stay apart by name within their source`() {
+    @Test fun `creators without a profile stay apart by name within their source (ADR 0258)`() {
         val bare = listOf(
             post("5", CreatorProfile(SourceKey.GELBOORU, "Aoi")),
             post("6", CreatorProfile(SourceKey.GELBOORU, "Ren")),

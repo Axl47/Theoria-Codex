@@ -35,7 +35,7 @@ class SmartCodexMembersTest {
     )
     private val index = CodexTagIndex(CodexSourceTags(library), predicted)
 
-    @Test fun `members of a random rule are the posts that pass every condition on their own`() {
+    @Test fun `members of a random rule are the posts that pass every condition on their own (ADR 0257)`() {
         repeat(200) {
             val rule = randomRule()
             val expected = library.filter { post -> passes(post, rule) }
@@ -59,7 +59,7 @@ class SmartCodexMembersTest {
         assertEquals(library, smartCodexMembers(library, SmartCodexRule(), null, null))
     }
 
-    @Test fun `look-alikes keep the anchor and matches above the likeness floor, and an anchor gone from the Library matches nothing`() = runTest {
+    @Test fun `look-alikes keep the anchor and matches above the likeness floor, and an anchor gone from the Library matches nothing (ADR 0257)`() = runTest {
         val anchor = library[0]
         val likeness = object : PictureLikeness by PictureLikeness.None {
             override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) =

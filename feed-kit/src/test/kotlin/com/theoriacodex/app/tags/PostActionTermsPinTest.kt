@@ -11,7 +11,7 @@ import org.junit.Test
 
 class PostActionTermsPinTest {
     @Test
-    fun `post tag terms and their groups keep their words and order`() {
+    fun `post tag terms and their groups keep their words and order (ADR 0258)`() {
         val posts = listOf(
             post(
                 canonical = listOf("x"), raw = emptyList(),

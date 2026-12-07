@@ -86,7 +86,7 @@ class RoomProfileBackupStoreTest {
         assertTrue(backups.snapshot(false).searches.isEmpty())
     }
 
-    @Test fun `a Smart Codex snapshot keeps its rule and merges after local Codices without replacing a local rule`() = runTest {
+    @Test fun `a Smart Codex snapshot keeps its rule and merges after local Codices without replacing a local rule (ADR 0257)`() = runTest {
         content.createSmartCodex("profile-main", "Mine", SmartCodexRule(tags = listOf("cat")))
         content.createSmartCodex("profile-main", "Unreadable", SmartCodexRule())
         val unreadable = content.observeCodices().first().last()

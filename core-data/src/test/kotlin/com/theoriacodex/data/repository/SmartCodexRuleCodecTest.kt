@@ -36,7 +36,7 @@ class SmartCodexRuleCodecTest {
         assertEquals(SmartRule.Readable(SmartCodexRule()), SmartRuleCodec.decode(stored))
     }
 
-    @Test fun `anything this build did not write stays unreadable instead of widening the rule`() {
+    @Test fun `anything this build did not write stays unreadable instead of widening the rule (ADR 0257)`() {
         val base = golden("rule-full.json")
         val unreadable = listOf(
             "{broken",

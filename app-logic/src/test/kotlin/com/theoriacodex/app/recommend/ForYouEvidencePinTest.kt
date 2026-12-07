@@ -21,7 +21,7 @@ import org.junit.Test
 
 class ForYouEvidencePinTest {
     @Test
-    fun `For You learns and scores the same words from a mixed Library`() {
+    fun `For You learns and scores the same words from a mixed Library (ADR 0258)`() {
         val inputs = tagAffinityInputs(
             likes = listOf(
                 LikedPost("main", pixiv.id, 1_000L, listOf("夕焼け")),

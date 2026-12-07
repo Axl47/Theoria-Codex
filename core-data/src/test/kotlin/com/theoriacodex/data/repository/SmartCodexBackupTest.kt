@@ -67,7 +67,7 @@ class SmartCodexBackupTest {
         assertTrue(runCatching { codec.decode(strippedDocument) }.exceptionOrNull() is IllegalArgumentException)
     }
 
-    @Test fun `a Smart Codex takes neither automatic tags nor items`() {
+    @Test fun `a Smart Codex takes neither automatic tags nor items (ADR 0257)`() {
         val backup = smartBackup()
         val smart = backup.library.codices.last()
         val tagged = backup.copy(library = backup.library.copy(

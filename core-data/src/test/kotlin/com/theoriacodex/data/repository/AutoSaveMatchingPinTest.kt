@@ -10,7 +10,7 @@ import org.junit.Test
 
 class AutoSaveMatchingPinTest {
     @Test
-    fun `auto-save keeps each source's own tag spelling rules`() {
+    fun `auto-save keeps each source's own tag spelling rules (ADR 0258)`() {
         val cases = listOf(
             Triple(SourceKey.GELBOORU, listOf("a__b"), "a_b"),
             Triple(SourceKey.GELBOORU, listOf("o_o"), "o o"),
