@@ -13,6 +13,7 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal data class FeedViewerLaunch(
@@ -28,7 +29,9 @@ internal suspend fun TheoriaShell.launchViewer(
     singleTop: Boolean,
     canNavigate: () -> Boolean = { true },
 ): Boolean {
+    if (!session.startsChannel) channelStart.cancel()
     features.offlineMedia.store.load()
+    if (!canNavigate()) return false
     if (saveContext) data.uiRestoreRepository.setViewerLaunchContext(session.context)
     if (!canNavigate()) return false
     viewerSessions.retain(session)
@@ -52,6 +55,7 @@ internal suspend fun TheoriaShell.openFeedViewer(
     saveContext: Boolean,
     singleTop: Boolean,
     saveQuery: Query? = null,
+    channel: ViewerChannelStart? = null,
 ) {
     val likeAction = feedLikeAction(source)
     val relatedBinding = ViewerRelatedBinding(source, routes.feed(source)?.viewerFeed?.queryHash.orEmpty())
@@ -64,10 +68,16 @@ internal suspend fun TheoriaShell.openFeedViewer(
             onToggleLike = likeAction,
             saveQuery = saveQuery,
             relatedBinding = relatedBinding,
+            startsChannel = channel != null,
         ),
     )
-    launchViewer(session, saveContext, singleTop)
+    launchViewer(session.channelStart(channel), saveContext, singleTop, channel?.owns ?: { true })
 }
+
+internal class ViewerChannelStart(val owns: () -> Boolean)
+
+private fun ViewerSession.channelStart(channel: ViewerChannelStart?) =
+    if (channel == null) this else copy(initialMediaIndices = emptyMap())
 
 internal fun TheoriaShell.openCodexViewer(
     codexId: String,
@@ -76,6 +86,22 @@ internal fun TheoriaShell.openCodexViewer(
     filters: SearchVisibilityFilters,
 ) {
     openStaticViewer(visiblePosts, ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0), saveContext = true, filters)
+}
+
+internal fun TheoriaShell.playCodex(codexId: String, displayed: List<Post>?) {
+    val origin = navController.currentBackStackEntry
+    channelStart.launchReplacing {
+        val posts = displayed ?: data.codexRepository.observeCodexPosts(codexId, savedCodexSort(codexId)).first()
+        if (posts.isEmpty()) return@launchReplacing
+        playChannel(posts, ViewerLaunchContext("codex:$codexId", 0, ViewerStreamSource.CODEX, 0)) {
+            navController.currentBackStackEntry === origin
+        }
+    }
+}
+
+internal suspend fun TheoriaShell.playChannel(posts: List<Post>, context: ViewerLaunchContext, owns: () -> Boolean) {
+    val prepared = viewerRouteWorkflow.prepareResumableSession(ViewerSession(posts = posts, context = context, startsChannel = true))
+    launchViewer(prepared.channelStart(ViewerChannelStart(owns)), saveContext = false, singleTop = false, canNavigate = owns)
 }
 
 internal fun TheoriaShell.openLibraryViewer(profileId: String, visiblePosts: List<Post>, index: Int, filters: SearchVisibilityFilters) {

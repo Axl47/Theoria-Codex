@@ -184,6 +184,13 @@ object SearchStateReducer {
         return copy(restoration = restored.copy(scrollState = null, resetToTop = false, keepLiveGrid = false))
     }
 
+    fun play(state: SearchUiState, action: SearchAction.PlayResults): SearchReduction {
+        val cleared = state.copy(playRequestId = null)
+        val first = action.visibleResults.firstOrNull()
+        if (state.playRequestId != state.execution.lastCompletedRequestId || first == null) return SearchReduction(cleared)
+        return reduce(cleared, SearchAction.OpenResult(first.id, action.visibleResults, 0, action.visibilityFilters, startsChannel = true))
+    }
+
     fun reduce(state: SearchUiState, action: SearchAction.OpenResult): SearchReduction {
         val startIndex = action.visibleResults.indexOfFirst { post -> post.id == action.postId }
         if (startIndex < 0) {
@@ -201,12 +208,13 @@ object SearchStateReducer {
             scrollOffsetHint = action.scrollOffsetHint.coerceAtLeast(0),
         )
         return SearchReduction(
-            state = state.withScrollRequestClosed(),
+            state = state.withScrollRequestClosed().copy(playRequestId = null),
             effects = listOf(
                 SearchEffect.OpenViewer(
                     posts = action.visibleResults.toList(),
                     context = context,
                     visibilityFilters = action.visibilityFilters,
+                    startsChannel = action.startsChannel,
                 ),
             ),
         )

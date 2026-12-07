@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 class CodexMoreLikeUiTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun show(itemCounts: Map<String, Int>, onMoreLike: ((Codex) -> Unit)?) {
+    private fun show(itemCounts: Map<String, Int>, onPlay: ((String) -> Unit)? = null, onMoreLike: ((Codex) -> Unit)?) {
         compose.setContent { MaterialTheme {
             CodexListScreen(
                 codices = listOf(Codex("foxes", "Foxes", 1)), itemCounts = itemCounts, codexCoverCandidates = emptyMap(),
@@ -33,6 +33,7 @@ class CodexMoreLikeUiTest {
                 onCreateCodex = {}, onRenameCodex = { _, _ -> }, onSetAutomaticTag = { _, _, _ -> }, onDeleteCodex = {},
                 likesCodexId = ProfileLibraryIds.likes("profile-main"), onCleanCodex = { _, _ -> },
                 onMoreLikeCodex = onMoreLike,
+                onPlayCodex = onPlay,
             )
         } }
         compose.onNodeWithText("Foxes").performScrollTo().performTouchInput { longClick() }
@@ -47,6 +48,19 @@ class CodexMoreLikeUiTest {
         compose.runOnIdle { assertEquals(listOf("foxes"), tapped) }
     }
 
+    @Test fun `Play hands over the Codex id`() {
+        val played = mutableListOf<String>()
+        show(mapOf("foxes" to 3), onPlay = { played += it }, onMoreLike = null)
+        compose.onNodeWithText("Play").performClick()
+        compose.runOnIdle { assertEquals(listOf("foxes"), played) }
+    }
+
+    @Test fun `an empty Codex cannot play`() {
+        show(mapOf("foxes" to 0), onPlay = {}, onMoreLike = null)
+
+        compose.onNodeWithText("Play").assertIsNotEnabled()
+    }
+
     @Test fun `an empty Codex cannot launch it`() {
         show(mapOf("foxes" to 0)) { }
 
@@ -54,7 +68,7 @@ class CodexMoreLikeUiTest {
     }
 
     @Test fun `without a launcher the item is not offered`() {
-        show(mapOf("foxes" to 3), null)
+        show(mapOf("foxes" to 3), onMoreLike = null)
 
         compose.onNodeWithText("More like this Codex").assertDoesNotExist()
     }

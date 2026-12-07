@@ -839,6 +839,7 @@ internal fun ViewerSession.toReplaceViewerSessionAction(
         initialMediaIndices = initialMediaIndices,
         resolutionRequiredPostIds = resolutionRequiredPostIds(posts, requiresResolution),
         series = series,
+        startsChannel = startsChannel,
     )
 }
 

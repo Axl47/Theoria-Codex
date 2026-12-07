@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer.state
 
+import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -150,6 +151,16 @@ class ViewerChannelRulesTest {
         assertEquals(0, hidden.complete().currentPageIndex)
         val shown = hidden.act(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = false))
         assertEquals(60_000L, shown.channel.readyAtMs)
+    }
+
+    @Test fun `a Play launch starts the Channel once - the same session coming back keeps the user's stop, and a series never starts one`() {
+        val other = identity.copy(value = "played")
+        val started = createViewerUiState(identity, listOf(post("a", IMAGE))).act(ViewerAction.ReplaceSession(other, listOf(post("a", IMAGE)), startsChannel = true))
+        assertTrue(started.controls.slideshow)
+        val stopped = started.act(ViewerAction.SetSlideshow(false))
+        assertFalse(stopped.act(ViewerAction.ReplaceSession(other, listOf(post("a", IMAGE)), startsChannel = true)).controls.slideshow)
+        val series = ViewerAction.ReplaceSession(identity.copy(value = "series"), listOf(post("a", IMAGE)), series = ViewerSeries.Watching(), startsChannel = true)
+        assertFalse(stopped.act(series).controls.slideshow)
     }
 
     @Test fun `a recovered clip plays again by itself`() {

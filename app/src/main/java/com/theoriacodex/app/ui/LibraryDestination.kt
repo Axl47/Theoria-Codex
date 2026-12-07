@@ -257,6 +257,7 @@ internal fun CodexLibraryDestination(
             renameInPlace = fromDetail,
             onSearchLibrary = { shell.openLibrarySearch(state.activeProfile.profileId) }
                 .takeIf { state.visibleCodices.any { (state.itemCounts[it.codexId] ?: 0) > 0 } },
+            onPlayCodex = { codexId -> shell.playCodex(codexId, shell.overlays.codexActionPosts) },
             onMoreLikeCodex = { codex -> shell.moreLikeCodex(codex.codexId, codex.name, shell.overlays.codexActionPosts) },
         )
     }
@@ -265,7 +266,7 @@ internal fun CodexLibraryDestination(
 private fun TheoriaShell.cleaningCopies(): (String, List<String>) -> Flow<Map<String, Set<PostId>>> =
     { targetId, comparisonIds -> observeCodexCleaningCopies(data.codexRepository, features.pictureLikeness, targetId, comparisonIds) }
 
-private fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
+internal fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
     feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
         ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
         ?: CodexSortMode.NEWEST_SAVED

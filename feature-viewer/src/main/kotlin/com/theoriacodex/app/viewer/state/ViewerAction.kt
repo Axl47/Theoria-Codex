@@ -18,6 +18,7 @@ sealed interface ViewerAction {
         val resolutionRequiredPostIds: Set<PostId> = emptySet(),
         val initialMediaIndices: Map<PostId, Int> = emptyMap(),
         val series: ViewerSeries? = null,
+        val startsChannel: Boolean = false,
     ) : ViewerAction
 
     data class AppendPosts(

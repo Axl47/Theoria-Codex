@@ -53,6 +53,7 @@ fun CodexListScreen(
     renameInPlace: Boolean = false,
     onSearchLibrary: (() -> Unit)? = null,
     onMoreLikeCodex: ((Codex) -> Unit)? = null,
+    onPlayCodex: ((String) -> Unit)? = null,
 ) {
     val state = remember {
         CodexListUiState().apply {
@@ -82,6 +83,7 @@ fun CodexListScreen(
         onCleanCodex, onMakeAvailableOffline, onLibrarySortChange, deletes.act, deletes.commit,
         searchLibrary = onSearchLibrary,
         moreLikeCodex = onMoreLikeCodex,
+        playCodex = onPlayCodex,
     )
     LaunchedEffect(codices) { state.synchronizeCodices(codices) }
     if (initialActionCodexId == null) CodexListContent(presentation, state, actions, header)

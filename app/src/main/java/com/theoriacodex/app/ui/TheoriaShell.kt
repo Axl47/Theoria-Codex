@@ -102,6 +102,7 @@ import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.CreatorProfile
@@ -362,9 +363,10 @@ internal class TheoriaShell(
     var pendingCreatorProfile by pendingCreatorProfile
     val creatorOpening = CreatorOpeningWorkflow(sources.registry, sources.httpClient)
     private val fileCopies = FileCopyLookup(sources.registry, data.fileMirrors::copiesOf)
-    val savedSearchActions = SavedSearchActions(owners.savedSearches::rename, owners.savedSearches::remove, ::editSavedSearch)
+    val savedSearchActions = SavedSearchActions(owners.savedSearches::rename, owners.savedSearches::remove, ::editSavedSearch, ::playSavedSearch)
     val recentsClearWorkflow = RecentsClearWorkflow(data.recentsRepository)
     val codexLane = codexLaneLauncher()
+    val channelStart = SoleJob(scope)
     val seriesReader = container.series?.let(::SeriesReader)
     val viewerRouteWorkflow = ViewerRouteWorkflow(
         data = data,
@@ -681,9 +683,14 @@ internal class TheoriaShell(
         navigation.goToTab(TopLevelDestination.Search)
     }
 
-    fun openHistoricalSearch(entry: RecentSearchEntry) {
-        routes.dispatchOrQueue(SearchAction.ApplyHistoricalQuery(query = entry.query, sourceScope = entry.replayScope()))
+    fun openHistoricalSearch(entry: RecentSearchEntry, play: Boolean = false) {
+        routes.dispatchOrQueue(SearchAction.ApplyHistoricalQuery(query = entry.query, sourceScope = entry.replayScope(), play = play))
         navigation.goToTab(TopLevelDestination.Search)
+    }
+
+    private fun playSavedSearch(entry: SavedSearchEntry) {
+        overlays.showSavedSearchManagement = false
+        openHistoricalSearch(entry.search, play = true)
     }
 
     private fun RecentSearchEntry.replayScope(): SearchSourceScope = when (kind) {

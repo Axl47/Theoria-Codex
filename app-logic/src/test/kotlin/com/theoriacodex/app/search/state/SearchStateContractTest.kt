@@ -7,6 +7,7 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
@@ -154,6 +155,27 @@ class SearchStateContractTest {
         assertEquals(44, effect.context.scrollOffsetHint)
         assertEquals(QueryHash.from(applied), effect.context.queryHash)
         assertEquals(ViewerStreamSource.SEARCH, effect.context.streamSource)
+    }
+
+    @Test
+    fun `Play opens the first visible result of its own request once, and nothing when the request was replaced or found nothing`() {
+        val first = post("first")
+        val second = post("second")
+        val done = SearchUiState(playRequestId = 7L, execution = SearchExecutionUiState(lastCompletedRequestId = 7L))
+        val waiting = SearchUiState(playRequestId = 7L, execution = SearchExecutionUiState(request = SearchRequest(7L, SearchRequestKind.REPLACE, emptySearchQuery())))
+
+        val played = SearchStateReducer.play(done, SearchAction.PlayResults(listOf(first, second), SearchVisibilityFilters()))
+        val replaced = SearchStateReducer.play(done.copy(execution = SearchExecutionUiState(lastCompletedRequestId = 8L)), SearchAction.PlayResults(listOf(first), SearchVisibilityFilters()))
+        val empty = SearchStateReducer.play(done, SearchAction.PlayResults(emptyList(), SearchVisibilityFilters()))
+        val manual = SearchStateReducer.reduce(waiting, SearchAction.OpenResult(second.id, listOf(first, second), 0))
+
+        val effect = played.effects.single() as SearchEffect.OpenViewer
+        assertTrue(effect.startsChannel)
+        assertEquals(0, effect.context.startIndex)
+        assertTrue(waiting.playWaiting)
+        assertEquals(listOf(null, null, null, null), listOf(played, replaced, empty, manual).map { it.state.playRequestId })
+        assertTrue(replaced.effects.isEmpty() && empty.effects.isEmpty())
+        assertFalse((manual.effects.single() as SearchEffect.OpenViewer).startsChannel)
     }
 
     @Test

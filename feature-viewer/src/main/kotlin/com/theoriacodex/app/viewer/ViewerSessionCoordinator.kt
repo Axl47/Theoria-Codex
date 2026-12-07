@@ -26,6 +26,7 @@ data class ViewerSession(
     val focusComment: CommentTarget? = null,
     val series: ViewerSeries? = null,
     val stripMarks: Map<com.theoriacodex.domain.model.PostId, ViewerStripMark> = emptyMap(),
+    val startsChannel: Boolean = false,
 )
 
 data class ViewerPageFraction(val page: Int, val fraction: Float)

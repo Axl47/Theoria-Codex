@@ -260,7 +260,7 @@ private fun ViewerUiState.replaceSession(action: ViewerAction.ReplaceSession): V
                 controls = replacement.controls.copy(
                     playbackMode = controls.playbackMode,
                     chromeVisible = if (session == action.session) controls.chromeVisible else replacement.controls.chromeVisible,
-                    slideshow = session == action.session && controls.slideshow,
+                    slideshow = if (session == action.session) controls.slideshow else action.startsChannel && action.series == null,
                     locked = session == action.session && controls.locked && action.series is ViewerSeries.Watching,
                     fillScreen = session == action.session && controls.fillScreen && action.series is ViewerSeries.Watching,
                     episode = if (session == action.session) controls.episode else ViewerEpisodeChoice(),

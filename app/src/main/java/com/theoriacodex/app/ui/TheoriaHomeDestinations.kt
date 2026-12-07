@@ -122,13 +122,19 @@ private fun searchRouteConfig(shell: TheoriaShell, state: BrowsingDestinationSta
 
 private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewer) {
     val query = routes.search.current?.state?.value?.query?.applied
-    openFeedViewer(
-        ViewerStreamSource.SEARCH,
-        FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
-        saveContext = false,
-        singleTop = !effect.liveSearchBinding,
-        saveQuery = query?.takeUnless { effect.fromTypedId },
-    )
+    val launch = suspend { channel: ViewerChannelStart? ->
+        openFeedViewer(
+            ViewerStreamSource.SEARCH,
+            FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
+            saveContext = false,
+            singleTop = !effect.liveSearchBinding,
+            saveQuery = query?.takeUnless { effect.fromTypedId },
+            channel = channel,
+        )
+    }
+    if (!effect.startsChannel) return launch(null)
+    val origin = navController.currentBackStackEntry
+    channelStart.launchReplacing { launch(ViewerChannelStart { navController.currentBackStackEntry === origin }) }
 }
 
 @Composable
@@ -159,6 +165,7 @@ private fun ForYouDestination(shell: TheoriaShell) {
             onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(FOR_YOU_FEED_FAB_CONTEXT, updated) },
             callbacks = ForYouRouteCallbacks(
                 onOpenPost = shell::openForYouPost,
+                onPlayPost = shell::playForYouPost,
                 onOpenRelated = shell::openForYouRelated,
                 onPickCodex = { post, onPick -> shell.pendingSave.request(listOf(post), fromForYou = true, onPick = onPick) },
                 onSaveSearch = shell::saveTrailSearch,
@@ -189,18 +196,25 @@ private fun TheoriaShell.forYouWiring(quickSave: QuickSave, writeScope: Coroutin
 )
 
 private fun TheoriaShell.openForYouPost(level: ForYouLevel, post: PostId, scrollOffsetHint: Int) {
+    scope.launch { launchForYouPost(level, post, scrollOffsetHint) }
+}
+
+private fun TheoriaShell.playForYouPost(level: ForYouLevel, post: PostId, owns: () -> Boolean) {
+    channelStart.launchReplacing { launchForYouPost(level, post, 0, ViewerChannelStart(owns)) }
+}
+
+private suspend fun TheoriaShell.launchForYouPost(level: ForYouLevel, post: PostId, scrollOffsetHint: Int, channel: ViewerChannelStart? = null) {
     val posts = level.feed.value.posts
     val index = posts.indexOfFirst { it.id == post }.takeIf { it >= 0 } ?: return
     val context = ViewerLaunchContext(level.id, index, ViewerStreamSource.FOR_YOU, scrollOffsetHint)
-    scope.launch {
-        openFeedViewer(
-            ViewerStreamSource.FOR_YOU,
-            FeedViewerLaunch(posts, context, liveSearchBinding = true, visibilityFilters = SearchVisibilityFilters()),
-            saveContext = false,
-            singleTop = false,
-            saveQuery = level.query,
-        )
-    }
+    openFeedViewer(
+        ViewerStreamSource.FOR_YOU,
+        FeedViewerLaunch(posts, context, liveSearchBinding = true, visibilityFilters = SearchVisibilityFilters()),
+        saveContext = false,
+        singleTop = false,
+        saveQuery = level.query,
+        channel = channel,
+    )
 }
 
 private fun TheoriaShell.openForYouRelated(seed: Post, posts: List<Post>, index: Int) {

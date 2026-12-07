@@ -190,7 +190,12 @@ class SearchViewModel(
 
             is SearchAction.ApplyHistoricalQuery -> runAfterRestoration {
                 applyHistoricalQuery(action.query, action.sourceScope)
+                if (action.play) mutableState.value = mutableState.value.let { it.copy(playRequestId = it.execution.activeRequestId) }
             }
+
+            is SearchAction.PlayResults -> publishReduction(SearchStateReducer.play(mutableState.value, action))
+
+            SearchAction.CancelPlay -> mutableState.value = mutableState.value.copy(playRequestId = null)
 
             is SearchAction.ApplyTagSearch -> runAfterRestoration { applyTagSearch(action) }
 

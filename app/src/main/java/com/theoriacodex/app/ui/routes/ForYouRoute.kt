@@ -17,6 +17,7 @@ import com.theoriacodex.app.recommend.ForYouDeckViewModel
 import com.theoriacodex.app.recommend.ForYouDeckWiring
 import com.theoriacodex.app.recommend.ForYouEnvironment
 import com.theoriacodex.app.recommend.ForYouLevel
+import com.theoriacodex.app.recommend.ForYouPlayPost
 import com.theoriacodex.app.recommend.ForYouMedia
 import com.theoriacodex.app.recommend.ForYouScreenConfig
 import com.theoriacodex.app.related.loadedPosts
@@ -57,6 +58,7 @@ internal class ForYouRouteServices(
 
 internal class ForYouRouteCallbacks(
     val onOpenPost: (level: ForYouLevel, post: PostId, scrollOffsetHint: Int) -> Unit,
+    val onPlayPost: ForYouPlayPost,
     val onOpenRelated: (seed: Post, posts: List<Post>, index: Int) -> Unit,
     val onPickCodex: (post: Post, onPick: (ChosenCodex) -> Unit) -> Unit,
     val onSaveSearch: (Query) -> Unit,
@@ -166,6 +168,7 @@ private fun rememberDeckCallbacks(
             onResetFilters = { change { copy(sortMode = null, animatedOnly = false, stillsOnly = false) } },
             onGridChange = { grid -> change { copy(grid = grid) } },
             onOpenPost = { level, post, scrollOffsetHint -> current.onOpenPost(level, post, scrollOffsetHint) },
+            onPlayPost = { level, post, owns -> current.onPlayPost(level, post, owns) },
             onPickCodex = { post, onPick -> current.onPickCodex(post, onPick) },
             onRequestSaveToCodex = { current.onRequestSaveToCodex(it) },
             onSaveSearch = { current.onSaveSearch(it) },

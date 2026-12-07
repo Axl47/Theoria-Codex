@@ -73,6 +73,10 @@ class ForYouDeckViewModel(
 
     val levels: StateFlow<List<ForYouLevel>> = stack.asStateFlow()
 
+    private val playing = MutableStateFlow<ForYouLevel?>(null)
+
+    val playRequest: StateFlow<ForYouLevel?> = playing.asStateFlow()
+
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
     val messages: Flow<String> = messageChannel.receiveAsFlow()
@@ -320,7 +324,7 @@ class ForYouDeckViewModel(
         publish()
     }
 
-    fun fork(request: TrailRequest, label: String? = null, carry: Post? = request.from) {
+    fun fork(request: TrailRequest, label: String? = null, carry: Post? = request.from, play: Boolean = false) {
         val from = top
         val animatedOnly = media == ForYouMedia.Animated
         forking.launchIfIdle {
@@ -328,12 +332,23 @@ class ForYouDeckViewModel(
             when {
                 top !== from -> Unit
                 spec == null -> messageChannel.trySend("Couldn't open ${label ?: request.name()}")
-                else -> push(request, spec, label ?: spec.label, carried = from.deck.state.value.current?.takeIf { !grid && it.id == carry?.id })
+                else -> {
+                    val level = push(request, spec, label ?: spec.label, carried = from.deck.state.value.current?.takeIf { !grid && it.id == carry?.id })
+                    if (play) playing.value = level
+                }
             }
         }
     }
 
-    fun focusLane(laneId: String, from: Post? = null) {
+    fun playLane(laneId: String) = focusLane(laneId, play = true)
+
+    fun takePlay(level: ForYouLevel): Boolean = playing.compareAndSet(level, null)
+
+    fun cancelPlay(level: ForYouLevel) {
+        playing.compareAndSet(level, null)
+    }
+
+    fun focusLane(laneId: String, from: Post? = null, play: Boolean = false) {
         val lane = mix?.lanes?.firstOrNull { it.origin.laneId == laneId } ?: return
         val tag = lane.lane.tags.lastOrNull() ?: return
         val current = top.deck.state.value.current
@@ -341,7 +356,7 @@ class ForYouDeckViewModel(
         val carry = from ?: current?.takeIf { originOf(it.id) == lane.origin }
         fork(
             TrailRequest.Tag(tag, lane.lane.source, lane.lane.cursor.queriesBySource[lane.lane.source], post),
-            tag.replace('_', ' ').takeIf { lane.lane.codexId != null } ?: lane.origin.label, carry,
+            tag.replace('_', ' ').takeIf { lane.lane.codexId != null } ?: lane.origin.label, carry, play,
         )
     }
 
@@ -356,6 +371,7 @@ class ForYouDeckViewModel(
         val levels = stack.value
         if (depth !in 0 until levels.lastIndex) return
         levels.drop(depth + 1).forEach(ForYouLevel::close)
+        playing.value = null
         relatedPosts.clear("level left")
         resume(levels[depth])
         stack.value = levels.take(depth + 1)
@@ -534,6 +550,7 @@ class ForYouDeckViewModel(
 
     private fun resetLevels() {
         stack.value.forEach(ForYouLevel::close)
+        playing.value = null
         relatedPosts.clear("new mix level")
         mixFeed = MutableStateFlow(mix?.snapshot() ?: LOADING_FEED)
         stack.value = listOf(mixLevel())
@@ -558,7 +575,8 @@ class ForYouDeckViewModel(
         }
     }
 
-    private fun push(request: TrailRequest, spec: TrailSpec, label: String, carried: Post?) {
+    private fun push(request: TrailRequest, spec: TrailSpec, label: String, carried: Post?): ForYouLevel {
+        playing.value = null
         val scope = levelScope()
         val known = seen + kept + carried?.let { wiring.copiesOf(it) + it.id }.orEmpty()
         val trail = spec.pager.asTriageFeed(scope) { posts -> posts.filter { !it.copyOfAny(known::contains) && shows(it) } }
@@ -574,6 +592,7 @@ class ForYouDeckViewModel(
             }
         }
         stack.update { it + level }
+        return level
     }
 
     private fun level(

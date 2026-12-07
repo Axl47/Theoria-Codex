@@ -64,7 +64,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,6 +88,7 @@ class ForYouDeckScreenTest {
     private var liked by mutableStateOf(emptySet<PostId>())
 
     private val opened = mutableListOf<Pair<String, PostId>>()
+    private val played = mutableListOf<Triple<String, PostId, () -> Boolean>>()
     private val savedSearches = mutableStateListOf<Query>()
     private val selectedProfiles = mutableListOf<String>()
     private var wentToSearch = 0
@@ -117,6 +120,7 @@ class ForYouDeckScreenTest {
                             owner.synchronize(environment())
                         },
                         onOpenPost = { level, post, _ -> opened += level.id to post },
+                        onPlayPost = { level, post, owns -> played += Triple(level.id, post, owns) },
                         onPickCodex = { _, _ -> },
                         onRequestSaveToCodex = { menuActions += "save ${it.id.sourcePostId}" },
                         onSaveSearch = { savedSearches += it },
@@ -312,6 +316,26 @@ class ForYouDeckScreenTest {
         compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").assertTextEquals(lane.label)
         compose.onNodeWithText("Animated only").assertDoesNotExist()
         compose.onNodeWithTag(searchCardTestTag(current)).assertExists()
+    }
+
+    @Test fun `Play on a lane opens its trail and plays its first post once, until the trail is left`() {
+        trails.tag = listOf(testPost(DECK_SOURCE, "t-1"))
+        val owner = render()
+        val current = compose.runOnIdle { checkNotNull(owner.levels.value.single().deck.state.value.current).id }
+        val lane = compose.runOnIdle { owner.originOf(current) as DeckOrigin.Lane }
+        compose.onNodeWithTag(FOR_YOU_FILTERS_TAG).performClick()
+        compose.onNodeWithTag("$FOR_YOU_MIX_LANE_TAG_PREFIX${lane.laneId}").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("Play").performClick()
+
+        compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").assertTextEquals(lane.label)
+        compose.runOnIdle {
+            val (level, post, owns) = played.single()
+            assertEquals(owner.levels.value.last().id to current, level to post)
+            assertTrue(owns())
+            assertEquals(null, owner.playRequest.value)
+            owner.popTo(0)
+            assertFalse(owns())
+        }
     }
 
     @Test fun `the toggle shows the same level as a grid, where a tap opens the Viewer on it`() {
