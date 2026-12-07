@@ -10,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,7 +50,7 @@ internal fun PhraseChip(phrase: String, selected: Boolean, onClick: () -> Unit) 
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(phrase, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) },
+        label = { Text(phrase, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp).clearAndSetSemantics {}) },
         leadingIcon = { Icon(Icons.Default.ImageSearch, contentDescription = null, Modifier.size(18.dp)) },
         trailingIcon = if (selected) ({ Icon(Icons.Default.Close, contentDescription = null, Modifier.size(18.dp)) }) else null,
         modifier = Modifier.semantics {
