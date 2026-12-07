@@ -16,7 +16,10 @@ class ClipImageEncoder(modelFile: File, threads: Int = WdTaggerRunner.DEFAULT_TH
     private val session = LiteRtSession(modelFile, threads)
     private val preprocessor = ClipPreprocessor()
 
-    override fun embed(picture: Bitmap): FloatArray = session.run { it.writeFloat(preprocessor.input(picture)) }.single()
+    override fun embed(picture: Bitmap): FloatArray {
+        val input = readInput { preprocessor.input(picture) }
+        return session.run { it.writeFloat(input) }.single()
+    }
 
     override fun close() = session.close()
 }
@@ -25,7 +28,10 @@ class ClipTextEncoder(modelFile: File, mergesFile: File, threads: Int = WdTagger
     private val tokenizer = mergesFile.bufferedReader().use(::ClipTokenizer)
     private val session = LiteRtSession(modelFile, threads)
 
-    override fun embed(phrase: String): FloatArray = session.run { it.writeInt(tokenizer.encode(phrase)) }.single()
+    override fun embed(phrase: String): FloatArray {
+        val tokens = readInput { tokenizer.encode(phrase) }
+        return session.run { it.writeInt(tokens) }.single()
+    }
 
     override fun close() = session.close()
 }

@@ -225,7 +225,7 @@ class PictureTagger(
                 holder.release()
                 store.intact(installation)
             }
-            if (error is ModelLoadFailed || error is ModelExhausted || vocabulary == null || !ready.value) PictureResult.Unavailable else PictureResult.Unanalysable
+            if (error is InputUnreadable && vocabulary != null && ready.value) PictureResult.Unanalysable else PictureResult.Unavailable
         }
     }
 

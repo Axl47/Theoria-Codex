@@ -39,24 +39,24 @@ class ModelHolder<M : AutoCloseable>(
     }
 
     private fun <T> run(block: (M) -> T): T {
-        val reused = model
+        val loaded = model ?: load()
         return try {
-            block(reused ?: load())
-        } catch (error: Error) {
-            closeModel()
-            throw ModelExhausted(error)
+            block(loaded)
         } catch (error: CancellationException) {
             throw error
-        } catch (error: Exception) {
-            if (reused == null || error is ModelLoadFailed) throw error
+        } catch (error: InputUnreadable) {
+            throw error
+        } catch (error: Throwable) {
             closeModel()
-            block(load())
+            throw ModelRunFailed(error)
         }
     }
 
     private fun load(): M = try {
         open().also { model = it }
-    } catch (error: Throwable) {
+    } catch (error: Error) {
+        throw ModelRunFailed(error)
+    } catch (error: Exception) {
         throw ModelLoadFailed(error)
     }
 
@@ -72,4 +72,12 @@ class ModelHolder<M : AutoCloseable>(
 
 class ModelLoadFailed(cause: Throwable) : Exception("The model could not be loaded", cause)
 
-class ModelExhausted(cause: Throwable) : Exception("The model ran out of resources", cause)
+class ModelRunFailed(cause: Throwable) : Exception("The model failed while running", cause)
+
+class InputUnreadable(cause: Throwable) : Exception("The input could not be prepared for the model", cause)
+
+fun <T> readInput(prepare: () -> T): T = try {
+    prepare()
+} catch (error: Exception) {
+    throw InputUnreadable(error)
+}

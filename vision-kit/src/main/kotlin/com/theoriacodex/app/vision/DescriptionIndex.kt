@@ -39,10 +39,11 @@ class DescriptionIndex(
             PictureResult.Analysed(emptyList(), PictureEmbedding.encode(holder.use { it.embed(picture) }))
         }.getOrElse { error ->
             Diagnostics.report("vision", "The description model could not read a picture", error)
-            if (error is ModelExhausted) return PictureResult.Unavailable
-            if (error !is ModelLoadFailed) return PictureResult.Unanalysable
-            holder.release()
-            store.intact(installation)
+            if (error is InputUnreadable) return PictureResult.Unanalysable
+            if (error is ModelLoadFailed) {
+                holder.release()
+                store.intact(installation)
+            }
             PictureResult.Unavailable
         }
     }

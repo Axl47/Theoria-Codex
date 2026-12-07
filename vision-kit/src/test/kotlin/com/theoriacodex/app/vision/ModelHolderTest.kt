@@ -41,30 +41,28 @@ class ModelHolderTest {
         ModelHolder<PictureModel>(CoroutineScope(StandardTestDispatcher(testScheduler)), idleMs = IDLE, open = counting::open)
 
     @Test
-    fun `a reused model that fails on a picture is replaced and tried once more, and a failure on the fresh one reaches the caller (ADR 0261)`() = runTest {
+    fun `any failure inside the model run closes it and is model-wide, and the next use opens a fresh one (ADR 0261)`() = runTest {
         val counting = Counting()
         val holder = holder(counting)
         holder.use { }
-        var calls = 0
 
-        holder.use { if (calls++ == 0) error("broken session") }
-        val fresh = runCatching { holder.use { error("unreadable picture") } }
+        val broken = runCatching { holder.use { error("broken session") } }.exceptionOrNull()
+        val exhausted = runCatching { holder.use { throw OutOfMemoryError("full") } }.exceptionOrNull()
 
-        assertEquals(2, calls)
-        assertEquals(3, counting.opens.get())
+        assertEquals(listOf(true, true), listOf(broken is ModelRunFailed, exhausted is ModelRunFailed))
+        assertEquals(2, counting.opens.get())
         assertEquals(2, counting.closes.get())
-        assertEquals("unreadable picture", fresh.exceptionOrNull()?.message)
     }
 
     @Test
-    fun `running out of memory closes the model and reports it as model-wide (ADR 0261)`() = runTest {
+    fun `an input that cannot be prepared reaches the caller as unreadable and keeps the model open (ADR 0261)`() = runTest {
         val counting = Counting()
         val holder = holder(counting)
 
-        val failure = runCatching { holder.use { throw OutOfMemoryError("full") } }.exceptionOrNull()
+        val unreadable = runCatching { holder.use { readInput { error("bad picture") } } }.exceptionOrNull()
 
-        assertEquals(true, failure is ModelExhausted)
-        assertEquals(1, counting.closes.get())
+        assertEquals(true, unreadable is InputUnreadable)
+        assertEquals(0, counting.closes.get())
     }
 
     @Test

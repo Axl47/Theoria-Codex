@@ -32,9 +32,15 @@ search, about half of it reading and scoring the vectors.
   re-hashes the installed files once per installation: files that no longer match their pins are removed
   along with their rows (Failed, mismatch); files that still match are kept, and the job tries again later with
   its backoff.
-- **Failures.** A picture that fails on a reused model session is tried once more on a fresh one; only a
-  failure on the fresh session marks the picture unreadable. Running out of memory closes the session and
-  ends the pass for a later run, like a load failure, and never marks a picture. Previews that cannot be
+- **Failures.** A failure is classified by where it is thrown, not by when. Preparing the input (decoding,
+  scaling and normalising a picture, or tokenising a phrase) runs before the model and throws
+  `InputUnreadable`: that picture is stored as unreadable and that phrase answers Failed. Any throw inside
+  the model run, out-of-memory included, closes the session and is model-wide (`ModelRunFailed`): the pass
+  ends with nothing written for that picture, and the job's JobScheduler backoff runs it again later, bounded
+  by that backoff and the job's existing charging and idle guards. The trade: a runtime that breaks on a
+  picture no longer leaves a permanent unreadable row behind; it costs a later run instead. A picture that
+  made every run fail inside the model would block indexing behind it; with fixed-shape inputs the model's
+  work does not depend on the picture's content, so this is assumed impossible. Previews that cannot be
   reached are stamped with the shared preview-failure time and are not counted as waiting until it expires.
 - **Index.** The charging-only Library job runs the description pass after the tagger's (ADR 0094), through
   the same `PictureIndex` drain. It reads stills only (a video's poster), and stores one int8 vector per post
@@ -84,7 +90,8 @@ Settings again, and until then Library search works without description search.
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/DescriptionRankingTest.kt`: `posts below the floor never show, a matching tag outranks a closer picture, and equal pictures score only by tags (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/DescriptionIndexTest.kt`: `a batch finishing after the model was deleted writes nothing, and the rows are gone (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PictureTaggerTest.kt`: `installed files that no longer match their pins are removed with the model's rows instead of retried (ADR 0261)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/ModelHolderTest.kt`: `a reused model that fails on a picture is replaced and tried once more, and a failure on the fresh one reaches the caller (ADR 0261)`, `running out of memory closes the model and reports it as model-wide (ADR 0261)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture the model cannot read is Unanalysable, and a failure inside the model run stores nothing for a later run (ADR 0097, 0261)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/ModelHolderTest.kt`: `any failure inside the model run closes it and is model-wide, and the next use opens a fresh one (ADR 0261)`, `an input that cannot be prepared reaches the caller as unreadable and keeps the model open (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PicturePreprocessorTest.kt`: `a transparent picture reads the same whatever was drawn before it (ADR 0261)`
 - `app/src/test/java/com/theoriacodex/app/ui/DescriptionSearchViewModelTest.kt`: `a phrase replaced while ranking never shows the old result (ADR 0261)`, `deleting the model while ranking shows not downloaded at once (ADR 0261)`, `applying the same phrase again ranks it again as a new result (ADR 0261)`, `a phrase restored after the process ended ranks again under its old revision, so the list keeps its place (ADR 0261)`, `a ranking that throws shows search failed (ADR 0261)`
 - `app/src/androidTest/java/com/theoriacodex/app/vision/DescriptionSearchDeviceTest.kt`: `aDownloadedModelIndexesStillsAndRanksAPhraseOfflineInLibrarySearch_adr_0261`

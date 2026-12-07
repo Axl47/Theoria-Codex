@@ -607,17 +607,17 @@ class LibraryVisionBackfillTest {
     }
 
     @Test
-    fun `a model that fails on a picture makes it Unanalysable (ADR 0097)`() = runBlocking {
+    fun `a picture the model cannot read is Unanalysable, and a failure inside the model run stores nothing for a later run (ADR 0097, 0261)`() = runBlocking {
         val library = Library(listOf(post("a")))
-        val pictures = Pictures(still = { Pattern.TOP.bitmap() })
-        val failing = object : PictureModel {
-            override fun analyze(picture: Bitmap): PictureAnalysis = error("this picture breaks the model")
-
-            override fun close() = Unit
-        }
-        val broken = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> failing })
-
-        assertEquals(PictureResult.Unanalysable, broken.analyze(post("a"), remember = false))
+        fun tagger(failure: () -> Nothing) = PictureTagger(readyStore(), library, Pictures(still = { Pattern.TOP.bitmap() }), scope, openModel = { _, _ ->
+            object : PictureModel {
+                override fun analyze(picture: Bitmap): PictureAnalysis = failure()
+                override fun close() = Unit
+            }
+        })
+        assertEquals(PictureResult.Unanalysable, tagger { readInput { error("unreadable") } }.analyze(post("a"), remember = false))
+        assertTrue(backfill(tagger { error("broken runtime") }, library).drain())
+        assertEquals(emptyList<PictureVision>(), library.stored)
     }
 
     @Test

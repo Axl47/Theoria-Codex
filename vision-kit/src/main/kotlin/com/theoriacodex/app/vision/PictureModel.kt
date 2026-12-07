@@ -18,7 +18,8 @@ class WdTaggerRunner(modelFile: File, private val vocabularySize: Int, threads: 
     private val preprocessor = PicturePreprocessor()
 
     override fun analyze(picture: Bitmap): PictureAnalysis {
-        val read = session.run { it.writeFloat(preprocessor.input(picture)) }
+        val input = readInput { preprocessor.input(picture) }
+        val read = session.run { it.writeFloat(input) }
         val scores = read.single { it.size == vocabularySize }
         val embedding = read.single { it !== scores }
         return PictureAnalysis(embedding, scores)
