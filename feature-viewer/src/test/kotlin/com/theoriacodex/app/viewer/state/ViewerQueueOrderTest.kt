@@ -64,6 +64,15 @@ class ViewerQueueOrderTest {
         assertEquals("a", state.forOriginalNavigation().currentPage?.post?.id?.sourcePostId)
     }
 
+    @Test fun `closing on a queued post outside the stream returns the grid to the post it followed (ADR 0260)`() {
+        var state = opened().queued(entry(1, "x"))
+        assertEquals("a", state.returnPostId?.sourcePostId)
+        state = state.select("x")
+        assertEquals("a", state.returnPostId?.sourcePostId)
+        state = opened().queued(entry(1, "d")).select("d")
+        assertEquals("d", state.returnPostId?.sourcePostId)
+    }
+
     @Test fun `a queued post whose lookup failed is played and skipped in its place, and the Channel goes on with the stream (ADR 0260)`() {
         var state = createViewerUiState(identity, stream.take(2)).act(ViewerAction.SetSlideshow(true)).queued(entry(1, "x"))
         state = state.act(ViewerAction.ResolutionFailed(identity, PostId(SourceKey.PIXIV, "x"), "gone", recoverable = false))

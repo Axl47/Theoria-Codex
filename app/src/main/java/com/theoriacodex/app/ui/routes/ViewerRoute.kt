@@ -49,6 +49,7 @@ import com.theoriacodex.app.viewer.ViewerMediaPrefetcher
 import com.theoriacodex.app.viewer.ViewerPostDurations
 import com.theoriacodex.app.viewer.ViewerQueue
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
+import com.theoriacodex.app.viewer.state.returnPostId
 import com.theoriacodex.app.viewer.ViewerPostResolver
 import com.theoriacodex.app.viewer.ViewerContextActions
 import com.theoriacodex.app.viewer.ViewerScreen
@@ -519,7 +520,7 @@ private suspend fun handleViewerEffect(
             viewerOwner.clearSession(retainPresentation = true)
             dependencies.value.sessionRetentionOwner.clear()
             callbacks.onDismiss()
-            currentState.currentPage?.post?.id?.let { beginReturn?.invoke(it) }
+            currentState.returnPostId?.let { beginReturn?.invoke(it) }
         }
     }
 }

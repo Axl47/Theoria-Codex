@@ -38,6 +38,9 @@ internal fun ViewerUiState.queueChanged(entries: List<ViewerQueueEntry>, added: 
     queue = queue.copy(entries = entries, extraPostIds = queue.extraPostIds + added.map { it.post.id }),
 )
 
+val ViewerUiState.returnPostId: PostId?
+    get() = currentPage?.post?.id?.let { current -> current.takeIf { it in queue.extraPostIds }?.let(::queueAnchor) ?: current }
+
 internal fun ViewerUiState.queueAnchor(postId: PostId): PostId? {
     val at = queue.shown.indexOf(postId).takeIf { it >= 0 } ?: return null
     return queue.shown.take(at).lastOrNull { it !in queue.extraPostIds && it !in related.extraPostIds }
