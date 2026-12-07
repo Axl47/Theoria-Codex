@@ -276,13 +276,22 @@ private fun ViewerScreenHost.rememberPageEvents(
     val series = frame.uiState.series
     val clipping = frame.clipping
     return remember(session, key, loadGeneration, this, controls, post, media, series, clipping) {
-        viewerRendererEvents(
-            session = session, key = key, generation = loadGeneration,
-            onAction = onAction, onPlaybackProgress = episodeProgress(series, post, session).takeUnless { clipping },
-            onTimelineInteractionActiveChanged = { controls.onTimelineInteractionChanged(it) },
-            onDurationKnown = { duration -> if (carriesPostDuration(post, media)) durations.onPlayerDuration(post, duration) },
-        )
+        pageEvents(ViewerPageEventsInput(session, key, loadGeneration, post, media, series, clipping), controls::onTimelineInteractionChanged)
     }
+}
+
+internal class ViewerPageEventsInput(
+    val session: ViewerSessionIdentity?, val key: ViewerMediaKey, val loadGeneration: Long, val post: Post, val media: ImageRef,
+    val series: ViewerSeries?, val clipping: Boolean,
+)
+
+internal fun ViewerScreenHost.pageEvents(input: ViewerPageEventsInput, onTimeline: (Boolean) -> Unit): ViewerRendererEvents = with(input) {
+    viewerRendererEvents(
+        session = session, key = key, generation = loadGeneration,
+        onAction = onAction, onPlaybackProgress = episodeProgress(series, post, session).takeUnless { clipping },
+        onTimelineInteractionActiveChanged = onTimeline,
+        onDurationKnown = { duration -> if (carriesPostDuration(post, media)) durations.onPlayerDuration(post, duration) },
+    )
 }
 
 @Composable

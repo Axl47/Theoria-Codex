@@ -26,6 +26,7 @@ class SavedSearchActions(
     val rename: (id: String, name: String) -> Unit,
     val remove: (id: String) -> Unit,
     val edit: (SavedSearchEntry) -> Unit,
+    val play: ((SavedSearchEntry) -> Unit)? = null,
 )
 
 @Composable
@@ -58,7 +59,7 @@ fun SavedSearchesCodexFilters(
                     val next = if (entry.id in excluded) excluded - entry.id else excluded + entry.id
                     onChange(state.copy(excludedSavedSearches = next.intersect(currentIds).toList()))
                 },
-                onRename = { renaming = it }, onRemove = { actions.remove(it.id) }, selected = entry.id !in excluded,
+                onRename = { renaming = it }, onRemove = { actions.remove(it.id) }, onPlay = actions.play, selected = entry.id !in excluded,
                 newCount = newCounts[entry.id] ?: 0,
             )
         }

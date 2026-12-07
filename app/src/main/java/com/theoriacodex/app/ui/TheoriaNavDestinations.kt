@@ -362,6 +362,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     mediaPrefetcher = viewerMediaPrefetcher(shell.appContext, shell.sources.pixivUgoiraClient) { state.browsing.settings.viewer.videoQuality },
                     mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
                     commentsLoader = shell.features.comments,
+                    viewerQueue = shell.features.viewerQueue,
                     restoreSession = shell.viewerRouteWorkflow::restoreSession,
                 ),
                 config = ViewerScreenConfig(

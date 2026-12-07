@@ -106,6 +106,11 @@ abstract class AppJourneyFixture {
         return ImageRef(null, image.absolutePath, "image/png")
     }
 
+    protected fun fixtureMedia(name: String, mime: String, bytes: ByteArray): ImageRef {
+        val file = directory.resolve(name).apply { writeBytes(bytes) }
+        return ImageRef(null, file.absolutePath, mime, isAnimated = mime != "image/png")
+    }
+
     protected fun assetVideo(asset: String, name: String): ImageRef {
         val video = directory.resolve("$name.${asset.substringAfterLast('.')}")
         InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { input ->

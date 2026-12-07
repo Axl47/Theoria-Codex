@@ -294,6 +294,7 @@ private fun ViewerBackHandlers(
     val backDistance = with(LocalDensity.current) { VIEWER_BACK_DISTANCE.toPx() }
     PredictiveBackHandler(enabled = !screen.pendingDismiss && !frame.returning && !frame.locked && !frame.clipping && !frame.mediaOverviewVisible) { events ->
         var committed = false
+        controls.stopSlideshow()
         try {
             events.collect { dismissDrag.followBack(it.progress, it.swipeEdge == BackEventCompat.EDGE_LEFT, backDistance) }
             committed = true
@@ -377,7 +378,7 @@ private fun ViewerNavigationEffects(
         if (navigation.stripAnchorIndex >= triggerIndex) loadMoreFromStrip()
     }
     val swipeActive = swipe.settling || swipe.dragging
-    LaunchedEffect(uiState.currentPageIndex, posts.size, postPagerState, swipeActive) {
+    LaunchedEffect(currentPostIndex, posts.size, postPagerState, swipeActive) {
         if (!swipeActive && postPagerState.currentPage != currentPostIndex) {
             postPagerState.scrollToPage(currentPostIndex)
         }

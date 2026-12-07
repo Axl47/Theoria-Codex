@@ -69,4 +69,5 @@ internal data class CodexListActions(
     val leaveLibrary: () -> Unit = {},
     val searchLibrary: (() -> Unit)? = null,
     val moreLikeCodex: ((Codex) -> Unit)? = null,
+    val playCodex: ((String) -> Unit)? = null,
 )

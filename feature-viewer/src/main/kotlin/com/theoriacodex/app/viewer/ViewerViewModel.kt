@@ -26,7 +26,12 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.ViewerQueueEntry
+import com.theoriacodex.app.viewer.state.queueOwner
+import com.theoriacodex.app.viewer.state.ViewerReduction
+import com.theoriacodex.app.viewer.state.ViewerSourceFacts
 import com.theoriacodex.app.viewer.state.reduceViewerState
+import com.theoriacodex.app.viewer.state.viewerChannelNowMs
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.coroutines.launchRecorded
@@ -82,6 +87,7 @@ class ViewerViewModel(
     scopeOverride: CoroutineScope? = null,
     commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
     private val admission: MediaAdmission = MediaAdmission.shared,
+    private val queue: ViewerQueue = ViewerQueue(),
 ) : ViewModel(), RouteStateOwner<ViewerUiState, ViewerAction, ViewerEffect.Route> {
     private val lock = Any()
     private val workScope = scopeOverride ?: viewModelScope
@@ -107,6 +113,14 @@ class ViewerViewModel(
     val session: StateFlow<ViewerSession?> = mutableSession.asStateFlow()
 
     val comments = PostCommentsController(commentsLoader, workScope, beforeFirstFetch = ::awaitFirstMediaShown)
+
+    suspend fun followQueue() {
+        queue.entries.collect { entries -> onAction(queueChanged(entries)) }
+    }
+
+    private fun queueChanged(entries: List<ViewerQueueEntry>) = ViewerAction.QueueChanged(
+        entries, mutableSession.value?.resolutionRequiredPostIds(entries.map { it.post }, ::requiresResolution).orEmpty(),
+    )
 
     val pendingRestoration: ViewerSessionIdentity?
         get() = state.value.takeIf { current -> current.pages.isEmpty() }?.session
@@ -135,13 +149,14 @@ class ViewerViewModel(
             return
         }
         if (action is ViewerAction.RequestPageResolution && !mayResolve(action.postId)) return
+        var before = ViewerUiState.Empty
         val reduction = synchronized(lock) {
             if (action is ViewerAction.ReplaceSession) resetSessionWork(action)
-            var result = reduceViewerState(mutableState.value, action)
-            if (action is ViewerAction.ReplaceSession &&
-                (action.session != mutableState.value.session || mutableState.value.pages.isEmpty())) {
-                result = reduceViewerState(result.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(result.state.series)))
-            }
+            val nowMs = viewerChannelNowMs()
+            before = mutableState.value
+            val reduced = reduceViewerState(before, action, nowMs)
+            val shared = if (action is ViewerAction.ReplaceSession) queue.entries.value else emptyList()
+            val result = if (action is ViewerAction.ReplaceSession) replacedSession(before, reduced, action, shared, nowMs) else reduced
             result.also {
                 mutableState.value = result.state
                 noteVisit(result.state)
@@ -150,13 +165,26 @@ class ViewerViewModel(
             }
         }
         reduction.effects.forEach(::handleEffect)
-        if (action is ViewerAction.SelectPage || action is ViewerAction.Navigate ||
-            action is ViewerAction.ReplaceSession || action is ViewerAction.AppendPosts ||
-            action is ViewerAction.IncludeRelatedPosts || action is ViewerAction.PlaybackCompleted ||
-            action is ViewerAction.SlideshowAdvance) {
+        if (neighboursMayHaveMoved(action, before, reduction.state)) {
             reconcileResolutionLookahead()
             showComments()
         }
+    }
+
+    private fun neighboursMayHaveMoved(action: ViewerAction, before: ViewerUiState, after: ViewerUiState): Boolean =
+        action is ViewerAction.SelectPage || action is ViewerAction.Navigate || action is ViewerAction.ReplaceSession ||
+            action is ViewerAction.AppendPosts || action is ViewerAction.IncludeRelatedPosts ||
+            after.currentPage?.post?.id != before.currentPage?.post?.id || after.queue != before.queue || after.queueOwner != before.queueOwner
+
+    private fun replacedSession(
+        before: ViewerUiState, replaced: ViewerReduction, action: ViewerAction.ReplaceSession, shared: List<ViewerQueueEntry>, nowMs: Long,
+    ): ViewerReduction {
+        val started = if (action.session != before.session || before.pages.isEmpty()) {
+            reduceViewerState(replaced.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(replaced.state.series)), nowMs)
+        } else replaced
+        val queued = reduceViewerState(started.state, queueChanged(shared), nowMs)
+        val earlier = if (started === replaced) replaced.effects else replaced.effects.filterIsInstance<ViewerEffect.ConsumeQueue>() + started.effects
+        return queued.copy(effects = earlier + queued.effects)
     }
 
     private fun mayResolve(postId: PostId): Boolean {
@@ -215,6 +243,11 @@ class ViewerViewModel(
             val post = session.posts.getOrNull(session.context.startIndex)
             if (target != null && post != null) comments.focus(post, target)
         }
+    }
+
+    fun reportSource(session: ViewerSession, facts: ViewerSourceFacts) {
+        val current = mutableSession.value ?: return
+        if (current.sessionId == session.sessionId) onAction(ViewerAction.SourceChanged(current.toViewerSessionIdentity(), facts))
     }
 
     fun appendSessionPosts(session: ViewerSession, basis: List<ViewerPageState>, posts: List<Post>) {
@@ -333,7 +366,9 @@ class ViewerViewModel(
                     slideshow = false,
                     playback = current.controls.playback.copy(playing = false),
                 ),
-            ) else ViewerUiState.Empty
+                visit = current.visit,
+                blockers = current.blockers,
+            ) else ViewerUiState.Empty.copy(visit = current.visit, blockers = current.blockers)
             noteVisit(mutableState.value)
             clearSavedState()
         }
@@ -343,6 +378,7 @@ class ViewerViewModel(
         if (effect.session != state.value.session) return
         when (effect) {
             is ViewerEffect.ResolvePost -> launchResolution(effect)
+            is ViewerEffect.ConsumeQueue -> effect.entryIds.forEach(queue::consume)
             is ViewerEffect.Route -> effectChannel.trySend(effect)
         }
     }
@@ -676,6 +712,7 @@ class ViewerViewModel(
             playbackModeProvider: () -> ViewerPlaybackMode,
             commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
             admission: MediaAdmission = MediaAdmission.shared,
+            queue: ViewerQueue,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ViewerViewModel(
@@ -685,6 +722,7 @@ class ViewerViewModel(
                     playbackModeProvider = playbackModeProvider,
                     commentsLoader = commentsLoader,
                     admission = admission,
+                    queue = queue,
                 )
             }
         }
@@ -808,6 +846,7 @@ internal fun ViewerSession.toReplaceViewerSessionAction(
         initialMediaIndices = initialMediaIndices,
         resolutionRequiredPostIds = resolutionRequiredPostIds(posts, requiresResolution),
         series = series,
+        startsChannel = startsChannel,
     )
 }
 

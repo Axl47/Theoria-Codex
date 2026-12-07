@@ -7,6 +7,7 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
@@ -154,6 +155,39 @@ class SearchStateContractTest {
         assertEquals(44, effect.context.scrollOffsetHint)
         assertEquals(QueryHash.from(applied), effect.context.queryHash)
         assertEquals(ViewerStreamSource.SEARCH, effect.context.streamSource)
+    }
+
+    @Test
+    fun `Play opens the first visible result of its own request once, waits while hidden results leave pages that load by themselves, and opens nothing when the request was replaced, never armed or found nothing`() {
+        val first = post("first")
+        val second = post("second")
+        val done = SearchUiState(playRequestId = 7L, execution = SearchExecutionUiState(lastCompletedRequestId = 7L))
+        val waiting = SearchUiState(playRequestId = 7L, execution = SearchExecutionUiState(request = SearchRequest(7L, SearchRequestKind.REPLACE, emptySearchQuery())))
+        fun begin(state: SearchUiState, kind: SearchRequestKind) = SearchStateReducer.reduce(state, SearchStateChange.BeginRequest(SearchRequest(8L, kind, emptySearchQuery()))).state
+        fun play(state: SearchUiState, posts: List<Post> = listOf(first, second)) = SearchStateReducer.play(state, SearchAction.PlayResults(posts, SearchVisibilityFilters()))
+
+        val played = play(done)
+        val pageAfter = play(begin(done, SearchRequestKind.PAGE).copy(execution = SearchExecutionUiState(lastCompletedRequestId = 8L)))
+        val replaced = play(begin(done, SearchRequestKind.REPLACE))
+        val unarmed = play(SearchUiState())
+        val empty = play(done, emptyList())
+        val allHidden = play(done.copy(content = SearchContentUiState(canLoadMore = true)), emptyList())
+        val paused = SearchStateReducer.play(done.copy(content = SearchContentUiState(canLoadMore = true)), SearchAction.PlayResults(emptyList(), SearchVisibilityFilters(), pagingPaused = true))
+        val staleHidden = play(done.copy(playRequestId = 9L, content = SearchContentUiState(canLoadMore = true)), emptyList())
+        val manual = SearchStateReducer.reduce(waiting, SearchAction.OpenResult(second.id, listOf(first, second), 0))
+
+        val effect = played.effects.single() as SearchEffect.OpenViewer
+        assertTrue(effect.startsChannel)
+        assertEquals(0, effect.context.startIndex)
+        assertTrue("a later page of the same search keeps the Play", (pageAfter.effects.single() as SearchEffect.OpenViewer).startsChannel)
+        assertTrue(waiting.playWaiting)
+        assertEquals(listOf(null, null, null, null, null), listOf(played, replaced, unarmed, empty, manual).map { it.state.playRequestId })
+        assertTrue(replaced.effects.isEmpty() && unarmed.effects.isEmpty() && empty.effects.isEmpty())
+        assertFalse((manual.effects.single() as SearchEffect.OpenViewer).startsChannel)
+        assertEquals("hidden results with more pages keep the Play", 7L, allHidden.state.playRequestId)
+        assertTrue(allHidden.effects.isEmpty())
+        assertEquals("paging that waits for Continue ends the Play", null, paused.state.playRequestId)
+        assertEquals("a Play whose request never completed ends even with more pages", null, staleHidden.state.playRequestId)
     }
 
     @Test

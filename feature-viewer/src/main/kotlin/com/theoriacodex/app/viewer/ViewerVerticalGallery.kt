@@ -153,7 +153,9 @@ internal fun ViewerVerticalGallery(
     VerticalGalleryEffects(post, pageState, gallery, isCurrentPost, frame.uiState.series is ViewerSeries.Reading, painted, screen, host)
     val session = frame.uiState.session
     val selectedEvents = { key: ViewerMediaKey, generation: Long ->
-        viewerRendererEvents(session, key, generation, host.onAction, onTimelineInteractionActiveChanged = {}, onDurationKnown = {})
+        viewerRendererEvents(
+            session, key, generation, host.onAction, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
+        )
     }
     val quickReturn = rememberQuickReturn { reveal -> if (isCurrentPost && reveal != frame.chromeVisible) controls.toggleChrome() }
     val (actions, assistive) = verticalGalleryActions(gallery, frame, controls, host)

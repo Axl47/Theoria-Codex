@@ -27,6 +27,8 @@ data class ViewerMediaState(
     val displayLocation: String?,
     val loadGeneration: Long = 0L,
     val ready: Boolean = false,
+    val durationMs: Long? = null,
+    val decodedStill: Boolean = false,
 ) {
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }
@@ -150,6 +152,11 @@ data class ViewerUiState(
     val overview: ViewerOverviewState = ViewerOverviewState(),
     val mediaError: ViewerMediaError? = null,
     val related: ViewerRelatedBranch = ViewerRelatedBranch(),
+    val visit: Long = 0L,
+    val blockers: Set<ViewerBlocker> = emptySet(),
+    val channel: ViewerChannel = ViewerChannel(),
+    val source: ViewerSourceFacts = ViewerSourceFacts(),
+    val queue: ViewerQueueState = ViewerQueueState(),
 ) {
     val currentPage: ViewerPageState?
         get() = pages.getOrNull(currentPageIndex)

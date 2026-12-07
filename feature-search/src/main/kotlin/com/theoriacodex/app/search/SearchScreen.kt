@@ -122,6 +122,7 @@ fun SearchScreen(
     LaunchedEffect(feed.animatedDurationFilterActive) { durations.onFilterChanged(feed.animatedDurationFilterActive) }
     DurationRouteEnvironmentEffect(gridState, durations.onEnvironmentChanged)
     val pageDemand = rememberSearchScrollAndPaging(state, feed, gridState, durations.resolveInBackground, onAction)
+    SearchPlayEffect(state, feed, pageDemand.showContinue, onAction)
     SearchScrollDismissEffect(gridState, chrome, inputFocus)
     val applyDraft = { chrome.applyDraft(inputFocus, onAction) }
     val filterActions = SearchFilterActions(state, fabRestoreState, rememberUpdatedState(serverFilters), onAction, onFabRestoreStateChange)

@@ -189,8 +189,12 @@ class SearchViewModel(
             SearchAction.SettleSearch -> if (liveSearch.cancel()) applyDraft() else settlement.settle()
 
             is SearchAction.ApplyHistoricalQuery -> runAfterRestoration {
-                applyHistoricalQuery(action.query, action.sourceScope)
+                applyHistoricalQuery(action.query, action.sourceScope, action.play)
             }
+
+            is SearchAction.PlayResults -> publishReduction(SearchStateReducer.play(mutableState.value, action))
+
+            SearchAction.CancelPlay -> mutableState.value = mutableState.value.copy(playRequestId = null)
 
             is SearchAction.ApplyTagSearch -> runAfterRestoration { applyTagSearch(action) }
 
@@ -364,9 +368,11 @@ class SearchViewModel(
         restore()
     }
 
-    private fun applyHistoricalQuery(query: Query, sourceScope: SearchSourceScope) {
+    private fun applyHistoricalQuery(query: Query, sourceScope: SearchSourceScope, play: Boolean = false) {
         endSavedSearchEdit()
-        if (restoreDraft(query, sourceScope)) runDraft()
+        if (!restoreDraft(query, sourceScope)) return
+        runDraft()
+        if (play) mutableState.value = mutableState.value.let { it.copy(playRequestId = it.execution.activeRequestId) }
     }
 
     private fun startTitleSearch(input: String) {
@@ -428,6 +434,7 @@ class SearchViewModel(
     private fun openRelatedResult(action: SearchAction.OpenRelatedResult) {
         if (action.index !in action.visibleResults.indices) return
         val request = mutableState.value.relatedPosts.requestOrNull ?: return
+        onAction(SearchAction.CancelPlay)
         effectChannel.trySend(
             SearchEffect.OpenViewer(
                 posts = action.visibleResults.toList(),

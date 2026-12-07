@@ -60,7 +60,11 @@ internal class TrailFeed(
     private suspend fun step(): Boolean {
         val page = pager.nextOrNull()
         snapshot.update { feed ->
-            if (page == null) feed.copy(loadingMore = false) else feed.copy(results = page.posts, canLoadMore = page.canLoadMore, loadingMore = false)
+            if (page == null) {
+                feed.copy(loadingMore = false, pageFailed = true)
+            } else {
+                feed.copy(results = page.posts, canLoadMore = page.canLoadMore, loadingMore = false, pageFailed = false)
+            }
         }
         return page != null
     }

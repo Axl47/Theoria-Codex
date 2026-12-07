@@ -13,6 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import com.theoriacodex.app.viewer.state.ViewerChannel
+import com.theoriacodex.app.viewer.state.ViewerSourceFacts
+import com.theoriacodex.app.viewer.state.ViewerDeadline
 import com.theoriacodex.app.viewer.state.ViewerDwell
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
@@ -40,7 +43,7 @@ internal class ViewerScreenState {
     var interactionSerial by mutableIntStateOf(0)
     var touchSerial by mutableIntStateOf(0)
     var touching by mutableStateOf(false)
-    var dwellStartedAtMs by mutableStateOf<Long?>(null)
+    var channelDeadline by mutableStateOf<ViewerDeadline?>(null)
     val playingVideos = ViewerPlayingVideos()
     var timelineInteractionActive by mutableStateOf(false)
     var chromeShownForScrub by mutableStateOf(false)
@@ -151,7 +154,9 @@ internal class ViewerControls(
 
     fun onTimelineInteractionChanged(isActive: Boolean) {
         screen.timelineInteractionActive = isActive
-        if (isActive) markInteraction()
+        if (!isActive) return
+        stopSlideshow()
+        markInteraction()
     }
 
     fun back() {
@@ -246,7 +251,10 @@ private fun rememberViewerVideoRepeats(uiState: ViewerUiState): Boolean {
 
 private fun ViewerUiState.ignoringTransientControls(): ViewerUiState {
     val dwell = ViewerDwell(held = controls.dwell.held)
-    return if (controls.chromeVisible && controls.dwell == dwell) this else copy(controls = controls.copy(chromeVisible = true, dwell = dwell))
+    val stable = if (visit == 0L && blockers.isEmpty() && channel == ViewerChannel() && source == ViewerSourceFacts()) this else
+        copy(visit = 0L, blockers = emptySet(), channel = ViewerChannel(), source = ViewerSourceFacts())
+    return if (controls.chromeVisible && controls.dwell == dwell) stable else
+        stable.copy(controls = controls.copy(chromeVisible = true, dwell = dwell))
 }
 
 internal class ViewerFrame(

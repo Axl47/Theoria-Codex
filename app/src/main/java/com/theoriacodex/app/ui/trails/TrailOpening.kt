@@ -124,6 +124,7 @@ private suspend fun TheoriaShell.openLevel(
     }
     val feed = TrailFeed("trail:${UUID.randomUUID()}", spec.pager, features.relatedPosts)
     var opened = false
+    channelStart.cancel()
     try {
         val posts = feed.start({ post -> data.fileMirrors.isCopy(post, request.from) }) { results -> results.visibleUnder(filters, marks()) }
             ?: return TrailOutcome.Failed

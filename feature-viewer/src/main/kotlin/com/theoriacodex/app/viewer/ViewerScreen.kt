@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.ui.components.rememberTouchExplorationEnabled
 import com.theoriacodex.app.viewer.state.dwellApplies
+import com.theoriacodex.app.viewer.state.queueOwner
 import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.comments.ViewerComments
 import com.theoriacodex.app.media.isVideoMediaRef
+import com.theoriacodex.app.viewer.state.ViewerBlocker
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
@@ -82,7 +84,7 @@ fun ViewerScreen(
     val qualityHeight = remember(uiState.currentMedia?.key) { mutableStateOf<Int?>(null) }
     val session = rememberPresentedSession(uiState.session)
     val pendingPostId = remember(session) { mutableStateOf<PostId?>(null) }
-    val navigation = remember(uiState.pages, uiState.currentPageIndex, uiState.related.navigation, uiState.related.extraPostIds, pendingPostId.value) {
+    val navigation = remember(uiState.pages, uiState.currentPageIndex, uiState.related.navigation, uiState.related.extraPostIds, uiState.queue, uiState.queueOwner, pendingPostId.value) {
         viewerPostNavigation(uiState, pendingPostId.value)
     }
     val posts = remember(navigation.pages) { navigation.pages.map { it.post } }
@@ -147,7 +149,6 @@ private fun ViewerLoadedScreen(
     }
     LaunchedEffect(posts, navigation.currentIndex, videoPositions) { videoPositions.retainAround(posts.map { it.id }, navigation.currentIndex) }
     val viewerTransform = remember(session, uiState.currentMedia?.key, uiState.controls.slideshow) { mutableStateOf(ViewerTransformState()) }
-    LaunchedEffect(uiState.controls.slideshow) { if (uiState.controls.slideshow) screen.verticalGalleries.values.forEach { it.resetZoom() } }
     val selection = rememberViewerSelection(uiState, navigation.pages[navigation.currentIndex], config.pixivUgoiraClient != null, screen.imageSession)
     WarmViewerPageThumbnails(selection.post.id, selection.overviewItems, selection.mediaIndex)
     ViewerTrailReplay(trail, selection.post, screen.trailForks)
@@ -160,7 +161,8 @@ private fun ViewerLoadedScreen(
     val frame = rememberViewerFrame(uiState, navigation, posts, selection, chromeVisibleState, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
     val flingVelocity = with(LocalDensity.current) { VIEWER_FLING_VELOCITY.toPx() }
     val swipe = rememberViewerSwipe(frame, postPagerState, config, screen, controls, flingVelocity, scope, videoPositions, onAction)
-    val loadMoreFromStrip = rememberViewerLoadMore(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource, onAction)
+    val source = ViewerSourceSize(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource)
+    val loadMoreFromStrip = rememberViewerChannel(uiState, screen, inPictureInPicture, source, onAction)
     ViewerFrameEffects(
         frame, screen, controls, swipe, dismissDrag, postPagerState, pendingPostId, canLoadMoreFromSource,
         loadingMoreFromSource, loadMoreFromStrip, onAction, host.onVisiblePostChanged.takeIf { trail.replay == null }, config,
@@ -246,16 +248,35 @@ private fun viewerChromeVisible(
     return wanted && !inPictureInPicture && !returning && !opening && !dismissDrag.active
 }
 
+private class ViewerSourceSize(val loaded: Int, val canLoadMore: Boolean, val loading: Boolean)
+
+@Composable
+private fun rememberViewerChannel(
+    uiState: ViewerUiState,
+    screen: ViewerScreenState,
+    inPictureInPicture: Boolean,
+    source: ViewerSourceSize,
+    onAction: (ViewerAction) -> Unit,
+): () -> Unit {
+    ViewerChannelEffects(uiState, screen, inPictureInPicture, onAction)
+    LaunchedEffect(uiState.controls.slideshow) { if (uiState.controls.slideshow) screen.verticalGalleries.values.forEach { it.resetZoom() } }
+    val waiting = uiState.controls.slideshow && uiState.channel.finishedAtMs != null
+    val loadMore = rememberViewerLoadMore(source.loaded, source.canLoadMore, source.loading, waiting, onAction)
+    LaunchedEffect(waiting, source.loading) { if (waiting) loadMore() }
+    return loadMore
+}
+
 @Composable
 private fun rememberViewerLoadMore(
     postCount: Int,
     canLoadMoreFromSource: Boolean,
     loadingMoreFromSource: Boolean,
+    channelWaiting: Boolean,
     onAction: (ViewerAction) -> Unit,
 ): () -> Unit {
     val requestedAtSize = remember(postCount) { mutableIntStateOf(-1) }
     return {
-        if (!loadingMoreFromSource && canLoadMoreFromSource && requestedAtSize.intValue != postCount) {
+        if (!loadingMoreFromSource && canLoadMoreFromSource && (requestedAtSize.intValue != postCount || channelWaiting)) {
             requestedAtSize.intValue = postCount
             onAction(ViewerAction.LoadMore)
         }
@@ -265,13 +286,14 @@ private fun rememberViewerLoadMore(
 @Composable
 private fun rememberViewerTouch(screen: ViewerScreenState, uiState: ViewerUiState, onAction: (ViewerAction) -> Unit): (Boolean) -> Unit {
     val dwellApplies by rememberUpdatedState(uiState.dwellApplies)
+    val channel by rememberUpdatedState(uiState.controls.slideshow)
     val dispatch by rememberUpdatedState(onAction)
-    SideEffect { screen.dwellStartedAtMs = uiState.controls.dwell.startedAtMs }
     return remember(screen) {
         { down ->
             screen.touching = down
             screen.touchSerial += 1
             if (dwellApplies) dispatch(ViewerAction.RestartDwell(SystemClock.uptimeMillis(), interacting = down))
+            if (channel) dispatch(ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, down))
         }
     }
 }

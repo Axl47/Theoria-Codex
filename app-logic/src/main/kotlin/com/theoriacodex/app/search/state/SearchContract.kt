@@ -34,7 +34,10 @@ data class SearchUiState(
     val relatedPosts: RelatedPostsUiState = RelatedPostsUiState.Idle,
     val history: SearchQueryHistory = SearchQueryHistory(),
     val editingSavedSearchId: String? = null,
+    val playRequestId: Long? = null,
 ) {
+    val playWaiting: Boolean get() = playRequestId != null && playRequestId == execution.activeRequestId
+
     val canUndoSearch: Boolean get() = history.canStepBack(appliedHistoryEntry())
 
     val canRedoSearch: Boolean get() = history.canStepForward
@@ -282,7 +285,10 @@ sealed interface SearchAction {
     data class ApplyHistoricalQuery(
         val query: Query,
         val sourceScope: SearchSourceScope = SearchSourceScope.fromQuery(query),
+        val play: Boolean = false,
     ) : SearchAction
+    data class PlayResults(val visibleResults: List<Post>, val visibilityFilters: SearchVisibilityFilters, val pagingPaused: Boolean = false) : SearchAction
+    data object CancelPlay : SearchAction
     data class EditSavedSearch(
         val id: String,
         val query: Query,
@@ -327,6 +333,7 @@ sealed interface SearchAction {
         val visibleResults: List<Post>,
         val scrollOffsetHint: Int,
         val visibilityFilters: SearchVisibilityFilters = SearchVisibilityFilters(),
+        val startsChannel: Boolean = false,
     ) : SearchAction
 }
 
@@ -337,6 +344,7 @@ sealed interface SearchEffect {
         val visibilityFilters: SearchVisibilityFilters = SearchVisibilityFilters(),
         val liveSearchBinding: Boolean = true,
         val fromTypedId: Boolean = false,
+        val startsChannel: Boolean = false,
     ) : SearchEffect
 
     data class ShowMessage(

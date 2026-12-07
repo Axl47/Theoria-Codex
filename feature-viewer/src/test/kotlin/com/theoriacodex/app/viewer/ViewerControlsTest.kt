@@ -69,6 +69,16 @@ class ViewerControlsTest {
         assertEquals(emptyList<ViewerAction>(), actions)
     }
 
+    @Test fun `touching the timeline stops a Channel (ADR 0259)`() {
+        val actions = mutableListOf<ViewerAction>()
+        val controls = ViewerControls({ actions += it }, ViewerScreenState(), overviewVisible = false, chromeVisible = mutableStateOf(true), opening = false, returning = false)
+
+        controls.onTimelineInteractionChanged(true)
+        controls.onTimelineInteractionChanged(false)
+
+        assertEquals(listOf<ViewerAction>(ViewerAction.SetSlideshow(false)), actions)
+    }
+
     @Test fun `dismissal closes every surface once`() {
         val actions = mutableListOf<ViewerAction>()
         val screen = ViewerScreenState()

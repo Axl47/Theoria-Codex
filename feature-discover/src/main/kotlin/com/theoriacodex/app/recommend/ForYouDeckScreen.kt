@@ -49,6 +49,8 @@ class ForYouScreenConfig(
     val filtered: Boolean get() = sortMode != SortMode.NEWEST || media != ForYouMedia.Any
 }
 
+typealias ForYouPlayPost = (level: ForYouLevel, post: PostId, owns: () -> Boolean) -> Unit
+
 class ForYouDeckCallbacks(
     val onSelectProfile: (profileId: String) -> Unit,
     val onSelectSource: (SourceKey?) -> Unit,
@@ -58,6 +60,7 @@ class ForYouDeckCallbacks(
     val onResetFilters: () -> Unit,
     val onGridChange: (Boolean) -> Unit,
     val onOpenPost: (level: ForYouLevel, post: PostId, scrollOffsetHint: Int) -> Unit,
+    val onPlayPost: ForYouPlayPost,
     val onPickCodex: (post: Post, onPick: (ChosenCodex) -> Unit) -> Unit,
     val onRequestSaveToCodex: (Post) -> Unit,
     val onSaveSearch: (Query) -> Unit,
@@ -84,6 +87,7 @@ fun ForYouDeckScreen(
     var actionPost by remember { mutableStateOf<Post?>(null) }
     ForgetRetainedFeedsEffect(LEVEL_ID_PREFIX, levels.mapTo(mutableSetOf(), ForYouLevel::id))
     TabBackHandler(enabled = onTrail) { owner.popTo(levels.lastIndex - 1) }
+    ForYouPlayEffect(owner, callbacks.onPlayPost)
 
     ScrollChromeBox(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), enabled = config.grid) {
         Column(Modifier.fillMaxSize()) {

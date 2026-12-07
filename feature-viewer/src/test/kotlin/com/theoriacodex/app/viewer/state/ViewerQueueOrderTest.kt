@@ -1,0 +1,115 @@
+package com.theoriacodex.app.viewer.state
+
+import com.theoriacodex.app.viewer.forOriginalNavigation
+import com.theoriacodex.app.viewer.viewerPostNavigation
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ViewerQueueOrderTest {
+    private val identity = ViewerSessionIdentity(value = "queue", queryHash = "query")
+    private val stream = listOf(post("a"), post("b"), post("c"), post("d"))
+
+    @Test fun `a queued post plays right after the current one and is skipped at its old place (ADR 0260)`() {
+        val state = opened().queued(entry(1, "d"), entry(2, "x"))
+        assertEquals(listOf("a", "d", "x", "b", "c"), state.order())
+        assertEquals(listOf("a", "b", "c", "d"), viewerPostNavigation(state).originalPosts.map { it.id.sourcePostId })
+    }
+
+    @Test fun `playing a queued post keeps it where it was shown, and the rest of the queue follows it (ADR 0260)`() {
+        var state = opened().queued(entry(1, "d"), entry(2, "x"))
+        state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "d" }))
+        assertEquals(listOf("a", "d", "x", "b", "c"), state.order())
+        assertEquals(1, viewerPostNavigation(state).currentIndex)
+    }
+
+    @Test fun `a hidden Viewer does not own the queue, so its order stays the stream (ADR 0260)`() {
+        val state = opened().act(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true)).queued(entry(1, "d"))
+        assertEquals(listOf("a", "b", "c", "d"), state.order())
+    }
+
+    @Test fun `queueing a played post again moves it after the current post`() {
+        var state = opened().queued(entry(1, "x"))
+        state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "x" }))
+            .queued()
+        state = state.act(ViewerAction.SelectPage(1))
+        assertEquals(listOf("a", "x", "b", "c", "d"), state.order())
+        state = state.queued(entry(2, "x"))
+        assertEquals(listOf("a", "b", "x", "c", "d"), state.order())
+    }
+
+    @Test fun `queueing again the post a played post followed moves only that post, and the played post stays where it was shown (ADR 0260)`() {
+        var state = opened().queued(entry(1, "x"))
+        state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "x" })).queued()
+        state = state.act(ViewerAction.SelectPage(1)).queued(entry(2, "a"))
+        assertEquals(listOf("x", "b", "a", "c", "d"), state.order())
+        state = state.act(ViewerAction.SelectPage(0)).queued()
+        assertEquals(listOf("x", "b", "a", "c", "d"), state.order())
+    }
+
+    @Test fun `playing again the post a queued run followed keeps the run in that post's place and goes on with the stream (ADR 0260)`() {
+        var state = opened().queued(entry(1, "x"), entry(2, "y"))
+        state = state.select("x").queued(entry(2, "y")).select("y").queued().queued(entry(3, "a")).select("a").queued()
+        assertEquals(listOf("x", "y", "a", "b", "c", "d"), state.order())
+        assertEquals(2, viewerPostNavigation(state).currentIndex)
+    }
+
+    @Test fun `a queued post outside the stream saves the post it followed as the place to come back to`() {
+        var state = opened().queued(entry(1, "x"))
+        state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "x" }))
+        assertEquals("a", state.forOriginalNavigation().currentPage?.post?.id?.sourcePostId)
+    }
+
+    @Test fun `a queued post whose lookup failed is played and skipped in its place, and the Channel goes on with the stream (ADR 0260)`() {
+        var state = createViewerUiState(identity, stream.take(2)).act(ViewerAction.SetSlideshow(true)).queued(entry(1, "x"))
+        state = state.act(ViewerAction.ResolutionFailed(identity, PostId(SourceKey.PIXIV, "x"), "gone", recoverable = false))
+        val media = requireNotNull(state.currentMedia)
+        state = state.act(ViewerAction.MediaReady(identity, media.key, media.loadGeneration))
+        state = reduceViewerState(state, ViewerAction.AdvanceDue(state.visit), VIEWER_SLIDESHOW_IMAGE_MS).state
+        assertEquals("b", state.currentPage?.post?.id?.sourcePostId)
+        assertTrue(state.controls.slideshow)
+        assertEquals(listOf("a", "x", "b"), state.order())
+        assertTrue(state.queue.entries.isEmpty())
+    }
+
+    @Test fun `a played queue entry keeps the order linear in a twenty thousand post feed (ADR 0260)`() {
+        val feed = List(LONG_FEED) { post("p$it") }
+        var state = createViewerUiState(identity, feed).act(ViewerAction.QueueChanged(listOf(ViewerQueueEntry(1, feed.last()))))
+        state = state.act(ViewerAction.SelectPage(feed.lastIndex))
+        assertEquals(listOf("p0", "p${feed.lastIndex}", "p1"), state.order().take(3))
+        val started = System.nanoTime()
+        repeat(LONG_FEED_ORDERS) { viewerPostNavigation(state) }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("$LONG_FEED_ORDERS orders took $elapsedMs ms", elapsedMs < LONG_FEED_BUDGET_MS)
+    }
+
+    private fun opened() = createViewerUiState(identity, stream)
+
+    private fun ViewerUiState.select(post: String) = act(ViewerAction.SelectPage(pages.indexOfFirst { it.post.id.sourcePostId == post }))
+
+    private fun ViewerUiState.queued(vararg entries: ViewerQueueEntry) = act(ViewerAction.QueueChanged(entries.toList()))
+
+    private fun ViewerUiState.order() = viewerPostNavigation(this).pages.map { it.post.id.sourcePostId }
+
+    private fun ViewerUiState.act(action: ViewerAction): ViewerUiState = reduceViewerState(this, action).state
+
+    private fun entry(id: Long, post: String) = ViewerQueueEntry(id, stream.firstOrNull { it.id.sourcePostId == post } ?: post(post))
+
+    private fun post(id: String): Post {
+        val ref = ImageRef(url = "https://media.example/$id.jpg", localPath = null, mime = "image/jpeg", progressiveUrls = emptyList())
+        return Post(
+            id = PostId(SourceKey.PIXIV, id), preview = ref, full = ref, media = listOf(ref), pageUrl = null,
+            width = 100, height = 200, canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = 1L,
+        )
+    }
+
+    private companion object {
+        const val LONG_FEED = 20_000
+        const val LONG_FEED_ORDERS = 10
+        const val LONG_FEED_BUDGET_MS = 1_000L
+    }
+}

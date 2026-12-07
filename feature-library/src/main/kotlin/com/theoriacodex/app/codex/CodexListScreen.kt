@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Sell
@@ -249,6 +250,7 @@ private fun CodexActionRows(
     actions: CodexListActions,
 ) {
     val close = { state.actionTarget = null }
+    actions.playCodex?.let { play -> ActionMenuRow(Icons.Default.PlayArrow, "Play", hasPosts) { close(); play(codex.codexId) } }
     ActionMenuRow(Icons.Default.Sell, "Filter by tag", hasPosts) { close(); actions.filterByTag(codex.codexId) }
     actions.moreLikeCodex?.let { moreLike ->
         ActionMenuRow(Icons.Default.Recommend, "More like this Codex", hasPosts) { close(); moreLike(codex) }

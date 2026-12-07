@@ -47,6 +47,8 @@ import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.viewer.ViewerMediaPrefetcher
 import com.theoriacodex.app.viewer.ViewerPostDurations
+import com.theoriacodex.app.viewer.ViewerQueue
+import com.theoriacodex.app.viewer.state.ViewerSourceFacts
 import com.theoriacodex.app.viewer.ViewerPostResolver
 import com.theoriacodex.app.viewer.ViewerContextActions
 import com.theoriacodex.app.viewer.ViewerScreen
@@ -91,6 +93,7 @@ internal data class ViewerRouteDependencies(
     val mediaPrefetcher: ViewerMediaPrefetcher,
     val mediaDurationCoordinator: MediaDurationCoordinator,
     val commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
+    val viewerQueue: ViewerQueue,
     val restoreSession: suspend (ViewerRestorationRequest) -> ViewerSession?,
     val canonicalizePost: (Post) -> Post = { it },
     val onCodexUsageTargetChanged: (CodexUsageTarget?) -> Unit = {},
@@ -192,6 +195,7 @@ internal fun ViewerRoute(
     }
     LaunchedEffect(viewerOwner, restoration.claimedSessionId, restoration.attempt) { restoration.run() }
     ViewerLiveSourceMergeEffect(viewerOwner, session, liveSourceState)
+    LaunchedEffect(viewerOwner) { viewerOwner.followQueue() }
     CollectRouteEffects(viewerOwner.effects) { effect ->
         handleViewerEffect(effect, viewerOwner, latestEffectCallbacks.value, latestDependencies, viewerReturn?.takeUnless { latestLevel.value.isFork }?.let { transition -> { post: PostId -> transition.begin(post, returnEntryId) } }, routeScope, mediaRetries)
     }
@@ -250,6 +254,7 @@ private fun rememberViewerOwner(
                 latestDependencies.value.mediaPrefetcher.prefetch(session, media, request, role, hold)
             },
             commentsLoader = latestDependencies.value.commentsLoader,
+            queue = latestDependencies.value.viewerQueue,
         )
     }
     return viewModel<ViewerViewModel>(factory = ownerFactory)
@@ -447,6 +452,9 @@ private fun ViewerLiveSourceMergeEffect(
         activeLiveSource?.queryHash,
         activeLiveSource?.results,
         activeLiveSource?.retainedLikedPostIds,
+        activeLiveSource?.canLoadMore,
+        activeLiveSource?.loadingMore,
+        activeLiveSource?.pageFailed,
         liveSourceState.likedPostIds,
         liveSourceState.savedPostIds,
         liveSourceState.watchedPostIds,
@@ -465,8 +473,12 @@ internal suspend fun appendLiveSourcePosts(
     val appended = withContext(background) {
         liveSourceState.visiblePostsFor(session)?.let { incoming -> newViewerPosts(basis.map { it.post }, incoming) }
     }
-    if (appended.isNullOrEmpty()) return
-    viewerOwner.appendSessionPosts(session, basis, appended)
+    if (!appended.isNullOrEmpty()) viewerOwner.appendSessionPosts(session, basis, appended)
+    val snapshot = liveSourceState.matching(session)?.takeIf { session.liveSearchBinding }
+    viewerOwner.reportSource(
+        session,
+        ViewerSourceFacts(canLoadMore = snapshot?.canLoadMore == true, loading = snapshot?.loadingMore == true, pageFailed = snapshot?.pageFailed == true),
+    )
 }
 
 private suspend fun handleViewerEffect(

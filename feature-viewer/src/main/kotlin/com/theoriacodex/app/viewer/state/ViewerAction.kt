@@ -18,6 +18,7 @@ sealed interface ViewerAction {
         val resolutionRequiredPostIds: Set<PostId> = emptySet(),
         val initialMediaIndices: Map<PostId, Int> = emptyMap(),
         val series: ViewerSeries? = null,
+        val startsChannel: Boolean = false,
     ) : ViewerAction
 
     data class AppendPosts(
@@ -48,9 +49,14 @@ sealed interface ViewerAction {
     data class PlaybackCompleted(
         val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val atMs: Long, val looped: Boolean = false,
     ) : ViewerAction
+    data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ChannelAction
+    data class DecodedStill(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long) : ChannelAction
+    data class AdvanceDue(val visit: Long) : ChannelAction
+    data class SetBlocker(val blocker: ViewerBlocker, val active: Boolean) : ChannelAction
+    data class SourceChanged(val session: ViewerSessionIdentity, val facts: ViewerSourceFacts) : ChannelAction
+    data class QueueChanged(val entries: List<ViewerQueueEntry>, val resolutionRequiredPostIds: Set<PostId> = emptySet()) : ChannelAction
     data class RestartDwell(val atMs: Long, val interacting: Boolean) : ViewerAction
-    data class SetSlideshow(val running: Boolean) : ViewerAction
-    data class SlideshowAdvance(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val dwellStartedAtMs: Long? = null) : ViewerAction
+    data class SetSlideshow(val running: Boolean) : ChannelAction
     data object Play : ViewerAction
     data object Pause : ViewerAction
     data object TogglePlayback : ViewerAction
@@ -63,6 +69,7 @@ sealed interface ViewerAction {
     data class AdjustSubtitleDelay(val adjustment: SubtitleAdjustment) : ViewerAction
     data class SetLocked(val locked: Boolean) : ViewerAction
     data object ToggleFillScreen : ViewerAction
+    sealed interface ChannelAction : ViewerAction
     sealed interface Clip : ViewerAction
     data object StartClip : Clip
     data class SetClipRange(val range: EpisodeClipRange) : Clip
@@ -132,6 +139,11 @@ sealed interface ViewerEffect {
     data class ResolvePost(
         override val session: ViewerSessionIdentity,
         val postId: PostId,
+    ) : ViewerEffect
+
+    data class ConsumeQueue(
+        override val session: ViewerSessionIdentity,
+        val entryIds: List<Long>,
     ) : ViewerEffect
 
     sealed interface Route : ViewerEffect

@@ -105,7 +105,7 @@ class ViewerViewModelTest {
         owner.onAction(ViewerAction.Play)
         assertEquals(exiting, owner.state.value)
         owner.clearSession()
-        assertEquals(ViewerUiState.Empty, owner.state.value)
+        assertEquals(ViewerUiState.Empty.copy(visit = owner.state.value.visit), owner.state.value)
     }
 
     @Test
@@ -477,7 +477,7 @@ class ViewerViewModelTest {
 
         owner.clearSession()
         assertNull(owner.session.value)
-        assertEquals(ViewerUiState.Empty, owner.state.value)
+        assertEquals(ViewerUiState.Empty.copy(visit = owner.state.value.visit), owner.state.value)
     }
 
     @Test

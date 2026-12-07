@@ -109,7 +109,7 @@ internal fun ViewerImageRenderer(
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
                         onLoading = { state.loading = true }, onSuccess = onReady, onError = onError,
-                        onStill = { imageSession.recordStill(media, it) },
+                        onStill = { imageSession.recordStill(media, it); events.onDecodedStill() },
                     )
                 model != null -> {
                     AsyncImage(

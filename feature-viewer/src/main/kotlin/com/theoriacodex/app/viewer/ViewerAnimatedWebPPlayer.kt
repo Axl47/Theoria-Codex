@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
@@ -72,12 +74,7 @@ internal fun ViewerAnimatedWebPPlayer(
     ViewerWebPTiming(state, sourceKey)
     ViewerWebPCompletion(state.drawable, controls.loopPlayback, events.onPlaybackCompleted)
     val drawable = state.drawable
-    LaunchedEffect(drawable, controls.restartRequest) {
-        if (drawable != null && controls.restartRequest > 0L && controls.isActive && !drawable.isRunning) {
-            drawable.reset()
-            drawable.start()
-        }
-    }
+    ViewerWebPRestart(drawable, controls)
     ViewerPlayWhileStarted(
         drawable, controls.isActive && controls.isPlaying,
         play = { drawable?.let { if (it.isPaused) it.resume() else it.start() } },
@@ -105,6 +102,16 @@ internal fun ViewerAnimatedWebPPlayer(
             val aspectRatio = state.drawable?.let { viewerAspectRatio(it.intrinsicWidth, it.intrinsicHeight) }
             ViewerMediaPassiveProgress({ state.frameIndex.toLong() }, state.frameCount - 1L, aspectRatio)
         }
+    }
+}
+
+@Composable
+private fun ViewerWebPRestart(drawable: WebPDrawable?, controls: ViewerRendererControls) {
+    var handledRestart by remember(drawable) { mutableLongStateOf(controls.restartRequest) }
+    LaunchedEffect(drawable, controls.restartRequest) {
+        if (controls.restartRequest == handledRestart) return@LaunchedEffect
+        handledRestart = controls.restartRequest
+        if (drawable != null && controls.restartRequest > 0L && controls.isActive) drawable.restartInPlace(drawable::reset, controls.isPlaying)
     }
 }
 
@@ -219,4 +226,9 @@ private tailrec fun android.graphics.drawable.Drawable.unwrapWebPDrawable(): Web
         is ScaleDrawable -> child.unwrapWebPDrawable()
         else -> null
     }
+}
+
+internal fun Animatable.restartInPlace(reset: () -> Unit, playing: Boolean) {
+    reset()
+    if (!isRunning && playing) start()
 }

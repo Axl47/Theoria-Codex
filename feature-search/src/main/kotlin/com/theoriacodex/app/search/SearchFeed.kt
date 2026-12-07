@@ -8,6 +8,8 @@ import com.theoriacodex.app.ui.components.FeedDurations
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import com.theoriacodex.app.feed.FeedPageDemandInput
 import com.theoriacodex.app.media.AnimatedDurationRange
@@ -120,3 +122,11 @@ fun rememberSearchScrollAndPaging(
     )
 }
 
+@Composable
+internal fun SearchPlayEffect(state: SearchUiState, feed: SearchFeed, pagingPaused: Boolean, onAction: (SearchAction) -> Unit) {
+    val ready = state.playRequestId != null && !state.playWaiting && !feed.durationMetadata.readiness.isResolving
+    LaunchedEffect(ready, feed.visibleResults.isEmpty(), state.content.canLoadMore, state.content.error, pagingPaused) {
+        if (ready) onAction(SearchAction.PlayResults(feed.visibleResults, feed.visibilityFilters, pagingPaused))
+    }
+    DisposableEffect(Unit) { onDispose { onAction(SearchAction.CancelPlay) } }
+}

@@ -28,13 +28,17 @@ internal fun viewerRendererEvents(
     } },
     onReady = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation)) } },
     onLoading = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation, ready = false)) } },
-    onDurationKnown = onDurationKnown,
+    onDurationKnown = { durationMs ->
+        session?.let { onAction(ViewerAction.DurationKnown(it, key, generation, durationMs)) }
+        onDurationKnown(durationMs)
+    },
     onTogglePlayback = { onAction(ViewerAction.TogglePlayback) },
     onRestartPlayback = { onAction(ViewerAction.RestartPlayback) },
     onPlaybackIntentChanged = { onAction(if (it) ViewerAction.Play else ViewerAction.Pause) },
     onTimelineInteractionActiveChanged = onTimelineInteractionActiveChanged,
     onPlaybackProgress = onPlaybackProgress,
     onClipRangeChanged = { range -> onAction(ViewerAction.SetClipRange(range)) },
+    onDecodedStill = { session?.let { onAction(ViewerAction.DecodedStill(it, key, generation)) } },
 )
 
 @Composable

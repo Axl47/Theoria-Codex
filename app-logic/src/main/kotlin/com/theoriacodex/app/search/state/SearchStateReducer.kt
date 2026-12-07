@@ -184,6 +184,16 @@ object SearchStateReducer {
         return copy(restoration = restored.copy(scrollState = null, resetToTop = false, keepLiveGrid = false))
     }
 
+    fun play(state: SearchUiState, action: SearchAction.PlayResults): SearchReduction {
+        val cleared = state.copy(playRequestId = null)
+        val requestId = state.playRequestId ?: return SearchReduction(cleared)
+        val completed = state.execution.lastCompletedRequestId?.let { it >= requestId } == true
+        if (!completed || state.playWaiting) return SearchReduction(cleared)
+        val morePages = state.content.canLoadMore && state.content.error == null && !action.pagingPaused
+        val first = action.visibleResults.firstOrNull() ?: return SearchReduction(if (morePages) state else cleared)
+        return reduce(cleared, SearchAction.OpenResult(first.id, action.visibleResults, 0, action.visibilityFilters, startsChannel = true))
+    }
+
     fun reduce(state: SearchUiState, action: SearchAction.OpenResult): SearchReduction {
         val startIndex = action.visibleResults.indexOfFirst { post -> post.id == action.postId }
         if (startIndex < 0) {
@@ -201,12 +211,13 @@ object SearchStateReducer {
             scrollOffsetHint = action.scrollOffsetHint.coerceAtLeast(0),
         )
         return SearchReduction(
-            state = state.withScrollRequestClosed(),
+            state = state.withScrollRequestClosed().copy(playRequestId = null),
             effects = listOf(
                 SearchEffect.OpenViewer(
                     posts = action.visibleResults.toList(),
                     context = context,
                     visibilityFilters = action.visibilityFilters,
+                    startsChannel = action.startsChannel,
                 ),
             ),
         )
@@ -218,6 +229,7 @@ object SearchStateReducer {
         val page = change.request.isPage
         return SearchReduction(
             state.copy(
+                playRequestId = state.playRequestId.takeIf { page },
                 content = state.content.copy(error = null),
                 execution = state.execution.copy(
                     request = change.request,
