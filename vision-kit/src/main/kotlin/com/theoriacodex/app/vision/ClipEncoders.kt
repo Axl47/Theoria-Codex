@@ -13,8 +13,8 @@ interface ClipTextModel : AutoCloseable {
 }
 
 class ClipImageEncoder(modelFile: File, threads: Int = WdTaggerRunner.DEFAULT_THREADS) : ClipImageModel {
-    private val session = LiteRtSession(modelFile, threads)
     private val preprocessor = ClipPreprocessor()
+    private val session = LiteRtSession(modelFile, threads)
 
     override fun embed(picture: Bitmap): FloatArray {
         val input = readInput { preprocessor.input(picture) }

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.vision
 
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +25,11 @@ class ModelHolder<M : AutoCloseable>(
         try {
             withContext(Dispatchers.Default) { run(block) }
         } finally {
-            closing = scope.launch {
-                delay(idleMs)
-                lock.withLock { closeModel() }
+            if (model != null) {
+                closing = scope.launch {
+                    delay(idleMs)
+                    lock.withLock { closeModel() }
+                }
             }
         }
     }
@@ -61,8 +64,9 @@ class ModelHolder<M : AutoCloseable>(
     }
 
     private fun closeModel() {
-        model?.close()
+        val open = model ?: return
         model = null
+        runCatching { open.close() }.onFailure { Diagnostics.report("vision", "A model could not be closed", it) }
     }
 
     private companion object {

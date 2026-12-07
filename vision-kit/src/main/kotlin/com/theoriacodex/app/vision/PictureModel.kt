@@ -14,8 +14,8 @@ interface PictureModel : AutoCloseable {
 }
 
 class WdTaggerRunner(modelFile: File, private val vocabularySize: Int, threads: Int = DEFAULT_THREADS) : PictureModel {
-    private val session = LiteRtSession(modelFile, threads)
     private val preprocessor = PicturePreprocessor()
+    private val session = LiteRtSession(modelFile, threads)
 
     override fun analyze(picture: Bitmap): PictureAnalysis {
         val input = readInput { preprocessor.input(picture) }
@@ -39,26 +39,14 @@ internal class LiteRtSession(modelFile: File, threads: Int) : AutoCloseable {
     private val outputs: List<TensorBuffer>
 
     init {
-        val options = CompiledModel.Options(Accelerator.CPU).apply { cpuOptions = CompiledModel.CpuOptions(threads, null, null) }
-        model = try {
-            CompiledModel.create(modelFile.path, options, environment)
-        } catch (error: Exception) {
-            environment.close()
-            throw error
-        }
-        inputs = try {
-            model.createInputBuffers()
-        } catch (error: Exception) {
-            model.close()
-            environment.close()
-            throw error
-        }
+        val acquired = mutableListOf<() -> Unit>(environment::close)
         try {
+            val options = CompiledModel.Options(Accelerator.CPU).apply { cpuOptions = CompiledModel.CpuOptions(threads, null, null) }
+            model = CompiledModel.create(modelFile.path, options, environment).also { acquired.add(0, it::close) }
+            inputs = model.createInputBuffers().also { buffers -> acquired.addAll(0, buffers.map { buffer -> buffer::close }) }
             outputs = model.createOutputBuffers()
-        } catch (error: Exception) {
-            inputs.forEach(TensorBuffer::close)
-            model.close()
-            environment.close()
+        } catch (error: Throwable) {
+            runCatching { closeEach(acquired) }.exceptionOrNull()?.let(error::addSuppressed)
             throw error
         }
     }
@@ -69,9 +57,17 @@ internal class LiteRtSession(modelFile: File, threads: Int) : AutoCloseable {
         return outputs.map(TensorBuffer::readFloat)
     }
 
-    override fun close() {
-        (inputs + outputs).forEach(TensorBuffer::close)
-        model.close()
-        environment.close()
+    override fun close() = closeEach((inputs + outputs).map { buffer -> buffer::close } + model::close + environment::close)
+
+    private fun closeEach(steps: List<() -> Unit>) {
+        var failure: Throwable? = null
+        for (step in steps) {
+            try {
+                step()
+            } catch (error: Throwable) {
+                failure?.addSuppressed(error) ?: run { failure = error }
+            }
+        }
+        failure?.let { throw it }
     }
 }
