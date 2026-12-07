@@ -42,6 +42,15 @@ class ViewerQueueOrderTest {
         assertEquals(listOf("a", "b", "x", "c", "d"), state.order())
     }
 
+    @Test fun `queueing the post a played post followed takes the played post along with it`() {
+        var state = opened().queued(entry(1, "x"))
+        state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "x" })).queued()
+        state = state.act(ViewerAction.SelectPage(1)).queued(entry(2, "a"))
+        assertEquals(listOf("b", "a", "x", "c", "d"), state.order())
+        state = state.act(ViewerAction.SelectPage(0)).queued()
+        assertEquals(listOf("b", "a", "x", "c", "d"), state.order())
+    }
+
     @Test fun `a queued post outside the stream saves the post it followed as the place to come back to`() {
         var state = opened().queued(entry(1, "x"))
         state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "x" }))

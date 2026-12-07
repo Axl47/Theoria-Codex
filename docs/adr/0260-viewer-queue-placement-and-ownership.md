@@ -10,7 +10,7 @@ Status: Accepted
 
 - `ViewerQueue` is one in-memory list for the app run, shared through the app container; it is never persisted and holds each post id once. Play next puts an entry first, Add to queue last; queueing a post already queued moves it.
 - The Viewer's order is the stream minus every queued or played-from-queue id, with each played entry put back right after the post it followed (else after the stream post it was queued from) and the pending entries right after the current post (`withQueue`, the move rule).
-- Only the Viewer on top owns the queue: not hidden and not a series (`queueOwner`). A covered or stopped Viewer shows its plain stream; a Viewer in picture-in-picture is still on top and keeps the queue.
+- Only the Viewer on top owns the queue: not hidden and not a series (`queueOwner`). A covered or stopped Viewer takes no pending posts, and the posts it already played stay where it played them; a Viewer in picture-in-picture is still on top and keeps the queue.
 - When the owner selects a pending post, the reducer records it as played, following the previous current post (or in place when it was already current), and the view model removes it from `ViewerQueue` after releasing its lock, so a collector reporting back at once sees one consistent order. A post queued again after playing becomes pending again.
 
 ## Consequences

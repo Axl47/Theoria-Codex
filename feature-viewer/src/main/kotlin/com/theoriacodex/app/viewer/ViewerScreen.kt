@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.ui.components.rememberTouchExplorationEnabled
 import com.theoriacodex.app.viewer.state.dwellApplies
+import com.theoriacodex.app.viewer.state.queueOwner
 import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -83,7 +84,7 @@ fun ViewerScreen(
     val qualityHeight = remember(uiState.currentMedia?.key) { mutableStateOf<Int?>(null) }
     val session = rememberPresentedSession(uiState.session)
     val pendingPostId = remember(session) { mutableStateOf<PostId?>(null) }
-    val navigation = remember(uiState.pages, uiState.currentPageIndex, uiState.related.navigation, uiState.related.extraPostIds, pendingPostId.value) {
+    val navigation = remember(uiState.pages, uiState.currentPageIndex, uiState.related.navigation, uiState.related.extraPostIds, uiState.queue, uiState.queueOwner, pendingPostId.value) {
         viewerPostNavigation(uiState, pendingPostId.value)
     }
     val posts = remember(navigation.pages) { navigation.pages.map { it.post } }

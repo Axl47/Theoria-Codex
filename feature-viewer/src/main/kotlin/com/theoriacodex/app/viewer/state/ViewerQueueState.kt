@@ -63,12 +63,21 @@ internal fun List<PostId>.withQueue(state: ViewerUiState, currentId: PostId?): L
     val moved = pending.toSet() + played.map { it.postId }
     if (moved.isEmpty()) return this
     val order = filterNot { it in moved }.toMutableList()
-    played.forEach { entry ->
-        val at = order.indexOf(entry.follows).takeIf { it >= 0 } ?: entry.anchor?.let(order::indexOf)?.takeIf { it >= 0 }
-        if (at != null) order.add(at + 1, entry.postId)
-    }
+    val unplaced = played.toMutableList()
+    order.place(unplaced)
     if (currentId != null && currentId !in order) order.add(currentId)
     val currentAt = order.indexOf(currentId)
     if (currentAt >= 0) order.addAll(currentAt + 1, pending.filterNot { it == currentId })
+    order.place(unplaced)
     return order.distinct()
+}
+
+private fun MutableList<PostId>.place(entries: MutableList<ViewerPlayedEntry>) {
+    do {
+        val placed = entries.filter { entry ->
+            val at = indexOf(entry.follows).takeIf { it >= 0 } ?: entry.anchor?.let(::indexOf)?.takeIf { it >= 0 }
+            at?.let { add(it + 1, entry.postId) } != null
+        }
+        entries -= placed.toSet()
+    } while (placed.isNotEmpty())
 }
