@@ -59,15 +59,26 @@ class SmartRuleEditsTest {
         assertEquals(listOf("fox"), shown())
     }
 
-    @Test fun `a later edit undoing an earlier one is not retired before the earlier one lands`() = runTest {
-        edits.send(SmartRuleEdit.AddTag("cat")) { true }
+    @Test fun `an edit and its undo that storage only ever shows combined both retire`() = runTest {
+        store("fox", "cat")
         edits.send(SmartRuleEdit.RemoveTag("cat")) { true }
         assertEquals(listOf("fox"), shown())
-        store("fox", "cat")
-        assertEquals(listOf("fox"), shown())
+        edits.send(SmartRuleEdit.AddTag("cat")) { true }
+        edits.send(SmartRuleEdit.AddTag("owl")) { true }
+        store("fox", "cat", "owl")
+        assertEquals(listOf("fox", "cat", "owl"), shown())
         store("fox")
-        store("fox", "cat")
-        assertEquals(listOf("fox", "cat"), shown())
+        assertEquals(listOf("fox"), shown())
+    }
+
+    @Test fun `a later edit is not retired while an earlier written edit is still missing from storage`() = runTest {
+        edits.send(SmartRuleEdit.AddTag("cat")) { true }
+        edits.send(SmartRuleEdit.AddTag("owl")) { true }
+        store("fox", "owl")
+        assertEquals(listOf("fox", "owl", "cat"), shown())
+        store("fox", "cat", "owl")
+        store("fox")
+        assertEquals(listOf("fox"), shown())
     }
 
     @Test fun `a failed or cancelled write drops its edit`() = runTest {

@@ -42,7 +42,13 @@ class SmartRuleEdits(private val stored: () -> SmartRule?) {
 
     fun retire() {
         val rule = (stored() as? SmartRule.Readable)?.rule ?: return
-        while (pending.firstOrNull()?.let { it.written && rule.apply(it.edit) == rule } == true) pending.removeAt(0)
+        var applied = rule
+        var held = 0
+        pending.takeWhile { it.written }.forEachIndexed { index, entry ->
+            applied = applied.apply(entry.edit)
+            if (applied == rule) held = index + 1
+        }
+        repeat(held) { pending.removeAt(0) }
     }
 
     suspend fun send(edit: SmartRuleEdit, write: suspend (SmartRuleEdit) -> Boolean): Boolean {
