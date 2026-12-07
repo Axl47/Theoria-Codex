@@ -133,8 +133,7 @@ private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewe
         )
     }
     if (!effect.startsChannel) return launch(null)
-    if (navigation.homeTabRoute != TopLevelDestination.Search.route) return
-    val owns = channelOrigin()
+    val owns = channelOriginOn(TopLevelDestination.Search) ?: return
     channelStart.launchReplacing { launch(ViewerChannelStart(owns)) }
 }
 
@@ -201,8 +200,7 @@ private fun TheoriaShell.openForYouPost(level: ForYouLevel, post: PostId, scroll
 }
 
 private fun TheoriaShell.playForYouPost(level: ForYouLevel, post: PostId, owns: () -> Boolean) {
-    if (navigation.homeTabRoute != TopLevelDestination.ForYou.route || navController.currentDestination?.route != AppRoute.Home) return
-    val origin = channelOrigin()
+    val origin = channelOriginOn(TopLevelDestination.ForYou) ?: return
     channelStart.launchReplacing { launchForYouPost(level, post, 0, ViewerChannelStart { owns() && origin() }) }
 }
 

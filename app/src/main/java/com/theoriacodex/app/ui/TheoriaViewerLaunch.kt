@@ -83,6 +83,9 @@ internal fun TheoriaShell.channelOrigin(): () -> Boolean {
     return { navController.currentBackStackEntry === entry && navigation.homeTabRoute == tab }
 }
 
+internal fun TheoriaShell.channelOriginOn(tab: TopLevelDestination): (() -> Boolean)? =
+    channelOrigin().takeIf { navController.currentDestination?.route == AppRoute.Home && navigation.homeTabRoute == tab.route }
+
 private fun ViewerSession.channelStart(channel: ViewerChannelStart?) =
     if (channel == null) this else copy(initialMediaIndices = emptyMap())
 

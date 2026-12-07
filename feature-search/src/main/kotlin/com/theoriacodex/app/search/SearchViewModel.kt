@@ -434,6 +434,7 @@ class SearchViewModel(
     private fun openRelatedResult(action: SearchAction.OpenRelatedResult) {
         if (action.index !in action.visibleResults.indices) return
         val request = mutableState.value.relatedPosts.requestOrNull ?: return
+        onAction(SearchAction.CancelPlay)
         effectChannel.trySend(
             SearchEffect.OpenViewer(
                 posts = action.visibleResults.toList(),
