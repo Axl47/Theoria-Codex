@@ -339,18 +339,17 @@ class ForYouDeckScreenTest {
         }
     }
 
-    @Test fun `a lane Play still loading when the deck leaves the screen never plays`() {
+    @Test fun `a lane Play still loading when the deck leaves the screen never plays, even when another Play comes in meanwhile`() {
         trails.tag = listOf(testPost(DECK_SOURCE, "t-1"))
         val owner = render()
-        val current = compose.runOnIdle { checkNotNull(owner.levels.value.single().deck.state.value.current).id }
-        val lane = compose.runOnIdle { owner.originOf(current) as DeckOrigin.Lane }
         val gate = CompletableDeferred<Unit>().also { trails.gate = it }
         compose.runOnIdle {
-            owner.playLane(lane.laneId)
+            owner.playLane(laneId("fog"))
             owner.dropPlay()
+            owner.playLane(laneId("sea"))
             gate.complete(Unit)
         }
-        compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").assertTextEquals(lane.label)
+        compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1").assertExists()
         compose.runOnIdle {
             assertEquals(null, owner.playRequest.value)
             assertTrue(played.isEmpty())

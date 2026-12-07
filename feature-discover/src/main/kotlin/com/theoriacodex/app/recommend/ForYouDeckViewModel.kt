@@ -76,7 +76,8 @@ class ForYouDeckViewModel(
     private val playing = MutableStateFlow<ForYouLevel?>(null)
 
     val playRequest: StateFlow<ForYouLevel?> = playing.asStateFlow()
-    private var playArmed = false
+    private var playToken = 0L
+    private var armedPlay: Long? = null
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
@@ -325,7 +326,7 @@ class ForYouDeckViewModel(
         publish()
     }
 
-    fun fork(request: TrailRequest, label: String? = null, carry: Post? = request.from, play: Boolean = false) {
+    fun fork(request: TrailRequest, label: String? = null, carry: Post? = request.from, play: Long? = null) {
         val from = top
         val animatedOnly = media == ForYouMedia.Animated
         forking.launchIfIdle {
@@ -335,19 +336,22 @@ class ForYouDeckViewModel(
                 spec == null -> messageChannel.trySend("Couldn't open ${label ?: request.name()}")
                 else -> {
                     val level = push(request, spec, label ?: spec.label, carried = from.deck.state.value.current?.takeIf { !grid && it.id == carry?.id })
-                    if (play && playArmed) playing.value = level
+                    if (play != null && play == armedPlay) {
+                        armedPlay = null
+                        playing.value = level
+                    }
                 }
             }
         }
     }
 
     fun playLane(laneId: String) {
-        playArmed = true
-        focusLane(laneId, play = true)
+        armedPlay = ++playToken
+        focusLane(laneId, play = armedPlay)
     }
 
     fun dropPlay() {
-        playArmed = false
+        armedPlay = null
         playing.value = null
     }
 
@@ -357,7 +361,7 @@ class ForYouDeckViewModel(
         playing.compareAndSet(level, null)
     }
 
-    fun focusLane(laneId: String, from: Post? = null, play: Boolean = false) {
+    fun focusLane(laneId: String, from: Post? = null, play: Long? = null) {
         val lane = mix?.lanes?.firstOrNull { it.origin.laneId == laneId } ?: return
         val tag = lane.lane.tags.lastOrNull() ?: return
         val current = top.deck.state.value.current
