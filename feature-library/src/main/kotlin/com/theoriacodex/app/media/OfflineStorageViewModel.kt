@@ -1,5 +1,6 @@
 package com.theoriacodex.app.media
 
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -151,6 +152,7 @@ class OfflineStorageViewModel(
     fun dismiss() { controls.update { it.copy(isOpen = false) } }
 
     fun makeAvailableOffline(codexId: String) {
+        if (!ProfileLibraryIds.holdsItems(codexId)) return
         val owner = codexOfflineOwner(codexId)
         if (controls.value.working || owner in controls.value.preparingOwners || offline.jobs.value[owner]?.isRunning == true) return
         controls.update { it.copy(preparingOwners = it.preparingOwners + owner, message = null) }

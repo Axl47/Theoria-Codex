@@ -30,7 +30,7 @@ class SaveSuggestionSource(
 ) {
     private val library: SharedFlow<SuggestionLibrary> =
         combine(settings.observeSettings().map { it.activeProfileId }.distinctUntilChanged(), codices.observeCodices()) {
-                profileId, all -> profileId to all.filter { codexBelongsToProfile(it.codexId, profileId) }
+                profileId, all -> profileId to all.filter { codexTakesSaves(it.codexId, profileId) }
             }
             .distinctUntilChanged()
             .flatMapLatest { (profileId, profileCodices) -> observeLibrary(codices, collection, profileId, profileCodices) }

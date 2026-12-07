@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Delete
@@ -64,6 +65,7 @@ fun PostActionSheet(
     onStartOver: (() -> Unit)? = null,
     onShowRelated: (() -> Unit)? = null,
     shownCreators: List<CreatorProfile> = emptyList(),
+    onLookAlikes: (() -> Unit)? = null,
     tagContent: @Composable () -> Unit,
 ) {
     PreloadCodexSaveRelevance(post, saveToCodexQuery)
@@ -94,6 +96,9 @@ fun PostActionSheet(
         ActionMenuFollowUpRow(Icons.Default.Sell, "Search terms") { showingTerms = true }
         onShowRelated?.takeIf { LocalRelatedPostsSupport.current(post.id.source) }?.let { showRelated ->
             ActionMenuRow(Icons.Default.AutoAwesome, "More like this") { dismissThen(showRelated) }
+        }
+        onLookAlikes?.let { lookAlikes ->
+            ActionMenuRow(Icons.Default.ImageSearch, "Smart Codex of look-alikes") { dismissThen(lookAlikes) }
         }
 
         val toggleLike = onToggleLike ?: actions.toggleLike

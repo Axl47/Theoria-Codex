@@ -3,6 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.tags.autoSaveTags
 import com.theoriacodex.domain.tags.sourceTagKey
 
 object CodexLikesPolicy {
@@ -85,11 +86,7 @@ object CodexLikesPolicy {
     }
 
     fun postMatchesAutomaticTagGroups(post: Post, automaticTags: List<CodexAutomaticTag>): Boolean {
-        val postTagKeys = post.canonicalTags
-            .asSequence()
-            .map { tag -> sourceTagKey(post.id.source, tag) }
-            .filter(String::isNotBlank)
-            .toSet()
+        val postTagKeys = autoSaveTags(post).keys
         val sourceGroups = normalizeAutomaticTags(automaticTags)
             .filter { tag -> tag.source == post.id.source }
             .groupBy(CodexAutomaticTag::groupIndex)

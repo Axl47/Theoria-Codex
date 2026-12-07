@@ -50,7 +50,7 @@ internal fun CodexEditableHeader(
     onEditSelectionChange: (CodexEditSelection) -> Unit,
     onBack: () -> Unit,
     onAddPostsToAnotherCodex: (List<Post>) -> Unit,
-    onRemovePosts: (List<Post>) -> Unit,
+    onRemovePosts: ((List<Post>) -> Unit)?,
 ) {
     val selected = { posts.filter { it.id in editSelection.selectedPostIds } }
     CodexTitleBar(
@@ -69,7 +69,7 @@ internal fun CodexEditableHeader(
                 editSelection,
                 onCancel = { onEditSelectionChange(editSelection.exit()) },
                 onAdd = { selected().also { onEditSelectionChange(editSelection.exit()) }.let(onAddPostsToAnotherCodex) },
-                onRemove = { selected().also { onEditSelectionChange(editSelection.exit()) }.let(onRemovePosts) },
+                onRemove = onRemovePosts?.let { remove -> { selected().also { onEditSelectionChange(editSelection.exit()) }.let(remove) } },
             )
         } else {
             CodexOfflineRingFor(codexId, headerActions.onTopUpOffline)
@@ -140,7 +140,7 @@ private fun CodexSelectionActions(
     editSelection: CodexEditSelection,
     onCancel: () -> Unit,
     onAdd: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
 ) {
     val selectedCount = editSelection.selectedPostIds.size
     TextButton(onClick = onCancel) { Text("Cancel") }
@@ -150,11 +150,13 @@ private fun CodexSelectionActions(
             contentDescription = codexSelectedPostActionDescription("Add", selectedCount, "to another Codex"),
         )
     }
-    IconButton(enabled = selectedCount > 0, onClick = onRemove) {
-        Icon(
-            Icons.Default.Delete,
-            contentDescription = codexSelectedPostActionDescription("Remove", selectedCount, "from this Codex"),
-        )
+    onRemove?.let { remove ->
+        IconButton(enabled = selectedCount > 0, onClick = remove) {
+            Icon(
+                Icons.Default.Delete,
+                contentDescription = codexSelectedPostActionDescription("Remove", selectedCount, "from this Codex"),
+            )
+        }
     }
 }
 

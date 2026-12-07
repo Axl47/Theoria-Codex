@@ -167,6 +167,8 @@ private fun CodexDetailEntry(
                 onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
             )
             CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
+        } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
+            SmartCodexDestination(shell, entry, codexId)
         } else {
             CodexDetailDestination(shell, codexId, entry.codexTagSheetRequest())
         }
@@ -267,6 +269,9 @@ private fun CodexDetailContent(
         onTagSheetRequestHandled = tagSheet.onHandled,
         liveOwner = liveOwner,
         predictedTags = shell.features.pictureTags.library,
+        smartEntries = rememberSmartCodexEntries(
+            shell, ProfileLibraryIds.statisticsOwner(codexId, shell.owners.settings.state.value.activeProfile.profileId), offerSave = false, fabRestoreState,
+        ),
     )
 }
 

@@ -213,6 +213,7 @@ internal fun CodexLibraryDestination(
         data = shell.data,
         sources = shell.sources,
         savedSortFor = shell::savedCodexSort,
+        members = remember(shell) { shell.codexMembers() },
     ) { state ->
         ReportLaunchContent(TopLevelDestination.Library)
         CodexListScreen(

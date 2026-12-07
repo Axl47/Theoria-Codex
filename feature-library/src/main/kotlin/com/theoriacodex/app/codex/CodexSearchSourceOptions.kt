@@ -5,6 +5,7 @@ import com.theoriacodex.app.tags.postActionTerms
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.autoSaveTags
 import com.theoriacodex.domain.tags.sourceTagKey
 import kotlin.random.Random
 
@@ -50,16 +51,7 @@ fun codexSearchTagOptions(
         .asSequence()
         .filter { post -> post.id.source == source }
         .forEach { post ->
-            val uniquePostTags = linkedMapOf<String, String>()
-            for (rawTag in post.canonicalTags) {
-                val tag = rawTag.trim()
-                if (tag.isBlank() || tag.startsWith("-")) continue
-                val key = sourceTagKey(source, tag)
-                if (key.isBlank()) continue
-                uniquePostTags.putIfAbsent(key, tag)
-            }
-
-            uniquePostTags.forEach { (key, tag) ->
+            autoSaveTags(post).filterValues { tag -> !tag.startsWith("-") }.forEach { (key, tag) ->
                 val current = frequencies[key]
                 if (current == null) {
                     frequencies[key] = CodexTagFrequency(tag = tag, count = 1)

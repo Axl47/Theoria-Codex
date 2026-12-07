@@ -12,6 +12,7 @@ import com.theoriacodex.data.repository.ProfileBackupCodec
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
+import com.theoriacodex.data.repository.SmartRuleCodec
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -20,6 +21,9 @@ import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PageLayout
+import com.theoriacodex.domain.model.SmartCodexRule
+import com.theoriacodex.domain.model.SmartRule
+import com.theoriacodex.domain.model.SmartRuleEdit
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -80,6 +84,37 @@ class RoomProfileBackupStoreTest {
         assertEquals(query(), snapshot.searches.single().query)
         assertTrue(backups.snapshot(false).watched.isEmpty())
         assertTrue(backups.snapshot(false).searches.isEmpty())
+    }
+
+    @Test fun `a Smart Codex snapshot keeps its rule and merges after local Codices without replacing a local rule (ADR 0257)`() = runTest {
+        content.createSmartCodex("profile-main", "Mine", SmartCodexRule(tags = listOf("cat")))
+        content.createSmartCodex("profile-main", "Unreadable", SmartCodexRule())
+        val unreadable = content.observeCodices().first().last()
+        database.openHelper.writableDatabase.execSQL(
+            "UPDATE codices SET smart_rule = '{\"tags\":[],\"unknown\":1}' WHERE codex_id = ?", arrayOf(unreadable.codexId),
+        )
+        val snapshot = backups.snapshot(false)
+        assertEquals(SmartRule.Readable(SmartCodexRule(tags = listOf("cat"))), snapshot.codices.first().smartRule)
+        assertEquals(SmartRule.Unreadable("""{"tags":[],"unknown":1}"""), snapshot.codices.last().smartRule)
+
+        val target = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(),
+            TheoriaRoomDatabase::class.java).allowMainThreadQueries().build()
+        val local = RoomCodexLikesRepository(target)
+        val existing = local.createCodex("Existing")
+        val duplicate = snapshot.codices.first()
+        target.openHelper.writableDatabase.execSQL(
+            "INSERT INTO codices(codex_id,name,created_at_epoch_ms,display_order,smart_rule) VALUES(?,?,?,?,?)",
+            arrayOf<Any>(duplicate.codexId, "Local", 1L, 2, SmartRuleCodec.encode(SmartCodexRule(tags = listOf("dog")))),
+        )
+
+        assertEquals(1, RoomProfileBackupStore(target).merge(snapshot))
+        val merged = local.observeCodices().first()
+        assertEquals(listOf(existing.codexId), merged.take(1).map { it.codexId })
+        assertEquals(SmartRule.Readable(SmartCodexRule(tags = listOf("dog"))), merged.single { it.codexId == duplicate.codexId }.smartRule)
+        assertEquals(snapshot.codices.last().smartRule, merged.last().smartRule)
+        assertTrue(local.editSmartRule(duplicate.codexId, SmartRuleEdit.AddTag("cat")))
+        assertFalse(local.editSmartRule(merged.last().codexId, SmartRuleEdit.AddTag("cat")))
+        target.close()
     }
 
     @Test fun `series restore with their progress and add to a stored series without taking from it (ADR 0014)`() = runTest {

@@ -6,6 +6,8 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.GENERAL_TAG_NAMESPACE
 import com.theoriacodex.domain.model.SearchTerm
+import com.theoriacodex.domain.tags.normalizedPostTermOrNull
+import com.theoriacodex.domain.tags.postTagTerms
 
 internal data class PostActionTermGroup(
     val label: String,
@@ -14,7 +16,7 @@ internal data class PostActionTermGroup(
 
 internal fun postActionSuppliedCounts(post: Post): Map<SearchTerm, Int> = buildMap {
     post.taxonomy.forEach { taxonomy ->
-        val term = taxonomy.toSearchTerm().normalizedPostActionTermOrNull()
+        val term = taxonomy.toSearchTerm().normalizedPostTermOrNull()
         val count = taxonomy.count?.takeIf { it >= 0 }
         if (term != null && count != null) put(term, count)
     }
@@ -26,19 +28,7 @@ internal fun Post.tagTranslations(): Map<String, String> =
 internal fun postTagChipLabel(value: String, translation: String?): String =
     translation?.let { "$it · $value" } ?: value
 
-fun postActionTerms(post: Post): List<SearchTerm> {
-    val typedTerms = post.taxonomy
-        .mapNotNull { taxonomyTerm -> taxonomyTerm.toSearchTerm().normalizedPostActionTermOrNull() }
-        .distinct()
-    if (typedTerms.isNotEmpty()) return typedTerms
-
-    val legacyTags = post.canonicalTags
-        .ifEmpty { post.rawTags }
-        .map(String::trim)
-        .filter(String::isNotBlank)
-        .distinct()
-    return legacyTags.map { value -> SearchTerm(value = value) }
-}
+fun postActionTerms(post: Post): List<SearchTerm> = postTagTerms(post)
 
 internal fun postActionTermGroups(post: Post): List<PostActionTermGroup> {
     return postActionTerms(post)
@@ -87,12 +77,6 @@ private fun SearchTerm.postActionGroupKey(): PostActionGroupKey {
     val groupNamespace = sourceNamespace
         ?.takeUnless { namespace -> facet == SearchFacet.TAG && namespace.equals(GENERAL_TAG_NAMESPACE, true) }
     return PostActionGroupKey(facet = facet, sourceNamespace = groupNamespace)
-}
-
-private fun SearchTerm.normalizedPostActionTermOrNull(): SearchTerm? {
-    val normalizedValue = value.trim().takeIf(String::isNotBlank) ?: return null
-    val normalizedNamespace = sourceNamespace?.trim()?.takeIf(String::isNotBlank)
-    return copy(value = normalizedValue, sourceNamespace = normalizedNamespace)
 }
 
 val postTagFacetOrder = listOf(

@@ -5,9 +5,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.codex.CodexCollectionSource
 import com.theoriacodex.app.codex.CodexSaveRelevanceLoader
+import com.theoriacodex.app.codex.LocalCodexCreatorAliases
 import com.theoriacodex.app.codex.LocalCodexPostIds
 import com.theoriacodex.app.codex.LocalCodexSaveRelevanceLoader
 import com.theoriacodex.app.codex.LocalQuickSave
@@ -51,12 +53,16 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
     val watchPresentation = rememberPostWatchPresentation(shell.data.readingPositions, shell.data.recentsRepository)
     val relatedPostsSupport = remember(shell) { shell.features.relatedPosts::supports }
     val libraryLikenessReady = shell.features.pictureLikeness.ready.collectAsStateWithLifecycle().value
+    val creatorAliases by remember(shell) {
+        shell.data.settingsRepository.observeSettings().map { it.creatorAliases }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(emptyList())
     val seriesSearch = remember { SeriesSearchRequests() }
     val seriesTitleSearch = remember(shell, seriesSearch) { shell.seriesTitleSearch(seriesSearch) }
     CompositionLocalProvider(
         LocalTrailOpener provides rememberTrailOpener(shell),
         LocalTrailSearchActions provides remember(shell) { shell.trailSearchActions() },
         LocalCodexPostIds provides rememberCodexPostIds(shell),
+        LocalCodexCreatorAliases provides creatorAliases,
         LocalPostWatchPresentation provides watchPresentation,
         LocalCodexSaveRelevanceLoader provides saveRelevanceLoader,
         LocalQuickSave provides rememberQuickSave(shell, saveRelevanceLoader),

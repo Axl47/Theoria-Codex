@@ -44,6 +44,8 @@ A failing golden means compatibility broke, not that the golden is wrong.
 ## Guarded by
 
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/BackupGoldenTest.kt`: `version 8 backup decodes to its shelves, group, layout and every series property (ADR 0034)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/SmartCodexBackupTest.kt`: `a v9 backup holding a Smart Codex decodes to it and round trips (ADR 0034)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/SmartCodexRuleCodecTest.kt`: `a rule is stored as the bytes of its golden and reads back (ADR 0034)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ForYouLaneDialsRepositoryTest.kt`: `the golden is what the store writes and pins every key (ADR 0034)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/storage/StoredFormatTest.kt`: `goldens that hold every property pass, retired keys and older partial files included (ADR 0034)`, `a golden that decodes differently fails (ADR 0034)`, `properties no golden holds fail by path, inside nested lists and map values too (ADR 0034)`, `a key the model does not declare fails by path unless it is listed as retired (ADR 0034)`, `a retired nested path never excuses a key spelled like it (ADR 0034)`, `a retired key that no golden holds fails (ADR 0034)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SourceIdentityGoldenTest.kt`: `default settings file keeps its persisted bytes (ADR 0034)`, `multi-source settings file keeps its persisted bytes (ADR 0034)`, `multi-source backup keeps its encoded bytes (ADR 0034)`

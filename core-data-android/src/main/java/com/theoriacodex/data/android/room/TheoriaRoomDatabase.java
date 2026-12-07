@@ -32,7 +32,7 @@ import org.json.JSONObject;
                 SeriesShelfEntity.class,
                 SeriesShelfMemberEntity.class
         },
-        version = 27,
+        version = 28,
         exportSchema = true
 )
 public abstract class TheoriaRoomDatabase extends RoomDatabase {
@@ -183,6 +183,12 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
         }
     };
 
+    public static final Migration MIGRATION_27_28 = new Migration(27, 28) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `codices` ADD COLUMN `smart_rule` TEXT");
+        }
+    };
+
     public static final Migration[] MIGRATIONS = new Migration[] {
             MIGRATION_12_13,
             MIGRATION_13_14,
@@ -198,7 +204,8 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
             MIGRATION_23_24,
             MIGRATION_24_25,
             MIGRATION_25_26,
-            MIGRATION_26_27
+            MIGRATION_26_27,
+            MIGRATION_27_28
     };
 
     public abstract CodexLikesDao codexLikesDao();

@@ -1,9 +1,11 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.codex.CodexMembers
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.theoriacodex.app.recommend.CodexLaneSeed
 import com.theoriacodex.app.recommend.codexLaneSeed
 import com.theoriacodex.app.ui.components.FOR_YOU_FEED_FAB_CONTEXT
-import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
@@ -51,7 +53,7 @@ internal fun TheoriaShell.codexLaneLauncher() = CodexLaneLauncher(
     scope = scope,
     activeProfileId = { owners.settings.state.value.activeProfile.profileId },
     enabledSources = { features.forYou.availableSources(data.settingsRepository.observeSettings().first()) },
-    storedPosts = { codexId -> data.codexRepository.observeCodexPosts(codexId, CodexSortMode.NEWEST_SAVED).first() },
+    storedPosts = { codexId -> codexMembers().posts(codexId) },
     publish = features.forYou::launchCodexLane,
     toast = ::toast,
     showForYou = { navigation.goToTab(TopLevelDestination.ForYou) },
@@ -65,3 +67,10 @@ internal fun TheoriaShell.moreLikeCodex(codexId: String, name: String, displayed
         ),
     )
 }
+
+internal fun TheoriaShell.codexMembers() = CodexMembers(
+    data.codexRepository,
+    data.settingsRepository.observeSettings().map { it.creatorAliases }.distinctUntilChanged(),
+    features.pictureTags,
+    features.pictureLikeness,
+)

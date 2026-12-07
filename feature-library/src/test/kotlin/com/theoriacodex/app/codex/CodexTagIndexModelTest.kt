@@ -49,7 +49,7 @@ class CodexTagIndexModelTest {
         val taxonomy = List(random.nextInt(0, 5)) {
             PostTaxonomyTerm(words.random(random), translation = words.random(random).takeIf { random.nextInt(4) == 0 })
         }
-        val creators = List(random.nextInt(0, 2)) { CreatorProfile(source, words.random(random)) }
+        val creators = List(random.nextInt(0, 2)) { CreatorProfile(source, words.random(random), profileId = "p${random.nextInt(3)}") }
         val author = words.random(random).takeIf { random.nextBoolean() }
         return testPost(source = source, sourcePostId = "${number % 7}", canonicalTags = emptyList(), taxonomy = taxonomy, authorName = author)
             .copy(creatorProfiles = creators)
@@ -71,8 +71,9 @@ class CodexTagIndexModelTest {
     private fun sourceKeysOf(post: Post): Set<String> = (
         post.taxonomy.map { it.value }.filterNot { it.trim().startsWith("-") } +
             post.taxonomy.filterNot { it.value.trim().startsWith("-") }.mapNotNull { it.translation } +
-            post.creatorProfiles.map { it.displayName }.ifEmpty { listOfNotNull(post.authorName) }
-        ).map(::normalize).filter(String::isNotEmpty).toSet()
+            if (post.creatorProfiles.isEmpty()) listOfNotNull(post.authorName) else emptyList()
+        ).map(::normalize).filter(String::isNotEmpty).toSet() +
+        post.creatorProfiles.filter { it.displayName.isNotBlank() }.map { "creator:${it.source.id}:${it.profileId}" }
 
     private fun normalize(value: String): String = value.lowercase().replace('_', ' ').trim().split(Regex("\\s+")).filter(String::isNotEmpty).joinToString(" ")
 
