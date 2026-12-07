@@ -109,7 +109,7 @@ fun reduceViewerState(state: ViewerUiState, action: ViewerAction, nowMs: Long = 
     val clip = reduction.state.controls.clip
     val clipped = if (clip == null || clip.mediaKey == reduction.state.currentMedia?.key) reduction.state else
         reduction.state.copy(controls = reduction.state.controls.copy(clip = null))
-    return reduction.copy(state = clipped.withVisit(state, nowMs))
+    return reduction.copy(state = clipped.settled(state, nowMs))
 }
 
 private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs: Long): ViewerReduction {

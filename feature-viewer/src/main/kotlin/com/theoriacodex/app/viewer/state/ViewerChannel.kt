@@ -75,7 +75,7 @@ internal fun ViewerUiState.stopChannel(): ViewerUiState =
 
 internal fun ViewerUiState.lastingBlockers(): Set<ViewerBlocker> = blockers.filterNotTo(mutableSetOf(), ViewerBlocker::transient)
 
-internal fun ViewerUiState.withVisit(before: ViewerUiState, nowMs: Long): ViewerUiState {
+internal fun ViewerUiState.settled(before: ViewerUiState, nowMs: Long): ViewerUiState {
     var previous = before
     var state = consumingCurrent(before)
     repeat(2 * pages.size + 2) {

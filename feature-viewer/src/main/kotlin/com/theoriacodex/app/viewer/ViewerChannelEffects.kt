@@ -25,7 +25,6 @@ internal fun ViewerChannelEffects(uiState: ViewerUiState, screen: ViewerScreenSt
     val dispatch by rememberUpdatedState(onAction)
     val deadline = uiState.channelDeadline()
     SideEffect {
-        screen.latestState = uiState
         screen.channelDeadline = deadline
     }
     val owner = LocalLifecycleOwner.current

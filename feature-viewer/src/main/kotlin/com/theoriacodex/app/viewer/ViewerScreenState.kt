@@ -43,7 +43,6 @@ internal class ViewerScreenState {
     var touchSerial by mutableIntStateOf(0)
     var touching by mutableStateOf(false)
     var channelDeadline by mutableStateOf<ViewerDeadline?>(null)
-    var latestState: ViewerUiState = ViewerUiState.Empty
     val playingVideos = ViewerPlayingVideos()
     var timelineInteractionActive by mutableStateOf(false)
     var chromeShownForScrub by mutableStateOf(false)
