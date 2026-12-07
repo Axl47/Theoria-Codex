@@ -58,15 +58,11 @@ fun PostMenuActions.availableFor(post: Post): List<PostMenuAction> = listOfNotNu
     post.link?.let { url -> PostMenuAction("Copy link", Icons.Default.Link) { copyLink(url) } },
 )
 
-fun PostMenuActions.queueFor(post: Post): List<PostMenuAction> =
-    if (post.id in queuedPostIds.value) {
-        listOf(PostMenuAction("Remove from queue", Icons.Default.RemoveFromQueue) { removeFromQueue(post) })
-    } else {
-        listOfNotNull(
-            playNext?.let { play -> PostMenuAction("Play next", Icons.Default.QueuePlayNext) { play(post) } },
-            addToQueue?.let { add -> PostMenuAction("Add to queue", Icons.Default.AddToQueue) { add(post) } },
-        )
-    }
+fun PostMenuActions.queueFor(post: Post): List<PostMenuAction> = listOfNotNull(
+    playNext?.let { play -> PostMenuAction("Play next", Icons.Default.QueuePlayNext) { play(post) } },
+    addToQueue?.let { add -> PostMenuAction("Add to queue", Icons.Default.AddToQueue) { add(post) } },
+    PostMenuAction("Remove from queue", Icons.Default.RemoveFromQueue) { removeFromQueue(post) }.takeIf { post.id in queuedPostIds.value },
+)
 
 fun formatShareText(label: String, url: String): String = "$label\n$url"
 
