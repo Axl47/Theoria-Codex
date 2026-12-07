@@ -293,6 +293,7 @@ private fun ViewerUiState.appendPosts(action: ViewerAction.AppendPosts): ViewerU
     pages = pages + action.posts.map { post ->
         post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, action.initialMediaIndices)
     },
+    queue = if (queue.shown.isEmpty()) queue else queue.copy(shown = queue.shown + action.posts.map { it.id }),
 )
 
 private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelatedPosts): ViewerUiState {
