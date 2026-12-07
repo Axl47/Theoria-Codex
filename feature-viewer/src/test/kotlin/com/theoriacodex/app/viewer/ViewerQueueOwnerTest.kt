@@ -4,6 +4,7 @@ import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerBlocker
+import com.theoriacodex.app.viewer.state.queueOwner
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,6 +76,13 @@ class ViewerQueueOwnerTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { empty.followQueue() }
         queue.add(post("x"))
         assertEquals(listOf("x"), queue.entries.value.map { it.post.id.sourcePostId })
+    }
+
+    @Test fun `a Viewer hidden before its session arrives stays hidden and does not own the queue (ADR 0260)`() {
+        val owner = testViewerOwner(queue = queue)
+        owner.onAction(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true))
+        owner.replaceSession(session("late", stream))
+        assertFalse(owner.state.value.queueOwner)
     }
 
     @Test fun `the queue empties when the profile changes, not when the same profile is reported again`() {

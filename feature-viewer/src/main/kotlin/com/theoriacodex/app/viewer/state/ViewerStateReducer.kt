@@ -118,6 +118,7 @@ fun reduceViewerState(state: ViewerUiState, action: ViewerAction, nowMs: Long = 
 
 private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs: Long): ViewerReduction {
     if (action is ViewerAction.ReplaceSession) return state.replaceSession(action)
+    if (action is ViewerAction.SetBlocker) return state.reduceChannelAction(action, nowMs)
 
     val session = state.session ?: return ViewerReduction(state)
     return when (action) {
