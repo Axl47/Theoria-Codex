@@ -19,12 +19,17 @@ import com.theoriacodex.app.viewer.FrameSample
 import com.theoriacodex.app.viewer.NetworkBudget
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
 import com.theoriacodex.app.vision.AppPictures
+import com.theoriacodex.app.vision.ClipTextModel
+import com.theoriacodex.app.vision.LibraryDescriptionSearch
 import com.theoriacodex.app.vision.LibraryLikeness
 import com.theoriacodex.app.vision.ModelState
 import com.theoriacodex.app.vision.PictureEmbedding
 import com.theoriacodex.app.vision.PictureResult
 import com.theoriacodex.app.vision.libraryScope
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
+import com.theoriacodex.data.android.room.RoomDescriptionVectorRepository
+import com.theoriacodex.data.repository.DescriptionVector
+import com.theoriacodex.data.repository.VisionCommit
 import com.theoriacodex.data.android.room.RoomVisualSignatureRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.domain.vision.LibraryScope
@@ -32,6 +37,8 @@ import com.theoriacodex.data.repository.LibrarySignatures
 import com.theoriacodex.data.repository.StoredSignature
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.DiagnosticSink
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -41,11 +48,16 @@ import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.vision.CopyKind
 import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.NEAR_COPY_LIKENESS
+import com.theoriacodex.domain.vision.PhraseRank
+import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import com.theoriacodex.domain.vision.PredictedTagUse
 import com.theoriacodex.domain.vision.tokens
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -95,6 +107,8 @@ private class VisionPhases(
         "check" -> check()
         "sample" -> sample()
         "likeness" -> likeness()
+        "description-download" -> descriptionDownload()
+        "phrase-latency" -> phraseLatency()
         "similar" -> similar()
         "delete" -> delete()
         else -> error("unknown phase")
@@ -211,6 +225,77 @@ private class VisionPhases(
         return "posts=$LIKENESS_POSTS cold=${cold.percentiles()} warm=${warm.percentiles()}"
     }
 
+    private suspend fun descriptionDownload(): String {
+        val store = pictures.descriptionModel
+        check(store.states.value == ModelState.Absent) { "expected Absent, was ${store.states.value}" }
+        val started = SystemClock.elapsedRealtime()
+        store.download()
+        val state = store.states.first { it == ModelState.Ready || it is ModelState.Failed }
+        check(state == ModelState.Ready) { "download ended $state" }
+        check(store.files.sumOf { it.length() } == store.totalBytes)
+        return "bytes=${store.totalBytes} ms=${SystemClock.elapsedRealtime() - started}"
+    }
+
+    private suspend fun phraseLatency(): String {
+        check(pictures.descriptionModel.states.value == ModelState.Ready) { "description model not ready" }
+        context.deleteDatabase(PHRASE_DATABASE)
+        var previous: DiagnosticSink? = null
+        previous = Diagnostics.install { area, message, error ->
+            Log.w(TAG, "$area: $message", error)
+            previous?.record(area, message, error)
+        }
+        return try {
+            measurePhrases()
+        } finally {
+            Diagnostics.install(previous ?: DiagnosticSink { _, _, _ -> })
+            context.deleteDatabase(PHRASE_DATABASE)
+        }
+    }
+
+    @OptIn(VisionCommit::class)
+    private suspend fun measurePhrases(): String {
+        val random = java.util.Random(LIKENESS_POSTS.toLong())
+        val model = pictures.descriptionModel.id
+        val posts = List(LIKENESS_POSTS) { fixturePost("phrase-$it", it % FIXTURES) }
+        val scope = LibraryScope("phrase", setOf(PHRASE_CODEX))
+        TheoriaRoomDatabase.create(context, PHRASE_DATABASE).closing { database ->
+            val codices = RoomCodexLikesRepository(database).apply { ensureCodex(PHRASE_CODEX, "Phrases") }
+            val vectors = RoomDescriptionVectorRepository(database)
+            posts.chunked(LIKENESS_CHUNK).forEach { chunk ->
+                codices.addItems(PHRASE_CODEX, chunk)
+                vectors.putDescriptions(chunk.map { DescriptionVector(it.id, model, PictureEmbedding.encode(FloatArray(PHRASE_DIMENSIONS) { random.nextGaussian().toFloat() })) })
+            }
+        }
+        val tags = phraseTags(posts, random)
+        val timings = mapOf("cold" to ArrayList<Long>(), "warm" to ArrayList(), "scoring" to ArrayList())
+        repeat(LIKENESS_OPENS) { open ->
+            TheoriaRoomDatabase.create(context, PHRASE_DATABASE).closing { database ->
+                val holderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+                val fixed = FloatArray(PHRASE_DIMENSIONS) { random.nextGaussian().toFloat() }
+                val searches = mapOf(
+                    "model" to LibraryDescriptionSearch(pictures.descriptionModel, RoomDescriptionVectorRepository(database), { tags }, holderScope),
+                    "scoring" to LibraryDescriptionSearch(pictures.descriptionModel, RoomDescriptionVectorRepository(database), { tags }, holderScope, openModel = { _, _ -> FixedPhrase(fixed) }),
+                )
+                try {
+                    repeat(PHRASES.size) { run ->
+                        val phrase = PHRASES[(run + open) % PHRASES.size]
+                        searches.forEach { (kind, search) ->
+                            val started = SystemClock.elapsedRealtime()
+                            val ranked = search.rank(phrase, scope)
+                            val ms = SystemClock.elapsedRealtime() - started
+                            check(ranked is PhraseRank.Ranked && ranked.notSearched == 0) { "$phrase gave $ranked" }
+                            timings.getValue(if (kind == "scoring") "scoring" else if (run == 0) "cold" else "warm") += ms
+                        }
+                    }
+                } finally {
+                    searches.values.forEach { it.release() }
+                    holderScope.cancel()
+                }
+            }
+        }
+        return "posts=$LIKENESS_POSTS " + timings.entries.joinToString(" ") { (kind, ms) -> "$kind=${ms.percentiles()}" }
+    }
+
     private suspend fun similar(): String {
         val likeness = pictures.likeness
         check(likeness.ready.value) { "model not ready" }
@@ -316,6 +401,21 @@ private fun storeVectors(database: TheoriaRoomDatabase, posts: List<Post>, rando
     }
 }
 
+private class FixedPhrase(private val vector: FloatArray) : ClipTextModel {
+    override fun embed(phrase: String): FloatArray = vector
+    override fun close() = Unit
+}
+
+private fun phraseTags(posts: List<Post>, random: java.util.Random): PredictedTagIndex {
+    val vocabulary = PHRASE_WORDS + List(PHRASE_VOCABULARY) { "tag_$it" }
+    val byPost = posts.associate { post ->
+        post.id to List(PHRASE_TAGS_PER_POST) {
+            PredictedTag(vocabulary[random.nextInt(vocabulary.size)], 0.35f + random.nextFloat() * 0.65f, PredictedTag.Kind.GENERAL)
+        }
+    }
+    return PredictedTagIndex(byPost, vocabulary.associate { normalizeMatchToken(it) to 0.001 })
+}
+
 private fun List<Long>.percentiles(): String = sorted().let { "p50=${it[(it.size - 1) / 2]}ms/p90=${it[(it.size - 1) * 9 / 10]}ms" }
 
 private fun videoUrl(file: String) = "${BuildConfig.VISION_MODEL_BASE_URL}fixtures/$file"
@@ -366,3 +466,13 @@ private const val LIKENESS_LIMIT = 120
 private const val LIKENESS_SHOWN = 10
 private const val POLL_MS = 250L
 private const val EMBEDDING_SIZE = 768
+
+private const val PHRASE_DATABASE = "phrase-acceptance.db"
+private const val PHRASE_CODEX = "phrase-acceptance"
+private const val PHRASE_DIMENSIONS = 512
+private const val PHRASE_VOCABULARY = 10_000
+private const val PHRASE_TAGS_PER_POST = 20
+private val PHRASE_WORDS = listOf("umbrella", "rain", "cat", "sofa", "sword", "holding_sword", "red_dress", "night", "city", "street")
+private val PHRASES = listOf(
+    "umbrella in the rain", "a cat sleeping on a sofa", "night city street", "girl holding a sword", "red dress",
+)
