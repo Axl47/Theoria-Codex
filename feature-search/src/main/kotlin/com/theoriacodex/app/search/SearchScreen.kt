@@ -116,13 +116,13 @@ fun SearchScreen(
     onNewPostsSeen?.let { SeenPostsEffect(gridState, newPostIds, it, covered = { composerOpen.value || chrome.showFilterSheet }) }
     SearchTabReselectEffect(state.restoration, gridState, onAction)
     val feed = rememberSearchFeed(state, related.state, fabRestoreState, marks, durations)
-    SearchPlayEffect(state, feed, onAction)
     val results by rememberUpdatedState(state.content.results)
     val serverFilters = state.query.serverFilters()
     val filterScroll = rememberFeedScrollSignal()
     LaunchedEffect(feed.animatedDurationFilterActive) { durations.onFilterChanged(feed.animatedDurationFilterActive) }
     DurationRouteEnvironmentEffect(gridState, durations.onEnvironmentChanged)
     val pageDemand = rememberSearchScrollAndPaging(state, feed, gridState, durations.resolveInBackground, onAction)
+    SearchPlayEffect(state, feed, pageDemand.showContinue, onAction)
     SearchScrollDismissEffect(gridState, chrome, inputFocus)
     val applyDraft = { chrome.applyDraft(inputFocus, onAction) }
     val filterActions = SearchFilterActions(state, fabRestoreState, rememberUpdatedState(serverFilters), onAction, onFabRestoreStateChange)

@@ -158,7 +158,7 @@ class SearchStateContractTest {
     }
 
     @Test
-    fun `Play opens the first visible result of its own request once, waits while hidden results leave more pages, and opens nothing when the request was replaced, never armed or found nothing`() {
+    fun `Play opens the first visible result of its own request once, waits while hidden results leave pages that load by themselves, and opens nothing when the request was replaced, never armed or found nothing`() {
         val first = post("first")
         val second = post("second")
         val done = SearchUiState(playRequestId = 7L, execution = SearchExecutionUiState(lastCompletedRequestId = 7L))
@@ -172,6 +172,8 @@ class SearchStateContractTest {
         val unarmed = play(SearchUiState())
         val empty = play(done, emptyList())
         val allHidden = play(done.copy(content = SearchContentUiState(canLoadMore = true)), emptyList())
+        val paused = SearchStateReducer.play(done.copy(content = SearchContentUiState(canLoadMore = true)), SearchAction.PlayResults(emptyList(), SearchVisibilityFilters(), pagingPaused = true))
+        val staleHidden = play(done.copy(playRequestId = 9L, content = SearchContentUiState(canLoadMore = true)), emptyList())
         val manual = SearchStateReducer.reduce(waiting, SearchAction.OpenResult(second.id, listOf(first, second), 0))
 
         val effect = played.effects.single() as SearchEffect.OpenViewer
@@ -184,6 +186,8 @@ class SearchStateContractTest {
         assertFalse((manual.effects.single() as SearchEffect.OpenViewer).startsChannel)
         assertEquals("hidden results with more pages keep the Play", 7L, allHidden.state.playRequestId)
         assertTrue(allHidden.effects.isEmpty())
+        assertEquals("paging that waits for Continue ends the Play", null, paused.state.playRequestId)
+        assertEquals("a Play whose request never completed ends even with more pages", null, staleHidden.state.playRequestId)
     }
 
     @Test

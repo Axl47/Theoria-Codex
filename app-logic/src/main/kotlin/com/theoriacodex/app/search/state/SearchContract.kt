@@ -287,7 +287,7 @@ sealed interface SearchAction {
         val sourceScope: SearchSourceScope = SearchSourceScope.fromQuery(query),
         val play: Boolean = false,
     ) : SearchAction
-    data class PlayResults(val visibleResults: List<Post>, val visibilityFilters: SearchVisibilityFilters) : SearchAction
+    data class PlayResults(val visibleResults: List<Post>, val visibilityFilters: SearchVisibilityFilters, val pagingPaused: Boolean = false) : SearchAction
     data object CancelPlay : SearchAction
     data class EditSavedSearch(
         val id: String,
