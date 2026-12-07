@@ -25,6 +25,7 @@ class ViewerChannelTapTest {
     private val owner = testViewerOwner()
 
     @Test fun `a tap on a running Channel stops it and leaves the controls showing (ADR 0259)`() {
+        installHangingLoader()
         owner.replaceSession(session("tap", listOf(post("a"), post("b"))))
         compose.setContent {
             val uiState by owner.state.collectAsState()

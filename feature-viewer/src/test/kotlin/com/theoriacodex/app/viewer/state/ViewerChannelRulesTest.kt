@@ -34,11 +34,12 @@ class ViewerChannelRulesTest {
         assertEquals(0, state.act(ViewerAction.AdvanceDue(state.visit - 1)).currentPageIndex)
     }
 
-    @Test fun `media that never gets ready is skipped after thirty seconds and a retry does not renew the time (ADR 0259)`() {
-        var state = channel(post("a", IMAGE), post("b", IMAGE))
-        val media = requireNotNull(state.currentMedia)
+    @Test fun `media that never gets ready is skipped thirty seconds after it was chosen, even after a moment of readiness (ADR 0259)`() {
+        var state = channel(post("a", GIF), post("b", IMAGE))
         now = 10_000L
-        state = state.act(ViewerAction.MediaFailed(identity, ViewerMediaError.Recoverable(media.key, "x"), media.loadGeneration)).act(ViewerAction.RetryMedia)
+        state = state.ready()
+        val media = requireNotNull(state.currentMedia)
+        state = state.act(ViewerAction.MediaReady(identity, media.key, media.loadGeneration, ready = false))
         assertEquals(ViewerDeadline(state.visit, 30_000L, ViewerDeadlineReason.NOT_READY), state.channelDeadline())
         now = 30_000L
         state = state.due()
@@ -163,14 +164,6 @@ class ViewerChannelRulesTest {
         assertFalse(stopped.act(series).controls.slideshow)
     }
 
-    @Test fun `a recovered clip plays again by itself`() {
-        var state = channel(post("a", GIF), post("b", IMAGE)).ready()
-        val media = requireNotNull(state.currentMedia)
-        state = state.act(ViewerAction.MediaFailed(identity, ViewerMediaError.Recoverable(media.key, "x"), media.loadGeneration))
-        assertFalse(state.controls.playback.playing)
-        assertTrue(state.ready().controls.playback.playing)
-    }
-
     private fun channel(vararg posts: Post): ViewerUiState {
         now = 0L
         return createViewerUiState(identity, posts.toList()).act(ViewerAction.SetSlideshow(true))
@@ -192,7 +185,7 @@ class ViewerChannelRulesTest {
 
     private fun ViewerUiState.fail(): ViewerUiState {
         val media = requireNotNull(currentMedia)
-        return act(ViewerAction.MediaFailed(identity, ViewerMediaError.Fatal(media.key, "x"), media.loadGeneration))
+        return act(ViewerAction.MediaFailed(identity, ViewerMediaError.Recoverable(media.key, "x"), media.loadGeneration))
     }
 
     private fun ViewerUiState.complete(looped: Boolean = false): ViewerUiState {

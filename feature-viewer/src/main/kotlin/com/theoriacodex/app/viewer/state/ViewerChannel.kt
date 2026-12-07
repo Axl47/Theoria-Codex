@@ -118,9 +118,9 @@ private fun ViewerUiState.settleChannel(nowMs: Long): ViewerUiState {
     if (!gateOpen) return this
     if (channel.finishedAtMs == null) {
         val resolutionFailed = currentPage?.resolution?.status == ViewerResolutionStatus.FAILED
-        val fatal = mediaError is ViewerMediaError.Fatal ||
+        val failed = mediaError != null ||
             resolutionFailed && currentPage?.resolution?.recoverable == false && currentMedia?.ready != true
-        return if (fatal) finishVisit(nowMs, failed = true, skipsPost = resolutionFailed || mediaError?.mediaKey == null) else this
+        return if (failed) finishVisit(nowMs, failed = true, skipsPost = resolutionFailed || mediaError?.mediaKey == null) else this
     }
     if (channel.failures >= VIEWER_CHANNEL_MAX_FAILURES) return stopChannel()
     advanceInQueue(skipsPost = channel.skipsPost)?.let { return it.state }

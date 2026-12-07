@@ -11,7 +11,6 @@ import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerAction
-import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.domain.model.ImageRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,6 +34,7 @@ class ViewerChannelLeakTest {
     private val shown = mutableStateOf(true)
 
     @Test fun `a Channel ends with the players it started with across advances, failures, swipes and Back (ADR 0259)`() {
+        installHangingLoader()
         val start = pool.activePlayerCount()
         val posts = listOf(video("a"), video("b"), post("still"), video("c"), video("d"))
         owner.replaceSession(session("channel", posts))
@@ -43,19 +43,14 @@ class ViewerChannelLeakTest {
             MaterialTheme { if (shown.value) ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
         }
         compose.runOnIdle { owner.onAction(ViewerAction.SetSlideshow(true)) }
-        awaitPlayers("the first video binds a player") { it > start }
-
-        compose.runOnIdle { failCurrent() }
-        awaitPost("b")
-        awaitPlayers("a failed post's player returns after the Channel moves on") { it <= start + 1 }
-
-        compose.runOnIdle { failCurrent() }
         awaitPost("still")
-        awaitPlayers("a still holds no player") { it == start }
+        assertTrue("two videos that cannot play are skipped by their own errors", owner.state.value.controls.slideshow)
+        awaitPlayers("the skipped videos' players return and a still holds none") { it == start }
 
+        compose.runOnIdle { owner.onAction(ViewerAction.SetSlideshow(false)) }
         compose.runOnIdle { owner.onAction(ViewerAction.SelectPage(3)) }
         awaitPost("c")
-        awaitPlayers("a swiped-to video binds one player") { it in (start + 1)..(start + 2) }
+        awaitPlayers("an opened video binds at most its own and a neighbour's player") { it in (start + 1)..(start + 2) }
 
         compose.runOnIdle { owner.onAction(ViewerAction.PrepareDismiss) }
         compose.runOnIdle { shown.value = false }
@@ -64,15 +59,8 @@ class ViewerChannelLeakTest {
         assertEquals(start, pool.activePlayerCount())
     }
 
-    private fun failCurrent() {
-        val state = owner.state.value
-        val media = requireNotNull(state.currentMedia)
-        owner.onAction(ViewerAction.MediaFailed(requireNotNull(state.session), ViewerMediaError.Fatal(media.key, "gone"), media.loadGeneration))
-    }
-
     private fun awaitPost(id: String) {
         compose.waitUntilSettled(5_000, "on $id") { owner.state.value.currentPage?.post?.id?.sourcePostId == id }
-        assertTrue(owner.state.value.controls.slideshow)
     }
 
     private fun awaitPlayers(description: String, condition: (Int) -> Boolean) {
