@@ -3,8 +3,11 @@ package com.theoriacodex.data.android.room
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
 import com.theoriacodex.data.repository.PartlyListedException
+import com.theoriacodex.data.repository.ProfileBackup
+import com.theoriacodex.data.repository.ProfileBackupCodec
 import com.theoriacodex.data.repository.SeriesUpdate
 import com.theoriacodex.data.repository.checkFollowed
 import com.theoriacodex.data.repository.switchSource
@@ -132,6 +135,34 @@ class SeriesMoveTest {
         assertTrue(repository.series(old.id)!!.followed)
         assertEquals(before, repository.entries(old.id))
         assertNull(repository.series(new.id))
+    }
+
+    @Test
+    fun `a seasonal anime restored from a backup, over episodes an earlier restore left without seasons, carries each episode's progress to the same season when it switches source (ADR 0256)`() = runTest {
+        val anime = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_1"), "/old"), "Show")
+        repository.store(anime, listOf("2", "1").map { season -> SeriesEntry("/s$season\n/e1", "Episode 1", 1f, season = "Season $season") })
+        repository.setFollowed(anime.id, true)
+        repository.recordProgress(anime.id, "/s1\n/e1", 100, 100)
+        repository.recordProgress(anime.id, "/s2\n/e1", 30, 100)
+        val codec = ProfileBackupCodec()
+        val backup = codec.encode(ProfileBackup(0L, AppSettings(), RoomProfileBackupStore(database).snapshot(includeRecents = false)))
+        val restoredDatabase = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), TheoriaRoomDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val restored = RoomSeriesRepository(restoredDatabase) { 200L }
+        restored.store(anime, listOf(SeriesEntry("/s2\n/e1", "Episode 1", 1f)))
+        RoomProfileBackupStore(restoredDatabase).merge(codec.decode(backup).library)
+        val listing = Listing("custom_aniyomi_2").apply {
+            chapters = listOf("2", "1").map { season -> SeriesEntry("/n$season\n/e1", "Episode 1", 1f, season = "Season $season") }
+        }
+        val destination = Series(SeriesId(listing.key, "/new"), "Show")
+
+        assertTrue(restored.switchSource(anime.id, listing, destination) {})
+
+        val moved = restored.entries(destination.id).associateBy { it.entry.address }
+        assertTrue(moved.getValue("/n1\n/e1").read)
+        assertFalse(moved.getValue("/n2\n/e1").read)
+        assertEquals(30L, moved.getValue("/n2\n/e1").position)
+        restoredDatabase.close()
     }
 
     @Test

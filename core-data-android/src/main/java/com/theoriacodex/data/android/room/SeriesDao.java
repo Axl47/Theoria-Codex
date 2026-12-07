@@ -140,11 +140,11 @@ public interface SeriesDao {
             + "last_read_at_epoch_ms = MAX(COALESCE(last_read_at_epoch_ms, :lastReadAt), COALESCE(:lastReadAt, last_read_at_epoch_ms)), "
             + "page_offset = CASE WHEN :lastPage > last_page THEN :pageOffset "
             + "WHEN :lastPage = last_page THEN MAX(COALESCE(page_offset, :pageOffset), COALESCE(:pageOffset, page_offset)) ELSE page_offset END, "
-            + "memo = COALESCE(memo, :memo) "
+            + "memo = COALESCE(memo, :memo), season = COALESCE(season, :season) "
             + "WHERE source = :source AND series_address = :seriesAddress AND address = :address")
     void mergeRestoredEntry(
             String source, String seriesAddress, String address, boolean read, long lastPage, Long pageCount, Long lastReadAt,
-            String memo, Float pageOffset);
+            String memo, Float pageOffset, String season);
 
     @Query("DELETE FROM series WHERE source = :source AND address = :address")
     void deleteSeries(String source, String address);

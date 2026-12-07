@@ -124,9 +124,9 @@ class RoomSeriesRepositoryTest {
         repository.setAllRead(id, read = false)
         assertNull(offset())
         repository.recordProgress(id, "/c/1", position = 2, length = 9, pageOffset = 0.3f)
-        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, null)
+        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, null, null)
         assertEquals(0.3f, offset())
-        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 5L, 9L, null, null, null)
+        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 5L, 9L, null, null, null, null)
         assertNull(offset())
     }
 
@@ -136,17 +136,17 @@ class RoomSeriesRepositoryTest {
         suspend fun offset() = repository.entries(id).single().pageOffset
 
         repository.recordProgress(id, "/c/1", position = 2, length = 9)
-        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, 0.3f)
+        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, 0.3f, null)
         assertEquals(0.3f, offset())
-        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, 0.2f)
+        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, 0.2f, null)
         assertEquals("The farther offset on the same page wins", 0.3f, offset())
-        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, null)
+        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, null, null)
         assertEquals("A backup without an offset keeps the device's", 0.3f, offset())
-        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, 0.8f)
+        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 2L, 9L, null, null, 0.8f, null)
         assertEquals("The farther offset on the same page wins", 0.8f, offset())
-        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 1L, 9L, null, null, 0.9f)
+        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 1L, 9L, null, null, 0.9f, null)
         assertEquals("An earlier page leaves it alone", 0.8f, offset())
-        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 6L, 9L, null, null, 0.5f)
+        database.seriesDao().mergeRestoredEntry(id.source.id, id.address, "/c/1", false, 6L, 9L, null, null, 0.5f, null)
         assertEquals(6L, repository.entries(id).single().position)
         assertEquals(0.5f, offset())
     }

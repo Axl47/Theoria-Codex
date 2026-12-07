@@ -458,7 +458,7 @@ class SeriesDownloadsTest {
     @Test fun `each menu choice picks its chapters oldest first, leaving out those already there`() {
         val entries = (9 downTo 1).mapIndexed { order, number -> chapter(number, order, read = number == 2) }
         val series = StoredSeries(Series(id, "Title"), lastOpenedEntry = "/c2")
-        fun pick(choice: DownloadChoice) = chaptersToDownload(choice, series, entries, present = setOf("/c4"))
+        fun pick(choice: DownloadChoice) = chaptersToDownload(choice, series, entries, setOf("/c4"), continueEntry(series, entries, setOf("/c4"))?.entry?.address)
 
         assertEquals(listOf("/c3", "/c5", "/c6", "/c7", "/c8"), pick(DownloadChoice.NEXT_UNREAD))
         assertEquals(listOf("/c1", "/c3", "/c5", "/c6", "/c7", "/c8", "/c9"), pick(DownloadChoice.ALL_UNREAD))
@@ -470,13 +470,14 @@ class SeriesDownloadsTest {
             StoredSeriesEntry(SeriesEntry("/c$name", "Ch. $name", number = name.take(1).toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0, read = name == "2a")
         }
         val series = StoredSeries(Series(id, "Title"), preferredGroup = "B")
-        fun pick(choice: DownloadChoice) = chaptersToDownload(choice, series, entries, present = setOf("/c3b"))
+        fun pick(choice: DownloadChoice) = chaptersToDownload(choice, series, entries, setOf("/c3b"), continueEntry(series, entries, setOf("/c3b"))?.entry?.address)
 
         assertEquals(listOf("/c1", "/c2b", "/c4b"), pick(DownloadChoice.ALL))
         assertEquals(listOf("/c1", "/c4b"), pick(DownloadChoice.ALL_UNREAD))
         assertEquals(listOf("/c1", "/c4b"), pick(DownloadChoice.NEXT_UNREAD))
         val partway = entries.map { if (it.entry.address == "/c2a") it.copy(read = false, position = 3) else it }
-        assertEquals(listOf("/c4b"), chaptersToDownload(DownloadChoice.NEXT_UNREAD, series, partway, present = setOf("/c3b", "/c2b")))
+        val there = setOf("/c3b", "/c2b")
+        assertEquals(listOf("/c4b"), chaptersToDownload(DownloadChoice.NEXT_UNREAD, series, partway, there, continueEntry(series, partway, there)?.entry?.address))
     }
 
     private fun chapter(number: Int, order: Int, read: Boolean = false) =
