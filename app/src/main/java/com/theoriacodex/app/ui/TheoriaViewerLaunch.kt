@@ -10,10 +10,10 @@ import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal data class FeedViewerLaunch(
@@ -88,15 +88,22 @@ internal fun TheoriaShell.openCodexViewer(
     openStaticViewer(visiblePosts, ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0), saveContext = true, filters)
 }
 
+internal class CodexChannel(
+    private val job: SoleJob,
+    private val members: suspend (String) -> List<Post>,
+    private val play: suspend (List<Post>, ViewerLaunchContext) -> Unit,
+) {
+    fun play(codexId: String, displayed: List<Post>?) = job.launchReplacing {
+        val posts = displayed ?: runCatchingPreservingCancellation { members(codexId) }.getOrDefault(emptyList())
+        if (posts.isNotEmpty()) play(posts, ViewerLaunchContext("codex:$codexId", 0, ViewerStreamSource.CODEX, 0))
+    }
+}
+
 internal fun TheoriaShell.playCodex(codexId: String, displayed: List<Post>?) {
     val origin = navController.currentBackStackEntry
-    channelStart.launchReplacing {
-        val posts = displayed ?: data.codexRepository.observeCodexPosts(codexId, savedCodexSort(codexId)).first()
-        if (posts.isEmpty()) return@launchReplacing
-        playChannel(posts, ViewerLaunchContext("codex:$codexId", 0, ViewerStreamSource.CODEX, 0)) {
-            navController.currentBackStackEntry === origin
-        }
-    }
+    CodexChannel(channelStart, codexMembers()::posts) { posts, context ->
+        playChannel(posts, context) { navController.currentBackStackEntry === origin }
+    }.play(codexId, displayed)
 }
 
 internal suspend fun TheoriaShell.playChannel(posts: List<Post>, context: ViewerLaunchContext, owns: () -> Boolean) {

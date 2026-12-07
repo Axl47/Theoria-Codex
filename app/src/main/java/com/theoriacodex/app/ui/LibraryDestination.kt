@@ -267,7 +267,7 @@ internal fun CodexLibraryDestination(
 private fun TheoriaShell.cleaningCopies(): (String, List<String>) -> Flow<Map<String, Set<PostId>>> =
     { targetId, comparisonIds -> observeCodexCleaningCopies(data.codexRepository, features.pictureLikeness, targetId, comparisonIds) }
 
-internal fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
+private fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
     feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
         ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
         ?: CodexSortMode.NEWEST_SAVED
