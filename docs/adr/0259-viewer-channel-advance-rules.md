@@ -36,5 +36,5 @@ A Channel never depends on a renderer to complete: every state has a deadline or
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChannelPictureInPictureTest.kt`: `picture-in-picture keeps a Channel running and the queue owned, whichever arrives first, and leaving the screen hides it (ADR 0259)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChannelBackTest.kt`: `starting a Back gesture stops the Channel, and cancelling it leaves the Channel stopped with the controls showing (ADR 0259)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChannelTapTest.kt`: `a tap on a running Channel stops it and leaves the controls showing (ADR 0259)`
-- `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerChannelJourneyTest.kt`: `aChannelCrossesStillsGifVideoAndWebpThenStopsAndEndsWithThePlayersItStartedWith_adr_0259`
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerChannelJourneyTest.kt`: `aChannelCrossesStillsGifVideoAndWebpSkipsABrokenImageThenStopsAndEndsWithThePlayersItStartedWith_adr_0259`
 - Left to prose: device callback order around pause and picture-in-picture, checked by the device journey's logs.
