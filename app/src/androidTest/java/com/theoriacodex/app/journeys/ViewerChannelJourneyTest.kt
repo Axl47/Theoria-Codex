@@ -26,7 +26,8 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
             GIF -> fixtureMedia("gif-$index.gif", "image/gif", twoFrameGif())
             VIDEO -> assetVideo("resume-clip.mp4", "video-$index")
             WEBP -> fixtureMedia("webp-$index.webp", "image/webp", twoFrameWebp())
-            BROKEN -> fixtureMedia("broken-$index.jpg", "image/jpeg", byteArrayOf(0, 1, 2, 3))
+            BROKEN -> fixtureMedia("broken-$index.jpg", "image/jpeg", byteArrayOf(0, 1, 2, 3)).copy(isAnimated = false)
+                .let { broken -> return post.copy(preview = broken, full = broken, media = listOf(broken)) }
             else -> return post.copy(preview = solidImage("still-$index", Color.HSVToColor(floatArrayOf(index * 40f, 0.6f, 0.9f))))
         }
         return post.copy(preview = solidImage("poster-$index", Color.MAGENTA), full = media, media = listOf(media))
