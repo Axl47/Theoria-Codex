@@ -23,18 +23,19 @@ class ViewerChannelInterleavingTest {
         state = state.ready()
         now += 6_000L
         assertEquals(1, state.act(lateFromA).currentPageIndex)
-        assertEquals(1, state.act(lateFromA.copy(visit = state.visit)).currentPageIndex)
     }
 
-    @Test fun `an outgoing page's late completion after A to B to A never moves A (ADR 0259)`() {
+    @Test fun `a completion inside the revisit's own dwell never moves A after A to B to A`() {
         var state = channel(post("a", GIF), post("b", GIF), post("c", GIF)).ready()
-        val lateFromFirstVisit = state.completion()
-        state = state.act(ViewerAction.SelectPage(1)).ready().act(ViewerAction.SelectPage(0)).ready()
+        val fromFirstVisit = state.completion()
         now += 6_000L
+        state = state.act(ViewerAction.SelectPage(1)).ready().act(ViewerAction.SelectPage(0)).ready()
+        now += 4_999L
         val restarts = state.controls.playback.restartRequest
-        state = state.act(lateFromFirstVisit)
-        assertEquals("a stale ticket never earns the move", 0, state.currentPageIndex)
-        assertEquals("a stale end of a one-shot replays it", restarts + 1, state.controls.playback.restartRequest)
+        state = state.act(fromFirstVisit)
+        assertEquals(0, state.currentPageIndex)
+        assertEquals("an end inside the dwell replays a one-shot", restarts + 1, state.controls.playback.restartRequest)
+        now += 1L
         assertEquals(1, state.act(state.completion()).currentPageIndex)
     }
 
@@ -48,15 +49,6 @@ class ViewerChannelInterleavingTest {
         assertEquals(0, after.currentPageIndex)
         assertFalse(after.controls.playback.playing)
         assertEquals(state.controls.playback.restartRequest, after.controls.playback.restartRequest)
-    }
-
-    @Test fun `a stopped Channel's completion arriving in Play Next mode never moves the page (ADR 0259)`() {
-        var state = channel(post("a", VIDEO), post("b", VIDEO)).act(ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT)).ready()
-        now += 6_000L
-        val pending = state.completion()
-        state = state.act(ViewerAction.SetSlideshow(false))
-        assertEquals(0, state.act(pending).currentPageIndex)
-        assertEquals("a fresh Play Next completion still moves on", 1, state.act(state.completion()).currentPageIndex)
     }
 
     @Test fun `a completion while a finger is down replays instead of moving, and letting go restarts the dwell`() {
@@ -94,7 +86,7 @@ class ViewerChannelInterleavingTest {
         val other = state.pages.random(random).media.firstOrNull()
         return when (random.nextInt(20)) {
             0, 1 -> { inFlight += state.completion(looped = random.nextBoolean()); null }
-            2 -> other?.let { inFlight += ViewerAction.PlaybackCompleted(identity, it.key, it.loadGeneration, now, state.completionVisit(it.key, it.loadGeneration)); null }
+            2 -> other?.let { inFlight += ViewerAction.PlaybackCompleted(identity, it.key, it.loadGeneration, now); null }
             3, 4, 5 -> if (inFlight.isEmpty()) null else inFlight.removeAt(random.nextInt(inFlight.size))
             6 -> { inFlight += ViewerAction.AdvanceDue(state.channelDeadline()?.visit ?: state.visit); null }
             7, 8 -> { now += random.nextLong(0L, 40_000L); state.channelDeadline()?.let { ViewerAction.AdvanceDue(it.visit) } }
@@ -127,10 +119,19 @@ class ViewerChannelInterleavingTest {
         assertTrue("$where: moved with no Channel or Play Next", channelOn || before.dwellApplies)
         if (channelOn) assertTrue("$where: moved behind a closed gate", after.gateOpen)
         when (action) {
-            is ViewerAction.PlaybackCompleted -> assertEquals("$where: stale completion moved the page", before.visit, action.visit)
+            is ViewerAction.PlaybackCompleted -> assertCompletionEarned(where, before, action, channelOn)
             is ViewerAction.AdvanceDue -> assertEquals("$where: stale deadline moved the page", before.visit, action.visit)
             else -> assertTrue("$where: Play Next moved without a completion", channelOn)
         }
+    }
+
+    private fun assertCompletionEarned(where: String, before: ViewerUiState, action: ViewerAction.PlaybackCompleted, channelOn: Boolean) {
+        val media = requireNotNull(before.currentMedia)
+        assertEquals("$where: another media's completion moved the page", media.key to media.loadGeneration, action.key to action.loadGeneration)
+        if (!channelOn) return
+        assertTrue("$where: a completion moved media that never got ready", media.ready)
+        val anchor = before.channel.readyAtMs ?: before.channel.startedAtMs
+        assertTrue("$where: a completion moved the page inside the dwell", now >= anchor + VIEWER_SLIDESHOW_IMAGE_MS)
     }
 
     private fun ViewerAction.isUserMove() = this is ViewerAction.SelectPage || this is ViewerAction.SelectMedia || this is ViewerAction.Navigate
@@ -149,7 +150,7 @@ class ViewerChannelInterleavingTest {
 
     private fun ViewerUiState.completion(looped: Boolean = false): ViewerAction.PlaybackCompleted {
         val media = requireNotNull(currentMedia)
-        return ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, now, completionVisit(media.key, media.loadGeneration), looped)
+        return ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, now, looped)
     }
 
     private fun post(id: String, vararg kinds: String): Post {

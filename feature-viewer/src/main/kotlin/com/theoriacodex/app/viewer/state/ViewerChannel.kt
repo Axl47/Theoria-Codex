@@ -30,9 +30,6 @@ data class ViewerDeadline(val visit: Long, val atMs: Long, val reason: ViewerDea
 internal val ViewerUiState.gateOpen: Boolean
     get() = blockers.isEmpty() && controls.panel == null && !overview.visible
 
-internal fun ViewerUiState.completionVisit(key: ViewerMediaKey, generation: Long): Long =
-    if (currentMedia?.key == key && currentMedia?.loadGeneration == generation) visit else -1L
-
 internal fun ViewerUiState.channelDeadline(): ViewerDeadline? {
     if (!controls.slideshow || !gateOpen) return null
     val media = currentMedia ?: return null
@@ -61,7 +58,7 @@ internal fun ViewerUiState.advanceDue(action: ViewerAction.AdvanceDue, nowMs: Lo
 internal fun ViewerUiState.completeChannelPlayback(action: ViewerAction.PlaybackCompleted, nowMs: Long): ViewerUiState {
     if (!controls.playback.playing) return this
     val replayed = if (action.looped) this else restartPlayback()
-    if (action.visit != visit || !gateOpen || channel.finishedAtMs != null) return replayed
+    if (currentMedia?.ready != true || !gateOpen || channel.finishedAtMs != null) return replayed
     val anchor = channel.readyAtMs ?: channel.startedAtMs
     return if (nowMs < anchor + VIEWER_SLIDESHOW_IMAGE_MS) replayed else replayed.finishVisit(nowMs, failed = false)
 }

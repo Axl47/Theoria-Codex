@@ -93,7 +93,7 @@ class ViewerClipDwellTest {
 
     private fun ViewerUiState.complete(atMs: Long, looped: Boolean = false): ViewerUiState {
         val media = requireNotNull(currentMedia)
-        val completed = act(ViewerAction.PlaybackCompleted(this@ViewerClipDwellTest.session, media.key, media.loadGeneration, atMs, visit, looped))
+        val completed = act(ViewerAction.PlaybackCompleted(this@ViewerClipDwellTest.session, media.key, media.loadGeneration, atMs, looped))
         return if (completed.currentPageIndex == currentPageIndex) completed else completed.ready().act(ViewerAction.Play)
     }
 

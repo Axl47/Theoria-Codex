@@ -272,7 +272,7 @@ class ViewerLevelGesturesTest {
             if (video) "video/mp4" else "image/jpeg")
         val post = testPost(full = media, media = listOf(media))
         val key = ViewerMediaKey(post.id, 0)
-        val events = viewerRendererEvents(null, key, 0L, {}, {}, {}, visit = { -1L })
+        val events = viewerRendererEvents(null, key, 0L, {}, {}, {})
         val positions = ViewerVideoPositions()
         val imageSession = ViewerImageSession()
         compose.setContent {

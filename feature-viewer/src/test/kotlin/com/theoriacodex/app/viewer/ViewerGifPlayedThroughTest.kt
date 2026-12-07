@@ -32,7 +32,6 @@ import com.theoriacodex.app.viewer.ViewerOwnerTestData.image
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerAction
-import com.theoriacodex.app.viewer.state.completionVisit
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.loopsPlayback
 import com.theoriacodex.domain.model.SourceKey
@@ -229,7 +228,7 @@ class ViewerGifPlayedThroughTest {
         compose.setContent {
             val ui by owner.state.collectAsState()
             val events = viewerRendererEvents(
-                session = ui.session, key = mediaKey, generation = 0L, visit = { owner.state.value.completionVisit(mediaKey, 0L) },
+                session = ui.session, key = mediaKey, generation = 0L,
                 onAction = { action ->
                     if (action is ViewerAction.PlaybackCompleted) {
                         completions += action

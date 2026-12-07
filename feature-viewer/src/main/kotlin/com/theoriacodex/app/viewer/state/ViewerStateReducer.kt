@@ -492,7 +492,7 @@ private fun ViewerUiState.completePlayback(action: ViewerAction.PlaybackComplete
     if (controls.slideshow) return ViewerReduction(completeChannelPlayback(action, nowMs))
     if (!controls.playback.playing) return ViewerReduction(this)
     if (controls.playbackMode == ViewerPlaybackMode.NEXT) {
-        if (action.visit != visit || restartsAtEnd(controls.dwell.elapsed(action.atMs))) {
+        if (restartsAtEnd(controls.dwell.elapsed(action.atMs))) {
             return ViewerReduction(if (action.looped) this else restartPlayback())
         }
         advanceInQueue()?.let { return it }

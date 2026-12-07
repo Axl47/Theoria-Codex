@@ -53,7 +53,7 @@ class ViewerClipStateTest {
         val autoplay = reduceViewerState(opened, ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT)).state
         val started = reduceViewerState(autoplay, ViewerAction.StartClip).state
 
-        val looped = reduceViewerState(started, ViewerAction.PlaybackCompleted(identity, checkNotNull(started.currentMedia).key, 0L, 0L, started.visit, looped = true)).state
+        val looped = reduceViewerState(started, ViewerAction.PlaybackCompleted(identity, checkNotNull(started.currentMedia).key, 0L, 0L, looped = true)).state
 
         assertEquals(0, looped.currentPageIndex)
         assertNotNull(looped.controls.clip)

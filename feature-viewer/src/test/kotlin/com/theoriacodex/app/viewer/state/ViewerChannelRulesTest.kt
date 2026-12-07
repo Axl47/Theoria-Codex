@@ -197,7 +197,7 @@ class ViewerChannelRulesTest {
 
     private fun ViewerUiState.complete(looped: Boolean = false): ViewerUiState {
         val media = requireNotNull(currentMedia)
-        return act(ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, now, completionVisit(media.key, media.loadGeneration), looped))
+        return act(ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, now, looped))
     }
 
     private fun post(id: String, vararg kinds: String): Post {

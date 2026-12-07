@@ -87,7 +87,6 @@ class ViewerRendererContractTest {
             requireNotNull(state.currentMedia).loadGeneration,
             onAction = { state = reduceViewerState(state, it).state },
             nowMs = { 0L },
-            visit = { state.visit },
             onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
         )
         val old = events()

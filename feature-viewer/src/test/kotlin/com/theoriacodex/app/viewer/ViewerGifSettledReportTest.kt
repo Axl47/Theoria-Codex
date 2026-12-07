@@ -27,7 +27,6 @@ import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.queue
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
-import com.theoriacodex.app.viewer.state.completionVisit
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.model.SourceKey
@@ -182,7 +181,7 @@ class ViewerGifSettledReportTest {
         compose.setContent {
             val ui by owner.state.collectAsState()
             val events = viewerRendererEvents(
-                session = ui.session, key = mediaKeys()[0], generation = 0L, onAction = owner::onAction, visit = { owner.state.value.completionVisit(mediaKeys()[0], 0L) },
+                session = ui.session, key = mediaKeys()[0], generation = 0L, onAction = owner::onAction,
                 onTimelineInteractionActiveChanged = {}, onDurationKnown = { durations += it },
             )
             val controls = ViewerRendererControls(
