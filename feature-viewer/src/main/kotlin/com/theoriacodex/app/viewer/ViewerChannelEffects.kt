@@ -29,9 +29,10 @@ internal fun ViewerChannelEffects(uiState: ViewerUiState, screen: ViewerScreenSt
         screen.channelDeadline = deadline
     }
     val owner = LocalLifecycleOwner.current
+    val pictureInPicture by rememberUpdatedState(inPictureInPicture)
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) dispatch(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true))
+            if (event == Lifecycle.Event.ON_PAUSE && !pictureInPicture) dispatch(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true))
         }
         owner.lifecycle.addObserver(observer)
         onDispose {
@@ -39,10 +40,10 @@ internal fun ViewerChannelEffects(uiState: ViewerUiState, screen: ViewerScreenSt
             dispatch(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true))
         }
     }
-    val shown = owner.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED) && !inPictureInPicture
-    LaunchedEffect(shown) {
-        if (shown) withFrameNanos { }
-        dispatch(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = !shown))
+    val lifecycleState = owner.lifecycle.currentStateAsState().value
+    LaunchedEffect(lifecycleState, inPictureInPicture) {
+        if (lifecycleState.shows(inPictureInPicture)) withFrameNanos { }
+        dispatch(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = !owner.lifecycle.currentState.shows(pictureInPicture)))
     }
     LaunchedEffect(deadline) {
         if (deadline == null) return@LaunchedEffect
@@ -57,3 +58,6 @@ internal fun ViewerChannelEffects(uiState: ViewerUiState, screen: ViewerScreenSt
         }
     }
 }
+
+private fun Lifecycle.State.shows(pictureInPicture: Boolean): Boolean =
+    isAtLeast(Lifecycle.State.RESUMED) || pictureInPicture && isAtLeast(Lifecycle.State.STARTED)
