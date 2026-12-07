@@ -25,13 +25,17 @@ search, about half of it reading and scoring the vectors.
   request, and nothing is retried or reported to Diagnostics. Any other failure is "Download failed.".
 - **Shared lifecycle.** Both models share `VisualModelStore`. Delete and reject run under the store's lock:
   state leaves Ready first, the installation's folder is moved aside so a restart cannot find it, then
-  `onDeleted` clears the model's rows, then the moved files go (start-up sweeps any left behind). Commits
+  `onDeleted` clears the model's rows, then the moved files go (start-up sweeps any left behind). Once
+  started, a removal finishes even if its caller is cancelled. A process that dies before the folder moves
+  restarts with the model installed and its rows intact, as if no removal began; damaged files are caught
+  again by the next load failure. One that dies after the move restarts with the model absent, and start-up
+  clears that model's rows (the tagger's and the description vectors alike). Commits
   check Ready under their own lock, so a batch finishing after a delete writes nothing. They do not check
   which installation started the batch: rows carry the model id, and every installation of one id holds the
   same pinned bytes, so a batch from an earlier installation writes what the current one would. A load failure
   re-hashes the installed files once per installation: files that no longer match their pins are removed
   along with their rows (Failed, mismatch); files that still match are kept, and the job tries again later with
-  its backoff.
+  its backoff. A check that cannot read the files keeps them and checks again on the next load failure.
 - **Failures.** A failure is classified by where it is thrown, not by when. Preparing the input (decoding,
   scaling and normalising a picture, or tokenising a phrase) runs before the model and throws
   `InputUnreadable`: that picture is stored as unreadable and that phrase answers Failed. Any throw inside
@@ -53,8 +57,8 @@ search, about half of it reading and scoring the vectors.
   `shown` posts remain (2% of the searched posts, between 50 and 300). Equal scores keep Library order.
 - **UI.** Only when the model is ready does the tag sheet offer the typed text as a description search, by the
   keyboard's Search action or a chip; a blank field's Search action just closes the sheet. The applied phrase replaces the sort chip and hides Save, because a Smart
-  Codex rule cannot hold a phrase. The header adds how many posts were not searched yet. The phrase lives only
-  in the screen's saved state, capped at 300 characters. Applying or clearing a phrase bumps a revision kept beside it, and a result under a new revision scrolls the list to its top once; a restored phrase keeps its revision and its place. A result is dropped as soon as the model stops being ready, and the list says
+  Codex rule cannot hold a phrase. Once a result has settled, the header adds how many posts were not searched yet. The phrase lives only
+  in the screen's saved state, capped at 300 characters. Applying or clearing a phrase bumps a revision kept beside it, and posts are ranked off the main thread before the feed sees them, and the feed receives only the ranked list, so the Library's own filters and tag options still read the whole Library. While a phrase is ranking, or a replaced phrase has no result yet, the grid shows loading, never the previous cards, and the header shows the Library total ("N posts") instead of a filtered count. A result under a new revision scrolls the list to its top once, only after its ranked list is ready; a restored phrase keeps its revision and its place. A result is dropped as soon as the model stops being ready, and the list says
   the model isn't downloaded.
 
 ## Consequences
@@ -76,7 +80,7 @@ Settings again, and until then Library search works without description search.
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/tags/PhraseTags.kt`: `PhraseTags`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/vision/DescriptionSearch.kt`: `DescriptionSearch`, `PhraseRank`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomDescriptionVectorRepository.kt`: `RoomDescriptionVectorRepository`
-- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/PhraseSearch.kt`: `PhraseSearch`, `PhraseOrder`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/PhraseSearch.kt`: `PhraseSearch`, `rememberRankedPosts`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailScreen.kt`: `CodexPostFilter`
 - `app/src/main/java/com/theoriacodex/app/settings/PictureTagsEntry.kt`: `ModelGroup`
 - `app/src/main/java/com/theoriacodex/app/ui/DescriptionSearchViewModel.kt`: `DescriptionSearchViewModel`
@@ -86,11 +90,12 @@ Settings again, and until then Library search works without description search.
 - `app/src/test/java/com/theoriacodex/app/settings/DescriptionModelUnpublishedTest.kt`: `while the model is unpublished nothing is asked for until a tap, and each tap asks once and says it is not available yet (ADR 0261)`
 - `app/src/test/java/com/theoriacodex/app/settings/DescriptionModelUnpublishedTest.kt`: `a phrase restored without the model shows as not downloaded and never reaches the index (ADR 0261)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/PhraseSearchTest.kt`: `without the model the field and list are today's (ADR 0261)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/PhraseSearchTest.kt`: `filters apply to every match in match order before the cap, ties keeping Library order (ADR 0261)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/PhraseSearchTest.kt`: `the cap applies to every filtered match in ranked order, ties keeping Library order (ADR 0261)`, `a new phrase never shows the previous phrase's cards while it ranks (ADR 0261)`, `the header shows the Library total, never 0 of N, until the ranking is ready (ADR 0261)`, `the animated-duration reveal follows the ranked order (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/DescriptionRankingTest.kt`: `posts below the floor never show, a matching tag outranks a closer picture, and equal pictures score only by tags (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/DescriptionIndexTest.kt`: `a batch finishing after the model was deleted writes nothing, and the rows are gone (ADR 0261)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PictureTaggerTest.kt`: `installed files that no longer match their pins are removed with the model's rows instead of retried (ADR 0261)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PictureTaggerTest.kt`: `installed files that no longer match their pins are removed with the model's rows instead of retried (ADR 0261)`, `a removal ended by process death keeps model and rows before the rename, and start-up removes both after it (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryVisionBackfillTest.kt`: `a picture the model cannot read is Unanalysable, and a failure inside the model run stores nothing for a later run (ADR 0097, 0261)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/VisualModelStoreTest.kt`: `files that cannot be read for the check are kept and checked again on the next failure (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/ModelHolderTest.kt`: `any failure inside the model run closes it and is model-wide, and the next use opens a fresh one (ADR 0261)`, `an input that cannot be prepared reaches the caller as unreadable and keeps the model open (ADR 0261)`
 - `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/PicturePreprocessorTest.kt`: `a transparent picture reads the same whatever was drawn before it (ADR 0261)`
 - `app/src/test/java/com/theoriacodex/app/ui/DescriptionSearchViewModelTest.kt`: `a phrase replaced while ranking never shows the old result (ADR 0261)`, `deleting the model while ranking shows not downloaded at once (ADR 0261)`, `applying the same phrase again ranks it again as a new result (ADR 0261)`, `a phrase restored after the process ended ranks again under its old revision, so the list keeps its place (ADR 0261)`, `a ranking that throws shows search failed (ADR 0261)`

@@ -4,12 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.LibrarySearchHeader
 import com.theoriacodex.app.codex.PhraseSearch
+import com.theoriacodex.app.codex.rememberRankedPosts
 import com.theoriacodex.app.viewer.BenchMediaServer
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomDescriptionVectorRepository
@@ -87,8 +90,10 @@ class DescriptionSearchDeviceTest {
 
         assertEquals(listOf("red", "blue"), ranked.map { top(it as PhraseRank.Ranked) })
         assertEquals(0, (ranked.first() as PhraseRank.Ranked).notSearched)
+        val phrase = PhraseSearch(true, "red fabric", ranked.first(), {}, {})
         compose.setContent {
             MaterialTheme {
+                val feedPosts = rememberRankedPosts(posts, phrase)
                 CodexDetailScreen(
                     codexId = "library:description-device-test",
                     codexName = "Library",
@@ -100,14 +105,15 @@ class DescriptionSearchDeviceTest {
                     onRemovePosts = {},
                     onSavePostToDevice = {},
                     onBack = {},
-                    customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.size, 0) {} },
+                    customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.size, feedPosts != null, 0) {} },
                     usageSorts = false,
-                    phraseSearch = PhraseSearch(true, "red fabric", ranked.first(), {}, {}),
+                    phraseSearch = phrase,
+                    feedPosts = feedPosts,
                 )
             }
         }
-        compose.onNodeWithText("1 of 3 posts").assertExists()
-        compose.onNodeWithText("red fabric").assertExists()
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText("1 of 3 posts").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Remove description search: red fabric").assertExists()
     }
 
     private fun top(ranked: PhraseRank.Ranked): String = ranked.scores.maxBy { it.value }.key.sourcePostId

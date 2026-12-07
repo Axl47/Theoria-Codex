@@ -12,6 +12,7 @@ import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.LibrarySearchHeader
 import com.theoriacodex.app.codex.PhraseSearch
+import com.theoriacodex.app.codex.rememberRankedPosts
 import com.theoriacodex.app.vision.libraryScope
 import androidx.compose.runtime.remember
 import androidx.lifecycle.createSavedStateHandle
@@ -74,10 +75,11 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
     val available by shell.sources.availableSources.collectAsStateWithLifecycle()
     val tagSheet = entry.codexTagSheetRequest()
     val phraseSearch = rememberPhraseSearch(shell, profileId)
+    val feedPosts = rememberRankedPosts(posts.orEmpty(), phraseSearch)
     CodexDetailScreen(
         codexId = libraryId,
         codexName = "Library",
-        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size, phraseSearch.notSearched) { shell.navController.popBackStack() } },
+        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size, feedPosts != null, phraseSearch.notSearched) { shell.navController.popBackStack() } },
         loading = posts == null,
         posts = posts.orEmpty(),
         sortMode = sortMode,
@@ -103,6 +105,7 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
         usageSorts = false,
         smartEntries = rememberSmartCodexEntries(shell, profileId, offerSave = true, fabRestoreState),
         phraseSearch = phraseSearch,
+        feedPosts = feedPosts,
     )
 }
 

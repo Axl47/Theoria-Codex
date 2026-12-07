@@ -2,7 +2,6 @@ package com.theoriacodex.app.search
 
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.media.DurationFilterMetadata
-import com.theoriacodex.app.ui.components.FeedPostFilter
 import com.theoriacodex.app.ui.components.FeedTraceSections
 import com.theoriacodex.app.ui.components.ListFrame
 import com.theoriacodex.app.ui.components.RetainedFrames
@@ -16,22 +15,20 @@ import com.theoriacodex.domain.model.PostId
 fun rememberCarriedFilter(
     posts: List<Post>,
     durations: DurationFilterMetadata,
-    filter: FeedPostFilter,
+    vararg inputs: Any?,
     retainKey: String,
-): CarriedPosts {
+    filter: (candidates: List<Post>, known: Map<PostId, Long>) -> List<Post>,
+): List<Post> {
     val known = durations.knownDurationMsByPostId
-    val pass = { candidates: List<Post> -> filter.filter(candidates, known) }
+    val pass = { candidates: List<Post> -> filter(candidates, known) }
     val durationsKey = if (posts === durations.presentedPosts) durations.presentedDurationsKey else known
-    val carried = rememberComputedOffMain(
-        posts, filter, durationsKey, section = FeedTraceSections.FILTER, retainKey = FilteredFrames.at(retainKey),
-        extend = { previous: ListFrame<Post, FilteredPosts> -> extendFiltered(previous, posts, known, pass) }.takeIf { filter.incremental },
-    ) { FilteredPosts(pass(posts), known, filter) }
-    return CarriedPosts(carried.visible, carried.filter == filter)
+    return rememberComputedOffMain(
+        posts, *inputs, durationsKey, section = FeedTraceSections.FILTER, retainKey = FilteredFrames.at(retainKey),
+        extend = { previous -> extendFiltered(previous, posts, known, pass) },
+    ) { FilteredPosts(pass(posts), known) }.visible
 }
 
-class CarriedPosts(val visible: List<Post>, val current: Boolean)
-
-internal class FilteredPosts(val visible: List<Post>, val durations: Map<PostId, Long>, val filter: FeedPostFilter? = null)
+internal class FilteredPosts(val visible: List<Post>, val durations: Map<PostId, Long>)
 
 private val FilteredFrames = RetainedFrames<Post, FilteredPosts>()
 
@@ -43,7 +40,7 @@ internal fun extendFiltered(
 ): FilteredPosts? {
     val shown = previous.value.visible
     if (durations === previous.value.durations) {
-        return posts.appendedTo(previous.list)?.let { FilteredPosts(shown + filter(it), durations, previous.value.filter) }
+        return posts.appendedTo(previous.list)?.let { FilteredPosts(shown + filter(it), durations) }
     }
     var nextShown = 0
     val appended = posts.appendedAfterRemovals(previous.list) { post, kept ->
@@ -51,6 +48,6 @@ internal fun extendFiltered(
         if (wasShown) nextShown++
         if (kept) durations[post.id] == previous.value.durations[post.id] else !wasShown
     } ?: return null
-    return FilteredPosts(shown + filter(appended), durations, previous.value.filter)
+    return FilteredPosts(shown + filter(appended), durations)
 }
 

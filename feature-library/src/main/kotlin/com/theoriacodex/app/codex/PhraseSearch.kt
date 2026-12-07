@@ -16,13 +16,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.vision.PhraseRank
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import com.theoriacodex.app.ui.components.LocalFeedComputationContext
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 
 class PhraseSearch(
@@ -34,10 +36,9 @@ class PhraseSearch(
     val revision: Int = 0,
 ) {
     internal val applied: Boolean get() = phrase != null
-    internal val ranking: Boolean get() = applied && result == null
-
-    internal fun waiting(current: Boolean): Boolean = ranking || (applied && !current)
-    val notSearched: Int get() = (result as? PhraseRank.Ranked)?.notSearched.takeIf { applied } ?: 0
+    internal val ranked: PhraseRank.Ranked? get() = (result as? PhraseRank.Ranked).takeIf { applied }
+    internal val shown: Int? get() = ranked?.shown
+    val notSearched: Int get() = ranked?.notSearched ?: 0
 
     internal val emptyMessage: String? get() = when (result.takeIf { applied }) {
         null -> null
@@ -45,20 +46,35 @@ class PhraseSearch(
         PhraseRank.Failed -> "Search failed."
         PhraseRank.Unavailable -> "Description search isn't downloaded."
     }
-
-    internal val order: PhraseOrder? get() = if (!applied) null else (result as? PhraseRank.Ranked)
-        ?.let { PhraseOrder(it.scores, it.shown) } ?: PhraseOrder(emptyMap(), 0)
 }
 
-internal data class PhraseOrder(val scores: Map<PostId, Float>, val shown: Int) {
-    fun rank(posts: List<Post>): List<Post> = posts.filter { it.id in scores }.sortedByDescending { scores.getValue(it.id) }
+private class RankedFor(val result: PhraseRank.Ranked, val revision: Int, val posts: List<Post>)
+
+@Composable
+fun rememberRankedPosts(posts: List<Post>, phraseSearch: PhraseSearch): List<Post>? {
+    val ranked = phraseSearch.ranked
+    val revision = phraseSearch.revision
+    val background = LocalFeedComputationContext.current
+    val computed by produceState<RankedFor?>(null, posts, ranked, revision) {
+        val current = ranked ?: return@produceState
+        val order = withContext(background) {
+            posts.filter { it.id in current.scores }.sortedByDescending { current.scores.getValue(it.id) }
+        }
+        value = RankedFor(current, revision, order)
+    }
+    return when {
+        !phraseSearch.applied -> posts
+        phraseSearch.result == null -> null
+        ranked == null -> emptyList()
+        else -> computed?.takeIf { it.result === ranked && it.revision == revision }?.posts
+    }
 }
 
 @Composable
-internal fun PhraseScrollEffect(revision: Int, current: Boolean, grid: LazyStaggeredGridState) {
+internal fun PhraseScrollEffect(revision: Int, ready: Boolean, grid: LazyStaggeredGridState) {
     var scrolledFor by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(revision, current) {
-        if (!current || revision == scrolledFor) return@LaunchedEffect
+    LaunchedEffect(revision, ready) {
+        if (!ready || revision == scrolledFor) return@LaunchedEffect
         grid.scrollToItem(0)
         scrolledFor = revision
     }
