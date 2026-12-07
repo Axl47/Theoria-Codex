@@ -1,7 +1,6 @@
 package com.theoriacodex.app.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -15,11 +14,11 @@ import com.theoriacodex.app.codex.CodexSmartMode
 import com.theoriacodex.app.codex.CodexUndoAnchors
 import com.theoriacodex.app.codex.SmartCodexEntries
 import com.theoriacodex.app.codex.SmartCodexMembersState
-import com.theoriacodex.app.codex.SmartRuleEdits
+import com.theoriacodex.app.codex.readableSmartRule
 import com.theoriacodex.app.codex.rememberLibraryPosts
 import com.theoriacodex.app.codex.rememberSmartCodexMembers
 import com.theoriacodex.app.codex.rememberSortedCodexPosts
-import com.theoriacodex.app.codex.smartFiltersEdit
+import com.theoriacodex.app.codex.smartFilterEdits
 import com.theoriacodex.app.codex.smartViewState
 import com.theoriacodex.app.codex.withSmartRule
 import com.theoriacodex.app.media.MediaDurationRouteViewModel
@@ -38,6 +37,8 @@ import com.theoriacodex.domain.model.SmartRuleEdit
 import com.theoriacodex.data.repository.CodexSortMode
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Composable
 internal fun SmartCodexDestination(shell: TheoriaShell, entry: NavBackStackEntry, codexId: String) {
@@ -94,7 +95,7 @@ private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, cod
         onBack = { shell.navController.popBackStack() },
         fabRestoreState = view.withSmartRule(rule),
         onFabRestoreStateChange = { updated ->
-            rule?.let { current -> updated.smartFiltersEdit(current)?.let(onEdit) }
+            rule?.let { current -> updated.smartFilterEdits(current).forEach(onEdit) }
             shell.feedFabRestoreRegistry.update(fabContext, updated.smartViewState())
         },
         onSearchSites = shell::searchFromCodex,
@@ -132,13 +133,13 @@ private class SmartRuleState(val lookup: SmartLookup?, val rule: SmartCodexRule?
 private fun rememberSmartRule(shell: TheoriaShell, codexId: String): SmartRuleState {
     val repository = shell.data.codexRepository
     val lookup by remember(codexId) { repository.observeCodex(codexId).map(::SmartLookup) }.collectAsStateWithLifecycle(null)
-    val stored = lookup?.codex?.smartRule
-    val latest by rememberUpdatedState(stored)
-    val edits = remember(codexId) { SmartRuleEdits { latest } }
-    LaunchedEffect(edits, stored) { edits.retire() }
-    return SmartRuleState(lookup, edits.shown(stored)) { edit ->
+    val writes = remember(codexId) { Mutex() }
+    return SmartRuleState(lookup, lookup?.codex?.readableSmartRule) { edit ->
         shell.scope.launch {
-            if (!edits.send(edit) { repository.editSmartRule(codexId, it) }) shell.toast("Could not update Smart Codex")
+            val written = writes.withLock {
+                runCatchingPreservingCancellation { repository.editSmartRule(codexId, edit) }.getOrDefault(false)
+            }
+            if (!written) shell.toast("Could not update Smart Codex")
         }
     }
 }

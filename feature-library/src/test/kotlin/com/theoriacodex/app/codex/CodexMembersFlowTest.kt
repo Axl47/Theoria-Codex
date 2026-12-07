@@ -146,10 +146,11 @@ class CodexMembersFlowTest {
     private fun keysOf(post: Post): Set<String> =
         (libraryEvidence(post, aliases.value::creatorKey) + predicted.value[post.id]?.let(::libraryPictureEvidence).orEmpty()).mapTo(HashSet()) { it.first }
 
-    private fun randomEdit(random: Random): SmartRuleEdit = when (random.nextInt(4)) {
+    private fun randomEdit(random: Random): SmartRuleEdit = when (random.nextInt(5)) {
         0 -> SmartRuleEdit.AddTag(normalizeMatchToken(vocabulary.random(random)))
         1 -> SmartRuleEdit.RemoveTag(normalizeMatchToken(vocabulary.random(random)))
-        2 -> SmartRuleEdit.SetFilters(random.nextBoolean(), sources.random(random).takeIf { random.nextBoolean() }, CodexLanguageFilter.ANY, false)
+        2 -> SmartRuleEdit.SetAnimatedOnly(random.nextBoolean())
+        3 -> SmartRuleEdit.SetSource(sources.random(random).takeIf { random.nextBoolean() })
         else -> SmartRuleEdit.RemoveLookAlike
     }
 
