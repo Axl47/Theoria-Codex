@@ -62,22 +62,40 @@ internal fun List<PostId>.withQueue(state: ViewerUiState, currentId: PostId?): L
     val played = state.queue.played.filterNot { it.postId in pending }
     val moved = pending.toSet() + played.map { it.postId }
     if (moved.isEmpty()) return this
-    val order = filterNot { it in moved }.toMutableList()
-    val unplaced = played.toMutableList()
-    order.place(unplaced)
-    if (currentId != null && currentId !in order) order.add(currentId)
-    val currentAt = order.indexOf(currentId)
-    if (currentAt >= 0) order.addAll(currentAt + 1, pending.filterNot { it == currentId })
-    order.place(unplaced)
-    return order.distinct()
+    val queued = if (currentId == null) emptyList() else listOf(currentId) + pending.filterNot { it == currentId }
+    val upNext = queued.zipWithNext { follows, postId -> ViewerPlayedEntry(postId, follows, anchor = null) }
+    val slots = map { ViewerSlot(it, held = it in moved) }.toMutableList()
+    slots.place((played + upNext).toMutableList(), currentId)
+    return slots.filterNot { it.held }.map { it.id }.distinct()
 }
 
-private fun MutableList<PostId>.place(entries: MutableList<ViewerPlayedEntry>) {
-    do {
-        val placed = entries.filter { entry ->
-            val at = indexOf(entry.follows).takeIf { it >= 0 } ?: entry.anchor?.let(::indexOf)?.takeIf { it >= 0 }
-            at?.let { add(it + 1, entry.postId) } != null
-        }
-        entries -= placed.toSet()
-    } while (placed.isNotEmpty())
+private class ViewerSlot(val id: PostId, val held: Boolean)
+
+private fun MutableList<ViewerSlot>.place(entries: MutableList<ViewerPlayedEntry>, currentId: PostId?) {
+    while (true) {
+        if (placeEach(entries)) continue
+        if (placeFirst(entries)) continue
+        if (currentId == null || slotOf(currentId, held = false) >= 0) return
+        add(ViewerSlot(currentId, held = false))
+    }
 }
+
+private fun MutableList<ViewerSlot>.placeEach(entries: MutableList<ViewerPlayedEntry>): Boolean {
+    val placed = entries.filter { entry -> placeAfter(entry, held = false) }
+    entries -= placed.toSet()
+    return placed.isNotEmpty()
+}
+
+private fun MutableList<ViewerSlot>.placeFirst(entries: MutableList<ViewerPlayedEntry>): Boolean {
+    val entry = entries.firstOrNull { entry -> placeAfter(entry, held = true) } ?: return false
+    entries -= entry
+    return true
+}
+
+private fun MutableList<ViewerSlot>.placeAfter(entry: ViewerPlayedEntry, held: Boolean): Boolean {
+    val at = slotOf(entry.follows, held).takeIf { it >= 0 } ?: entry.anchor?.let { slotOf(it, held) }?.takeIf { it >= 0 } ?: return false
+    add(at + 1, ViewerSlot(entry.postId, held = false))
+    return true
+}
+
+private fun List<ViewerSlot>.slotOf(id: PostId, held: Boolean) = indexOfFirst { it.id == id && it.held == held }

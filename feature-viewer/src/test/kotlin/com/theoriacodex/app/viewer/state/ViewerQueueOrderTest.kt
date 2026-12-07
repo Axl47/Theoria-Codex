@@ -51,6 +51,13 @@ class ViewerQueueOrderTest {
         assertEquals(listOf("b", "a", "x", "c", "d"), state.order())
     }
 
+    @Test fun `playing again the post a queued run followed keeps the run in that post's place and goes on with the stream (ADR 0260)`() {
+        var state = opened().queued(entry(1, "x"), entry(2, "y"))
+        state = state.select("x").queued(entry(2, "y")).select("y").queued().queued(entry(3, "a")).select("a").queued()
+        assertEquals(listOf("x", "y", "a", "b", "c", "d"), state.order())
+        assertEquals(2, viewerPostNavigation(state).currentIndex)
+    }
+
     @Test fun `a queued post outside the stream saves the post it followed as the place to come back to`() {
         var state = opened().queued(entry(1, "x"))
         state = state.act(ViewerAction.SelectPage(state.pages.indexOfFirst { it.post.id.sourcePostId == "x" }))
@@ -70,6 +77,8 @@ class ViewerQueueOrderTest {
     }
 
     private fun opened() = createViewerUiState(identity, stream)
+
+    private fun ViewerUiState.select(post: String) = act(ViewerAction.SelectPage(pages.indexOfFirst { it.post.id.sourcePostId == post }))
 
     private fun ViewerUiState.queued(vararg entries: ViewerQueueEntry) = act(ViewerAction.QueueChanged(entries.toList()))
 
