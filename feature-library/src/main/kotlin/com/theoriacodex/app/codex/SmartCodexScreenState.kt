@@ -23,6 +23,10 @@ import kotlinx.coroutines.flow.StateFlow
 
 class CodexSmartMode(val rule: SmartCodexRule?, val onEdit: (SmartRuleEdit) -> Unit)
 
+class SmartCodexEntries(val offerSave: Boolean, val lookAlikesReady: Boolean, val onCreate: (SmartCodexRule, String) -> Unit)
+
+internal data class SmartCodexDraft(val rule: SmartCodexRule, val name: String)
+
 class SmartCodexMembersState(val members: List<Post>?, val message: String?)
 
 class SmartRuleEdits {

@@ -1,5 +1,10 @@
 package com.theoriacodex.app.codex
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.media.AnimatedDurationRange
+import androidx.compose.material.icons.filled.AutoAwesome
+import com.theoriacodex.app.ui.components.NameEntryDialog
+import com.theoriacodex.domain.model.SmartCodexRule
 import com.theoriacodex.app.ui.components.FeedGrid
 import com.theoriacodex.app.ui.components.SeenPostsEffect
 import com.theoriacodex.app.ui.components.FeedRelatedPostsShelf
@@ -140,8 +145,10 @@ fun CodexDetailScreen(
     usageSorts: Boolean = true,
     smart: CodexSmartMode? = null,
     actionChips: List<CodexActionChip> = emptyList(),
+    smartEntries: SmartCodexEntries? = null,
 ) {
     var selectedActionPost by remember { mutableStateOf<Post?>(null) }
+    var smartDraft by remember { mutableStateOf<SmartCodexDraft?>(null) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var editSelection by rememberCodexEditSelection(posts)
     val gridState = rememberRetainedFeedGridState("codex-detail:$codexId")
@@ -172,7 +179,7 @@ fun CodexDetailScreen(
         tagFilter,
         rememberCodexTriageAction(codexId, real = canRemove, seed = feed.triageSeed()),
         rememberSortUnfiledAction(codexId, posts),
-        actionChips + listOfNotNull(smart?.lookAlikeChip()),
+        actionChips + listOfNotNull(smart?.lookAlikeChip(), smartEntries?.saveChip(filters, tagFilter) { smartDraft = it }),
     )
     Scaffold(
         modifier = Modifier.nestedScroll(filterScroll.connection),
@@ -205,8 +212,34 @@ fun CodexDetailScreen(
             saveToCodexLabel = "Add to another Codex",
             onRemoveFromCodex = if (canRemove) ({ onRemovePosts(listOf(post)) }) else null,
             onShowRelated = related?.let { shelf -> { shelf.controller.show(post) } },
+            onLookAlikes = smartEntries?.lookAlikeEntry(post, predictedTags) { smartDraft = it },
         )
     }
+    smartDraft?.let { draft ->
+        NameEntryDialog(
+            title = "New Smart Codex",
+            initialName = draft.name,
+            onDismiss = { smartDraft = null },
+            onSave = { name ->
+                smartDraft = null
+                smartEntries?.onCreate?.invoke(draft.rule, name)
+            },
+        )
+    }
+}
+
+private fun SmartCodexEntries.saveChip(filters: CodexCollectionFilters, tags: CodexTagFilter, draft: (SmartCodexDraft) -> Unit): CodexActionChip? {
+    val rule = SmartCodexRule(tags.selected, filters.animatedOnly, filters.source, filters.language, filters.fullColorOnly)
+    if (!offerSave || rule == SmartCodexRule()) return null
+    val name = (tags.selectedTags + codexFilterLabels(filters.copy(animatedDurationRange = AnimatedDurationRange.Full), false)).joinToString(" · ")
+    return CodexActionChip("save-smart", "Save", Icons.Default.AutoAwesome, { draft(SmartCodexDraft(rule, name)) })
+}
+
+@Composable
+private fun SmartCodexEntries.lookAlikeEntry(post: Post, predicted: StateFlow<PredictedTagIndex>, draft: (SmartCodexDraft) -> Unit): (() -> Unit)? {
+    val analysed = predicted.collectAsStateWithLifecycle().value[post.id] != null
+    if (!lookAlikesReady || !analysed) return null
+    return { draft(SmartCodexDraft(SmartCodexRule(lookAlike = post.id), "Look-alikes")) }
 }
 
 @Composable

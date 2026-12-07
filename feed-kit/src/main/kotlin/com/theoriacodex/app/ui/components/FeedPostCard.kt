@@ -193,6 +193,7 @@ fun FeedPostActionSheet(
     onStartOver: (() -> Unit)? = null,
     onShowRelated: (() -> Unit)? = null,
     shownCreators: List<CreatorProfile> = emptyList(),
+    onLookAlikes: (() -> Unit)? = null,
 ) {
     val searchActions = LocalPostTagSearchActions.current
     PostActionSheet(
@@ -204,6 +205,7 @@ fun FeedPostActionSheet(
         onStartOver = onStartOver,
         onShowRelated = onShowRelated,
         shownCreators = shownCreators,
+        onLookAlikes = onLookAlikes,
     ) {
         PostTagActionSection(
             post,
