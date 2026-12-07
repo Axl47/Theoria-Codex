@@ -74,12 +74,7 @@ internal fun ViewerAnimatedWebPPlayer(
     ViewerWebPTiming(state, sourceKey)
     ViewerWebPCompletion(state.drawable, controls.loopPlayback, events.onPlaybackCompleted)
     val drawable = state.drawable
-    var handledRestart by remember(drawable) { mutableLongStateOf(controls.restartRequest) }
-    LaunchedEffect(drawable, controls.restartRequest) {
-        if (controls.restartRequest == handledRestart) return@LaunchedEffect
-        handledRestart = controls.restartRequest
-        if (drawable != null && controls.restartRequest > 0L && controls.isActive) drawable.restartInPlace(drawable::reset, controls.isPlaying)
-    }
+    ViewerWebPRestart(drawable, controls)
     ViewerPlayWhileStarted(
         drawable, controls.isActive && controls.isPlaying,
         play = { drawable?.let { if (it.isPaused) it.resume() else it.start() } },
@@ -107,6 +102,16 @@ internal fun ViewerAnimatedWebPPlayer(
             val aspectRatio = state.drawable?.let { viewerAspectRatio(it.intrinsicWidth, it.intrinsicHeight) }
             ViewerMediaPassiveProgress({ state.frameIndex.toLong() }, state.frameCount - 1L, aspectRatio)
         }
+    }
+}
+
+@Composable
+private fun ViewerWebPRestart(drawable: WebPDrawable?, controls: ViewerRendererControls) {
+    var handledRestart by remember(drawable) { mutableLongStateOf(controls.restartRequest) }
+    LaunchedEffect(drawable, controls.restartRequest) {
+        if (controls.restartRequest == handledRestart) return@LaunchedEffect
+        handledRestart = controls.restartRequest
+        if (drawable != null && controls.restartRequest > 0L && controls.isActive) drawable.restartInPlace(drawable::reset, controls.isPlaying)
     }
 }
 
