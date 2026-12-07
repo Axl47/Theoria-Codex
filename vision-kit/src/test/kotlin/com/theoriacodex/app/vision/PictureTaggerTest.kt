@@ -37,12 +37,15 @@ class PictureTaggerTest {
     @After
     fun tearDown() = scope.cancel()
 
-    private object EmptySignatures : VisualSignatureRepository {
+    private open class RecordingSignatures : VisualSignatureRepository {
+        val written = mutableListOf<PictureVision>()
         override fun observePictureHashes(): Flow<Map<PostId, Long>> = flowOf(emptyMap())
         override suspend fun putHashes(hashes: Map<PostId, Long?>) = Unit
         override suspend fun failPreviews(postIds: Collection<PostId>) = Unit
         override suspend fun libraryPostsWithoutSignature(limit: Int, skip: Int): List<Post> = emptyList()
-        override suspend fun putVision(entries: List<PictureVision>) = Unit
+        override suspend fun putVision(entries: List<PictureVision>) {
+            written += entries
+        }
         override suspend fun libraryPostsWithoutVision(modelId: String, limit: Int, skip: Int): List<Post> = emptyList()
         override suspend fun libraryPostsAwaitingFrames(modelId: String, limit: Int, skip: Int): List<Post> = emptyList()
         override suspend fun failFrames(postId: PostId, modelId: String, permanently: Boolean) = Unit
@@ -54,6 +57,8 @@ class PictureTaggerTest {
         override fun observeLibraryTotal(): Flow<Int> = flowOf(0)
         override suspend fun clearVision() = Unit
     }
+
+    private object EmptySignatures : RecordingSignatures()
 
     @Test
     fun `while the model is absent the tagger answers Unavailable and knows nothing (ADR 0005, 0097)`() = runBlocking {
@@ -83,4 +88,34 @@ class PictureTaggerTest {
         assertNull(tagger.known(post.id))
         assertEquals(PredictedTagIndex.Empty, tagger.library.value)
     }
+
+    @Test
+    fun `a batch committed after the model was deleted writes nothing (ADR 0097)`() = runBlocking {
+        val spec = VisualModelSpec.wdVitTaggerV3("https://models.test/")
+        val signatures = RecordingSignatures()
+        val store = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
+        spec.files.forEach { file -> store.file(file).apply { parentFile!!.mkdirs() }.writeBytes(ByteArray(file.bytes.toInt())) }
+        val installed = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
+        val tagger = PictureTagger(installed, signatures, StillOnly, scope)
+        val result = mapOf(stillPost("1") to PictureResult.Analysed(emptyList(), ByteArray(8)))
+
+        assertEquals(true, tagger.store(result))
+        installed.delete()
+
+        assertFalse(tagger.store(mapOf(stillPost("2") to PictureResult.Analysed(emptyList(), ByteArray(8)))))
+        assertEquals(listOf(PostId(SourceKey.DANBOORU, "1")), signatures.written.map(PictureVision::postId))
+    }
+
+    private object StillOnly : PictureSource {
+        override fun hasStill(post: Post): Boolean = true
+        override suspend fun still(post: Post) = null
+        override fun plays(post: Post): Boolean = false
+        override suspend fun frames(post: Post): PostFrames = PostFrames.Unreadable
+    }
+
+    private fun stillPost(id: String) = Post(
+        id = PostId(SourceKey.DANBOORU, id), preview = ImageRef("https://cdn.example/$id.jpg", null, "image/jpeg"), full = null,
+        pageUrl = null, width = null, height = null, canonicalTags = emptyList(), rawTags = emptyList(), authorName = null,
+        createdAtEpochMs = null,
+    )
 }

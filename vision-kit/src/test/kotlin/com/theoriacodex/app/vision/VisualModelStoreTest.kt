@@ -200,6 +200,20 @@ class VisualModelStoreTest {
     }
 
     @Test
+    fun `the deletion callback runs once the model has left Ready, so no commit checked against it lands after the rows are cleared (ADR 0097)`() = runBlocking {
+        val seen = AtomicReference<ModelState>()
+        lateinit var store: VisualModelStore
+        store = VisualModelStore(spec, folder.root, serving(), scope) { seen.set(store.states.value) }
+        store.download()
+        store.awaitSettled()
+
+        store.delete()
+
+        assertEquals(ModelState.Absent, seen.get())
+        assertEquals(ModelState.Absent, store.states.value)
+    }
+
+    @Test
     fun `delete during a download stops it and nothing is left or restored (ADR 0101)`() = runBlocking {
         val reading = CountDownLatch(1)
         val slowSpec = spec.copy(model = spec.model.copy(bytes = 50_000_000L))
