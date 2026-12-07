@@ -155,8 +155,7 @@ fun CodexDetailScreen(
         tagSheetRequested, smart?.tagSelection(LocalCodexCreatorAliases.current), onTagSheetRequestHandled,
     )
     val feed = rememberCodexDetailFeed(
-        codexId, posts, filters, durations, related, sortMode, tagFilter.index, tagFilter.selected.takeIf { smart == null }.orEmpty(),
-        phraseSearch?.order,
+        codexId, posts, filters, durations, related, sortMode, tagFilter.index, tagFilter.selected.takeIf { smart == null }.orEmpty(), phraseSearch?.order,
     )
     val applyFilters = { updated: CodexCollectionFilters -> onFabRestoreStateChange(fabRestoreState.withCollectionFilters(updated)) }
     if (!loading && smart == null) CodexFilterReconciliationEffect(filters, options, applyFilters)
@@ -175,10 +174,7 @@ fun CodexDetailScreen(
         tagFilter,
         rememberCodexTriageAction(codexId, real = canRemove, seed = feed.triageSeed()),
         rememberSortUnfiledAction(codexId, posts),
-        actionChips + listOfNotNull(
-            smart?.lookAlikeChip(),
-            smartEntries?.takeUnless { phraseSearch?.applied == true }?.saveChip(filters, tagFilter) { overlays.smartDraft = it },
-        ),
+        actionChips + listOfNotNull(smart?.lookAlikeChip(), smartEntries?.takeUnless { phraseSearch?.applied == true }?.saveChip(filters, tagFilter) { overlays.smartDraft = it }),
         phraseSearch,
     )
     Scaffold(

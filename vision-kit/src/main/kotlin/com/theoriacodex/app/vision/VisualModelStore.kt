@@ -4,6 +4,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -181,21 +182,18 @@ class VisualModelStore(
         if (!response.isSuccessful) throw IOException("HTTP ${response.code} for ${file.name}")
         val digest = MessageDigest.getInstance("SHA-256")
         var done = 0L
-        response.body.byteStream().use { input ->
-            part.outputStream().use { output ->
-                val buffer = ByteArray(BUFFER_BYTES)
-                while (true) {
+        part.outputStream().use { output ->
+            response.body.byteStream().use { input ->
+                input.chunks { buffer, read ->
                     coroutineContext.ensureActive()
-                    val read = input.read(buffer)
-                    if (read < 0) break
                     done += read
                     if (done > file.bytes) throw MismatchException("${file.name} is larger than ${file.bytes} bytes")
                     digest.update(buffer, 0, read)
                     output.write(buffer, 0, read)
                     progress(done)
                 }
-                output.fd.sync()
             }
+            output.fd.sync()
         }
         val sha = digest.digest().toHexString()
         if (done != file.bytes || sha != file.sha256) throw MismatchException("${file.name}: $done bytes, sha256 $sha")
@@ -205,16 +203,18 @@ class VisualModelStore(
 
     private fun sha256(file: File): String? = runCatching {
         val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(BUFFER_BYTES)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
+        file.inputStream().use { input -> input.chunks { buffer, read -> digest.update(buffer, 0, read) } }
         digest.digest().toHexString()
     }.getOrNull()
+
+    private inline fun InputStream.chunks(each: (ByteArray, Int) -> Unit) {
+        val buffer = ByteArray(BUFFER_BYTES)
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) return
+            each(buffer, read)
+        }
+    }
 
     private class MismatchException(message: String) : IOException(message)
 
