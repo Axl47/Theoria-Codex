@@ -67,6 +67,7 @@ fun rememberFeedView(
     durationFilterActive: Boolean = !filters.animatedDurationRange.isFullRange,
     revealInOrder: Boolean = true,
     postFilter: FeedPostFilter? = null,
+    maxVisible: Int? = null,
 ): FeedView {
     val metadata = rememberDurationFilterMetadata(posts, durations.states, durationFilterActive, retainKey)
     val presented = metadata.presentedPosts?.takeIf { revealInOrder } ?: posts
@@ -75,7 +76,8 @@ fun rememberFeedView(
     })
     val markInputs = filters.markInputs(marks.liked, marks.saved, marks.watched, retained)
     val filter = postFilter ?: VisibilityPostFilter(filters, markInputs.liked, markInputs.saved, markInputs.watched, markInputs.retained)
-    val visiblePosts = rememberCarriedFilter(presented, metadata, filter, retainKey = retainKey, filter = filter::filter)
+    val filtered = rememberCarriedFilter(presented, metadata, filter, retainKey = retainKey, filter = filter::filter)
+    val visiblePosts = remember(filtered, maxVisible) { maxVisible?.let(filtered::take) ?: filtered }
     val related = rememberRelatedFeedPresentation(
         retainKey = retainKey,
         canonicalPosts = posts,

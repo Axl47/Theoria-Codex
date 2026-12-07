@@ -68,6 +68,7 @@ internal class CodexDetailChips(
     val onTriage: (() -> Unit)?,
     val onSortUnfiled: (() -> Unit)? = null,
     val actionChips: List<CodexActionChip> = emptyList(),
+    val phraseSearch: PhraseSearch? = null,
 )
 
 class CodexActionChip(val key: String, val label: String, val icon: ImageVector, val onClick: () -> Unit, val closes: Boolean = false)
@@ -184,7 +185,12 @@ internal fun CodexDetailChipRow(chips: CodexDetailChips, modifier: Modifier = Mo
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "search") { CodexTagFilterChip(filter) }
-        item(key = "sort") { CodexSortChip(chips.sortMode, chips.sortOptions, chips.onSortChange) }
+        val phrase = chips.phraseSearch?.takeIf { it.applied }
+        if (phrase != null) {
+            item(key = "phrase") { PhraseChip(phrase.phrase.orEmpty(), selected = true, onClick = phrase.onClear) }
+        } else {
+            item(key = "sort") { CodexSortChip(chips.sortMode, chips.sortOptions, chips.onSortChange) }
+        }
         items(chips.actionChips, key = { "action:${it.key}" }) { chip ->
             AssistChip(
                 onClick = chip.onClick,

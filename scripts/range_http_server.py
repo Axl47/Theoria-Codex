@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Serves a directory over HTTP on 127.0.0.1 with byte-range support, and appends one line per response to a log:
-`<path> <status> <bytes sent>`. The vision acceptance uses it so video frame sampling reads in ranges, as from a CDN,
+"""Serves a directory over HTTP on 127.0.0.1 with byte-range support, and appends one line per request to a log,
+errors included: `<path> <status> <bytes sent>`. The vision acceptance uses it so video frame sampling reads in ranges, as from a CDN,
 and its downloaded bytes can be counted. Standard library only.
 
 Usage: scripts/range_http_server.py <directory> <port> <log-file>
@@ -20,7 +20,7 @@ class RangeHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         path = self.translate_path(self.path)
         if not os.path.isfile(path):
-            self.send_error(404)
+            self.refuse(404)
             return
         size = os.path.getsize(path)
         start, end, status = 0, size - 1, 200
@@ -32,7 +32,7 @@ class RangeHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 start = max(size - int(match.group(2)), 0)
             if start > end:
-                self.send_error(416)
+                self.refuse(416)
                 return
             status = 206
         self.send_response(status)
@@ -54,6 +54,13 @@ class RangeHandler(http.server.SimpleHTTPRequestHandler):
                     remaining -= len(chunk)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+        self.record(status, sent)
+
+    def refuse(self, status: int) -> None:
+        self.send_error(status)
+        self.record(status, 0)
+
+    def record(self, status: int, sent: int) -> None:
         with open(self.log_path, "a") as log:
             log.write(f"{self.path} {status} {sent}\n")
 

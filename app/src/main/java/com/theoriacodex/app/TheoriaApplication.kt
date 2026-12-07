@@ -156,7 +156,7 @@ class TheoriaApplication :
     private fun releaseMemoryCaches() {
         val state = readiness.state.value as? ApplicationDataState.Ready ?: return
         state.value.sources.pixivUgoiraClient.releaseMemoryCaches()
-        state.value.pictures?.let { pictures -> state.value.applicationScope.launch { pictures.tagger.release() } }
+        state.value.pictures?.let { pictures -> state.value.applicationScope.launch { pictures.releaseModels() } }
     }
 
     override fun newImageLoader(): ImageLoader {

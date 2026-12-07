@@ -30,9 +30,10 @@ import org.json.JSONObject;
                 SeriesEntity.class,
                 SeriesEntryEntity.class,
                 SeriesShelfEntity.class,
-                SeriesShelfMemberEntity.class
+                SeriesShelfMemberEntity.class,
+                DescriptionVectorEntity.class
         },
-        version = 28,
+        version = 29,
         exportSchema = true
 )
 public abstract class TheoriaRoomDatabase extends RoomDatabase {
@@ -189,6 +190,16 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
         }
     };
 
+    public static final Migration MIGRATION_28_29 = new Migration(28, 29) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS `post_description_vectors` (`source` TEXT NOT NULL, "
+                    + "`source_post_id` TEXT NOT NULL, `model_id` TEXT NOT NULL, `embedding` BLOB, "
+                    + "`indexed_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`source`, `source_post_id`, `model_id`), "
+                    + "FOREIGN KEY(`source`, `source_post_id`) REFERENCES `posts`(`source`, `source_post_id`) "
+                    + "ON UPDATE NO ACTION ON DELETE CASCADE )");
+        }
+    };
+
     public static final Migration[] MIGRATIONS = new Migration[] {
             MIGRATION_12_13,
             MIGRATION_13_14,
@@ -205,7 +216,8 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
             MIGRATION_24_25,
             MIGRATION_25_26,
             MIGRATION_26_27,
-            MIGRATION_27_28
+            MIGRATION_27_28,
+            MIGRATION_28_29
     };
 
     public abstract CodexLikesDao codexLikesDao();
@@ -213,6 +225,7 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
     public abstract MediaDurationDao mediaDurationDao();
     public abstract ForYouVerdictDao forYouVerdictDao();
     abstract VisualSignatureDao visualSignatureDao();
+    abstract DescriptionVectorDao descriptionVectorDao();
     public abstract SeriesDao seriesDao();
     public abstract SeriesShelfDao seriesShelfDao();
 

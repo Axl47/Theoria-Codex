@@ -288,6 +288,9 @@ android {
         val visionModelBaseUrl = providers.gradleProperty("theoria.visionModelBaseUrl")
             .orElse("https://github.com/Axl47/Theoria-Codex/releases/download/models-vision-1/").get()
         buildConfigField("String", "VISION_MODEL_BASE_URL", "\"$visionModelBaseUrl\"")
+        val descriptionModelBaseUrl = providers.gradleProperty("theoria.descriptionModelBaseUrl")
+            .orElse("https://github.com/Axl47/Theoria-Codex/releases/download/models-description-1/").get()
+        buildConfigField("String", "DESCRIPTION_MODEL_BASE_URL", "\"$descriptionModelBaseUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Native libraries: the zstd decoder and the QuickJS engine extensions expect of their host, and LiteRT's

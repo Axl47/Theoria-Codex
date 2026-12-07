@@ -12,42 +12,12 @@ class LibraryVisionBackfill(
     private val tagger: PictureTagger,
     private val signatures: VisualSignatureRepository,
     private val hot: () -> Boolean,
-    private val reachable: (Post) -> Boolean = { true },
 ) {
-    suspend fun drain(): Boolean {
-        val held = HashSet<PostId>()
-        val tried = HashSet<PostId>()
-        while (tagger.ready.value) {
-            if (hot()) return true
-            val listed = signatures.libraryPostsWithoutVision(tagger.modelId, BATCH, skip = held.size).filterNot { it.id in held }
-            if (listed.isEmpty() || listed.any { it.id in tried }) return held.isNotEmpty()
-            val started = TimeSource.Monotonic.markNow()
-            val results = analyzeReachable(listed, held)
-            if (results.isEmpty()) continue
-            if (PictureResult.Unavailable in results.values) return tagger.ready.value
-            results.keys.mapTo(tried) { it.id }
-            val (failed, limited) = results.filterValues { it == PictureResult.Unreachable }.keys.partition(reachable)
-            limited.mapTo(held) { it.id }
-            signatures.failPreviews(failed.map { it.id })
-            if (!tagger.store(results)) return false
-            delay(started.elapsedNow())
-        }
-        return false
-    }
-
-    private suspend fun analyzeReachable(posts: List<Post>, held: MutableSet<PostId>): Map<Post, PictureResult> {
-        val results = LinkedHashMap<Post, PictureResult>()
-        for (post in posts) {
-            if (reachable(post)) results[post] = tagger.analyze(post, remember = false) else held += post.id
-        }
-        return results
-    }
-
     suspend fun drainFrames(): Boolean {
         val tried = HashSet<PostId>()
         val run = FrameRun()
         while (tagger.ready.value) {
-            val awaiting = signatures.libraryPostsAwaitingFrames(tagger.modelId, tried.size + BATCH).filterNot { it.id in tried }
+            val awaiting = signatures.libraryPostsAwaitingFrames(tagger.modelId, tried.size + StillDrain.BATCH).filterNot { it.id in tried }
             if (awaiting.isEmpty()) return false
             awaiting.mapTo(tried) { it.id }
             for (post in tagger.playing(awaiting)) run.upgrade(post)?.let { return it }
@@ -93,7 +63,6 @@ class LibraryVisionBackfill(
     }
 
     private companion object {
-        const val BATCH = 8
         const val WRITE_THROUGH_LIMIT = 64
         const val SETTLE_BATCH = 256
 

@@ -22,7 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class PictureModelHolderTest {
+class ModelHolderTest {
     private class Counting {
         val opens = AtomicInteger()
         val closes = AtomicInteger()
@@ -38,7 +38,32 @@ class PictureModelHolderTest {
     }
 
     private fun TestScope.holder(counting: Counting) =
-        PictureModelHolder(CoroutineScope(StandardTestDispatcher(testScheduler)), idleMs = IDLE, open = counting::open)
+        ModelHolder<PictureModel>(CoroutineScope(StandardTestDispatcher(testScheduler)), idleMs = IDLE, open = counting::open)
+
+    @Test
+    fun `any failure inside the model run closes it and is model-wide, and the next use opens a fresh one (ADR 0261)`() = runTest {
+        val counting = Counting()
+        val holder = holder(counting)
+        holder.use { }
+
+        val broken = runCatching { holder.use { error("broken session") } }.exceptionOrNull()
+        val exhausted = runCatching { holder.use { throw OutOfMemoryError("full") } }.exceptionOrNull()
+
+        assertEquals(listOf(true, true), listOf(broken is ModelRunFailed, exhausted is ModelRunFailed))
+        assertEquals(2, counting.opens.get())
+        assertEquals(2, counting.closes.get())
+    }
+
+    @Test
+    fun `an input that cannot be prepared reaches the caller as unreadable and keeps the model open (ADR 0261)`() = runTest {
+        val counting = Counting()
+        val holder = holder(counting)
+
+        val unreadable = runCatching { holder.use { readInput { error("bad picture") } } }.exceptionOrNull()
+
+        assertEquals(true, unreadable is InputUnreadable)
+        assertEquals(0, counting.closes.get())
+    }
 
     @Test
     fun `loads once for consecutive uses and closes after the idle delay (ADR 0096)`() = runTest {
@@ -109,7 +134,7 @@ class PictureModelHolderTest {
     fun `release waits for the picture under way before closing the model (ADR 0096)`() = runBlocking {
         val counting = Counting()
         val holderScope = CoroutineScope(Job() + Dispatchers.Default)
-        val holder = PictureModelHolder(holderScope, idleMs = IDLE, open = counting::open)
+        val holder = ModelHolder<PictureModel>(holderScope, idleMs = IDLE, open = counting::open)
         val started = CompletableDeferred<Unit>()
         val closedDuringUse = AtomicInteger(-1)
         val running = launch(Dispatchers.Default) {

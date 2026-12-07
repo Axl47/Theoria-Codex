@@ -4,15 +4,20 @@
 # frames read only by the idle-only job (refused while the device is in use), a predicted tag reaching For You, a hidden
 # tag catching an untagged post, Library likeness on a twin of one fixture saved as another post, Library likeness timing over 20k saved signatures, and delete. See VisionAcceptanceActivity. Fixture videos are made from the fixture drawings with ffmpeg (libx264 and
 # libvpx-vp9) and served with byte ranges; the bytes each sampled video cost are printed.
+# With DESCRIPTION_MODEL_DIR set, also description search: while unpublished (404) one request per tap and none
+# on its own, then download, index on charging only, rank colour against line drawings online and offline, and delete.
 #
-# Usage: scripts/verify_vision_acceptance_device.sh <model-dir> [apk]
-#   <model-dir> holds wd-vit-tagger-v3.int8.tflite and wd-vit-tagger-v3.selected_tags.csv (the pinned files).
+# Usage: [DESCRIPTION_MODEL_DIR=<dir>] scripts/verify_vision_acceptance_device.sh <model-dir> [apk]
+#   <model-dir> holds wd-vit-tagger-v3.int8.tflite and wd-vit-tagger-v3.selected_tags.csv (the pinned files);
+#   DESCRIPTION_MODEL_DIR holds the staged models-description-1 files.
 #   Build the APK with: ./gradlew :app:assembleReleaseAcceptance -Ptheoria.visionModelBaseUrl=http://127.0.0.1:8765/
+#   -Ptheoria.descriptionModelBaseUrl=http://127.0.0.1:8765/
 # Set ANDROID_SERIAL to the emulator. It refuses a device that is not an emulator.
 set -euo pipefail
 
 readonly model_dir="$1"
 readonly apk_path="${2:-app/build/outputs/apk/releaseAcceptance/app-releaseAcceptance.apk}"
+readonly description_dir="${DESCRIPTION_MODEL_DIR:-}"
 readonly package_name="com.theoriacodex.acceptance"
 readonly activity="com.theoriacodex.app.acceptance.VisionAcceptanceActivity"
 readonly job_id=3104 # AppJob.LIBRARY_PICTURES
@@ -90,6 +95,19 @@ wait_job() {
 }
 
 phase download
+if [[ -n "$description_dir" ]]; then
+  description_requests() { grep -c '^/clip-' "$served" || true; }
+  [[ "$(description_requests)" == 0 ]] || { echo "Description search asked before any tap." >&2; exit 1; }
+  phase description-unpublished
+  [[ "$(description_requests)" == 1 ]] || { echo "Unpublished download made $(description_requests) requests." >&2; exit 1; }
+  phase description-absent
+  [[ "$(description_requests)" == 1 ]] || { echo "Description search asked again on its own." >&2; exit 1; }
+  phase description-unpublished
+  [[ "$(description_requests)" == 2 ]] || { echo "A second tap made $(description_requests) requests in all." >&2; exit 1; }
+  printf 'Unpublished description model: one request per tap, none on its own.\n'
+  ln -s "$(realpath "$description_dir")"/clip-* "$serve/"
+  phase description-download
+fi
 phase seed
 phase idle
 printf 'Job on battery: %s\n' "$(job_state)"
@@ -105,6 +123,7 @@ adb_run shell dumpsys battery set ac 1
 adb_run shell dumpsys battery set status 2
 adb_run shell cmd jobscheduler run -s "$package_name" "$job_id" >/dev/null
 phase stills same
+[[ -z "$description_dir" ]] || phase descriptions same
 printf 'Pictures job after its run: %s\n' "$(wait_job "$job_id")"
 # The frames job waits for the device to be idle: asked to run while the app is on screen, it must be refused.
 in_use="$(adb_run shell cmd jobscheduler run -s "$package_name" "$frames_job_id" 2>&1 | tr -d '\r' || true)"
@@ -140,6 +159,12 @@ printf 'Bytes served per video, sampled again: %s\n' "$again_bytes"
 if [[ "$again_bytes" != "$first_bytes" ]]; then
   printf 'FAIL:cache:sampling again fetched other bytes than the job run\n'
   exit 1
+fi
+if [[ -n "$description_dir" ]]; then
+  kill "$server_pid"
+  server_pid=""
+  phase descriptions
+  phase description-delete
 fi
 phase likeness
 phase delete

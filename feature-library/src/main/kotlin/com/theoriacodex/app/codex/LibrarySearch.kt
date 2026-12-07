@@ -31,7 +31,12 @@ fun rememberLibraryPosts(profileId: String, rows: List<LibraryPost>?, sort: Code
 }
 
 @Composable
-fun LibrarySearchHeader(feed: FeedView, total: Int, onBack: () -> Unit) {
-    val visible = feed.visiblePosts.size
-    SecondaryScreenAppBar(title = "Library", subtitle = codexItemSummary(visible, total, filtersActive = visible != total), onBack = onBack)
+fun LibrarySearchHeader(feed: FeedView, total: Int, ready: Boolean, notSearched: Int, onBack: () -> Unit) {
+    SecondaryScreenAppBar(title = "Library", subtitle = librarySearchSubtitle(feed.visiblePosts.size, total, ready, notSearched), onBack = onBack)
+}
+
+internal fun librarySearchSubtitle(visible: Int, total: Int, ready: Boolean, notSearched: Int): String {
+    if (!ready) return codexItemSummary(total, total, filtersActive = false)
+    val summary = codexItemSummary(visible, total, filtersActive = visible != total)
+    return if (notSearched > 0) "$summary · $notSearched not searched yet" else summary
 }
