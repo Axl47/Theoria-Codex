@@ -12,11 +12,14 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -152,6 +155,27 @@ class PictureTaggerTest {
 
         assertEquals(listOf(ModelState.Absent, 1), listOf(afterRename.states.value, signatures.cleared))
         withTimeout(5_000) { while (discarded.exists()) delay(10) }
+    }
+
+    @Test
+    fun `start-up cleanup waits for a removal under way instead of reading readiness inside it (ADR 0261)`() = runBlocking {
+        val spec = VisualModelSpec.wdVitTaggerV3("https://models.test/")
+        val signatures = RecordingSignatures()
+        val placing = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
+        spec.files.forEach { file -> placing.file(file).apply { parentFile!!.mkdirs() }.writeBytes(ByteArray(file.bytes.toInt())) }
+        val removing = CompletableDeferred<Unit>()
+        val store = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { removing.await() }
+        val tagger = PictureTagger(store, signatures, Stills(), scope)
+        val deleting = launch(Dispatchers.Default) { store.delete() }
+        withTimeout(5_000) { while (tagger.ready.value) delay(5) }
+
+        val reconciling = launch(Dispatchers.Default) { tagger.reconcile() }
+        delay(100)
+        assertEquals(0, signatures.cleared)
+        removing.complete(Unit)
+        joinAll(deleting, reconciling)
+
+        assertEquals(1, signatures.cleared)
     }
 
     private class Stills(private val picture: Bitmap? = null) : PictureSource {

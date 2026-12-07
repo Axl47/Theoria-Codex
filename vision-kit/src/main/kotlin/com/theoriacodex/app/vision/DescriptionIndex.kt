@@ -71,8 +71,8 @@ class DescriptionIndex(
     }
 
     @OptIn(VisionCommit::class)
-    suspend fun reconcile() = commits.withLock {
-        vectors.clearDescriptions(keepModelId = store.id.takeIf { ready.value })
+    suspend fun reconcile() = store.settled { installed ->
+        commits.withLock { vectors.clearDescriptions(keepModelId = store.id.takeIf { installed }) }
     }
 
     suspend fun release() = holder.release()

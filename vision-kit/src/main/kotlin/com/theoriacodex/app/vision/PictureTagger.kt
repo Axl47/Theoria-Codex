@@ -76,8 +76,8 @@ class PictureTagger(
     }
 
     @OptIn(VisionCommit::class)
-    suspend fun reconcile() = commits.withLock {
-        if (!ready.value) signatures.clearVision()
+    suspend fun reconcile() = store.settled { installed ->
+        commits.withLock { if (!installed) signatures.clearVision() }
     }
 
     override fun known(id: PostId): List<PredictedTag>? {

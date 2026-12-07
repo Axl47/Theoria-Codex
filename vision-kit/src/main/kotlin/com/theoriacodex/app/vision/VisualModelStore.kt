@@ -5,6 +5,7 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,6 +115,8 @@ class VisualModelStore(
         }
     }
 
+    suspend fun <T> settled(block: suspend (installed: Boolean) -> T): T = lock.withLock { block(directory.isDirectory) }
+
     suspend fun intact(installation: Installation): Boolean = lock.withLock {
         if (current.value != installation) return@withLock false
         if (verified == installation) return@withLock true
@@ -222,7 +225,7 @@ class VisualModelStore(
     private fun installed(): Boolean = spec.files.all { file(it).length() == it.bytes }
 
     private fun sha256(file: File): String? {
-        if (!file.isFile) return null
+        if (Files.notExists(file.toPath())) return null
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input -> input.chunks { buffer, read -> digest.update(buffer, 0, read) } }
         return digest.digest().toHexString()
