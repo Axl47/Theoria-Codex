@@ -181,7 +181,7 @@ private fun SearchRouteEffects(owner: SearchViewModel, composerOpen: MutableStat
     CollectRouteEffects(owner.effects) { effect ->
         when (effect) {
             is SearchEffect.OpenViewer -> {
-                if (effect.fromTypedId) {
+                if (effect.fromTypedId || effect.startsChannel) {
                     composerOpen.value = false
                     owner.onAction(SearchAction.EndSavedSearchEdit)
                 }
