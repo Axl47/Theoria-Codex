@@ -125,7 +125,7 @@ class DescriptionIndexTest {
     }
 
     @Test
-    fun `a batch finishing after the model was deleted writes nothing, and the rows are gone`() = runBlocking {
+    fun `a batch finishing after the model was deleted writes nothing, and the rows are gone (ADR 0261)`() = runBlocking {
         val posts = List(3) { post("p$it") }
         val vectors = Vectors(posts)
         vectors.putDescriptions(listOf(DescriptionVector(post("old").id, spec.id, bytes)))

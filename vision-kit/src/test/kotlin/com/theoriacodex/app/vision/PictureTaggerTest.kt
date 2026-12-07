@@ -116,7 +116,7 @@ class PictureTaggerTest {
     }
 
     @Test
-    fun `installed files that no longer match their pins are removed with the model's rows instead of retried`() = runBlocking {
+    fun `installed files that no longer match their pins are removed with the model's rows instead of retried (ADR 0261)`() = runBlocking {
         val spec = VisualModelSpec.wdVitTaggerV3("https://models.test/")
         val signatures = RecordingSignatures()
         val placing = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }

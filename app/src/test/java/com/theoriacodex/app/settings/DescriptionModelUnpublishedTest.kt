@@ -70,7 +70,7 @@ class DescriptionModelUnpublishedTest {
     private val copy = ModelCopy("Search by description", "pitch", "attribution", "Delete description search?", "the Library's description index")
 
     @Test
-    fun `while the model is unpublished nothing is asked for until a tap, and each tap asks once and says it is not available yet`() {
+    fun `while the model is unpublished nothing is asked for until a tap, and each tap asks once and says it is not available yet (ADR 0261)`() {
         compose.setContent { MaterialTheme { ModelGroup(copy, store, scope) {} } }
 
         compose.onNodeWithText("Download", substring = true).assertExists()
@@ -91,7 +91,7 @@ class DescriptionModelUnpublishedTest {
     }
 
     @Test
-    fun `a phrase restored without the model shows as not downloaded and never reaches the index`() {
+    fun `a phrase restored without the model shows as not downloaded and never reaches the index (ADR 0261)`() {
         val untouched = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(DescriptionVectorRepository::class.java)) { _, method, _ ->
             error("the index is never read without the model: ${method.name}")
         } as DescriptionVectorRepository

@@ -27,7 +27,7 @@ class DescriptionRankingTest {
     }
 
     @Test
-    fun `posts below the floor never show, a matching tag outranks a closer picture, and equal pictures score only by tags`() {
+    fun `posts below the floor never show, a matching tag outranks a closer picture, and equal pictures score only by tags (ADR 0261)`() {
         val cosines = mapOf(id(1) to 0.24f, id(2) to 0.30f, id(3) to 0.26f, id(4) to 0.19f)
         val ranked = DescriptionRanking.scores(cosines, mapOf(id(1) to 0.7f, id(4) to 1f))
 

@@ -64,7 +64,7 @@ class DescriptionSearchDeviceTest {
     }
 
     @Test
-    fun aDownloadedModelIndexesStillsAndRanksAPhraseOfflineInLibrarySearch() = runBlocking<Unit> {
+    fun aDownloadedModelIndexesStillsAndRanksAPhraseOfflineInLibrarySearch_adr_0261() = runBlocking<Unit> {
         RoomCodexLikesRepository(database).apply {
             ensureCodex(CODEX, "Fixtures")
             addItems(CODEX, posts)

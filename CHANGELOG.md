@@ -4,6 +4,7 @@
 
 ### Added
 
+- Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 - Smart Codices: tap Save while filtering in Library search to keep those filters as a Codex that fills itself. Posts that match the tags, Picture Tags, creator, source, language, animated-only or full-color filters join it as you like, save and tag them, offline too, and it opens in the Viewer like any Codex.
 - Smart Codex of look-alikes in a post's menu on Library and Codex grids makes a Smart Codex of the saved posts whose pictures look most like that one, once picture analysis is set up.
 - Change a Smart Codex's rule from its own page: its tag chips and Filters edit the rule directly, and the Look-alikes chip removes the picture match. Smart Codices are marked on their Library tile, are kept in backups, and are never offered as save targets or for Remove, Clean, Share, Download or offline copies.

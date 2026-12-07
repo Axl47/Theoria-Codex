@@ -22,14 +22,13 @@ import com.theoriacodex.app.vision.AppPictures
 import com.theoriacodex.app.vision.ClipTextModel
 import com.theoriacodex.app.vision.LibraryDescriptionSearch
 import com.theoriacodex.app.vision.LibraryLikeness
+import com.theoriacodex.app.vision.ModelFailure
 import com.theoriacodex.app.vision.ModelState
 import com.theoriacodex.app.vision.PictureEmbedding
 import com.theoriacodex.app.vision.PictureResult
 import com.theoriacodex.app.vision.libraryScope
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomDescriptionVectorRepository
-import com.theoriacodex.data.repository.DescriptionVector
-import com.theoriacodex.data.repository.VisionCommit
 import com.theoriacodex.data.android.room.RoomVisualSignatureRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.domain.vision.LibraryScope
@@ -108,7 +107,11 @@ private class VisionPhases(
         "sample" -> sample()
         "likeness" -> likeness()
         "description-download" -> descriptionDownload()
+        "description-unpublished" -> descriptionUnpublished()
+        "description-absent" -> descriptionAbsent()
         "phrase-latency" -> phraseLatency()
+        "descriptions" -> descriptions()
+        "description-delete" -> descriptionDelete()
         "similar" -> similar()
         "delete" -> delete()
         else -> error("unknown phase")
@@ -137,7 +140,9 @@ private class VisionPhases(
         delay(IDLE_WAIT_MS)
         val progress = pictures.progress.first()
         check(progress.tagged == 0 && progress.total >= FIXTURES) { "on battery: $progress" }
-        return "tagged=${progress.tagged} total=${progress.total}"
+        val described = pictures.descriptionProgress.first()
+        check(described.searchable == 0) { "described on battery: $described" }
+        return "tagged=${progress.tagged} described=${described.searchable} total=${progress.total}"
     }
 
     private suspend fun stills(): String {
@@ -225,6 +230,22 @@ private class VisionPhases(
         return "posts=$LIKENESS_POSTS cold=${cold.percentiles()} warm=${warm.percentiles()}"
     }
 
+    private suspend fun descriptionUnpublished(): String {
+        val store = pictures.descriptionModel
+        check(store.states.value == ModelState.Absent) { "expected Absent, was ${store.states.value}" }
+        store.download()
+        val state = store.states.first { it == ModelState.Ready || it is ModelState.Failed }
+        check(state == ModelState.Failed(ModelFailure.MISSING)) { "unpublished download ended $state" }
+        check(store.files.none { it.exists() }) { "files left after a 404" }
+        return "state=$state"
+    }
+
+    private suspend fun descriptionAbsent(): String {
+        delay(IDLE_WAIT_MS)
+        check(pictures.descriptionModel.states.value == ModelState.Absent) { "was ${pictures.descriptionModel.states.value}" }
+        return "state=Absent"
+    }
+
     private suspend fun descriptionDownload(): String {
         val store = pictures.descriptionModel
         check(store.states.value == ModelState.Absent) { "expected Absent, was ${store.states.value}" }
@@ -234,6 +255,36 @@ private class VisionPhases(
         check(state == ModelState.Ready) { "download ended $state" }
         check(store.files.sumOf { it.length() } == store.totalBytes)
         return "bytes=${store.totalBytes} ms=${SystemClock.elapsedRealtime() - started}"
+    }
+
+    private suspend fun descriptions(): String {
+        val wanted = FIXTURES + videos.size
+        val progress = withTimeout(PHASE_TIMEOUT_MS / 2) { pictures.descriptionProgress.first { it.searchable + it.unanalysable >= wanted } }
+        val scope = libraryScope(activeProfile(), container.data.codexRepository)
+        val colourful = rankedIds("colorful shapes", scope)
+        val drawn = rankedIds("black and white line drawing", scope)
+        check(colourful.take(SHOWN_CHECKED).all(::isColour)) { "colorful shapes ranked $colourful" }
+        check(drawn.take(SHOWN_CHECKED).none(::isColour)) { "line drawing ranked $drawn" }
+        return "searchable=${progress.searchable}/${progress.total} colorful=${colourful.take(SHOWN_CHECKED)} drawing=${drawn.take(SHOWN_CHECKED)}"
+    }
+
+    private suspend fun rankedIds(phrase: String, scope: LibraryScope): List<String> {
+        val ranked = pictures.descriptionSearch.rank(phrase, scope)
+        check(ranked is PhraseRank.Ranked) { "$phrase gave $ranked" }
+        return ranked.scores.entries.sortedByDescending { it.value }.map { it.key.sourcePostId }
+    }
+
+    private fun isColour(id: String): Boolean = id.removePrefix("vision-").toIntOrNull()?.let { it >= COLOUR_FROM } ?: id.startsWith("vision-video")
+
+    private suspend fun descriptionDelete(): String {
+        val store = pictures.descriptionModel
+        store.delete()
+        check(store.states.value == ModelState.Absent && store.files.none { it.exists() }) { "files kept" }
+        val progress = pictures.descriptionProgress.first()
+        check(progress.searchable == 0 && progress.unanalysable == 0) { "after delete: $progress" }
+        val ranked = pictures.descriptionSearch.rank("colorful shapes", libraryScope(activeProfile(), container.data.codexRepository))
+        check(ranked == PhraseRank.Unavailable) { "after delete: $ranked" }
+        return "searchable=${progress.searchable} total=${progress.total}"
     }
 
     private suspend fun phraseLatency(): String {
@@ -252,7 +303,6 @@ private class VisionPhases(
         }
     }
 
-    @OptIn(VisionCommit::class)
     private suspend fun measurePhrases(): String {
         val random = java.util.Random(LIKENESS_POSTS.toLong())
         val model = pictures.descriptionModel.id
@@ -260,11 +310,8 @@ private class VisionPhases(
         val scope = LibraryScope("phrase", setOf(PHRASE_CODEX))
         TheoriaRoomDatabase.create(context, PHRASE_DATABASE).closing { database ->
             val codices = RoomCodexLikesRepository(database).apply { ensureCodex(PHRASE_CODEX, "Phrases") }
-            val vectors = RoomDescriptionVectorRepository(database)
-            posts.chunked(LIKENESS_CHUNK).forEach { chunk ->
-                codices.addItems(PHRASE_CODEX, chunk)
-                vectors.putDescriptions(chunk.map { DescriptionVector(it.id, model, PictureEmbedding.encode(FloatArray(PHRASE_DIMENSIONS) { random.nextGaussian().toFloat() })) })
-            }
+            posts.chunked(LIKENESS_CHUNK).forEach { chunk -> codices.addItems(PHRASE_CODEX, chunk) }
+            withContext(Dispatchers.IO) { storeDescriptions(database, posts, model, random) }
         }
         val tags = phraseTags(posts, random)
         val timings = mapOf("cold" to ArrayList<Long>(), "warm" to ArrayList(), "scoring" to ArrayList())
@@ -401,6 +448,27 @@ private fun storeVectors(database: TheoriaRoomDatabase, posts: List<Post>, rando
     }
 }
 
+private fun storeDescriptions(database: TheoriaRoomDatabase, posts: List<Post>, model: String, random: java.util.Random) {
+    val writable = database.openHelper.writableDatabase
+    writable.beginTransaction()
+    try {
+        writable.compileStatement(
+            "INSERT INTO post_description_vectors (source, source_post_id, model_id, embedding, indexed_at_epoch_ms) VALUES (?, ?, ?, ?, 0)",
+        ).use { insert ->
+            posts.forEach { post ->
+                insert.bindString(1, post.id.source.id)
+                insert.bindString(2, post.id.sourcePostId)
+                insert.bindString(3, model)
+                insert.bindBlob(4, PictureEmbedding.encode(FloatArray(PHRASE_DIMENSIONS) { random.nextGaussian().toFloat() }))
+                insert.executeInsert()
+            }
+        }
+        writable.setTransactionSuccessful()
+    } finally {
+        writable.endTransaction()
+    }
+}
+
 private class FixedPhrase(private val vector: FloatArray) : ClipTextModel {
     override fun embed(phrase: String): FloatArray = vector
     override fun close() = Unit
@@ -467,6 +535,7 @@ private const val LIKENESS_SHOWN = 10
 private const val POLL_MS = 250L
 private const val EMBEDDING_SIZE = 768
 
+private const val SHOWN_CHECKED = 6
 private const val PHRASE_DATABASE = "phrase-acceptance.db"
 private const val PHRASE_CODEX = "phrase-acceptance"
 private const val PHRASE_DIMENSIONS = 512

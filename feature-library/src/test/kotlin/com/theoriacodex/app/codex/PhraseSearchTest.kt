@@ -49,7 +49,7 @@ class PhraseSearchTest {
         compose.runOnIdle { assertEquals(listOf("umbrella in the rain") to 1, applied to dismissed) }
     }
 
-    @Test fun `without the model the field and list are today's`() {
+    @Test fun `without the model the field and list are today's (ADR 0261)`() {
         compose.setContent { MaterialTheme { CodexTagFilterSheet(filter, onSearchSites = null, onDismiss = {}) } }
         compose.onNodeWithText("Filter tags").performTextInput("umbrella")
         compose.onNodeWithText("No matching tags").assertExists()
@@ -67,7 +67,7 @@ class PhraseSearchTest {
         compose.runOnIdle { assertEquals(listOf("cleared"), applied) }
     }
 
-    @Test fun `filters apply to every match in match order before the cap, ties keeping Library order`() {
+    @Test fun `filters apply to every match in match order before the cap, ties keeping Library order (ADR 0261)`() {
         val scores = mapOf(posts[0].id to 3f, posts[2].id to 1f, posts[3].id to 1f, posts[4].id to 2f)
         val boats = index.tags.first { it.tag == "boats" }.key
         val shown = CodexPostFilter(CodexCollectionFilters(), index, listOf(boats), PhraseOrder(scores, shown = 2)).filter(posts, emptyMap())
