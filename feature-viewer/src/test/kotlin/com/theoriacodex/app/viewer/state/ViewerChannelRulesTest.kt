@@ -47,6 +47,16 @@ class ViewerChannelRulesTest {
         assertEquals(1, state.channel.failures)
     }
 
+    @Test fun `an animation that decoded as a still moves on five seconds after it is ready (ADR 0259)`() {
+        var state = channel(post("a", GIF), post("b", IMAGE)).ready()
+        val media = requireNotNull(state.currentMedia)
+        assertEquals(ViewerDeadlineReason.UNTIMED, state.channelDeadline()?.reason)
+        state = state.act(ViewerAction.DecodedStill(identity, media.key, media.loadGeneration))
+        assertEquals(ViewerDeadline(state.visit, VIEWER_SLIDESHOW_IMAGE_MS, ViewerDeadlineReason.STILL), state.channelDeadline())
+        now = VIEWER_SLIDESHOW_IMAGE_MS
+        assertEquals(1, state.due().currentPageIndex)
+    }
+
     @Test fun `a video moves on at the first loop past five seconds, even in loop mode`() {
         var state = channel(post("a", VIDEO), post("b", IMAGE)).ready()
         assertEquals(ViewerPlaybackMode.LOOP, state.controls.playbackMode)

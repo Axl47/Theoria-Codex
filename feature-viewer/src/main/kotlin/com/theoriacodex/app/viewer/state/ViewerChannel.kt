@@ -36,7 +36,7 @@ internal fun ViewerUiState.channelDeadline(): ViewerDeadline? {
     channel.finishedAtMs?.let { return ViewerDeadline(visit, it + VIEWER_CHANNEL_WAIT_MS, ViewerDeadlineReason.WAITED) }
     if (!media.ready) return ViewerDeadline(visit, channel.loadStartedAtMs + VIEWER_CHANNEL_LOAD_MS, ViewerDeadlineReason.NOT_READY)
     val anchor = channel.readyAtMs ?: channel.startedAtMs
-    if (!controls.playback.available) return ViewerDeadline(visit, anchor + VIEWER_SLIDESHOW_IMAGE_MS, ViewerDeadlineReason.STILL)
+    if (!controls.playback.available || media.decodedStill) return ViewerDeadline(visit, anchor + VIEWER_SLIDESHOW_IMAGE_MS, ViewerDeadlineReason.STILL)
     if (!controls.playback.playing) return null
     val duration = media.durationMs ?: return ViewerDeadline(visit, anchor + VIEWER_CHANNEL_UNTIMED_MS, ViewerDeadlineReason.UNTIMED)
     val passes = (2 * duration / controls.playback.playbackRate).toLong().coerceAtLeast(VIEWER_SLIDESHOW_IMAGE_MS)

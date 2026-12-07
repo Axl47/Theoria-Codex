@@ -38,6 +38,7 @@ internal fun viewerRendererEvents(
     onTimelineInteractionActiveChanged = onTimelineInteractionActiveChanged,
     onPlaybackProgress = onPlaybackProgress,
     onClipRangeChanged = { range -> onAction(ViewerAction.SetClipRange(range)) },
+    onDecodedStill = { session?.let { onAction(ViewerAction.DecodedStill(it, key, generation)) } },
 )
 
 @Composable

@@ -175,6 +175,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
 
 private fun ViewerUiState.reduceChannelAction(action: ViewerAction.ChannelAction, nowMs: Long): ViewerReduction = when (action) {
     is ViewerAction.DurationKnown -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(durationMs = action.durationMs) } }
+    is ViewerAction.DecodedStill -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(decodedStill = true) } }
     is ViewerAction.AdvanceDue -> ViewerReduction(advanceDue(action, nowMs))
     is ViewerAction.SetBlocker -> ViewerReduction(copy(blockers = if (action.active) blockers + action.blocker else blockers - action.blocker))
     is ViewerAction.SourceChanged -> ifCurrentSession(action.session) { copy(source = action.facts) }

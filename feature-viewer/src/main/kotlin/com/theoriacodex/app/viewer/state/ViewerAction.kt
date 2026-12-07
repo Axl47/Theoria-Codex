@@ -50,6 +50,7 @@ sealed interface ViewerAction {
         val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val atMs: Long, val looped: Boolean = false,
     ) : ViewerAction
     data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ChannelAction
+    data class DecodedStill(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long) : ChannelAction
     data class AdvanceDue(val visit: Long) : ChannelAction
     data class SetBlocker(val blocker: ViewerBlocker, val active: Boolean) : ChannelAction
     data class SourceChanged(val session: ViewerSessionIdentity, val facts: ViewerSourceFacts) : ChannelAction

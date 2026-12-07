@@ -28,6 +28,7 @@ data class ViewerMediaState(
     val loadGeneration: Long = 0L,
     val ready: Boolean = false,
     val durationMs: Long? = null,
+    val decodedStill: Boolean = false,
 ) {
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }

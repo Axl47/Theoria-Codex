@@ -28,13 +28,14 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
             WEBP -> fixtureMedia("webp-$index.webp", "image/webp", twoFrameWebp())
             BROKEN -> fixtureMedia("broken-$index.jpg", "image/jpeg", byteArrayOf(0, 1, 2, 3)).copy(isAnimated = false)
                 .let { broken -> return post.copy(preview = broken, full = broken, media = listOf(broken)) }
+            POSTER_ONLY -> fixtureMedia("poster-only-$index.webp", "image/webp", byteArrayOf(0, 1, 2, 3))
             else -> return post.copy(preview = solidImage("still-$index", Color.HSVToColor(floatArrayOf(index * 40f, 0.6f, 0.9f))))
         }
         return post.copy(preview = solidImage("poster-$index", Color.MAGENTA), full = media, media = listOf(media))
     }
 
     @Test
-    fun aChannelCrossesStillsGifVideoAndWebpSkipsABrokenImageThenStopsAndEndsWithThePlayersItStartedWith_adr_0259() {
+    fun aChannelCrossesStillsGifVideoAndWebpSkipsABrokenImageGivesAStillPosterFiveSecondsThenStopsAndEndsWithThePlayersItStartedWith_adr_0259() {
         openRecentSearch(RECENT_SEARCH)
         val first = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV)[0].id))
         waitFor("the grid's video card autoplays") { first.isDisplayed() && players.feedPreviewPlayerPool.activePlayerCount() > 0 }
@@ -43,12 +44,14 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         activate(first)
         activate(compose.onNodeWithContentDescription("Start slideshow"))
 
-        val played = ids(0..AFTER_BROKEN) - ids(BROKEN..BROKEN).toSet()
-        waitFor("the Channel plays the GIF, the video, the WebP and the still after a broken image in order", timeoutMillis = CROSSING_MS, diagnostics = { "watched ${watched()}" }) {
+        val played = ids(0..AFTER_POSTER) - ids(BROKEN..BROKEN).toSet()
+        waitFor("the Channel plays the GIF, the video, the WebP, a broken image, a poster-only animation and a still in order", timeoutMillis = CROSSING_MS, diagnostics = { "watched ${watched()}" }) {
             watched().filter { it in played }.take(played.size) == played
         }
         val skipMs = viewedAt(ids(AFTER_BROKEN..AFTER_BROKEN).single()) - viewedAt(ids(WEBP..WEBP).single())
         assertTrue("the broken image is skipped at once, not after the load limit (${skipMs} ms)", skipMs < SKIP_GAP_MS)
+        val posterMs = viewedAt(ids(AFTER_POSTER..AFTER_POSTER).single()) - viewedAt(ids(POSTER_ONLY..POSTER_ONLY).single())
+        assertTrue("an animation that shows only its poster stays as a still, not the untimed limit (${posterMs} ms)", posterMs < SKIP_GAP_MS)
         compose.onRoot().performTouchInput { click(center) }
         waitFor("a tap stops the Channel and shows its controls") { compose.onNodeWithContentDescription("Start slideshow").isDisplayed() }
         val stoppedOn = watched().size
@@ -80,8 +83,10 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         const val WEBP = 3
         const val BROKEN = 4
         const val AFTER_BROKEN = 5
+        const val POSTER_ONLY = 6
+        const val AFTER_POSTER = 7
         const val RECENT_SEARCH = "journey:channel"
-        const val CROSSING_MS = 180_000L
+        const val CROSSING_MS = 240_000L
         const val SKIP_GAP_MS = 60_000L
         const val STOPPED_MS = 8_000L
     }
