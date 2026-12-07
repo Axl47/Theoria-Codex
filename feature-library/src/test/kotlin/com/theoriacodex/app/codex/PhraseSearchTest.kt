@@ -93,7 +93,7 @@ class PhraseSearchTest {
         var current by mutableStateOf(search(phrase = "a", result = ranked(10, posts[0] to 3f, posts[2] to 2f), revision = 1))
         val frames = mutableListOf<Pair<List<String>?, List<String>>>()
         compose.setContent {
-            val feedPosts = rememberRankedPosts(posts, current)
+            val feedPosts = rememberRankedPosts(posts, current, "phrase-test")
             val feed = rememberCodexDetailFeed(
                 "codex", feedPosts.orEmpty(), CodexCollectionFilters(), FeedDurations.NONE, null, CodexSortMode.NEWEST_SAVED, maxVisible = current.shown,
             )
@@ -117,12 +117,41 @@ class PhraseSearchTest {
         assertTrue(frames.none { it.second == listOf("4", "2") })
     }
 
+    @Test fun `returning from the Viewer shows the ranked grid on the first frame (ADR 0261, 0106)`() {
+        val current = search(phrase = "a", result = ranked(10, posts[2] to 3f, posts[0] to 2f), revision = 1)
+        var present by mutableStateOf(true)
+        val frames = mutableListOf<List<String>?>()
+        compose.setContent { if (present) rememberRankedPosts(posts, current, "phrase-test").also { SideEffect { frames += it?.ids() } } }
+        compose.waitUntilSettled { frames.lastOrNull() == listOf("3", "1") }
+        present = false
+        compose.waitForIdle()
+        frames.clear()
+        present = true
+        compose.waitForIdle()
+        assertEquals(listOf("3", "1"), frames.first())
+    }
+
+    @Test fun `a restored phrase never shows no matches before the Library loads, and a removed post leaves the order at once (ADR 0261)`() {
+        val current = search(phrase = "a", result = ranked(10, posts[2] to 3f, posts[0] to 2f), revision = 1)
+        var library by mutableStateOf<List<Post>?>(null)
+        val frames = mutableListOf<List<String>?>()
+        compose.setContent { rememberRankedPosts(library, current, "phrase-test").also { SideEffect { frames += it?.ids() } } }
+        compose.waitForIdle()
+        library = posts
+        compose.waitUntilSettled { frames.lastOrNull() == listOf("3", "1") }
+        assertTrue(frames.none { it?.isEmpty() == true })
+        frames.clear()
+        library = posts - posts[2]
+        compose.waitForIdle()
+        assertEquals(listOf(listOf("1")), frames.distinct())
+    }
+
     @Test fun `the cap applies to every filtered match in ranked order, ties keeping Library order (ADR 0261)`() {
         val result = ranked(2, posts[0] to 3f, posts[2] to 1f, posts[3] to 1f, posts[4] to 2f)
         val boats = index.tags.first { it.tag == "boats" }.key
         var shown = emptyList<String>()
         compose.setContent {
-            val feedPosts = rememberRankedPosts(posts, search(phrase = "boats", result = result, revision = 1))
+            val feedPosts = rememberRankedPosts(posts, search(phrase = "boats", result = result, revision = 1), "phrase-test")
             val feed = rememberCodexDetailFeed(
                 "codex", feedPosts.orEmpty(), CodexCollectionFilters(), FeedDurations.NONE, null, CodexSortMode.NEWEST_SAVED, index, listOf(boats), maxVisible = result.shown,
             )
@@ -157,7 +186,7 @@ class PhraseSearchTest {
         val result = ranked(10, second to 2f, first to 1f)
         var shown = emptyList<String>()
         compose.setContent {
-            val feedPosts = rememberRankedPosts(library, search(phrase = "clip", result = result, revision = 1))
+            val feedPosts = rememberRankedPosts(library, search(phrase = "clip", result = result, revision = 1), "phrase-test")
             val feed = rememberCodexDetailFeed(
                 "codex", feedPosts.orEmpty(), CodexCollectionFilters(animatedDurationRange = AnimatedDurationRange(maxBucket = 2)),
                 FeedDurations(lengths, resolveInBackground = true), null, CodexSortMode.NEWEST_SAVED, maxVisible = result.shown,

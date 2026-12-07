@@ -75,7 +75,7 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
     val available by shell.sources.availableSources.collectAsStateWithLifecycle()
     val tagSheet = entry.codexTagSheetRequest()
     val phraseSearch = rememberPhraseSearch(shell, profileId)
-    val feedPosts = rememberRankedPosts(posts.orEmpty(), phraseSearch)
+    val feedPosts = rememberRankedPosts(posts, phraseSearch, "codex-detail:$libraryId:phrase")
     CodexDetailScreen(
         codexId = libraryId,
         codexName = "Library",

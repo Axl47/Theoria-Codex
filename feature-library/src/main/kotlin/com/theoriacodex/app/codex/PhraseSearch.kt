@@ -22,9 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.produceState
-import com.theoriacodex.app.ui.components.LocalFeedComputationContext
-import kotlinx.coroutines.withContext
+import com.theoriacodex.app.ui.components.RetainedFrames
+import com.theoriacodex.app.ui.components.rememberComputedOffMain
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 
 class PhraseSearch(
@@ -48,25 +47,29 @@ class PhraseSearch(
     }
 }
 
-private class RankedFor(val result: PhraseRank.Ranked, val revision: Int, val posts: List<Post>)
+private class RankedFor(val result: PhraseRank.Ranked?, val revision: Int, val posts: List<Post>) {
+    fun keepingOnly(current: List<Post>): RankedFor {
+        if (result == null) return this
+        val ids = current.mapTo(HashSet()) { it.id }
+        return RankedFor(result, revision, posts.filter { it.id in ids })
+    }
+}
+
+private val RankedFrames = RetainedFrames<Post, RankedFor>()
 
 @Composable
-fun rememberRankedPosts(posts: List<Post>, phraseSearch: PhraseSearch): List<Post>? {
+fun rememberRankedPosts(posts: List<Post>?, phraseSearch: PhraseSearch, retainKey: String): List<Post>? {
+    if (posts == null) return null
     val ranked = phraseSearch.ranked
     val revision = phraseSearch.revision
-    val background = LocalFeedComputationContext.current
-    val computed by produceState<RankedFor?>(null, posts, ranked, revision) {
-        val current = ranked ?: return@produceState
-        val order = withContext(background) {
-            posts.filter { it.id in current.scores }.sortedByDescending { current.scores.getValue(it.id) }
-        }
-        value = RankedFor(current, revision, order)
+    val frame = rememberComputedOffMain(posts, ranked, revision, retainKey = RankedFrames.at(retainKey), extend = { it.value.keepingOnly(posts) }) {
+        RankedFor(ranked, revision, ranked?.let { result -> posts.filter { it.id in result.scores }.sortedByDescending { result.scores.getValue(it.id) } }.orEmpty())
     }
     return when {
         !phraseSearch.applied -> posts
         phraseSearch.result == null -> null
         ranked == null -> emptyList()
-        else -> computed?.takeIf { it.result === ranked && it.revision == revision }?.posts
+        else -> frame.posts.takeIf { frame.result == ranked && frame.revision == revision }
     }
 }
 
