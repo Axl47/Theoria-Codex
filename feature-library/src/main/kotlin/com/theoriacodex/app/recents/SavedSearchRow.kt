@@ -61,7 +61,7 @@ internal fun SavedSearchRow(
             }
             Column(
                 modifier = Modifier.weight(1f)
-                    .combinedClickable(onLongClick = onPlay?.let { { menuOpen = true } }) { onOpen(entry) }
+                    .combinedClickable(onLongClickLabel = onPlay?.let { "Play" }, onLongClick = onPlay?.let { { menuOpen = true } }) { onOpen(entry) }
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

@@ -93,7 +93,7 @@ internal data class ViewerRouteDependencies(
     val mediaPrefetcher: ViewerMediaPrefetcher,
     val mediaDurationCoordinator: MediaDurationCoordinator,
     val commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
-    val viewerQueue: ViewerQueue = ViewerQueue(),
+    val viewerQueue: ViewerQueue,
     val restoreSession: suspend (ViewerRestorationRequest) -> ViewerSession?,
     val canonicalizePost: (Post) -> Post = { it },
     val onCodexUsageTargetChanged: (CodexUsageTarget?) -> Unit = {},

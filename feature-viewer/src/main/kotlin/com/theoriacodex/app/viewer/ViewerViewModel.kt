@@ -703,7 +703,7 @@ class ViewerViewModel(
             playbackModeProvider: () -> ViewerPlaybackMode,
             commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
             admission: MediaAdmission = MediaAdmission.shared,
-            queue: ViewerQueue = ViewerQueue(),
+            queue: ViewerQueue,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ViewerViewModel(

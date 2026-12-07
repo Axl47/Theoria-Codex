@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.viewer.ViewerQueue
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import android.os.Looper
@@ -270,7 +271,7 @@ class ViewerRouteRestorationUiTest {
                         dependencies = ViewerRouteDependencies(
                             retention, singlePostResolver { _, _ -> post },
                             ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
-                            durations, restoreSession = { restore() }, onCodexUsageTargetChanged = onUsage,
+                            durations, viewerQueue = ViewerQueue(), restoreSession = { restore() }, onCodexUsageTargetChanged = onUsage,
                         ),
                         config = ViewerScreenConfig(),
                         liveSourceState = ViewerRouteLiveSourceState(),

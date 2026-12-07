@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.viewer.ViewerQueue
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -58,7 +59,7 @@ class ViewerSaveOriginTest {
                         dependencies = ViewerRouteDependencies(
                             retention, singlePostResolver { _, _ -> post },
                             ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
-                            durations, restoreSession = { null },
+                            durations, viewerQueue = ViewerQueue(), restoreSession = { null },
                         ),
                         config = ViewerScreenConfig(),
                         liveSourceState = ViewerRouteLiveSourceState(),
@@ -112,7 +113,7 @@ class ViewerSaveOriginTest {
                         dependencies = ViewerRouteDependencies(
                             retention, singlePostResolver { _, _ -> post },
                             ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
-                            durations, restoreSession = { null },
+                            durations, viewerQueue = ViewerQueue(), restoreSession = { null },
                         ),
                         config = ViewerScreenConfig(),
                         liveSourceState = ViewerRouteLiveSourceState(),
