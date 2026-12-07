@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -75,11 +76,9 @@ internal fun ViewerAnimatedWebPPlayer(
     val drawable = state.drawable
     var handledRestart by remember(drawable) { mutableLongStateOf(controls.restartRequest) }
     LaunchedEffect(drawable, controls.restartRequest) {
-        if (drawable != null && controls.restartRequest != handledRestart && controls.isActive) {
-            handledRestart = controls.restartRequest
-            drawable.reset()
-            drawable.start()
-        }
+        if (controls.restartRequest == handledRestart) return@LaunchedEffect
+        handledRestart = controls.restartRequest
+        if (drawable != null && controls.restartRequest > 0L && controls.isActive) drawable.restartInPlace(drawable::reset, controls.isPlaying)
     }
     ViewerPlayWhileStarted(
         drawable, controls.isActive && controls.isPlaying,
@@ -222,4 +221,9 @@ private tailrec fun android.graphics.drawable.Drawable.unwrapWebPDrawable(): Web
         is ScaleDrawable -> child.unwrapWebPDrawable()
         else -> null
     }
+}
+
+internal fun Animatable.restartInPlace(reset: () -> Unit, playing: Boolean) {
+    reset()
+    if (!isRunning && playing) start()
 }
