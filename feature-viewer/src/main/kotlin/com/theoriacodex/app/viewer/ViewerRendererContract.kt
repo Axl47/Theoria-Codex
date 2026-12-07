@@ -18,17 +18,21 @@ internal fun viewerRendererEvents(
     onAction: (ViewerAction) -> Unit,
     onTimelineInteractionActiveChanged: (Boolean) -> Unit,
     onDurationKnown: (Long) -> Unit,
+    visit: () -> Long,
     onPlaybackProgress: ((ViewerPlaybackProgress) -> Unit)? = null,
     nowMs: () -> Long = SystemClock::uptimeMillis,
 ): ViewerRendererEvents = ViewerRendererEvents(
-    onPlaybackCompleted = { session?.let { onAction(ViewerAction.PlaybackCompleted(it, key, generation, nowMs())) } },
-    onPlaybackLooped = { session?.let { onAction(ViewerAction.PlaybackCompleted(it, key, generation, nowMs(), looped = true)) } },
+    onPlaybackCompleted = { session?.let { onAction(ViewerAction.PlaybackCompleted(it, key, generation, nowMs(), visit())) } },
+    onPlaybackLooped = { session?.let { onAction(ViewerAction.PlaybackCompleted(it, key, generation, nowMs(), visit(), looped = true)) } },
     onError = { message -> session?.let {
         onAction(ViewerAction.MediaFailed(it, ViewerMediaError.Recoverable(key, message), generation))
     } },
     onReady = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation)) } },
     onLoading = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation, ready = false)) } },
-    onDurationKnown = onDurationKnown,
+    onDurationKnown = { durationMs ->
+        session?.let { onAction(ViewerAction.DurationKnown(it, key, generation, durationMs)) }
+        onDurationKnown(durationMs)
+    },
     onTogglePlayback = { onAction(ViewerAction.TogglePlayback) },
     onRestartPlayback = { onAction(ViewerAction.RestartPlayback) },
     onPlaybackIntentChanged = { onAction(if (it) ViewerAction.Play else ViewerAction.Pause) },

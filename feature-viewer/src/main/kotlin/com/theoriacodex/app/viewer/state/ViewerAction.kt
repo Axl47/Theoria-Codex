@@ -46,11 +46,14 @@ sealed interface ViewerAction {
 
     data class SetPlaybackMode(val mode: ViewerPlaybackMode) : ViewerAction
     data class PlaybackCompleted(
-        val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val atMs: Long, val looped: Boolean = false,
+        val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val atMs: Long, val visit: Long, val looped: Boolean = false,
     ) : ViewerAction
+    data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ViewerAction
+    data class AdvanceDue(val visit: Long) : ViewerAction
+    data class SetBlocker(val blocker: ViewerBlocker, val active: Boolean) : ViewerAction
+    data class SourceChanged(val session: ViewerSessionIdentity, val facts: ViewerSourceFacts) : ViewerAction
     data class RestartDwell(val atMs: Long, val interacting: Boolean) : ViewerAction
     data class SetSlideshow(val running: Boolean) : ViewerAction
-    data class SlideshowAdvance(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val dwellStartedAtMs: Long? = null) : ViewerAction
     data object Play : ViewerAction
     data object Pause : ViewerAction
     data object TogglePlayback : ViewerAction

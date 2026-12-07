@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.media.isVideoMediaRef
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.completionVisit
 import com.theoriacodex.app.viewer.state.loopsPlayback
 import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
@@ -240,7 +241,7 @@ private fun ViewerPostPage(
                 frame, key, active, swipe.loadTarget == ViewerHorizontalSwipeTarget(postPage, mediaPage), loadGeneration,
                 expectedDurationMs = knownDurationMs?.takeIf { carriesPostDuration(post, media) },
             ),
-            events = host.rememberPageEvents(frame, key, loadGeneration, controls, post, media),
+            events = host.rememberPageEvents(frame, screen, key, loadGeneration, controls, post, media),
             transform = viewerTransform,
             onTransformChanged = { viewerTransform.value = it },
             layout = ViewerMediaLayout(frame.mediaEdgeToEdge, frame.inPictureInPicture, frame.touchExplorationEnabled),
@@ -266,6 +267,7 @@ private fun ViewerPostPage(
 @Composable
 private fun ViewerScreenHost.rememberPageEvents(
     frame: ViewerFrame,
+    screen: ViewerScreenState,
     key: ViewerMediaKey,
     loadGeneration: Long,
     controls: ViewerControls,
@@ -277,7 +279,7 @@ private fun ViewerScreenHost.rememberPageEvents(
     val clipping = frame.clipping
     return remember(session, key, loadGeneration, this, controls, post, media, series, clipping) {
         viewerRendererEvents(
-            session = session, key = key, generation = loadGeneration,
+            session = session, key = key, generation = loadGeneration, visit = { screen.latestState.completionVisit(key, loadGeneration) },
             onAction = onAction, onPlaybackProgress = episodeProgress(series, post, session).takeUnless { clipping },
             onTimelineInteractionActiveChanged = { controls.onTimelineInteractionChanged(it) },
             onDurationKnown = { duration -> if (carriesPostDuration(post, media)) durations.onPlayerDuration(post, duration) },

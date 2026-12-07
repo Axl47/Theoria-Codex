@@ -27,6 +27,7 @@ import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
+import com.theoriacodex.app.viewer.state.viewerChannelNowMs
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.coroutines.launchRecorded
@@ -135,12 +136,15 @@ class ViewerViewModel(
             return
         }
         if (action is ViewerAction.RequestPageResolution && !mayResolve(action.postId)) return
+        var before = ViewerUiState.Empty
         val reduction = synchronized(lock) {
             if (action is ViewerAction.ReplaceSession) resetSessionWork(action)
-            var result = reduceViewerState(mutableState.value, action)
+            val nowMs = viewerChannelNowMs()
+            before = mutableState.value
+            var result = reduceViewerState(before, action, nowMs)
             if (action is ViewerAction.ReplaceSession &&
                 (action.session != mutableState.value.session || mutableState.value.pages.isEmpty())) {
-                result = reduceViewerState(result.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(result.state.series)))
+                result = reduceViewerState(result.state, ViewerAction.SetPlaybackMode(startingPlaybackMode(result.state.series)), nowMs)
             }
             result.also {
                 mutableState.value = result.state
@@ -152,8 +156,7 @@ class ViewerViewModel(
         reduction.effects.forEach(::handleEffect)
         if (action is ViewerAction.SelectPage || action is ViewerAction.Navigate ||
             action is ViewerAction.ReplaceSession || action is ViewerAction.AppendPosts ||
-            action is ViewerAction.IncludeRelatedPosts || action is ViewerAction.PlaybackCompleted ||
-            action is ViewerAction.SlideshowAdvance) {
+            action is ViewerAction.IncludeRelatedPosts || reduction.state.currentPage?.post?.id != before.currentPage?.post?.id) {
             reconcileResolutionLookahead()
             showComments()
         }
@@ -333,7 +336,9 @@ class ViewerViewModel(
                     slideshow = false,
                     playback = current.controls.playback.copy(playing = false),
                 ),
-            ) else ViewerUiState.Empty
+                visit = current.visit,
+                blockers = current.blockers,
+            ) else ViewerUiState.Empty.copy(visit = current.visit, blockers = current.blockers)
             noteVisit(mutableState.value)
             clearSavedState()
         }

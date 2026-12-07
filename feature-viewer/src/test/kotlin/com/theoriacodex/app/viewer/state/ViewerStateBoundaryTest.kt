@@ -178,13 +178,6 @@ class ViewerStateBoundaryTest {
     }
 
     @Test
-    fun `a slideshow timer for media that is no longer showing does not advance`() {
-        val state = created(still("a"), still("b")).act(ViewerAction.SetSlideshow(true))
-        assertEquals(state, state.act(ViewerAction.SlideshowAdvance(session, ViewerMediaKey(PostId(SourceKey.PIXIV, "b"), 0))))
-        assertEquals(1, state.act(ViewerAction.SlideshowAdvance(session, state.currentMedia!!.key)).currentPageIndex)
-    }
-
-    @Test
     fun `resolution starts only from idle or failed, once, and clears the previous failure`() {
         val a = still("a")
         var state = createViewerUiState(session, listOf(a, still("b")), requiresResolution = { it.id == a.id })

@@ -78,20 +78,6 @@ class ViewerClipDwellTest {
         assertFalse(playNext().autoAdvanceHeld)
     }
 
-    @Test fun `a slideshow image waits while auto-advance is held (ADR 0217)`() {
-        var state = reduceViewerState(createViewerUiState(session, listOf(post("a", "image/jpeg"), post("b", "image/jpeg"))), ViewerAction.SetSlideshow(true)).state
-        state = state.act(ViewerAction.SelectPage(1)).act(ViewerAction.SelectPage(0)).ready()
-        assertEquals(null, state.slideshowImageHold())
-    }
-
-    @Test fun `a slideshow image timer from before a dwell restart is ignored (ADR 0217)`() {
-        var state = reduceViewerState(createViewerUiState(session, listOf(post("a", "image/jpeg"), post("b", "image/jpeg"))), ViewerAction.SetSlideshow(true)).state
-        state = state.ready().act(ViewerAction.RestartDwell(0L, interacting = false)).act(ViewerAction.RestartDwell(2_000L, interacting = false))
-        val key = requireNotNull(state.currentMedia).key
-        assertEquals(0, state.act(ViewerAction.SlideshowAdvance(session, key, dwellStartedAtMs = 0L)).currentPageIndex)
-        assertEquals(1, state.act(ViewerAction.SlideshowAdvance(session, key, dwellStartedAtMs = 2_000L)).currentPageIndex)
-    }
-
     private fun playNext(): ViewerUiState {
         val posts = listOf(post("a", "video/mp4"), post("b", "video/mp4"), post("c", "video/mp4"))
         return reduceViewerState(createViewerUiState(session, posts), ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT)).state
@@ -107,7 +93,7 @@ class ViewerClipDwellTest {
 
     private fun ViewerUiState.complete(atMs: Long, looped: Boolean = false): ViewerUiState {
         val media = requireNotNull(currentMedia)
-        val completed = act(ViewerAction.PlaybackCompleted(this@ViewerClipDwellTest.session, media.key, media.loadGeneration, atMs, looped))
+        val completed = act(ViewerAction.PlaybackCompleted(this@ViewerClipDwellTest.session, media.key, media.loadGeneration, atMs, visit, looped))
         return if (completed.currentPageIndex == currentPageIndex) completed else completed.ready().act(ViewerAction.Play)
     }
 

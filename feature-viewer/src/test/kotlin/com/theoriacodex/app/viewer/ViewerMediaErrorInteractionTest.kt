@@ -56,7 +56,7 @@ class ViewerMediaErrorInteractionTest {
                     ViewerMediaPage(
                         post = post, media = image, mediaIndex = 0,
                         controls = ViewerRendererControls(true, true, false, true, 1f, 0L, 0L),
-                        events = viewerRendererEvents(null, key, 0L, {}, {}, {}),
+                        events = viewerRendererEvents(null, key, 0L, {}, {}, {}, visit = { -1L }),
                         transform = remember { mutableStateOf(ViewerTransformState()) }, onTransformChanged = {},
                         layout = ViewerMediaLayout(false, false, false),
                         videoOptions = ViewerVideoOptions(VideoQuality.AUTO, null, null, "Unavailable", false),
@@ -76,7 +76,7 @@ class ViewerMediaErrorInteractionTest {
         val key = ViewerMediaKey(post.id, 0)
         val error = mutableStateOf(ViewerMediaError.Recoverable(key, "Post resolution timed out"))
         val actions = mutableListOf<ViewerAction>()
-        val events = viewerRendererEvents(null, key, 0L, actions::add, {}, {})
+        val events = viewerRendererEvents(null, key, 0L, actions::add, {}, {}, visit = { -1L })
         val positions = ViewerVideoPositions()
         val imageSession = ViewerImageSession()
         compose.setContent {

@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.comments.ViewerComments
 import com.theoriacodex.app.media.isVideoMediaRef
+import com.theoriacodex.app.viewer.state.ViewerBlocker
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
@@ -158,6 +159,7 @@ private fun ViewerLoadedScreen(
     val chromeStage = rememberViewerChromeStage(chromeVisible)
     val controls = rememberViewerControls(onAction, screen, uiState.overview.visible, chromeVisibleState, opening, returning)
     val frame = rememberViewerFrame(uiState, navigation, posts, selection, chromeVisibleState, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
+    ViewerChannelEffects(uiState, screen, inPictureInPicture, onAction)
     val flingVelocity = with(LocalDensity.current) { VIEWER_FLING_VELOCITY.toPx() }
     val swipe = rememberViewerSwipe(frame, postPagerState, config, screen, controls, flingVelocity, scope, videoPositions, onAction)
     val loadMoreFromStrip = rememberViewerLoadMore(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource, onAction)
@@ -265,13 +267,14 @@ private fun rememberViewerLoadMore(
 @Composable
 private fun rememberViewerTouch(screen: ViewerScreenState, uiState: ViewerUiState, onAction: (ViewerAction) -> Unit): (Boolean) -> Unit {
     val dwellApplies by rememberUpdatedState(uiState.dwellApplies)
+    val channel by rememberUpdatedState(uiState.controls.slideshow)
     val dispatch by rememberUpdatedState(onAction)
-    SideEffect { screen.dwellStartedAtMs = uiState.controls.dwell.startedAtMs }
     return remember(screen) {
         { down ->
             screen.touching = down
             screen.touchSerial += 1
             if (dwellApplies) dispatch(ViewerAction.RestartDwell(SystemClock.uptimeMillis(), interacting = down))
+            if (channel) dispatch(ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, down))
         }
     }
 }

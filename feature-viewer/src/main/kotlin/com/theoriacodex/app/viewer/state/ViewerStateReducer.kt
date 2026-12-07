@@ -104,14 +104,15 @@ internal fun viewerMediaKind(post: Post, media: ImageRef): ViewerMediaKind {
     }
 }
 
-fun reduceViewerState(state: ViewerUiState, action: ViewerAction): ViewerReduction {
-    val reduction = reduceViewerAction(state, action)
-    val clip = reduction.state.controls.clip ?: return reduction
-    if (clip.mediaKey == reduction.state.currentMedia?.key) return reduction
-    return reduction.copy(state = reduction.state.copy(controls = reduction.state.controls.copy(clip = null)))
+fun reduceViewerState(state: ViewerUiState, action: ViewerAction, nowMs: Long = 0L): ViewerReduction {
+    val reduction = reduceViewerAction(state, action, nowMs)
+    val clip = reduction.state.controls.clip
+    val clipped = if (clip == null || clip.mediaKey == reduction.state.currentMedia?.key) reduction.state else
+        reduction.state.copy(controls = reduction.state.controls.copy(clip = null))
+    return reduction.copy(state = clipped.withVisit(state, nowMs))
 }
 
-private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction): ViewerReduction {
+private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs: Long): ViewerReduction {
     if (action is ViewerAction.ReplaceSession) return state.replaceSession(action)
 
     val session = state.session ?: return ViewerReduction(state)
@@ -128,12 +129,17 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction): View
         is ViewerAction.ShowPanel -> ViewerReduction(state.showPanel(action.panel))
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
-        is ViewerAction.PlaybackCompleted -> state.completePlayback(action)
+        is ViewerAction.PlaybackCompleted -> state.completePlayback(action, nowMs)
+        is ViewerAction.DurationKnown -> state.ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(durationMs = action.durationMs) } }
+        is ViewerAction.AdvanceDue -> ViewerReduction(state.advanceDue(action, nowMs))
+        is ViewerAction.SetBlocker -> ViewerReduction(state.copy(blockers = if (action.active) state.blockers + action.blocker else state.blockers - action.blocker))
+        is ViewerAction.SourceChanged -> state.ifCurrentSession(action.session) { copy(source = action.facts) }
         is ViewerAction.SetSlideshow -> ViewerReduction(state.setSlideshow(action.running))
-        is ViewerAction.SlideshowAdvance -> state.advanceSlideshow(action)
         ViewerAction.Play -> ViewerReduction(state.setPlaying(true))
-        ViewerAction.Pause -> ViewerReduction(state.setPlaying(false))
-        ViewerAction.TogglePlayback -> ViewerReduction(state.setPlaying(!state.controls.playback.playing))
+        ViewerAction.Pause -> ViewerReduction(state.setPlaying(false).stopChannel())
+        ViewerAction.TogglePlayback -> ViewerReduction(
+            if (state.controls.playback.playing) state.setPlaying(false).stopChannel() else state.setPlaying(true),
+        )
         ViewerAction.RestartPlayback -> ViewerReduction(state.restartPlayback())
         is ViewerAction.SetPlaybackRate -> ViewerReduction(state.setPlaybackRate(action.rate))
         is ViewerAction.ChooseStream,
@@ -151,7 +157,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction): View
         is ViewerAction.ResolutionFailed -> state.reduceResolution(action)
         is ViewerAction.QueuePrefetch -> ViewerReduction(state)
         is ViewerAction.MediaFailed -> state.reduceMediaFailed(action)
-        is ViewerAction.MediaReady -> state.reduceMediaReady(action)
+        is ViewerAction.MediaReady -> state.reduceMediaReady(action, nowMs)
         ViewerAction.RetryMedia -> state.retryMedia(session)
         ViewerAction.Save -> state.currentPageEffect { page, _ ->
             ViewerEffect.SavePost(session = session, postId = page.post.id)
@@ -258,6 +264,10 @@ private fun ViewerUiState.replaceSession(action: ViewerAction.ReplaceSession): V
                     episode = if (session == action.session) controls.episode else ViewerEpisodeChoice(),
                 ),
                 related = if (session == action.session) related else ViewerRelatedBranch(),
+                visit = visit,
+                blockers = blockers,
+                channel = if (session == action.session) channel else ViewerChannel(),
+                source = if (session == action.session) source else ViewerSourceFacts(),
             )
         },
     )
@@ -310,7 +320,7 @@ private fun ViewerUiState.hidePanel(panel: ViewerPanel): ViewerUiState =
 private fun ViewerControlsState.panelOutsideChrome(): ViewerPanel? = panel?.takeUnless(ViewerPanel::inChrome)
 
 private fun ViewerUiState.prepareDismiss(): ViewerUiState {
-    val paused = setPlaying(false)
+    val paused = setPlaying(false).stopChannel()
     return paused.copy(controls = paused.controls.copy(panel = null, locked = false), overview = overview.copy(visible = false))
 }
 
@@ -356,7 +366,7 @@ private fun ViewerUiState.reduceMediaFailed(action: ViewerAction.MediaFailed): V
         }
     }
 
-private fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady): ViewerReduction =
+private fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, nowMs: Long): ViewerReduction =
     this.ifCurrentSession(action.session) {
         val pageIndex = pages.indexOfFirst { page -> page.post.id == action.key.postId }
         val page = pages.getOrNull(pageIndex) ?: return@ifCurrentSession this
@@ -367,8 +377,19 @@ private fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady): Vie
                 updated[pageIndex] = page.copy(media = page.media.toMutableList().also { it[mediaIndex] = it[mediaIndex].copy(ready = action.ready) })
             },
         )
-        if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup) readied.copy(mediaError = null) else readied
+        if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup) {
+            readied.copy(mediaError = null).channelMediaReady(action.key, nowMs)
+        } else readied
     }
+
+private fun ViewerUiState.withMedia(key: ViewerMediaKey, generation: Long, update: (ViewerMediaState) -> ViewerMediaState): ViewerUiState {
+    val pageIndex = pages.indexOfFirst { page -> page.post.id == key.postId }
+    val page = pages.getOrNull(pageIndex) ?: return this
+    val mediaIndex = page.media.indexOfFirst { media -> media.key == key && media.loadGeneration == generation }
+    if (mediaIndex < 0) return this
+    val media = page.media.toMutableList().also { it[mediaIndex] = update(it[mediaIndex]) }
+    return copy(pages = pages.toMutableList().also { it[pageIndex] = page.copy(media = media) })
+}
 
 private fun ViewerUiState.reduceIncludeTag(session: ViewerSessionIdentity, action: ViewerAction.IncludeTag): ViewerReduction =
     this.currentPageEffect { page, _ ->
@@ -451,19 +472,19 @@ private fun ViewerUiState.toggleChrome(): ViewerUiState {
     )
 }
 
-private fun ViewerUiState.completePlayback(action: ViewerAction.PlaybackCompleted): ViewerReduction {
+private fun ViewerUiState.completePlayback(action: ViewerAction.PlaybackCompleted, nowMs: Long): ViewerReduction {
     if (session != action.session || currentMedia?.key != action.key ||
-        currentMedia?.loadGeneration != action.loadGeneration || !controls.playback.playing ||
-        loopsPlayback || controls.clip != null) return ViewerReduction(this)
-    if (controls.playbackMode == ViewerPlaybackMode.NEXT || controls.slideshow) {
-        if (restartsAtEnd(controls.dwell.elapsed(action.atMs))) return ViewerReduction(if (action.looped) this else restartPlayback())
+        currentMedia?.loadGeneration != action.loadGeneration || loopsPlayback || controls.clip != null) return ViewerReduction(this)
+    if (controls.slideshow) return ViewerReduction(completeChannelPlayback(action, nowMs))
+    if (!controls.playback.playing) return ViewerReduction(this)
+    if (controls.playbackMode == ViewerPlaybackMode.NEXT) {
+        if (action.visit != visit || restartsAtEnd(controls.dwell.elapsed(action.atMs))) {
+            return ViewerReduction(if (action.looped) this else restartPlayback())
+        }
         advanceInQueue()?.let { return it }
     }
     if (action.looped) return ViewerReduction(this)
-    return ViewerReduction(copy(controls = controls.copy(
-        playback = controls.playback.copy(playing = false, completed = true),
-        slideshow = false,
-    )))
+    return ViewerReduction(copy(controls = controls.copy(playback = controls.playback.copy(playing = false, completed = true))))
 }
 
 private fun ViewerUiState.moveTo(action: ViewerAction): ViewerReduction = when (action) {
@@ -494,28 +515,22 @@ private fun ViewerUiState.queuePosition(order: ViewerUiState): Pair<Int, Int>? {
     return index to (currentPage?.selectedMediaIndex ?: 0)
 }
 
-private fun ViewerUiState.advanceInQueue(): ViewerReduction? {
+internal fun ViewerUiState.advanceInQueue(skipsPost: Boolean = false): ViewerReduction? {
     val page = currentPage ?: return null
-    if (page.selectedMediaIndex < page.media.lastIndex) return selectMedia(page.selectedMediaIndex + 1)
+    if (!skipsPost && page.selectedMediaIndex < page.media.lastIndex) return selectMedia(page.selectedMediaIndex + 1)
     val navigation = com.theoriacodex.app.viewer.viewerPostNavigation(this)
     val nextIndex = navigation.sourceIndices.getOrNull(navigation.currentIndex + 1) ?: return null
     return selectPage(nextIndex).state.selectMedia(0)
 }
 
 private fun ViewerUiState.setSlideshow(running: Boolean): ViewerUiState {
-    if (!running) return copy(controls = controls.copy(slideshow = false))
-    val started = setPlaying(true)
+    if (!running) return copy(controls = controls.copy(slideshow = false), blockers = lastingBlockers())
+    if (controls.slideshow) return this
+    val started = restartPlayback()
     return started.copy(controls = started.controls.copy(
         slideshow = true, chromeVisible = false, panel = started.controls.panelOutsideChrome(),
-    ))
-}
-
-private fun ViewerUiState.advanceSlideshow(action: ViewerAction.SlideshowAdvance): ViewerReduction {
-    val dwell = controls.dwell
-    if (!controls.slideshow || session != action.session || currentMedia?.key != action.key || dwell.held || dwell.interacting || dwell.startedAtMs != action.dwellStartedAtMs) {
-        return ViewerReduction(this)
-    }
-    return advanceInQueue() ?: ViewerReduction(setSlideshow(false))
+        dwell = started.controls.dwell.copy(held = false),
+    ), blockers = lastingBlockers())
 }
 
 private fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
@@ -528,7 +543,7 @@ private fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
     )
 }
 
-private fun ViewerUiState.restartPlayback(): ViewerUiState {
+internal fun ViewerUiState.restartPlayback(): ViewerUiState {
     val playback = controls.playback
     if (!playback.available) return this
     return copy(

@@ -158,7 +158,7 @@ class ViewerTapEdgeGesturesTest {
     private fun showGallery(turnable: Boolean = true, url: String = "https://example.test/media.jpg") {
         val media = ImageRef(url, null, if (url.endsWith(".jpg")) "image/jpeg" else null)
         val post = testPost(full = media, media = listOf(media, media))
-        val events = viewerRendererEvents(null, ViewerMediaKey(post.id, 0), 0L, {}, {}, {})
+        val events = viewerRendererEvents(null, ViewerMediaKey(post.id, 0), 0L, {}, {}, {}, visit = { -1L })
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.size(360.dp, 500.dp).viewerGestures(

@@ -72,6 +72,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
+import com.theoriacodex.app.viewer.state.completionVisit
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -153,7 +154,10 @@ internal fun ViewerVerticalGallery(
     VerticalGalleryEffects(post, pageState, gallery, isCurrentPost, frame.uiState.series is ViewerSeries.Reading, painted, screen, host)
     val session = frame.uiState.session
     val selectedEvents = { key: ViewerMediaKey, generation: Long ->
-        viewerRendererEvents(session, key, generation, host.onAction, onTimelineInteractionActiveChanged = {}, onDurationKnown = {})
+        viewerRendererEvents(
+            session, key, generation, host.onAction, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
+            visit = { screen.latestState.completionVisit(key, generation) },
+        )
     }
     val quickReturn = rememberQuickReturn { reveal -> if (isCurrentPost && reveal != frame.chromeVisible) controls.toggleChrome() }
     val (actions, assistive) = verticalGalleryActions(gallery, frame, controls, host)
@@ -374,6 +378,7 @@ private fun VerticalGalleryPage(
     val events = remember(key, generation, media.ref) {
         viewerRendererEvents(
             session = null, key = key, generation = generation, onAction = {}, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
+            visit = { -1L },
         ).copy(onReady = { painted = true; failed = null }, onError = { failed = it })
     }
     LaunchedEffect(active, painted, failed, generation) {
