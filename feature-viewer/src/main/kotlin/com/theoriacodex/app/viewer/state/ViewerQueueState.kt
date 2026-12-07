@@ -46,18 +46,26 @@ internal fun ViewerUiState.queueAnchor(postId: PostId): PostId? {
 internal fun List<PostId>.inShownOrder(state: ViewerUiState, currentId: PostId?): List<PostId> {
     if (state.queue.shown.isEmpty()) return if (currentId == null || currentId in this) this else this + currentId
     val present = toSet() + state.queue.extraPostIds
-    val order = state.queue.shown.filter { it in present }.distinct().toMutableList()
-    val placed = order.toMutableSet()
+    val shown = state.queue.shown.filter { it in present }.distinct()
+    val slots = shown.withIndex().associate { (index, id) -> id to index }
+    val unseen = mutableMapOf<Int, MutableList<PostId>>()
+    val inserted = mutableSetOf<PostId>()
     var furthest = -1
     for (id in this) {
-        if (id in placed) {
-            furthest = maxOf(furthest, order.indexOf(id))
-        } else {
-            order.add(++furthest, id)
-            placed += id
+        val slot = slots[id]
+        if (slot != null) {
+            furthest = maxOf(furthest, slot)
+        } else if (inserted.add(id)) {
+            unseen.getOrPut(furthest) { mutableListOf() } += id
         }
     }
-    if (currentId != null && currentId !in placed) order += currentId
+    val order = ArrayList<PostId>(shown.size + inserted.size + 1)
+    unseen[-1]?.let(order::addAll)
+    shown.forEachIndexed { index, id ->
+        order += id
+        unseen[index]?.let(order::addAll)
+    }
+    if (currentId != null && currentId !in slots && currentId !in inserted) order += currentId
     return order
 }
 

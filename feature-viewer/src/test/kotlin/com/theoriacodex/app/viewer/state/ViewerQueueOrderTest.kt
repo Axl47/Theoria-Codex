@@ -76,6 +76,17 @@ class ViewerQueueOrderTest {
         assertTrue(state.queue.entries.isEmpty())
     }
 
+    @Test fun `a played queue entry keeps the order linear in a twenty thousand post feed (ADR 0260)`() {
+        val feed = List(LONG_FEED) { post("p$it") }
+        var state = createViewerUiState(identity, feed).act(ViewerAction.QueueChanged(listOf(ViewerQueueEntry(1, feed.last()))))
+        state = state.act(ViewerAction.SelectPage(feed.lastIndex))
+        assertEquals(listOf("p0", "p${feed.lastIndex}", "p1"), state.order().take(3))
+        val started = System.nanoTime()
+        repeat(LONG_FEED_ORDERS) { viewerPostNavigation(state) }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("$LONG_FEED_ORDERS orders took $elapsedMs ms", elapsedMs < LONG_FEED_BUDGET_MS)
+    }
+
     private fun opened() = createViewerUiState(identity, stream)
 
     private fun ViewerUiState.select(post: String) = act(ViewerAction.SelectPage(pages.indexOfFirst { it.post.id.sourcePostId == post }))
@@ -94,5 +105,11 @@ class ViewerQueueOrderTest {
             id = PostId(SourceKey.PIXIV, id), preview = ref, full = ref, media = listOf(ref), pageUrl = null,
             width = 100, height = 200, canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = 1L,
         )
+    }
+
+    private companion object {
+        const val LONG_FEED = 20_000
+        const val LONG_FEED_ORDERS = 10
+        const val LONG_FEED_BUDGET_MS = 1_000L
     }
 }
