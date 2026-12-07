@@ -49,6 +49,6 @@ class ViewerQueueJourneyTest : AppJourneyFixture() {
         const val NEXT = 5
         const val LATER = 3
         const val RECENT_SEARCH = "journey:queue"
-        const val PLAY_MS = 60_000L
+        const val PLAY_MS = 120_000L
     }
 }

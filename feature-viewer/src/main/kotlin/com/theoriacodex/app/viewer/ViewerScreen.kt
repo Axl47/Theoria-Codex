@@ -148,7 +148,6 @@ private fun ViewerLoadedScreen(
     }
     LaunchedEffect(posts, navigation.currentIndex, videoPositions) { videoPositions.retainAround(posts.map { it.id }, navigation.currentIndex) }
     val viewerTransform = remember(session, uiState.currentMedia?.key, uiState.controls.slideshow) { mutableStateOf(ViewerTransformState()) }
-    LaunchedEffect(uiState.controls.slideshow) { if (uiState.controls.slideshow) screen.verticalGalleries.values.forEach { it.resetZoom() } }
     val selection = rememberViewerSelection(uiState, navigation.pages[navigation.currentIndex], config.pixivUgoiraClient != null, screen.imageSession)
     WarmViewerPageThumbnails(selection.post.id, selection.overviewItems, selection.mediaIndex)
     ViewerTrailReplay(trail, selection.post, screen.trailForks)
@@ -161,9 +160,8 @@ private fun ViewerLoadedScreen(
     val frame = rememberViewerFrame(uiState, navigation, posts, selection, chromeVisibleState, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
     val flingVelocity = with(LocalDensity.current) { VIEWER_FLING_VELOCITY.toPx() }
     val swipe = rememberViewerSwipe(frame, postPagerState, config, screen, controls, flingVelocity, scope, videoPositions, onAction)
-    val loadMoreFromStrip = rememberViewerChannel(
-        uiState, screen, inPictureInPicture, ViewerSourceSize(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource), onAction,
-    )
+    val source = ViewerSourceSize(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource)
+    val loadMoreFromStrip = rememberViewerChannel(uiState, screen, inPictureInPicture, source, onAction)
     ViewerFrameEffects(
         frame, screen, controls, swipe, dismissDrag, postPagerState, pendingPostId, canLoadMoreFromSource,
         loadingMoreFromSource, loadMoreFromStrip, onAction, host.onVisiblePostChanged.takeIf { trail.replay == null }, config,
@@ -260,6 +258,7 @@ private fun rememberViewerChannel(
     onAction: (ViewerAction) -> Unit,
 ): () -> Unit {
     ViewerChannelEffects(uiState, screen, inPictureInPicture, onAction)
+    LaunchedEffect(uiState.controls.slideshow) { if (uiState.controls.slideshow) screen.verticalGalleries.values.forEach { it.resetZoom() } }
     val waiting = uiState.controls.slideshow && uiState.channel.finishedAtMs != null
     val loadMore = rememberViewerLoadMore(source.loaded, source.canLoadMore, source.loading, waiting, onAction)
     LaunchedEffect(waiting, source.loading) { if (waiting) loadMore() }
