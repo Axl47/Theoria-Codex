@@ -634,6 +634,7 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
         ),
         overview = overviewFor(replacement, series, visible = overview.visible),
         mediaError = null,
+        channel = channel.copy(readyAtMs = null),
     )
 }
 

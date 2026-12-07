@@ -69,6 +69,21 @@ class ViewerChannelRulesTest {
         assertEquals(1, state.complete(looped = true).currentPageIndex)
     }
 
+    @Test fun `a renderer that reports loading on its own restart keeps the visit's anchor and leaves at the first end past five seconds (ADR 0259)`() {
+        var state = channel(post("a", GIF), post("b", IMAGE)).ready()
+        for (end in 1..4) {
+            now = end * 1_000L
+            state = state.complete()
+            assertEquals(0, state.currentPageIndex)
+            val media = requireNotNull(state.currentMedia)
+            state = state.act(ViewerAction.MediaReady(identity, media.key, media.loadGeneration, ready = false))
+            now += 100L
+            state = state.ready()
+        }
+        now = 5_000L
+        assertEquals(1, state.complete().currentPageIndex)
+    }
+
     @Test fun `a video moves on at the first loop past five seconds, even in loop mode`() {
         var state = channel(post("a", VIDEO), post("b", IMAGE)).ready()
         assertEquals(ViewerPlaybackMode.LOOP, state.controls.playbackMode)
