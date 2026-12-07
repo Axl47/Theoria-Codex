@@ -119,7 +119,7 @@ internal fun rememberCodexTagIndex(posts: List<Post>?, predicted: StateFlow<Pred
     val aliases = LocalCodexCreatorAliases.current
     val source by produceState<CodexSourceTags?>(null, posts, aliases) {
         value = posts?.let { loaded ->
-            value?.takeIf { it.aliases == aliases && it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded, aliases) }
+            value?.takeIf { it.aliases == aliases && it.covers(loaded) } ?: withContext(Dispatchers.Default) { CodexSourceTags(loaded, aliases, value) }
         }
     }
     val index by produceState<CodexTagIndex?>(null, source, predictions) {

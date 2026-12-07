@@ -10,13 +10,20 @@ import java.util.IdentityHashMap
 
 internal data class CodexTag(val tag: String, val key: String, val count: Int)
 
-internal class CodexSourceTags(val posts: List<Post>, val aliases: List<List<CreatorProfile>> = emptyList()) {
-    internal val keys = TagKeys()
-    internal val idsByPost = IdentityHashMap<Post, IntArray>(posts.size)
+internal class CodexSourceTags(
+    val posts: List<Post>,
+    val aliases: List<List<CreatorProfile>> = emptyList(),
+    previous: CodexSourceTags? = null,
+) {
+    internal val keys: TagKeys = previous?.takeIf { it.aliases == aliases }?.keys?.copy() ?: TagKeys()
+    internal val idsByPost: IdentityHashMap<Post, IntArray> = IdentityHashMap(posts.size)
     internal val counts: IntArray
 
     init {
-        posts.forEach { post -> if (post !in idsByPost) idsByPost[post] = keys.idsOf(libraryEvidence(post, aliases::creatorKey)) }
+        val reused: IdentityHashMap<Post, IntArray>? = previous?.takeIf { it.aliases == aliases }?.idsByPost
+        posts.forEach { post ->
+            if (post !in idsByPost) idsByPost[post] = reused?.get(post) ?: keys.idsOf(libraryEvidence(post, aliases::creatorKey))
+        }
         counts = IntArray(keys.size)
         posts.forEach { post -> idsByPost.getValue(post).forEach { id -> counts[id]++ } }
     }

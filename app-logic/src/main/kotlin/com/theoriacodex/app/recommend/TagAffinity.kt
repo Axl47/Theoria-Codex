@@ -346,14 +346,14 @@ fun shareTagAffinityInputs(
     )
 }
 
-internal fun <T> Flow<T>.throttleLatest(period: Duration): Flow<T> = conflate().transform { value ->
+fun <T> Flow<T>.throttleLatest(period: Duration): Flow<T> = conflate().transform { value ->
     emit(value)
     delay(period)
 }
 
 private fun retryDelayMs(attempt: Long): Long = RETRY_BASE_MS shl attempt.coerceAtMost(RETRY_MAX_DOUBLINGS).toInt()
 
-internal val TAG_AFFINITY_STATISTICS_PERIOD = 5.seconds
+val TAG_AFFINITY_STATISTICS_PERIOD = 5.seconds
 private const val RETRY_BASE_MS = 1_000L
 private const val RETRY_MAX_DOUBLINGS = 6L
 
