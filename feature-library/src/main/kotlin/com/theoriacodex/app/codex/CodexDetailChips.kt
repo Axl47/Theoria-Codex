@@ -53,6 +53,8 @@ import com.theoriacodex.data.repository.CodexPostSortKey
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.domain.model.next
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.tags.CREATOR_KEY_PREFIX
+import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +89,9 @@ internal class CodexTagFilter(
     val tags: List<CodexTag> get() = index?.let { known -> known.missing(selected).let { gone -> if (gone.isEmpty()) known.tags else known.tags + gone } }.orEmpty()
     val chipTags: List<CodexTag> get() = index?.chipTags.orEmpty()
     val selectedTags: List<String> get() = selected.map { key -> index?.label(key) ?: key }
+    val searchSeeds: List<String> get() = selected.map { key ->
+        if (key.startsWith(CREATOR_KEY_PREFIX)) normalizeMatchToken(index?.label(key) ?: key) else key
+    }
 
     fun toggle(key: String) = onSelectedChange(if (key in selected) selected - key else selected + key)
 }

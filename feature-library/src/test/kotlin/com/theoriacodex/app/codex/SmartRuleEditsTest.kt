@@ -13,12 +13,12 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SmartRuleEditsTest {
-    private val stored = SmartRule.Readable(SmartCodexRule(tags = listOf("fox")))
+    private var stored: SmartRule? = rule("fox")
+    private val edits = SmartRuleEdits { stored }
 
     @Test fun `an edit shows at once, stays shown after its write until the stored rule changes, then yields to storage`() = runTest {
-        val edits = SmartRuleEdits()
         val write = CompletableDeferred<Boolean>()
-        launch { edits.send(stored, SmartRuleEdit.AddTag("cat")) { write.await() } }
+        launch { edits.send(SmartRuleEdit.AddTag("cat")) { write.await() } }
         runCurrent()
         assertEquals(listOf("fox", "cat"), edits.shown(stored)?.tags)
 
@@ -26,26 +26,53 @@ class SmartRuleEditsTest {
         runCurrent()
         assertEquals(listOf("fox", "cat"), edits.shown(stored)?.tags)
 
-        val updated = SmartRule.Readable(SmartCodexRule(tags = listOf("fox", "cat")))
-        assertEquals(listOf("fox", "cat"), edits.shown(updated)?.tags)
-        edits.send(updated, SmartRuleEdit.RemoveTag("fox")) { true }
-        assertEquals(listOf("cat"), edits.shown(updated)?.tags)
+        stored = rule("fox", "cat")
+        assertEquals(listOf("fox", "cat"), edits.shown(stored)?.tags)
+        edits.send(SmartRuleEdit.RemoveTag("fox")) { true }
+        assertEquals(listOf("cat"), edits.shown(stored)?.tags)
     }
 
     @Test fun `an acknowledged edit is never reapplied when the stored rule later returns to its old value (ADR 0257)`() = runTest {
-        val edits = SmartRuleEdits()
-        edits.send(stored, SmartRuleEdit.AddTag("cat")) { true }
-        assertEquals(listOf("fox", "cat"), edits.shown(SmartRule.Readable(SmartCodexRule(tags = listOf("fox", "cat"))))?.tags)
-        assertEquals(listOf("fox"), edits.shown(SmartRule.Readable(SmartCodexRule(tags = listOf("fox"))))?.tags)
+        edits.send(SmartRuleEdit.AddTag("cat")) { true }
+        stored = rule("fox", "cat")
+        assertEquals(listOf("fox", "cat"), edits.shown(stored)?.tags)
+        stored = rule("fox")
+        assertEquals(listOf("fox"), edits.shown(stored)?.tags)
     }
 
-    @Test fun `a failed write drops its edit and reports the failure`() = runTest {
-        val edits = SmartRuleEdits()
-        assertFalse(edits.send(stored, SmartRuleEdit.AddTag("cat")) { error("disk full") })
+    @Test fun `edits write one at a time and a queued edit stays shown when an earlier write lands first`() = runTest {
+        val first = CompletableDeferred<Boolean>()
+        val order = mutableListOf<String>()
+        launch { edits.send(SmartRuleEdit.AddTag("cat")) { order += "cat"; first.await() } }
+        launch { edits.send(SmartRuleEdit.AddTag("owl")) { order += "owl"; true } }
+        runCurrent()
+        assertEquals(listOf("cat"), order)
+        assertEquals(listOf("fox", "cat", "owl"), edits.shown(stored)?.tags)
+
+        first.complete(true)
+        stored = rule("fox", "cat")
+        runCurrent()
+        assertEquals(listOf("cat", "owl"), order)
+        assertEquals(listOf("fox", "cat", "owl"), edits.shown(stored)?.tags)
+
+        stored = rule("fox", "cat", "owl")
+        assertEquals(listOf("fox", "cat", "owl"), edits.shown(stored)?.tags)
+        stored = rule("fox")
+        assertEquals(listOf("fox"), edits.shown(stored)?.tags)
+    }
+
+    @Test fun `a failed or cancelled write drops its edit`() = runTest {
+        assertFalse(edits.send(SmartRuleEdit.AddTag("cat")) { error("disk full") })
+        val sending = launch { edits.send(SmartRuleEdit.AddTag("owl")) { CompletableDeferred<Boolean>().await() } }
+        runCurrent()
+        sending.cancel()
+        runCurrent()
         assertEquals(listOf("fox"), edits.shown(stored)?.tags)
     }
 
     @Test fun `an unreadable rule shows nothing to edit`() {
-        assertNull(SmartRuleEdits().shown(SmartRule.Unreadable("{")))
+        assertNull(edits.shown(SmartRule.Unreadable("{")))
     }
+
+    private fun rule(vararg tags: String) = SmartRule.Readable(SmartCodexRule(tags = tags.toList()))
 }

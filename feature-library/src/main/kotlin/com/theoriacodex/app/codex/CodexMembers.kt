@@ -1,6 +1,5 @@
 package com.theoriacodex.app.codex
 
-import com.theoriacodex.app.recommend.TAG_AFFINITY_STATISTICS_PERIOD
 import com.theoriacodex.app.recommend.throttleLatest
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
@@ -18,6 +17,7 @@ import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 
 const val LOOK_ALIKE_LIMIT = 500
+private val PREDICTIONS_PERIOD = 5.seconds
 const val LOOK_ALIKE_LIKENESS = 0.85f
 private const val SMART_COVER_LIMIT = 8
 
@@ -66,7 +67,7 @@ suspend fun lookAlikeIds(
 ): Set<PostId>? {
     val post = library.firstOrNull { it.id == anchor } ?: return emptySet()
     if (predicted[anchor] == null) return null
-    val search = runCatchingPreservingCancellation { likeness.similar(post, scope, LOOK_ALIKE_LIMIT, analyse = false) }.getOrNull()
+    val search = runCatchingPreservingCancellation { likeness.similar(post, scope, LOOK_ALIKE_LIMIT - 1, analyse = false) }.getOrNull()
     return (search as? LikenessSearch.Found)?.matches?.filter { it.likeness >= LOOK_ALIKE_LIKENESS }?.mapTo(hashSetOf(anchor)) { it.postId }
 }
 
@@ -110,7 +111,7 @@ class CodexMembers(
         return combine(
             repository.observeLibrary(smart.scope),
             aliases.distinctUntilChanged(),
-            pictureTags.library.throttleLatest(TAG_AFFINITY_STATISTICS_PERIOD),
+            pictureTags.library.throttleLatest(PREDICTIONS_PERIOD),
             likeness.ready,
         ) { rows, links, predicted, _ -> Triple(libraryPosts(rows, CodexSortMode.NEWEST_SAVED), links, predicted) }
             .mapLatest { (library, links, predicted) ->

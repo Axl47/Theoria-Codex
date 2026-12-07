@@ -4,6 +4,7 @@ import androidx.compose.runtime.compositionLocalOf
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.groupOf
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.tags.CREATOR_KEY_PREFIX
 import com.theoriacodex.domain.tags.CreatorKey
 import com.theoriacodex.domain.tags.normalizeMatchToken
 
@@ -17,9 +18,7 @@ internal fun List<List<CreatorProfile>>.creatorKey(creator: CreatorProfile): Cre
 }
 
 internal fun List<List<CreatorProfile>>.currentTagKey(key: String): String {
-    val followKey = key.removePrefix(CREATOR_TAG_PREFIX).takeIf { it != key } ?: return key
+    val followKey = key.removePrefix(CREATOR_KEY_PREFIX).takeIf { it != key } ?: return key
     val group = firstOrNull { members -> members.any { it.followKey() == followKey } } ?: return key
-    return CREATOR_TAG_PREFIX + creatorKey(group.first()).key
+    return CREATOR_KEY_PREFIX + creatorKey(group.first()).key
 }
-
-private const val CREATOR_TAG_PREFIX = "creator:"

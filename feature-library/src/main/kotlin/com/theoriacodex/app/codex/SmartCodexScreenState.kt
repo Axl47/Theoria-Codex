@@ -20,6 +20,8 @@ import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class CodexSmartMode(val rule: SmartCodexRule?, val library: List<Post>, val onEdit: (SmartRuleEdit) -> Unit)
 
@@ -29,27 +31,36 @@ internal data class SmartCodexDraft(val rule: SmartCodexRule, val name: String)
 
 class SmartCodexMembersState(val members: List<Post>?, val message: String?)
 
-class SmartRuleEdits {
+class SmartRuleEdits(private val stored: () -> SmartRule?) {
     private val pending = mutableStateListOf<Pending>()
+    private val writes = Mutex()
 
     fun shown(stored: SmartRule?): SmartCodexRule? {
         val rule = (stored as? SmartRule.Readable)?.rule ?: return null
         return pending.filter { it.appliesOver(stored) }.fold(rule) { current, entry -> current.apply(entry.edit) }
     }
 
-    suspend fun send(stored: SmartRule?, edit: SmartRuleEdit, write: suspend (SmartRuleEdit) -> Boolean): Boolean {
-        pending.removeAll { !it.appliesOver(stored) }
+    suspend fun send(edit: SmartRuleEdit, write: suspend (SmartRuleEdit) -> Boolean): Boolean {
+        val before = stored()
+        pending.removeAll { !it.appliesOver(before) }
         val entry = Pending(edit)
         pending += entry
-        val written = runCatchingPreservingCancellation { write(edit) }.getOrDefault(false)
-        if (written) pending[pending.indexOf(entry)] = entry.copy(writtenOver = stored, written = true) else pending.remove(entry)
+        var written = false
+        try {
+            written = writes.withLock { runCatchingPreservingCancellation { write(edit) }.getOrDefault(false) }
+        } finally {
+            val index = pending.indexOf(entry)
+            when {
+                index < 0 -> Unit
+                written -> pending[index] = Pending(edit, written = true, writtenOver = stored())
+                else -> pending.removeAt(index)
+            }
+        }
         return written
     }
 
     private class Pending(val edit: SmartRuleEdit, val written: Boolean = false, val writtenOver: SmartRule? = null) {
         fun appliesOver(stored: SmartRule?) = !written || writtenOver === stored
-
-        fun copy(writtenOver: SmartRule?, written: Boolean) = Pending(edit, written, writtenOver)
     }
 }
 

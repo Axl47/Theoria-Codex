@@ -271,7 +271,7 @@ private fun CodexDetailContent(
         predictedTags = shell.features.pictureTags.library,
         smartEntries = rememberSmartCodexEntries(
             shell, ProfileLibraryIds.statisticsOwner(codexId, shell.owners.settings.state.value.activeProfile.profileId), offerSave = false, fabRestoreState,
-        ),
+        ).takeIf { virtualUi == null },
     )
 }
 

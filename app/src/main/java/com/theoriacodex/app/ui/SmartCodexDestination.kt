@@ -112,11 +112,12 @@ internal fun rememberSmartCodexEntries(shell: TheoriaShell, profileId: String, o
     val latestView by rememberUpdatedState(view)
     return remember(shell, profileId, offerSave, ready) {
         SmartCodexEntries(offerSave, ready) { rule, name ->
+            val origin = shell.navController.currentBackStackEntry
             shell.scope.launch {
                 val created = runCatchingPreservingCancellation { shell.data.codexRepository.createSmartCodex(profileId, name, rule) }.getOrNull()
                     ?: return@launch shell.toast("Could not create Smart Codex")
                 shell.feedFabRestoreRegistry.update(codexFeedFabContext(created.codexId), latestView.smartViewState())
-                shell.navController.navigate(AppRoute.codexDetail(created.codexId))
+                if (shell.navController.currentBackStackEntry == origin) shell.navController.navigate(AppRoute.codexDetail(created.codexId))
             }
         }
     }
@@ -130,11 +131,12 @@ private class SmartRuleState(val lookup: SmartLookup?, val rule: SmartCodexRule?
 private fun rememberSmartRule(shell: TheoriaShell, codexId: String): SmartRuleState {
     val repository = shell.data.codexRepository
     val lookup by remember(codexId) { repository.observeCodex(codexId).map(::SmartLookup) }.collectAsStateWithLifecycle(null)
-    val edits = remember(codexId) { SmartRuleEdits() }
     val stored = lookup?.codex?.smartRule
+    val latest by rememberUpdatedState(stored)
+    val edits = remember(codexId) { SmartRuleEdits { latest } }
     return SmartRuleState(lookup, edits.shown(stored)) { edit ->
         shell.scope.launch {
-            if (!edits.send(stored, edit) { repository.editSmartRule(codexId, it) }) shell.toast("Could not update Smart Codex")
+            if (!edits.send(edit) { repository.editSmartRule(codexId, it) }) shell.toast("Could not update Smart Codex")
         }
     }
 }
@@ -148,8 +150,8 @@ private fun rememberSmartLibraryMembers(
 ): Pair<List<Post>?, SmartCodexMembersState> {
     val repository = shell.data.codexRepository
     val codices = rememberRetained("codices") { repository.observeCodices() }.value
-    val rows by rememberRetained("smart-library:$profileId", rememberCodexContentFlows()) { libraryFlow(repository, profileId) }
-    val library = rememberLibraryPosts(profileId, rows, sortMode)
+    val rows by rememberRetained(libraryViewerId(profileId), rememberCodexContentFlows()) { libraryFlow(repository, profileId) }
+    val library = rememberLibraryPosts(profileId, rows, sortMode).takeIf { codices != null }
     val scope = remember(codices, profileId) { ProfileLibraryIds.libraryScope(profileId, codices.orEmpty().map(Codex::codexId)) }
     return library to rememberSmartCodexMembers(library, rule, shell.features.pictureTags.library, shell.features.pictureLikeness, scope)
 }

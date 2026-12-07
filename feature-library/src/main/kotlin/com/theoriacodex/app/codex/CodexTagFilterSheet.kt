@@ -120,7 +120,7 @@ internal fun CodexTagSheets(
                     codexName, sources, terms,
                     onDismiss = { onSheetChange(null) },
                     onSearch = { source, query -> onSheetChange(null); search(source, query) },
-                    seedKeys = filter.selected,
+                    seedKeys = filter.searchSeeds,
                 )
             }
         }

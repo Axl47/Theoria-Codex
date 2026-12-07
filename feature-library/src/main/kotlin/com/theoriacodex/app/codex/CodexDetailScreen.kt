@@ -82,6 +82,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.SmartCodexRule
 import com.theoriacodex.domain.model.SmartRuleEdit
 import androidx.compose.material.icons.filled.ImageSearch
 import com.theoriacodex.domain.vision.PictureTags
@@ -146,25 +147,24 @@ fun CodexDetailScreen(
     var editSelection by rememberCodexEditSelection(posts)
     val gridState = rememberRetainedFeedGridState("codex-detail:$codexId")
     val optionPosts = smart?.library ?: posts
-    val sourceOptions = remember(optionPosts, availableSources) {
-        codexSearchSourceOptions(optionPosts, availableSources).map(CodexSearchSourceOption::source)
-    }
-    val supportsLanguage = remember(sourceOptions) { supportsCodexLanguageFilter(sourceOptions.toSet()) }
-    val supportsFullColor = remember(sourceOptions) { supportsCodexFullColorFilter(sourceOptions.toSet()) }
+    val options = rememberCodexFilterOptions(optionPosts, availableSources, smart?.rule)
     val filters = remember(fabRestoreState) { fabRestoreState.savedCollectionFilters() }
     val tagFilter = rememberCodexTagFilter(
-        codexId, posts.takeUnless { loading && it.isEmpty() }, predictedTags, "Search ${codexName.orEmpty()}".trim(), editSelection.active,
+        codexId, optionPosts.takeUnless { loading && it.isEmpty() }, predictedTags, "Search ${codexName.orEmpty()}".trim(), editSelection.active,
         tagSheetRequested, smart?.tagSelection(LocalCodexCreatorAliases.current), onTagSheetRequestHandled,
     )
-    val feed = rememberCodexDetailFeed(codexId, posts, filters, durations, related, sortMode, tagFilter.index, tagFilter.selected)
+    val feed = rememberCodexDetailFeed(
+        codexId, posts, filters, durations, related, sortMode, tagFilter.index, tagFilter.selected.takeIf { smart == null }.orEmpty(),
+    )
     val applyFilters = { updated: CodexCollectionFilters -> onFabRestoreStateChange(fabRestoreState.withCollectionFilters(updated)) }
-    if (!loading && smart == null) CodexFilterReconciliationEffect(filters, sourceOptions, supportsLanguage, supportsFullColor, applyFilters)
+    if (!loading && smart == null) CodexFilterReconciliationEffect(filters, options, applyFilters)
     val resolveAllDurations = feed.durationFilterActive || sortMode.usesDuration
     LaunchedEffect(resolveAllDurations) { durations.onFilterChanged(resolveAllDurations) }
     DurationRouteEnvironmentEffect(gridState, durations.onEnvironmentChanged)
     if (codexName == null) return CodexUnavailable(loading, onBack)
     val filterScroll = rememberFeedScrollSignal()
-    val resetFilters = { onFabRestoreStateChange(smart.resetView(fabRestoreState, sortMode)) }
+    val resetAll = { onFabRestoreStateChange(FeedFabRestoreState(sortMode = sortMode.name)) }
+    val resetView = if (smart == null) resetAll else ({ onFabRestoreStateChange(fabRestoreState.withViewDefaults()) })
     val canRemove = smart == null && customHeader == null
     val viewFilters = if (smart == null) filters else CodexCollectionFilters(animatedDurationRange = filters.animatedDurationRange)
     val chips = CodexDetailChips(
@@ -180,8 +180,8 @@ fun CodexDetailScreen(
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { CodexDetailUndo(codexId) },
         floatingActionButton = {
-            CodexDetailFilterFab(
-                viewFilters, customFiltersActive, fabRestoreState, filterScroll, resetFilters, onFabRestoreStateChange,
+            if (smart == null || smart.rule != null) CodexDetailFilterFab(
+                viewFilters, customFiltersActive, fabRestoreState, filterScroll, resetView, smart != null, onFabRestoreStateChange,
                 onClick = { overlays.filterSheet = true },
             )
         },
@@ -193,17 +193,28 @@ fun CodexDetailScreen(
             liveOwner, onNewPostsSeen,
         )
     }
-    overlays.FilterSheet(filters, sourceOptions, supportsLanguage, supportsFullColor, applyFilters, resetFilters, customFilters)
+    overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
     CodexTagSheets(tagFilter, codexName, posts, availableSources, onSearchSites)
     val sheetActions = CodexPostSheetActions(
         onGoToSearch, onToggleLike, onSavePostToDevice, { onAddPostsToAnotherCodex(listOf(it)) },
         { post: Post -> onRemovePosts(listOf(post)) }.takeIf { canRemove }, related?.let { shelf -> shelf.controller::show },
     )
-    CodexPostOverlays(overlays, sheetActions, smartEntries.takeIf { customHeader == null }, predictedTags)
+    CodexPostOverlays(overlays, sheetActions, smartEntries, predictedTags)
 }
 
-private fun CodexSmartMode?.resetView(view: FeedFabRestoreState, sortMode: CodexSortMode): FeedFabRestoreState =
-    if (this == null) FeedFabRestoreState(sortMode = sortMode.name) else view.withViewDefaults()
+private class CodexFilterOptions(val sources: List<SourceKey>, val language: Boolean, val fullColor: Boolean)
+
+@Composable
+private fun rememberCodexFilterOptions(posts: List<Post>, availableSources: Set<SourceKey>, rule: SmartCodexRule?): CodexFilterOptions {
+    val offered = remember(posts, availableSources) { codexSearchSourceOptions(posts, availableSources).map(CodexSearchSourceOption::source) }
+    return remember(offered, rule) {
+        CodexFilterOptions(
+            (offered + listOfNotNull(rule?.source)).distinct(),
+            supportsCodexLanguageFilter(offered.toSet()) || (rule != null && rule.language != CodexLanguageFilter.ANY),
+            supportsCodexFullColorFilter(offered.toSet()) || rule?.fullColorOnly == true,
+        )
+    }
+}
 
 @Composable
 private fun CodexDetailUndo(codexId: String) {
@@ -300,9 +311,11 @@ private fun CodexDetailFilterFab(
     fabRestoreState: FeedFabRestoreState,
     filterScroll: FeedScrollSignal,
     resetFilters: () -> Unit,
+    viewOnly: Boolean,
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit,
     onClick: () -> Unit,
 ) {
+    val latest by rememberUpdatedState(fabRestoreState)
     FeedFilterFab(
         modifier = Modifier.padding(bottom = 8.dp),
         labels = codexFilterLabels(filters, customFiltersActive),
@@ -311,7 +324,7 @@ private fun CodexDetailFilterFab(
         onClear = {
             val previous = fabRestoreState
             resetFilters()
-            ({ onFabRestoreStateChange(previous) })
+            ({ onFabRestoreStateChange(if (viewOnly) latest.withDurations(previous) else previous) })
         },
         scrollSignal = filterScroll,
     )
@@ -355,9 +368,10 @@ internal fun rememberCodexDetailFeed(
     )
 }
 
-private fun FeedFabRestoreState.withViewDefaults() = FeedFabRestoreState().let { defaults ->
-    copy(durationMinBucket = defaults.durationMinBucket, durationMaxBucket = defaults.durationMaxBucket)
-}
+private fun FeedFabRestoreState.withViewDefaults() = withDurations(FeedFabRestoreState())
+
+private fun FeedFabRestoreState.withDurations(from: FeedFabRestoreState) =
+    copy(durationMinBucket = from.durationMinBucket, durationMaxBucket = from.durationMaxBucket)
 
 private fun CodexSmartMode.tagSelection(aliases: List<List<CreatorProfile>>): CodexTagSelection {
     val stored = rule?.tags.orEmpty()
@@ -385,16 +399,14 @@ private fun FeedFabRestoreState.withCollectionFilters(updated: CodexCollectionFi
 @Composable
 private fun CodexFilterReconciliationEffect(
     filters: CodexCollectionFilters,
-    sourceOptions: List<SourceKey>,
-    supportsLanguage: Boolean,
-    supportsFullColor: Boolean,
+    options: CodexFilterOptions,
     onFiltersChange: (CodexCollectionFilters) -> Unit,
 ) {
-    LaunchedEffect(sourceOptions, supportsLanguage, supportsFullColor) {
+    LaunchedEffect(options) {
         val reconciled = filters.copy(
-            source = filters.source?.takeIf(sourceOptions::contains),
-            language = filters.language.takeIf { supportsLanguage } ?: CodexLanguageFilter.ANY,
-            fullColorOnly = filters.fullColorOnly && supportsFullColor,
+            source = filters.source?.takeIf(options.sources::contains),
+            language = filters.language.takeIf { options.language } ?: CodexLanguageFilter.ANY,
+            fullColorOnly = filters.fullColorOnly && options.fullColor,
         )
         if (reconciled != filters) onFiltersChange(reconciled)
     }

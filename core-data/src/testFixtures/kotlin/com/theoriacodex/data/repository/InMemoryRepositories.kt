@@ -185,7 +185,9 @@ class InMemoryCodexRepository : CodexRepository {
     }
 
     override suspend fun deleteCodexIfEmpty(codexId: String): Boolean = mutex.withLock {
-        if (codices.value.none { it.codexId == codexId } || itemsByCodex.value[codexId].orEmpty().isNotEmpty()) return@withLock false
+        if (ProfileLibraryIds.isSmartCodex(codexId) || codices.value.none { it.codexId == codexId } || itemsByCodex.value[codexId].orEmpty().isNotEmpty()) {
+            return@withLock false
+        }
         removeCodex(codexId)
         true
     }
