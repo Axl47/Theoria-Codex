@@ -126,7 +126,7 @@ fun rememberSearchScrollAndPaging(
 @Composable
 internal fun SearchPlayEffect(state: SearchUiState, feed: SearchFeed, onAction: (SearchAction) -> Unit) {
     val ready = state.playRequestId != null && !state.playWaiting && !feed.durationMetadata.readiness.isResolving
-    LaunchedEffect(ready) {
+    LaunchedEffect(ready, feed.visibleResults.isEmpty(), state.content.canLoadMore, state.content.error) {
         if (ready) onAction(SearchAction.PlayResults(feed.visibleResults, feed.visibilityFilters))
     }
     DisposableEffect(Unit) { onDispose { onAction(SearchAction.CancelPlay) } }

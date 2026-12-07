@@ -187,6 +187,7 @@ object SearchStateReducer {
     fun play(state: SearchUiState, action: SearchAction.PlayResults): SearchReduction {
         val cleared = state.copy(playRequestId = null)
         val first = action.visibleResults.firstOrNull()
+        if (first == null && state.content.canLoadMore && state.content.error == null) return SearchReduction(state)
         val requestId = state.playRequestId ?: return SearchReduction(cleared)
         val completed = state.execution.lastCompletedRequestId?.let { it >= requestId } == true
         if (!completed || state.playWaiting || first == null) return SearchReduction(cleared)

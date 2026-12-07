@@ -158,7 +158,7 @@ class SearchStateContractTest {
     }
 
     @Test
-    fun `Play opens the first visible result of its own request once, and nothing when the request was replaced, never armed or found nothing`() {
+    fun `Play opens the first visible result of its own request once, waits while hidden results leave more pages, and opens nothing when the request was replaced, never armed or found nothing`() {
         val first = post("first")
         val second = post("second")
         val done = SearchUiState(playRequestId = 7L, execution = SearchExecutionUiState(lastCompletedRequestId = 7L))
@@ -171,6 +171,7 @@ class SearchStateContractTest {
         val replaced = play(begin(done, SearchRequestKind.REPLACE))
         val unarmed = play(SearchUiState())
         val empty = play(done, emptyList())
+        val allHidden = play(done.copy(content = SearchContentUiState(canLoadMore = true)), emptyList())
         val manual = SearchStateReducer.reduce(waiting, SearchAction.OpenResult(second.id, listOf(first, second), 0))
 
         val effect = played.effects.single() as SearchEffect.OpenViewer
@@ -181,6 +182,8 @@ class SearchStateContractTest {
         assertEquals(listOf(null, null, null, null, null), listOf(played, replaced, unarmed, empty, manual).map { it.state.playRequestId })
         assertTrue(replaced.effects.isEmpty() && unarmed.effects.isEmpty() && empty.effects.isEmpty())
         assertFalse((manual.effects.single() as SearchEffect.OpenViewer).startsChannel)
+        assertEquals("hidden results with more pages keep the Play", 7L, allHidden.state.playRequestId)
+        assertTrue(allHidden.effects.isEmpty())
     }
 
     @Test
