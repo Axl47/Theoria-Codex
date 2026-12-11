@@ -9,8 +9,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.WrappingMediaSource
 import java.util.ArrayDeque
 import java.util.IdentityHashMap
 import java.util.LinkedHashMap
@@ -34,6 +37,7 @@ class FeedPreviewPlayerPool(
         idleTimeoutMs = FEED_PREVIEW_IDLE_TIMEOUT_MS,
         clock = clock,
         releasesExcessWhileActive = true,
+        preferWarmReuse = true,
         createResource = ::createPlayer,
     )
     private var cleanupScheduled = false
@@ -41,6 +45,7 @@ class FeedPreviewPlayerPool(
     private var coolingScheduled = false
     private var prepareScheduled = false
     private val pendingPrepares = LinkedHashMap<ExoPlayer, ReusableVideoSlotPool.Lease<ExoPlayer>>()
+    private val pendingWarmRebinds = IdentityHashMap<ExoPlayer, PendingWarmRebind>()
     private val prepareRunnable = Runnable {
         prepareScheduled = false
         val iterator = pendingPrepares.entries.iterator()
@@ -61,6 +66,7 @@ class FeedPreviewPlayerPool(
             maxWarmIdleResources = FEED_PREVIEW_MAX_WARM_IDLE_PLAYERS,
             graceMs = FEED_PREVIEW_WARM_IDLE_GRACE_MS,
         )?.let { player ->
+            pendingWarmRebinds.remove(player)
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_COOL) {
                 player.stop()
                 player.clearMediaItems()
@@ -71,6 +77,7 @@ class FeedPreviewPlayerPool(
     private val cleanupRunnable = Runnable {
         cleanupScheduled = false
         (if (infrastructure.hasActiveViewerPlayer) null else slots.pollExpired())?.let { player ->
+            pendingWarmRebinds.remove(player)
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_RELEASE) { player.release() }
             publishTraceCounters()
         }
@@ -87,23 +94,34 @@ class FeedPreviewPlayerPool(
         val slotLease = slots.acquire(playback)
         val player = slotLease.resource
         if (slotLease.requiresBinding || player.playerError != null) {
-            val request = infrastructure.bind(playback, boundedLocks = true, transfers = MediaStartListener.of(player))
+            val request = infrastructure.bind(
+                playback,
+                boundedLocks = true,
+                transfers = MediaStartListener.transferListenerFor(player),
+            )
             val mediaSource = request.mediaSourceFactory.createMediaSource(request.mediaItem)
             val hadError = player.playerError != null
             val hadItem = player.mediaItemCount > 0
-            val wasWarm = !hadError && player.playbackState != Player.STATE_IDLE
-            if (hadError || hadItem) {
+            val wasWarm = !paced && !hadError && player.playbackState == Player.STATE_READY
+            if (wasWarm) {
+                val warmSource = WarmRebindMediaSource(mediaSource)
+                pendingWarmRebinds[player] = PendingWarmRebind(slotLease, warmSource)
                 traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_REBIND) {
-                    if (hadError) {
-                        player.stop()
-                        player.clearMediaItems()
-                    }
-                    player.setMediaSource(mediaSource, true)
+                    player.setMediaSource(warmSource, true)
                 }
             } else {
-                player.setMediaSource(mediaSource, true)
+                pendingWarmRebinds.remove(player)
+                if (hadError || hadItem) {
+                    traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_REBIND) {
+                        player.stop()
+                        player.clearMediaItems()
+                        player.setMediaSource(mediaSource, true)
+                    }
+                } else {
+                    player.setMediaSource(mediaSource, true)
+                }
+                startPrepare(slotLease, paced)
             }
-            if (!wasWarm) startPrepare(slotLease, paced)
         } else if (player.playbackState == Player.STATE_IDLE) {
             startPrepare(slotLease, paced)
         }
@@ -120,6 +138,7 @@ class FeedPreviewPlayerPool(
         checkMainThread()
         traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_RECYCLE) {
             val cancelledPendingPrepare = cancelPrepare(lease.slotLease)
+            pendingWarmRebinds.remove(lease.player)
             runCatching {
                 lease.player.playWhenReady = false
                 lease.player.pause()
@@ -135,6 +154,7 @@ class FeedPreviewPlayerPool(
     fun stopForViewer() {
         checkMainThread()
         pendingPrepares.clear()
+        pendingWarmRebinds.clear()
         if (prepareScheduled) {
             handler.removeCallbacks(prepareRunnable)
             prepareScheduled = false
@@ -171,6 +191,15 @@ class FeedPreviewPlayerPool(
                         .buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                         .build()
+                    addListener(object : Player.Listener {
+                        override fun onPlayerErrorChanged(error: PlaybackException?) {
+                            if (error == null) return
+                            val pending = pendingWarmRebinds.remove(this@apply) ?: return
+                            if (pending.source.prepared || !slots.isActive(pending.lease) || playbackState != Player.STATE_IDLE) return
+                            MediaStartListener.of(this@apply)?.suppressRecoveredError(error)
+                            traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_PREPARE) { prepare() }
+                        }
+                    })
                 }
         }
     }
@@ -237,6 +266,21 @@ class FeedPreviewPlayerPool(
             "Feed preview players must be leased on the main thread"
         }
     }
+
+    private class PendingWarmRebind(
+        val lease: ReusableVideoSlotPool.Lease<ExoPlayer>,
+        val source: WarmRebindMediaSource,
+    )
+
+    private class WarmRebindMediaSource(mediaSource: MediaSource) : WrappingMediaSource(mediaSource) {
+        @Volatile var prepared = false
+            private set
+
+        override fun prepareSourceInternal() {
+            prepared = true
+            super.prepareSourceInternal()
+        }
+    }
 }
 
 class VideoPlayerLease internal constructor(
@@ -251,6 +295,7 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
     private val idleTimeoutMs: Long,
     private val clock: () -> Long,
     private val releasesExcessWhileActive: Boolean = false,
+    private val preferWarmReuse: Boolean = false,
     private val createResource: () -> Resource,
 ) {
     data class Lease<Resource : Any>(
@@ -289,6 +334,7 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
 
     fun acquire(identity: Identity): Lease<Resource> {
         val slot = removeFirstIdle { candidate -> candidate.boundIdentity == identity }
+            ?: (if (preferWarmReuse) removeLastIdle { candidate -> candidate.boundIdentity != null } else null)
             ?: idleSlots.pollFirst()
             ?: Slot<Resource, Identity>(createResource()).also { created ->
                 slotsByResource[created.resource] = created
@@ -384,6 +430,20 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
         predicate: (Slot<Resource, Identity>) -> Boolean,
     ): Slot<Resource, Identity>? {
         val iterator = idleSlots.iterator()
+        while (iterator.hasNext()) {
+            val slot = iterator.next()
+            if (predicate(slot)) {
+                iterator.remove()
+                return slot
+            }
+        }
+        return null
+    }
+
+    private inline fun removeLastIdle(
+        predicate: (Slot<Resource, Identity>) -> Boolean,
+    ): Slot<Resource, Identity>? {
+        val iterator = idleSlots.descendingIterator()
         while (iterator.hasNext()) {
             val slot = iterator.next()
             if (predicate(slot)) {

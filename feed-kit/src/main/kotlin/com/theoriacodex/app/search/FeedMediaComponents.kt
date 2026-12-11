@@ -247,7 +247,7 @@ private fun feedPreviewPlayerListener(
 
         override fun onPlayerError(error: PlaybackException) {
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
-                if (state.didNotifyError) return
+                if (state.didNotifyError || player.playerError == null) return
                 state.didNotifyError = true
                 com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video error: ${error.errorCodeName}", error)
                 onPlaybackError()

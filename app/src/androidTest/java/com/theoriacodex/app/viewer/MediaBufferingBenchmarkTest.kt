@@ -588,8 +588,8 @@ class MediaBufferingBenchmarkTest {
         } to lease
     }
 
-    private fun feedCard(location: String, surface: BenchSurface): Pair<PlayerProbe, VideoPlayerLease> {
-        val lease = context.videoPlaybackInfrastructure().feedPreviewPlayerPool.acquire(location, headers)
+    private fun feedCard(location: String, surface: BenchSurface, paced: Boolean = false): Pair<PlayerProbe, VideoPlayerLease> {
+        val lease = context.videoPlaybackInfrastructure().feedPreviewPlayerPool.acquire(location, headers, paced = paced)
         return PlayerProbe(lease.player, surface.surface).also { probe ->
             probe.attach()
             lease.player.playWhenReady = true

@@ -255,5 +255,46 @@ class VideoPlaybackInfrastructureTest {
         assertEquals(3, pool.activeResourceCount)
     }
 
+    @Test
+    fun `a pool preferring warm reuse picks the newest warm slot ahead of cooled ones while still releasing oldest first (ADR 0264)`() {
+        var nextResource = 0
+        var nowMs = 0L
+        val pool = ReusableVideoSlotPool<PreviewResource, String>(
+            maxIdleResources = 3,
+            idleTimeoutMs = 30_000L,
+            clock = { nowMs },
+            releasesExcessWhileActive = true,
+            preferWarmReuse = true,
+            createResource = { PreviewResource(nextResource++) },
+        )
+        val cooledA = pool.acquire("a")
+        val cooledB = pool.acquire("b")
+        val warmC = pool.acquire("c")
+        val warmD = pool.acquire("d")
+        val visible = pool.acquire("visible")
+        assertTrue(pool.recycle(cooledA, retainBinding = false))
+        assertTrue(pool.recycle(cooledB, retainBinding = false))
+        assertTrue(pool.recycle(warmC, retainBinding = true))
+        assertTrue(pool.recycle(warmD, retainBinding = true))
+
+        val reusedFirst = pool.acquire("e")
+        assertSame(warmD.resource, reusedFirst.resource)
+        assertTrue(reusedFirst.requiresBinding)
+
+        val reusedSecond = pool.acquire("f")
+        assertSame(warmC.resource, reusedSecond.resource)
+        assertTrue(reusedSecond.requiresBinding)
+
+        val reusedCooled = pool.acquire("g")
+        assertSame(cooledA.resource, reusedCooled.resource)
+        assertTrue(reusedCooled.requiresBinding)
+
+        assertTrue(pool.recycle(reusedFirst, retainBinding = true))
+        assertTrue(pool.recycle(reusedSecond, retainBinding = true))
+        assertTrue(pool.recycle(reusedCooled, retainBinding = true))
+        assertSame(cooledB.resource, pool.pollExpired())
+        assertTrue(pool.isActive(visible))
+    }
+
     private data class PreviewResource(val id: Int)
 }
