@@ -145,15 +145,17 @@ fun AdaptivePostGrid(
     FeedLaneJumpLogger(gridId, state)
     val viewport = rememberFeedViewport()
     CompositionLocalProvider(LocalViewerReturnGrid provides gridId, LocalFeedViewport provides viewport) {
-        BoxWithConstraints(modifier = modifier) {
-            LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(adaptiveFeedColumns(maxWidth.value)),
-                state = state,
-                modifier = Modifier.fillMaxSize().layoutBounds(viewport.bounds),
-                verticalItemSpacing = 6.dp,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                content = content,
-            )
+        ProvideFeedMotion(state) {
+            BoxWithConstraints(modifier = modifier) {
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Fixed(adaptiveFeedColumns(maxWidth.value)),
+                    state = state,
+                    modifier = Modifier.fillMaxSize().layoutBounds(viewport.bounds),
+                    verticalItemSpacing = 6.dp,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    content = content,
+                )
+            }
         }
     }
 }

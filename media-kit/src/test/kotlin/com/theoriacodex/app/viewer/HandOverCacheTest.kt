@@ -41,7 +41,7 @@ class HandOverCacheTest {
         cache.release()
     }
 
-    @Test fun `playback opening a range a look-ahead fetch holds cancels that fetch and takes the range once it lets go (ADR 0262)`() {
+    @Test fun `playback opening a range a look-ahead fetch holds cancels that fetch and takes the range once it lets go (ADR 0263)`() {
         val fetch = holdingFetch()
         val playback = HandOverCache(cache) { key -> fetch.takeIf { key == KEY }?.apply { cancel() } }
 
@@ -51,7 +51,7 @@ class HandOverCacheTest {
         assertTrue(fetch.isCompleted)
     }
 
-    @Test fun `a range another writer holds stays busy, and a fetch that never lets go holds a playback binding up once, for at most a second (ADR 0262)`() {
+    @Test fun `a range another writer holds stays busy, and a fetch that never lets go holds a playback binding up once, for at most a second (ADR 0263)`() {
         holdingFetch()
         val stuck = Job()
         assertNull(HandOverCache(cache) { null }.startReadWriteNonBlocking(KEY, 0L, C.LENGTH_UNSET.toLong()))

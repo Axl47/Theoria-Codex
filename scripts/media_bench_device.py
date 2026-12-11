@@ -8,8 +8,10 @@
 
 `run` generates the test media (ffmpeg for video, this script for the GIFs), builds the debug and test APKs, proves both are the isolated debug
 lane (`scripts/verify_device_apk.py`) before installing them, copies the media into the debug app's
-`cache/media-bench` (through `run-as`), and runs each `MediaBufferingBenchmarkTest` and `MediaStartupBenchmarkTest`
-scenario once per run in a fresh app process. The tests serve that media from a throttled loopback server inside the
+`cache/media-bench` (through `run-as`), and runs each `MediaBufferingBenchmarkTest`, `MediaStartupBenchmarkTest` and
+`FeedStandingStartBenchmarkTest` scenario once per run in a fresh app process. `feedStandingStart` composes a real feed
+grid of six video cards and times each from being placed to its first frame, so it includes the activation wait that
+the pool-level scenarios skip. The tests serve that media from a throttled loopback server inside the
 app process: a link cap shared by every connection (`--rate-mbps`), a fixed time to first byte (`--ttfb-ms`), and
 optionally a connect cost paid once per new connection (`--connect-ms`, standing in for TCP and TLS set-up) and a cap
 on each connection on its own (`--connection-mbps`, like a CDN that throttles per connection). The
@@ -40,6 +42,7 @@ TEST_APK = ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest
 DEBUG_PACKAGE = "com.theoriacodex.debug"
 BUFFERING_CLASS = "com.theoriacodex.app.viewer.MediaBufferingBenchmarkTest"
 STARTUP_CLASS = "com.theoriacodex.app.viewer.MediaStartupBenchmarkTest"
+STANDING_CLASS = "com.theoriacodex.app.viewer.FeedStandingStartBenchmarkTest"
 RUNNER = "com.theoriacodex.debug.test/androidx.test.runner.AndroidJUnitRunner"
 SCENARIO_CLASSES = {
     **{name: BUFFERING_CLASS for name in (
@@ -47,9 +50,11 @@ SCENARIO_CLASSES = {
         "feedScrollTrailingMoov")},
     **{name: STARTUP_CLASS for name in (
         "gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
+    "feedStandingStart": STANDING_CLASS,
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
-OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov")
+OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart")
+UI_SCENARIOS = ("feedStandingStart",)
 GIF_STARTUP_SCENARIOS = ("gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary")
 STARTUP = MEDIA / "startup"
 GIF_TARGET_BYTES = 50_000_000
@@ -114,6 +119,13 @@ METRICS = {
     "feed_scroll_prefetch_unplayed_mb": ("MB", "bytes of the two clips the look-ahead wanted after the scroll and never showed (cost of stopping there)"),
     "feed_scroll_visible_rebuffers": ("count", "rebuffers of the four visible cards between their start and the scroll, while the look-ahead ran beside them"),
     "peak_rss_mb": ("MB", "peak resident memory of the app process while paging"),
+    "feed_standing_ttff_ms": ("ms", "standing first screen of six composed 1080p video cards: card placed to its first frame, median"),
+    "feed_standing_last_frame_ms": ("ms", "first card placed until the last of the six shows its first frame"),
+    "feed_standing_lease_ms": ("ms", "card placed until its player is on its PlayerView (activation wait plus lease), median"),
+    "feed_standing_request_ms": ("ms", "card placed until its first request reaches the server, median"),
+    "feed_standing_recorded_ttff_ms": ("ms", "firstFrame of the same cards as the app's own timing records report it, median"),
+    "feed_standing_longest_frame_ms": ("ms", "longest main-thread frame interval from setContent until 1 s after the last first frame"),
+    "feed_standing_slow_frames": ("count", "frame intervals over twice the median interval in that window"),
     "hls_hoster_delay_ms": ("ms", "extra time to first byte of every response from the delayed hoster"),
 }
 METRICS |= {
@@ -413,6 +425,9 @@ def instrument(serial: str, scenario: str, args: argparse.Namespace, variant_ext
         *extras,
         RUNNER,
     ]
+    if scenario in UI_SCENARIOS:
+        # The scenario shows an activity over the lock screen, which cannot turn a dozing screen on by itself.
+        adb(serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
     try:
         output = adb(serial, *command, capture=True)
     except subprocess.CalledProcessError:

@@ -88,7 +88,6 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -251,14 +250,21 @@ private class SearchCardMediaGeometry {
 private class SearchCardResolution(private val postId: PostId) {
     var resolvedPost by mutableStateOf<Post?>(null)
         private set
+    var pending by mutableStateOf(false)
+        private set
     private var attempted = false
     private val recoveryAttemptedUrls = mutableSetOf<String>()
 
     fun requestPreview(scope: CoroutineScope, resolver: (suspend (PostId) -> Post?)?) {
         if (attempted || resolver == null) return
         attempted = true
+        pending = true
         scope.launch {
-            resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
+            try {
+                resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
+            } finally {
+                pending = false
+            }
         }
     }
 
@@ -383,13 +389,7 @@ private fun SearchCardContent(
     SearchCardImageUpgradeEffect(
         imageDeliveryPlan, progress, decodeSize, effectivePost, playbackActive, resolution, recoverPostMedia,
     )
-    val scope = rememberCoroutineScope()
-    val currentResolvePostById by rememberUpdatedState(resolvePostById)
-    LaunchedEffect(effectivePost.id, videoRef?.url, videoRef?.localPath, resolvePostById != null, playbackActive) {
-        if (playbackActive && videoRef == null && resolution.resolvedPost == null && effectivePost.fileComesFromDetails) {
-            resolution.requestPreview(scope, currentResolvePostById)
-        }
-    }
+    val videoActivation = rememberCardVideoActivation(effectivePost, videoRef, resolution, resolvePostById, playbackActive)
     val titleBelowMedia = !bareMedia && showTitle && supportingContent.showTitleFooter
     SideEffect { mediaGeometry.titleBelowMedia = titleBelowMedia }
     Box(
@@ -402,7 +402,7 @@ private fun SearchCardContent(
             effectivePost, watch.watchedPost, pixivUgoiraClient, title ?: effectivePost.id.sourcePostId, playbackActive,
             videoRef, imageModel, imageDeliveryPlan.candidates.lastIndex, previewCandidate, progress, resolution,
             resolvePostById, recoverPostMedia, refreshOnPreviewError, playbackDiagnosticsEnabled, onAuthoritativeDurationKnown,
-            autoplayProbe,
+            autoplayProbe, videoActivation,
         )
         if (!bareMedia) SearchCardBadges(
             effectivePost, watch.viewedMediaNumber, watch.watchedDescription, liked, onToggleLike, metadataLabel, showSourceBadge,
@@ -410,6 +410,30 @@ private fun SearchCardContent(
         )
     }
     if (titleBelowMedia) SearchCardTitle(requireNotNull(title))
+}
+
+@Composable
+private fun rememberCardVideoActivation(
+    post: Post,
+    videoRef: ImageRef?,
+    resolution: SearchCardResolution,
+    resolvePostById: (suspend (PostId) -> Post?)?,
+    playbackActive: Boolean,
+): FeedVideoActivation {
+    val scope = rememberCoroutineScope()
+    val currentResolvePostById by rememberUpdatedState(resolvePostById)
+    val activation = remember(post.id) { FeedVideoActivation() }
+    DisposableEffect(activation) { onDispose { activation.end() } }
+    LaunchedEffect(post.id, videoRef?.url, videoRef?.localPath, resolvePostById != null, playbackActive) {
+        if (playbackActive && videoRef == null && resolution.resolvedPost == null && post.fileComesFromDetails) {
+            resolution.requestPreview(scope, currentResolvePostById)
+        }
+    }
+    val awaitingVideo = playbackActive && videoRef == null && resolution.pending
+    LaunchedEffect(activation, awaitingVideo) {
+        if (awaitingVideo) activation.begin() else if (videoRef == null) activation.end()
+    }
+    return activation
 }
 
 @Composable
@@ -467,11 +491,12 @@ private fun SearchCardImageUpgradeEffect(
     val upgradesToAnimation = pendingUpgrades.firstOrNull()
         ?.let { index -> plan.candidates[index].activation == MediaDeliveryActivation.ANIMATION_UPGRADE } == true
     val upgradeWanted = !upgradesToAnimation || playbackActive
+    val gate = rememberFeedCardGate()
     LaunchedEffect(plan, progress.displayedIndex, progress.preparedIndex, progress.hasVisibleImage, decodeSize, upgradeWanted) {
         if (!progress.hasVisibleImage || !upgradeWanted || progress.displayedIndex != progress.preparedIndex) {
             return@LaunchedEffect
         }
-        if (upgradesToAnimation) delay(FEED_PLAYER_ACTIVATION_DELAY_MS)
+        if (upgradesToAnimation) gate.awaitStart()
         for (nextIndex in pendingUpgrades) {
             val done = tryImageUpgrade(context, plan, nextIndex, progress, decodeSize, post, upgradesToAnimation, resolution, recoverPostMedia)
             if (done) return@LaunchedEffect
@@ -533,6 +558,7 @@ private fun SearchCardMedia(
     playbackDiagnosticsEnabled: Boolean,
     onAuthoritativeDurationKnown: (Long) -> Unit,
     autoplayProbe: FeedAutoplayProbe?,
+    videoActivation: FeedVideoActivation,
 ) {
     val scope = rememberCoroutineScope()
     var videoPlaybackFailed by remember(post.id.source, post.id.sourcePostId, videoRef?.url, videoRef?.localPath) {
@@ -559,6 +585,7 @@ private fun SearchCardMedia(
             playbackDiagnosticsEnabled = playbackDiagnosticsEnabled,
             isActive = playbackActive,
             autoplayProbe = autoplayProbe,
+            cardActivation = videoActivation,
             previewModel = imageModel,
             modifier = Modifier.fillMaxSize(),
             onPlaybackError = {

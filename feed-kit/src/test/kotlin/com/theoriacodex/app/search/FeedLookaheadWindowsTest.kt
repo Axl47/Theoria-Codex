@@ -44,7 +44,7 @@ class FeedLookaheadWindowsTest {
     private var tabShown by mutableStateOf(true)
     private lateinit var scope: CoroutineScope
 
-    @Test fun `a fling publishes no window until it lands, then the cards just past the screen (ADR 0262)`() {
+    @Test fun `a fling publishes no window until it lands, then the cards just past the screen (ADR 0263)`() {
         show()
         compose.runOnIdle { assertEquals(cardsAfterScreen(), windows.last()) }
         val beforeFling = windows.size
@@ -62,7 +62,7 @@ class FeedLookaheadWindowsTest {
         }
     }
 
-    @Test fun `a feed in a tab that is not shown publishes no window (ADR 0262)`() {
+    @Test fun `a feed in a tab that is not shown publishes no window (ADR 0263)`() {
         show()
         compose.runOnIdle { tabShown = false }
         compose.runOnIdle { assertEquals(null, windows.last()) }

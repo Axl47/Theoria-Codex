@@ -59,7 +59,7 @@ class FeedVideoPrefetchTest {
         server.close()
     }
 
-    @Test fun `a card that leaves the window for the screen mid-prefetch plays the written head from the cache and records PREFETCH (ADR 0262)`() {
+    @Test fun `a card that leaves the window for the screen mid-prefetch plays the written head from the cache and records PREFETCH (ADR 0263)`() {
         infrastructure.feedVideoLookahead.update(FEED, listOf(stalling))
         until { server.ranges.size == 1 }
         Thread.sleep(STALL_SETTLE_MS)
@@ -80,7 +80,7 @@ class FeedVideoPrefetchTest {
         assertEquals(MediaStartPath.PREFETCH, MediaTimings.log.snapshot().last().event.path)
     }
 
-    @Test fun `a prefetch whose first request fails stops there and never fetches past its budget (ADR 0262)`() {
+    @Test fun `a prefetch whose first request fails stops there and never fetches past its budget (ADR 0263)`() {
         val clip = VideoPlaybackRequest("${server.base}/fails-once.mov", STREAM_FIXTURE_HEADERS)
 
         runCatching { runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) } }
@@ -89,7 +89,7 @@ class FeedVideoPrefetchTest {
         assertTrue(cached(clip) <= 64L * 1024L)
     }
 
-    @Test fun `a prefetch resuming its head refuses a server that ignores the range instead of downloading the prefix again (ADR 0262)`() {
+    @Test fun `a prefetch resuming its head refuses a server that ignores the range instead of downloading the prefix again (ADR 0263)`() {
         val clip = VideoPlaybackRequest("${server.base}/ignores-resumed-ranges.mov", STREAM_FIXTURE_HEADERS)
         runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) }
         assertEquals(64L * 1024L, cached(clip))
@@ -99,7 +99,7 @@ class FeedVideoPrefetchTest {
         assertEquals(64L * 1024L, cached(clip))
     }
 
-    @Test fun `a prefetch longer than a file that ends on a cache chunk caches all of it and succeeds (ADR 0262)`() {
+    @Test fun `a prefetch longer than a file that ends on a cache chunk caches all of it and succeeds (ADR 0263)`() {
         val clip = VideoPlaybackRequest("${server.base}/one-chunk.mp4", STREAM_FIXTURE_HEADERS)
 
         val result = runBlocking { infrastructure.prefetch(clip, maxBytes = VIDEO_CACHE_CHUNK_BYTES * 2) }
@@ -108,7 +108,7 @@ class FeedVideoPrefetchTest {
         assertEquals(VIDEO_CACHE_CHUNK_BYTES, cached(clip))
     }
 
-    @Test fun `a movie box left half-written by a cancelled prefetch is completed by the next one (ADR 0262)`() {
+    @Test fun `a movie box left half-written by a cancelled prefetch is completed by the next one (ADR 0263)`() {
         val clip = VideoPlaybackRequest("${server.base}/tail-stalls-once.mov", STREAM_FIXTURE_HEADERS)
         val first = CoroutineScope(Dispatchers.IO).launch { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) }
         until { server.ranges.size == 2 }
@@ -121,7 +121,7 @@ class FeedVideoPrefetchTest {
         assertEquals(64L * 1024L + TRAILING_MOOV_BYTES, cached(clip))
     }
 
-    @Test fun `a card that starts while a prefetch is still fetching the movie box records PREFETCH (ADR 0262)`() {
+    @Test fun `a card that starts while a prefetch is still fetching the movie box records PREFETCH (ADR 0263)`() {
         val clip = VideoPlaybackRequest("${server.base}/tail-stalls-once.mov", STREAM_FIXTURE_HEADERS)
         val prefetch = CoroutineScope(Dispatchers.IO).launch { infrastructure.prefetch(clip, maxBytes = 64L * 1024L) }
         until { server.ranges.size == 2 }
@@ -138,7 +138,7 @@ class FeedVideoPrefetchTest {
         runBlocking { prefetch.cancelAndJoin() }
     }
 
-    @Test fun `a feed prefetch never waits for a range another writer is filling, and fetches nothing for it (ADR 0262)`() {
+    @Test fun `a feed prefetch never waits for a range another writer is filling, and fetches nothing for it (ADR 0263)`() {
         val holder = CoroutineScope(Dispatchers.IO).launch { infrastructure.prefetch(stalling, maxBytes = 256L * 1024L) }
         until { server.ranges.size == 1 }
         Thread.sleep(STALL_SETTLE_MS)
@@ -152,7 +152,7 @@ class FeedVideoPrefetchTest {
         runBlocking { holder.cancelAndJoin() }
     }
 
-    @Test fun `opening the Viewer stops the feed's look-ahead at once (ADR 0262)`() {
+    @Test fun `opening the Viewer stops the feed's look-ahead at once (ADR 0263)`() {
         infrastructure.feedVideoLookahead.update(FEED, listOf(stalling))
         until { server.ranges.size == 1 }
         Thread.sleep(STALL_SETTLE_MS)
@@ -164,7 +164,7 @@ class FeedVideoPrefetchTest {
         until { cached(stalling) == SERVED_BEFORE_STALL.toLong() }
     }
 
-    @Test fun `a feed prefetch also caches a movie box kept after the media (ADR 0262)`() {
+    @Test fun `a feed prefetch also caches a movie box kept after the media (ADR 0263)`() {
         val clip = VideoPlaybackRequest("${server.base}/trailing.mov", STREAM_FIXTURE_HEADERS)
 
         runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) }

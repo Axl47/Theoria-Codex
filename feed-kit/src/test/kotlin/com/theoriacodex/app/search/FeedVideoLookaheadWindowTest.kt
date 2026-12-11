@@ -15,7 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FeedVideoLookaheadWindowTest {
-    @Test fun `the window is the next cards past the screen in the scroll direction, nearest first, inside the feed (ADR 0262)`() {
+    @Test fun `the window is the next cards past the screen in the scroll direction, nearest first, inside the feed (ADR 0263)`() {
         assertEquals(listOf(8, 9, 10, 11), feedLookaheadIndices(firstVisible = 4, lastVisible = 7, forward = true, size = 40))
         assertEquals(listOf(8, 9), feedLookaheadIndices(firstVisible = 4, lastVisible = 7, forward = true, size = 10))
         assertEquals(listOf(3, 2, 1, 0), feedLookaheadIndices(firstVisible = 4, lastVisible = 7, forward = false, size = 40))
@@ -23,7 +23,7 @@ class FeedVideoLookaheadWindowTest {
         assertEquals(emptyList<Int>(), feedLookaheadIndices(firstVisible = 0, lastVisible = 7, forward = true, size = 8))
     }
 
-    @Test fun `the scroll direction follows the first visible card and its offset, so a reversal inside one tall card counts (ADR 0262)`() {
+    @Test fun `the scroll direction follows the first visible card and its offset, so a reversal inside one tall card counts (ADR 0263)`() {
         val direction = FeedScrollDirection()
 
         val seen = listOf(0 to 0, 2 to 0, 2 to 0, 1 to 0, 1 to 0, 3 to 0, 3 to 40, 3 to 20, 3 to 20, 3 to 30).map(direction::forward)
@@ -31,7 +31,7 @@ class FeedVideoLookaheadWindowTest {
         assertEquals(listOf(true, true, true, false, false, true, true, false, false, true), seen)
     }
 
-    @Test fun `a card's look-ahead asks for the very request the card will play, at the network's rendition (ADR 0262)`() {
+    @Test fun `a card's look-ahead asks for the very request the card will play, at the network's rendition (ADR 0263)`() {
         val video = ImageRef(
             "https://cdn.example/full.mp4", null, "video/mp4",
             videoVariants = listOf(VideoVariant("https://cdn.example/small.mp4", height = 360), VideoVariant("https://cdn.example/full.mp4", height = 1080)),
@@ -43,7 +43,7 @@ class FeedVideoLookaheadWindowTest {
         assertNull(feedCardVideoRequest(post(ImageRef("https://cdn.example/still.jpg", null, "image/jpeg")), PostWatchPresentation(), metered = false))
     }
 
-    @Test fun `a gallery the user left on a later page looks ahead to the page its card shows (ADR 0262)`() {
+    @Test fun `a gallery the user left on a later page looks ahead to the page its card shows (ADR 0263)`() {
         val first = ImageRef("https://cdn.example/first.mp4", null, "video/mp4")
         val second = ImageRef("https://cdn.example/second.mp4", null, "video/mp4")
         val still = ImageRef("https://cdn.example/third.jpg", null, "image/jpeg")

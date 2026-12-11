@@ -28,10 +28,9 @@ import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
-import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
+import com.theoriacodex.app.search.rememberFeedCardGate
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.stateIn
 
 @Composable
@@ -50,13 +49,14 @@ fun PixivUgoiraPlayer(
     val load = remember(postId, client, sizeBucket, controls.loadGeneration) { UgoiraLoad(client.cached(postId, sizeBucket)) }
     val shouldLoad = controls.isActive || controls.isPreloading
     val active = rememberUpdatedState(controls.isActive)
+    val gate = rememberFeedCardGate()
     DisposableEffect(load) { onDispose { load.start?.finish() } }
     LaunchedEffect(load, shouldLoad) {
         if (shouldLoad && sizeBucket == UgoiraSizeBucket.VIEWER) load.startTiming()
         load.errorMessage = null
         load.show(client.cached(postId, sizeBucket))
         if (load.playback != null || !shouldLoad) return@LaunchedEffect
-        if (sizeBucket == UgoiraSizeBucket.CARD) delay(FEED_PLAYER_ACTIVATION_DELAY_MS)
+        if (sizeBucket == UgoiraSizeBucket.CARD) gate.awaitStart()
         coroutineScope {
             val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
             client.observeLoad(postId, sizeBucket, role).collect { result ->

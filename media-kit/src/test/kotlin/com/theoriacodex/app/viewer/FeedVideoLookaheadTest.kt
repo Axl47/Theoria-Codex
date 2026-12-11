@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class FeedVideoLookaheadTest {
-    @Test fun `cards start only once the window holds still, so a fling past them prefetches nothing (ADR 0262)`() = runTest {
+    @Test fun `cards start only once the window holds still, so a fling past them prefetches nothing (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.lookahead.update(FEED, clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS - 50)
@@ -43,7 +43,7 @@ class FeedVideoLookaheadTest {
         assertTrue(FEED_VIDEO_LOOKAHEAD_SETTLE_MS > FEED_PLAYER_ACTIVATION_DELAY_MS)
     }
 
-    @Test fun `cards fetch one at a time, nearest first, and a new window starts over from its first unfetched card (ADR 0262)`() = runTest {
+    @Test fun `cards fetch one at a time, nearest first, and a new window starts over from its first unfetched card (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.lookahead.update(FEED, clips(1, 2, 3))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
@@ -62,7 +62,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_2", "clip_3", "clip_4", "clip_4"), feed.started)
     }
 
-    @Test fun `cards start only while every feed player is idle, and one that loads or stalls cancels the fetch until all are idle again (ADR 0262)`() = runTest {
+    @Test fun `cards start only while every feed player is idle, and one that loads or stalls cancels the fetch until all are idle again (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.idle.value = false
         feed.lookahead.update(FEED, clips(1, 2))
@@ -84,7 +84,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
-    @Test fun `a metered network cancels the running fetch, and an unmetered one resumes it without a new window (ADR 0262)`() = runTest {
+    @Test fun `a metered network cancels the running fetch, and an unmetered one resumes it without a new window (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.lookahead.update(FEED, clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
@@ -100,7 +100,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
-    @Test fun `a card cancelled while its window leaves and comes back is fetched again, not counted done (ADR 0262)`() = runTest {
+    @Test fun `a card cancelled while its window leaves and comes back is fetched again, not counted done (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.lookahead.update(FEED, clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
@@ -113,7 +113,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
-    @Test fun `a next swipe pauses the feed's fetch and the feed waits until it is done (ADR 0262)`() = runTest {
+    @Test fun `a next swipe pauses the feed's fetch and the feed waits until it is done (ADR 0263)`() = runTest {
         val admission = MediaAdmission(turns = 2)
         val feed = FakeFeed(this, admission)
         feed.lookahead.update(FEED, clips(1, 2))
@@ -131,7 +131,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "viewer-next", "clip_1"), feed.started)
     }
 
-    @Test fun `playback takes a running card over by cache key, and the next card goes ahead at once (ADR 0262)`() = runTest {
+    @Test fun `playback takes a running card over by cache key, and the next card goes ahead at once (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.lookahead.update(FEED, clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
@@ -145,7 +145,7 @@ class FeedVideoLookaheadTest {
         assertNull(feed.lookahead.handOver(clips(3).single().key))
     }
 
-    @Test fun `a card dropped before playback opens it is still handed over until its cancelled fetch has unwound (ADR 0262)`() = runTest {
+    @Test fun `a card dropped before playback opens it is still handed over until its cancelled fetch has unwound (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.unwinding = CompletableDeferred()
         feed.lookahead.update(FEED, clips(1, 2))
@@ -162,7 +162,7 @@ class FeedVideoLookaheadTest {
         assertNull(feed.lookahead.handOver(clips(1).single().key))
     }
 
-    @Test fun `streams the cache cannot hold get a warm-up and local files nothing (ADR 0262)`() = runTest {
+    @Test fun `streams the cache cannot hold get a warm-up and local files nothing (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         val manifest = VideoPlaybackRequest("https://cdn.example/index.m3u8", HEADERS)
         val local = VideoPlaybackRequest("/storage/emulated/0/clip.mp4", HEADERS)
@@ -173,7 +173,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_2"), feed.started)
     }
 
-    @Test fun `the latest feed owns the window, and one that leaves gives it back to the feed before it (ADR 0262)`() = runTest {
+    @Test fun `the latest feed owns the window, and one that leaves gives it back to the feed before it (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         val second = Any()
         val third = Any()
@@ -195,7 +195,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_2", "clip_3", "clip_2"), feed.started)
     }
 
-    @Test fun `stopping cancels the running prefetch and every pending card (ADR 0262)`() = runTest {
+    @Test fun `stopping cancels the running prefetch and every pending card (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.lookahead.update(FEED, clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)

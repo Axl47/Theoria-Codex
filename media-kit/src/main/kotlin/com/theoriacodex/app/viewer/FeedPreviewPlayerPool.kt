@@ -80,6 +80,7 @@ class FeedPreviewPlayerPool(
     fun acquire(
         location: String,
         headers: Map<String, String>,
+        paced: Boolean = true,
     ): VideoPlayerLease {
         checkMainThread()
         val playback = VideoPlaybackRequest(location, headers)
@@ -94,9 +95,9 @@ class FeedPreviewPlayerPool(
             }
             val mediaSource = request.mediaSourceFactory.createMediaSource(request.mediaItem)
             slotLease.resource.setMediaSource(mediaSource, true)
-            enqueuePrepare(slotLease)
+            startPrepare(slotLease, paced)
         } else if (slotLease.resource.playbackState == Player.STATE_IDLE) {
-            enqueuePrepare(slotLease)
+            startPrepare(slotLease, paced)
         }
         publishTraceCounters()
         scheduleCooling()
@@ -188,6 +189,11 @@ class FeedPreviewPlayerPool(
         if (coolingScheduled) handler.removeCallbacks(coolingRunnable)
         coolingScheduled = true
         handler.postDelayed(coolingRunnable, maxOf(minimumDelayMs, nextDelayMs))
+    }
+
+    private fun startPrepare(lease: ReusableVideoSlotPool.Lease<ExoPlayer>, paced: Boolean) {
+        if (paced) return enqueuePrepare(lease)
+        traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_PREPARE) { lease.resource.prepare() }
     }
 
     private fun enqueuePrepare(lease: ReusableVideoSlotPool.Lease<ExoPlayer>) {
