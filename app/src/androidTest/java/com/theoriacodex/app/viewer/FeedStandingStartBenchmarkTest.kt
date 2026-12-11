@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onPlaced
 import androidx.lifecycle.Lifecycle
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
@@ -41,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assume.assumeTrue
@@ -98,29 +100,44 @@ class FeedStandingStartBenchmarkTest {
                 }
                 watcher.start(activity.window.decorView)
             }
-            var playing = 0
+            var stopped = emptyList<String>()
+            var rebuffering = 0
+            var recovered = false
             try {
                 withTimeout(PLAYER_TIMEOUT_MS) { while (watcher.firstFrames.size < STANDING_CARDS) delay(POLL_MS) }
                 delay(STANDING_WATCH_MS)
+                scenario.onActivity {
+                    watcher.endFrameWindow()
+                    stopped = watcher.stoppedCards()
+                    rebuffering = watcher.rebufferingCount()
+                    watcher.awaitResumeOfPaused()
+                }
+                check(stopped.isEmpty()) { "Every card must keep playing or rebuffer toward playing; stopped: $stopped" }
+                recovered = withTimeoutOrNull(PLAYER_TIMEOUT_MS) { while (watcher.awaitingResume().isNotEmpty()) delay(POLL_MS) } != null
             } finally {
                 scenario.onActivity {
-                    playing = watcher.playingCount()
                     watcher.stop()
                     context.videoPlaybackInfrastructure().feedPreviewPlayerPool.stopForViewer()
                 }
                 posts.forEach { post -> context.videoPlaybackInfrastructure().removeCached(checkNotNull(post.full?.url), headers) }
             }
             check(placedAt.size == STANDING_CARDS) { "Every card must be on the first screen: ${placedAt.keys}" }
-            check(playing == STANDING_CARDS) { "Every card must keep playing together: $playing of $STANDING_CARDS" }
+            check(recovered) { "Every rebuffering card must resume playing: ${watcher.awaitingResume()}" }
             val recordedFirstFrames = MediaTimings.log.snapshot()
                 .filter { it.atEpochMs >= startedAtEpochMs && it.event.surface == MediaSurface.FEED }
                 .mapNotNull { it.event.firstFrameMs }
             check(recordedFirstFrames.size == STANDING_CARDS) { "Every card must record its first frame: $recordedFirstFrames" }
-            report(posts.map(::clipPath), placedAt, watcher, recordedFirstFrames)
+            report(posts.map(::clipPath), placedAt, watcher, recordedFirstFrames, rebuffering)
         }
     }
 
-    private fun report(clips: List<String>, placedAt: Map<String, Long>, watcher: StandingStartWatcher, recordedFirstFrames: List<Long>) {
+    private fun report(
+        clips: List<String>,
+        placedAt: Map<String, Long>,
+        watcher: StandingStartWatcher,
+        recordedFirstFrames: List<Long>,
+        rebuffering: Int,
+    ) {
         val ttfbMs = BenchConditions.of(arguments).ttfbMs
         val firstPlaced = placedAt.values.min()
         val requestedAt = clips.associateWith { clip -> server.timeline(clip, 0L).getJSONObject(0).getLong("at") - ttfbMs }
@@ -137,6 +154,7 @@ class FeedStandingStartBenchmarkTest {
                 .put("feed_standing_request_ms", median(fromPlaced(requestedAt)))
                 .put("feed_standing_longest_frame_ms", intervals.max())
                 .put("feed_standing_slow_frames", intervals.count { it > 2 * typical })
+                .put("feed_standing_rebuffering", rebuffering)
                 .put("feed_standing_recorded_ttff_ms", recordedFirstFrames.takeIf { it.isNotEmpty() }?.let(::median))
                 .put("diagnostics", JSONObject().apply {
                     clips.forEach { clip ->
@@ -201,10 +219,12 @@ class FeedStandingStartBenchmarkTest {
 private class StandingStartWatcher : Choreographer.FrameCallback {
     val leasedAt = ConcurrentHashMap<String, Long>()
     val firstFrames = ConcurrentHashMap<String, Long>()
+    private val resumes = ConcurrentHashMap<ExoPlayer, String>()
     private val players = IdentityHashMap<ExoPlayer, Unit>()
     private val listeners = IdentityHashMap<ExoPlayer, AnalyticsListener>()
     private val frameTimesNs = mutableListOf<Long>()
     private var root: View? = null
+    private var framesWindowOpen = true
 
     fun start(view: View) {
         root = view
@@ -218,7 +238,21 @@ private class StandingStartWatcher : Choreographer.FrameCallback {
         listeners.clear()
     }
 
-    fun playingCount(): Int = players.keys.count { it.isPlaying && it.playerError == null }
+    fun endFrameWindow() {
+        framesWindowOpen = false
+    }
+
+    fun stoppedCards(): List<String> = players.keys
+        .filter { it.playerError != null || !it.playWhenReady || it.playbackState !in LIVE_STATES }
+        .map { it.clip.toString() }
+
+    fun rebufferingCount(): Int = players.keys.count { it.playbackState == Player.STATE_BUFFERING }
+
+    fun awaitResumeOfPaused() {
+        players.keys.filterNot { it.isPlaying }.forEach { resumes[it] = it.clip.toString() }
+    }
+
+    fun awaitingResume(): Collection<String> = resumes.values.toList()
 
     fun frameIntervalsMs(): List<Long> = synchronized(frameTimesNs) {
         frameTimesNs.zipWithNext { earlier, later -> (later - earlier) / NANOS_PER_MS }
@@ -226,22 +260,29 @@ private class StandingStartWatcher : Choreographer.FrameCallback {
 
     override fun doFrame(frameTimeNanos: Long) {
         val view = root ?: return
-        synchronized(frameTimesNs) { frameTimesNs += frameTimeNanos }
+        if (framesWindowOpen) synchronized(frameTimesNs) { frameTimesNs += frameTimeNanos }
         playerViews(view).mapNotNull { it.player as? ExoPlayer }.filter { players.put(it, Unit) == null }.forEach(::track)
         Choreographer.getInstance().postFrameCallback(this)
     }
 
     private fun track(player: ExoPlayer) {
-        val clip = player.currentMediaItem?.localConfiguration?.uri?.path ?: return
+        val clip = player.clip ?: return
         leasedAt.putIfAbsent(clip, SystemClock.elapsedRealtime())
         val listener = object : AnalyticsListener {
             override fun onRenderedFirstFrame(eventTime: EventTime, output: Any, renderTimeMs: Long) {
                 firstFrames.putIfAbsent(clip, eventTime.realtimeMs)
             }
+
+            override fun onIsPlayingChanged(eventTime: EventTime, isPlaying: Boolean) {
+                if (isPlaying) resumes.remove(player)
+            }
         }
         listeners[player] = listener
         player.addAnalyticsListener(listener)
     }
+
+    private val ExoPlayer.clip: String?
+        get() = currentMediaItem?.localConfiguration?.uri?.path
 
     private fun playerViews(view: View): List<PlayerView> = when (view) {
         is PlayerView -> listOf(view)
@@ -253,5 +294,6 @@ private class StandingStartWatcher : Choreographer.FrameCallback {
 private val SOURCE = SourceKey.RULE34VIDEO
 private const val STANDING_CARDS = 6
 private const val STANDING_WATCH_MS = 1_000L
+private val LIVE_STATES = setOf(Player.STATE_READY, Player.STATE_BUFFERING)
 private const val POLL_MS = 20L
 private const val NANOS_PER_MS = 1_000_000L

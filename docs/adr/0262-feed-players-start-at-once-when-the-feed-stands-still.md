@@ -67,6 +67,17 @@ measured wait: 556 ms against 591 ms from placement, the rest being placement to
 pool-level `feedScroll` scenario, which never sees the card gate, is unchanged within noise. Scrolling behaves as
 before.
 
+`feedStandingStart` checks the autoplay rule as "every card plays or rebuffers toward playing": 1 s after the last
+first frame, no card may have an error, a cleared `playWhenReady`, or an idle or ended player, and every card that
+is not playing then must resume playing. It first required all six to be playing at that instant, which fails
+whenever a card happens to be rebuffering then, as cards do on a link that cannot carry six streams (issue #901). At
+the script's default 16 Mbps, six 4 Mbps clips get about two thirds of their bitrate each, so every card rebuffers
+in either start: in ten alternating runs per variant (connect 150 ms, first byte 100 ms), this change and its base
+with the prepare queue forced back on both rebuffered about eight times per run across the six cards, with no
+errors, every stall over within 3 s, and the old check failing 4 of 10 runs here against 8 of 10 with pacing. At 80
+Mbps, eight alternating runs each passed the old check every time with no rebuffering beyond one 217 ms stall, and
+the immediate start still led (median first frame 588 ms against 699 ms, last card 651 ms against 908 ms).
+
 A new scroll container that holds cards must wrap its content in `ProvideFeedMotion`, or cards inside it that
 also sit inside another motion scope will start mid-scroll without the activation wait. Starting all visible
 decoders together relies on a resting screen holding fewer cards than the device's codec ceiling; a layout that
