@@ -56,16 +56,9 @@ internal fun FeedLookaheadWindows(entries: List<Post?>, gridState: LazyStaggered
         }
             .map { view -> view.copy(forward = direction.forward(view.position)) }
             .distinctUntilChanged(FeedScrollView::sameWindow)
-            .collect { view ->
-                val first = view.first
-                val last = view.last
-                if (!view.eligible || first == null || last == null) return@collect publish(null)
-                val metered = context.isMediaNetworkMetered()
-                publish(
-                    feedLookaheadIndices(first, last, view.forward, view.entries.size)
-                        .mapNotNull { index -> view.entries[index]?.let { post -> feedCardVideoRequest(post, view.watch, metered) } },
-                )
-            }
+            .map { view -> view.requests { context.isMediaNetworkMetered() } }
+            .distinctUntilChanged()
+            .collect { requests -> publish(requests) }
     }
 }
 
@@ -114,5 +107,12 @@ private data class FeedScrollView(
         eligible == other.eligible
     } else {
         first == other.first && last == other.last && forward == other.forward && entries === other.entries && watch === other.watch
+    }
+
+    fun requests(metered: () -> Boolean): List<VideoPlaybackRequest>? {
+        if (!eligible || first == null || last == null) return null
+        val onMeteredNetwork = metered()
+        return feedLookaheadIndices(first, last, forward, entries.size)
+            .mapNotNull { index -> entries[index]?.let { post -> feedCardVideoRequest(post, watch, onMeteredNetwork) } }
     }
 }

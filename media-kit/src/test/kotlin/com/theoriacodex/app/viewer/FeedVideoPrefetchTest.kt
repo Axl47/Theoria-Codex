@@ -52,15 +52,21 @@ class FeedVideoPrefetchTest {
         shadowOf(application.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(info)
     }
 
-    @After fun stopServer() = server.close()
+    @After fun stop() {
+        infrastructure.feedVideoLookahead.stop()
+        server.close()
+    }
 
-    @Test fun `a card that comes on screen mid-prefetch takes it over at once, plays the written head from the cache, and records PREFETCH (ADR 0262)`() {
+    @Test fun `a card that leaves the window for the screen mid-prefetch plays the written head from the cache and records PREFETCH (ADR 0262)`() {
         infrastructure.feedVideoLookahead.update(FEED, listOf(stalling))
         until { server.ranges.size == 1 }
         Thread.sleep(STALL_SETTLE_MS)
 
         val pool = infrastructure.feedPreviewPlayerPool
+        val started = System.nanoTime()
+        infrastructure.feedVideoLookahead.update(FEED, emptyList())
         val lease = pool.acquire(stalling.location, stalling.headers)
+        assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(1))
         lease.player.playWhenReady = true
         until { lease.player.playbackState == Player.STATE_READY }
         pool.recycle(lease, retainBinding = true)
@@ -130,8 +136,10 @@ class FeedVideoPrefetchTest {
         until { server.ranges.size == 1 }
         Thread.sleep(STALL_SETTLE_MS)
 
+        val started = System.nanoTime()
         infrastructure.onViewerStreamAcquired()
 
+        assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(1))
         until { cached(stalling) == SERVED_BEFORE_STALL.toLong() }
     }
 
