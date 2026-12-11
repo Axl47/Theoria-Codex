@@ -46,10 +46,10 @@ class FeedPreviewPrepareTest {
 
     @Test
     fun `a standing feed prepares every lease at once while a moving one paces them (ADR 0262)`() {
-        val standing = (1..4).map { feed.acquire(fixtureFile("standing_$it.mov"), emptyMap(), paced = false) }
+        val standing = (1..4).map { feed.acquire("/standing_$it.mp4", emptyMap(), paced = false) }
         assertEquals(4, standing.preparedCount())
 
-        val moving = (1..4).map { feed.acquire(fixtureFile("moving_$it.mov"), emptyMap()) }
+        val moving = (1..4).map { feed.acquire("/moving_$it.mp4", emptyMap()) }
         assertEquals(0, moving.preparedCount())
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, moving.preparedCount())
@@ -96,7 +96,7 @@ class FeedPreviewPrepareTest {
     }
 
     @Test
-    fun `rebinding a warm ready feed player while moving still stops and paces its prepare (ADR 0262, ADR 0264)`() {
+    fun `rebinding a warm ready feed player while moving still stops and paces its prepare (ADR 0264)`() {
         val first = feed.acquire(fixtureFile("moving_warm_first.mov"), emptyMap(), paced = false)
         awaitReady(first.player)
         feed.recycle(first, retainBinding = true)
