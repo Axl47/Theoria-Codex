@@ -10,6 +10,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
@@ -169,7 +170,7 @@ class VideoPlaybackInfrastructure(
     fun bind(
         request: VideoPlaybackRequest,
         boundedLocks: Boolean = false,
-        transfers: MediaStartListener? = null,
+        transfers: MediaStartListener.Transfers? = null,
     ): BoundVideoPlaybackRequest {
         val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
         val upstream = requestScopedHttp(request.headers)

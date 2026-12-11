@@ -75,21 +75,26 @@ class MediaStartListener(
         suppressRecoveredIdle = true
     }
 
-    fun newTransferListener(): TransferListener {
-        val generation = transferGeneration.incrementAndGet()
-        return object : TransferListener {
-            override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    fun newTransferListener(): Transfers = Transfers(transferGeneration.incrementAndGet())
 
-            override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
-                val start = current ?: return
-                if (transferGeneration.get() != generation) return
-                recordTransferStart(start, source, dataSpec, isNetwork)
-            }
+    inner class Transfers internal constructor(private val generation: Long) : TransferListener {
+        internal fun capturingResponse(): Boolean = transferGeneration.get() == generation && current?.hasFirstFrame == false
 
-            override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
-
-            override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        internal fun noteResponse(response: MediaResponse) {
+            if (transferGeneration.get() == generation) current?.noteResponse(response)
         }
+
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            val start = current ?: return
+            if (transferGeneration.get() != generation) return
+            recordTransferStart(start, source, dataSpec, isNetwork)
+        }
+
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
+
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
     }
 
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
@@ -100,12 +105,6 @@ class MediaStartListener(
 
     internal fun noteSource(id: String) {
         sourceId = id
-    }
-
-    internal fun capturingResponse(): Boolean = current?.hasFirstFrame == false
-
-    internal fun noteResponse(response: MediaResponse) {
-        current?.noteResponse(response)
     }
 
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
@@ -347,7 +346,7 @@ class MediaStartListener(
 
         fun of(player: Player): MediaStartListener? = synchronized(listeners) { listeners[player] }
 
-        fun transferListenerFor(player: Player): TransferListener? = of(player)?.newTransferListener()
+        fun transferListenerFor(player: Player): Transfers? = of(player)?.newTransferListener()
     }
 }
 
