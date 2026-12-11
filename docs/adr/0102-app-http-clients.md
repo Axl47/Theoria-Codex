@@ -17,7 +17,7 @@ The app talks to many hosts at once with different needs (images, video, provide
 - Debug builds count each client's traffic; derived clients copy interceptors, so only final clients are counted. A request tagged with a `NetworkUsage.Stack` counts in that stack instead, so one client can carry traffic that belongs to another (the media spool's, ADR 0233).
 - `StalledPageRescue` continues an nhentai page that goes silent for `stallMs`: its hosts sometimes stop sending for 15 to 30 seconds (about one page in forty when measured) while a new request on another connection answers in about a second. The rescue resumes from the last byte; because it is a separate call, `StopsWithCall` makes each read check the original call.
 - `NetworkMonitor` decides when to retry and how to word a failure; requests are never blocked on it, so a wrong reading costs no feed.
-- `isMediaNetworkMetered` reads the metered state `NetworkMonitor` keeps from its default-network callback, through the application's `MediaNetworkOwner`, because feed scrolling and every card ask it on the main thread and `ConnectivityManager.isActiveNetworkMetered` is a call into the system process. No default network counts as metered, as the system answers; an application that is not an owner (host tests) asks `ConnectivityManager`. Animation export (`animationExportNetworkBlock`) enforces the download settings, so it reads metered and roaming from one live snapshot of the active network's capabilities instead, and a network handoff the callback has not reported yet cannot let it through.
+- `isMediaNetworkMetered` reads the metered state `NetworkMonitor` keeps from its default-network callback, through the application's `MediaNetworkOwner`, because feed scrolling and every card ask it on the main thread and `ConnectivityManager.isActiveNetworkMetered` is a call into the system process. No default network counts as metered, as the system answers; an application that is not an owner (host tests) asks `ConnectivityManager`. `mediaNetworkMeteredChanges` streams the same reading, so the feed's video look-ahead ([0263](0263-feed-video-lookahead-prefetch.md)) follows a switch without asking again. Animation export (`animationExportNetworkBlock`) enforces the download settings, so it reads metered and roaming from one live snapshot of the active network's capabilities instead, and a network handoff the callback has not reported yet cannot let it through.
 
 ## Consequences
 
@@ -29,7 +29,7 @@ First requests after launch and after a network change are faster; one host's st
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/ConnectionMemory.kt`: `ConnectionMemory`, `RecentHostStore`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/StalledPageRescue.kt`: `StalledPageRescue`, `StopsWithCall`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/NetworkMonitor.kt`: `NetworkMonitor`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaNetworkPolicy.kt`: `MediaNetworkOwner`, `isMediaNetworkMetered`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaNetworkPolicy.kt`: `MediaNetworkOwner`, `isMediaNetworkMetered`, `mediaNetworkMeteredChanges`
 
 ## Guarded by
 

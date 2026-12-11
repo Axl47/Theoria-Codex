@@ -3,15 +3,22 @@ package com.theoriacodex.app.media
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 
 interface MediaNetworkOwner {
     val mediaNetworkMetered: Boolean
+    val mediaNetworkMeteredChanges: Flow<Boolean> get() = flowOf(mediaNetworkMetered)
 }
 
 fun Context.isMediaNetworkMetered(): Boolean =
     (applicationContext as? MediaNetworkOwner)?.mediaNetworkMetered
         ?: (getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.isActiveNetworkMetered
         ?: true
+
+fun Context.mediaNetworkMeteredChanges(): Flow<Boolean> =
+    (applicationContext as? MediaNetworkOwner)?.mediaNetworkMeteredChanges ?: flow { emit(isMediaNetworkMetered()) }
 
 fun videoQualityLabel(quality: com.theoriacodex.domain.model.VideoQuality): String = when (quality) {
     com.theoriacodex.domain.model.VideoQuality.AUTO -> "Auto"

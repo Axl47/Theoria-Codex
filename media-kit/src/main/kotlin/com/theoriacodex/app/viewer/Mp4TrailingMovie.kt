@@ -36,8 +36,10 @@ internal fun cachedTrailingMovieSpan(cache: Cache, key: String): LongRange? {
     val length = ContentMetadata.getContentLength(metadata)
     if (length <= 0L || metadata.get(RANGES_IGNORED_METADATA, 0L) != 0L) return null
     val start = mp4TrailingMovieStart(length) { offset -> readCached(cache, key, offset) } ?: return null
-    if (length - start > MP4_TRAILING_MOVIE_MAX_BYTES || cache.getCachedBytes(key, start, length - start) > 0L) return null
-    return start until length
+    if (length - start > MP4_TRAILING_MOVIE_MAX_BYTES) return null
+    val missing = start + cache.getCachedLength(key, start, length - start).coerceAtLeast(0L)
+    if (missing >= length || cache.getCachedBytes(key, missing, length - missing) > 0L) return null
+    return missing until length
 }
 
 private fun readCached(cache: Cache, key: String, offset: Long): ByteArray? {

@@ -46,13 +46,14 @@ STANDING_CLASS = "com.theoriacodex.app.viewer.FeedStandingStartBenchmarkTest"
 RUNNER = "com.theoriacodex.debug.test/androidx.test.runner.AndroidJUnitRunner"
 SCENARIO_CLASSES = {
     **{name: BUFFERING_CLASS for name in (
-        "feedToViewer", "viewerSeekAndScrub", "viewerInstantDrag", "galleryPaging", "viewerSwipe", "feedScroll")},
+        "feedToViewer", "viewerSeekAndScrub", "viewerInstantDrag", "galleryPaging", "viewerSwipe", "feedScroll",
+        "feedScrollTrailingMoov")},
     **{name: STARTUP_CLASS for name in (
         "gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
     "feedStandingStart": STANDING_CLASS,
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
-OPT_IN_SCENARIOS = ("gifOrdinary", "feedStandingStart")
+OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart")
 UI_SCENARIOS = ("feedStandingStart",)
 GIF_STARTUP_SCENARIOS = ("gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary")
 STARTUP = MEDIA / "startup"
@@ -110,7 +111,13 @@ METRICS = {
     "feed_scroll_all_playing_ms": ("ms", "scroll start until all four visible cards play"),
     "feed_scrolled_past_mb": ("MB", "bytes the two scrolled-past clips (2 s on screen) downloaded in the 8 s after leaving it"),
     "feed_scroll_back_playing_ms": ("ms", "scrolling back until the two returning cards play again"),
-    "feed_scroll_session_mb": ("MB", "bytes of all six clips over the scroll session"),
+    "feed_scroll_visible_ttff_ms": ("ms", "feed open to the first frame of the four visible cards, median, while the look-ahead starts beside them"),
+    "feed_scroll_session_mb": ("MB", "bytes of all eight clips over the scroll session, the look-ahead's unplayed clips included"),
+    "feed_scroll_entered_prefetch_starts": ("count", "of the two cards that scroll on, how many started from the look-ahead's bytes (path PREFETCH)"),
+    "feed_scroll_entered_first_byte_ms": ("ms", "first byte of the two cards that scroll on, median of their timing records"),
+    "feed_scroll_entered_prefetched_mb": ("MB", "bytes of the two clips that scroll on, downloaded before the scroll (the look-ahead's head and tail)"),
+    "feed_scroll_prefetch_unplayed_mb": ("MB", "bytes of the two clips the look-ahead wanted after the scroll and never showed (cost of stopping there)"),
+    "feed_scroll_visible_rebuffers": ("count", "rebuffers of the four visible cards between their start and the scroll, while the look-ahead ran beside them"),
     "peak_rss_mb": ("MB", "peak resident memory of the app process while paging"),
     "feed_standing_ttff_ms": ("ms", "standing first screen of six composed 1080p video cards: card placed to its first frame, median"),
     "feed_standing_last_frame_ms": ("ms", "first card placed until the last of the six shows its first frame"),
@@ -120,6 +127,10 @@ METRICS = {
     "feed_standing_longest_frame_ms": ("ms", "longest main-thread frame interval from setContent until 1 s after the last first frame"),
     "feed_standing_slow_frames": ("count", "frame intervals over twice the median interval in that window"),
     "hls_hoster_delay_ms": ("ms", "extra time to first byte of every response from the delayed hoster"),
+}
+METRICS |= {
+    name.replace("feed_scroll", "feed_tail_scroll"): (unit, f"feedScrollTrailingMoov, the same with clips that keep moov after mdat: {what}")
+    for name, (unit, what) in list(METRICS.items()) if name.startswith("feed_scroll")
 }
 # MediaStartupBenchmarkTest: one cold start per scenario in a fresh process, codecs warmed on another server first.
 for _prefix, _what in (
@@ -187,8 +198,10 @@ def generate_media() -> None:
     gallery = MEDIA / "gallery"
     gallery.mkdir(exist_ok=True)
     jobs = []
-    for index, hue in zip(range(1, 7), (0, 90, 180, 270, 135, 315)):
+    (MEDIA / "tail").mkdir(exist_ok=True)
+    for index, hue in zip(range(1, 9), (0, 90, 180, 270, 135, 315, 30, 210)):
         jobs.append((MEDIA / f"clip_{index}.mp4", video_args(15, hue, keyframe_seconds=1)))
+        jobs.append((MEDIA / "tail" / f"clip_{index}.mp4", trailing_moov(video_args(15, hue, keyframe_seconds=1))))
     for index, hue in zip(range(1, 4), (45, 225, 300)):
         jobs.append((MEDIA / f"long_{index}.mp4", video_args(90, hue, keyframe_seconds=2)))
     for output, args in jobs:
@@ -213,8 +226,7 @@ def generate_startup_media() -> None:
     for name, flags in (("faststart.mp4", ["-movflags", "+faststart"]), ("trailing_moov.mp4", [])):
         output = STARTUP / name
         if not output.exists():
-            args = [arg for arg in video_args(10, 60, keyframe_seconds=1) if arg not in ("-movflags", "+faststart")]
-            run(["ffmpeg", "-loglevel", "error", "-y", *args, *flags, str(output)])
+            run(["ffmpeg", "-loglevel", "error", "-y", *trailing_moov(video_args(10, 60, keyframe_seconds=1)), *flags, str(output)])
         boxes = mp4_top_level_boxes(output.read_bytes())
         if (boxes.index("moov") < boxes.index("mdat")) != (name == "faststart.mp4"):
             raise RuntimeError(f"{name} has top-level boxes {boxes}")
@@ -345,6 +357,11 @@ def video_args(seconds: int, hue: int, keyframe_seconds: int) -> list[str]:
         "-g", gop, "-keyint_min", gop, "-sc_threshold", "0", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
     ]
+
+
+def trailing_moov(args: list[str]) -> list[str]:
+    """The same encode without faststart, so ffmpeg writes moov after mdat."""
+    return [arg for arg in args if arg not in ("-movflags", "+faststart")]
 
 
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:

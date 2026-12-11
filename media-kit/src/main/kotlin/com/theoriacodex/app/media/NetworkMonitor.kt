@@ -15,19 +15,20 @@ class NetworkMonitor(context: Context) {
     private val initial = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
     private val mutableOnline = MutableStateFlow(initial.hasInternet())
     val online: StateFlow<Boolean> = mutableOnline.asStateFlow()
-    @Volatile var metered: Boolean? = initial?.isMetered()
-        private set
+    private val mutableMetered = MutableStateFlow(initial?.isMetered())
+    val meteredChanges: StateFlow<Boolean?> = mutableMetered.asStateFlow()
+    val metered: Boolean? get() = mutableMetered.value
 
     init {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 mutableOnline.value = capabilities.hasInternet()
-                metered = capabilities.isMetered()
+                mutableMetered.value = capabilities.isMetered()
             }
 
             override fun onLost(network: Network) {
                 mutableOnline.value = false
-                metered = null
+                mutableMetered.value = null
             }
         })
     }

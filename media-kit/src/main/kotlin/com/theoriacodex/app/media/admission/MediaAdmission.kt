@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -30,6 +31,9 @@ class MediaAdmission(
     private val waiting = ArrayList<Waiter>()
     private val running = ArrayList<Turn>()
     private var batches = 0
+    private val strongest = MutableStateFlow<AdmissionRole?>(null)
+
+    internal val demand: StateFlow<AdmissionRole?> = strongest
 
     fun transfer(): AdmissionTransfer = AdmissionTransfer(this)
 
@@ -129,7 +133,9 @@ class MediaAdmission(
     internal fun update(change: () -> Unit) {
         val granted = synchronized(lock) {
             change()
-            if (batches == 0) dispatch() else emptyList()
+            (if (batches == 0) dispatch() else emptyList()).also {
+                strongest.value = (waiting.map(Waiter::transfer) + running.map(Turn::transfer)).mapNotNull { it.currentRole() }.maxOrNull()
+            }
         }
         granted.forEach { waiter -> waiter.granted.complete(Unit) }
     }

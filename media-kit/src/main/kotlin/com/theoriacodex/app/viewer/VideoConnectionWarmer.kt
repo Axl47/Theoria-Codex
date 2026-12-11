@@ -35,9 +35,11 @@ internal class VideoConnectionWarmer(
             warmedAt.remove(origin, at)
             return false
         }
+        var finished = false
         return try {
-            runCatchingPreservingCancellation { exchange(url, headers) }.isSuccess
+            runCatchingPreservingCancellation { exchange(url, headers) }.isSuccess.also { finished = true }
         } finally {
+            if (!finished) warmedAt.remove(origin, at)
             inFlight.release()
         }
     }
