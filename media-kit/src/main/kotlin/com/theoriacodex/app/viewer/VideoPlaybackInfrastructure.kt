@@ -163,7 +163,7 @@ class VideoPlaybackInfrastructure(
         }
         val dataSourceFactory = transfers?.let { listener ->
             DataSource.Factory {
-                SniffingDataSource(playbackSources.createDataSource(), listener::noteBody).apply { addTransferListener(listener) }
+                SniffingDataSource(playbackSources.createDataSource(), listener::capturingResponse, listener::noteResponse).apply { addTransferListener(listener) }
             }
         } ?: playbackSources
         val separateAudio = request.audioTracks.filter { it.url.isNotBlank() }

@@ -76,16 +76,15 @@ class MediaStartListener(
         sourceId = id
     }
 
-    internal fun noteBody(kind: MediaBodyKind) {
-        current?.responseBodySeen(kind)
+    internal fun capturingResponse(): Boolean = current?.hasFirstFrame == false
+
+    internal fun noteResponse(response: MediaResponse) {
+        current?.noteResponse(response)
     }
 
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         val start = current ?: return
         val transport = source as? MediaTransport
-        if (isNetwork && dataSpec.position == 0L && transport != null) {
-            start.responseHeadSeen(transport.responseStatus, mediaTypeOf(transport.responseContentType))
-        }
         val path = when {
             isNetwork -> if (transport?.openedConnection == false) MediaStartPath.WARM_CONNECTION else MediaStartPath.NETWORK
             dataSpec.key?.let(prefetched) == true -> MediaStartPath.PREFETCH
@@ -207,7 +206,7 @@ class MediaStartListener(
 
     override fun onPlayerError(eventTime: EventTime, error: PlaybackException) {
         val failure = mediaFailureOf(error.errorCode)
-        if (failure.readsTheResponse()) current?.let { reportUnreadable(it, error) }
+        if (failure.readsTheResponse()) current?.takeIf { failure == MediaFailure.PARSE || it.response != MediaResponse() }?.let { reportUnreadable(it, error) }
         finish(failure, eventTime.realtimeMs)
     }
 
@@ -216,7 +215,7 @@ class MediaStartListener(
             sourceId?.let { "source=$it" },
             "surface=$surface",
             start.path?.let { "path=$it" },
-            start.responseSeen.describe().takeIf(String::isNotEmpty),
+            start.response.describe().takeIf(String::isNotEmpty),
             "error=${error.errorCodeName}",
         )
         Diagnostics.report("playback", "Video response could not be read: ${details.joinToString(" ")}")

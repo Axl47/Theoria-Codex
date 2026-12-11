@@ -54,28 +54,38 @@ class MediaResponseTest {
     }
 
     @Test
-    fun `the sniffer reports once per open from the first bytes and stays out of the way afterwards (ADR 0262)`() {
-        val seen = mutableListOf<MediaBodyKind>()
-        val source = SniffingDataSource(ByteArrayDataSource(ByteArray(100) { "<html>"[it % 6].code.toByte() })) { seen += it }
-        source.open(DataSpec(android.net.Uri.EMPTY))
+    fun `the sniffer reports once per open from the first bytes, or what arrived when the open ends, and only while a start is under way (ADR 0262)`() {
+        val seen = mutableListOf<MediaResponse>()
         val buffer = ByteArray(8)
+        val source = SniffingDataSource(ByteArrayDataSource(ByteArray(100) { "<html>"[it % 6].code.toByte() }), { true }) { seen += it }
+        source.open(DataSpec(android.net.Uri.EMPTY))
         assertEquals(8, source.read(buffer, 0, 8))
-        assertEquals(emptyList<MediaBodyKind>(), seen)
+        assertEquals(emptyList<MediaResponse>(), seen)
         repeat(3) { source.read(buffer, 0, 8) }
-        assertEquals(listOf(MediaBodyKind.HTML), seen)
+        assertEquals(listOf(MediaBodyKind.HTML), seen.map { it.body })
         source.read(buffer, 0, 8)
-        assertEquals(1, seen.size)
         source.close()
+        assertEquals(1, seen.size)
 
-        val empty = SniffingDataSource(NoBytes()) { seen += it }
+        val short = SniffingDataSource(ByteArrayDataSource("GIF89a".toByteArray()), { true }) { seen += it }
+        short.open(DataSpec(android.net.Uri.EMPTY))
+        short.read(buffer, 0, 8)
+        short.close()
+        assertEquals(MediaBodyKind.GIF, seen.last().body)
+
+        val empty = SniffingDataSource(NoBytes(), { true }) { seen += it }
         empty.open(DataSpec(android.net.Uri.EMPTY))
         assertEquals(C.RESULT_END_OF_INPUT, empty.read(buffer, 0, 8))
-        assertEquals(listOf(MediaBodyKind.HTML, MediaBodyKind.EMPTY), seen)
+        assertEquals(MediaBodyKind.EMPTY, seen.last().body)
 
-        val later = SniffingDataSource(ByteArrayDataSource(ByteArray(40))) { seen += it }
+        val count = seen.size
+        val later = SniffingDataSource(ByteArrayDataSource(ByteArray(40)), { true }) { seen += it }
         later.open(DataSpec.Builder().setUri(android.net.Uri.EMPTY).setPosition(4).build())
         later.read(buffer, 0, 8)
-        assertEquals(2, seen.size)
+        val settled = SniffingDataSource(ByteArrayDataSource(ByteArray(40)), { false }) { seen += it }
+        settled.open(DataSpec(android.net.Uri.EMPTY))
+        repeat(5) { settled.read(buffer, 0, 8) }
+        assertEquals(count, seen.size)
     }
 
     private class NoBytes : BaseDataSource(false) {

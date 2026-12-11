@@ -61,7 +61,9 @@ class MediaStart(
         @Synchronized get
         @Synchronized set
 
-    private var response = MediaResponse()
+    var response = MediaResponse()
+        @Synchronized get
+        private set
 
     init {
         listOfNotNull(slices.loaded, slices.firstFrame, slices.firstMotion).forEach { trace.begin(it, cookie) }
@@ -102,16 +104,9 @@ class MediaStart(
     }
 
     @Synchronized
-    fun responseHeadSeen(status: Int?, mediaType: String?) {
-        if (!finished) response = response.copy(status = status, mediaType = mediaType)
+    fun noteResponse(seen: MediaResponse) {
+        if (!finished) response = seen
     }
-
-    @Synchronized
-    fun responseBodySeen(kind: MediaBodyKind) {
-        if (!finished) response = response.copy(body = kind)
-    }
-
-    val responseSeen: MediaResponse @Synchronized get() = response
 
     @Synchronized
     fun attempt(path: MediaStartPath?) {

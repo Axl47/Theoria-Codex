@@ -24,29 +24,50 @@ data class MediaResponse(val status: Int? = null, val mediaType: String? = null,
 
 class SniffingDataSource(
     private val upstream: DataSource,
-    private val onBody: (MediaBodyKind) -> Unit,
+    private val capturing: () -> Boolean,
+    private val onResponse: (MediaResponse) -> Unit,
 ) : DataSource {
     private var prefix: ByteArray? = null
     private var seen = 0
+    private var head = MediaResponse()
+    private val heads = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            val transport = source as? MediaTransport
+            if (prefix != null && isNetwork && dataSpec.position == 0L && transport != null) {
+                head = MediaResponse(transport.responseStatus, mediaTypeOf(transport.responseContentType))
+            }
+        }
+
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
+
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    }
+
+    init {
+        upstream.addTransferListener(heads)
+    }
 
     override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
 
     override fun open(dataSpec: DataSpec): Long {
-        prefix = if (dataSpec.position == 0L) ByteArray(SNIFF_BYTES) else null
+        prefix = if (dataSpec.position == 0L && capturing()) ByteArray(SNIFF_BYTES) else null
         seen = 0
+        head = MediaResponse()
         return upstream.open(dataSpec)
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         val read = upstream.read(buffer, offset, length)
-        val head = prefix ?: return read
+        val bytes = prefix ?: return read
         if (read == C.RESULT_END_OF_INPUT) {
-            finishPrefix(head)
+            finishPrefix(bytes)
         } else if (read > 0) {
             val take = minOf(read, SNIFF_BYTES - seen)
-            System.arraycopy(buffer, offset, head, seen, take)
+            System.arraycopy(buffer, offset, bytes, seen, take)
             seen += take
-            if (seen == SNIFF_BYTES) finishPrefix(head)
+            if (seen == SNIFF_BYTES) finishPrefix(bytes)
         }
         return read
     }
@@ -56,42 +77,35 @@ class SniffingDataSource(
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     override fun close() {
+        prefix?.takeIf { seen > 0 }?.let(::finishPrefix)
         prefix = null
         upstream.close()
     }
 
-    private fun finishPrefix(head: ByteArray) {
+    private fun finishPrefix(bytes: ByteArray) {
         prefix = null
-        onBody(bodyKindOf(head, seen))
+        onResponse(head.copy(body = bodyKindOf(bytes, seen)))
     }
 }
 
-internal fun bodyKindOf(bytes: ByteArray, count: Int): MediaBodyKind {
-    if (count == 0) return MediaBodyKind.EMPTY
-    fun startsWith(at: Int, text: String) =
-        at + text.length <= count && text.indices.all { bytes[at + it] == text[it].code.toByte() }
-    fun byte(at: Int) = if (at < count) bytes[at].toInt() and BYTE_MASK else -1
-    when {
-        startsWith(0, "GIF8") -> return MediaBodyKind.GIF
-        byte(0) == JPEG_MARKER && byte(1) == JPEG_SECOND && byte(2) == JPEG_MARKER -> return MediaBodyKind.JPEG
-        byte(0) == PNG_MARKER && startsWith(1, "PNG") -> return MediaBodyKind.PNG
-        startsWith(0, "RIFF") && startsWith(8, "WEBP") -> return MediaBodyKind.WEBP
-        startsWith(0, "PK") && byte(2) == ZIP_THIRD && byte(3) == ZIP_FOURTH -> return MediaBodyKind.ZIP
-        startsWith(4, "ftyp") -> return MediaBodyKind.VIDEO
-        byte(0) == EBML_MARKER[0] && byte(1) == EBML_MARKER[1] && byte(2) == EBML_MARKER[2] && byte(3) == EBML_MARKER[3] -> return MediaBodyKind.VIDEO
+internal fun bodyKindOf(bytes: ByteArray, count: Int): MediaBodyKind =
+    if (count == 0) MediaBodyKind.EMPTY else magicKindOf(bytes, count) ?: textKindOf(bytes, count)
+
+private fun magicKindOf(bytes: ByteArray, count: Int): MediaBodyKind? = MAGICS.firstOrNull { magic ->
+    magic.parts.all { (offset, signature) ->
+        signature.indices.all { offset + it < count && (bytes[offset + it].toInt() and BYTE_MASK) == signature[it] }
     }
-    var start = if (startsWith(0, UTF8_BOM)) UTF8_BOM.length else 0
-    while (start < count && byte(start).toChar().isWhitespace()) start++
-    if (start == count) return MediaBodyKind.TEXT
-    val first = byte(start).toChar()
+}?.kind
+
+private fun textKindOf(bytes: ByteArray, count: Int): MediaBodyKind {
+    val text = String(bytes, 0, count, Charsets.ISO_8859_1).removePrefix(UTF8_BOM).trimStart()
     return when {
-        first == '{' || first == '[' -> MediaBodyKind.JSON
-        first == '<' -> {
-            val tag = String(bytes, start + 1, count - start - 1, Charsets.ISO_8859_1).lowercase()
+        text.isEmpty() -> MediaBodyKind.TEXT
+        text.startsWith('{') || text.startsWith('[') -> MediaBodyKind.JSON
+        text.startsWith('<') -> text.drop(1).lowercase().let { tag ->
             if (HTML_TAGS.any(tag::startsWith)) MediaBodyKind.HTML else MediaBodyKind.XML
         }
-        (start until count).all { byte(it).let { value -> value == TAB || value == LINE_FEED || value == CARRIAGE_RETURN || value in PRINTABLE } } ->
-            MediaBodyKind.TEXT
+        text.all { it.code in PRINTABLE || it in WHITESPACE } -> MediaBodyKind.TEXT
         else -> MediaBodyKind.UNKNOWN
     }
 }
@@ -113,19 +127,24 @@ internal fun responseTypeOf(mediaType: String): MediaResponseType {
     }
 }
 
+private class Magic(val kind: MediaBodyKind, vararg val parts: Pair<Int, IntArray>)
+
+private fun signature(text: String) = text.map(Char::code).toIntArray()
+
 private const val SNIFF_BYTES = 32
 private const val BYTE_MASK = 0xFF
-private const val JPEG_MARKER = 0xFF
-private const val JPEG_SECOND = 0xD8
-private const val PNG_MARKER = 0x89
-private const val ZIP_THIRD = 0x03
-private const val ZIP_FOURTH = 0x04
-private const val TAB = 0x09
-private const val LINE_FEED = 0x0A
-private const val CARRIAGE_RETURN = 0x0D
 private const val UTF8_BOM = "ï»¿"
 private val PRINTABLE = 0x20..0x7E
-private val EBML_MARKER = intArrayOf(0x1A, 0x45, 0xDF, 0xA3)
+private val WHITESPACE = setOf('\t', '\n', '\r')
+private val MAGICS = listOf(
+    Magic(MediaBodyKind.GIF, 0 to signature("GIF8")),
+    Magic(MediaBodyKind.JPEG, 0 to intArrayOf(0xFF, 0xD8, 0xFF)),
+    Magic(MediaBodyKind.PNG, 0 to intArrayOf(0x89) + signature("PNG")),
+    Magic(MediaBodyKind.WEBP, 0 to signature("RIFF"), 8 to signature("WEBP")),
+    Magic(MediaBodyKind.ZIP, 0 to signature("PK") + intArrayOf(0x03, 0x04)),
+    Magic(MediaBodyKind.VIDEO, 4 to signature("ftyp")),
+    Magic(MediaBodyKind.VIDEO, 0 to intArrayOf(0x1A, 0x45, 0xDF, 0xA3)),
+)
 private val HTML_TAGS = listOf("!doctype html", "html", "head", "body", "!--", "script", "meta", "title", "style", "div", "center", "h1")
 private val STREAM_PLAYLISTS = setOf("application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml")
 private val MEDIA_TYPE = Regex("[a-z0-9.+-]{1,40}/[a-z0-9.+-]{1,40}")

@@ -22,7 +22,7 @@ class MediaTimingTest {
     }
 
     @Test
-    fun `a media timing event has no field that can hold a source, post, address or file name (ADR 0227)`() {
+    fun `a media timing event has no field that can hold a source, post, address or file name (ADR 0227, 0262)`() {
         val allowed = setOf(Long::class.javaObjectType, Int::class.javaObjectType, Boolean::class.javaObjectType)
         val fields = MediaTimingEvent::class.java.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
 
