@@ -3,7 +3,6 @@ package com.theoriacodex.app.codex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,14 +91,27 @@ private class CodexDragPainter(
     }
 
     suspend fun autoScroll(edgeZone: Float, maxStep: Float) {
-        val position = pointer ?: return
+        if (edgeStep(edgeZone, maxStep) == 0f) return
+        grid.scroll {
+            while (true) {
+                val position = pointer ?: break
+                val step = edgeStep(edgeZone, maxStep)
+                if (step == 0f) break
+                scrollBy(step)
+                extend(position)
+                withFrameNanos { }
+            }
+        }
+    }
+
+    private fun edgeStep(edgeZone: Float, maxStep: Float): Float {
+        val position = pointer ?: return 0f
         val layout = grid.layoutInfo
         val step = reorderAutoScrollStep(
             position.y, position.y, layout.viewportStartOffset.toFloat(), layout.viewportEndOffset.toFloat(), edgeZone, maxStep,
         )
-        if (step == 0f) return
-        grid.scrollBy(step)
-        extend(position)
+        val canMove = if (step > 0f) grid.canScrollForward else grid.canScrollBackward
+        return if (canMove) step else 0f
     }
 }
 

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.settings
 
+import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -113,13 +114,15 @@ private fun WrappedDeck(
         }
         Box(Modifier.weight(1f).fillMaxWidth().testTag(WRAPPED_DECK_TAG).then(edgeTaps)) {
             ProvideFeedViewport {
-                HorizontalPager(
-                    state = pagerState,
-                    beyondViewportPageCount = 0,
-                    key = { page -> wrappedSlideKey(slides[page]) },
-                    modifier = Modifier.fillMaxSize(),
-                ) { page ->
-                    WrappedSlideContent(slides[page], feedEnvironment, onOpenPosts, onOpenCreator, canOpenCreator, onCompareYear, recoverPostMedia)
+                ProvideFeedMotion(pagerState) {
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 0,
+                        key = { page -> wrappedSlideKey(slides[page]) },
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        WrappedSlideContent(slides[page], feedEnvironment, onOpenPosts, onOpenCreator, canOpenCreator, onCompareYear, recoverPostMedia)
+                    }
                 }
             }
         }

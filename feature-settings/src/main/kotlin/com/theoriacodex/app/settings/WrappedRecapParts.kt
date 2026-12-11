@@ -1,5 +1,6 @@
 package com.theoriacodex.app.settings
 
+import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -112,11 +113,14 @@ internal fun formatCount(value: Number): String {
 
 @Composable
 internal fun WrappedSlideColumn(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = WrappedGutter, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        content = content,
-    )
+    val scroll = rememberScrollState()
+    ProvideFeedMotion(scroll) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = WrappedGutter, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            content = content,
+        )
+    }
 }
 
 @Composable

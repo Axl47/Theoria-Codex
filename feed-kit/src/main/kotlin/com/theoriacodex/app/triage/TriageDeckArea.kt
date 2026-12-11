@@ -49,6 +49,7 @@ import com.theoriacodex.app.codex.SaveSuggestions
 import com.theoriacodex.app.codex.SaveSuggestionsByPost
 import com.theoriacodex.app.codex.saveMenuTargets
 import com.theoriacodex.app.recommend.LocalTagAffinityInputs
+import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import com.theoriacodex.app.search.previewAspectRatio
 import com.theoriacodex.app.ui.components.CollectTarget
 import com.theoriacodex.app.ui.components.CollectTargetVisual
@@ -166,6 +167,19 @@ internal fun TriageCards(
     thresholds: SwipeThresholds,
     ratioFloor: Float,
     footer: (@Composable (Post) -> Unit)? = null,
+    onOpen: () -> Unit,
+) {
+    ProvideFeedMotion(drag, { drag.moving }) { TriageCardStack(deck, drag, support, thresholds, ratioFloor, footer, onOpen) }
+}
+
+@Composable
+private fun TriageCardStack(
+    deck: TriageDeckState,
+    drag: TriageDrag,
+    support: TriageCardSupport,
+    thresholds: SwipeThresholds,
+    ratioFloor: Float,
+    footer: (@Composable (Post) -> Unit)?,
     onOpen: () -> Unit,
 ) {
     val current = checkNotNull(deck.current)

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,7 +41,9 @@ import com.theoriacodex.app.R
 import com.theoriacodex.app.search.SearchResultCard
 import com.theoriacodex.app.media.MediaDurationKey
 import com.theoriacodex.app.media.MediaDurationState
+import com.theoriacodex.app.media.MediaDurationStates
 import com.theoriacodex.app.media.mediaDurationStates
+import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import com.theoriacodex.app.ui.theme.TheoriaNightTheme
 import com.theoriacodex.app.viewer.ViewerScreen
 import com.theoriacodex.app.viewer.ViewerScreenConfig
@@ -227,7 +230,16 @@ private fun BenchmarkSearchFixture(
                 },
             ),
     ) {
+        BenchmarkSearchGrid(posts, durationStates)
+    }
+}
+
+@Composable
+private fun BenchmarkSearchGrid(posts: List<Post>, durationStates: MediaDurationStates) {
+    val gridState = rememberLazyGridState()
+    ProvideFeedMotion(gridState) {
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(2),
             modifier = Modifier
                 .fillMaxSize()
