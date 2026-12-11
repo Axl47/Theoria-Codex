@@ -193,6 +193,44 @@ class MediaStartListenerTest {
         assertNull(events.last().resolveMs)
     }
 
+    @Test
+    fun `scoped transfer listeners ignore late outgoing transfers after a player rebinds (ADR 0264)`() {
+        val firstTransfers = listener.newTransferListener()
+        listener.onMediaItemTransition(at(1_000), MediaItem.fromUri("https://cdn.example/a.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+
+        val secondTransfers = listener.newTransferListener()
+        listener.onMediaItemTransition(at(2_000), MediaItem.fromUri("https://cdn.example/b.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+
+        now = 2_010L
+        firstTransfers.onTransferStart(Transport(MediaProtocol.HTTP_2, openedConnection = true), spec(), true)
+        now = 2_040L
+        secondTransfers.onTransferStart(Transport(null, openedConnection = false), spec(key = "prefetched-key"), false)
+        listener.onPlaybackStateChanged(at(2_100), Player.STATE_IDLE)
+
+        val second = log.snapshot().last().event
+        assertEquals(MediaStartPath.PREFETCH, second.path)
+        assertEquals(40L, second.firstByteMs)
+        assertNull(second.protocol)
+    }
+
+    @Test
+    fun `a recovered stale error suppresses only its own failure and idle transition without ending the replacement start (ADR 0264)`() {
+        listener.onMediaItemTransition(at(1_000), MediaItem.fromUri("https://cdn.example/next.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        player.noteMediaDemand(demandedAtMs = 950L) { MediaDebugRef("bench", "next") }
+        val staleError = PlaybackException("stale", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        listener.suppressRecoveredError(staleError)
+        listener.onPlayerError(at(1_010), staleError)
+        listener.onPlaybackStateChanged(at(1_010), Player.STATE_IDLE)
+        listener.onPlaybackStateChanged(at(1_010), Player.STATE_BUFFERING)
+        listener.onPlaybackStateChanged(at(1_200), Player.STATE_READY)
+        listener.onPlaybackStateChanged(at(1_300), Player.STATE_IDLE)
+
+        val record = log.snapshot().single()
+        assertEquals(MediaDebugRef("bench", "next"), record.debug)
+        assertNull(record.event.failure)
+        assertEquals(250L, record.event.loadedMs)
+    }
+
     private class Transport(override val mediaProtocol: MediaProtocol?, override val openedConnection: Boolean) : BaseDataSource(true), MediaTransport {
         override fun open(dataSpec: DataSpec) = 0L
 

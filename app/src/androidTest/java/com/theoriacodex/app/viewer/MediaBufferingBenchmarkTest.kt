@@ -6,6 +6,12 @@ import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.imageLoader
+import com.theoriacodex.app.diagnostics.MediaDebugRef
+import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTimings
+import com.theoriacodex.app.diagnostics.mediaDebugRef
+import com.theoriacodex.app.diagnostics.noteMediaDemand
 import com.theoriacodex.app.search.FEED_PLAYER_RELEASE_GRACE_MS
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.data.repository.ViewerLaunchContext
@@ -349,31 +355,52 @@ class MediaBufferingBenchmarkTest {
     }
 
     @Test
-    fun feedScroll() = runBlocking {
-        val clips = (1..FEED_SCROLL_CLIPS).map { url("clip_$it.mp4") }
+    fun feedScroll() = feedScroll("feedScroll", "feed_scroll") { "clip_$it.mp4" }
+
+    @Test
+    fun feedScrollTrailingMoov() = feedScroll("feedScrollTrailingMoov", "feed_tail_scroll") { "tail/clip_$it.mp4" }
+
+    private fun feedScroll(scenario: String, prefix: String, clipPath: (Int) -> String) = runBlocking {
+        val clips = (1..FEED_SCROLL_CLIPS).map { url(clipPath(it)) }
+        val ahead = FEED_LOOKAHEAD_ONLY.map { url(clipPath(it)) }
         val infrastructure = context.videoPlaybackInfrastructure()
+        val lookahead = infrastructure.feedVideoLookahead.takeIf { arguments.getString("mediaBenchFeedLookahead") != "false" }
+        val feed = Any()
+        fun window(cards: List<String>) = cards.map { VideoPlaybackRequest(it, headers) }
         warmUpVideo()
         resetServer()
+        val startedAt = System.currentTimeMillis()
         val surfaces = List(FEED_SCROLL_CLIPS) { BenchSurface() }
-        val shown = onMain { (0 until FEED_CARDS).associateWith { feedCard(clips[it], surfaces[it]) }.toMutableMap() }
+        val openedAt = SystemClock.elapsedRealtime()
+        val shown = onMain {
+            (0 until FEED_CARDS).associateWith { feedCard(clips[it], surfaces[it]) }.toMutableMap()
+                .also { lookahead?.update(feed, window(SCROLLED_ON.map(clips::get) + ahead)) }
+        }
+        val visibleFirstFrames = shown.values.map { it.first.awaitFirstFrameAt() - openedAt }
         shown.values.forEach { it.first.awaitPlaying() }
-        delay(FEED_SCROLL_WATCH_MS)
+        delay(arguments.getString("mediaBenchFeedWatchMs")?.toLong() ?: FEED_SCROLL_WATCH_MS)
 
         val scrolledAt = SystemClock.elapsedRealtime()
         val atScroll = serverStats()
+        val visibleRebuffers = onMain { shown.values.sumOf { it.first.rebufferCount } }
         onMain { SCROLLED_OFF.forEach { shown.getValue(it).first.player.playWhenReady = false } }
         delay(FEED_SCROLL_OFF_MS)
-        val entered = onMain {
+        val (enteredAt, entered) = onMain {
+            lookahead?.update(feed, window(ahead))
             SCROLLED_OFF.forEach { index -> shown.remove(index)?.let { (probe, lease) -> returnFeedCard(probe, lease) } }
-            SCROLLED_ON.associateWith { feedCard(clips[it], surfaces[it]) }.also(shown::putAll)
+            val activeAt = SystemClock.elapsedRealtime()
+            activeAt to SCROLLED_ON.associateWith { feedCard(clips[it], surfaces[it]) }.also(shown::putAll)
+                .onEach { (_, card) -> card.second.player.noteMediaDemand(demandedAtMs = activeAt, debug = mediaDebugRef { ENTERED_CARD }) }
         }
-        val enteredFirstFrames = entered.values.map { it.first.awaitFirstFrameAt() - scrolledAt }
+        val enteredFramesAt = entered.values.map { it.first.awaitFirstFrameAt() }
+        val enteredFirstFrames = enteredFramesAt.map { it - scrolledAt }
+        val enteredActiveFirstFrames = enteredFramesAt.map { it - enteredAt }
         shown.values.forEach { it.first.awaitPlaying() }
         val allPlaying = SystemClock.elapsedRealtime() - scrolledAt
         delay(FEED_SCROLL_AWAY_MS)
         val away = serverStats()
         val scrolledPast = SCROLLED_OFF.sumOf { index ->
-            val path = "/clip_${index + 1}.mp4"
+            val path = clips[index].toPath()
             away.path(path).optLong("bytes") - atScroll.path(path).optLong("bytes")
         }
 
@@ -386,19 +413,38 @@ class MediaBufferingBenchmarkTest {
         }
         returned.values.forEach { it.first.awaitPlaying() }
         val backPlaying = SystemClock.elapsedRealtime() - backAt
-        check(onMain { shown.values.all { it.first.player.isPlaying } }) { "Every visible card must autoplay" }
-        onMain { shown.values.forEach { (probe, lease) -> returnFeedCard(probe, lease) } }
+        withTimeoutOrNull(PLAYER_TIMEOUT_MS) { while (!onMain { shown.values.all { it.first.player.isPlaying } }) delay(AUTOPLAY_POLL_MS) }
+            ?: error("Every visible card must autoplay")
+        lookahead?.stop(feed)
+        onMain {
+            shown.values.forEach { (probe, lease) -> returnFeedCard(probe, lease) }
+            infrastructure.feedPreviewPlayerPool.stopForViewer()
+        }
+        delay(FEED_SCROLL_OFF_MS)
+        val starts = MediaTimings.log.snapshot().filter { it.atEpochMs >= startedAt && it.event.surface == MediaSurface.FEED }
+        val enteredStarts = starts.filter { it.debug == ENTERED_CARD }.map { it.event }
+        val end = serverStats()
         surfaces.forEach(BenchSurface::close)
-        clips.forEach { infrastructure.removeCached(it, headers) }
+        (clips + ahead).forEach { infrastructure.removeCached(it, headers) }
         report(
-            "feedScroll",
+            scenario,
             JSONObject()
-                .put("feed_scroll_ttff_ms", median(enteredFirstFrames))
-                .put("feed_scroll_all_playing_ms", allPlaying)
-                .put("feed_scrolled_past_mb", megabytes(scrolledPast))
-                .put("feed_scroll_back_playing_ms", backPlaying)
-                .put("feed_scroll_session_mb", megabytes(clips.sumOf { away.path(it.toPath()).optLong("bytes") }))
-                .put("server", serverStats().json),
+                .put("${prefix}_ttff_ms", median(enteredFirstFrames))
+                .put("${prefix}_visible_ttff_ms", median(visibleFirstFrames))
+                .put("${prefix}_all_playing_ms", allPlaying)
+                .put("${prefix.replace("scroll", "scrolled")}_past_mb", megabytes(scrolledPast))
+                .put("${prefix}_back_playing_ms", backPlaying)
+                .put("${prefix}_session_mb", megabytes((clips + ahead).sumOf { end.path(it.toPath()).optLong("bytes") }))
+                .put("${prefix}_entered_prefetch_starts", enteredStarts.count { it.path == MediaStartPath.PREFETCH })
+                .put("${prefix}_entered_active_ttff_ms", median(enteredActiveFirstFrames))
+                .put("${prefix}_entered_recorded_ttff_ms", enteredStarts.mapNotNull { it.firstFrameMs }.takeIf { it.isNotEmpty() }?.let(::median) ?: -1L)
+                .put("${prefix}_entered_first_byte_ms", enteredStarts.mapNotNull { it.firstByteMs }.takeIf { it.isNotEmpty() }?.let(::median) ?: -1L)
+                .put("${prefix}_entered_prefetched_mb", megabytes(SCROLLED_ON.sumOf { atScroll.path(clips[it].toPath()).optLong("bytes") }))
+                .put("${prefix}_prefetch_unplayed_mb", megabytes(ahead.sumOf { end.path(it.toPath()).optLong("bytes") }))
+                .put("${prefix}_visible_rebuffers", visibleRebuffers)
+                .put("entered_paths", JSONArray(enteredStarts.map { it.path?.name }))
+                .put("start_paths", JSONArray(starts.map { it.event.path?.name }))
+                .put("server", end.json),
         )
     }
 
@@ -542,8 +588,8 @@ class MediaBufferingBenchmarkTest {
         } to lease
     }
 
-    private fun feedCard(location: String, surface: BenchSurface): Pair<PlayerProbe, VideoPlayerLease> {
-        val lease = context.videoPlaybackInfrastructure().feedPreviewPlayerPool.acquire(location, headers)
+    private fun feedCard(location: String, surface: BenchSurface, paced: Boolean = false): Pair<PlayerProbe, VideoPlayerLease> {
+        val lease = context.videoPlaybackInfrastructure().feedPreviewPlayerPool.acquire(location, headers, paced = paced)
         return PlayerProbe(lease.player, surface.surface).also { probe ->
             probe.attach()
             lease.player.playWhenReady = true
@@ -598,9 +644,12 @@ private const val SWIPE_AFTER_MS = 3_000L
 private const val FEED_SCROLL_CLIPS = 6
 private val SCROLLED_OFF = listOf(0, 1)
 private val SCROLLED_ON = listOf(4, 5)
+private val ENTERED_CARD = MediaDebugRef("media-bench", "entered")
+private val FEED_LOOKAHEAD_ONLY = listOf(7, 8)
 private const val FEED_SCROLL_WATCH_MS = 2_000L
 private const val FEED_SCROLL_OFF_MS = 300L
 private const val FEED_SCROLL_AWAY_MS = 8_000L
+private const val AUTOPLAY_POLL_MS = 50L
 private const val GALLERY_PAGES = 80
 private const val READ_PAGES = 40
 private const val READ_DWELL_MS = 1_200L

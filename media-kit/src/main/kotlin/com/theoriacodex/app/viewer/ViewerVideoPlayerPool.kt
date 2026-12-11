@@ -58,7 +58,7 @@ class ViewerVideoPlayerPool(
         }
         val lease = slots.acquire(playback)
         val player = lease.resource
-        val request = infrastructure.bind(playback, transfers = MediaStartListener.of(player))
+        val request = infrastructure.bind(playback, transfers = MediaStartListener.transferListenerFor(player))
         traceMediaSection(MediaTraceSections.VIEWER_PREPARE) {
             val source = request.mediaSourceFactory.createMediaSource(request.mediaItem)
             if (startMs > 0L) player.setMediaSource(source, startMs) else player.setMediaSource(source, true)

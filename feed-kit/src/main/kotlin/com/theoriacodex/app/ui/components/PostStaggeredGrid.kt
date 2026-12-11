@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.runtime.CompositionLocalProvider
 import com.theoriacodex.app.search.FeedImagePreloadEffect
+import com.theoriacodex.app.search.FeedVideoLookaheadEffect
 import com.theoriacodex.app.viewer.LocalViewerReturnGrid
 import com.theoriacodex.app.viewer.ViewerReturnShelfId
 import com.theoriacodex.app.viewer.ViewerReturnGridEffect
@@ -138,20 +139,23 @@ fun AdaptivePostGrid(
 ) {
     val postIds = remember(posts) { posts.map { it?.id } }
     FeedImagePreloadEffect(posts, state)
+    FeedVideoLookaheadEffect(posts, state)
     val gridId = rememberViewerReturnGridId()
     ViewerReturnGridEffect(gridId, postIds, state, shelfIds)
     FeedLaneJumpLogger(gridId, state)
     val viewport = rememberFeedViewport()
     CompositionLocalProvider(LocalViewerReturnGrid provides gridId, LocalFeedViewport provides viewport) {
-        BoxWithConstraints(modifier = modifier) {
-            LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(adaptiveFeedColumns(maxWidth.value)),
-                state = state,
-                modifier = Modifier.fillMaxSize().layoutBounds(viewport.bounds),
-                verticalItemSpacing = 6.dp,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                content = content,
-            )
+        ProvideFeedMotion(state) {
+            BoxWithConstraints(modifier = modifier) {
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Fixed(adaptiveFeedColumns(maxWidth.value)),
+                    state = state,
+                    modifier = Modifier.fillMaxSize().layoutBounds(viewport.bounds),
+                    verticalItemSpacing = 6.dp,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    content = content,
+                )
+            }
         }
     }
 }

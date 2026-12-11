@@ -1,4 +1,4 @@
-# 0262. A video start that no extractor could read records what the response was
+# 0265. A video start that no extractor could read records what the response was
 
 Status: Accepted
 
@@ -30,6 +30,6 @@ The next export answers "what was the response" without a debugger, for the feed
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/RejectedVideoResponseTest.kt`: `an HTML page served as a video says so in the record and the failure log, without its address (ADR 0262)`, `a GIF behind a video address and a cut-short movie are told apart from a page (ADR 0262)`, `the cache serves the same bytes again and the record says it came from the cache (ADR 0262)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/diagnostics/MediaResponseTest.kt`: `the first bytes decide what a response body was (ADR 0262)`, `a content type is kept as its media type only, and only when it looks like one (ADR 0262)`, `the sniffer reports once per open from the first bytes and stays out of the way afterwards (ADR 0262)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/diagnostics/MediaTimingTest.kt`: `a media timing event has no field that can hold a source, post, address or file name (ADR 0227, 0262)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/RejectedVideoResponseTest.kt`: `an HTML page served as a video says so in the record and the failure log, without its address (ADR 0265)`, `a GIF behind a video address and a cut-short movie are told apart from a page (ADR 0265)`, `the cache serves the same bytes again and the record says it came from the cache (ADR 0265)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/diagnostics/MediaResponseTest.kt`: `the first bytes decide what a response body was (ADR 0265)`, `a content type is kept as its media type only, and only when it looks like one (ADR 0265)`, `the sniffer reports once per open from the first bytes and stays out of the way afterwards (ADR 0265)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/diagnostics/MediaTimingTest.kt`: `a media timing event has no field that can hold a source, post, address or file name (ADR 0227, 0265)`

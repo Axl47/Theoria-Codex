@@ -59,7 +59,7 @@ class RejectedVideoResponseTest {
         Diagnostics.install { _, _, _ -> }
     }
 
-    @Test fun `an HTML page served as a video says so in the record and the failure log, without its address (ADR 0262)`() {
+    @Test fun `an HTML page served as a video says so in the record and the failure log, without its address (ADR 0265)`() {
         val record = play("/verify.mp4")
 
         assertEquals(MediaFailure.PARSE, record.failure)
@@ -72,7 +72,7 @@ class RejectedVideoResponseTest {
         })
     }
 
-    @Test fun `a GIF behind a video address and a cut-short movie are told apart from a page (ADR 0262)`() {
+    @Test fun `a GIF behind a video address and a cut-short movie are told apart from a page (ADR 0265)`() {
         val gif = play("/gif.mp4")
         val cut = play("/cut.mp4")
 
@@ -84,7 +84,7 @@ class RejectedVideoResponseTest {
         assertTrue(entries.toString(), entries.any { "status=200 contentType=video/mp4 body=GIF" in it } && entries.any { "body=VIDEO" in it && "ERROR_CODE_IO" in it })
     }
 
-    @Test fun `the cache serves the same bytes again and the record says it came from the cache (ADR 0262)`() {
+    @Test fun `the cache serves the same bytes again and the record says it came from the cache (ADR 0265)`() {
         val first = play("/cached.mp4")
         val cachedBytes = kotlinx.coroutines.runBlocking { infrastructure.cachedBytes(server.base + "/cached.mp4", STREAM_FIXTURE_HEADERS) }
         val again = play("/cached.mp4")

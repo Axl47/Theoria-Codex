@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.LazyListState
@@ -323,7 +324,7 @@ fun ViewerReturnColumn(
         state.revealViewerReturnItem(index)
         transition.positioned(gridId, request.postId)
     }
-    CompositionLocalProvider(LocalViewerReturnGrid provides gridId) { ProvideFeedViewport(content) }
+    CompositionLocalProvider(LocalViewerReturnGrid provides gridId) { ProvideFeedMotion(state) { ProvideFeedViewport(content) } }
 }
 
 @Composable
@@ -334,7 +335,7 @@ fun ViewerReturnShelf(
     content: @Composable () -> Unit,
 ) {
     ViewerReturnShelfEffect(shelfId, postIds, state)
-    CompositionLocalProvider(LocalViewerReturnShelf provides shelfId, content = content)
+    CompositionLocalProvider(LocalViewerReturnShelf provides shelfId) { ProvideFeedMotion(state, content) }
 }
 
 private suspend fun LazyListState.revealViewerReturnItem(index: Int) {

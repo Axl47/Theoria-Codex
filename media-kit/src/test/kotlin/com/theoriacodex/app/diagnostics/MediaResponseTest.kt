@@ -22,7 +22,7 @@ class MediaResponseTest {
     private fun kind(vararg bytes: Int) = bytes.map(Int::toByte).toByteArray().let { bodyKindOf(it, it.size) }
 
     @Test
-    fun `the first bytes decide what a response body was (ADR 0262)`() {
+    fun `the first bytes decide what a response body was (ADR 0265)`() {
         assertEquals(MediaBodyKind.HTML, kind("<!DOCTYPE html><html>"))
         assertEquals(MediaBodyKind.HTML, kind("ï»¿ \n<HTML lang=en>"))
         assertEquals(MediaBodyKind.XML, kind("<?xml version=\"1.0\"?>"))
@@ -40,7 +40,7 @@ class MediaResponseTest {
     }
 
     @Test
-    fun `a content type is kept as its media type only, and only when it looks like one (ADR 0262)`() {
+    fun `a content type is kept as its media type only, and only when it looks like one (ADR 0265)`() {
         assertEquals("text/html", mediaTypeOf("Text/HTML; charset=utf-8"))
         assertEquals("video/mp4", mediaTypeOf("video/mp4"))
         assertNull(mediaTypeOf("https://cdn.example/a?token=abc"))
@@ -54,7 +54,7 @@ class MediaResponseTest {
     }
 
     @Test
-    fun `the sniffer reports once per open from the first bytes, or what arrived when the open ends, and only while a start is under way (ADR 0262)`() {
+    fun `the sniffer reports once per open from the first bytes, or what arrived when the open ends, and only while a start is under way (ADR 0265)`() {
         val seen = mutableListOf<MediaResponse>()
         val buffer = ByteArray(8)
         val source = SniffingDataSource(ByteArrayDataSource(ByteArray(100) { "<html>"[it % 6].code.toByte() }), { true }) { seen += it }

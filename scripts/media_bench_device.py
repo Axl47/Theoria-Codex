@@ -8,8 +8,10 @@
 
 `run` generates the test media (ffmpeg for video, this script for the GIFs), builds the debug and test APKs, proves both are the isolated debug
 lane (`scripts/verify_device_apk.py`) before installing them, copies the media into the debug app's
-`cache/media-bench` (through `run-as`), and runs each `MediaBufferingBenchmarkTest` and `MediaStartupBenchmarkTest`
-scenario once per run in a fresh app process. The tests serve that media from a throttled loopback server inside the
+`cache/media-bench` (through `run-as`), and runs each `MediaBufferingBenchmarkTest`, `MediaStartupBenchmarkTest` and
+`FeedStandingStartBenchmarkTest` scenario once per run in a fresh app process. `feedStandingStart` composes a real feed
+grid of six video cards and times each from being placed to its first frame, so it includes the activation wait that
+the pool-level scenarios skip. The tests serve that media from a throttled loopback server inside the
 app process: a link cap shared by every connection (`--rate-mbps`), a fixed time to first byte (`--ttfb-ms`), and
 optionally a connect cost paid once per new connection (`--connect-ms`, standing in for TCP and TLS set-up) and a cap
 on each connection on its own (`--connection-mbps`, like a CDN that throttles per connection). The
@@ -40,15 +42,21 @@ TEST_APK = ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest
 DEBUG_PACKAGE = "com.theoriacodex.debug"
 BUFFERING_CLASS = "com.theoriacodex.app.viewer.MediaBufferingBenchmarkTest"
 STARTUP_CLASS = "com.theoriacodex.app.viewer.MediaStartupBenchmarkTest"
+STANDING_CLASS = "com.theoriacodex.app.viewer.FeedStandingStartBenchmarkTest"
+PREFETCHED_ENTER_CLASS = "com.theoriacodex.app.viewer.FeedPrefetchedEnterBenchmarkTest"
 RUNNER = "com.theoriacodex.debug.test/androidx.test.runner.AndroidJUnitRunner"
 SCENARIO_CLASSES = {
     **{name: BUFFERING_CLASS for name in (
-        "feedToViewer", "viewerSeekAndScrub", "viewerInstantDrag", "galleryPaging", "viewerSwipe", "feedScroll")},
+        "feedToViewer", "viewerSeekAndScrub", "viewerInstantDrag", "galleryPaging", "viewerSwipe", "feedScroll",
+        "feedScrollTrailingMoov")},
     **{name: STARTUP_CLASS for name in (
         "gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
+    "feedStandingStart": STANDING_CLASS,
+    "feedPrefetchedEnter": PREFETCHED_ENTER_CLASS,
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
-OPT_IN_SCENARIOS = ("gifOrdinary",)
+OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart", "feedPrefetchedEnter")
+UI_SCENARIOS = ("feedStandingStart", "feedPrefetchedEnter")
 GIF_STARTUP_SCENARIOS = ("gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary")
 STARTUP = MEDIA / "startup"
 GIF_TARGET_BYTES = 50_000_000
@@ -101,13 +109,44 @@ METRICS = {
     "swipe_target_bytes_before_mb": ("MB", "bytes of the swiped-to video downloaded before the swipe (prefetch)"),
     "swipe_unvisited_neighbour_mb": ("MB", "bytes of the neighbour never visited"),
     "swipe_session_mb": ("MB", "bytes of all three videos over the swipe session"),
-    "feed_scroll_ttff_ms": ("ms", "scroll start to the first frame of the two cards that came on screen, median"),
+    "feed_scroll_ttff_ms": ("ms", "scroll start to the first frame of the two cards that came on screen (slower of the two via median())"),
     "feed_scroll_all_playing_ms": ("ms", "scroll start until all four visible cards play"),
     "feed_scrolled_past_mb": ("MB", "bytes the two scrolled-past clips (2 s on screen) downloaded in the 8 s after leaving it"),
     "feed_scroll_back_playing_ms": ("ms", "scrolling back until the two returning cards play again"),
-    "feed_scroll_session_mb": ("MB", "bytes of all six clips over the scroll session"),
+    "feed_scroll_visible_ttff_ms": ("ms", "feed open to the first frame of the four visible cards, median, while the look-ahead starts beside them"),
+    "feed_scroll_session_mb": ("MB", "bytes of all eight clips over the scroll session, the look-ahead's unplayed clips included"),
+    "feed_scroll_entered_prefetch_starts": ("count", "of the two cards that scroll on, how many started from the look-ahead's bytes (path PREFETCH)"),
+    "feed_scroll_entered_active_ttff_ms": ("ms", "batch activation of the two entering cards to first rendered frame (slower of the two via median())"),
+    "feed_scroll_entered_recorded_ttff_ms": ("ms", "firstFrame of the two cards that scroll on as the app's timing records report it (slower of the two via median())"),
+    "feed_scroll_entered_first_byte_ms": ("ms", "first byte of the two cards that scroll on as their timing records report it (slower of the two via median())"),
+    "feed_scroll_entered_prefetched_mb": ("MB", "bytes of the two clips that scroll on, downloaded before the scroll (the look-ahead's head and tail)"),
+    "feed_scroll_prefetch_unplayed_mb": ("MB", "bytes of the two clips the look-ahead wanted after the scroll and never showed (cost of stopping there)"),
+    "feed_scroll_visible_rebuffers": ("count", "rebuffers of the four visible cards between their start and the scroll, while the look-ahead ran beside them"),
     "peak_rss_mb": ("MB", "peak resident memory of the app process while paging"),
+    "feed_standing_ttff_ms": ("ms", "standing first screen of six composed 1080p video cards: card placed to its first frame, median"),
+    "feed_standing_last_frame_ms": ("ms", "first card placed until the last of the six shows its first frame"),
+    "feed_standing_lease_ms": ("ms", "card placed until its player is on its PlayerView (activation wait plus lease), median"),
+    "feed_standing_request_ms": ("ms", "card placed until its first request reaches the server, median"),
+    "feed_standing_recorded_ttff_ms": ("ms", "firstFrame of the same cards as the app's own timing records report it, median"),
+    "feed_standing_longest_frame_ms": ("ms", "longest main-thread frame interval from setContent until 1 s after the last first frame"),
+    "feed_standing_slow_frames": ("count", "frame intervals over twice the median interval in that window"),
+    "feed_standing_rebuffering": ("count", "cards rebuffering 1 s after the last first frame; each must resume playing"),
+    "feed_prefetched_enter_ttff_ms": ("ms", "real Compose feed grid scrolling onto prefetched 1080p cards: card placed to first frame, median (slower of two on a 2-column grid)"),
+    "feed_prefetched_enter_active_ttff_ms": ("ms", "real Compose feed grid scrolling onto prefetched 1080p cards: card active to first frame, median (slower of two on a 2-column grid)"),
+    "feed_prefetched_enter_scroll_ttff_ms": ("ms", "real Compose feed grid scroll start to entering cards' first frame, median (slower of two on a 2-column grid)"),
+    "feed_prefetched_enter_lease_ms": ("ms", "card active until its player is observed attached on its PlayerView (pre-draw/frame scan), median (slower of two on a 2-column grid)"),
+    "feed_prefetched_enter_recorded_ttff_ms": ("ms", "firstFrame of entering cards as the app's own timing records report it, median (slower of two on a 2-column grid)"),
+    "feed_prefetched_enter_first_byte_ms": ("ms", "firstByte of entering cards as the app's own timing records report it, median (slower of two on a 2-column grid)"),
+    "feed_prefetched_enter_prefetch_starts": ("count", "entering cards that started from prefetched cache bytes (path PREFETCH)"),
+    "feed_prefetched_enter_reused_players": ("count", "entering cards that reused an ExoPlayer previously attached to an earlier card"),
+    "feed_prefetched_enter_prefetched_mb": ("MB", "bytes of entering cards already in the disk cache before scroll"),
+    "feed_prefetched_enter_longest_frame_ms": ("ms", "longest main-thread frame interval from scroll until 1 s after entering cards show"),
+    "feed_prefetched_enter_slow_frames": ("count", "frame intervals over twice the median interval in that window"),
     "hls_hoster_delay_ms": ("ms", "extra time to first byte of every response from the delayed hoster"),
+}
+METRICS |= {
+    name.replace("feed_scroll", "feed_tail_scroll"): (unit, f"feedScrollTrailingMoov, the same with clips that keep moov after mdat: {what}")
+    for name, (unit, what) in list(METRICS.items()) if name.startswith("feed_scroll")
 }
 # MediaStartupBenchmarkTest: one cold start per scenario in a fresh process, codecs warmed on another server first.
 for _prefix, _what in (
@@ -175,8 +214,10 @@ def generate_media() -> None:
     gallery = MEDIA / "gallery"
     gallery.mkdir(exist_ok=True)
     jobs = []
-    for index, hue in zip(range(1, 7), (0, 90, 180, 270, 135, 315)):
+    (MEDIA / "tail").mkdir(exist_ok=True)
+    for index, hue in zip(range(1, 9), (0, 90, 180, 270, 135, 315, 30, 210)):
         jobs.append((MEDIA / f"clip_{index}.mp4", video_args(15, hue, keyframe_seconds=1)))
+        jobs.append((MEDIA / "tail" / f"clip_{index}.mp4", trailing_moov(video_args(15, hue, keyframe_seconds=1))))
     for index, hue in zip(range(1, 4), (45, 225, 300)):
         jobs.append((MEDIA / f"long_{index}.mp4", video_args(90, hue, keyframe_seconds=2)))
     for output, args in jobs:
@@ -201,8 +242,7 @@ def generate_startup_media() -> None:
     for name, flags in (("faststart.mp4", ["-movflags", "+faststart"]), ("trailing_moov.mp4", [])):
         output = STARTUP / name
         if not output.exists():
-            args = [arg for arg in video_args(10, 60, keyframe_seconds=1) if arg not in ("-movflags", "+faststart")]
-            run(["ffmpeg", "-loglevel", "error", "-y", *args, *flags, str(output)])
+            run(["ffmpeg", "-loglevel", "error", "-y", *trailing_moov(video_args(10, 60, keyframe_seconds=1)), *flags, str(output)])
         boxes = mp4_top_level_boxes(output.read_bytes())
         if (boxes.index("moov") < boxes.index("mdat")) != (name == "faststart.mp4"):
             raise RuntimeError(f"{name} has top-level boxes {boxes}")
@@ -335,6 +375,11 @@ def video_args(seconds: int, hue: int, keyframe_seconds: int) -> list[str]:
     ]
 
 
+def trailing_moov(args: list[str]) -> list[str]:
+    """The same encode without faststart, so ffmpeg writes moov after mdat."""
+    return [arg for arg in args if arg not in ("-movflags", "+faststart")]
+
+
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(command, check=True, cwd=ROOT, **kwargs)
 
@@ -396,6 +441,9 @@ def instrument(serial: str, scenario: str, args: argparse.Namespace, variant_ext
         *extras,
         RUNNER,
     ]
+    if scenario in UI_SCENARIOS:
+        # The scenario shows an activity over the lock screen, which cannot turn a dozing screen on by itself.
+        adb(serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
     try:
         output = adb(serial, *command, capture=True)
     except subprocess.CalledProcessError:

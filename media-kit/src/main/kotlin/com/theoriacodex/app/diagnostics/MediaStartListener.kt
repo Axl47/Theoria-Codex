@@ -24,6 +24,7 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 interface MediaTransport {
     val mediaProtocol: MediaProtocol?
@@ -55,6 +56,9 @@ class MediaStartListener(
     private var nextFramePass: Long? = null
     private var nextFrameAt = 0L
     @Volatile private var sourceId: String? = null
+    private val transferGeneration = AtomicLong(0L)
+    private var suppressedError: PlaybackException? = null
+    private var suppressRecoveredIdle = false
 
     private class Load(val item: Any?, val pass: Long?, var counted: Long = 0L)
 
@@ -64,6 +68,28 @@ class MediaStartListener(
 
     internal fun noteDemand(demandedAtMs: Long?, resolvedAtMs: Long?, kind: MediaKind, path: MediaStartPath?, debug: () -> MediaDebugRef?) {
         current?.demanded(demandedAtMs, resolvedAtMs, kind, path, debug)
+    }
+
+    internal fun suppressRecoveredError(error: PlaybackException) {
+        suppressedError = error
+        suppressRecoveredIdle = true
+    }
+
+    fun newTransferListener(): TransferListener {
+        val generation = transferGeneration.incrementAndGet()
+        return object : TransferListener {
+            override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+            override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+                val start = current ?: return
+                if (transferGeneration.get() != generation) return
+                recordTransferStart(start, source, dataSpec, isNetwork)
+            }
+
+            override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
+
+            override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        }
     }
 
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
@@ -84,6 +110,10 @@ class MediaStartListener(
 
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         val start = current ?: return
+        recordTransferStart(start, source, dataSpec, isNetwork)
+    }
+
+    private fun recordTransferStart(start: MediaStart, source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         val transport = source as? MediaTransport
         val path = when {
             isNetwork -> if (transport?.openedConnection == false) MediaStartPath.WARM_CONNECTION else MediaStartPath.NETWORK
@@ -127,7 +157,7 @@ class MediaStartListener(
                 current?.loaded(eventTime.realtimeMs)
                 current?.stallEnded(eventTime.realtimeMs)
             }
-            Player.STATE_IDLE -> finish(atMs = eventTime.realtimeMs)
+            Player.STATE_IDLE -> if (suppressRecoveredIdle) suppressRecoveredIdle = false else finish(atMs = eventTime.realtimeMs)
             else -> current?.stallEnded(eventTime.realtimeMs)
         }
     }
@@ -205,6 +235,10 @@ class MediaStartListener(
     }
 
     override fun onPlayerError(eventTime: EventTime, error: PlaybackException) {
+        if (suppressedError === error) {
+            suppressedError = null
+            return
+        }
         val failure = mediaFailureOf(error.errorCode)
         if (failure.readsTheResponse()) current?.takeIf { failure == MediaFailure.PARSE || it.response != MediaResponse() }?.let { reportUnreadable(it, error) }
         finish(failure, eventTime.realtimeMs)
@@ -266,6 +300,8 @@ class MediaStartListener(
             loads.clear()
             queuedBytes.clear()
             nextFramePass = null
+            suppressedError = null
+            suppressRecoveredIdle = false
         }
 
     private fun startQueued(eventTime: EventTime, alreadyReady: Boolean, kind: MediaKind?) {
@@ -293,6 +329,8 @@ class MediaStartListener(
     }
 
     private fun finish(failure: MediaFailure? = null, atMs: Long? = null) {
+        suppressedError = null
+        suppressRecoveredIdle = false
         val start = current ?: return
         current = null
         if (atMs == null) start.finish(failure) else start.finish(failure, atMs)
@@ -308,6 +346,8 @@ class MediaStartListener(
         private val listeners = WeakHashMap<Player, MediaStartListener>()
 
         fun of(player: Player): MediaStartListener? = synchronized(listeners) { listeners[player] }
+
+        fun transferListenerFor(player: Player): TransferListener? = of(player)?.newTransferListener()
     }
 }
 

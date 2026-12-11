@@ -5,6 +5,7 @@ package com.theoriacodex.app.viewer
 import android.net.Uri
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpUtil
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.theoriacodex.app.diagnostics.MediaProtocol
@@ -21,11 +22,14 @@ import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
 
 private const val VIDEO_CONNECT_TIMEOUT_MS = 12_000L
 private const val VIDEO_READ_TIMEOUT_MS = 24_000L
 private const val VIDEO_MAX_REQUESTS = 64
+private const val HTTP_OK = 200
 private const val HTTP_PARTIAL_CONTENT = 206
+private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
 fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
     val inherited = shared.eventListenerFactory
@@ -44,17 +48,31 @@ fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
         .build()
 }
 
-internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = client.newBuilder()
+internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
+    range == null || response.code == HTTP_PARTIAL_CONTENT && response.header("Content-Range")?.trim() == fileTailContentRange(range)
+}
+
+internal fun rangeHonouringOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
+    val start = range?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: 0L
+    val contentRange = response.header("Content-Range")
+    when (response.code) {
+        HTTP_OK -> start == 0L
+        HTTP_PARTIAL_CONTENT -> contentRange?.substringAfter("bytes ")?.substringBefore('-')?.trim()?.toLongOrNull() == start
+        HTTP_RANGE_NOT_SATISFIABLE -> HttpUtil.getDocumentSize(contentRange) == start
+        else -> false
+    }
+}
+
+private fun refusingBeforeBody(client: OkHttpClient, accepts: (range: String?, response: Response) -> Boolean): OkHttpClient = client.newBuilder()
     .dispatcher(Dispatcher())
     .apply {
         interceptors().add(0) { chain ->
             val request = chain.request()
-            val expected = request.header("Range")?.let(::fileTailContentRange)
             chain.proceed(request).also { response ->
-                if (expected != null && (response.code != HTTP_PARTIAL_CONTENT || response.header("Content-Range")?.trim() != expected)) {
+                if (!accepts(request.header("Range"), response)) {
                     chain.call().cancel()
                     response.close()
-                    throw IOException("Range not honoured: ${response.code} ${response.header("Content-Range")}")
+                    throw IOException("Response refused before its body: ${response.code} ${response.header("Content-Range")}")
                 }
             }
         }
