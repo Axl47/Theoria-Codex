@@ -53,7 +53,7 @@
 - Switching an anime's source now warns that its downloaded episodes are deleted, as it already did for manga.
 - Delete after reading is now Delete when finished, and also removes downloaded episodes you've watched.
 - When a feed isn't scrolling, such as after opening the app, a tab or new results, its videos and animations start about a fifth of a second sooner, and the last one on screen about a third of a second sooner. While you scroll, they still wait until you settle.
-- Feed videos about to scroll into view start sooner on fast Wi-Fi: once the videos on screen have loaded, the start of the next few videos in the direction you scroll downloads ahead. Nothing downloads ahead on metered networks or while a fling is moving.
+- Feed videos about to scroll into view start sooner: once the videos on screen have loaded on fast Wi-Fi, the start of the next few videos in the direction you scroll downloads ahead, and incoming cards reuse warm players from recently scrolled-past ones. Nothing downloads ahead on metered networks or while a fling is moving.
 
 ### Fixed
 
