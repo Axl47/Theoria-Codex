@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import androidx.compose.runtime.CompositionLocalProvider
 import com.theoriacodex.app.series.SeriesTabDestination
 import android.widget.Toast
@@ -53,20 +54,22 @@ internal fun HomePager(shell: TheoriaShell) {
     ReportsLaunchContent(launchTab = {
         TopLevelDestination.entries[pagerState.settledPage].takeIf { it.route == shell.navigation.homeTabRoute }
     }) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-            userScrollEnabled = tabSwipeEnabled(pagerState.settledPage, forYouGrid),
-            flingBehavior = topLevelPagerFling(pagerState),
-        ) { page ->
-            val destination = TopLevelDestination.entries[page]
-            val shown = remember(pagerState, destination) { { tabShown(destination, pagerState.targetPage, pagerState.settledPage) } }
-            CompositionLocalProvider(LocalTabShown provides shown) {
-                when (destination) {
-                    TopLevelDestination.Search -> SearchDestination(shell)
-                    TopLevelDestination.ForYou -> ForYouDestination(shell)
-                    TopLevelDestination.Library -> LibraryDestination(shell)
-                    TopLevelDestination.Series -> SeriesTabDestination(shell)
+        ProvideFeedMotion(pagerState) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = tabSwipeEnabled(pagerState.settledPage, forYouGrid),
+                flingBehavior = topLevelPagerFling(pagerState),
+            ) { page ->
+                val destination = TopLevelDestination.entries[page]
+                val shown = remember(pagerState, destination) { { tabShown(destination, pagerState.targetPage, pagerState.settledPage) } }
+                CompositionLocalProvider(LocalTabShown provides shown) {
+                    when (destination) {
+                        TopLevelDestination.Search -> SearchDestination(shell)
+                        TopLevelDestination.ForYou -> ForYouDestination(shell)
+                        TopLevelDestination.Library -> LibraryDestination(shell)
+                        TopLevelDestination.Series -> SeriesTabDestination(shell)
+                    }
                 }
             }
         }

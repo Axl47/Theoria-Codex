@@ -39,7 +39,9 @@ Definitions (one trace may hold several iterations; `report` groups traces by th
                         whose end falls inside a TheoriaMediaStartAbandoned section (on any app thread), is abandoned;
                         one whose end falls inside a TheoriaMediaStartUnmeasured section (a milestone the renderer
                         cannot observe, such as a GIF fallback's first motion) is counted apart as unmeasured; one
-                        still open when the trace ends is reported as open.
+                        still open when the trace ends is reported as open. The feed demand slice opens when the card
+                        becomes active (ADR 0262), so it includes the wait before the card leases a player; a card
+                        that leaves the screen before leasing ends it abandoned.
 
 Sampled capture (`config` prints it): unsampled decision runs use macrobenchmark's default capture. The sampled
 run is separate because sampling adds load. Install the benchmark APK, keep the build's R8 mapping file
