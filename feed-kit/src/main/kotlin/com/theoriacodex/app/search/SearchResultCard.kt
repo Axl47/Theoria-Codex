@@ -314,15 +314,17 @@ private fun rememberSearchCardWatch(
         "Watched ${watchedAt.lowercase(Locale.US)}"
     }
     val watchedPost = watchedHistoryEntry?.post
-    val previewPost = remember(effectivePost, watchedPost, lastMediaNumber) {
-        val previewSource = if (lastMediaNumber != null && lastMediaNumber > postMediaItems(effectivePost).size && watchedPost != null) {
-            mergeResolvedPostForPresentation(original = effectivePost, resolved = watchedPost)
-        } else {
-            effectivePost
-        }
-        postForCardPreview(previewSource, lastMediaNumber)
-    }
+    val previewPost = remember(effectivePost, watchedPost, lastMediaNumber) { cardPreviewPost(effectivePost, lastMediaNumber, watchedPost) }
     return SearchCardWatch(watchedPost, viewedMediaNumber ?: watchedEntry?.maxViewedMediaNumber, watchedDescription, previewPost)
+}
+
+internal fun cardPreviewPost(post: Post, lastMediaNumber: Int?, watchedPost: Post?): Post {
+    val previewSource = if (lastMediaNumber != null && lastMediaNumber > postMediaItems(post).size && watchedPost != null) {
+        mergeResolvedPostForPresentation(original = post, resolved = watchedPost)
+    } else {
+        post
+    }
+    return postForCardPreview(previewSource, lastMediaNumber)
 }
 
 @Composable

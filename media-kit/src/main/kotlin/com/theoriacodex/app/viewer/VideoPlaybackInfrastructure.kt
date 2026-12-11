@@ -13,7 +13,6 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -35,6 +34,8 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -152,7 +153,7 @@ class VideoPlaybackInfrastructure(
             admission = MediaAdmission.shared,
             metered = appContext::isMediaNetworkMetered,
             prefetch = { request -> prefetch(request, FEED_VIDEO_PREFETCH_BYTES, waitForWriters = false) },
-            warm = ::warm,
+            warm = ::warmConnection,
         )
     }
     val feedVideoLookahead: FeedVideoLookahead
@@ -172,6 +173,7 @@ class VideoPlaybackInfrastructure(
         val upstream = requestScopedHttp(request.headers)
         val playbackSources = if (cached) {
             videoCacheDataSourceFactory(sharedFactories.cache, upstream, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES.takeIf { boundedLocks })
+                .afterHandOver(if (lookahead.isInitialized()) lookahead.value.handOver(request) else null)
         } else {
             DefaultDataSource.Factory(appContext, upstream)
         }
@@ -206,9 +208,11 @@ class VideoPlaybackInfrastructure(
             .setUsePlatformDiagnostics(profile.usesPlatformDiagnostics)
     }
 
-    fun warm(request: VideoPlaybackRequest): Job = speculative.launch {
-        if (!isHttpVideoLocation(request.location) || appContext.isMediaNetworkMetered()) return@launch
-        if (request.usesSharedCache() && sharedFactories.cache.isFullyCached(videoCacheKey(request.location, request.headers))) return@launch
+    fun warm(request: VideoPlaybackRequest): Job = speculative.launch { warmConnection(request) }
+
+    private suspend fun warmConnection(request: VideoPlaybackRequest) {
+        if (!isHttpVideoLocation(request.location) || appContext.isMediaNetworkMetered()) return
+        if (request.usesSharedCache() && sharedFactories.cache.isFullyCached(videoCacheKey(request.location, request.headers))) return
         warmer.warm(request.location, request.headers)
     }
 
@@ -223,31 +227,24 @@ class VideoPlaybackInfrastructure(
         val (location, headers) = request
         return withContext(Dispatchers.IO) {
             val cacheKey = videoCacheKey(location, headers)
-            val dataSpec = DataSpec.Builder()
+            val cachedFromStart = sharedFactories.cache.getCachedLength(cacheKey, 0L, maxBytes).coerceAtLeast(0L)
+            val head = DataSpec.Builder()
                 .setUri(videoLocationToUri(location))
                 .setKey(cacheKey)
                 .setLength(maxBytes)
                 .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
                 .build()
-            val headCalls = CancellableCalls(videoClient)
             val yieldToWriters = !waitForWriters
-            val dataSource = cacheDataSourceFactory(
-                headers, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES, http = AbandoningHttpDataSourceFactory(headCalls), yieldToWriters = yieldToWriters,
-            ).createDataSource()
-            val alreadyCached = sharedFactories.cache.getCachedBytes(cacheKey, 0L, Long.MAX_VALUE)
-            try {
-                val writer = CacheWriter(dataSource, dataSpec, null, null)
-                val headWritten = try {
-                    runCancellable({ writer.cancel(); headCalls.cancel() }, writer::cache)
-                    true
-                } catch (_: RangeHeldByAnotherWriter) {
-                    false
+            val headWritten = try {
+                if (cachedFromStart < maxBytes) {
+                    readThroughCache(head.subrange(cachedFromStart), headers, videoClient, yieldToWriters) { prefetchedVideos.add(cacheKey) }
                 }
-                currentCoroutineContext().ensureActive()
-                if (headWritten) prefetchTrailingMovie(dataSpec, headers, yieldToWriters)
-            } finally {
-                if (sharedFactories.cache.getCachedBytes(cacheKey, 0L, Long.MAX_VALUE) > alreadyCached) prefetchedVideos.add(cacheKey)
+                true
+            } catch (_: RangeHeldByAnotherWriter) {
+                false
             }
+            currentCoroutineContext().ensureActive()
+            if (headWritten) prefetchTrailingMovie(head, headers, yieldToWriters)
             val cachedBytes = sharedFactories.cache.getCachedBytes(cacheKey, 0L, maxBytes)
             if (cachedBytes > 0L) {
                 ViewerPrefetchResult(
@@ -263,11 +260,22 @@ class VideoPlaybackInfrastructure(
     private suspend fun prefetchTrailingMovie(head: DataSpec, headers: Map<String, String>, yieldToWriters: Boolean) {
         val tail = cachedTrailingMovieSpan(sharedFactories.cache, checkNotNull(head.key)) ?: return
         val tailSpec = head.buildUpon().setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
-        val calls = CancellableCalls(fileTailClient)
-        val tailSource = cacheDataSourceFactory(
+        runCatchingPreservingCancellation { readThroughCache(tailSpec, headers, fileTailClient, yieldToWriters) }
+    }
+
+    private suspend fun readThroughCache(
+        spec: DataSpec,
+        headers: Map<String, String>,
+        client: OkHttpClient,
+        yieldToWriters: Boolean,
+        onNetworkBytes: () -> Unit = {},
+    ) {
+        val calls = CancellableCalls(client)
+        val source = cacheDataSourceFactory(
             headers, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES, http = AbandoningHttpDataSourceFactory(calls), yieldToWriters = yieldToWriters,
         ).createDataSource()
-        runCatchingPreservingCancellation { runCancellable(calls::cancel) { readThrough(tailSource, tailSpec) } }
+        source.addTransferListener(NetworkBytes(onNetworkBytes))
+        runCancellable(calls::cancel) { readThrough(source, spec) }
     }
 
     suspend fun copyFullyCached(
@@ -392,6 +400,35 @@ fun videoCacheDataSourceFactory(
             (if (blockOnCache || yieldToWriters) CacheDataSource.FLAG_BLOCK_ON_CACHE else 0),
     )
     .apply { if (NetworkUsage.enabled) setEventListener(NetworkUsage.videoCacheListener) }
+
+private fun DataSource.Factory.afterHandOver(speculative: Job?): DataSource.Factory =
+    if (speculative == null) this else ResolvingDataSource.Factory(this) { spec -> spec.also { speculative.awaitWithin(HAND_OVER_WAIT_MS) } }
+
+private fun Job.awaitWithin(timeoutMs: Long) {
+    if (isCompleted) return
+    val done = CountDownLatch(1)
+    invokeOnCompletion { done.countDown() }
+    done.await(timeoutMs, TimeUnit.MILLISECONDS)
+}
+
+private class NetworkBytes(private val onFirst: () -> Unit) : TransferListener {
+    @Volatile private var seen = false
+
+    override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        if (isNetwork && bytesTransferred > 0 && !seen) {
+            seen = true
+            onFirst()
+        }
+    }
+
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+}
+
+private const val HAND_OVER_WAIT_MS = 1_000L
 
 private suspend fun runCancellable(cancel: () -> Unit, block: () -> Unit) {
     suspendCancellableCoroutine<Unit> { continuation ->

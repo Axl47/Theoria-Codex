@@ -21,6 +21,12 @@ sealed interface FixtureRoute {
     class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
     data object Stall : FixtureRoute
     class StallAfter(val bytes: ByteArray, val servedBytes: Int) : FixtureRoute
+    class FailFirst(val bytes: ByteArray) : FixtureRoute {
+        val failed = AtomicInteger()
+    }
+    class StallFirstTail(val bytes: ByteArray, val servedBytes: Int) : FixtureRoute {
+        val stalled = AtomicInteger()
+    }
 
     enum class TailAnswer { WHOLE_FILE, HEAD_BYTES, WRONG_TOTAL, STALL }
 }
@@ -115,6 +121,26 @@ class StreamFixtureServer(
                 }
             }
             is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond)
+            is FixtureRoute.FailFirst -> if (route.failed.getAndIncrement() == 0) {
+                respond("503 Service Unavailable")
+            } else {
+                serveRange(route.bytes, headers["range"], ::respond)
+            }
+            is FixtureRoute.StallFirstTail -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
+                if (start == 0 || route.stalled.getAndIncrement() > 0) {
+                    serveRange(route.bytes, headers["range"], ::respond)
+                } else {
+                    val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
+                    output.write("HTTP/1.1 206 Partial Content\r\nContent-Length: ${end - start}\r\n".toByteArray())
+                    output.write("Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n\r\n".toByteArray())
+                    output.write(route.bytes, start, route.servedBytes)
+                    output.flush()
+                    Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
+                    return false
+                }
+            }
             is FixtureRoute.StallAfter -> {
                 if (headers["range"]?.startsWith("bytes=0-") != true) {
                     serveRange(route.bytes, headers["range"], ::respond)

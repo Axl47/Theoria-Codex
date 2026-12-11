@@ -1,9 +1,12 @@
 package com.theoriacodex.app.search
 
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
@@ -11,36 +14,58 @@ import com.theoriacodex.app.media.feedPreviewLocation
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.source.requestHeaders
+import com.theoriacodex.app.ui.LocalTabShown
+import com.theoriacodex.app.ui.components.rememberLifecycleStarted
 import com.theoriacodex.app.viewer.FEED_VIDEO_LOOKAHEAD_CARDS
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.feedVideoLookahead
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun FeedVideoLookaheadEffect(entries: List<Post?>, gridState: LazyStaggeredGridState) {
     val context = LocalContext.current
+    val lookahead = remember(context) { context.feedVideoLookahead() } ?: return
+    val owner = remember { Any() }
+    DisposableEffect(lookahead) { onDispose { lookahead.stop(owner) } }
+    FeedLookaheadWindows(entries, gridState) { window -> if (window == null) lookahead.stop(owner) else lookahead.update(owner, window) }
+}
+
+@Composable
+internal fun FeedLookaheadWindows(entries: List<Post?>, gridState: LazyStaggeredGridState, onWindow: (List<VideoPlaybackRequest>?) -> Unit) {
+    val context = LocalContext.current
     val currentEntries by rememberUpdatedState(entries)
+    val publish by rememberUpdatedState(onWindow)
+    val watch = LocalPostWatchPresentation.current
+    val started by rememberLifecycleStarted()
+    val tabShown = LocalTabShown.current
+    val dragged by gridState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(gridState) {
-        val lookahead = context.feedVideoLookahead() ?: return@LaunchedEffect
         val direction = FeedScrollDirection()
-        try {
-            snapshotFlow {
-                val visible = gridState.layoutInfo.visibleItemsInfo
-                FeedViewport(visible.minOfOrNull { it.index }, visible.maxOfOrNull { it.index }, currentEntries)
-            }
-                .distinctUntilChanged { old, new -> old.first == new.first && old.last == new.last && old.entries === new.entries }
-                .collect { viewport ->
-                    val first = viewport.first ?: return@collect lookahead.stop()
-                    val last = viewport.last ?: return@collect lookahead.stop()
-                    val metered = context.isMediaNetworkMetered()
-                    val window = feedLookaheadIndices(first, last, direction.forward(first), viewport.entries.size)
-                        .mapNotNull { index -> viewport.entries[index]?.let { post -> feedCardVideoRequest(post, metered) } }
-                    lookahead.update(window)
-                }
-        } finally {
-            lookahead.stop()
+        snapshotFlow {
+            val visible = gridState.layoutInfo.visibleItemsInfo
+            FeedScrollView(
+                eligible = started && tabShown() && !(gridState.isScrollInProgress && !dragged),
+                position = gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset,
+                first = visible.minOfOrNull { it.index },
+                last = visible.maxOfOrNull { it.index },
+                entries = currentEntries,
+                watch = watch.value,
+            )
         }
+            .map { view -> view.copy(forward = direction.forward(view.position)) }
+            .distinctUntilChanged(FeedScrollView::sameWindow)
+            .collect { view ->
+                val first = view.first
+                val last = view.last
+                if (!view.eligible || first == null || last == null) return@collect publish(null)
+                val metered = context.isMediaNetworkMetered()
+                publish(
+                    feedLookaheadIndices(first, last, view.forward, view.entries.size)
+                        .mapNotNull { index -> view.entries[index]?.let { post -> feedCardVideoRequest(post, view.watch, metered) } },
+                )
+            }
     }
 }
 
@@ -56,21 +81,38 @@ internal fun feedLookaheadIndices(
     ((firstVisible - 1) downTo maxOf(firstVisible - count, 0)).filter { it < size }
 }
 
-internal fun feedCardVideoRequest(post: Post, metered: Boolean): VideoPlaybackRequest? {
+internal fun feedCardVideoRequest(post: Post, watch: PostWatchPresentation, metered: Boolean): VideoPlaybackRequest? {
     if (isPixivUgoiraPost(post)) return null
-    val location = resolveCardVideoRef(post)?.feedPreviewLocation(metered)?.takeIf(String::isNotBlank) ?: return null
+    val preview = cardPreviewPost(post, watch.positions[post.id]?.mediaNumber, watch.watched[post.id]?.post)
+    val location = resolveCardVideoRef(preview)?.feedPreviewLocation(metered)?.takeIf(String::isNotBlank) ?: return null
     return VideoPlaybackRequest(location, post.id.source.requestHeaders())
 }
 
 internal class FeedScrollDirection {
-    private var previousFirst: Int? = null
+    private var previous: Pair<Int, Int>? = null
     private var forward = true
 
-    fun forward(firstVisible: Int): Boolean {
-        previousFirst?.let { previous -> if (firstVisible != previous) forward = firstVisible > previous }
-        previousFirst = firstVisible
+    fun forward(position: Pair<Int, Int>): Boolean {
+        previous?.let { (index, offset) ->
+            if (position != previous) forward = position.first > index || (position.first == index && position.second > offset)
+        }
+        previous = position
         return forward
     }
 }
 
-private class FeedViewport(val first: Int?, val last: Int?, val entries: List<Post?>)
+private data class FeedScrollView(
+    val eligible: Boolean,
+    val position: Pair<Int, Int>,
+    val first: Int?,
+    val last: Int?,
+    val entries: List<Post?>,
+    val watch: PostWatchPresentation,
+    val forward: Boolean = true,
+) {
+    fun sameWindow(other: FeedScrollView): Boolean = if (!eligible || !other.eligible) {
+        eligible == other.eligible
+    } else {
+        first == other.first && last == other.last && forward == other.forward && entries === other.entries && watch === other.watch
+    }
+}
