@@ -110,7 +110,7 @@ class FeedVideoLookaheadTest {
         assertNull(feed.lookahead.handOver(clips(3).single().key))
     }
 
-    @Test fun `a card dropped before playback opens it is still handed over until its cancelled fetch has unwound (ADR 0117, 0262)`() = runTest {
+    @Test fun `a card dropped before playback opens it is still handed over until its cancelled fetch has unwound (ADR 0262)`() = runTest {
         val feed = FakeFeed(this)
         feed.unwinding = CompletableDeferred()
         feed.lookahead.update(FEED, clips(1, 2))
