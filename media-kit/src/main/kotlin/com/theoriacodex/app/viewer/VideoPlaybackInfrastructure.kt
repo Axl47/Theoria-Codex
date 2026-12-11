@@ -153,7 +153,7 @@ class VideoPlaybackInfrastructure(
         FeedVideoLookahead(
             scope = speculative,
             admission = MediaAdmission.shared,
-            playersQuiet = feedLoad.quiet,
+            players = feedLoad.load,
             metered = appContext::isMediaNetworkMetered,
             prefetch = { request -> prefetch(request, FEED_VIDEO_PREFETCH_BYTES, waitForWriters = false) },
             warm = ::warmConnection,

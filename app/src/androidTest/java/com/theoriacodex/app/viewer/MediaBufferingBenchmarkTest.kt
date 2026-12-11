@@ -378,7 +378,7 @@ class MediaBufferingBenchmarkTest {
         }
         val visibleFirstFrames = shown.values.map { it.first.awaitFirstFrameAt() - openedAt }
         shown.values.forEach { it.first.awaitPlaying() }
-        delay(FEED_SCROLL_WATCH_MS)
+        delay(arguments.getString("mediaBenchFeedWatchMs")?.toLong() ?: FEED_SCROLL_WATCH_MS)
 
         val scrolledAt = SystemClock.elapsedRealtime()
         val atScroll = serverStats()

@@ -8,13 +8,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 const val FEED_VIDEO_LOOKAHEAD_CARDS = 4
 internal const val FEED_VIDEO_PREFETCH_BYTES = 1L * 1024L * 1024L
@@ -23,7 +24,7 @@ internal const val FEED_VIDEO_LOOKAHEAD_SETTLE_MS = FEED_PLAYER_ACTIVATION_DELAY
 class FeedVideoLookahead internal constructor(
     scope: CoroutineScope,
     private val admission: MediaAdmission,
-    playersQuiet: Flow<Boolean>,
+    private val players: Flow<FeedLoad>,
     private val metered: () -> Boolean,
     private val prefetch: suspend (VideoPlaybackRequest) -> Unit,
     private val warm: suspend (VideoPlaybackRequest) -> Unit,
@@ -37,8 +38,8 @@ class FeedVideoLookahead internal constructor(
 
     init {
         scope.launch {
-            combine(window, playersQuiet, admission.demand) { requests, quiet, demand ->
-                if (quiet && (demand == null || demand <= role.value)) requests else emptyList()
+            combine(window, players, admission.demand) { requests, load, demand ->
+                if (load != FeedLoad.BUFFERING && (demand == null || demand <= role.value)) requests else emptyList()
             }
                 .distinctUntilChanged()
                 .collectLatest { requests -> if (requests.isNotEmpty()) drain(requests) }
@@ -72,7 +73,9 @@ class FeedVideoLookahead internal constructor(
     }
 
     private suspend fun drain(requests: List<VideoPlaybackRequest>) = coroutineScope {
-        delay(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
+        do {
+            players.first { it == FeedLoad.IDLE }
+        } while (withTimeoutOrNull(FEED_VIDEO_LOOKAHEAD_SETTLE_MS) { players.first { it != FeedLoad.IDLE } } != null)
         while (!metered()) {
             val request = synchronized(lock) { requests.firstOrNull { it !in done } } ?: break
             val job = launch(start = CoroutineStart.LAZY) { fetch(request) }
@@ -81,6 +84,7 @@ class FeedVideoLookahead internal constructor(
             job.invokeOnCompletion { synchronized(lock) { if (running?.job === job) running = null } }
             job.join()
             synchronized(lock) { done += request }
+            players.first { it == FeedLoad.IDLE }
         }
     }
 

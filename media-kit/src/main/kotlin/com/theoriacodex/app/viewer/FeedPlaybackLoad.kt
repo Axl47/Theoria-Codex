@@ -10,18 +10,38 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
-internal class FeedPlaybackLoad {
-    private val buffering = MutableStateFlow(emptySet<AnalyticsListener>())
+internal enum class FeedLoad { IDLE, LOADING, BUFFERING }
 
-    val quiet: Flow<Boolean> = buffering.map { it.isEmpty() }.distinctUntilChanged()
+internal class FeedPlaybackLoad {
+    private val players = MutableStateFlow(emptyMap<AnalyticsListener, FeedLoad>())
+
+    val load: Flow<FeedLoad> = players.map { loads -> loads.values.maxOrNull() ?: FeedLoad.IDLE }.distinctUntilChanged()
 
     fun listener(): AnalyticsListener = object : AnalyticsListener {
+        private var state = Player.STATE_IDLE
+        private var loading = false
+
         override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
-            buffering.update { players -> if (state == Player.STATE_BUFFERING) players + this else players - this }
+            this.state = state
+            publish()
+        }
+
+        override fun onIsLoadingChanged(eventTime: AnalyticsListener.EventTime, isLoading: Boolean) {
+            loading = isLoading
+            publish()
         }
 
         override fun onPlayerReleased(eventTime: AnalyticsListener.EventTime) {
-            buffering.update { players -> players - this }
+            players.update { loads -> loads - this }
+        }
+
+        private fun publish() {
+            val load = when {
+                state == Player.STATE_BUFFERING -> FeedLoad.BUFFERING
+                loading -> FeedLoad.LOADING
+                else -> FeedLoad.IDLE
+            }
+            players.update { loads -> if (load == FeedLoad.IDLE) loads - this else loads + (this to load) }
         }
     }
 }

@@ -62,18 +62,40 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_2", "clip_3", "clip_4", "clip_4"), feed.started)
     }
 
-    @Test fun `a feed player that starts or stalls pauses the fetch, which resumes once players are quiet again (ADR 0262)`() = runTest {
+    @Test fun `cards start only once every feed player has filled its buffer, and a refill does not cancel the fetch (ADR 0262)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.players.value = FeedLoad.LOADING
+        feed.lookahead.update(FEED, clips(1, 2))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS * 4)
+        assertEquals(emptyList<String>(), feed.started)
+
+        feed.players.value = FeedLoad.IDLE
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        assertEquals(listOf("clip_1"), feed.started)
+
+        feed.players.value = FeedLoad.LOADING
+        runCurrent()
+        feed.finish("clip_1")
+        assertEquals(emptyList<String>(), feed.cancelled)
+        assertEquals(listOf("clip_1"), feed.started)
+        feed.players.value = FeedLoad.IDLE
+        runCurrent()
+        assertEquals(listOf("clip_1", "clip_2"), feed.started)
+    }
+
+    @Test fun `a feed player that starts or stalls cancels the fetch, which resumes once players are idle again (ADR 0262)`() = runTest {
         val feed = FakeFeed(this)
         feed.lookahead.update(FEED, clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
-        feed.playersQuiet.value = false
+        feed.players.value = FeedLoad.BUFFERING
         runCurrent()
         assertEquals(listOf("clip_1"), feed.cancelled)
+        feed.players.value = FeedLoad.LOADING
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS * 4)
         assertEquals(listOf("clip_1"), feed.started)
 
-        feed.playersQuiet.value = true
+        feed.players.value = FeedLoad.IDLE
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
@@ -200,14 +222,14 @@ class FeedVideoLookaheadTest {
         val started = mutableListOf<String>()
         val cancelled = mutableListOf<String>()
         val warmed = mutableListOf<String>()
-        val playersQuiet = MutableStateFlow(true)
+        val players = MutableStateFlow(FeedLoad.IDLE)
         var metered = false
         var unwinding: CompletableDeferred<Unit>? = null
         private val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
         val lookahead = FeedVideoLookahead(
             scope = test.backgroundScope,
             admission = admission,
-            playersQuiet = playersQuiet,
+            players = players,
             metered = { metered },
             prefetch = { request ->
                 val name = request.name
