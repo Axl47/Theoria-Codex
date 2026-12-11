@@ -138,18 +138,18 @@ class FeedPreviewPrepareTest {
                     states += playbackState
                 }
             }
-            third.player.addListener(listener)
+            second.player.addListener(listener)
             try {
                 val warmReuse = pool.acquire(fixtureFile("cool_4.mov"), emptyMap(), paced = false)
-                assertSame(third.player, warmReuse.player)
+                assertSame(second.player, warmReuse.player)
                 assertFalse(Player.STATE_IDLE in states)
                 awaitReady(warmReuse.player)
             } finally {
-                third.player.removeListener(listener)
+                second.player.removeListener(listener)
             }
 
             val secondWarm = pool.acquire(fixtureFile("cool_5.mov"), emptyMap(), paced = false)
-            assertSame(second.player, secondWarm.player)
+            assertSame(third.player, secondWarm.player)
             awaitReady(secondWarm.player)
 
             val cooledReuse = pool.acquire(fixtureFile("cool_6.mov"), emptyMap(), paced = false)
@@ -219,6 +219,9 @@ class FeedPreviewPrepareTest {
 
         val seen = MediaTimings.log.snapshot().toSet()
         val secondPath = fixtureFile("race_second.mov")
+        val initialSecond = feed.acquire(secondPath, emptyMap(), paced = false)
+        assertSame(first.player, initialSecond.player)
+        feed.recycle(initialSecond, retainBinding = true)
         val second = feed.acquire(secondPath, emptyMap(), paced = false)
         assertSame(first.player, second.player)
         val recoveredRef = MediaDebugRef("feed-prepare-test", "recovered-race")

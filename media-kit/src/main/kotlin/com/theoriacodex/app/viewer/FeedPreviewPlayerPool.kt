@@ -122,8 +122,11 @@ class FeedPreviewPlayerPool(
                 }
                 startPrepare(slotLease, paced)
             }
-        } else if (player.playbackState == Player.STATE_IDLE) {
-            startPrepare(slotLease, paced)
+        } else {
+            pendingWarmRebinds[player]?.lease = slotLease
+            if (player.playbackState == Player.STATE_IDLE) {
+                startPrepare(slotLease, paced)
+            }
         }
         publishTraceCounters()
         scheduleCooling()
@@ -138,12 +141,13 @@ class FeedPreviewPlayerPool(
         checkMainThread()
         traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_RECYCLE) {
             val cancelledPendingPrepare = cancelPrepare(lease.slotLease)
-            pendingWarmRebinds.remove(lease.player)
             runCatching {
                 lease.player.playWhenReady = false
                 lease.player.pause()
             }
-            if (slots.recycle(lease.slotLease, retainBinding && !cancelledPendingPrepare)) {
+            val retained = retainBinding && !cancelledPendingPrepare
+            if (slots.recycle(lease.slotLease, retained)) {
+                if (!retained) pendingWarmRebinds.remove(lease.player)
                 publishTraceCounters()
                 scheduleCooling()
                 scheduleCleanup()
@@ -268,7 +272,7 @@ class FeedPreviewPlayerPool(
     }
 
     private class PendingWarmRebind(
-        val lease: ReusableVideoSlotPool.Lease<ExoPlayer>,
+        var lease: ReusableVideoSlotPool.Lease<ExoPlayer>,
         val source: WarmRebindMediaSource,
     )
 
@@ -334,7 +338,7 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
 
     fun acquire(identity: Identity): Lease<Resource> {
         val slot = removeFirstIdle { candidate -> candidate.boundIdentity == identity }
-            ?: (if (preferWarmReuse) removeLastIdle { candidate -> candidate.boundIdentity != null } else null)
+            ?: (if (preferWarmReuse) removeFirstIdle { candidate -> candidate.boundIdentity != null } else null)
             ?: idleSlots.pollFirst()
             ?: Slot<Resource, Identity>(createResource()).also { created ->
                 slotsByResource[created.resource] = created
@@ -430,20 +434,6 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
         predicate: (Slot<Resource, Identity>) -> Boolean,
     ): Slot<Resource, Identity>? {
         val iterator = idleSlots.iterator()
-        while (iterator.hasNext()) {
-            val slot = iterator.next()
-            if (predicate(slot)) {
-                iterator.remove()
-                return slot
-            }
-        }
-        return null
-    }
-
-    private inline fun removeLastIdle(
-        predicate: (Slot<Resource, Identity>) -> Boolean,
-    ): Slot<Resource, Identity>? {
-        val iterator = idleSlots.descendingIterator()
         while (iterator.hasNext()) {
             val slot = iterator.next()
             if (predicate(slot)) {

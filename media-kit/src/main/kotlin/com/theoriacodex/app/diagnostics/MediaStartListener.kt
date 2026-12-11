@@ -77,9 +77,9 @@ class MediaStartListener(
             override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 
             override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
-                if (transferGeneration.get() == generation) {
-                    this@MediaStartListener.onTransferStart(source, dataSpec, isNetwork)
-                }
+                val start = current ?: return
+                if (transferGeneration.get() != generation) return
+                recordTransferStart(start, source, dataSpec, isNetwork)
             }
 
             override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
@@ -96,6 +96,10 @@ class MediaStartListener(
 
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         val start = current ?: return
+        recordTransferStart(start, source, dataSpec, isNetwork)
+    }
+
+    private fun recordTransferStart(start: MediaStart, source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         val transport = source as? MediaTransport
         val path = when {
             isNetwork -> if (transport?.openedConnection == false) MediaStartPath.WARM_CONNECTION else MediaStartPath.NETWORK
