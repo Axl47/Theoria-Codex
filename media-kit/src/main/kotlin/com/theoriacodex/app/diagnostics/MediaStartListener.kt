@@ -66,7 +66,7 @@ class MediaStartListener(
         synchronized(listeners) { listeners[player] = this }
     }
 
-    internal fun noteDemand(demandedAtMs: Long?, resolvedAtMs: Long?, kind: MediaKind, path: MediaStartPath?, debug: () -> MediaDebugRef?) {
+    internal fun noteDemand(demandedAtMs: Long?, resolvedAtMs: Long?, kind: MediaKind, path: MediaStartPath?, debug: (() -> MediaDebugRef?)?) {
         current?.demanded(demandedAtMs, resolvedAtMs, kind, path, debug)
     }
 
@@ -355,7 +355,7 @@ fun Player.noteMediaDemand(
     resolvedAtMs: Long? = null,
     kind: MediaKind = MediaKind.VIDEO,
     path: MediaStartPath? = null,
-    debug: () -> MediaDebugRef? = { null },
+    debug: (() -> MediaDebugRef?)? = null,
 ) {
     MediaStartListener.of(this)?.noteDemand(demandedAtMs, resolvedAtMs, kind, path, debug)
 }

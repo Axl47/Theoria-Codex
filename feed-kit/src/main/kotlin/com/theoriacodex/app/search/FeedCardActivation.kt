@@ -37,8 +37,11 @@ internal class FeedCardGate(private val motion: () -> FeedMotion?, private val t
     val pacesPlayerStart: Boolean
         get() = moving
 
+    val canStartImmediately: Boolean
+        get() = !settling && !moving
+
     suspend fun awaitStart() {
-        if (!settling && !moving) return
+        if (canStartImmediately) return
         awaitRest()
     }
 
