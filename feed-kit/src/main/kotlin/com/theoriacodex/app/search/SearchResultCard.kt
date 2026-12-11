@@ -664,7 +664,7 @@ fun postMediaCount(post: Post): Int {
     return post.media.count { !it.url.isNullOrBlank() || !it.localPath.isNullOrBlank() }.coerceAtLeast(1)
 }
 
-private fun resolveCardVideoRef(post: Post): ImageRef? {
+internal fun resolveCardVideoRef(post: Post): ImageRef? {
     return postPlaybackMediaCandidate(post)?.ref
 }
 

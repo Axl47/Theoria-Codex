@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.runtime.CompositionLocalProvider
 import com.theoriacodex.app.search.FeedImagePreloadEffect
+import com.theoriacodex.app.search.FeedVideoLookaheadEffect
 import com.theoriacodex.app.viewer.LocalViewerReturnGrid
 import com.theoriacodex.app.viewer.ViewerReturnShelfId
 import com.theoriacodex.app.viewer.ViewerReturnGridEffect
@@ -138,6 +139,7 @@ fun AdaptivePostGrid(
 ) {
     val postIds = remember(posts) { posts.map { it?.id } }
     FeedImagePreloadEffect(posts, state)
+    FeedVideoLookaheadEffect(posts, state)
     val gridId = rememberViewerReturnGridId()
     ViewerReturnGridEffect(gridId, postIds, state, shelfIds)
     FeedLaneJumpLogger(gridId, state)

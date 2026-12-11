@@ -20,6 +20,7 @@ sealed interface FixtureRoute {
     class Redirect(val location: String) : FixtureRoute
     class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
     data object Stall : FixtureRoute
+    class StallAfter(val bytes: ByteArray, val servedBytes: Int) : FixtureRoute
 
     enum class TailAnswer { WHOLE_FILE, HEAD_BYTES, WRONG_TOTAL, STALL }
 }
@@ -113,19 +114,35 @@ class StreamFixtureServer(
                     respond("200 OK", body = route.bytes)
                 }
             }
-            is FixtureRoute.Body -> {
-                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
-                val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
-                val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
-                val body = route.bytes.copyOfRange(start, end)
-                if (range == null) {
-                    respond("200 OK", body = body)
+            is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond)
+            is FixtureRoute.StallAfter -> {
+                if (headers["range"]?.startsWith("bytes=0-") != true) {
+                    serveRange(route.bytes, headers["range"], ::respond)
                 } else {
-                    respond("206 Partial Content", "Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n", body)
+                    val end = headers.getValue("range").substringAfter('-').toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
+                    val connectionHeader = if (keepAlive) "" else "Connection: close\r\n"
+                    output.write("HTTP/1.1 206 Partial Content\r\nContent-Length: $end\r\n$connectionHeader".toByteArray())
+                    output.write("Content-Range: bytes 0-${end - 1}/${route.bytes.size}\r\n\r\n".toByteArray())
+                    output.write(route.bytes, 0, route.servedBytes)
+                    output.flush()
+                    Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
+                    return false
                 }
             }
         }
         return true
+    }
+
+    private fun serveRange(bytes: ByteArray, rangeHeader: String?, respond: (String, String, ByteArray) -> Unit) {
+        val range = rangeHeader?.removePrefix("bytes=")?.split('-')
+        val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
+        val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(bytes.size) ?: bytes.size
+        val body = bytes.copyOfRange(start, end)
+        if (range == null) {
+            respond("200 OK", "", body)
+        } else {
+            respond("206 Partial Content", "Content-Range: bytes $start-${end - 1}/${bytes.size}\r\n", body)
+        }
     }
 
     override fun close() = socket.close()

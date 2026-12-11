@@ -11,6 +11,7 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
+import java.io.IOException
 
 internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
 
@@ -38,6 +39,13 @@ internal class BoundedLockCache(
         return if (remaining > chunkBytes) chunkBytes else length
     }
 }
+
+internal class YieldingCache(private val delegate: Cache) : Cache by delegate {
+    override fun startReadWrite(key: String, position: Long, length: Long): CacheSpan =
+        delegate.startReadWriteNonBlocking(key, position, length) ?: throw RangeHeldByAnotherWriter()
+}
+
+internal class RangeHeldByAnotherWriter : IOException("Another writer holds this cache range")
 
 internal class RangeRecordingDataSource(
     private val upstream: DataSource,
