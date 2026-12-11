@@ -13,7 +13,7 @@ import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.app.viewer.FEED_VIDEO_LOOKAHEAD_CARDS
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
-import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
+import com.theoriacodex.app.viewer.feedVideoLookahead
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -22,7 +22,7 @@ internal fun FeedVideoLookaheadEffect(entries: List<Post?>, gridState: LazyStagg
     val context = LocalContext.current
     val currentEntries by rememberUpdatedState(entries)
     LaunchedEffect(gridState) {
-        val lookahead = context.videoPlaybackInfrastructure().feedVideoLookahead
+        val lookahead = context.feedVideoLookahead() ?: return@LaunchedEffect
         val direction = FeedScrollDirection()
         try {
             snapshotFlow {

@@ -24,16 +24,17 @@ class FeedVideoLookahead internal constructor(
     private val lock = Any()
     private val role = MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)
     private val wanted = LinkedHashMap<VideoPlaybackRequest, Job>()
+    private var current = emptySet<VideoPlaybackRequest>()
     private var settling: Job? = null
 
     fun update(window: List<VideoPlaybackRequest>) = synchronized(lock) {
         settling?.cancel()
-        val kept = window.toSet()
+        current = window.toSet()
         admission.batch {
             val entries = wanted.entries.iterator()
             while (entries.hasNext()) {
                 val (request, job) = entries.next()
-                if (request !in kept) {
+                if (request !in current) {
                     job.cancel()
                     entries.remove()
                 }
@@ -55,7 +56,7 @@ class FeedVideoLookahead internal constructor(
     private fun start(fresh: List<VideoPlaybackRequest>) = synchronized(lock) {
         if (metered()) return@synchronized
         admission.batch {
-            fresh.filterNot(wanted::containsKey).forEach { request ->
+            fresh.filter { it in current && it !in wanted }.forEach { request ->
                 wanted[request] = scope.launch(start = CoroutineStart.UNDISPATCHED) { fetch(request) }
             }
         }

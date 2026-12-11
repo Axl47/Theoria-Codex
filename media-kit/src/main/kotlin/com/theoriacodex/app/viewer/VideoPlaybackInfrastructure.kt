@@ -421,6 +421,9 @@ fun Context.videoPlaybackInfrastructure(): VideoPlaybackInfrastructure {
     return owner.videoPlaybackInfrastructure
 }
 
+fun Context.feedVideoLookahead(): FeedVideoLookahead? =
+    (applicationContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure?.feedVideoLookahead
+
 fun Context.warmVideoConnection(request: VideoPlaybackRequest) {
     (applicationContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure?.warm(request)
 }
