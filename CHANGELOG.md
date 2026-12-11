@@ -52,6 +52,7 @@
 - Download notifications say Downloading, N downloads failed and N downloads waiting for chapters and episodes alike, and their channel in Android's settings is now called Downloads.
 - Switching an anime's source now warns that its downloaded episodes are deleted, as it already did for manga.
 - Delete after reading is now Delete when finished, and also removes downloaded episodes you've watched.
+- Feed videos about to scroll into view start sooner on fast Wi-Fi: once the videos on screen have loaded, the start of the next few videos in the direction you scroll downloads ahead. Nothing downloads ahead on metered networks or while a fling is moving.
 
 ### Fixed
 
