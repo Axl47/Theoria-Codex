@@ -98,6 +98,10 @@ private class AbandoningHttpDataSource(client: Call.Factory) : DataSource, Media
 
     override val openedConnection: Boolean get() = transport?.openedConnection != false
 
+    override val responseStatus: Int? get() = upstream.responseCode.takeIf { it > 0 }
+
+    override val responseContentType: String? get() = upstream.responseHeaders["Content-Type"]?.firstOrNull()
+
     override fun addTransferListener(transferListener: TransferListener) =
         upstream.addTransferListener(RelayedTransfers(transferListener, this))
 

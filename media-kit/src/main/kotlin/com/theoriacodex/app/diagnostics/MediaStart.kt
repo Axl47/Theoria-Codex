@@ -61,6 +61,8 @@ class MediaStart(
         @Synchronized get
         @Synchronized set
 
+    private var response = MediaResponse()
+
     init {
         listOfNotNull(slices.loaded, slices.firstFrame, slices.firstMotion).forEach { trace.begin(it, cookie) }
     }
@@ -98,6 +100,18 @@ class MediaStart(
         firstByteAt = atMs
         if (this.path == null) this.path = path
     }
+
+    @Synchronized
+    fun responseHeadSeen(status: Int?, mediaType: String?) {
+        if (!finished) response = response.copy(status = status, mediaType = mediaType)
+    }
+
+    @Synchronized
+    fun responseBodySeen(kind: MediaBodyKind) {
+        if (!finished) response = response.copy(body = kind)
+    }
+
+    val responseSeen: MediaResponse @Synchronized get() = response
 
     @Synchronized
     fun attempt(path: MediaStartPath?) {
@@ -210,6 +224,7 @@ class MediaStart(
         finished = true
         listOf(slices.loaded to loadedAt, slices.firstFrame to firstFrameAt, slices.firstMotion.takeUnless { motionUnmeasured } to firstMotionAt)
             .forEach { (slice, reachedAt) -> if (slice != null && reachedAt == null) trace.endAbandoned(slice, cookie) }
+        val rejected = response.takeIf { failure.readsTheResponse() }
         log.record(
             MediaTimingEvent(
                 kind = kind,
@@ -233,6 +248,9 @@ class MediaStart(
                 motionStart = motionStart,
                 decoder = decoder,
                 streamRejection = streamRejection,
+                responseStatus = rejected?.status,
+                responseType = rejected?.type,
+                responseBody = rejected?.body,
             ),
             debug,
         )

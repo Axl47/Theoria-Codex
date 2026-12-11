@@ -16,7 +16,7 @@ private const val CONNECTION_TIMEOUT_MS = 5_000
 val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 
 sealed interface FixtureRoute {
-    class Body(val bytes: ByteArray) : FixtureRoute
+    class Body(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
     class Redirect(val location: String) : FixtureRoute
     class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
     data object Stall : FixtureRoute
@@ -118,10 +118,11 @@ class StreamFixtureServer(
                 val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
                 val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
                 val body = route.bytes.copyOfRange(start, end)
+                val type = route.contentType?.let { "Content-Type: $it\r\n" }.orEmpty()
                 if (range == null) {
-                    respond("200 OK", body = body)
+                    respond("200 OK", type, body)
                 } else {
-                    respond("206 Partial Content", "Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n", body)
+                    respond("206 Partial Content", "${type}Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n", body)
                 }
             }
         }

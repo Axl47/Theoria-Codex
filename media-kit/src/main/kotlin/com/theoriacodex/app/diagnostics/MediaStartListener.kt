@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.recordMediaTraceEvent
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -27,6 +28,8 @@ import java.util.WeakHashMap
 interface MediaTransport {
     val mediaProtocol: MediaProtocol?
     val openedConnection: Boolean
+    val responseStatus: Int? get() = null
+    val responseContentType: String? get() = null
 }
 
 class MediaStartListener(
@@ -51,6 +54,7 @@ class MediaStartListener(
     private var currentItem: Any? = null
     private var nextFramePass: Long? = null
     private var nextFrameAt = 0L
+    @Volatile private var sourceId: String? = null
 
     private class Load(val item: Any?, val pass: Long?, var counted: Long = 0L)
 
@@ -68,9 +72,20 @@ class MediaStartListener(
 
     override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 
+    internal fun noteSource(id: String) {
+        sourceId = id
+    }
+
+    internal fun noteBody(kind: MediaBodyKind) {
+        current?.responseBodySeen(kind)
+    }
+
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         val start = current ?: return
         val transport = source as? MediaTransport
+        if (isNetwork && dataSpec.position == 0L && transport != null) {
+            start.responseHeadSeen(transport.responseStatus, mediaTypeOf(transport.responseContentType))
+        }
         val path = when {
             isNetwork -> if (transport?.openedConnection == false) MediaStartPath.WARM_CONNECTION else MediaStartPath.NETWORK
             dataSpec.key?.let(prefetched) == true -> MediaStartPath.PREFETCH
@@ -84,6 +99,7 @@ class MediaStartListener(
         when (reason) {
             Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> {
                 finish()
+                sourceId = null
                 if (mediaItem != null) start(eventTime)
             }
             Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> {
@@ -190,7 +206,20 @@ class MediaStartListener(
     }
 
     override fun onPlayerError(eventTime: EventTime, error: PlaybackException) {
-        finish(mediaFailureOf(error.errorCode), eventTime.realtimeMs)
+        val failure = mediaFailureOf(error.errorCode)
+        if (failure.readsTheResponse()) current?.let { reportUnreadable(it, error) }
+        finish(failure, eventTime.realtimeMs)
+    }
+
+    private fun reportUnreadable(start: MediaStart, error: PlaybackException) {
+        val details = listOfNotNull(
+            sourceId?.let { "source=$it" },
+            "surface=$surface",
+            start.path?.let { "path=$it" },
+            start.responseSeen.describe().takeIf(String::isNotEmpty),
+            "error=${error.errorCodeName}",
+        )
+        Diagnostics.report("playback", "Video response could not be read: ${details.joinToString(" ")}")
     }
 
     override fun onPlayerReleased(eventTime: EventTime) {
@@ -292,6 +321,12 @@ fun Player.noteMediaDemand(
 ) {
     MediaStartListener.of(this)?.noteDemand(demandedAtMs, resolvedAtMs, kind, path, debug)
 }
+
+fun Player.noteMediaSource(source: String) {
+    MediaStartListener.of(this)?.noteSource(source)
+}
+
+internal fun MediaFailure?.readsTheResponse(): Boolean = this == MediaFailure.PARSE || this == MediaFailure.IO
 
 fun mediaFailureOf(errorCode: Int): MediaFailure = when (errorCode) {
     PlaybackException.ERROR_CODE_TIMEOUT, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> MediaFailure.TIMEOUT

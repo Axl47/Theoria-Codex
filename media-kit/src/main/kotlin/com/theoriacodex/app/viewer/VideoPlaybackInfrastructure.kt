@@ -10,7 +10,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
-import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
@@ -27,6 +26,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import com.theoriacodex.app.diagnostics.MediaStartListener
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.NetworkUsage
+import com.theoriacodex.app.diagnostics.SniffingDataSource
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
@@ -152,7 +152,7 @@ class VideoPlaybackInfrastructure(
     fun bind(
         request: VideoPlaybackRequest,
         boundedLocks: Boolean = false,
-        transfers: TransferListener? = null,
+        transfers: MediaStartListener? = null,
     ): BoundVideoPlaybackRequest {
         val cached = request.usesSharedCache()
         val upstream = requestScopedHttp(request.headers)
@@ -162,7 +162,9 @@ class VideoPlaybackInfrastructure(
             DefaultDataSource.Factory(appContext, upstream)
         }
         val dataSourceFactory = transfers?.let { listener ->
-            DataSource.Factory { playbackSources.createDataSource().apply { addTransferListener(listener) } }
+            DataSource.Factory {
+                SniffingDataSource(playbackSources.createDataSource(), listener::noteBody).apply { addTransferListener(listener) }
+            }
         } ?: playbackSources
         val separateAudio = request.audioTracks.filter { it.url.isNotBlank() }
         val mediaItem = MediaItem.Builder()
