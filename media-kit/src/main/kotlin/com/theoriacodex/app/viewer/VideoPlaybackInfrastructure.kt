@@ -26,6 +26,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import com.theoriacodex.app.diagnostics.MediaStartListener
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.NetworkUsage
+import com.theoriacodex.app.diagnostics.SniffingDataSource
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.mediaNetworkMeteredChanges
@@ -169,7 +170,7 @@ class VideoPlaybackInfrastructure(
     fun bind(
         request: VideoPlaybackRequest,
         boundedLocks: Boolean = false,
-        transfers: TransferListener? = null,
+        transfers: MediaStartListener.Transfers? = null,
     ): BoundVideoPlaybackRequest {
         val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
         val upstream = requestScopedHttp(request.headers)
@@ -182,7 +183,9 @@ class VideoPlaybackInfrastructure(
             DefaultDataSource.Factory(appContext, upstream)
         }
         val dataSourceFactory = transfers?.let { listener ->
-            DataSource.Factory { playbackSources.createDataSource().apply { addTransferListener(listener) } }
+            DataSource.Factory {
+                SniffingDataSource(playbackSources.createDataSource(), listener::capturingResponse, listener::noteResponse).apply { addTransferListener(listener) }
+            }
         } ?: playbackSources
         val separateAudio = request.audioTracks.filter { it.url.isNotBlank() }
         val mediaItem = MediaItem.Builder()

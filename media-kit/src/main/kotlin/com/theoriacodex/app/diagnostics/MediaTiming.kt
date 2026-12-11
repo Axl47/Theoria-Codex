@@ -43,6 +43,9 @@ data class MediaTimingEvent(
     val motionStart: MediaMotionStart? = null,
     val decoder: MediaDecoder? = null,
     val streamRejection: MediaStreamRejection? = null,
+    val responseStatus: Int? = null,
+    val responseType: MediaResponseType? = null,
+    val responseBody: MediaBodyKind? = null,
 )
 
 data class MediaDebugRef(val source: String, val post: String? = null)
@@ -115,6 +118,9 @@ private fun reportLine(record: MediaTimingRecord): String {
         event.motionStart?.let { "motionStart=$it" },
         event.decoder?.let { "decoder=$it" },
         event.streamRejection?.let { "streamRejection=$it" },
+        event.responseStatus?.let { "status=$it" },
+        event.responseType?.let { "contentType=$it" },
+        event.responseBody?.let { "body=$it" },
         if (debugDiagnosticsEnabled) record.debug?.let { ref -> "debugSource=${ref.source}" + ref.post?.let { " debugPost=$it" }.orEmpty() } else null,
     )
     return "${Instant.ofEpochMilli(record.atEpochMs)} ${event.kind} ${event.surface} ${fields.joinToString(" ")}"

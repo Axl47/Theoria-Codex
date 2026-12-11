@@ -16,7 +16,7 @@ private const val CONNECTION_TIMEOUT_MS = 5_000
 val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 
 sealed interface FixtureRoute {
-    class Body(val bytes: ByteArray) : FixtureRoute
+    class Body(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
     class Redirect(val location: String) : FixtureRoute
     class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
     data object Stall : FixtureRoute
@@ -120,7 +120,7 @@ class StreamFixtureServer(
                     respond("200 OK", body = route.bytes)
                 }
             }
-            is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond)
+            is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond, route.contentType)
             is FixtureRoute.FailFirst -> if (route.failed.getAndIncrement() == 0) {
                 respond("503 Service Unavailable")
             } else {
@@ -159,16 +159,22 @@ class StreamFixtureServer(
         return true
     }
 
-    private fun serveRange(bytes: ByteArray, rangeHeader: String?, respond: (String, String, ByteArray) -> Unit) {
+    private fun serveRange(
+        bytes: ByteArray,
+        rangeHeader: String?,
+        respond: (String, String, ByteArray) -> Unit,
+        contentType: String? = null,
+    ) {
+        val type = contentType?.let { "Content-Type: $it\r\n" }.orEmpty()
         val range = rangeHeader?.removePrefix("bytes=")?.split('-')
         val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
         val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(bytes.size) ?: bytes.size
         if (start >= bytes.size) return respond("416 Range Not Satisfiable", "Content-Range: bytes */${bytes.size}\r\n", ByteArray(0))
         val body = bytes.copyOfRange(start, end)
         if (range == null) {
-            respond("200 OK", "", body)
+            respond("200 OK", type, body)
         } else {
-            respond("206 Partial Content", "Content-Range: bytes $start-${end - 1}/${bytes.size}\r\n", body)
+            respond("206 Partial Content", "${type}Content-Range: bytes $start-${end - 1}/${bytes.size}\r\n", body)
         }
     }
 

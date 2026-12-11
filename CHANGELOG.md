@@ -35,6 +35,7 @@
 - When a chapter is released by several groups, pick the group you prefer under Group in a Series page's Sort & filter: the list then shows one copy of each chapter, and Continue, downloads and the reader use that group's copy.
 - Tap the left or right edge of a series chapter to turn the page; the centre shows or hides the controls, and a tap while the controls are showing only hides them.
 - A one-page chapter now has the page overview, so its reading mode can be changed.
+- When a video can't be read, the Diagnostics failure log and Media timing say what the site sent instead: its status, content type and whether it was a web page, an image or a cut-short video.
 
 ### Changed
 

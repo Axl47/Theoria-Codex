@@ -33,6 +33,7 @@ import coil.compose.AsyncImagePainter
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.theoriacodex.app.diagnostics.noteMediaSource
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.feedPreviewLocation
 import com.theoriacodex.app.media.isMediaNetworkMetered
@@ -170,6 +171,7 @@ private fun rememberFeedPreviewPlayerState(
             )
         }
         val player = lease.player
+        player.noteMediaSource(sourceKey.id)
         player.noteMediaDemand(demandedAtMs = activation.activatedAtMs)
         val handoff = context.videoPlaybackInfrastructure().feedPositionHandoff.bind(mediaKey) { positionMs ->
             traceMediaSection(MediaTraceSections.PREVIEW_HANDOFF_SEEK) { player.seekTo(positionMs) }

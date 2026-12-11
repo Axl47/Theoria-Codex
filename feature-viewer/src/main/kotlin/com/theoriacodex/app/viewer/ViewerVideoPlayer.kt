@@ -73,6 +73,7 @@ import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.diagnostics.noteMediaDemand
+import com.theoriacodex.app.diagnostics.noteMediaSource
 import kotlin.math.roundToInt
 
 @Composable
@@ -127,7 +128,7 @@ internal fun ViewerVideoPlayer(
     val poster = loadingPreview.takeIf { startMs == 0L && !start.underWay }
     val cover = resumeFrame.takeIf { !start.underWay }
     val timing = remember(demand, sourceKey, postId, episode != null) {
-        ViewerVideoTiming(demand, episode = episode != null, mediaDebugRef { MediaDebugRef(sourceKey.id, postId.sourcePostId) })
+        ViewerVideoTiming(demand, episode = episode != null, source = sourceKey.id, debug = mediaDebugRef { MediaDebugRef(sourceKey.id, postId.sourcePostId) })
     }
     if (state.pending != ViewerRecoveryDecision.AskForFreshLinks || state.player != null) ViewerVideoBinding(state, playback, controls, subtitleTuning.delayMs, events, recovery, start, timing) { releasedMs, progress ->
         val resumeMs = clipReturn.ms ?: releasedMs
@@ -324,12 +325,18 @@ private fun ViewerVideoBinding(
     }
 }
 
-internal class ViewerVideoTiming(private val demand: ViewerMediaDemand, episode: Boolean, private val debug: () -> MediaDebugRef?) {
+internal class ViewerVideoTiming(
+    private val demand: ViewerMediaDemand,
+    episode: Boolean,
+    private val source: String? = null,
+    private val debug: () -> MediaDebugRef?,
+) {
     private val kind = if (episode) MediaKind.EPISODE else MediaKind.VIDEO
 
     fun noteAcquired(player: Player, playback: VideoPlaybackRequest) {
         val moment = demand.claim(playback.readsAheadFreely())
         player.noteMediaDemand(moment?.demandedAtMs, moment?.resolvedAtMs, kind, debug = debug)
+        source?.let(player::noteMediaSource)
     }
 }
 
