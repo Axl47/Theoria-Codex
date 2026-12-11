@@ -385,13 +385,16 @@ class MediaBufferingBenchmarkTest {
         val visibleRebuffers = onMain { shown.values.sumOf { it.first.rebufferCount } }
         onMain { SCROLLED_OFF.forEach { shown.getValue(it).first.player.playWhenReady = false } }
         delay(FEED_SCROLL_OFF_MS)
-        val entered = onMain {
+        val (enteredAt, entered) = onMain {
             lookahead?.update(feed, window(ahead))
             SCROLLED_OFF.forEach { index -> shown.remove(index)?.let { (probe, lease) -> returnFeedCard(probe, lease) } }
-            SCROLLED_ON.associateWith { feedCard(clips[it], surfaces[it]) }.also(shown::putAll)
-                .onEach { (_, card) -> card.second.player.noteMediaDemand(debug = mediaDebugRef { ENTERED_CARD }) }
+            val activeAt = SystemClock.elapsedRealtime()
+            activeAt to SCROLLED_ON.associateWith { feedCard(clips[it], surfaces[it]) }.also(shown::putAll)
+                .onEach { (_, card) -> card.second.player.noteMediaDemand(demandedAtMs = activeAt, debug = mediaDebugRef { ENTERED_CARD }) }
         }
-        val enteredFirstFrames = entered.values.map { it.first.awaitFirstFrameAt() - scrolledAt }
+        val enteredFramesAt = entered.values.map { it.first.awaitFirstFrameAt() }
+        val enteredFirstFrames = enteredFramesAt.map { it - scrolledAt }
+        val enteredActiveFirstFrames = enteredFramesAt.map { it - enteredAt }
         shown.values.forEach { it.first.awaitPlaying() }
         val allPlaying = SystemClock.elapsedRealtime() - scrolledAt
         delay(FEED_SCROLL_AWAY_MS)
@@ -433,6 +436,8 @@ class MediaBufferingBenchmarkTest {
                 .put("${prefix}_back_playing_ms", backPlaying)
                 .put("${prefix}_session_mb", megabytes((clips + ahead).sumOf { end.path(it.toPath()).optLong("bytes") }))
                 .put("${prefix}_entered_prefetch_starts", enteredStarts.count { it.path == MediaStartPath.PREFETCH })
+                .put("${prefix}_entered_active_ttff_ms", median(enteredActiveFirstFrames))
+                .put("${prefix}_entered_recorded_ttff_ms", enteredStarts.mapNotNull { it.firstFrameMs }.takeIf { it.isNotEmpty() }?.let(::median) ?: -1L)
                 .put("${prefix}_entered_first_byte_ms", enteredStarts.mapNotNull { it.firstByteMs }.takeIf { it.isNotEmpty() }?.let(::median) ?: -1L)
                 .put("${prefix}_entered_prefetched_mb", megabytes(SCROLLED_ON.sumOf { atScroll.path(clips[it].toPath()).optLong("bytes") }))
                 .put("${prefix}_prefetch_unplayed_mb", megabytes(ahead.sumOf { end.path(it.toPath()).optLong("bytes") }))

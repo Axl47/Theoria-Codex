@@ -43,6 +43,7 @@ DEBUG_PACKAGE = "com.theoriacodex.debug"
 BUFFERING_CLASS = "com.theoriacodex.app.viewer.MediaBufferingBenchmarkTest"
 STARTUP_CLASS = "com.theoriacodex.app.viewer.MediaStartupBenchmarkTest"
 STANDING_CLASS = "com.theoriacodex.app.viewer.FeedStandingStartBenchmarkTest"
+PREFETCHED_ENTER_CLASS = "com.theoriacodex.app.viewer.FeedPrefetchedEnterBenchmarkTest"
 RUNNER = "com.theoriacodex.debug.test/androidx.test.runner.AndroidJUnitRunner"
 SCENARIO_CLASSES = {
     **{name: BUFFERING_CLASS for name in (
@@ -51,10 +52,11 @@ SCENARIO_CLASSES = {
     **{name: STARTUP_CLASS for name in (
         "gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
     "feedStandingStart": STANDING_CLASS,
+    "feedPrefetchedEnter": PREFETCHED_ENTER_CLASS,
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
-OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart")
-UI_SCENARIOS = ("feedStandingStart",)
+OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart", "feedPrefetchedEnter")
+UI_SCENARIOS = ("feedStandingStart", "feedPrefetchedEnter")
 GIF_STARTUP_SCENARIOS = ("gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary")
 STARTUP = MEDIA / "startup"
 GIF_TARGET_BYTES = 50_000_000
@@ -114,6 +116,8 @@ METRICS = {
     "feed_scroll_visible_ttff_ms": ("ms", "feed open to the first frame of the four visible cards, median, while the look-ahead starts beside them"),
     "feed_scroll_session_mb": ("MB", "bytes of all eight clips over the scroll session, the look-ahead's unplayed clips included"),
     "feed_scroll_entered_prefetch_starts": ("count", "of the two cards that scroll on, how many started from the look-ahead's bytes (path PREFETCH)"),
+    "feed_scroll_entered_active_ttff_ms": ("ms", "entering card active (leased) to first rendered frame for the two cards that scroll on, median"),
+    "feed_scroll_entered_recorded_ttff_ms": ("ms", "firstFrame of the two cards that scroll on as the app's timing records report it, median"),
     "feed_scroll_entered_first_byte_ms": ("ms", "first byte of the two cards that scroll on, median of their timing records"),
     "feed_scroll_entered_prefetched_mb": ("MB", "bytes of the two clips that scroll on, downloaded before the scroll (the look-ahead's head and tail)"),
     "feed_scroll_prefetch_unplayed_mb": ("MB", "bytes of the two clips the look-ahead wanted after the scroll and never showed (cost of stopping there)"),
@@ -127,6 +131,16 @@ METRICS = {
     "feed_standing_longest_frame_ms": ("ms", "longest main-thread frame interval from setContent until 1 s after the last first frame"),
     "feed_standing_slow_frames": ("count", "frame intervals over twice the median interval in that window"),
     "feed_standing_rebuffering": ("count", "cards rebuffering 1 s after the last first frame; each must resume playing"),
+    "feed_prefetched_enter_ttff_ms": ("ms", "real Compose feed grid scrolling onto prefetched 1080p cards: card placed to first frame, median"),
+    "feed_prefetched_enter_active_ttff_ms": ("ms", "real Compose feed grid scrolling onto prefetched 1080p cards: card active to first frame, median"),
+    "feed_prefetched_enter_scroll_ttff_ms": ("ms", "real Compose feed grid scroll start to entering cards' first frame, median"),
+    "feed_prefetched_enter_lease_ms": ("ms", "card active until its player is on its PlayerView, median"),
+    "feed_prefetched_enter_recorded_ttff_ms": ("ms", "firstFrame of entering cards as the app's own timing records report it, median"),
+    "feed_prefetched_enter_first_byte_ms": ("ms", "firstByte of entering cards as the app's own timing records report it, median"),
+    "feed_prefetched_enter_prefetch_starts": ("count", "entering cards that started from prefetched cache bytes (path PREFETCH)"),
+    "feed_prefetched_enter_prefetched_mb": ("MB", "bytes of entering cards already in the disk cache before scroll"),
+    "feed_prefetched_enter_longest_frame_ms": ("ms", "longest main-thread frame interval from scroll until 1 s after entering cards show"),
+    "feed_prefetched_enter_slow_frames": ("count", "frame intervals over twice the median interval in that window"),
     "hls_hoster_delay_ms": ("ms", "extra time to first byte of every response from the delayed hoster"),
 }
 METRICS |= {
