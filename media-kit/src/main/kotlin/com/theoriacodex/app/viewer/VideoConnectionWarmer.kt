@@ -4,7 +4,6 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.sources.http.await
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.Dispatcher
@@ -36,12 +35,11 @@ internal class VideoConnectionWarmer(
             warmedAt.remove(origin, at)
             return false
         }
+        var finished = false
         return try {
-            runCatchingPreservingCancellation { exchange(url, headers) }.isSuccess
-        } catch (cancelled: CancellationException) {
-            warmedAt.remove(origin, at)
-            throw cancelled
+            runCatchingPreservingCancellation { exchange(url, headers) }.isSuccess.also { finished = true }
         } finally {
+            if (!finished) warmedAt.remove(origin, at)
             inFlight.release()
         }
     }
