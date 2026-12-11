@@ -84,6 +84,35 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
+    @Test fun `a metered network cancels the running fetch, and an unmetered one resumes it without a new window (ADR 0262)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.lookahead.update(FEED, clips(1, 2))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+
+        feed.metered.value = true
+        runCurrent()
+        assertEquals(listOf("clip_1"), feed.cancelled)
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS * 4)
+        assertEquals(listOf("clip_1"), feed.started)
+
+        feed.metered.value = false
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        assertEquals(listOf("clip_1", "clip_1"), feed.started)
+    }
+
+    @Test fun `a card cancelled while its window leaves and comes back is fetched again, not counted done (ADR 0262)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.lookahead.update(FEED, clips(1, 2))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+
+        feed.lookahead.update(FEED, clips(3))
+        feed.lookahead.update(FEED, clips(1, 2))
+        runCurrent()
+
+        assertEquals(listOf("clip_1"), feed.cancelled)
+        assertEquals(listOf("clip_1", "clip_1"), feed.started)
+    }
+
     @Test fun `a next swipe pauses the feed's fetch and the feed waits until it is done (ADR 0262)`() = runTest {
         val admission = MediaAdmission(turns = 2)
         val feed = FakeFeed(this, admission)
@@ -193,12 +222,14 @@ class FeedVideoLookaheadTest {
         val cancelled = mutableListOf<String>()
         val warmed = mutableListOf<String>()
         val idle = MutableStateFlow(true)
+        val metered = MutableStateFlow(false)
         var unwinding: CompletableDeferred<Unit>? = null
         private val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
         val lookahead = FeedVideoLookahead(
             scope = test.backgroundScope,
             admission = admission,
             playersIdle = idle,
+            metered = metered,
             prefetch = { request ->
                 val name = request.name
                 started += name

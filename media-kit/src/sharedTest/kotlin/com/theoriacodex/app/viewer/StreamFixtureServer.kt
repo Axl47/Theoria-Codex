@@ -163,6 +163,7 @@ class StreamFixtureServer(
         val range = rangeHeader?.removePrefix("bytes=")?.split('-')
         val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
         val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(bytes.size) ?: bytes.size
+        if (start >= bytes.size) return respond("416 Range Not Satisfiable", "Content-Range: bytes */${bytes.size}\r\n", ByteArray(0))
         val body = bytes.copyOfRange(start, end)
         if (range == null) {
             respond("200 OK", "", body)

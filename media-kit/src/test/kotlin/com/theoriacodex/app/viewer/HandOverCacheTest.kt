@@ -9,6 +9,7 @@ import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -50,21 +51,23 @@ class HandOverCacheTest {
         assertTrue(fetch.isCompleted)
     }
 
-    @Test fun `a range another writer holds stays busy, and a fetch that never lets go holds playback up for at most a second (ADR 0262)`() {
+    @Test fun `a range another writer holds stays busy, and a fetch that never lets go holds a playback binding up once, for at most a second (ADR 0262)`() {
         holdingFetch()
         val stuck = Job()
         assertNull(HandOverCache(cache) { null }.startReadWriteNonBlocking(KEY, 0L, C.LENGTH_UNSET.toLong()))
 
+        val playback = HandOverCache(cache) { stuck }
         val started = System.nanoTime()
-        val span = HandOverCache(cache) { stuck }.startReadWriteNonBlocking(KEY, 0L, C.LENGTH_UNSET.toLong())
+        val first = playback.startReadWriteNonBlocking(KEY, 0L, C.LENGTH_UNSET.toLong())
+        val recheck = playback.startReadWriteNonBlocking(KEY, 0L, C.LENGTH_UNSET.toLong())
 
-        assertNull(span)
-        assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofMillis(HAND_OVER_WAIT_MS * 2))
+        assertNull(first ?: recheck)
+        assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofMillis(HAND_OVER_WAIT_MS * 3 / 2))
     }
 
     private fun holdingFetch(): Job {
         val held = checkNotNull(cache.startReadWriteNonBlocking(KEY, 0L, C.LENGTH_UNSET.toLong()))
-        return scope.launch {
+        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
             } finally {

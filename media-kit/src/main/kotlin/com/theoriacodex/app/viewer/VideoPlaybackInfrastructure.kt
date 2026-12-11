@@ -28,6 +28,7 @@ import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.mediaNetworkMeteredChanges
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -152,6 +153,7 @@ class VideoPlaybackInfrastructure(
             scope = speculative,
             admission = MediaAdmission.shared,
             playersIdle = feedLoad.idle,
+            metered = appContext.mediaNetworkMeteredChanges(),
             prefetch = { request -> prefetch(request, FEED_VIDEO_PREFETCH_BYTES, waitForWriters = false) },
             warm = ::warmConnection,
         )

@@ -52,9 +52,14 @@ internal class YieldingCache(private val delegate: Cache) : Cache by delegate {
 internal class RangeHeldByAnotherWriter : IOException("Another writer holds this cache range")
 
 internal class HandOverCache(private val delegate: Cache, private val handOver: (String) -> Job?) : Cache by delegate {
+    @Volatile private var waitedFor: Job? = null
+
     override fun startReadWriteNonBlocking(key: String, position: Long, length: Long): CacheSpan? =
         delegate.startReadWriteNonBlocking(key, position, length) ?: handOver(key)?.let { speculative ->
-            speculative.awaitWithin(HAND_OVER_WAIT_MS)
+            if (speculative !== waitedFor) {
+                waitedFor = speculative
+                speculative.awaitWithin(HAND_OVER_WAIT_MS)
+            }
             delegate.startReadWriteNonBlocking(key, position, length)
         }
 }

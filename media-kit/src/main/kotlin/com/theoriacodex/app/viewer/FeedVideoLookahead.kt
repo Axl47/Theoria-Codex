@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 const val FEED_VIDEO_LOOKAHEAD_CARDS = 4
@@ -24,6 +25,7 @@ class FeedVideoLookahead internal constructor(
     scope: CoroutineScope,
     private val admission: MediaAdmission,
     playersIdle: Flow<Boolean>,
+    metered: Flow<Boolean>,
     private val prefetch: suspend (VideoPlaybackRequest) -> Unit,
     private val warm: suspend (VideoPlaybackRequest) -> Unit,
 ) {
@@ -33,12 +35,13 @@ class FeedVideoLookahead internal constructor(
     private val window = MutableStateFlow(emptyList<VideoPlaybackRequest>())
     private val done = HashSet<VideoPlaybackRequest>()
     private var running: Fetch? = null
+    private val open = combine(playersIdle, metered, admission.demand) { idle, onMetered, demand ->
+        idle && !onMetered && (demand == null || demand <= role.value)
+    }.distinctUntilChanged()
 
     init {
         scope.launch {
-            combine(window, playersIdle, admission.demand) { requests, idle, demand ->
-                if (idle && (demand == null || demand <= role.value)) requests else emptyList()
-            }
+            combine(window, open) { requests, open -> if (open) requests else emptyList() }
                 .distinctUntilChanged()
                 .collectLatest { requests -> if (requests.isNotEmpty()) drain(requests) }
         }
@@ -66,8 +69,9 @@ class FeedVideoLookahead internal constructor(
         }?.cancel()
     }
 
-    internal fun handOver(cacheKey: String): Job? =
-        synchronized(lock) { running?.takeIf { it.cacheKey == cacheKey }?.job }?.apply { cancel() }
+    internal fun handOver(cacheKey: String): Job? = synchronized(lock) {
+        running?.takeIf { it.cacheKey == cacheKey }?.also { if (it.request in window.value) done += it.request }?.job
+    }?.apply { cancel() }
 
     private fun publish(): Job? {
         val requests = windows.values.lastOrNull().orEmpty().filter { isHttpVideoLocation(it.location) }
@@ -79,10 +83,11 @@ class FeedVideoLookahead internal constructor(
     private suspend fun drain(requests: List<VideoPlaybackRequest>) = coroutineScope {
         delay(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
         while (true) {
+            open.first { it }
             val fetch = synchronized(lock) { next(requests) } ?: break
             fetch.job.invokeOnCompletion { synchronized(lock) { if (running === fetch) running = null } }
             fetch.job.join()
-            synchronized(lock) { if (fetch.request in window.value) done += fetch.request }
+            synchronized(lock) { if (!fetch.job.isCancelled && fetch.request in window.value) done += fetch.request }
         }
     }
 

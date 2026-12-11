@@ -5,6 +5,7 @@ package com.theoriacodex.app.viewer
 import android.net.Uri
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpUtil
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.theoriacodex.app.diagnostics.MediaProtocol
@@ -26,7 +27,9 @@ import okhttp3.Response
 private const val VIDEO_CONNECT_TIMEOUT_MS = 12_000L
 private const val VIDEO_READ_TIMEOUT_MS = 24_000L
 private const val VIDEO_MAX_REQUESTS = 64
+private const val HTTP_OK = 200
 private const val HTTP_PARTIAL_CONTENT = 206
+private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
 fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
     val inherited = shared.eventListenerFactory
@@ -50,8 +53,14 @@ internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBo
 }
 
 internal fun rangeHonouringOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
-    val resumed = (range?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: 0L) > 0L
-    response.isSuccessful && (!resumed || response.code == HTTP_PARTIAL_CONTENT)
+    val start = range?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: 0L
+    val contentRange = response.header("Content-Range")
+    when (response.code) {
+        HTTP_OK -> start == 0L
+        HTTP_PARTIAL_CONTENT -> contentRange?.substringAfter("bytes ")?.substringBefore('-')?.trim()?.toLongOrNull() == start
+        HTTP_RANGE_NOT_SATISFIABLE -> HttpUtil.getDocumentSize(contentRange) == start
+        else -> false
+    }
 }
 
 private fun refusingBeforeBody(client: OkHttpClient, accepts: (range: String?, response: Response) -> Boolean): OkHttpClient = client.newBuilder()

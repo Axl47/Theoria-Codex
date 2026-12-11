@@ -42,6 +42,7 @@ class FeedVideoPrefetchTest {
             "/fails-once.mov" to FixtureRoute.FailFirst(movie),
             "/tail-stalls-once.mov" to FixtureRoute.StallFirstTail(movie, TAIL_BEFORE_STALL),
             "/ignores-resumed-ranges.mov" to FixtureRoute.HeadRangesOnly(movie),
+            "/one-chunk.mp4" to FixtureRoute.Body(ByteArray(VIDEO_CACHE_CHUNK_BYTES.toInt()) { it.toByte() }),
         ),
         keepAlive = true,
     )
@@ -96,6 +97,15 @@ class FeedVideoPrefetchTest {
         runCatching { runBlocking { infrastructure.prefetch(clip, maxBytes = 128L * 1024L, waitForWriters = false) } }
 
         assertEquals(64L * 1024L, cached(clip))
+    }
+
+    @Test fun `a prefetch longer than a file that ends on a cache chunk caches all of it and succeeds (ADR 0262)`() {
+        val clip = VideoPlaybackRequest("${server.base}/one-chunk.mp4", STREAM_FIXTURE_HEADERS)
+
+        val result = runBlocking { infrastructure.prefetch(clip, maxBytes = VIDEO_CACHE_CHUNK_BYTES * 2) }
+
+        assertEquals("${server.ranges}", ViewerPrefetchOutcome.WARMED, result.outcome)
+        assertEquals(VIDEO_CACHE_CHUNK_BYTES, cached(clip))
     }
 
     @Test fun `a movie box left half-written by a cancelled prefetch is completed by the next one (ADR 0262)`() {
