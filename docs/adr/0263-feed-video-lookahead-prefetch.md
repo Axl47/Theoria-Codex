@@ -24,7 +24,7 @@ Media3's cache allows one writer per range. A reader that does not block and fin
 
 ## Consequences
 
-The bench measures this with `feedScroll` and `feedScrollTrailingMoov` (`scripts/media_bench_device.py`): the two cards that scroll on start from the cache. Raising the window or the head spends more on cards a user never reaches; shortening the settle wait prefetches cards a fling passes. The window follows grid indices, not geometry, so in a staggered grid it can include a card a little further down than the next one to appear.
+The bench measures this with `feedScroll` and `feedScrollTrailingMoov` (`scripts/media_bench_device.py`, look-ahead on against `mediaBenchFeedLookahead=false` in the same APK, connect 150 ms and first byte 100 ms, medians of three on the owner's phone). With headroom (64 Mbps) both cards that scroll on start from the cache: they start in 605 ms against 864 ms, first byte 80 ms against 334 ms, with the visible cards unchanged and no rebuffers, for about 2 MB fetched for the two cards the scroll never reaches. With trailing movie boxes each card costs two requests, so within the bench's 2 s dwell only the first card that scrolls on is ready and the slower one still starts from the network (about 1050-1130 ms against 1210 ms). When the visible videos fill the link (16 Mbps, four clips), players are never idle, the look-ahead never runs, and nothing changes: bandwidth, not connection set-up, is then the limit. Raising the window or the head spends more on cards a user never reaches; shortening the settle wait prefetches cards a fling passes. The window follows grid indices, not geometry, so in a staggered grid it can include a card a little further down than the next one to appear.
 
 ## Applies to
 
