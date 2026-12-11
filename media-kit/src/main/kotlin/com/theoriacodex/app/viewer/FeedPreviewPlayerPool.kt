@@ -85,18 +85,26 @@ class FeedPreviewPlayerPool(
         checkMainThread()
         val playback = VideoPlaybackRequest(location, headers)
         val slotLease = slots.acquire(playback)
-        if (slotLease.requiresBinding || slotLease.resource.playerError != null) {
-            val request = infrastructure.bind(playback, boundedLocks = true, transfers = MediaStartListener.of(slotLease.resource))
-            if (slotLease.resource.mediaItemCount > 0 || slotLease.resource.playerError != null) {
-                traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_REBIND) {
-                    slotLease.resource.stop()
-                    slotLease.resource.clearMediaItems()
-                }
-            }
+        val player = slotLease.resource
+        if (slotLease.requiresBinding || player.playerError != null) {
+            val request = infrastructure.bind(playback, boundedLocks = true, transfers = MediaStartListener.of(player))
             val mediaSource = request.mediaSourceFactory.createMediaSource(request.mediaItem)
-            slotLease.resource.setMediaSource(mediaSource, true)
-            startPrepare(slotLease, paced)
-        } else if (slotLease.resource.playbackState == Player.STATE_IDLE) {
+            val hadError = player.playerError != null
+            val hadItem = player.mediaItemCount > 0
+            val wasWarm = !hadError && player.playbackState != Player.STATE_IDLE
+            if (hadError || hadItem) {
+                traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_REBIND) {
+                    if (hadError) {
+                        player.stop()
+                        player.clearMediaItems()
+                    }
+                    player.setMediaSource(mediaSource, true)
+                }
+            } else {
+                player.setMediaSource(mediaSource, true)
+            }
+            if (!wasWarm) startPrepare(slotLease, paced)
+        } else if (player.playbackState == Player.STATE_IDLE) {
             startPrepare(slotLease, paced)
         }
         publishTraceCounters()
