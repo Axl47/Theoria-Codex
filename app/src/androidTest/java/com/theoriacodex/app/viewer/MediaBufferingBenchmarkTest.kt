@@ -6,6 +6,9 @@ import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.imageLoader
+import com.theoriacodex.app.diagnostics.MediaStartPath
+import com.theoriacodex.app.diagnostics.MediaSurface
+import com.theoriacodex.app.diagnostics.MediaTimings
 import com.theoriacodex.app.search.FEED_PLAYER_RELEASE_GRACE_MS
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.data.repository.ViewerLaunchContext
@@ -349,21 +352,32 @@ class MediaBufferingBenchmarkTest {
     }
 
     @Test
-    fun feedScroll() = runBlocking {
-        val clips = (1..FEED_SCROLL_CLIPS).map { url("clip_$it.mp4") }
+    fun feedScroll() = feedScroll("feedScroll", "feed_scroll") { "clip_$it.mp4" }
+
+    @Test
+    fun feedScrollTrailingMoov() = feedScroll("feedScrollTrailingMoov", "feed_tail_scroll") { "tail/clip_$it.mp4" }
+
+    private fun feedScroll(scenario: String, prefix: String, clipPath: (Int) -> String) = runBlocking {
+        val clips = (1..FEED_SCROLL_CLIPS).map { url(clipPath(it)) }
+        val ahead = FEED_LOOKAHEAD_ONLY.map { url(clipPath(it)) }
         val infrastructure = context.videoPlaybackInfrastructure()
+        val lookahead = infrastructure.feedVideoLookahead.takeIf { arguments.getString("mediaBenchFeedLookahead") != "false" }
         warmUpVideo()
         resetServer()
+        val startedAt = System.currentTimeMillis()
         val surfaces = List(FEED_SCROLL_CLIPS) { BenchSurface() }
         val shown = onMain { (0 until FEED_CARDS).associateWith { feedCard(clips[it], surfaces[it]) }.toMutableMap() }
         shown.values.forEach { it.first.awaitPlaying() }
+        lookahead?.update((SCROLLED_ON.map(clips::get) + ahead).map { VideoPlaybackRequest(it, headers) })
         delay(FEED_SCROLL_WATCH_MS)
 
         val scrolledAt = SystemClock.elapsedRealtime()
         val atScroll = serverStats()
+        val visibleRebuffers = onMain { shown.values.sumOf { it.first.rebufferCount } }
         onMain { SCROLLED_OFF.forEach { shown.getValue(it).first.player.playWhenReady = false } }
         delay(FEED_SCROLL_OFF_MS)
         val entered = onMain {
+            lookahead?.update(ahead.map { VideoPlaybackRequest(it, headers) })
             SCROLLED_OFF.forEach { index -> shown.remove(index)?.let { (probe, lease) -> returnFeedCard(probe, lease) } }
             SCROLLED_ON.associateWith { feedCard(clips[it], surfaces[it]) }.also(shown::putAll)
         }
@@ -387,18 +401,30 @@ class MediaBufferingBenchmarkTest {
         returned.values.forEach { it.first.awaitPlaying() }
         val backPlaying = SystemClock.elapsedRealtime() - backAt
         check(onMain { shown.values.all { it.first.player.isPlaying } }) { "Every visible card must autoplay" }
-        onMain { shown.values.forEach { (probe, lease) -> returnFeedCard(probe, lease) } }
+        lookahead?.stop()
+        onMain {
+            shown.values.forEach { (probe, lease) -> returnFeedCard(probe, lease) }
+            infrastructure.feedPreviewPlayerPool.stopForViewer()
+        }
+        delay(FEED_SCROLL_OFF_MS)
+        val starts = MediaTimings.log.snapshot().filter { it.atEpochMs >= startedAt && it.event.surface == MediaSurface.FEED }
+        val end = serverStats()
         surfaces.forEach(BenchSurface::close)
-        clips.forEach { infrastructure.removeCached(it, headers) }
+        (clips + ahead).forEach { infrastructure.removeCached(it, headers) }
         report(
-            "feedScroll",
+            scenario,
             JSONObject()
-                .put("feed_scroll_ttff_ms", median(enteredFirstFrames))
-                .put("feed_scroll_all_playing_ms", allPlaying)
-                .put("feed_scrolled_past_mb", megabytes(scrolledPast))
-                .put("feed_scroll_back_playing_ms", backPlaying)
-                .put("feed_scroll_session_mb", megabytes(clips.sumOf { away.path(it.toPath()).optLong("bytes") }))
-                .put("server", serverStats().json),
+                .put("${prefix}_ttff_ms", median(enteredFirstFrames))
+                .put("${prefix}_all_playing_ms", allPlaying)
+                .put("${prefix.replace("scroll", "scrolled")}_past_mb", megabytes(scrolledPast))
+                .put("${prefix}_back_playing_ms", backPlaying)
+                .put("${prefix}_session_mb", megabytes(clips.sumOf { away.path(it.toPath()).optLong("bytes") }))
+                .put("${prefix}_prefetch_starts", starts.count { it.event.path == MediaStartPath.PREFETCH || it.event.path == MediaStartPath.CACHE })
+                .put("${prefix}_entered_prefetched_mb", megabytes(SCROLLED_ON.sumOf { atScroll.path(clips[it].toPath()).optLong("bytes") }))
+                .put("${prefix}_prefetch_unplayed_mb", megabytes(ahead.sumOf { end.path(it.toPath()).optLong("bytes") }))
+                .put("${prefix}_visible_rebuffers", visibleRebuffers)
+                .put("start_paths", JSONArray(starts.map { it.event.path?.name }))
+                .put("server", end.json),
         )
     }
 
@@ -598,6 +624,7 @@ private const val SWIPE_AFTER_MS = 3_000L
 private const val FEED_SCROLL_CLIPS = 6
 private val SCROLLED_OFF = listOf(0, 1)
 private val SCROLLED_ON = listOf(4, 5)
+private val FEED_LOOKAHEAD_ONLY = listOf(7, 8)
 private const val FEED_SCROLL_WATCH_MS = 2_000L
 private const val FEED_SCROLL_OFF_MS = 300L
 private const val FEED_SCROLL_AWAY_MS = 8_000L
