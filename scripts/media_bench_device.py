@@ -126,6 +126,7 @@ METRICS = {
     "feed_standing_recorded_ttff_ms": ("ms", "firstFrame of the same cards as the app's own timing records report it, median"),
     "feed_standing_longest_frame_ms": ("ms", "longest main-thread frame interval from setContent until 1 s after the last first frame"),
     "feed_standing_slow_frames": ("count", "frame intervals over twice the median interval in that window"),
+    "feed_standing_rebuffering": ("count", "cards rebuffering 1 s after the last first frame; each must resume playing"),
     "hls_hoster_delay_ms": ("ms", "extra time to first byte of every response from the delayed hoster"),
 }
 METRICS |= {
