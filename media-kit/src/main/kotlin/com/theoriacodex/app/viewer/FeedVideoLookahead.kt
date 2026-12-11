@@ -8,14 +8,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 const val FEED_VIDEO_LOOKAHEAD_CARDS = 4
 internal const val FEED_VIDEO_PREFETCH_BYTES = 1L * 1024L * 1024L
@@ -24,8 +23,7 @@ internal const val FEED_VIDEO_LOOKAHEAD_SETTLE_MS = FEED_PLAYER_ACTIVATION_DELAY
 class FeedVideoLookahead internal constructor(
     scope: CoroutineScope,
     private val admission: MediaAdmission,
-    private val players: Flow<FeedLoad>,
-    private val metered: () -> Boolean,
+    playersIdle: Flow<Boolean>,
     private val prefetch: suspend (VideoPlaybackRequest) -> Unit,
     private val warm: suspend (VideoPlaybackRequest) -> Unit,
 ) {
@@ -38,67 +36,69 @@ class FeedVideoLookahead internal constructor(
 
     init {
         scope.launch {
-            combine(window, players, admission.demand) { requests, load, demand ->
-                if (load != FeedLoad.BUFFERING && (demand == null || demand <= role.value)) requests else emptyList()
+            combine(window, playersIdle, admission.demand) { requests, idle, demand ->
+                if (idle && (demand == null || demand <= role.value)) requests else emptyList()
             }
                 .distinctUntilChanged()
                 .collectLatest { requests -> if (requests.isNotEmpty()) drain(requests) }
         }
     }
 
-    fun update(owner: Any, requests: List<VideoPlaybackRequest>) = synchronized(lock) {
-        windows.remove(owner)
-        windows[owner] = requests
-        publish()
+    fun update(owner: Any, requests: List<VideoPlaybackRequest>) {
+        synchronized(lock) {
+            windows.remove(owner)
+            windows[owner] = requests
+            publish()
+        }?.cancel()
     }
 
-    fun stop(owner: Any) = synchronized(lock) {
-        windows.remove(owner)
-        publish()
+    fun stop(owner: Any) {
+        synchronized(lock) {
+            windows.remove(owner)
+            publish()
+        }?.cancel()
     }
 
-    fun stop() = synchronized(lock) {
-        windows.clear()
-        publish()
+    fun stop() {
+        synchronized(lock) {
+            windows.clear()
+            publish()
+        }?.cancel()
     }
 
-    internal fun handOver(cacheKey: String): Job? = synchronized(lock) {
-        running?.takeIf { it.cacheKey == cacheKey }?.job?.apply { cancel() }
-    }
+    internal fun handOver(cacheKey: String): Job? =
+        synchronized(lock) { running?.takeIf { it.cacheKey == cacheKey }?.job }?.apply { cancel() }
 
-    private fun publish() {
+    private fun publish(): Job? {
         val requests = windows.values.lastOrNull().orEmpty().filter { isHttpVideoLocation(it.location) }
         done.retainAll(requests.toSet())
         window.value = requests
+        return running?.takeIf { it.request !in requests }?.job
     }
 
     private suspend fun drain(requests: List<VideoPlaybackRequest>) = coroutineScope {
-        do {
-            players.first { it == FeedLoad.IDLE }
-        } while (withTimeoutOrNull(FEED_VIDEO_LOOKAHEAD_SETTLE_MS) { players.first { it != FeedLoad.IDLE } } != null)
-        while (!metered()) {
-            val request = synchronized(lock) { requests.firstOrNull { it !in done } } ?: break
-            val job = launch(start = CoroutineStart.LAZY) { fetch(request) }
-            val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
-            synchronized(lock) { running = Fetch(cacheKey, job) }
-            job.invokeOnCompletion { synchronized(lock) { if (running?.job === job) running = null } }
-            job.join()
-            synchronized(lock) { done += request }
-            players.first { it == FeedLoad.IDLE }
+        delay(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
+        while (true) {
+            val fetch = synchronized(lock) { next(requests) } ?: break
+            fetch.job.invokeOnCompletion { synchronized(lock) { if (running === fetch) running = null } }
+            fetch.job.join()
+            synchronized(lock) { if (fetch.request in window.value) done += fetch.request }
         }
+    }
+
+    private fun CoroutineScope.next(requests: List<VideoPlaybackRequest>): Fetch? {
+        val request = requests.firstOrNull { it !in done && it in window.value } ?: return null
+        val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
+        return Fetch(request, cacheKey, launch(start = CoroutineStart.LAZY) { fetch(request) }).also { running = it }
     }
 
     private suspend fun fetch(request: VideoPlaybackRequest) {
         runCatchingPreservingCancellation {
             admission.admitted(role) {
-                when {
-                    metered() -> Unit
-                    request.usesSharedCache() -> prefetch(request)
-                    else -> warm(request)
-                }
+                if (request.usesSharedCache()) prefetch(request) else warm(request)
             }
         }
     }
 
-    private class Fetch(val cacheKey: String?, val job: Job)
+    private class Fetch(val request: VideoPlaybackRequest, val cacheKey: String?, val job: Job)
 }

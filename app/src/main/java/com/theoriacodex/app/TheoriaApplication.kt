@@ -46,7 +46,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class TheoriaApplication :
     Application(),
@@ -68,6 +71,9 @@ class TheoriaApplication :
 
     override val mediaNetworkMetered: Boolean
         get() = networkMonitor.value.metered ?: true
+
+    override val mediaNetworkMeteredChanges: Flow<Boolean>
+        get() = networkMonitor.value.meteredChanges.map { it ?: true }.distinctUntilChanged()
 
     private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }) }
 

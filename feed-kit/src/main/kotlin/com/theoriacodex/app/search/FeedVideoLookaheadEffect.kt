@@ -11,7 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import com.theoriacodex.app.media.feedPreviewLocation
-import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.mediaNetworkMeteredChanges
 import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.app.ui.LocalTabShown
@@ -20,6 +20,8 @@ import com.theoriacodex.app.viewer.FEED_VIDEO_LOOKAHEAD_CARDS
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.feedVideoLookahead
 import com.theoriacodex.domain.model.Post
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -28,22 +30,27 @@ internal fun FeedVideoLookaheadEffect(entries: List<Post?>, gridState: LazyStagg
     val context = LocalContext.current
     val lookahead = remember(context) { context.feedVideoLookahead() } ?: return
     val owner = remember { Any() }
+    val metered = remember(context) { context.mediaNetworkMeteredChanges() }
     DisposableEffect(lookahead) { onDispose { lookahead.stop(owner) } }
-    FeedLookaheadWindows(entries, gridState) { window -> if (window == null) lookahead.stop(owner) else lookahead.update(owner, window) }
+    FeedLookaheadWindows(entries, gridState, metered) { window -> if (window == null) lookahead.stop(owner) else lookahead.update(owner, window) }
 }
 
 @Composable
-internal fun FeedLookaheadWindows(entries: List<Post?>, gridState: LazyStaggeredGridState, onWindow: (List<VideoPlaybackRequest>?) -> Unit) {
-    val context = LocalContext.current
+internal fun FeedLookaheadWindows(
+    entries: List<Post?>,
+    gridState: LazyStaggeredGridState,
+    metered: Flow<Boolean>,
+    onWindow: (List<VideoPlaybackRequest>?) -> Unit,
+) {
     val currentEntries by rememberUpdatedState(entries)
     val publish by rememberUpdatedState(onWindow)
     val watch = LocalPostWatchPresentation.current
     val started by rememberLifecycleStarted()
     val tabShown = LocalTabShown.current
     val dragged by gridState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(gridState) {
+    LaunchedEffect(gridState, metered) {
         val direction = FeedScrollDirection()
-        snapshotFlow {
+        val views = snapshotFlow {
             val visible = gridState.layoutInfo.visibleItemsInfo
             FeedScrollView(
                 eligible = started && tabShown() && !(gridState.isScrollInProgress && !dragged),
@@ -56,7 +63,7 @@ internal fun FeedLookaheadWindows(entries: List<Post?>, gridState: LazyStaggered
         }
             .map { view -> view.copy(forward = direction.forward(view.position)) }
             .distinctUntilChanged(FeedScrollView::sameWindow)
-            .map { view -> view.requests { context.isMediaNetworkMetered() } }
+        combine(views, metered) { view, onMetered -> if (onMetered) null else view.requests() }
             .distinctUntilChanged()
             .collect { requests -> publish(requests) }
     }
@@ -109,10 +116,9 @@ private data class FeedScrollView(
         first == other.first && last == other.last && forward == other.forward && entries === other.entries && watch === other.watch
     }
 
-    fun requests(metered: () -> Boolean): List<VideoPlaybackRequest>? {
+    fun requests(): List<VideoPlaybackRequest>? {
         if (!eligible || first == null || last == null) return null
-        val onMeteredNetwork = metered()
         return feedLookaheadIndices(first, last, forward, entries.size)
-            .mapNotNull { index -> entries[index]?.let { post -> feedCardVideoRequest(post, watch, onMeteredNetwork) } }
+            .mapNotNull { index -> entries[index]?.let { post -> feedCardVideoRequest(post, watch, metered = false) } }
     }
 }

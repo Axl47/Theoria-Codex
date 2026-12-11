@@ -21,6 +21,7 @@ import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
 
 private const val VIDEO_CONNECT_TIMEOUT_MS = 12_000L
 private const val VIDEO_READ_TIMEOUT_MS = 24_000L
@@ -44,17 +45,25 @@ fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
         .build()
 }
 
-internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = client.newBuilder()
+internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
+    range == null || response.code == HTTP_PARTIAL_CONTENT && response.header("Content-Range")?.trim() == fileTailContentRange(range)
+}
+
+internal fun rangeHonouringOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
+    val resumed = (range?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: 0L) > 0L
+    response.isSuccessful && (!resumed || response.code == HTTP_PARTIAL_CONTENT)
+}
+
+private fun refusingBeforeBody(client: OkHttpClient, accepts: (range: String?, response: Response) -> Boolean): OkHttpClient = client.newBuilder()
     .dispatcher(Dispatcher())
     .apply {
         interceptors().add(0) { chain ->
             val request = chain.request()
-            val expected = request.header("Range")?.let(::fileTailContentRange)
             chain.proceed(request).also { response ->
-                if (expected != null && (response.code != HTTP_PARTIAL_CONTENT || response.header("Content-Range")?.trim() != expected)) {
+                if (!accepts(request.header("Range"), response)) {
                     chain.call().cancel()
                     response.close()
-                    throw IOException("Range not honoured: ${response.code} ${response.header("Content-Range")}")
+                    throw IOException("Response refused before its body: ${response.code} ${response.header("Content-Range")}")
                 }
             }
         }

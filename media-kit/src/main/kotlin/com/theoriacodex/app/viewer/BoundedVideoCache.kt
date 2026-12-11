@@ -12,6 +12,10 @@ import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Job
 
 internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
 
@@ -46,6 +50,30 @@ internal class YieldingCache(private val delegate: Cache) : Cache by delegate {
 }
 
 internal class RangeHeldByAnotherWriter : IOException("Another writer holds this cache range")
+
+internal class HandOverCache(private val delegate: Cache, private val handOver: (String) -> Job?) : Cache by delegate {
+    override fun startReadWriteNonBlocking(key: String, position: Long, length: Long): CacheSpan? =
+        delegate.startReadWriteNonBlocking(key, position, length) ?: handOver(key)?.let { speculative ->
+            speculative.awaitWithin(HAND_OVER_WAIT_MS)
+            delegate.startReadWriteNonBlocking(key, position, length)
+        }
+}
+
+private fun Job.awaitWithin(timeoutMs: Long) {
+    if (isCompleted) return
+    val done = CountDownLatch(1)
+    val handle = invokeOnCompletion { done.countDown() }
+    try {
+        done.await(timeoutMs, TimeUnit.MILLISECONDS)
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw InterruptedIOException()
+    } finally {
+        handle.dispose()
+    }
+}
+
+internal const val HAND_OVER_WAIT_MS = 1_000L
 
 internal class RangeRecordingDataSource(
     private val upstream: DataSource,

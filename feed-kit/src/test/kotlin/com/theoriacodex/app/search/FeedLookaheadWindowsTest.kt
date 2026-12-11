@@ -22,6 +22,7 @@ import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,6 +43,7 @@ class FeedLookaheadWindowsTest {
     private val grid = LazyStaggeredGridState()
     private val windows = mutableListOf<List<String>?>()
     private var tabShown by mutableStateOf(true)
+    private val metered = MutableStateFlow(false)
     private lateinit var scope: CoroutineScope
 
     @Test fun `a fling publishes no window until it lands, then the cards just past the screen (ADR 0262)`() {
@@ -62,6 +64,16 @@ class FeedLookaheadWindowsTest {
         }
     }
 
+    @Test fun `a metered network publishes no window, and Wi-Fi brings it back without a scroll (ADR 0262)`() {
+        show()
+        compose.runOnIdle { metered.value = true }
+        compose.runOnIdle { assertEquals(null, windows.last()) }
+
+        compose.runOnIdle { metered.value = false }
+
+        compose.runOnIdle { assertEquals(cardsAfterScreen(), windows.last()) }
+    }
+
     @Test fun `a feed in a tab that is not shown publishes no window (ADR 0262)`() {
         show()
         compose.runOnIdle { tabShown = false }
@@ -79,7 +91,7 @@ class FeedLookaheadWindowsTest {
                 LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.width(360.dp).height(400.dp), grid) {
                     items(posts.size) { Box(Modifier.height(150.dp)) }
                 }
-                FeedLookaheadWindows(posts, grid) { window -> windows += window?.map { it.location.substringAfterLast('/') } }
+                FeedLookaheadWindows(posts, grid, metered) { window -> windows += window?.map { it.location.substringAfterLast('/') } }
             }
         }
         compose.waitForIdle()

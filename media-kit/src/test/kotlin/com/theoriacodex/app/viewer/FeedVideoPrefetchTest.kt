@@ -41,6 +41,7 @@ class FeedVideoPrefetchTest {
             "/stalls.mov" to FixtureRoute.StallAfter(movie, SERVED_BEFORE_STALL),
             "/fails-once.mov" to FixtureRoute.FailFirst(movie),
             "/tail-stalls-once.mov" to FixtureRoute.StallFirstTail(movie, TAIL_BEFORE_STALL),
+            "/ignores-resumed-ranges.mov" to FixtureRoute.HeadRangesOnly(movie),
         ),
         keepAlive = true,
     )
@@ -85,6 +86,16 @@ class FeedVideoPrefetchTest {
 
         assertTrue("${server.ranges}", server.ranges.all { it == "bytes=0-65535" })
         assertTrue(cached(clip) <= 64L * 1024L)
+    }
+
+    @Test fun `a prefetch resuming its head refuses a server that ignores the range instead of downloading the prefix again (ADR 0262)`() {
+        val clip = VideoPlaybackRequest("${server.base}/ignores-resumed-ranges.mov", STREAM_FIXTURE_HEADERS)
+        runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) }
+        assertEquals(64L * 1024L, cached(clip))
+
+        runCatching { runBlocking { infrastructure.prefetch(clip, maxBytes = 128L * 1024L, waitForWriters = false) } }
+
+        assertEquals(64L * 1024L, cached(clip))
     }
 
     @Test fun `a movie box left half-written by a cancelled prefetch is completed by the next one (ADR 0262)`() {
