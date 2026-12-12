@@ -61,6 +61,7 @@ PIN_END = {"{", "=", "(", ")"}
 PROSE = "Left to prose:"
 UNGUARDED = ADR_DIR / "unguarded.txt"
 SIGNATURE_CHANGED = "the signature this record pins has changed: restore it, or edit the record if the decision changed."
+GONE = "mark the record superseded if the code is gone (docs/adr/README.md)"
 
 
 @dataclass(frozen=True)
@@ -120,16 +121,16 @@ def candidates(path: str, previous: pathlib.Path | None, root: pathlib.Path) -> 
     return found
 
 
-def missing_path_message(adr: str, path: str, places: list[str], moved: dict[str, str], deleted: set[str]) -> str:
-    message = f"{adr}: `{path}` does not exist. Correct the path, or mark the record superseded if the code is gone (docs/adr/README.md)."
+def missing_path_message(adr: str, path: str, places: list[str], moved: dict[str, str], deleted: set[str], gone: str = GONE) -> str:
+    message = f"{adr}: `{path}` does not exist. Correct the path, or {gone}."
     if old := next((place for place in places if place in moved), None):
-        return f"{message}\n  It moved to `{moved[old]}` in this change; point the record there."
+        return f"{message}\n  It moved to `{moved[old]}` in this change; point the line there."
     if any(place in deleted for place in places):
-        return f"{message}\n  It was deleted in this change; point the record at what replaced it, or supersede the record."
+        return f"{message}\n  It was deleted in this change; point the line at what replaced it, or {gone}."
     return message
 
 
-def resolve(bullet: Bullet, adr: str, root: pathlib.Path, moved: dict[str, str], deleted: set[str]) -> tuple[list[pathlib.Path], list[str]]:
+def resolve(bullet: Bullet, adr: str, root: pathlib.Path, moved: dict[str, str], deleted: set[str], gone: str = GONE) -> tuple[list[pathlib.Path], list[str]]:
     """The existing places a bullet's paths name, and a problem for each path that does not exist."""
     found: list[pathlib.Path] = []
     problems: list[str] = []
@@ -139,7 +140,7 @@ def resolve(bullet: Bullet, adr: str, root: pathlib.Path, moved: dict[str, str],
         resolved = next((place for place in places if place.exists()), None)
         if resolved is None:
             relative = [str(place.relative_to(root)) for place in places]
-            problems.append(missing_path_message(adr, path, relative, moved, deleted))
+            problems.append(missing_path_message(adr, path, relative, moved, deleted, gone))
             previous = next((root / place for place in relative if place in moved or place in deleted), previous or places[0])
             continue
         previous = resolved
@@ -152,10 +153,12 @@ def missing_words(symbol: str, source: str) -> list[str]:
     return [word for word in IDENTIFIER.findall(symbol) if word not in words]
 
 
-def applies_to_problems(record: Record, root: pathlib.Path, moved: dict[str, str], deleted: set[str]) -> list[str]:
+def applies_to_problems(
+    record: Record, root: pathlib.Path, moved: dict[str, str], deleted: set[str], heading: str = "Applies to", gone: str = GONE
+) -> list[str]:
     problems: list[str] = []
-    for bullet in bullets(record.text, "Applies to"):
-        places, missing = resolve(bullet, record.name, root, moved, deleted)
+    for bullet in bullets(record.text, heading):
+        places, missing = resolve(bullet, record.name, root, moved, deleted, gone)
         problems += missing
         if missing:
             continue
@@ -555,12 +558,12 @@ def inside_declarations(text: str, names: set[str], lines: set[int]) -> bool:
     )
 
 
-def touched(record: Record, root: pathlib.Path, changed: dict[str, Change | None]) -> list[str]:
-    """The changed files under the record's "Applies to" bullets whose change reaches the bullet: it names no symbol,
+def touched(record: Record, root: pathlib.Path, changed: dict[str, Change | None], heading: str = "Applies to") -> list[str]:
+    """The changed files under the record's [heading] bullets whose change reaches the bullet: it names no symbol,
     the file was added or deleted whole, or the last identifier of one of its symbols is on a changed line or
     declares a span a changed line falls in."""
     found_in: list[str] = []
-    for bullet in bullets(record.text, "Applies to"):
+    for bullet in bullets(record.text, heading):
         names = {found[-1] for symbol in bullet.symbols if (found := IDENTIFIER.findall(symbol))}
         for path in covered(bullet, record, root, changed):
             change = changed[path]

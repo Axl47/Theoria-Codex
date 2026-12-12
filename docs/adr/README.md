@@ -6,6 +6,9 @@ recorded here instead. `scripts/check_comments.py` enforces the ban: any comment
 file fails, except the licence notices the script lists. A new exception goes into `ALLOWED_DIRECTIVE` in that
 script, matched in full, with a record explaining it.
 
+A record holds one decision and why it was made. How a whole subsystem works today is in its subsystem doc
+(`docs/subsystems/`), which states each rule in a line and links the record behind it.
+
 ## Format
 
 One file per decision, named `NNNN-kebab-case-title.md`. Copy [`template.md`](template.md): context, decision,
@@ -14,6 +17,7 @@ related code under one decision rather than writing one record per call site. Na
 copying their values, and avoid claims that expire, such as "the latest release". When a decision changes,
 edit its record. When it is reversed, or the code it governs is gone, set its status to
 `Superseded by [NNNN](NNNN-title.md)` (or `Superseded` when nothing replaces it) and leave the record in place.
+A subsystem doc may not link a superseded record; link the one that replaced it.
 
 Number a new record as the highest number on the latest `main` plus one, and rebase right before pushing. If
 another record took the number first, renumber yours before merging. A duplicate that reaches `main` anyway is
@@ -22,7 +26,8 @@ highest number plus one.
 
 ## Finding records
 
-The folder is the index: there is no table to update, so adding a record touches only its own file. Each
+Start from the subsystem doc for the area; `docs/subsystems/README.md` lists them. Every live record is
+linked from at least one, beside the rule it supports, so adding a record means adding that link. Each
 record's first line is its number and title, and `grep -h '^# ' docs/adr/0*.md` lists them all. To find the
 decisions behind a file, search for its name: `grep -l 'SearchViewModel.kt' docs/adr/*.md`.
 
@@ -86,3 +91,6 @@ those records in the same change. On push it also prints notes that never fail: 
 are those whose `Applies to` symbols the change's edited lines name or fall inside, or whose line names no
 symbol or covers a file added or deleted whole; and any guard test edited while its record was not, saying
 when code the record governs changed too, which usually means the test was bent to pass.
+
+`scripts/check_subsystems.py` runs beside this check and covers the subsystem docs; see
+`docs/subsystems/README.md`.

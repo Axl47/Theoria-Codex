@@ -1,0 +1,240 @@
+# Library
+
+What the user keeps and comes back to: Codices (stored and Smart), Likes, follows and saved searches with their live
+collections and new-post marks, every path that saves a post, History and the Continue strip, Codex share files, post
+downloads and offline copies, and Library search. Cards, grids and the triage deck are [feed.md](feed.md); the Viewer
+is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](persistence.md).
+
+## Owns
+
+- Codices, Likes and their Undo payloads (`CodexLikesTransactions`, `LikesCodexSyncService`, `CodexCommandViewModel`),
+  Smart Codex rules and members (`SmartRule`, `smartCodexMembers`), and the Library's sections (`LibrarySection`).
+- Follows, saved searches, their new-post marks and the live Followed and Searches collections
+  (`CreatorFollowsRepository`, `SavedSearchRepository`, `NewPostMarks`, `LiveCodexFeedController`).
+- Every save into a Codex: the picker, quick save and target ranking (`CodexSaver`, `QuickSave`, `rankSaveTargets`).
+- Codex share files, History, the Continue strip and Library search (`CodexTransferService`, `RecentsEntryRemoval`,
+  `continueItem`, `LibraryAccessViewModel`).
+- Offline copies and post downloads (`OfflineMediaStore`, `OfflineMediaCoordinator`, `PostDownloads`).
+- Not owned: the Undo slot and deferred removals ([shell.md](shell.md)); lift and triage contracts ([feed.md](feed.md));
+  likeness, Picture Tags and creator aliases ([discovery.md](discovery.md)); series downloads ([series.md](series.md));
+  caches and the spool ([media.md](media.md)); Custom Site setup ([sources.md](sources.md)).
+
+## Flow
+
+### Saving a post
+
+1. A save surface ranks targets with `rankSaveTargets` over relevance kept warm by `CodexSaveRelevanceLoader`.
+2. A Codex picked or named there is only a `ChosenCodex`; `QuickSave` or `CodexSaver` creates it as part of the save.
+3. `CodexTransferService` commits the memberships atomically, then passes every committed save to
+   `OfflineMediaCoordinator.keepOffline`, so a Codex kept offline also keeps the new posts.
+4. The surface confirms from the `QuickSaveRecord` its own save returned; its Undo removes exactly what was added.
+
+### New posts in Followed and Searches
+
+1. Each time the app comes to the foreground, `NewPostsCheckEffect` checks the follows and saved searches whose last
+   check is stale, stamping each as attempted when its request starts (`claimCheck`, `SavedSearchNewPostsChecker`).
+2. The check stores each one's latest ids beside those already seen (`NewPostMarks`); a first check sets the baseline.
+3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
+   draw markers for posts still new.
+4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing the post (`markViewedNewPost`) or a triage
+   decision marks it seen.
+
+### Keeping offline and downloading
+
+1. Saving into a kept Codex, or Make available offline, admits a job through `OfflineMediaCoordinator.enqueueOffline`.
+2. The job reuses bytes already cached or downloads to a staging file (`OfflineMediaAcquisition`), then commits the
+   copy by writing its manifest (`OfflineMediaStore`).
+3. A post download joins the one durable queue (`PostDownloads`); its workers wait for sources, then hand transfers to
+   Android's download service or publish an animation export.
+
+### Library search
+
+1. Library search reads one row per post across the profile's Library (`ProfileLibraryIds.libraryScope`), its stored
+   Codices plus its likes, and shows them in `CodexDetailScreen` with a header that turns off editing and removal.
+
+## Invariants
+
+### Codices and Likes
+
+- Cross-Codex and Likes operations commit atomically, and a reorder applies only a complete, duplicate-free permutation
+  of known ids (`resolveCompleteCodexOrder`). [0018](../adr/0018-codex-library-transactions.md)
+- Undo payloads are process-only and restore without overwriting newer memberships or Likes; clearing Likes removes
+  only the Likes memberships. [0018](../adr/0018-codex-library-transactions.md)
+- Codex commands run one at a time in a retained owner, and their Undo or Retry survives until acknowledged.
+  [0144](../adr/0144-codex-library-commands.md)
+- Deleting a Codex hides it at once and deletes it, with its offline copy, when the Library is left; only clearing
+  Likes asks first. [0144](../adr/0144-codex-library-commands.md)
+- Like writes are serialized, and every site's copy of one file is one like: toggling a filled heart empties all
+  copies. [0151](../adr/0151-likes-codex-sync-writes.md)
+- Likes is filled only by liking: never a save target, no auto-save rules, and no review or triage removal, since
+  removing there would unlike. [0146](../adr/0146-codex-save-targets.md)
+  [0144](../adr/0144-codex-library-commands.md) [0143](../adr/0143-codex-detail-filtering-and-selection.md)
+- Library and detail sorts are stable, pin Likes first in automatic Library sorts, and hold the first frame until
+  counts or usage are known (`awaitingSortInputs`). [0145](../adr/0145-codex-library-sorting-and-reorder.md)
+- Manual reorder is a long-press drag owned by the grid, so a disposed tile never cancels it, and releasing a changed
+  order always commits. [0145](../adr/0145-codex-library-sorting-and-reorder.md)
+- Collection reads decode covers and payloads once per change, and full tag projections stay off the browsing path.
+  [0142](../adr/0142-codex-collection-source-reads.md)
+
+### Smart Codices
+
+- A Smart Codex is a live view that owns no items (`holdsItems`): stores and backups refuse items in it, and every
+  path that adds or removes items skips it (`codexTakesSaves`).
+  [0257](../adr/0257-smart-codices-as-live-library-views.md)
+- Members come only from `smartCodexMembers`, for Library tiles, `CodexMembers.posts` and the Codex screen alike.
+  [0257](../adr/0257-smart-codices-as-live-library-views.md)
+- A rule this build did not write reads as unreadable and is kept as stored, never widened.
+  [0257](../adr/0257-smart-codices-as-live-library-views.md)
+- Each rule edit changes one field of the latest stored rule, written in send order from the app scope; the screen
+  shows only the stored rule. [0257](../adr/0257-smart-codices-as-live-library-views.md)
+
+### Saving
+
+- The picker and quick save share one save path (`CodexSaver`) and one ranking (`rankSaveTargets`), computed once.
+  [0146](../adr/0146-codex-save-targets.md) [0078](../adr/0078-save-target-ranking.md)
+- Codices that took a save from the same search this session outrank every tag score; recent saves only narrow the
+  gap (`SearchSaveMemory`). [0078](../adr/0078-save-target-ranking.md)
+- Relevance is shared per posts and search, stays warm 5 s after its last collector, and is null until first scored,
+  never a placeholder. [0121](../adr/0121-codex-save-relevance.md)
+- A chosen Codex is created only when the save runs, and Undo removes only the membership and Codex that save added
+  (`QuickSaveRecord`). [0127](../adr/0127-quick-save-and-undo.md)
+- Saves and their Undo finish after the asking surface closes (`QuickSaveViewModel`, `CodexSaveViewModel`).
+  [0127](../adr/0127-quick-save-and-undo.md) [0146](../adr/0146-codex-save-targets.md)
+- A drag-to-collect release acts on the target shown highlighted, and only a release commits.
+  [0122](../adr/0122-drag-gestures-act-on-release.md)
+
+### Follows, saved searches and new posts
+
+- Follows are local, keyed by provider identity (`followKey`), capped at 200, and a refresh never resurrects a removed
+  follow. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
+- Each follow and saved search is stamped as attempted when its request starts, so a failed or cancelled check waits
+  out the interval. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
+- A new post stays new until its card is mostly on screen, the Viewer shows it, or a triage decision clears it;
+  opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
+  [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
+- Clearing marks only removes keys, so no stored mark comes back and none a later check adds is dropped.
+  [0152](../adr/0152-live-saved-collections.md)
+- Live collections are read-only and append-only: a later page never lands among posts already shown, and shelf posts
+  are never promoted into them. [0152](../adr/0152-live-saved-collections.md)
+- Saved-search loads never write Search, Recents, statistics or recommendation seeds (`SavedSearchFeedLoader`).
+  [0152](../adr/0152-live-saved-collections.md)
+- A failed refresh keeps the last good pages; any finished reload, never a first load or load-more, scrolls to
+  the newest posts. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
+- Editing a saved search updates it in place, refuses a search that replays as another pin, and starts its new posts
+  over. [0218](../adr/0218-editing-saved-searches.md)
+- Retired For You searches convert to ordinary source searches and never displace existing ones.
+  [0020](../adr/0020-for-you-retired-searches.md)
+
+### Filtering and Library search
+
+- Tag filter keys cover source tags, their translations, creators and confident Picture Tags, and chosen keys are never
+  pruned. [0244](../adr/0244-library-search-and-picture-tag-filtering.md)
+  [0143](../adr/0143-codex-detail-filtering-and-selection.md)
+- Library search covers the profile's whole Library, likes included, and is never a Codex: no removal and no Codex
+  statistics. [0244](../adr/0244-library-search-and-picture-tag-filtering.md)
+- One Search chip leads every Codex screen's chips and opens that screen's own tag search (`CodexSearchChip`).
+  [0247](../adr/0247-one-search-chip-opens-each-codexs-own-tag-search.md)
+
+### History and Continue
+
+- A History removal acts at once and its Undo restores the exact entry in place; swipes claim only leftward drags
+  (`SwipeToRemove`). [0154](../adr/0154-recents-history-behavior.md)
+- The Continue strip is composed only while something is in progress (`continueItem`).
+  [0248](../adr/0248-continue-strip-and-swipe-new.md)
+- The Library's section is app-wide and stored by enum name (`LibrarySection`).
+  [0150](../adr/0150-library-section-persistence.md)
+
+### Share and import
+
+- Share files never carry device paths, each export gets its own folder, and import checks size and depth before
+  parsing and bounds every value inside. [0147](../adr/0147-codex-share-and-transfer.md)
+- Import reads and validates the whole file, confirms, then writes a new Codex, never overwriting a stored post.
+  [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
+
+### Offline copies and downloads
+
+- A copy's manifest is its commit point, a failed or cancelled download never replaces a completed copy, and owners
+  are salvaged from an undecodable manifest, which is kept. [0022](../adr/0022-offline-media-store.md)
+- Offline jobs are admitted only through `OfflineMediaCoordinator.enqueueOffline`, which admits nothing while an
+  owner's removal or a clear runs. [0110](../adr/0110-offline-media-jobs.md)
+- Only a complete, recognized file counts as available; an HTML or error body never becomes an image.
+  [0110](../adr/0110-offline-media-jobs.md)
+- Post downloads have one durable queue and writer whose workers wait for sources; no transfer is duplicated, and
+  cancel removes only incomplete transfers, never a finished file. [0113](../adr/0113-post-download-queue.md)
+- Removing offline copies or downloads hides them at once with Undo and deletes files only when the Undo ends; a
+  Codex's offline ring counts only its current posts. [0149](../adr/0149-library-offline-and-download-removals.md)
+
+## Threading and lifetime
+
+- Application-lived: offline jobs (`OfflineMediaCoordinator`), the download queue, which runs one task at a time on an
+  IO dispatcher (`PostDownloads`), and the commit scope of every deferred deletion or removal.
+- Activity-owned: `QuickSaveViewModel` and `CodexSaveViewModel`. Retained across recreation: `CodexCommandViewModel`
+  (one mutex), `CodexImportViewModel`, `RecentsEntryRemoval`, and `SavedCodexSession`, which keeps live feeds across
+  navigation. `LikesCodexSyncService` serializes single like writes; bulk clears are one transaction each.
+- Off the main thread: membership scoring, cleaning comparisons (`CodexCleaningService`), share document reads, and
+  fetching and parsing creator pages.
+- New-post checks run while the app is in the foreground and are cancelled when it leaves (`NewPostsCheckEffect`);
+  a refresh the user started carries on.
+- Smart rule edits run in the app scope, one at a time in the order sent.
+
+## Saved data
+
+- Codices, memberships, Likes and Smart rules are Room rows; a Smart Codex has a rule and no items. Schema,
+  migrations and backup rules are [persistence.md](persistence.md).
+- Follows and their marks are saved with settings; saved-search marks (device-local, disposable) and the Library's
+  section (by enum name) live in the UI-restore store.
+- Saved searches are one file-backed snapshot, edited in place under one lock (`SavedSearchRepository`).
+- Offline copies are one folder per post, committed by a version 3 manifest; the pending job queue is device-only
+  intent, and an unreadable queue fails rather than empties.
+- The post download job file holds operational identities only (versions 1 to 3): no media URLs, credentials or paths.
+- Exported share files sit in per-share folders, removed after 24 h or past a count limit.
+- Not saved: Undo payloads, per-search save memory (`SearchSaveMemory`), and a Codex screen's chosen tags.
+
+## More decisions
+
+- Collection reads and named covers: [0142](../adr/0142-codex-collection-source-reads.md)
+- Codex detail filtering, triage action and drag-select: [0143](../adr/0143-codex-detail-filtering-and-selection.md)
+- Cleaning, auto-save rules and command feedback: [0144](../adr/0144-codex-library-commands.md)
+- Lift and triage release rules and accessibility: [0122](../adr/0122-drag-gestures-act-on-release.md)
+- New-post check scheduling and batching: [0019](../adr/0019-followed-and-saved-new-post-marks.md)
+- Swipe new, Sort unfiled and Continue ranking: [0248](../adr/0248-continue-strip-and-swipe-new.md)
+- Codex import dialogs and Custom Site links:
+  [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
+- Download queue restore, gallery pages and exports: [0113](../adr/0113-post-download-queue.md)
+- Offline acquisition and cache reuse: [0110](../adr/0110-offline-media-jobs.md)
+
+## Code map
+
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/`: `CodexCommandViewModel`, `LikesCodexSyncService`,
+  `CodexCleaningService`, `CodexCollectionSource`, `CodexListUiState.awaitingSortInputs`, `CodexMembers.posts`,
+  `smartCodexMembers`, `CodexDetailScreen`, `CodexTagIndex`, `CodexSearchChip`, `rememberLibraryPosts`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/`: `CodexSaver`, `CodexSaveViewModel`,
+  `QuickSaveViewModel`, `SaveSuggestionSource`, `LiveCodexFeedController`, `SavedCodexSession`,
+  `SavedSearchFeedLoader`, `SavedSearchNewPostsChecker`, `LiveCodexRefreshBox`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/transfer/`: `CodexTransferService`, `CodexImportViewModel`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/library/`: `LibrarySection`, `LibrarySectionStore`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/recents/`: `RecentsEntryRemoval`, `SwipeToRemove`,
+  `RecentsRelatedViewModel`, `SavedSearchViewModel`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/media/`: `OfflineStorageViewModel`, `DownloadRemovals`,
+  `codexOfflineStates`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/codex/`: `QuickSave`, `QuickSaveRecord`, `ChosenCodex`,
+  `CodexSaveRelevanceLoader`, `codexTakesSaves`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/SeenPosts.kt`: `SeenPostsEffect`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/codex/`: `rankSaveTargets`, `SaveTargets`, `SearchSaveMemory`,
+  `CodexSaveRelevance`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/resume/ContinueItem.kt`: `continueItem`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/Repositories.kt`, `CodexLikesPolicy.kt`,
+  `ProfileLibraryIds.kt`: `CodexLikesTransactions`, `resolveCompleteCodexOrder`, `ProfileLibraryIds.libraryScope`,
+  `ProfileLibraryIds.holdsItems`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/CreatorFollowsRepository.kt`, `NewPostMarks.kt`,
+  `SavedSearchRepository.kt`: `CreatorFollowsRepository`, `followKey`, `claimCheck`, `NewPostMarks`,
+  `SavedSearchRepository`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/OfflineMediaStore.kt`: `OfflineMediaStore`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/SmartCodexRule.kt`: `SmartRule`, `SmartRuleEdit`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/OfflineMediaCoordinator.kt`, `OfflineMediaAcquisition.kt`:
+  `OfflineMediaCoordinator.enqueueOffline`, `OfflineMediaCoordinator.keepOffline`, `OfflineMediaAcquisition`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostDownloads.kt`, `PostDownloadQueue.kt`: `PostDownloads`,
+  `PostDownloadQueue`
+- `app/src/main/java/com/theoriacodex/app/ui/LibraryDestination.kt`, `NewPostsEffects.kt`,
+  `LibrarySearchDestination.kt`, `ContinueViewModel.kt`: `LibraryDestination`, `NewPostsCheckEffect`,
+  `markViewedNewPost`, `LibraryAccessViewModel`, `ContinueViewModel`

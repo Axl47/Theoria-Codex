@@ -129,6 +129,12 @@ class InputKeyTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertNotEqual(base, gate.input_key(listing(*self.code, path)))
 
+    def test_subsystem_docs_change_the_key_adr_0268(self) -> None:
+        base = gate.input_key(listing(*self.code))
+        for path in ["docs/subsystems/README.md", "docs/subsystems/media.md"]:
+            with self.subTest(path=path):
+                self.assertNotEqual(base, gate.input_key(listing(*self.code, path)))
+
     def test_every_path_a_live_adr_names_changes_the_key(self) -> None:
         root = SCRIPTS_DIR.parent
         tracked = gate.git("-C", str(root), "ls-files", "-z").split("\0")

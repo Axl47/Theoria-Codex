@@ -461,6 +461,7 @@ phase 'Module layering' module_layering
 phase 'Architecture rules' architecture_rules
 phase 'Comment ban' comment_ban
 phase 'ADR integrity' adr_integrity "$base"
+phase 'Subsystem docs' subsystem_docs "$base"
 phase 'Module registration' module_registration
 [[ "$part" != static ]] || phase 'Python unittests' python_tests
 acquire_check_slot

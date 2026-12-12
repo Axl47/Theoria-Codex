@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Rejects a push in seconds when the checked-out code breaks a line budget, the module layering, the
-# architecture rules, the comment ban or an ADR's links to code, or, once scripts/detekt_changed.sh exists,
-# a Detekt rule in changed Kotlin files. The ADR check also prints notes that never fail: records to reread
-# and guards edited beside their code. It checks the working tree, not each pushed commit. scripts/check.sh
-# installs it through core.hooksPath; bypass with --no-verify.
+# architecture rules, the comment ban, an ADR's links to code or a subsystem doc, or, once
+# scripts/detekt_changed.sh exists, a Detekt rule in changed Kotlin files. The ADR and subsystem doc checks
+# also print notes that never fail: records and docs to reread, and guards edited beside their code. It checks
+# the working tree, not each pushed commit. scripts/check.sh installs it through core.hooksPath; bypass with
+# --no-verify.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -28,6 +29,7 @@ module_layering || fail 'Module layering check'
 architecture_rules || fail 'Architecture rules check'
 comment_ban || fail 'Comment ban'
 adr_integrity "$(diff_base 2>/dev/null || true)" || fail 'ADR integrity'
+subsystem_docs "$(diff_base 2>/dev/null || true)" || fail 'Subsystem docs'
 module_registration || fail 'Module registration check'
 if [[ -x scripts/detekt_changed.sh ]]; then
   scripts/detekt_changed.sh || fail 'Detekt on changed files'
