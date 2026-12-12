@@ -37,24 +37,27 @@ internal class VideoConnectionWarmer(
         }
         var finished = false
         return try {
-            runCatchingPreservingCancellation { exchange(url, headers, transfer) }.isSuccess.also { finished = true }
+            val exchanged = runCatchingPreservingCancellation { exchange(url, headers, transfer) }
+            finished = exchanged.getOrNull() != false
+            exchanged.getOrDefault(false)
         } finally {
             if (!finished) warmedAt.remove(origin, at)
             inFlight.release()
         }
     }
 
-    private suspend fun exchange(url: HttpUrl, headers: Map<String, String>, transfer: VideoTransfers.Transfer?) {
+    private suspend fun exchange(url: HttpUrl, headers: Map<String, String>, transfer: VideoTransfers.Transfer?): Boolean {
         val request = Request.Builder().url(url).headers(headers.toHeaders()).header("Range", "bytes=0-0")
             .tag(VideoTransfers.Transfer::class.java, transfer).build()
         val call = client.newCall(request)
-        if (transfer?.attach(call) == false) throw java.io.IOException("Video warm-up cancelled")
+        if (transfer?.attach(call) == false) return false
         call.await { response ->
             val body = response.body
             val length = body.contentLength()
             val small = length in 0..WARM_UP_DRAIN_LIMIT_BYTES || length < 0 && !body.source().request(WARM_UP_DRAIN_LIMIT_BYTES + 1)
             if (small) body.source().readAll(blackholeSink()) else call.cancel()
         }
+        return true
     }
 
     private fun HttpUrl.origin() = "$scheme://$host:$port"

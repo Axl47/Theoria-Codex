@@ -43,6 +43,15 @@ class VideoTransfersTest {
     class Host : Application(), MediaNetworkOwner {
         override val mediaNetworkMeteredChanges = MutableStateFlow(false)
         override val mediaNetworkMetered get() = mediaNetworkMeteredChanges.value
+        val probes = AtomicInteger()
+        val checked = CountDownLatch(1)
+        var fresh: Boolean? = true
+        override val videoPrefetchAllowed: Boolean get() {
+            probes.incrementAndGet()
+            val allowed = fresh == true && !mediaNetworkMetered
+            checked.countDown()
+            return allowed
+        }
     }
 
     private val host = RuntimeEnvironment.getApplication() as Host
@@ -132,6 +141,7 @@ class VideoTransfersTest {
                 val limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
                 while (video.activeIdleDrainCount() == 0 && System.nanoTime() < limit) Thread.yield()
                 assertEquals(1, video.activeIdleDrainCount())
+                assertEquals(1, host.probes.get())
                 host.mediaNetworkMeteredChanges.value = true
                 val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
                 while (!held.isCanceled() && System.nanoTime() < until) Thread.yield()
@@ -141,6 +151,31 @@ class VideoTransfersTest {
                 source.close()
             }
         }
+    }
+
+    @Test fun `a fresh denial prevents borrowing while the callback still allows it (ADR 0275)`() {
+        video.feedWindow().show()
+        resume.countDown()
+        host.fresh = null
+        val source = video.playbackDataSourceFactory(clip, boundedLocks = true).createDataSource()
+        try {
+            source.open(spec(clip, 0, 65536))
+            assertTrue(host.checked.await(2, TimeUnit.SECONDS))
+            assertFalse(host.mediaNetworkMetered)
+            assertEquals(0, video.activeIdleDrainCount())
+            assertEquals(1, source.read(ByteArray(1), 0, 1))
+            assertFalse(held.isCanceled())
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test fun `a speculative dispatch after a metering change never reaches the network (ADR 0275)`() {
+        host.mediaNetworkMeteredChanges.value = true
+        resume.countDown()
+        val result = runBlocking { video.prefetch(clip) }
+        assertTrue(result.outcome != ViewerPrefetchOutcome.WARMED)
+        assertEquals(0, starts.get())
     }
 
     @Test fun `a seek into a busy tail cancels the writer before replacement`() {

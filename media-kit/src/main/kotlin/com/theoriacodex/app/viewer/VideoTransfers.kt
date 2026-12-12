@@ -185,7 +185,7 @@ internal class VideoTransfers(
         val work = Transfer(key, request, reason, bytes, wait, generation)
         entry.work = work
         work.job = scope.launch(start = CoroutineStart.LAZY) {
-            if (work.permitted()) runCatchingPreservingCancellation { runTransfer(work) }.onSuccess(work.result::complete)
+            runCatchingPreservingCancellation { runTransfer(work) }.onSuccess(work.result::complete)
         }
         work.job.invokeOnCompletion {
             work.head?.finish()
@@ -212,7 +212,9 @@ internal class VideoTransfers(
         lateinit var job: Job
         @Volatile private var call: Call? = null
 
-        fun permitted(): Boolean {
+        private var sent = false
+
+        private fun permitted(): Boolean {
             val approved = head?.isAdopted == true || allowed()
             return synchronized(this@VideoTransfers) {
                 job.isActive && entries[key]?.work === this && (approved || head?.isAdopted == true)
@@ -221,7 +223,14 @@ internal class VideoTransfers(
 
         fun attach(active: Call): Boolean {
             call = active
-            return permitted()
+            sent = false
+            return permitted().also { if (!it) active.cancel() }
+        }
+
+        fun allowExchange(): Boolean {
+            if (sent) return permitted()
+            sent = true
+            return job.isActive
         }
 
         fun abandon() = synchronized(this@VideoTransfers) {

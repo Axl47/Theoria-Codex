@@ -163,7 +163,7 @@ internal class InFlightVideoHead(
         } finally {
             source.close()
         }
-        return transitionAfterDownload() && work.permitted() && commitToCache(cache, onPrefetched)
+        return transitionAfterDownload() && work.job.isActive && commitToCache(cache, onPrefetched)
     }
 
     private fun skip(cache: Cache): Boolean {

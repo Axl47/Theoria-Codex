@@ -12,7 +12,9 @@ One registry in the playback infrastructure reserves the original URL and reques
 
 A grid publishes its visibility, placed cards and adjacent cards together under one token. The Viewer destination and any active Viewer player independently suspend feed work. A press captures its token before resolving quality, so an old press cannot restart on return. Viewer neighbours retain their own admission and byte budgets.
 
-Ask Android whether the active network is metered at dispatch, before each exchange, before another phase and before each drain read. [Android checks the active network and treats missing capabilities as metered](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/heads/main/service/src/com/android/server/ConnectivityService.java#3298). This single query avoids transferring all capabilities to the app for every read. The callback also carries the network identity so a change between two unmetered networks revokes old work. A network change, loss of eligibility or withdrawal of demand revokes the attached call. An adopted call belongs to the player. The shared client keeps its ordinary DNS and socket routing. A connection already queued when the default changes can still complete on the new network. We accept that residual risk.
+Ask Android whether the active network is metered before dispatching a request, on each follow-up exchange and when borrowing a paused response. [Android checks the active network and treats missing capabilities as metered](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/heads/main/service/src/com/android/server/ConnectivityService.java#3298). The callback includes network identity so even a switch between two unmetered networks revokes old work. A network change, loss of eligibility or withdrawal of demand cancels the attached call, including a blocked read. A call already claimed by playback stays with its player.
+
+The drain checks a local cancellation flag before each read. An open HTTP/1.1 socket stays on its network. Losing Wi-Fi breaks that socket. Continuing over mobile data would require a new connection. We accept two limits. A connection queued before a network change may still complete on the new network. If the same network becomes metered, an existing drain can keep reading until the callback arrives, at most the remaining part of one bounded response per drain (4 MiB or less, normally much less). DNS and sockets keep the shared client's routing.
 
 Playback has two wait rules.
 
@@ -20,6 +22,8 @@ Playback has two wait rules.
 2. One player can take a matching byte-zero head. It has 1,200 ms from claim to the first useful byte. The waiting player measures that deadline independently of the network thread. Before exposing headers it can cancel and open normally once. After exposing headers it reports a load error so the reader can revalidate. It never joins two bodies across a failure.
 
 ## Consequences
+
+Checking Android on every read delayed socket reuse. On the S24+ with six readers, 256 checks took a median 220.5 ms per worker using active network and capabilities, or 53.5 ms using the direct metering query. A slow feed switch showed roughly 250 checks per outgoing drain, taking 80–85 ms. After the 40 ms wait, incoming heads opened new sockets at 234–240 ms from the switch. The outgoing sockets returned at 249–258 ms. With a 3.5 s dwell, even the direct query on each read raised median new connections from 0 to 1.5 and first frame from 303 to 501 ms over six matched runs.
 
 The separate head and job indexes, independent tail launch, look-ahead handover, active drainer set, cache latch and wait for upstream close are gone. A late completion cannot remove a replacement. A still-held cache hole can cost a cache miss. The connection reuse wait and recycle nudge remain. [Range growth](0272-feed-video-refill-and-range-growth.md), [response validation](0273-progressive-video-http.md) and [delivery timing](0274-video-byte-delivery.md) still apply.
 
@@ -32,6 +36,6 @@ The separate head and job indexes, independent tail launch, look-ahead handover,
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoTransfersTest.kt`: `a refused head is cancelled before the replacement GET (ADR 0275)`, `expiry after headers is a load error and cannot splice a new body (ADR 0275)`, `a paused reader is revoked while the next read is blocked (ADR 0275)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoTransfersTest.kt`: `a refused head is cancelled before the replacement GET (ADR 0275)`, `expiry after headers is a load error and cannot splice a new body (ADR 0275)`, `a paused reader is revoked while the next read is blocked (ADR 0275)`, `a fresh denial prevents borrowing while the callback still allows it (ADR 0275)`, `a speculative dispatch after a metering change never reaches the network (ADR 0275)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/MediaNetworkMeteredTest.kt`: `video dispatch sees metering before the callback arrives (ADR 0275)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedVideoLookaheadTest.kt`: `a drain gates the next fetch without restarting the settled window (ADR 0275)`

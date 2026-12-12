@@ -51,7 +51,7 @@ internal fun videoHttpClient(
         })
         .addNetworkInterceptor { chain ->
             val request = chain.request()
-            if (request.tag(VideoTransfers.Transfer::class.java)?.permitted() == false) throw java.io.IOException("Video transfer revoked")
+            if (request.tag(VideoTransfers.Transfer::class.java)?.allowExchange() == false) throw java.io.IOException("Video transfer revoked")
             chain.proceed(request)
         }
         .eventListenerFactory { call ->

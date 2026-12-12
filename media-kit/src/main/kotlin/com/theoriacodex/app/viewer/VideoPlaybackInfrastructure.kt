@@ -292,7 +292,7 @@ class VideoPlaybackInfrastructure(
             val ignored = cached > 0L && cache.getContentMetadata(key).get(RANGES_IGNORED_METADATA, 0L) != 0L
             cached == work.bytes || ignored || readThroughCache(work, spec.subrange(cached))
         }
-        if (written && work.permitted()) {
+        if (written && work.job.isActive) {
             cachedTrailingMovieSpan(cache, key)?.let { tail ->
                 val tailSpec = spec.buildUpon().setCustomData(MovieTail).setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
                 runCatchingPreservingCancellation { readThroughCache(work, tailSpec) }
@@ -304,7 +304,7 @@ class VideoPlaybackInfrastructure(
     }
 
     private fun readThroughCache(work: VideoTransfers.Transfer, spec: DataSpec): Boolean {
-        if (!work.permitted()) return false
+        if (!work.job.isActive) return false
         val source = videoCacheDataSourceFactory(
             cache, VideoChunkSource.Factory { ProgressiveVideoHttp(videoClient, speculative = true, transfer = work) },
             blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES, yieldToWriters = !work.wait,

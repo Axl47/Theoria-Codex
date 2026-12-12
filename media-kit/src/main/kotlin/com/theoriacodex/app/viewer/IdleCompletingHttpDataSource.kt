@@ -282,6 +282,7 @@ internal class IdleChunkSession(
     }
 
     private fun tryEnterDraining(delayNs: Long): Boolean {
+        if (lock.withLock { inRead }) return false
         if (!drainer.canDrain()) {
             cancelDrain()
             return false
@@ -315,7 +316,7 @@ internal class IdleChunkSession(
         val scratch = ByteArray(PACKED_CHUNK_BYTES)
         var drained = 0L
         while (drained < remainingLimit) {
-            if (isDrainAborted() || !drainer.canDrain() && !lock.withLock { inRead }) {
+            if (isDrainAborted()) {
                 upstream.cancelActiveCall()
                 return false
             }
@@ -345,7 +346,7 @@ internal class IdleChunkSession(
 
     private fun appendDrained(src: ByteArray, length: Int) {
         lock.withLock {
-            if (closed || drainCancelled) return
+            if (closed || drainCancelled && !inRead) return
             var srcOffset = 0
             while (srcOffset < length) {
                 val tailIndex = chunks.lastIndex
@@ -376,8 +377,9 @@ internal class IdleChunkSession(
 
     fun cancelDrain() {
         val wasDraining = lock.withLock {
-            if (state == State.DRAINED || state == State.CLOSED || inRead && state == State.DRAINING) return
+            if (state == State.DRAINED || state == State.CLOSED) return
             drainCancelled = true
+            if (inRead && state == State.DRAINING) return
             updated.signalAll()
             state == State.DRAINING
         }
