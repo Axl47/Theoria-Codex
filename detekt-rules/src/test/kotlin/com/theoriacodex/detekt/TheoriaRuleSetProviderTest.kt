@@ -12,6 +12,9 @@ class TheoriaRuleSetProviderTest {
         assertEquals(
             listOf(
                 CancellationCatchRule::class,
+                CancellationRethrownFirstRule::class,
+                GenericCatchInSuspendFunRule::class,
+                NoNonNullAssertionRule::class,
                 StoredJsonUsesDurableJsonRule::class,
                 DefaultedCoroutineScopeRule::class,
                 OffMainNoteRule::class,

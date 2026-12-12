@@ -11,6 +11,9 @@ class TheoriaRuleSetProvider : RuleSetProvider {
         ruleSetId,
         listOf(
             ::CancellationCatchRule,
+            ::CancellationRethrownFirstRule,
+            ::GenericCatchInSuspendFunRule,
+            ::NoNonNullAssertionRule,
             ::StoredJsonUsesDurableJsonRule,
             ::DefaultedCoroutineScopeRule,
             ::OffMainNoteRule,

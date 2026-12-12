@@ -95,6 +95,13 @@ theoria:
   CancellationCatchRule:
     active: true
     excludes: ['**/CoroutineResults.kt']
+  CancellationRethrownFirstRule:
+    active: true
+    excludes: ['**/CoroutineResults.kt']
+  GenericCatchInSuspendFunRule:
+    active: true
+  NoNonNullAssertionRule:
+    active: true
   StoredJsonUsesDurableJsonRule:
     active: true
     excludes: ['**/DurableJson.kt', '**/core-sources/src/**', '**/extension-host/src/**', '**/app/src/releaseAcceptance/**']
