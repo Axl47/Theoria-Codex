@@ -69,4 +69,30 @@ class VideoPlaybackRequestTest {
 
         assertEquals(VideoPlaybackRequest("/saved.mp4", source.requestHeaders(), mime = "video/mp4"), saved.viewerPlayback(source, VideoQuality.AUTO, false))
     }
+
+    @Test fun `feed preview playback normalizes rendition mime, matches metered selection and skips blank local paths (ADR 0268)`() {
+        val multiMime = ImageRef(
+            "https://cdn.test/play?id=1",
+            "   ",
+            "VIDEO/MP4",
+            videoVariants = listOf(
+                VideoVariant("https://cdn.test/play?id=1", 1080, original = true, mime = "VIDEO/MP4"),
+                VideoVariant("https://cdn.test/play?id=1&small=1", 480, mime = "application/vnd.apple.mpegurl"),
+            ),
+        )
+        assertEquals(
+            VideoPlaybackRequest("https://cdn.test/play?id=1", source.requestHeaders(), mime = "video/mp4"),
+            multiMime.feedPreviewPlayback(source, metered = false),
+        )
+        val metered = multiMime.feedPreviewPlayback(source, metered = true)
+        assertEquals(
+            VideoPlaybackRequest("https://cdn.test/play?id=1&small=1", source.requestHeaders(), mime = "application/x-mpegURL"),
+            metered,
+        )
+        assertEquals(
+            VideoPlaybackRequest("/saved.mp4", source.requestHeaders(), mime = "video/mp4"),
+            multiMime.copy(localPath = "/saved.mp4").feedPreviewPlayback(source, metered = true),
+        )
+        assertNull(ImageRef(null, "  ", "video/mp4").feedPreviewPlayback(source, metered = false))
+    }
 }

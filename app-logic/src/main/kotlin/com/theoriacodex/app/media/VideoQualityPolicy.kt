@@ -16,10 +16,14 @@ fun ImageRef.withVideoQuality(quality: VideoQuality, metered: Boolean, height: I
     return selected?.let { copy(url = it.url, mime = it.mime ?: mime) } ?: this
 }
 
-fun ImageRef.feedPreviewLocation(metered: Boolean): String? {
-    val selected = if (metered) withVideoQuality(VideoQuality.DATA_SAVER, metered = true) else this
-    return selected.localPath ?: selected.url
-}
+fun ImageRef.feedPreviewMedia(metered: Boolean): ImageRef =
+    if (metered) withVideoQuality(VideoQuality.DATA_SAVER, metered = true) else this
+
+fun ImageRef.playbackLocation(): String? =
+    localPath?.takeIf(String::isNotBlank) ?: url?.takeIf(String::isNotBlank)
+
+fun ImageRef.feedPreviewLocation(metered: Boolean): String? =
+    feedPreviewMedia(metered).playbackLocation()
 
 fun blockedAnimationExport(
     settings: com.theoriacodex.data.repository.CacheSettings, metered: Boolean, roaming: Boolean,

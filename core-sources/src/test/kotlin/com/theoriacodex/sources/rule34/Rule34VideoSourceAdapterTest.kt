@@ -55,6 +55,30 @@ class Rule34VideoSourceAdapterTest {
     }
 
     @Test
+    fun `resolve and search preserve adaptive manifest MIME on HLS and DASH URLs (ADR 0268)`() = runTest {
+        val adaptivePostHtml = SAMPLE_RULE34VIDEO_POST_HTML
+            .replace("3089604_1080p.mp4/", "3089604_1080p.m3u8")
+            .replace("3089604_360.mp4/", "3089604_360.mpd")
+        val adaptiveSearchHtml = SAMPLE_RULE34VIDEO_SEARCH_HTML
+            .replace(
+                "<img class=\"thumb\"",
+                "<div data-preview=\"https://rule34video.com/get_file/47/preview.m3u8\"></div><img class=\"thumb\"",
+            )
+        val httpClient = QueueHttpClient(
+            SourceHttpResponse(statusCode = 200, body = adaptivePostHtml),
+            SourceHttpResponse(statusCode = 200, body = adaptiveSearchHtml),
+        )
+        val adapter = KvsVideoSourceAdapter(KvsVideoSite.RULE34VIDEO, httpClient = httpClient)
+
+        val resolved = adapter.resolvePost(PostId(source = SourceKey.RULE34VIDEO, sourcePostId = "3089604"))
+        assertEquals("application/x-mpegURL", resolved?.full?.mime)
+        assertEquals("application/dash+xml", resolved?.full?.videoVariants?.first { it.height == 360 }?.mime)
+
+        val page = adapter.search(sampleQuery(), pageToken = null)
+        assertEquals("application/x-mpegURL", page.items.first().media.first().mime)
+    }
+
+    @Test
     fun `trending tags falls back to prefixed tag lookup when provider returns empty default`() = runTest {
         val httpClient = QueueHttpClient(
             SourceHttpResponse(statusCode = 200, body = """{"total_count":0,"items":"","pagination":{"more":0}}"""),
