@@ -1,6 +1,7 @@
 package com.theoriacodex.app.codex
 
 import com.theoriacodex.data.repository.checkDocumentDepth
+import com.theoriacodex.data.repository.isPortableSourcePostId
 import com.theoriacodex.data.repository.portableMediaUrl
 import com.theoriacodex.data.repository.portablePostSnapshot
 import com.theoriacodex.data.storage.DurableJson
@@ -177,7 +178,7 @@ internal fun codexSharePostId(post: CodexSharePost): PostId? {
         ?.let { value -> SourceKey.parse(value) }
         ?: return null
     val sourcePostId = post.sourcePostId?.trim().orEmpty()
-    if (sourcePostId.length > 512 || !SHARE_POST_ID.matches(sourcePostId)) return null
+    if (!isPortableSourcePostId(sourcePostId)) return null
     return PostId(source = source, sourcePostId = sourcePostId)
 }
 
@@ -471,7 +472,6 @@ private fun <T> JsonObject.listOrNull(
 }
 
 private const val CODEX_SHARE_VERSION = 2
-private val SHARE_POST_ID = Regex("[A-Za-z0-9_-][A-Za-z0-9._~-]*")
 
 const val CODEX_SHARE_MAX_BYTES = 32 * 1024 * 1024
 internal const val CODEX_SHARE_MAX_POSTS = 100_000

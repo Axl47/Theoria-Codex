@@ -6,6 +6,8 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class PortablePostSnapshotTest {
@@ -32,5 +34,18 @@ class PortablePostSnapshotTest {
         val snapshot = portablePostSnapshot(post)
 
         assertEquals(emptyList<MediaStream>(), (listOf(snapshot.preview, snapshot.full!!) + snapshot.media).flatMap { it.streams })
+    }
+
+    @Test
+    fun `a profile backup naming a post id that could leave a request path or a cache file name is refused (ADR 0243)`() {
+        val codec = ProfileBackupCodec()
+        val golden = checkNotNull(javaClass.getResource("/golden/backup/backup-v2.json")).readText()
+        codec.decode(golden.toByteArray())
+        listOf("postId", "sourcePostId").forEach { field ->
+            val forged = golden.replace("\"$field\":\"42\"", "\"$field\":\"../../files/42\"")
+            assertNotEquals(golden, forged)
+            val refusal = assertThrows(IllegalArgumentException::class.java) { codec.decode(forged.toByteArray()) }
+            assertEquals("Invalid backup field: $field", refusal.message)
+        }
     }
 }
