@@ -39,7 +39,11 @@ internal class BoundedLockCache(
     private fun boundedLength(key: String, position: Long, length: Long): Long {
         val metadata = delegate.getContentMetadata(key)
         if (metadata.get(RANGES_IGNORED_METADATA, 0L) != 0L) return length
-        val limit = if (position == 0L) initialChunkBytes else chunkBytes
+        val limit = when {
+            position == 0L -> initialChunkBytes
+            chunkBytes == FEED_CONTINUATION_CACHE_CHUNK_BYTES -> (position - FEED_CONTINUATION_CACHE_CHUNK_BYTES).coerceIn(FEED_CONTINUATION_CACHE_CHUNK_BYTES, 4L * 1024L * 1024L)
+            else -> chunkBytes
+        }
         val contentLength = ContentMetadata.getContentLength(metadata)
         if (contentLength == LENGTH_UNSET && length == LENGTH_UNSET) return limit
         val toEnd = if (contentLength == LENGTH_UNSET) Long.MAX_VALUE else contentLength - position
