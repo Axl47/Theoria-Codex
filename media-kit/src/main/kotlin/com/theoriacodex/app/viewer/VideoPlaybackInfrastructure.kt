@@ -190,7 +190,7 @@ class VideoPlaybackInfrastructure(
     )
     private val feedHttpFactory = AdoptingHttpDataSourceFactory(
         earlyHeads,
-        IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, FEED_INITIAL_CACHE_CHUNK_BYTES),
+        IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, 2L * 1024L * 1024L),
     )
 
     private val lookahead = lazy {
@@ -275,7 +275,7 @@ class VideoPlaybackInfrastructure(
                 dataSourceFactory = dataSourceFactory,
                 audio = separateAudio,
                 subtitles = request.subtitles.filter { it.url.isNotBlank() },
-                continueLoadingCheckIntervalBytes = FEED_CONTINUATION_CACHE_CHUNK_BYTES.toInt().takeIf { boundedLocks },
+                continueLoadingCheckIntervalBytes = (512 * 1024).takeIf { boundedLocks },
             ),
             mediaItem = mediaItem,
         )
@@ -291,7 +291,7 @@ class VideoPlaybackInfrastructure(
             !boundedLocks -> sharedFactories.http
             idleDrainOwner != null -> AdoptingHttpDataSourceFactory(
                 earlyHeads,
-                IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, FEED_INITIAL_CACHE_CHUNK_BYTES, idleDrainOwner),
+                IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, 2L * 1024L * 1024L, idleDrainOwner),
             )
             else -> feedHttpFactory
         }
