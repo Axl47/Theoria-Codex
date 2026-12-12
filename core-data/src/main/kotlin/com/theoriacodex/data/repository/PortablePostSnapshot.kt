@@ -35,6 +35,12 @@ private fun portableBackupImage(image: ImageRef): ImageRef = image.copy(
     streams = emptyList(),
 )
 
+fun isPortableSourcePostId(value: String): Boolean =
+    value.length <= MAX_PORTABLE_POST_ID_LENGTH && PORTABLE_POST_ID.matches(value)
+
+private const val MAX_PORTABLE_POST_ID_LENGTH = 512
+private val PORTABLE_POST_ID = Regex("[A-Za-z0-9_-][A-Za-z0-9._~-]*")
+
 fun portableMediaUrl(value: String?): String? = value?.takeIf { raw ->
     runCatching { URI(raw) }.getOrNull()?.let {
         it.scheme in setOf("https", "http") && !it.host.isNullOrBlank() &&

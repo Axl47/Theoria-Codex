@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -64,7 +66,7 @@ internal class FileBackedCacheRepositoryTest : FileBackedRepositoryTestFixture()
         val repository = FileBackedCacheRepository(dir)
         val stalePost = samplePost("1", sourceFile.absolutePath)
         repository.cacheThumbnail(stalePost)
-        dir.resolve("cache/thumbnails/PIXIV_1.jpg").writeBytes(byteArrayOf())
+        dir.resolve("cache/thumbnails/$PIXIV_1.jpg").writeBytes(byteArrayOf())
 
         repository.cacheThumbnail(
             stalePost.copy(
@@ -77,7 +79,7 @@ internal class FileBackedCacheRepositoryTest : FileBackedRepositoryTestFixture()
         )
 
         val entries = dir.resolve("cache/thumbnails").listFiles().orEmpty()
-        assertEquals(listOf("PIXIV_1.url"), entries.map(File::getName))
+        assertEquals(listOf("$PIXIV_1.url"), entries.map(File::getName))
         assertEquals("https://example.com/refreshed-thumb.webp", entries.single().readText())
     }
 
@@ -103,7 +105,7 @@ internal class FileBackedCacheRepositoryTest : FileBackedRepositoryTestFixture()
             repository.cacheFull(sparse)
             for (cache in listOf("thumbnails", "full")) {
                 val files = dir.resolve("cache/$cache").listFiles().orEmpty()
-                assertEquals(listOf("PIXIV_1.jpg"), files.map(File::getName))
+                assertEquals(listOf("$PIXIV_1.jpg"), files.map(File::getName))
                 assertEquals("downloaded-image", files.single().readText())
             }
         }
@@ -111,10 +113,28 @@ internal class FileBackedCacheRepositoryTest : FileBackedRepositoryTestFixture()
         val replacement = dir.resolve("replacement.webp").apply { writeText("new-image") }
         repository.cacheThumbnail(rich.copy(preview = rich.preview.copy(localPath = replacement.absolutePath)))
         val thumbnail = dir.resolve("cache/thumbnails").listFiles().orEmpty().single()
-        assertEquals("PIXIV_1.webp", thumbnail.name)
+        assertEquals("$PIXIV_1.webp", thumbnail.name)
         assertEquals("new-image", thumbnail.readText())
         repository.cacheThumbnail(rich.copy(preview = rich.preview.copy(localPath = thumbnail.absolutePath)))
         assertEquals("new-image", thumbnail.readText())
     }
 
+    @Test
+    fun `posts whose source and post ids once joined into one file name keep separate thumbnails (ADR 0243)`() = runTest {
+        val dir = tempDir("cache-collision-")
+        val repository = FileBackedCacheRepository(dir)
+        val posts = listOf("custom_a" to "b_1", "custom_a_b" to "1").map { (source, id) ->
+            samplePost(id, null, SourceKey.parseOrThrow(source)).let { post ->
+                post.copy(preview = post.preview.copy(url = "https://example.test/$source/$id.jpg"))
+            }
+        }
+        posts.forEach { repository.cacheThumbnail(it) }
+
+        val pointers = posts.map { dir.resolve("cache/thumbnails/${postCacheKey(it.id)}.url").readText() }
+        assertEquals(posts.map { it.preview.url }, pointers)
+    }
+
+    private companion object {
+        val PIXIV_1 = postCacheKey(PostId(SourceKey.PIXIV, "1"))
+    }
 }
