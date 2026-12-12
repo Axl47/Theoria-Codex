@@ -7,6 +7,7 @@ import com.theoriacodex.sources.credentials.UserApiKey
 import com.theoriacodex.sources.credentials.UserApiKeyCredentialLookup
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
+import com.theoriacodex.sources.http.SourceHttpBodyTooLargeException
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import java.io.IOException
@@ -15,6 +16,12 @@ internal inline fun <T> sourceRequest(siteLabel: String, request: () -> T): T = 
     request()
 } catch (error: IOException) {
     sourceNetworkFailure(siteLabel, error)
+} catch (error: SourceHttpBodyTooLargeException) {
+    throw SourceAdapterException(
+        reason = SourceFailureReason.PARSE,
+        message = "$siteLabel response exceeded its bounded size",
+        cause = error,
+    )
 }
 
 internal fun SourceHttpResponse.requireSuccess(
