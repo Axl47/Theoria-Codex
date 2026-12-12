@@ -25,6 +25,7 @@ import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.FirstPageStore
 import com.theoriacodex.data.repository.QueryRepository
+import com.theoriacodex.data.repository.ReadingPosition
 import com.theoriacodex.data.repository.ReadingPositionRepository
 import com.theoriacodex.data.repository.RecentsRepository
 import com.theoriacodex.data.repository.SettingsRepository
@@ -37,7 +38,9 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -79,13 +82,13 @@ internal suspend fun prefetchStartupFeedVideos(
     uiRestoreRepository: UiRestoreRepository,
     settingsRepository: SettingsRepository,
     searchFirstPage: FirstPageStore,
-    availableSources: () -> Set<SourceKey>,
+    availableSources: suspend () -> Set<SourceKey>,
     readingPositions: ReadingPositionRepository,
     recents: RecentsRepository,
 ): (() -> Unit)? {
     if (appLockOn(appContext) || appContext.isMediaNetworkMetered()) return null
     val requests = startupFirstScreenVideoRequests(
-        queryRepository, uiRestoreRepository, settingsRepository, searchFirstPage, availableSources(),
+        queryRepository, uiRestoreRepository, settingsRepository, searchFirstPage, availableSources,
         readingPositions, recents,
     )
     if (requests.isEmpty()) return null
@@ -100,38 +103,40 @@ internal suspend fun startupFirstScreenVideoRequests(
     uiRestoreRepository: UiRestoreRepository,
     settingsRepository: SettingsRepository,
     searchFirstPage: FirstPageStore,
-    availableSources: Set<SourceKey>,
+    availableSources: suspend () -> Set<SourceKey>,
     readingPositions: ReadingPositionRepository,
     recents: RecentsRepository,
     nowMs: () -> Long = System::currentTimeMillis,
-): List<VideoPlaybackRequest> {
-    if (restoredHomeTab(uiRestoreRepository.getLastTab()) != TopLevelDestination.Search) return emptyList()
-    val target = restoredSearchTarget(queryRepository, availableSources)
+): List<VideoPlaybackRequest> = coroutineScope {
+    if (restoredHomeTab(uiRestoreRepository.getLastTab()) != TopLevelDestination.Search) return@coroutineScope emptyList()
+    val positions = async { readingPositions.snapshot() }
+    val sources = availableSources()
+    val target = restoredSearchTarget(queryRepository, sources)
     val fabState = uiRestoreRepository.getFeedFabRestoreStates()[SEARCH_FEED_FAB_CONTEXT]
-    if (hasDeferredVisibilityFilters(fabState, target.query)) return emptyList()
+    if (hasDeferredVisibilityFilters(fabState, target.query)) return@coroutineScope emptyList()
     val posts = searchFirstPage.load(target.executionKey)
-    if (posts.isEmpty()) return emptyList()
+    if (posts.isEmpty()) return@coroutineScope emptyList()
     val settings = settingsRepository.observeSettings().first()
-    val allowedSources = target.sourceScope.sources(settings.runtime.enabledSources, availableSources)
+    val allowedSources = target.sourceScope.sources(settings.runtime.enabledSources, sources)
     val canonical = posts.filter { it.id.source in allowedSources }
     val anchor = uiRestoreRepository.getSearchScrollState(target.executionKey)?.firstVisibleItemIndex ?: 0
-    if (anchor >= canonical.size) return emptyList()
+    if (anchor >= canonical.size) return@coroutineScope emptyList()
     val visible = visibleStartupPosts(canonical, target.query, nowMs())
     val projection = buildRelatedFeedProjection(canonical, visible, RelatedPostsUiState.Idle)
     val start = projection.gridIndexForCanonicalIndex(anchor)
     val cards = visible.drop(start).take(FIRST_SCREEN_PREFETCH_CARDS)
-    if (cards.isEmpty()) return emptyList()
-    val watch = startupWatchPresentation(cards, readingPositions, recents)
-    return feedVisibleVideoRequests(cards.indices.toList(), cards, watch)
+    if (cards.isEmpty()) return@coroutineScope emptyList()
+    val watch = startupWatchPresentation(cards, positions.await(), recents)
+    feedVisibleVideoRequests(cards.indices.toList(), cards, watch)
 }
 
 private suspend fun startupWatchPresentation(
     cards: List<Post>,
-    readingPositions: ReadingPositionRepository,
+    readingPositions: List<ReadingPosition>,
     recents: RecentsRepository,
 ): PostWatchPresentation {
     val ids = cards.mapTo(mutableSetOf()) { it.id }
-    val positions = readingPositions.snapshot().filter { it.postId in ids }
+    val positions = readingPositions.filter { it.postId in ids }
     val watch = postWatchPresentation(positions, emptyList())
     val needsHistory = cards.any { post ->
         val page = watch.positions[post.id]?.mediaNumber

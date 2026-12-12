@@ -153,7 +153,7 @@ class StartupFeedPrefetchTest {
             uiRestoreRepository = uiRestore,
             settingsRepository = settings,
             searchFirstPage = searchStore,
-            availableSources = setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU, SourceKey.GELBOORU, custom),
+            availableSources = { setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU, SourceKey.GELBOORU, custom) },
             readingPositions = positions,
             recents = recents,
         )
@@ -175,7 +175,7 @@ class StartupFeedPrefetchTest {
         uiRestore.setSearchScrollState(animatedKey, SearchScrollState(firstVisibleItemIndex = 1, firstVisibleItemOffsetPx = 0))
         searchStore.save(animatedKey, listOf(imagePost(0), videoPost(1), imagePost(2), videoPost(3), videoPost(4)))
         val animatedRequests = startupFirstScreenVideoRequests(
-            queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU), positions, recents,
+            queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU) }, positions, recents,
         )
         assertEquals(
             listOf("https://cdn.example/clip_1.mp4", "https://cdn.example/clip_3.mp4", "https://cdn.example/clip_4.mp4"),
@@ -185,7 +185,7 @@ class StartupFeedPrefetchTest {
         searchStore.save("stale-query-key", listOf(videoPost(0)))
         assertTrue(
             startupFirstScreenVideoRequests(
-                queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, custom), positions, recents,
+                queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO, custom) }, positions, recents,
             ).isEmpty(),
         )
 
@@ -193,7 +193,7 @@ class StartupFeedPrefetchTest {
         queries.upsertAppliedQueries(mapOf(modeKey(single.mode) to single, LAST_ACTIVE_QUERY_KEY to single))
         searchStore.save(searchExecutionKey(single, SearchSourceScope.Single(SourceKey.GELBOORU)), listOf(videoPost(10, source = SourceKey.GELBOORU)))
         val singleRequests = startupFirstScreenVideoRequests(
-            queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, SourceKey.GELBOORU), positions, recents,
+            queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO, SourceKey.GELBOORU) }, positions, recents,
         )
         assertEquals(listOf("https://cdn.example/clip_10.mp4"), singleRequests.map { it.location })
     }
@@ -221,7 +221,7 @@ class StartupFeedPrefetchTest {
             uiRestore.setFeedFabRestoreState(SEARCH_FEED_FAB_CONTEXT, fabState)
             assertTrue(
                 "Expected skip for $fabState",
-                startupFirstScreenVideoRequests(queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO), positions, recents).isEmpty(),
+                startupFirstScreenVideoRequests(queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO) }, positions, recents).isEmpty(),
             )
         }
     }
@@ -239,7 +239,7 @@ class StartupFeedPrefetchTest {
         listOf(TopLevelDestination.ForYou, TopLevelDestination.Library, TopLevelDestination.Series).forEach { destination ->
             uiRestore.setLastTab(destination.route)
             assertTrue(
-                startupFirstScreenVideoRequests(queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO), positions, recents).isEmpty(),
+                startupFirstScreenVideoRequests(queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO) }, positions, recents).isEmpty(),
             )
         }
     }
@@ -283,7 +283,7 @@ class StartupFeedPrefetchTest {
         val key = searchExecutionKey(query, SearchSourceScope.GlobalUnified)
         store.save(key, listOf(gallery))
         suspend fun selected() = startupFirstScreenVideoRequests(
-            InMemoryQueryRepository(), InMemoryUiRestoreRepository(), settings, store, setOf(source), positions, recents,
+            InMemoryQueryRepository(), InMemoryUiRestoreRepository(), settings, store, { setOf(source) }, positions, recents,
         ).map { it.location }
 
         assertEquals(listOf("https://cdn.example/clip_1.mp4"), selected())

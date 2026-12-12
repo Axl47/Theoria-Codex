@@ -765,18 +765,20 @@ internal class DefaultTheoriaAppContainer(
     ) {
         val app = appContext as? TheoriaApplication ?: return
         app.startupFeedPrefetch.schedule(durableStoreScope) {
-            settingsReady.await()
             uiRestoreReady.await()
-            imageKeyReady.await()
-            accountsReady.await().getOrThrow()
-            customSourceRuntime.awaitFirstBuild()
             prefetchStartupFeedVideos(
                 appContext = appContext,
                 queryRepository = queryRepository,
                 uiRestoreRepository = uiRestoreRepository,
                 settingsRepository = settingsRepository,
                 searchFirstPage = searchFirstPage,
-                availableSources = { sourceRegistry.availableSources() },
+                availableSources = {
+                    settingsReady.await()
+                    imageKeyReady.await()
+                    accountsReady.await().getOrThrow()
+                    customSourceRuntime.awaitFirstBuild()
+                    sourceRegistry.availableSources()
+                },
                 readingPositions = readingPositions,
                 recents = recentsRepository,
             )
