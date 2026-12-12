@@ -182,14 +182,14 @@ internal class RangeRecordingDataSource(
     private var total = UNKNOWN_SIZE
     private var partial = false
     private var validator: String? = null
-    private var wholeOnly = false
+    private var rangePolicy = 0L
 
     override fun open(dataSpec: DataSpec): Long {
         spec = dataSpec
         read = 0L
         val metadata = dataSpec.key?.let(cache::getContentMetadata)
         total = metadata?.let(ContentMetadata::getContentLength) ?: UNKNOWN_SIZE
-        wholeOnly = metadata?.get(RANGES_IGNORED_METADATA, 0L) == WHOLE_FILE_ONLY
+        rangePolicy = metadata?.get(RANGES_IGNORED_METADATA, 0L) ?: 0L
         validator = metadata?.get(VIDEO_VALIDATOR, "")?.takeIf(String::isNotEmpty)
         openNext()
         return when {
@@ -202,14 +202,14 @@ internal class RangeRecordingDataSource(
     private fun openNext() {
         val next = spec.subrange(read)
         val request = when {
-            wholeOnly -> next.buildUpon().setCustomData(WholeVideo).build()
+            rangePolicy != 0L -> next.buildUpon().setCustomData(WholeVideo).build()
             validator != null -> next.withAdditionalHeaders(mapOf("If-Range" to checkNotNull(validator)))
             else -> next
         }
         val opened = upstream.open(request)
         val answer = (upstream as? VideoChunkSource)?.range ?: nonHttpRange(next, opened)
         partial = answer.partial
-        val changedValidator = !wholeOnly && answer.length != 0L && validator != null && validator != answer.validator
+        val changedValidator = rangePolicy != WHOLE_FILE_ONLY && answer.length != 0L && validator != null && validator != answer.validator
         val changedLength = total != UNKNOWN_SIZE && answer.total != UNKNOWN_SIZE && total != answer.total
         val prematureEnd = answer.length == 0L && total != UNKNOWN_SIZE && next.position != total
         if (changedValidator || changedLength || prematureEnd) throw VideoChangedException()
@@ -218,11 +218,11 @@ internal class RangeRecordingDataSource(
             total = answer.total
             ContentMetadataMutations.setContentLength(mutations, total)
         }
-        if (!wholeOnly && answer.validator != null && validator == null) {
+        if (rangePolicy != WHOLE_FILE_ONLY && answer.validator != null && validator == null) {
             validator = answer.validator
             mutations.set(VIDEO_VALIDATOR, answer.validator)
         }
-        if (!wholeOnly && !partial && answer.length != 0L) mutations.set(RANGES_IGNORED_METADATA, 1L)
+        if (rangePolicy == 0L && !partial && answer.length != 0L) mutations.set(RANGES_IGNORED_METADATA, 1L)
         if (mutations.editedValues.isNotEmpty()) spec.key?.let { cache.applyContentMetadataMutations(it, mutations) }
     }
 

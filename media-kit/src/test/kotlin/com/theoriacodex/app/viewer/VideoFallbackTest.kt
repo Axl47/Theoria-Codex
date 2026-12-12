@@ -102,6 +102,15 @@ class VideoFallbackTest {
     }
 
     @Test
+    fun `after a shifted range the next cache gap asks for a whole file directly (ADR 0273)`() {
+        val source = source {
+            if (requests.last().header("Range") == null) ok() else partial("xxxx", "bytes 1-4/8")
+        }
+        assertEquals("abcdefgh", source.fetch())
+        assertEquals(listOf("bytes=0-3", null, null), requests.map { it.header("Range") })
+    }
+
+    @Test
     fun `a misplaced Viewer seek fills the cache once for later seeks (ADR 0273)`() {
         val source = source(bounded = false) {
             if (requests.last().header("Range") != null) partial("xxxx", "bytes 3-6/8") else ok()
