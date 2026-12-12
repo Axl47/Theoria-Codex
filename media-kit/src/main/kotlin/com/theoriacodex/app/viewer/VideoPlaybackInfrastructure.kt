@@ -92,9 +92,11 @@ private class FeedPreviewLoadControl : DefaultLoadControl(
     false,
     emptyMap(),
 ) {
-    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
-        (parameters.playWhenReady || parameters.bufferedDurationUs < FEED_PREVIEW_PLAYBACK_BUFFER_US) &&
-            super.shouldContinueLoading(parameters)
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+        val byBytes = super.shouldContinueLoading(parameters)
+        return (parameters.playWhenReady || parameters.bufferedDurationUs < FEED_PREVIEW_PLAYBACK_BUFFER_US) &&
+            (byBytes || parameters.bufferedDurationUs < FEED_PREVIEW_MIN_BUFFER_MS * 1_000L)
+    }
 }
 
 private class ViewerLoadControl : DefaultLoadControl(
