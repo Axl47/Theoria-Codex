@@ -1,5 +1,7 @@
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.app.media.feedPreviewMedia
+import com.theoriacodex.app.media.playbackLocation
 import com.theoriacodex.app.media.withVideoQuality
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.ImageRef
@@ -36,8 +38,17 @@ fun ImageRef.viewerPlayback(
         )
     }
     val selected = withVideoQuality(quality, metered, height)
-    val location = selected.localPath?.takeIf(String::isNotBlank) ?: selected.url?.takeIf(String::isNotBlank) ?: return null
+    val location = selected.playbackLocation() ?: return null
     return VideoPlaybackRequest(location, source.requestHeaders(), mime = selected.mime)
+}
+
+fun ImageRef.feedPreviewPlayback(
+    source: SourceKey,
+    metered: Boolean,
+): VideoPlaybackRequest? {
+    val selected = feedPreviewMedia(metered)
+    val location = selected.playbackLocation() ?: return null
+    return VideoPlaybackRequest(location, source.requestHeaders(), mime = feedPreviewMime(location, selected.mime))
 }
 
 fun ImageRef.viewerStream(streamLabel: String?): MediaStream? =

@@ -3,6 +3,7 @@ package com.theoriacodex.app.search
 import com.theoriacodex.app.media.feedPreviewLocation
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
+import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.data.repository.ReadingPosition
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.domain.model.ImageRef
@@ -38,9 +39,31 @@ class FeedVideoLookaheadWindowTest {
         )
         val post = post(video)
 
-        assertEquals(VideoPlaybackRequest(video.feedPreviewLocation(false)!!, SourceKey.GELBOORU.requestHeaders()), feedCardVideoRequest(post, PostWatchPresentation(), metered = false))
+        assertEquals(
+            VideoPlaybackRequest(video.feedPreviewLocation(false)!!, SourceKey.GELBOORU.requestHeaders(), mime = "video/mp4"),
+            feedCardVideoRequest(post, PostWatchPresentation(), metered = false),
+        )
         assertEquals(video.feedPreviewLocation(true), feedCardVideoRequest(post, PostWatchPresentation(), metered = true)?.location)
         assertNull(feedCardVideoRequest(post(ImageRef("https://cdn.example/still.jpg", null, "image/jpeg")), PostWatchPresentation(), metered = false))
+    }
+
+    @Test fun `look-ahead builds the same normalized request as feed cards including adaptive MIME (ADR 0268)`() {
+        val adaptive = ImageRef(
+            "https://cdn.example/live?id=7", null, "application/vnd.apple.mpegurl",
+            videoVariants = listOf(
+                VideoVariant("https://cdn.example/small", height = 360, mime = "VIDEO/WEBM"),
+                VideoVariant("https://cdn.example/live?id=7", height = 1080, mime = "application/vnd.apple.mpegurl"),
+            ),
+        )
+        val post = post(adaptive)
+
+        val unmetered = feedCardVideoRequest(post, PostWatchPresentation(), metered = false)
+        assertEquals(adaptive.feedPreviewPlayback(SourceKey.GELBOORU, metered = false), unmetered)
+        assertEquals("application/x-mpegURL", unmetered?.mime)
+        assertEquals(
+            adaptive.feedPreviewPlayback(SourceKey.GELBOORU, metered = true),
+            feedCardVideoRequest(post, PostWatchPresentation(), metered = true),
+        )
     }
 
     @Test fun `a gallery the user left on a later page looks ahead to the page its card shows (ADR 0263)`() {

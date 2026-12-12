@@ -88,9 +88,10 @@ class FeedPreviewPlayerPool(
         location: String,
         headers: Map<String, String>,
         paced: Boolean = true,
+        mime: String? = null,
     ): VideoPlayerLease {
         checkMainThread()
-        val playback = VideoPlaybackRequest(location, headers)
+        val playback = VideoPlaybackRequest(location, headers, mime = streamMimeType(mime))
         val slotLease = slots.acquire(playback)
         val player = slotLease.resource
         if (slotLease.requiresBinding || player.playerError != null) {

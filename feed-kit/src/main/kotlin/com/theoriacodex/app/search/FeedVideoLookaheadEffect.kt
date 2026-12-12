@@ -10,13 +10,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
-import com.theoriacodex.app.media.feedPreviewLocation
 import com.theoriacodex.app.media.isPixivUgoiraPost
-import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.app.ui.components.rememberLifecycleStarted
 import com.theoriacodex.app.viewer.FEED_VIDEO_LOOKAHEAD_CARDS
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
+import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.app.viewer.feedVideoLookahead
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -75,8 +74,7 @@ internal fun feedLookaheadIndices(
 internal fun feedCardVideoRequest(post: Post, watch: PostWatchPresentation, metered: Boolean): VideoPlaybackRequest? {
     if (isPixivUgoiraPost(post)) return null
     val preview = cardPreviewPost(post, watch.positions[post.id]?.mediaNumber, watch.watched[post.id]?.post)
-    val location = resolveCardVideoRef(preview)?.feedPreviewLocation(metered)?.takeIf(String::isNotBlank) ?: return null
-    return VideoPlaybackRequest(location, post.id.source.requestHeaders())
+    return resolveCardVideoRef(preview)?.feedPreviewPlayback(post.id.source, metered)
 }
 
 internal class FeedScrollDirection {

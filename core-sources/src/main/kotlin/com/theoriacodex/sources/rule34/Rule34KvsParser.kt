@@ -2,6 +2,7 @@ package com.theoriacodex.sources.rule34
 
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.sources.media.inferMimeFromUrl
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Document
 
@@ -58,8 +59,13 @@ internal fun Rule34KvsConfig.videoVariants(): List<com.theoriacodex.domain.model
                 )
             )
         }
-    return candidates.map { com.theoriacodex.domain.model.VideoVariant(it.url, it.score.takeIf { score -> score > 0 }) }
-        .distinctBy { it.url }
+    return candidates.map {
+        com.theoriacodex.domain.model.VideoVariant(
+            url = it.url,
+            height = it.score.takeIf { score -> score > 0 },
+            mime = inferMimeFromUrl(it.url) ?: "video/mp4",
+        )
+    }.distinctBy { it.url }
 }
 
 internal fun Rule34KvsConfig.previewImageUrl(): String? {
