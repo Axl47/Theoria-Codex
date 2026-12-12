@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.storage.sha256
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.io.File
@@ -48,7 +49,7 @@ class FileBackedCacheRepository(
     }
 
     override suspend fun cacheThumbnail(post: Post) {
-        cacheThumbnail(post, cacheKey(post.id))
+        cacheThumbnail(post, postCacheKey(post.id))
     }
 
     override suspend fun cacheNamedThumbnail(name: String, post: Post) {
@@ -82,7 +83,7 @@ class FileBackedCacheRepository(
             snapshotFlow.value = withContext(ioDispatcher) {
                 writeCachedEntry(
                     index = fullImages,
-                    key = cacheKey(post.id),
+                    key = postCacheKey(post.id),
                     localPath = fullImage.localPath,
                     fallbackUrl = fullImage.url,
                 )
@@ -137,9 +138,11 @@ class FileBackedCacheRepository(
     private fun hasUsableBytes(file: File): Boolean = file.isFile && file.canRead() && file.length() > 0
 
     private fun currentSnapshot() = CacheSnapshot(thumbnails.count, fullImages.count, thumbnails.bytes, fullImages.bytes)
-
-    private fun cacheKey(postId: PostId): String = "${postId.source.id}_${postId.sourcePostId}"
 }
+
+fun postCacheKey(id: PostId): String = "${id.source.id}:${id.sourcePostId}".toByteArray().sha256()
+
+fun postCacheReadKeys(id: PostId): List<String> = listOf(postCacheKey(id), "${id.source.id}_${id.sourcePostId}")
 
 private class CachedMediaDirectory(val directory: File) {
     private val entries = mutableMapOf<String, MutableMap<File, Long>>()
