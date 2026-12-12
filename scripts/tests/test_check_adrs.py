@@ -88,6 +88,41 @@ class CheckTest(RepositoryTest):
                           "Rename it here or move it to the file that now holds it."], self.problems())
 
 
+class NumberTest(RepositoryTest):
+    APPLIES = "- `core/src/a/Search.kt`: `SearchModel`"
+
+    def test_reports_two_records_sharing_a_number_naming_both(self) -> None:
+        self.record("0001-a.md", self.APPLIES)
+        self.record("0001-b.md", self.APPLIES)
+        self.assertEqual(
+            ["docs/adr/0001-a.md and docs/adr/0001-b.md share number 0001: "
+             "renumber the one this change adds to the highest number plus one (docs/adr/README.md)."],
+            self.problems(),
+        )
+
+    def test_accepts_a_grandfathered_pair_but_not_a_third_record_joining_it(self) -> None:
+        first, second = sorted(check_adrs.GRANDFATHERED_DUPLICATES)[:2]
+        self.record(first, self.APPLIES)
+        self.record(second, self.APPLIES)
+        self.assertEqual([], self.problems())
+        third = f"{first[:4]}-third.md"
+        self.record(third, self.APPLIES)
+        self.assertEqual(1, len(problems := self.problems()))
+        self.assertIn(f"share number {first[:4]}", problems[0])
+        for name in [first, second, third]:
+            self.assertIn(f"docs/adr/{name}", problems[0])
+
+    def test_reports_markdown_files_not_named_as_records(self) -> None:
+        self.record("0001-a.md", self.APPLIES)
+        for name in ["README.md", "template.md", "unguarded.txt", "0002-Upper.md", "2-short.md", "0003-trailing-.md"]:
+            self.write(f"docs/adr/{name}", "")
+        self.assertEqual(
+            [f"docs/adr/{name}: rename it NNNN-kebab-case-title.md; the check skips any other name (docs/adr/README.md)."
+             for name in ["0002-Upper.md", "0003-trailing-.md", "2-short.md"]],
+            self.problems(),
+        )
+
+
 KOTLIN_TEST = "core/src/test/a/SearchTest.kt"
 
 
