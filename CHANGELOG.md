@@ -57,6 +57,7 @@
 - Feed videos start sooner when you stop scrolling: once the videos on screen have loaded on fast Wi-Fi, the start of the next few videos in the direction you scroll downloads ahead, and newly visible cards attach and play as soon as the feed settles. Nothing downloads ahead on metered networks or while a fling is moving.
 - Videos in the feed and Viewer start sooner once their first bytes arrive.
 - On Wi-Fi, videos on the first screen of a restored Search feed start loading as the app opens, so their first frames appear sooner after a cold launch.
+- Feed videos start sooner after switching feeds or scrolling, and use less data.
 
 ### Fixed
 

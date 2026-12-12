@@ -111,6 +111,7 @@ internal class StreamMediaSourceFactory(
     private val dataSourceFactory: DataSource.Factory,
     private val audio: List<MediaTrack> = emptyList(),
     private val subtitles: List<MediaTrack> = emptyList(),
+    internal val continueLoadingCheckIntervalBytes: Int? = null,
 ) : MediaSource.Factory {
     private var drmSessionManagerProvider: DrmSessionManagerProvider? = null
     private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy? = null
@@ -165,7 +166,9 @@ internal class StreamMediaSourceFactory(
                 ProgressiveMediaExtractor.Factory {
                     HintedProgressiveMediaExtractor(mediaItem.localConfiguration?.mimeType)
                 },
-            )
+            ).apply {
+                continueLoadingCheckIntervalBytes?.let(::setContinueLoadingCheckIntervalBytes)
+            }
         }
         drmSessionManagerProvider?.let(factory::setDrmSessionManagerProvider)
         loadErrorHandlingPolicy?.let(factory::setLoadErrorHandlingPolicy)

@@ -723,6 +723,3 @@ private class AdoptingHttpDataSource(
         }
     }
 }
-
-private fun Map<String, List<String>>.headerValue(name: String): String? =
-    entries.firstOrNull { (header, _) -> header.equals(name, ignoreCase = true) }?.value?.firstOrNull()

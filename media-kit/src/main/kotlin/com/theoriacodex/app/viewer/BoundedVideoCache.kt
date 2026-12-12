@@ -18,6 +18,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 
 internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
+internal const val FEED_INITIAL_CACHE_CHUNK_BYTES = 1L * 1024L * 1024L
+internal const val FEED_CONTINUATION_CACHE_CHUNK_BYTES = 512L * 1024L
 
 private const val LENGTH_UNSET = C.LENGTH_UNSET.toLong()
 
@@ -26,6 +28,7 @@ internal const val RANGES_IGNORED_METADATA = "theoria-ranges-ignored"
 internal class BoundedLockCache(
     private val delegate: Cache,
     private val chunkBytes: Long = VIDEO_CACHE_CHUNK_BYTES,
+    private val initialChunkBytes: Long = chunkBytes,
 ) : Cache by delegate {
     override fun startReadWrite(key: String, position: Long, length: Long): CacheSpan =
         delegate.startReadWrite(key, position, boundedLength(key, position, length))
@@ -36,11 +39,12 @@ internal class BoundedLockCache(
     private fun boundedLength(key: String, position: Long, length: Long): Long {
         val metadata = delegate.getContentMetadata(key)
         if (metadata.get(RANGES_IGNORED_METADATA, 0L) != 0L) return length
+        val limit = if (position == 0L) initialChunkBytes else chunkBytes
         val contentLength = ContentMetadata.getContentLength(metadata)
-        if (contentLength == LENGTH_UNSET && length == LENGTH_UNSET) return chunkBytes
+        if (contentLength == LENGTH_UNSET && length == LENGTH_UNSET) return limit
         val toEnd = if (contentLength == LENGTH_UNSET) Long.MAX_VALUE else contentLength - position
         val remaining = minOf(toEnd, if (length == LENGTH_UNSET) Long.MAX_VALUE else length)
-        return if (remaining > chunkBytes) chunkBytes else length
+        return if (remaining > limit) limit else length
     }
 }
 
@@ -114,5 +118,5 @@ internal class RangeRecordingDataSource(
     }
 }
 
-private fun Map<String, List<String>>.headerValue(name: String): String? =
+internal fun Map<String, List<String>>.headerValue(name: String): String? =
     entries.firstOrNull { (header, _) -> header.equals(name, ignoreCase = true) }?.value?.firstOrNull()
