@@ -65,7 +65,7 @@ class CheckTest(RepositoryTest):
         self.record("0001-a.md", "- `core/src/a/Search.kt`, `Old.kt`: `SearchModel`")
         self.record("0002-b.md", "- `gradlew`")
         problems = self.problems({"core/src/a/Old.kt": "core/src/a/Find.kt"}, {"gradlew"})
-        self.assertEqual("  It moved to `core/src/a/Find.kt` in this change; point the record there.", problems[0].splitlines()[1])
+        self.assertEqual("  It moved to `core/src/a/Find.kt` in this change; point the line there.", problems[0].splitlines()[1])
         self.assertIn("`gradlew` does not exist", problems[1])
         self.assertIn("It was deleted in this change", problems[1])
 
