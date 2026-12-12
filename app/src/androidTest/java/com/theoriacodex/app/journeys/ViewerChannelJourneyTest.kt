@@ -39,8 +39,10 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         openRecentSearch(RECENT_SEARCH)
         val first = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV)[0].id))
         var feedPlayers = 0
-        waitFor("the grid's video card autoplays") {
-            first.isDisplayed() && feedPlayerCount().also { feedPlayers = it } > 0
+        skippingTheEmulatorDecoder(VideoSurface.FEED, since = 0) {
+            waitFor("the grid's video card autoplays") {
+                first.isDisplayed() && feedPlayerCount().also { feedPlayers = it } > 0
+            }
         }
         val viewerPlayers = viewerPlayerCount()
         activate(first)
