@@ -74,6 +74,7 @@ class MediaBufferingBenchmarkTest {
         warmUpVideo()
         resetServer()
         val surfaces = List(FEED_CARDS + 1) { BenchSurface() }
+        val window = infrastructure.feedWindow().apply { show() }
         val feed = onMain {
             clips.mapIndexed { index, clip ->
                 val lease = infrastructure.feedPreviewPlayerPool.acquire(clip, headers)
@@ -123,6 +124,7 @@ class MediaBufferingBenchmarkTest {
         }
         val cached = clips.map { infrastructure.cachedBytes(it, headers) }
         val returned = returnToFeed(clips, surfaces)
+        window.hide()
         surfaces.forEach(BenchSurface::close)
         val clip = end.path("/clip_1.mp4")
         val otherClipsAfterOpen = (2..FEED_CARDS).sumOf { index ->
