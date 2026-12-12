@@ -22,6 +22,8 @@ import com.theoriacodex.sources.common.parseEpochMs
 import com.theoriacodex.sources.common.parseHtml
 import com.theoriacodex.sources.common.parseJsonArray
 import com.theoriacodex.sources.common.parseXml
+import com.theoriacodex.sources.common.requireSitePageLink
+import com.theoriacodex.sources.common.sitePageLink
 import com.theoriacodex.domain.encoding.percentEncode
 import com.theoriacodex.sources.common.sourceCall
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -55,7 +57,7 @@ class Rule34PahealSourceAdapter(
             .filter(String::isNotBlank)
             .joinToString(" ")
 
-        val url = pageToken
+        val url = pageToken?.let { requireSitePageLink(it, RULE34PAHEAL_BASE_URL, PAHEAL_LABEL) }
             ?: if (normalizedQuery.isBlank()) {
                 "$RULE34PAHEAL_BASE_URL/post/list"
             } else {
@@ -145,7 +147,7 @@ class Rule34PahealSourceAdapter(
                     createdAtEpochMs = parseRfc1123EpochMs(item.selectFirst("pubDate")?.text()),
                 )
             }
-        val next = document.selectFirst("channel > atom|link[rel=next]")?.attr("abs:href")?.takeIf(String::isNotBlank)
+        val next = sitePageLink(document.selectFirst("channel > atom|link[rel=next]")?.attr("href"), RULE34PAHEAL_BASE_URL)
         return canonicalPostPage(items = items, nextPageToken = next)
     }
 
@@ -175,8 +177,8 @@ class Rule34PahealSourceAdapter(
         }
         val next = document.select("section#paginator a, section#Navigationleft a")
             .firstOrNull { link -> link.text().trim().equals("Next", ignoreCase = true) }
-            ?.attr("abs:href")
-            ?.takeIf(String::isNotBlank)
+            ?.attr("href")
+            .let { link -> sitePageLink(link, RULE34PAHEAL_BASE_URL) }
         return canonicalPostPage(items = posts, nextPageToken = next)
     }
 

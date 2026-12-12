@@ -25,6 +25,8 @@ import com.theoriacodex.sources.common.parseEpochMs
 import com.theoriacodex.sources.common.parseHtml
 import com.theoriacodex.sources.common.parseJsonObject
 import com.theoriacodex.sources.common.parseXml
+import com.theoriacodex.sources.common.requireSitePageLink
+import com.theoriacodex.sources.common.sitePageLink
 import com.theoriacodex.domain.encoding.percentEncode
 import com.theoriacodex.sources.common.sourceCall
 import com.theoriacodex.sources.common.stringValue
@@ -95,7 +97,7 @@ class KvsVideoSourceAdapter(
         val queryText = compileRule34VideoSearchText(query)
         if (queryText.isBlank()) return@sourceCall latestPage()
 
-        val url = pageToken ?: searchUrl(queryText)
+        val url = pageToken?.let { requireSitePageLink(it, baseUrl, baseUrl) } ?: searchUrl(queryText)
         val body = request(url)
         val document = parseHtml(body, baseUrl)
         canonicalPostPage(
@@ -218,10 +220,9 @@ class KvsVideoSourceAdapter(
     private fun searchUrl(queryText: String): String = "$baseUrl/search/${queryText.percentEncode()}/"
 
     private fun nextPageToken(document: Document, queryText: String): String? = when (site.paging) {
-        KvsPaging.DATA_BLOCK_NEXT ->
-            document.selectFirst("[data-block-next]")?.attr("data-block-next")?.trim()?.takeIf(String::isNotBlank)
+        KvsPaging.DATA_BLOCK_NEXT -> document.selectFirst("[data-block-next]")?.attr("data-block-next")
         KvsPaging.ASYNC_PAGER -> asyncPagerToken(document, queryText)
-    }
+    }.let { link -> sitePageLink(link, baseUrl) }
 
     private fun asyncPagerToken(document: Document, queryText: String): String? {
         val nextLink = document.selectFirst("div.pager.next a[data-parameters]") ?: return null
