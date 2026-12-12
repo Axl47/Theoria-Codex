@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicLong
 interface MediaTransport {
     val mediaProtocol: MediaProtocol?
     val openedConnection: Boolean
+    val joinedInFlight: Boolean get() = false
     val responseStatus: Int? get() = null
     val responseContentType: String? get() = null
 }
@@ -115,7 +116,11 @@ class MediaStartListener(
     private fun recordTransferStart(start: MediaStart, source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         val transport = source as? MediaTransport
         val path = when {
-            isNetwork -> if (transport?.openedConnection == false) MediaStartPath.WARM_CONNECTION else MediaStartPath.NETWORK
+            isNetwork -> when {
+                transport?.joinedInFlight == true -> MediaStartPath.JOINED
+                transport?.openedConnection == false -> MediaStartPath.WARM_CONNECTION
+                else -> MediaStartPath.NETWORK
+            }
             dataSpec.key?.let(prefetched) == true -> MediaStartPath.PREFETCH
             dataSpec.key != null -> MediaStartPath.CACHE
             else -> null

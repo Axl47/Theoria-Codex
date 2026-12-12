@@ -133,6 +133,8 @@ class VideoPlaybackInfrastructure(
         get() = viewerPlayers.value
     internal val hasActiveViewerPlayer: Boolean
         get() = viewerPlayers.isInitialized() && viewerPlayers.value.activePlayerCount() > 0
+    @Volatile
+    private var viewerStreamActive: Boolean = false
     private val videoClient = videoHttpClient(httpClient)
     private val warmer = VideoConnectionWarmer(videoClient)
     private val fileTailClient = fileTailOnly(videoClient)
@@ -140,14 +142,33 @@ class VideoPlaybackInfrastructure(
     private val speculative = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchedVideos = RecentKeys(PREFETCHED_VIDEOS_REMEMBERED)
     private val feedLoad = FeedPlaybackLoad()
+    private val cache = SimpleCache(
+        File(appContext.cacheDir, VIDEO_PLAYBACK_CACHE_DIRECTORY),
+        LeastRecentlyUsedCacheEvictor(VIDEO_PLAYBACK_CACHE_MAX_BYTES),
+        VideoCacheDatabaseProvider(appContext),
+    )
+    private val earlyHeads = EarlyVideoHeads(
+        client = prefetchHeadClient,
+        cache = cache,
+        scope = speculative,
+        allowSpeculative = { !viewerStreamActive && !appContext.isMediaNetworkMetered() },
+        meteredChanges = appContext.mediaNetworkMeteredChanges(),
+        onPrefetched = prefetchedVideos::add,
+        onHeadCached = { request, cacheKey ->
+            val spec = DataSpec.Builder()
+                .setUri(videoLocationToUri(request.location))
+                .setKey(cacheKey)
+                .setLength(FIRST_SCREEN_HEAD_BYTES)
+                .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
+                .build()
+            prefetchTrailingMovie(spec, request.headers, yieldToWriters = true)
+        },
+        warm = ::warmConnection,
+    )
     private val sharedFactories = SharedVideoFactories(
-        http = AbandoningHttpDataSourceFactory(videoClient),
+        http = AdoptingHttpDataSourceFactory(earlyHeads, AbandoningHttpDataSourceFactory(videoClient)),
         local = DefaultDataSource.Factory(appContext),
-        cache = SimpleCache(
-            File(appContext.cacheDir, VIDEO_PLAYBACK_CACHE_DIRECTORY),
-            LeastRecentlyUsedCacheEvictor(VIDEO_PLAYBACK_CACHE_MAX_BYTES),
-            VideoCacheDatabaseProvider(appContext),
-        ),
+        cache = cache,
     )
 
     private val lookahead = lazy {
@@ -164,9 +185,32 @@ class VideoPlaybackInfrastructure(
         get() = lookahead.value
 
     internal fun onViewerStreamAcquired() {
+        viewerStreamActive = true
+        earlyHeads.cancelAll()
         if (lookahead.isInitialized()) lookahead.value.stop()
         if (feedPlayers.isInitialized()) feedPlayers.value.stopForViewer()
     }
+
+    internal fun onViewerStreamReleased(activeCount: Int) {
+        viewerStreamActive = activeCount > 0
+    }
+
+    fun prefetchFirstScreen(requests: List<VideoPlaybackRequest>) {
+        earlyHeads.start(requests)
+    }
+
+    internal fun prefetchFirstScreen(requests: List<VideoPlaybackRequest>, maxBytes: Long) {
+        earlyHeads.start(requests, maxBytes)
+    }
+
+    internal fun cancelFirstScreenPrefetch() {
+        earlyHeads.cancelAll()
+    }
+
+    internal fun isEarlyHeadAdopted(request: VideoPlaybackRequest): Boolean =
+        earlyHeads.isAdopted(videoCacheKey(request.location, request.headers))
+
+    internal fun activeEarlySpeculativeCount(): Int = earlyHeads.activeSpeculativeCount()
 
     fun bind(
         request: VideoPlaybackRequest,
@@ -174,15 +218,7 @@ class VideoPlaybackInfrastructure(
         transfers: MediaStartListener.Transfers? = null,
     ): BoundVideoPlaybackRequest {
         val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
-        val upstream = requestScopedHttp(request.headers)
-        val playbackSources = if (cacheKey != null) {
-            videoCacheDataSourceFactory(
-                sharedFactories.cache, upstream, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
-                handOver = { key -> if (lookahead.isInitialized()) lookahead.value.handOver(key) else null },
-            )
-        } else {
-            DefaultDataSource.Factory(appContext, upstream)
-        }
+        val playbackSources = playbackDataSourceFactory(request, boundedLocks)
         val dataSourceFactory = transfers?.let { listener ->
             DataSource.Factory {
                 SniffingDataSource(playbackSources.createDataSource(), listener::capturingResponse, listener::noteResponse).apply { addTransferListener(listener) }
@@ -200,6 +236,25 @@ class VideoPlaybackInfrastructure(
             mediaSourceFactory = StreamMediaSourceFactory(dataSourceFactory, separateAudio, request.subtitles.filter { it.url.isNotBlank() }),
             mediaItem = mediaItem,
         )
+    }
+
+    internal fun playbackDataSourceFactory(
+        request: VideoPlaybackRequest,
+        boundedLocks: Boolean = false,
+    ): DataSource.Factory {
+        val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
+        val upstream = requestScopedHttp(request.headers)
+        return if (cacheKey != null) {
+            videoCacheDataSourceFactory(
+                sharedFactories.cache, upstream, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
+                handOver = { key ->
+                    earlyHeads.committingJob(key)
+                        ?: if (lookahead.isInitialized()) lookahead.value.handOver(key) else null
+                },
+            )
+        } else {
+            DefaultDataSource.Factory(appContext, upstream)
+        }
     }
 
     internal fun buildPlayer(profile: VideoPlaybackProfile, surface: MediaSurface, configure: ExoPlayer.Builder.() -> Unit = {}): ExoPlayer =
@@ -369,7 +424,7 @@ private fun readThrough(source: DataSource, spec: DataSpec) {
     }
 }
 
-private fun Cache.isFullyCached(key: String): Boolean {
+internal fun Cache.isFullyCached(key: String): Boolean {
     val length = ContentMetadata.getContentLength(getContentMetadata(key))
     return length > 0L && isCached(key, 0L, length)
 }

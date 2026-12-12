@@ -142,24 +142,20 @@ class SearchCoordinator(
                 ?.let { query -> modeKey(mode) to query }
         }.toMap()
         val lastApplied = queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first()
-            ?.takeIf { query -> isModeAvailable(query.mode) }
-        val restored = if (lastApplied != null) {
-            storedByMode[modeKey(lastApplied.mode)] ?: defaultQuery(lastApplied.mode)
-        } else {
-            storedByMode[modeKey(QueryMode.Unified)] ?: defaultQuery()
-        }
-        val sanitized = restored.normalizedForMode(restored.mode)
-        val sourceScope = SearchSourceScope.fromQuery(sanitized.query)
-        val key = searchExecutionKey(sanitized.query, sourceScope)
+        val target = selectRestoredSearchTarget(
+            lastApplied = lastApplied,
+            storedForMode = { mode -> storedByMode[modeKey(mode)] },
+            availableSources = availableSources.toSet(),
+        )
         return SearchInitialization(
-            query = sanitized.query,
-            sourceScope = sourceScope,
+            query = target.query,
+            sourceScope = target.sourceScope,
             appliedByMode = storedByMode,
             availableSources = availableSources,
-            hasExecutedSearch = storedByMode.containsKey(modeKey(sanitized.query.mode)) ||
-                uiRestoreRepository.getSearchScrollState(key) != null,
+            hasExecutedSearch = storedByMode.containsKey(modeKey(target.query.mode)) ||
+                uiRestoreRepository.getSearchScrollState(target.executionKey) != null,
             validationMessage = UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
-                .takeIf { sanitized.removedSourceOwnedTerms },
+                .takeIf { target.removedSourceOwnedTerms },
             runtime = settings.runtime,
             scopesBySource = searchScopesBySource(),
             exactTagSources = exactTagSources(),
@@ -632,8 +628,45 @@ class SearchCoordinator(
         return error.message.orEmpty().contains("PIXIV_UNKNOWN", ignoreCase = true)
     }
 
-    private fun isModeAvailable(mode: QueryMode): Boolean = when (mode) {
-        QueryMode.Unified -> true
-        is QueryMode.Source -> mode.source in registry.availableSources()
-    }
+    private fun isModeAvailable(mode: QueryMode): Boolean = isSearchModeAvailable(mode, registry.availableSources())
+}
+
+data class RestoredSearchTarget(
+    val query: Query,
+    val sourceScope: SearchSourceScope,
+    val executionKey: String,
+    val removedSourceOwnedTerms: Boolean,
+)
+
+suspend fun restoredSearchTarget(
+    queryRepository: QueryRepository,
+    availableSources: Set<SourceKey>,
+): RestoredSearchTarget {
+    val lastApplied = queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first()
+    val targetMode = lastApplied?.mode?.takeIf { isSearchModeAvailable(it, availableSources) } ?: QueryMode.Unified
+    val stored = queryRepository.observeAppliedQuery(modeKey(targetMode)).first()
+    return selectRestoredSearchTarget(lastApplied, { stored }, availableSources)
+}
+
+internal fun selectRestoredSearchTarget(
+    lastApplied: Query?,
+    storedForMode: (QueryMode) -> Query?,
+    availableSources: Set<SourceKey>,
+): RestoredSearchTarget {
+    val active = lastApplied?.takeIf { isSearchModeAvailable(it.mode, availableSources) }
+    val mode = active?.mode ?: QueryMode.Unified
+    val restored = storedForMode(mode)?.takeIf { isSearchModeAvailable(it.mode, availableSources) } ?: defaultQuery(mode)
+    val sanitized = restored.normalizedForMode(restored.mode)
+    val scope = SearchSourceScope.fromQuery(sanitized.query)
+    return RestoredSearchTarget(
+        query = sanitized.query,
+        sourceScope = scope,
+        executionKey = searchExecutionKey(sanitized.query, scope),
+        removedSourceOwnedTerms = sanitized.removedSourceOwnedTerms,
+    )
+}
+
+private fun isSearchModeAvailable(mode: QueryMode, availableSources: Set<SourceKey>): Boolean = when (mode) {
+    QueryMode.Unified -> true
+    is QueryMode.Source -> mode.source in availableSources
 }

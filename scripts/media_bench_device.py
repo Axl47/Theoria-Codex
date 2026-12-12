@@ -28,10 +28,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import statistics
 import struct
 import subprocess
 import sys
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +46,7 @@ DEBUG_PACKAGE = "com.theoriacodex.debug"
 BUFFERING_CLASS = "com.theoriacodex.app.viewer.MediaBufferingBenchmarkTest"
 STARTUP_CLASS = "com.theoriacodex.app.viewer.MediaStartupBenchmarkTest"
 STANDING_CLASS = "com.theoriacodex.app.viewer.FeedStandingStartBenchmarkTest"
+COLD_START_CLASS = "com.theoriacodex.app.viewer.FeedColdStartBenchmarkTest"
 PREFETCHED_ENTER_CLASS = "com.theoriacodex.app.viewer.FeedPrefetchedEnterBenchmarkTest"
 RUNNER = "com.theoriacodex.debug.test/androidx.test.runner.AndroidJUnitRunner"
 SCENARIO_CLASSES = {
@@ -52,11 +56,16 @@ SCENARIO_CLASSES = {
     **{name: STARTUP_CLASS for name in (
         "gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary", "mp4Faststart", "mp4TrailingMoov", "hlsDelayedHoster")},
     "feedStandingStart": STANDING_CLASS,
+    "feedSwitchStart": STANDING_CLASS,
+    "feedColdStart": COLD_START_CLASS,
     "feedPrefetchedEnter": PREFETCHED_ENTER_CLASS,
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
-OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart", "feedPrefetchedEnter")
-UI_SCENARIOS = ("feedStandingStart", "feedPrefetchedEnter")
+OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter")
+UI_SCENARIOS = ("feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter")
+EXTERNAL_SERVER_MEDIA = "/data/local/tmp/theoria-media-bench"
+FIRST_PAGE_CACHE_PATH = "cache/search_first_page.json"
+COLD_START_CARDS = 6
 GIF_STARTUP_SCENARIOS = ("gifSmallFirstFrame", "gifLargeFirstFrame", "gifOrdinary")
 STARTUP = MEDIA / "startup"
 GIF_TARGET_BYTES = 50_000_000
@@ -127,10 +136,56 @@ METRICS = {
     "feed_standing_last_frame_ms": ("ms", "first card placed until the last of the six shows its first frame"),
     "feed_standing_lease_ms": ("ms", "card placed until its player is on its PlayerView (activation wait plus lease), median"),
     "feed_standing_request_ms": ("ms", "card placed until its first request reaches the server, median"),
+    "feed_standing_first_byte_ms": ("ms", "card active until its first byte as the app's own timing records report it, median"),
     "feed_standing_recorded_ttff_ms": ("ms", "firstFrame of the same cards as the app's own timing records report it, median"),
+    "feed_standing_connections": ("count", "new TCP connections opened on the bench server for the standing screen"),
+    "feed_standing_warm_starts": ("count", "standing cards that reused an open connection (path WARM_CONNECTION)"),
+    "feed_standing_joined_starts": ("count", "standing cards that adopted an in-flight head fetch (path JOINED)"),
+    "feed_standing_prefetch_starts": ("count", "standing cards that started from prefetched cache bytes (path PREFETCH)"),
+    "feed_standing_cache_starts": ("count", "standing cards that started from disk cache (path CACHE)"),
+    "feed_standing_network_starts": ("count", "standing cards that opened a fresh connection (path NETWORK)"),
     "feed_standing_longest_frame_ms": ("ms", "longest main-thread frame interval from setContent until 1 s after the last first frame"),
     "feed_standing_slow_frames": ("count", "frame intervals over twice the median interval in that window"),
     "feed_standing_rebuffering": ("count", "cards rebuffering 1 s after the last first frame; each must resume playing"),
+    "feed_switch_ttff_ms": ("ms", "second feed opened in a running app on the same host: card placed to first frame, median"),
+    "feed_switch_last_frame_ms": ("ms", "second feed: first card placed until the last of the six shows its first frame"),
+    "feed_switch_lease_ms": ("ms", "second feed: card placed until its player is on its PlayerView, median"),
+    "feed_switch_request_ms": ("ms", "second feed: card placed until its first request reaches the server, median"),
+    "feed_switch_first_byte_ms": ("ms", "second feed: card active until its first byte as the app's timing records report it, median"),
+    "feed_switch_recorded_ttff_ms": ("ms", "second feed: firstFrame as the app's timing records report it, median"),
+    "feed_switch_connections": ("count", "new TCP connections opened for the second feed"),
+    "feed_switch_warm_starts": ("count", "second-feed cards that reused an open connection (path WARM_CONNECTION)"),
+    "feed_switch_joined_starts": ("count", "second-feed cards that adopted an in-flight head fetch (path JOINED)"),
+    "feed_switch_prefetch_starts": ("count", "second-feed cards that started from prefetched cache bytes (path PREFETCH)"),
+    "feed_switch_cache_starts": ("count", "second-feed cards that started from disk cache (path CACHE)"),
+    "feed_switch_network_starts": ("count", "second-feed cards that opened a fresh connection (path NETWORK)"),
+    "feed_switch_longest_frame_ms": ("ms", "second feed: longest main-thread frame interval"),
+    "feed_switch_slow_frames": ("count", "second feed: slow frames"),
+    "feed_switch_rebuffering": ("count", "second feed: cards rebuffering 1 s after last first frame"),
+    "feed_cold_first_byte_ms": ("ms", "cold process start into restored 6-video feed: card active to first byte (MediaTimings), median"),
+    "feed_cold_recorded_ttff_ms": ("ms", "cold process start: card active to first frame (MediaTimings), median"),
+    "feed_cold_ttff_ms": ("ms", "cold process start: card placed to first frame, median"),
+    "feed_cold_last_frame_ms": ("ms", "cold process start: first card placed to last of six first frames"),
+    "feed_cold_lease_ms": ("ms", "cold process start: card placed to PlayerView attach, median"),
+    "feed_cold_request_ms": ("ms", "cold process start: card placed to first request reaching server, median"),
+    "feed_cold_process_to_oncreate_ms": ("ms", "cold process start: Process.getStartElapsedRealtime to Application.onCreate"),
+    "feed_cold_process_to_container_ms": ("ms", "cold process start: process start to ApplicationDataState.Ready"),
+    "feed_cold_process_to_route_init_ms": ("ms", "cold process start: process start to SearchCoordinator.initializeRoute done"),
+    "feed_cold_process_to_posts_ms": ("ms", "cold process start: process start to FirstPageStore restored posts loaded"),
+    "feed_cold_process_to_placed_ms": ("ms", "cold process start: process start to card placed, median"),
+    "feed_cold_process_to_active_ms": ("ms", "cold process start: process start to card active, median"),
+    "feed_cold_process_to_first_byte_ms": ("ms", "cold process start: process start to first byte, median"),
+    "feed_cold_process_to_first_frame_ms": ("ms", "cold process start: process start to first frame, median"),
+    "feed_cold_process_to_last_frame_ms": ("ms", "cold process start: process start to sixth card first frame"),
+    "feed_cold_connections": ("count", "cold process start: new TCP connections opened on the external bench server"),
+    "feed_cold_warm_starts": ("count", "cold process start: cards with path WARM_CONNECTION"),
+    "feed_cold_joined_starts": ("count", "cold process start: cards that adopted an in-flight head fetch (path JOINED)"),
+    "feed_cold_prefetch_starts": ("count", "cold process start: cards with path PREFETCH"),
+    "feed_cold_cache_starts": ("count", "cold process start: cards with path CACHE"),
+    "feed_cold_network_starts": ("count", "cold process start: cards with path NETWORK"),
+    "feed_cold_longest_frame_ms": ("ms", "cold process start: longest main-thread frame interval"),
+    "feed_cold_slow_frames": ("count", "cold process start: slow frames"),
+    "feed_cold_rebuffering": ("count", "cold process start: cards rebuffering 1 s after last first frame"),
     "feed_prefetched_enter_ttff_ms": ("ms", "real Compose feed grid scrolling onto prefetched 1080p cards: card placed to first frame, median (slower of two on a 2-column grid)"),
     "feed_prefetched_enter_active_ttff_ms": ("ms", "real Compose feed grid scrolling onto prefetched 1080p cards: card active to first frame, median (slower of two on a 2-column grid)"),
     "feed_prefetched_enter_scroll_ttff_ms": ("ms", "real Compose feed grid scroll start to entering cards' first frame, median (slower of two on a 2-column grid)"),
@@ -410,7 +465,10 @@ def push_media(serial: str) -> None:
     files = sorted(path for path in MEDIA.rglob("*") if path.is_file())
     manifest = "\n".join(f"{path.relative_to(MEDIA)} {path.stat().st_size}" for path in files)
     remote = subprocess.run(
-        ["adb", "-s", serial, "shell", f"run-as {DEBUG_PACKAGE} cat {DEVICE_MEDIA}/manifest.txt"],
+        [
+            "adb", "-s", serial, "shell",
+            f"run-as {DEBUG_PACKAGE} sh -c 'test -f {DEVICE_MEDIA}/clip_1.mp4 && cat {DEVICE_MEDIA}/manifest.txt'",
+        ],
         text=True, capture_output=True,
     ).stdout.strip()
     if remote == manifest:
@@ -426,9 +484,175 @@ def push_media(serial: str) -> None:
     (MEDIA / "manifest.txt").unlink()
 
 
-def instrument(serial: str, scenario: str, args: argparse.Namespace, variant_extras: dict[str, str]) -> dict:
+def push_cold_media(serial: str) -> None:
+    """Copy the 6 fixture MP4 clips into /data/local/tmp for the standalone cold-start server."""
+    files = [MEDIA / f"clip_{index}.mp4" for index in range(1, COLD_START_CARDS + 1)]
+    manifest = "\n".join(f"{path.name} {path.stat().st_size}" for path in files)
+    remote = subprocess.run(
+        ["adb", "-s", serial, "shell", f"cat {EXTERNAL_SERVER_MEDIA}/manifest.txt 2>/dev/null"],
+        text=True, capture_output=True,
+    ).stdout.strip()
+    if remote == manifest:
+        return
+    adb(serial, "shell", f"rm -rf {EXTERNAL_SERVER_MEDIA} && mkdir -p {EXTERNAL_SERVER_MEDIA}")
+    for path in files:
+        adb(serial, "push", str(path), f"{EXTERNAL_SERVER_MEDIA}/{path.name}")
+    subprocess.run(
+        ["adb", "-s", serial, "shell", f"cat > {EXTERNAL_SERVER_MEDIA}/manifest.txt"],
+        input=manifest + "\n", text=True, check=True,
+    )
+
+
+def package_apk_path(serial: str, package: str) -> str:
+    output = adb(serial, "shell", "pm", "path", package, capture=True)
+    for line in output.splitlines():
+        if line.startswith("package:"):
+            return line.removeprefix("package:").strip()
+    raise RuntimeError(f"Could not find installed APK path for {package}")
+
+
+def cold_first_page_payload(media_url: str, cold_key: str, nonce: str, source: str = "RULE34VIDEO") -> bytes:
+    posts = []
+    for index in range(1, COLD_START_CARDS + 1):
+        url = f"{media_url}/clip_{index}.mp4?run={nonce}"
+        posts.append({
+            "source": source,
+            "sourcePostId": f"cold_{index}",
+            "previewMime": "image/jpeg",
+            "fullUrl": url,
+            "fullMime": "video/mp4",
+            "width": 1920,
+            "height": 1080,
+            "canonicalTags": ["benchmark"],
+            "rawTags": ["benchmark"],
+            "authorName": "Offline fixture",
+            "createdAtEpochMs": 0,
+            "media": [{"url": url, "mime": "video/mp4"}],
+            "mediaCount": 1,
+            "isVideo": True,
+            "schemaVersion": 1,
+        })
+    return json.dumps({"version": 2, "key": cold_key, "posts": posts}).encode("utf-8")
+
+
+@contextmanager
+def cold_start_environment(
+    serial: str,
+    args: argparse.Namespace,
+    variant_extras: dict[str, str],
+    cold_target: dict[str, str],
+):
+    push_cold_media(serial)
+    app_apk = package_apk_path(serial, DEBUG_PACKAGE)
+    test_apk = package_apk_path(serial, f"{DEBUG_PACKAGE}.test")
+    ranges = variant_extras.get("mediaBenchRanges", "true")
+    server_cmd = (
+        f"CLASSPATH={app_apk}:{test_apk} app_process64 / com.theoriacodex.app.viewer.BenchMediaServerMain "
+        f"--root {EXTERNAL_SERVER_MEDIA} --rate-mbps {args.rate_mbps} --ttfb-ms {args.ttfb_ms} "
+        f"--connect-ms {args.connect_ms} --connection-mbps {args.connection_mbps} --ranges {ranges}"
+    )
+    probe = subprocess.run(
+        [
+            "adb", "-s", serial, "shell",
+            f"run-as {DEBUG_PACKAGE} sh -c 'if [ -f {FIRST_PAGE_CACHE_PATH} ]; then echo PRESENT; else echo ABSENT; fi'",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    status = probe.stdout.strip()
+    if status not in ("PRESENT", "ABSENT"):
+        raise RuntimeError(f"Could not inspect {FIRST_PAGE_CACHE_PATH}: {probe.stdout!r} {probe.stderr!r}")
+    had_first_page = status == "PRESENT"
+    if had_first_page:
+        existing = subprocess.run(
+            ["adb", "-s", serial, "exec-out", "run-as", DEBUG_PACKAGE, "cat", FIRST_PAGE_CACHE_PATH],
+            capture_output=True,
+            check=True,
+        )
+        saved_first_page = existing.stdout
+    else:
+        saved_first_page = b""
+    server_proc = subprocess.Popen(
+        ["adb", "-s", serial, "shell", server_cmd],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    media_url = ""
+    control_url = ""
+    try:
+        assert server_proc.stdout is not None
+        ready_line = ""
+        server_logs: list[str] = []
+        for line in server_proc.stdout:
+            if line.startswith("READY "):
+                ready_line = line.strip()
+                break
+            server_logs.append(line.rstrip())
+        if not ready_line:
+            raise RuntimeError("BenchMediaServerMain exited before printing READY:\n" + "\n".join(server_logs[-20:]))
+        _, media_url, control_url = ready_line.split(" ", 2)
+        nonce = uuid.uuid4().hex[:8]
+        cold_key = cold_target.get("executionKey") or f"bench:cold-start:{nonce}"
+        cold_source = cold_target.get("source") or "RULE34VIDEO"
+        payload = cold_first_page_payload(media_url, cold_key, nonce, cold_source)
+        subprocess.run(
+            ["adb", "-s", serial, "exec-in", "run-as", DEBUG_PACKAGE, "sh", "-c", f"cat > {FIRST_PAGE_CACHE_PATH}"],
+            input=payload,
+            check=True,
+        )
+        adb(serial, "shell", "am", "force-stop", DEBUG_PACKAGE)
+        yield {"mediaBenchServerUrl": media_url, "mediaBenchControlUrl": control_url, "mediaBenchColdKey": cold_key}
+    finally:
+        if had_first_page:
+            restored = subprocess.run(
+                ["adb", "-s", serial, "exec-in", "run-as", DEBUG_PACKAGE, "sh", "-c", f"cat > {FIRST_PAGE_CACHE_PATH}"],
+                input=saved_first_page,
+                check=False,
+            )
+            if restored.returncode != 0:
+                print(f"warning: failed to restore {FIRST_PAGE_CACHE_PATH} (rc={restored.returncode})", file=sys.stderr)
+        else:
+            removed = subprocess.run(
+                ["adb", "-s", serial, "shell", f"run-as {DEBUG_PACKAGE} rm -f {FIRST_PAGE_CACHE_PATH}"],
+                check=False,
+            )
+            if removed.returncode != 0:
+                print(f"warning: failed to remove temporary {FIRST_PAGE_CACHE_PATH} (rc={removed.returncode})", file=sys.stderr)
+        if control_url:
+            port = control_url.rsplit(":", 1)[-1]
+            subprocess.run(
+                ["adb", "-s", serial, "shell",
+                 f"printf 'POST /shutdown HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n' | toybox nc 127.0.0.1 {port}"],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        server_proc.terminate()
+        try:
+            server_proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            server_proc.kill()
+        subprocess.run(["adb", "-s", serial, "shell", "pkill -f '[B]enchMediaServerMain'"], capture_output=True, check=False)
+
+
+def instrument(
+    serial: str,
+    scenario: str,
+    args: argparse.Namespace,
+    variant_extras: dict[str, str],
+    cold_target: dict[str, str] | None = None,
+) -> dict:
+    if scenario == "feedColdStart":
+        with cold_start_environment(serial, args, variant_extras, cold_target or {}) as cold_extras:
+            return run_instrument(serial, scenario, args, {**variant_extras, **cold_extras})
+    return run_instrument(serial, scenario, args, variant_extras)
+
+
+def run_instrument(serial: str, scenario: str, args: argparse.Namespace, variant_extras: dict[str, str]) -> dict:
     extras = ["-e", "mediaBenchSwipeWatchMs", str(args.swipe_watch_ms)] if args.swipe_watch_ms is not None else []
-    extras += [item for key, value in variant_extras.items() for item in ("-e", key, value)]
+    extras += [item for key, value in variant_extras.items() for item in ("-e", key, shlex.quote(value))]
     command = [
         "shell", "am", "instrument", "-w", "-r",
         "-e", "class", f"{SCENARIO_CLASSES[scenario]}#{scenario}",
@@ -498,6 +722,59 @@ def git_head() -> str:
     return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True, capture_output=True).stdout.strip()
 
 
+def set_cold_start_tab(serial: str, target_tab: str, extras: dict[str, str] | None = None) -> dict[str, str]:
+    extra_args = [item for key, value in (extras or {}).items() for item in ("-e", key, shlex.quote(value))]
+    result = subprocess.run(
+        [
+            "adb", "-s", serial, "shell", "am", "instrument", "-w", "-r",
+            "-e", "class", f"{COLD_START_CLASS}#prepareSearchTab",
+            "-e", "mediaBench", "true",
+            "-e", "mediaBenchTargetTab", shlex.quote(target_tab),
+            *extra_args,
+            RUNNER,
+        ],
+        text=True,
+        capture_output=True,
+    )
+    payloads = [line[len(STATUS_PREFIX):] for line in result.stdout.splitlines() if line.startswith(STATUS_PREFIX)]
+    if not payloads:
+        tail = "\n".join((result.stdout + "\n" + result.stderr).splitlines()[-30:])
+        raise RuntimeError(f"prepareSearchTab ({target_tab}) reported no result:\n{tail}")
+    metrics = json.loads(payloads[-1]).get("metrics", {})
+    return {k: str(v) for k, v in metrics.items() if v is not None}
+
+
+@contextmanager
+def search_tab_for_cold_start(serial: str, enabled: bool):
+    if not enabled:
+        yield {}
+        return
+    info = set_cold_start_tab(serial, "search")
+    restore_extras: dict[str, str] = {}
+    if info.get("previousTabPresent") == "True" and info.get("previousTab") and info["previousTab"] != "search":
+        restore_extras["mediaBenchRestoreTab"] = info["previousTab"]
+    if info.get("executionKey"):
+        restore_extras["mediaBenchRestoreScrollKey"] = info["executionKey"]
+    if "previousScrollIndex" in info and "previousScrollOffset" in info:
+        restore_extras["mediaBenchRestoreScrollIndex"] = info["previousScrollIndex"]
+        restore_extras["mediaBenchRestoreScrollOffset"] = info["previousScrollOffset"]
+    if info.get("previousFab"):
+        restore_extras["mediaBenchRestoreFab"] = info["previousFab"]
+    if info.get("previousLastQuery"):
+        restore_extras["mediaBenchRestoreLastQuery"] = info["previousLastQuery"]
+    if info.get("previousModeKey") and info.get("previousModeQuery"):
+        restore_extras["mediaBenchRestoreModeKey"] = info["previousModeKey"]
+        restore_extras["mediaBenchRestoreModeQuery"] = info["previousModeQuery"]
+    try:
+        yield info
+    finally:
+        if restore_extras:
+            try:
+                set_cold_start_tab(serial, "__restore__", restore_extras)
+            except Exception as error:
+                print(f"warning: failed to restore cold-start UI state: {error}", file=sys.stderr)
+
+
 def command_run(args: argparse.Namespace) -> None:
     generate_media()
     if not args.skip_build:
@@ -514,17 +791,18 @@ def command_run(args: argparse.Namespace) -> None:
         install(args.serial, next(iter(variants.values()), None))
     push_media(args.serial)
     samples = {name: {scenario: [] for scenario in args.scenarios} for name in variants or {"current": None}}
-    for run_index in range(1, args.runs + 1):
-        # The phone warms through a run, so whichever variant goes second is a little slower: swap every run.
-        order = list(samples) if run_index % 2 else list(reversed(samples))
-        for name in order:
-            if name in variants:
-                install(args.serial, variants[name])
-            for scenario in args.scenarios:
-                result = instrument(args.serial, scenario, args, variant_extras[name])
-                samples[name][scenario].append(result["metrics"])
-                printable = {k: v for k, v in result["metrics"].items() if k not in ("server", "diagnostics")}
-                print(f"run {run_index} {name} {scenario}: {json.dumps(printable)}", flush=True)
+    with search_tab_for_cold_start(args.serial, "feedColdStart" in args.scenarios) as cold_target:
+        for run_index in range(1, args.runs + 1):
+            # The phone warms through a run, so whichever variant goes second is a little slower: swap every run.
+            order = list(samples) if run_index % 2 else list(reversed(samples))
+            for name in order:
+                if name in variants:
+                    install(args.serial, variants[name])
+                for scenario in args.scenarios:
+                    result = instrument(args.serial, scenario, args, variant_extras[name], cold_target)
+                    samples[name][scenario].append(result["metrics"])
+                    printable = {k: v for k, v in result["metrics"].items() if k not in ("server", "diagnostics")}
+                    print(f"run {run_index} {name} {scenario}: {json.dumps(printable)}", flush=True)
     for name, variant_samples in samples.items():
         out = ROOT / "build" / "media-bench" / args.label / ("" if name == "current" else name)
         out.mkdir(parents=True, exist_ok=True)

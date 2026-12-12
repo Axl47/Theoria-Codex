@@ -70,6 +70,10 @@ internal class BenchMediaServer(
         }
     }
 
+    fun timelines(sinceMs: Long): JSONObject = JSONObject().apply {
+        responses.keys.sorted().forEach { path -> put(path, timeline(path, sinceMs)) }
+    }
+
     fun snapshot(): JSONObject = JSONObject().apply {
         responses.forEach { (path, list) ->
             val sent = list.sumOf { it.sent.get() }
@@ -89,38 +93,42 @@ internal class BenchMediaServer(
         acceptor.join(CLOSE_TIMEOUT_MS)
     }
 
-    private fun serve(socket: Socket) = socket.use {
-        val input = BufferedInputStream(socket.getInputStream())
-        val output = socket.getOutputStream()
-        val connectionBucket = connectionBytesPerSecond.takeIf { it > 0 }?.let(::TokenBucket)
-        try {
-            connections.incrementAndGet()
-            if (connectMs > 0) Thread.sleep(connectMs)
-            while (true) {
-                val request = readRequest(input) ?: return
-                respond(request, output, connectionBucket)
+    private fun serve(socket: Socket) {
+        socket.use {
+            val input = BufferedInputStream(socket.getInputStream())
+            val output = socket.getOutputStream()
+            val connectionBucket = connectionBytesPerSecond.takeIf { it > 0 }?.let(::TokenBucket)
+            try {
+                connections.incrementAndGet()
+                if (connectMs > 0) Thread.sleep(connectMs)
+                while (true) {
+                    val request = readRequest(input) ?: return
+                    if (!respond(request, output, connectionBucket)) return
+                }
+            } catch (_: IOException) {
+            } catch (_: InterruptedException) {
             }
-        } catch (_: IOException) {
-        } catch (_: InterruptedException) {
         }
     }
 
-    private fun respond(request: Request, output: OutputStream, connectionBucket: TokenBucket?) {
+    private fun respond(request: Request, output: OutputStream, connectionBucket: TokenBucket?): Boolean {
         val path = request.target.substringBefore('?')
+        val keepAlive = !request.headers["connection"].equals("close", ignoreCase = true)
         val file = File(root, path.removePrefix("/")).canonicalFile
+        Thread.sleep(ttfbMs)
+        held.await()
         if (!file.path.startsWith(root.canonicalPath) || !file.isFile) {
             output.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
-            return
+            output.flush()
+            return keepAlive
         }
         val size = file.length()
         val etag = "\"$size-${file.lastModified()}\""
-        Thread.sleep(ttfbMs)
-        held.await()
         if (request.headers["if-none-match"] == etag) {
             responses.getOrPut(path) { CopyOnWriteArrayList() } += Response(0L, notModified = true)
             output.write("HTTP/1.1 304 Not Modified\r\nETag: $etag\r\nContent-Length: 0\r\n\r\n".toByteArray())
             output.flush()
-            return
+            return keepAlive
         }
         val range = request.headers["range"]?.takeIf { ranges }?.let { parseRange(it, size) }
         val start = range?.first ?: 0L
@@ -139,6 +147,11 @@ internal class BenchMediaServer(
         }
         output.write(header.toByteArray())
         val response = Response(start).also { responses.getOrPut(path) { CopyOnWriteArrayList() } += it }
+        if (request.method.equals("HEAD", ignoreCase = true)) {
+            output.flush()
+            response.endedAtMs = SystemClock.elapsedRealtime()
+            return keepAlive
+        }
         try {
             RandomAccessFile(file, "r").use { handle ->
                 handle.seek(start)
@@ -158,9 +171,10 @@ internal class BenchMediaServer(
         } finally {
             response.endedAtMs = SystemClock.elapsedRealtime()
         }
+        return keepAlive
     }
 
-    private class Request(val target: String, val headers: Map<String, String>)
+    private class Request(val method: String, val target: String, val headers: Map<String, String>)
 
     private class Response(val start: Long, val notModified: Boolean = false) {
         val sent = AtomicLong()
@@ -219,7 +233,8 @@ internal class BenchMediaServer(
                 val colon = line.indexOf(':')
                 if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
             }
-            return Request(requestLine.split(' ').getOrElse(1) { "/" }, headers)
+            val parts = requestLine.split(' ')
+            return Request(parts.getOrElse(0) { "GET" }, parts.getOrElse(1) { "/" }, headers)
         }
 
         private fun readLine(input: InputStream): String? {
