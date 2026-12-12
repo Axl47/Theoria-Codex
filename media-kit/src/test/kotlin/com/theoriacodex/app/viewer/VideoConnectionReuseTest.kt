@@ -128,7 +128,7 @@ class VideoConnectionReuseTest {
 
     @Test
     fun `a paused feed chunk finishes draining while idle, returns its connection to the pool, preserves metadata, and delivers exact remaining bytes on resume (ADR 0270)`() {
-        val clipA = ByteArray(640 * 1024) { ((it * 13) xor (it ushr 6)).toByte() }
+        val clipA = ByteArray(FEED_MAX_CACHE_CHUNK_BYTES.toInt()) { ((it * 13) xor (it ushr 6)).toByte() }
         val clipC = ByteArray(128 * 1024) { ((it * 7) xor (it ushr 4)).toByte() }
         val server = server(
             mapOf(
@@ -145,12 +145,12 @@ class VideoConnectionReuseTest {
         val client = videoHttpClient(OkHttpClient())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 25L)
-        val rawFactory = IdleCompletingHttpDataSourceFactory(client, drainer, maxChunkBytes = FEED_INITIAL_CACHE_CHUNK_BYTES)
+        val rawFactory = IdleCompletingHttpDataSourceFactory(client, drainer)
         val rawSource = rawFactory.createDataSource()
         rawSource.addTransferListener(countingEndListener(transferEnds))
         val rawCollected = ByteArrayOutputStream()
         try {
-            rawSource.open(spec(reqA.location, 0L, 512 * 1024L))
+            rawSource.open(spec(reqA.location, 0L, FEED_MAX_CACHE_CHUNK_BYTES))
             val buf = ByteArray(16 * 1024)
             readExact(rawSource, buf, 64 * 1024, rawCollected)
             until { transferEnds.get() == 1 }
@@ -177,7 +177,7 @@ class VideoConnectionReuseTest {
             rawSource.close()
             scope.cancel()
         }
-        assertTrue(rawCollected.toByteArray().contentEquals(clipA.copyOf(512 * 1024)))
+        assertTrue(rawCollected.toByteArray().contentEquals(clipA))
 
         val sourceA = infrastructure.playbackDataSourceFactory(reqA, boundedLocks = true).createDataSource()
         val collected = ByteArrayOutputStream()
@@ -369,12 +369,14 @@ class VideoConnectionReuseTest {
     }
 
     @Test
-    fun `feed cards use a 1 MiB initial cache chunk, 512 KiB continuation chunks, and a 512 KiB load-check interval (ADR 0270)`() {
-        val server = server(mapOf("/multi.mp4" to FixtureRoute.Body(largeClip)))
+    fun `feed ranges grow to 4 MiB while load checks stay at 512 KiB (ADR 0270, 0272)`() {
+        val mib = 1024 * 1024
+        val multiChunkClip = largeClip.copyOf(9 * mib)
+        val server = server(mapOf("/multi.mp4" to FixtureRoute.Body(multiChunkClip)))
         val clip = VideoPlaybackRequest("${server.base}/multi.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         val feedBound = infrastructure.bind(clip, boundedLocks = true).mediaSourceFactory as StreamMediaSourceFactory
         val viewerBound = infrastructure.bind(clip, boundedLocks = false).mediaSourceFactory as StreamMediaSourceFactory
-        assertEquals(FEED_CONTINUATION_CACHE_CHUNK_BYTES.toInt(), feedBound.continueLoadingCheckIntervalBytes)
+        assertEquals(512 * 1024, feedBound.continueLoadingCheckIntervalBytes)
         assertNull(viewerBound.continueLoadingCheckIntervalBytes)
 
         val source = infrastructure.playbackDataSourceFactory(clip, boundedLocks = true).createDataSource()
@@ -391,27 +393,29 @@ class VideoConnectionReuseTest {
             source.close()
         }
 
-        assertEquals(largeClip.size, out.size())
-        assertTrue(out.toByteArray().contentEquals(largeClip))
+        assertEquals(multiChunkClip.size, out.size())
+        assertTrue(out.toByteArray().contentEquals(multiChunkClip))
         assertEquals(1, server.connections.get())
         assertEquals(
             listOf(
-                "bytes=0-${FEED_INITIAL_CACHE_CHUNK_BYTES - 1}",
-                "bytes=$FEED_INITIAL_CACHE_CHUNK_BYTES-${FEED_INITIAL_CACHE_CHUNK_BYTES + FEED_CONTINUATION_CACHE_CHUNK_BYTES - 1}",
-                "bytes=${FEED_INITIAL_CACHE_CHUNK_BYTES + FEED_CONTINUATION_CACHE_CHUNK_BYTES}-",
+                "bytes=0-${mib - 1}",
+                "bytes=$mib-${2 * mib - 1}",
+                "bytes=${2 * mib}-${4 * mib - 1}",
+                "bytes=${4 * mib}-${8 * mib - 1}",
+                "bytes=${8 * mib}-",
             ),
             server.ranges,
         )
     }
 
     @Test
-    fun `paused feed previews prepare to the playback threshold then stop refilling, coast with hysteresis, and play HLS previews cleanly (ADR 0270)`() {
+    fun `feed previews load until playback can start or resume even at the byte target and coast once ready (ADR 0270, 0272)`() {
         val control = VideoLoadControlFactory.create(VideoPlaybackProfile.FEED_PREVIEW)
         control.onPrepared(PlayerId.UNSET)
         val timeline = SinglePeriodTimeline(10_000_000L, true, false, false, null, MediaItem.fromUri("https://cdn.example/a.mp4"))
         val periodId = MediaSource.MediaPeriodId(timeline.getUidOfPeriod(0))
-        fun params(bufferedUs: Long, playWhenReady: Boolean) = LoadControl.Parameters(
-            PlayerId.UNSET, timeline, periodId, 0L, bufferedUs, 1f, playWhenReady, false, C.TIME_UNSET, C.TIME_UNSET,
+        fun params(bufferedUs: Long, playWhenReady: Boolean, rebuffering: Boolean = false) = LoadControl.Parameters(
+            PlayerId.UNSET, timeline, periodId, 0L, bufferedUs, 1f, playWhenReady, rebuffering, C.TIME_UNSET, C.TIME_UNSET,
         )
 
         assertTrue(control.shouldContinueLoading(params(bufferedUs = 0L, playWhenReady = false)))
@@ -424,6 +428,14 @@ class VideoConnectionReuseTest {
         while (allocator.totalBytesAllocated < FEED_PREVIEW_TARGET_BUFFER_BYTES) {
             allocated += allocator.allocate()
         }
+        val starting = params(bufferedUs = 300_000L, playWhenReady = true)
+        assertFalse(control.shouldStartPlayback(starting))
+        assertTrue(control.shouldContinueLoading(starting))
+        val resuming = params(bufferedUs = 900_000L, playWhenReady = true, rebuffering = true)
+        assertFalse(control.shouldStartPlayback(resuming))
+        assertTrue(control.shouldContinueLoading(resuming))
+        assertTrue(control.shouldContinueLoading(params(bufferedUs = 900_000L, playWhenReady = false, rebuffering = true)))
+        assertTrue(control.shouldStartPlayback(params(bufferedUs = 1_000_000L, playWhenReady = true, rebuffering = true)))
         assertFalse(control.shouldContinueLoading(params(bufferedUs = 1_500_000L, playWhenReady = true)))
         allocator.release(allocated.removeAt(0))
         assertFalse(control.shouldContinueLoading(params(bufferedUs = 1_500_000L, playWhenReady = true)))
