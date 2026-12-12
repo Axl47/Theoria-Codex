@@ -561,8 +561,9 @@ def package_apk_path(serial: str, package: str) -> str:
 
 def cold_first_page_payload(media_url: str, cold_key: str, nonce: str, source: str = "RULE34VIDEO", scroll: int = 0) -> bytes:
     posts = []
-    for index in range(1 - scroll, COLD_START_CARDS + 1):
-        url = f"{media_url}/clip_{index}.mp4?run={nonce}" if index > 0 else f"{media_url}/clip_7.mp4?before={index}&run={nonce}"
+    indices = range(1, 41) if scroll == 120 else range(1 - scroll, COLD_START_CARDS + 1)
+    for index in indices:
+        url = f"{media_url}/clip_{index}.mp4?run={nonce}" if 1 <= index <= COLD_START_CARDS else f"{media_url}/clip_7.mp4?other={index}&run={nonce}"
         posts.append({
             "source": source,
             "sourcePostId": f"cold_{index}",
@@ -947,8 +948,8 @@ def main() -> None:
     run_parser.add_argument("--variant-extra", action="append", default=[], metavar="NAME=KEY=VALUE",
                             help="an instrumentation argument for one variant, e.g. head-instant=gifMotionStart=INSTANT "
                                  "or head-single=mediaBenchRanges=false (a server without range support)")
-    run_parser.add_argument("--cold-scroll-index", type=int, choices=range(55), default=0, metavar="0-54",
-                            help="feedColdStart: restore this many posts above the six timed cards")
+    run_parser.add_argument("--cold-scroll-index", type=int, choices=[*range(55), 120], default=0, metavar="0-54|120",
+                            help="feedColdStart: restore the timed cards at 0-54, or use 120 to time the top cards while page two loads")
     run_parser.add_argument("--extra", action="append", default=[], metavar="KEY=VALUE",
                             help="an instrumentation argument for every variant, e.g. bitrateList=4,8")
     run_parser.add_argument("--skip-build", action="store_true")
