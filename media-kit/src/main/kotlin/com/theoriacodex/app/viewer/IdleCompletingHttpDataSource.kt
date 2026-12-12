@@ -278,12 +278,14 @@ internal class IdleChunkSession(
     }
 
     private fun shouldStopMonitoring(): Boolean {
-        if (!drainer.canDrain()) return true
         return lock.withLock { closed || drainCancelled || state != State.PASSTHROUGH || passthroughEof }
     }
 
     private fun tryEnterDraining(delayNs: Long): Boolean {
-        if (!drainer.canDrain()) return false
+        if (!drainer.canDrain()) {
+            cancelDrain()
+            return false
+        }
         return lock.withLock {
             if (closed || drainCancelled || inRead || state != State.PASSTHROUGH || passthroughEof) return false
             if (System.nanoTime() - lastReadAtNs < delayNs) return false
@@ -329,7 +331,6 @@ internal class IdleChunkSession(
     }
 
     private fun finishDrain(completed: Boolean, error: IOException?) {
-        runCatching { upstream.close() }
         lock.withLock {
             upstreamClosed = true
             if (!closed && !completed) {
@@ -339,6 +340,7 @@ internal class IdleChunkSession(
             if (closed) chunks.clear()
             updated.signalAll()
         }
+        runCatching { upstream.close() }
     }
 
     private fun appendDrained(src: ByteArray, length: Int) {
@@ -374,7 +376,7 @@ internal class IdleChunkSession(
 
     fun cancelDrain() {
         val wasDraining = lock.withLock {
-            if (inRead && state == State.DRAINING) return
+            if (state == State.DRAINED || state == State.CLOSED || inRead && state == State.DRAINING) return
             drainCancelled = true
             updated.signalAll()
             state == State.DRAINING

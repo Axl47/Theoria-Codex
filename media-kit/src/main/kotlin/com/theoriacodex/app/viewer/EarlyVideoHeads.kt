@@ -21,7 +21,7 @@ internal const val FIRST_SCREEN_HEAD_BYTES = FEED_VIDEO_PREFETCH_BYTES
 
 internal class InFlightVideoHead(
     private val work: VideoTransfers.Transfer,
-    private val now: () -> Long = System::nanoTime,
+    private val now: () -> Long,
 ) {
     private val cacheKey get() = work.key
     private val request get() = work.request
@@ -79,7 +79,7 @@ internal class InFlightVideoHead(
             chunks.clear()
             updated.signalAll()
         }
-        work.cancel()
+        work.abandon()
     }
 
     fun awaitHeaders(): Boolean = lock.withLock {
@@ -168,7 +168,6 @@ internal class InFlightVideoHead(
 
     private fun skip(cache: Cache): Boolean {
         if (isAdopted) return false
-        if (!work.permitted()) return !isAdopted
         if (cache.getCachedLength(cacheKey, 0L, maxBytes) > 0L) return !isAdopted
         val span = cache.startReadWriteNonBlocking(cacheKey, 0L, 1L)
         if (span?.isHoleSpan == true) {
@@ -182,6 +181,7 @@ internal class InFlightVideoHead(
 
     private fun appendBytes(source: ByteArray, count: Int): Boolean = lock.withLock {
         if (!work.job.isActive || closedByAdopter) return false
+        if (state == State.ADOPTED && totalWritten == 0L && now() >= deadline) throw IOException("Late first video byte")
         var offset = 0
         var left = count
         while (left > 0) {

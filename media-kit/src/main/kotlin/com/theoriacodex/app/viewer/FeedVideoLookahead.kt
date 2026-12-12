@@ -4,7 +4,7 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
-import kotlinx.coroutines.CoroutineScope
+import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,29 +18,29 @@ internal const val FEED_VIDEO_PREFETCH_BYTES = 1L * 1024L * 1024L
 internal const val FEED_VIDEO_LOOKAHEAD_SETTLE_MS = FEED_PLAYER_ACTIVATION_DELAY_MS + 120L
 
 internal class FeedVideoLookahead(
-    scope: CoroutineScope,
+    transfers: VideoTransfers,
     admission: MediaAdmission,
     playersIdle: Flow<Boolean>,
-    permitted: Flow<Boolean>,
-    window: Flow<List<VideoPlaybackRequest>>,
-    fetch: suspend (VideoPlaybackRequest) -> Boolean,
 ) {
     init {
         val role = MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)
-        val open = combine(playersIdle, permitted, admission.demand) { idle, enabled, demand ->
-            idle && enabled && (demand == null || demand <= role.value)
+        val open = combine(playersIdle, admission.demand) { idle, demand ->
+            idle && (demand == null || demand <= role.value)
         }
-        scope.launch {
+        transfers.scope.launch {
             val done = mutableSetOf<String>()
-            combine(window, open, ::Pair).distinctUntilChanged().collectLatest { (requests, allowed) ->
+            combine(transfers.window, open, ::Pair).distinctUntilChanged().collectLatest { (window, allowed) ->
+                val requests = window.requests
                 done.retainAll(requests.map { it.transferKey }.toSet())
-                if (!allowed || requests.isEmpty()) return@collectLatest
+                if (!allowed || !window.enabled || requests.isEmpty()) return@collectLatest
                 delay(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
                 for (request in requests) {
                     val key = request.transferKey
                     if (key in done || !isHttpVideoLocation(request.location)) continue
-                    val completed = runCatchingPreservingCancellation { admission.admitted(role) { fetch(request) } }
-                    if (completed.getOrDefault(false)) done += key
+                    val result = runCatchingPreservingCancellation {
+                        admission.admitted(role) { transfers.fetch(request, VideoDemand.LOOKAHEAD, FEED_VIDEO_PREFETCH_BYTES) }
+                    }
+                    if (result.getOrNull()?.outcome?.let { it != ViewerPrefetchOutcome.FAILED } == true) done += key
                 }
             }
         }

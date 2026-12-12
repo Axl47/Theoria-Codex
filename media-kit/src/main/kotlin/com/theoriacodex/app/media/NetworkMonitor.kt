@@ -17,30 +17,35 @@ class NetworkMonitor(context: Context) {
     private val initial = connectivity.getNetworkCapabilities(initialNetwork)
     private val mutableOnline = MutableStateFlow(initial.hasInternet())
     val online: StateFlow<Boolean> = mutableOnline.asStateFlow()
-    private val route = MutableStateFlow(initialNetwork to initial?.isMetered())
-    val meteredChanges = route.map { it.second ?: true }
+    private val route = MutableStateFlow(snapshot(initialNetwork, initial))
+    val meteredChanges = route.map { !it.third }
     val metered: Boolean? get() = route.value.second
 
     fun allowsVideoPrefetch(): Boolean {
         val network = connectivity.activeNetwork ?: return false
         val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            !capabilities.isMetered() && network == connectivity.activeNetwork
+        return capabilities.permitsVideo() && network == connectivity.activeNetwork
     }
 
     init {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 mutableOnline.value = capabilities.hasInternet()
-                route.value = network to capabilities.isMetered()
+                route.value = snapshot(network, capabilities)
             }
 
             override fun onLost(network: Network) {
+                if (route.value.first != network) return
                 mutableOnline.value = false
-                route.value = null to null
+                route.value = snapshot(null, null)
             }
         })
     }
+
+    private fun snapshot(network: Network?, capabilities: NetworkCapabilities?) =
+        Triple(network, capabilities?.isMetered(), capabilities?.permitsVideo() == true)
+
+    private fun NetworkCapabilities.permitsVideo() = hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !isMetered()
 
     private fun NetworkCapabilities.isMetered(): Boolean = !hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
 

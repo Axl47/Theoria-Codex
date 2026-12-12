@@ -180,6 +180,7 @@ internal class ProgressiveVideoHttp(
         if (transfer?.attach(active) == false) throw IOException("Video transfer cancelled")
         val answer = active.execute()
         response = answer
+        if (active.isCanceled()) throw IOException("Video transfer cancelled")
         if (!answer.isSuccessful && answer.code != RANGE_UNSATISFIABLE) {
             throw HttpDataSource.InvalidResponseCodeException(
                 answer.code, answer.message, null, answer.headers.toMultimap(), spec, ByteArray(0),
@@ -213,6 +214,7 @@ internal class ProgressiveVideoHttp(
         val body = checkNotNull(response).body
         val want = if (remaining == UNKNOWN_SIZE) length else minOf(length.toLong(), remaining).toInt()
         val count = body.byteStream().read(buffer, offset, want)
+        if (transfer?.job?.isActive == false) throw IOException("Video transfer cancelled")
         if (count < 0) {
             if (remaining > 0 && range.length != UNKNOWN_SIZE) throw EOFException("Incomplete video response")
             return C.RESULT_END_OF_INPUT
