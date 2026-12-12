@@ -181,7 +181,7 @@ class VideoPlaybackInfrastructure(
     )
     private val idleDrainer = IdleChunkDrainer(
         scope = speculative,
-        allowDrain = { !viewerStreamActive && !appContext.isMediaNetworkMetered() },
+        allowDrain = { false },
     )
     private val sharedFactories = SharedVideoFactories(
         http = AdoptingHttpDataSourceFactory(earlyHeads, AbandoningHttpDataSourceFactory(videoClient)),
