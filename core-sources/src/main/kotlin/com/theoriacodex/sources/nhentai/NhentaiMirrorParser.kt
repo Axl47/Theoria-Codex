@@ -1,5 +1,7 @@
 package com.theoriacodex.sources.nhentai
 
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -39,10 +41,18 @@ internal object NhentaiMirrorParser {
         )
     }
 
-    fun parseSearchPage(body: String): NhentaiSearchPage = NhentaiSearchPage(
-        posts = body.lineSequence().mapNotNull(::parseSearchPost).toList(),
-        totalPages = parsePageCount(body),
-    )
+    fun parseSearchPage(body: String): NhentaiSearchPage {
+        val posts = body.lineSequence().mapNotNull(::parseSearchPost).toList()
+        val totalResults = parseResultCount(body)
+        if (posts.isEmpty() && totalResults == null) {
+            val blocked = CHALLENGE_MARKERS.any { marker -> body.contains(marker, ignoreCase = true) }
+            throw SourceAdapterException(
+                reason = if (blocked) SourceFailureReason.BLOCKED else SourceFailureReason.PARSE,
+                message = "NHentai mirror returned an unrecognized search page",
+            )
+        }
+        return NhentaiSearchPage(posts = posts, totalPages = parsePageCount(body, totalResults))
+    }
 
     fun parseReaderPage(galleryId: String, body: String): Post? {
         val firstPage = PAGE_IMAGE_REGEX.find(body) ?: return null
@@ -132,28 +142,25 @@ internal object NhentaiMirrorParser {
         return beforePreview.substring(titleStart, titleEnd).trim().takeIf(String::isNotBlank)
     }
 
-    private fun parsePageCount(body: String): Int {
+    private fun parseResultCount(body: String): Int? {
+        val count = RESULT_COUNT_REGEX.find(body)?.groupValues?.getOrNull(1) ?: return null
+        return if (count.equals("No", ignoreCase = true)) 0 else count.replace(",", "").toIntOrNull()
+    }
+
+    private fun parsePageCount(body: String, totalResults: Int?): Int {
         val linkedMaxPage = PAGE_LINK_REGEX.findAll(body)
             .mapNotNull { match -> match.groupValues.getOrNull(1)?.toIntOrNull() }
             .maxOrNull()
         if (linkedMaxPage != null) return linkedMaxPage.coerceAtLeast(1)
-
-        val totalResults = RESULT_COUNT_REGEX.find(body)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.replace(",", "")
-            ?.toIntOrNull()
-        return if (totalResults != null) {
-            ((totalResults + NHENTAI_SEARCH_PAGE_SIZE - 1) / NHENTAI_SEARCH_PAGE_SIZE).coerceAtLeast(1)
-        } else {
-            1
-        }
+        totalResults ?: return 1
+        return ((totalResults + NHENTAI_SEARCH_PAGE_SIZE - 1) / NHENTAI_SEARCH_PAGE_SIZE).coerceAtLeast(1)
     }
 
     private val THUMB_REGEX = Regex("""(https://t\d*\.nhentai\.net/galleries/(\d+)/thumb[^\)]*)""")
     private val GALLERY_LINK_REGEX = Regex("""https?://nhentai\.net/g/(\d+)/""")
     private val PAGE_LINK_REGEX = Regex("""[?&]page=(\d+)""")
-    private val RESULT_COUNT_REGEX = Regex("""(?m)^#+\s*([\d,]+)\s+results\b""")
+    private val RESULT_COUNT_REGEX = Regex("""(?im)^#+\s*([\d,]+|No)\s+results\b""")
+    private val CHALLENGE_MARKERS = listOf("cloudflare", "just a moment", "returned error 403")
     private val PAGE_IMAGE_REGEX = Regex("""https://i\d*\.nhentai\.net/galleries/(\d+)/1\.(webp|jpg|jpeg|png|gif)""")
     private val PAGE_COUNT_REGEX = Regex("""\b1\s+of\s+(\d+)\b""")
     private val IMAGE_FALLBACK_EXTENSIONS = listOf("webp", "jpg", "png", "gif")

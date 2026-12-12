@@ -3,6 +3,8 @@ package com.theoriacodex.sources.nhentai
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.FacetedSearchScope
+import com.theoriacodex.domain.adapter.Page
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -10,9 +12,11 @@ import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.ChallengingHost
 import com.theoriacodex.sources.testing.FakeHttpClient
+import java.io.IOException
 import java.util.ArrayDeque
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -288,4 +292,44 @@ internal class NhentaiResolutionSourceAdapterTest : NhentaiSourceAdapterTestFixt
         assertEquals(3, httpClient.getCalls)
     }
 
+    @Test
+    fun `a mirror search page it cannot read fails instead of showing no results (ADR 0044)`() = runTest {
+        val errorPage = searchThroughMirror { SourceHttpResponse(200, "Title: Error\n\nMarkdown Content:\nSomething went wrong.") }
+        val emptyBody = searchThroughMirror { SourceHttpResponse(200, "") }
+        val challenge = searchThroughMirror { SourceHttpResponse(200, "Title: Just a moment...\n\nWarning: Target URL returned error 403: Forbidden") }
+        val noResults = searchThroughMirror {
+            SourceHttpResponse(200, "Title: zzz - Search - nhentai\n\nMarkdown Content:\n# 0 results\n\nNo results, sorry.")
+        }
+        val unreachable = IOException("mirror down")
+        val down = searchThroughMirror { throw unreachable }
+
+        assertEquals(SourceFailureReason.PARSE, errorPage.failureReason())
+        assertEquals(SourceFailureReason.PARSE, emptyBody.failureReason())
+        assertEquals(SourceFailureReason.BLOCKED, challenge.failureReason())
+        assertEquals(SourceFailureReason.NETWORK, down.failureReason())
+        assertTrue(down.exceptionOrNull()?.cause === unreachable)
+        assertEquals(Page<Post>(emptyList(), nextPageToken = null), noResults.getOrThrow())
+    }
+
+    private suspend fun searchThroughMirror(mirror: () -> SourceHttpResponse): Result<Page<Post>> {
+        var requests = 0
+        val httpClient = object : SourceHttpClient {
+            override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
+                if (requests++ == 0) CHALLENGED_API else mirror()
+
+            override suspend fun postForm(url: String, form: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
+                error("unused")
+        }
+        return runCatching { NhentaiSourceAdapter(httpClient = httpClient, minRequestIntervalMs = 0L).search(multiTagQuery(), pageToken = null) }
+    }
+
+    private fun Result<*>.failureReason(): SourceFailureReason? = (exceptionOrNull() as? SourceAdapterException)?.reason
+
+    private companion object {
+        val CHALLENGED_API = SourceHttpResponse(
+            statusCode = 403,
+            body = "<html>Attention Required! Cloudflare</html>",
+            headers = mapOf("cf-mitigated" to listOf("challenge")),
+        )
+    }
 }
