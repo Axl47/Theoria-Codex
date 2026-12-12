@@ -39,9 +39,24 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
             kind = pathlib.Path(sys.argv[0]).name
             values = json.loads(os.environ["PREFLIGHT_METADATA"])
             if kind == "adb":
+                arguments = sys.argv[1:]
                 with open(os.environ["PREFLIGHT_ADB_LOG"], "a") as output:
-                    output.write(json.dumps(sys.argv[1:]) + "\\n")
-                sys.exit(42)
+                    output.write(json.dumps(arguments) + "\\n")
+                if not values.get("device"):
+                    sys.exit(42)
+                passed = pathlib.Path(os.environ["PREFLIGHT_ADB_LOG"] + ".passed")
+                extras = {arguments[i + 1]: arguments[i + 2] for i, word in enumerate(arguments) if word == "--es"}
+                if arguments[:3] == ["shell", "am", "start"]:
+                    if extras:
+                        passed.write_text("PASS:" + extras["token"] + ":" + extras["phase"])
+                    print("Status: ok")
+                elif arguments[:2] == ["shell", "dumpsys"]:
+                    print("versionName=" + values["version"])
+                elif arguments[:2] == ["shell", "pidof"]:
+                    print("4242")
+                elif arguments[:2] == ["logcat", "-d"] and passed.exists():
+                    print(passed.read_text())
+                sys.exit(0)
             if values.get("fail_tool") == kind:
                 sys.exit(1)
             if kind == "apkanalyzer":
@@ -108,6 +123,22 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
         self.assertFalse(self.adb_log.exists())
         result = self.invoke(versioned_signer="true")
         self.assertEqual(42, result.returncode, result.stdout + result.stderr)
+
+    def test_data_phases_write_then_read_in_fresh_processes_under_one_new_token_adr_0200(self) -> None:
+        tokens: list[str] = []
+        for _ in range(2):
+            self.adb_log.unlink(missing_ok=True)
+            result = self.invoke(device="true")
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            commands = [json.loads(line) for line in self.adb_log.read_text().splitlines()]
+            launches = [(index, command) for index, command in enumerate(commands) if "--es" in command]
+            self.assertEqual(["write", "read"], [command[command.index("phase") + 1] for _, command in launches])
+            for index, _ in launches:
+                self.assertEqual(["shell", "am", "force-stop", "com.theoriacodex.acceptance"], commands[index - 1])
+            run_tokens = {command[command.index("token") + 1] for _, command in launches}
+            self.assertEqual(1, len(run_tokens))
+            tokens += run_tokens
+        self.assertNotEqual(tokens[0], tokens[1])
 
     def test_verifier_can_be_used_as_a_host_only_artifact_check(self) -> None:
         result = subprocess.run(
