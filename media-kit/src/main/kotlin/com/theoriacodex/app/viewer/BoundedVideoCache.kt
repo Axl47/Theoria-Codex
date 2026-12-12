@@ -19,7 +19,7 @@ import kotlinx.coroutines.Job
 
 internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
 internal const val FEED_INITIAL_CACHE_CHUNK_BYTES = 1L * 1024L * 1024L
-internal const val FEED_CONTINUATION_CACHE_CHUNK_BYTES = 512L * 1024L
+internal const val FEED_MAX_CACHE_CHUNK_BYTES = 4L * 1024L * 1024L
 
 private const val LENGTH_UNSET = C.LENGTH_UNSET.toLong()
 
@@ -39,7 +39,7 @@ internal class BoundedLockCache(
     private fun boundedLength(key: String, position: Long, length: Long): Long {
         val metadata = delegate.getContentMetadata(key)
         if (metadata.get(RANGES_IGNORED_METADATA, 0L) != 0L) return length
-        val limit = if (position == 0L) initialChunkBytes else chunkBytes
+        val limit = position.coerceIn(initialChunkBytes, chunkBytes)
         val contentLength = ContentMetadata.getContentLength(metadata)
         if (contentLength == LENGTH_UNSET && length == LENGTH_UNSET) return limit
         val toEnd = if (contentLength == LENGTH_UNSET) Long.MAX_VALUE else contentLength - position
