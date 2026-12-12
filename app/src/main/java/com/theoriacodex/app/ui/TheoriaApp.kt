@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.combine
 import androidx.compose.runtime.LaunchedEffect
+import com.theoriacodex.app.TheoriaApplication
 import androidx.compose.runtime.produceState
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.HostOutageKind
@@ -129,6 +130,11 @@ private fun TheoriaAppShellContent(
     ShellIncomingUriEffects(shell, appShellState, incomingUri, onIncomingUriConsumed)
     val backStackEntry by shell.navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    LaunchedEffect(currentRoute, shell.navigation.homeTabRoute) {
+        if (currentRoute != null && (currentRoute != AppRoute.Home || shell.navigation.homeTabRoute != TopLevelDestination.Search.route)) {
+            (shell.appContext as? TheoriaApplication)?.startupFeedPrefetch?.stop()
+        }
+    }
     ShellUsageEffect(shell, currentRoute, backStackEntry?.arguments?.getString("codexId"))
     PagerScrollFocusEffect(shell.navigation.pagerState)
     ShellFollowAndSettingsEffects(shell)

@@ -66,6 +66,7 @@ class MainActivity : ViewerHostActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasIncomingPayload()) (application as? TheoriaApplication)?.startupFeedPrefetch?.stop()
         setIntent(intent)
         deliveries.receive(intent)
     }

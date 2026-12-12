@@ -355,7 +355,6 @@ internal class DefaultTheoriaAppContainer(
         publishMediaKeys = cookieBridge::updateMediaKeys,
     )
     private val accountsRefreshed = AtomicBoolean(false)
-    private val startupPrefetchLaunched = AtomicBoolean(false)
     private val sourceReadiness = SourceReadiness(::refreshAccountAvailability) { customSourceRuntime.awaitFirstBuild() }
     private val fileMirrors = FileMirrorIndex()
     private val listingPictures = ListingPictures(appContext, durableStoreScope, fileMirrors, limited = hostOutages::isRateLimited)
@@ -765,28 +764,25 @@ internal class DefaultTheoriaAppContainer(
         accountsReady: Deferred<Result<Unit>>,
     ) {
         val app = appContext as? TheoriaApplication ?: return
-        launchStartupFeedPrefetch(
-            scope = durableStoreScope,
-            launched = startupPrefetchLaunched,
-            awaitDependencies = {
-                settingsReady.await()
-                uiRestoreReady.await()
-                imageKeyReady.await()
-                accountsReady.await()
-                customSourceRuntime.awaitFirstBuild()
-            },
-            runWhenHostCreated = app::runWhenStartupFeedHostCreated,
-            prefetch = {
-                prefetchStartupFeedVideos(
-                    appContext = appContext,
-                    queryRepository = queryRepository,
-                    uiRestoreRepository = uiRestoreRepository,
-                    settingsRepository = settingsRepository,
-                    searchFirstPage = searchFirstPage,
-                    availableSources = { sourceRegistry.availableSources() },
-                )
-            },
-        )
+        app.startupFeedPrefetch.schedule(durableStoreScope) {
+            uiRestoreReady.await()
+            prefetchStartupFeedVideos(
+                appContext = appContext,
+                queryRepository = queryRepository,
+                uiRestoreRepository = uiRestoreRepository,
+                settingsRepository = settingsRepository,
+                searchFirstPage = searchFirstPage,
+                availableSources = {
+                    settingsReady.await()
+                    imageKeyReady.await()
+                    accountsReady.await().getOrThrow()
+                    customSourceRuntime.awaitFirstBuild()
+                    sourceRegistry.availableSources()
+                },
+                readingPositions = readingPositions,
+                recents = recentsRepository,
+            )
+        }
     }
 
     private suspend fun claimOrphanedMainStatistics() {
