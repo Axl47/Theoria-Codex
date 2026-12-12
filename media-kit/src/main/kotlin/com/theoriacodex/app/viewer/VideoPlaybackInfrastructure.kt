@@ -52,11 +52,12 @@ import okhttp3.OkHttpClient
 internal const val VIDEO_PLAYBACK_CACHE_MAX_BYTES = 256L * 1024L * 1024L
 
 const val VIEWER_VIDEO_PREFETCH_BYTES = 4L * 1024L * 1024L
-internal const val FEED_PREVIEW_TARGET_BUFFER_BYTES = 2 * 1024 * 1024
-internal const val FEED_PREVIEW_MIN_BUFFER_MS = 6_000
+internal const val FEED_PREVIEW_TARGET_BUFFER_BYTES = 1 * 1024 * 1024
+internal const val FEED_PREVIEW_MIN_BUFFER_MS = 1_000
 internal const val FEED_PREVIEW_MAX_BUFFER_MS = 12_000
 internal const val FEED_PREVIEW_PLAYBACK_BUFFER_MS = 750
-internal const val FEED_PREVIEW_REBUFFER_MS = 1_500
+internal const val FEED_PREVIEW_REBUFFER_MS = 1_000
+private const val FEED_PREVIEW_PLAYBACK_BUFFER_US = FEED_PREVIEW_PLAYBACK_BUFFER_MS * 1_000L
 
 internal const val VIEWER_START_BUFFER_MS = 500
 
@@ -68,21 +69,32 @@ internal enum class VideoPlaybackProfile(val usesPlatformDiagnostics: Boolean) {
 internal object VideoLoadControlFactory {
     fun create(profile: VideoPlaybackProfile): LoadControl {
         return when (profile) {
-            VideoPlaybackProfile.FEED_PREVIEW -> DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    FEED_PREVIEW_MIN_BUFFER_MS,
-                    FEED_PREVIEW_MAX_BUFFER_MS,
-                    FEED_PREVIEW_PLAYBACK_BUFFER_MS,
-                    FEED_PREVIEW_REBUFFER_MS,
-                )
-                .setTargetBufferBytes(FEED_PREVIEW_TARGET_BUFFER_BYTES)
-                .setPrioritizeTimeOverSizeThresholds(false)
-                .setBackBuffer(0, false)
-                .build()
-
+            VideoPlaybackProfile.FEED_PREVIEW -> FeedPreviewLoadControl()
             VideoPlaybackProfile.VIEWER -> ViewerLoadControl()
         }
     }
+}
+
+private class FeedPreviewLoadControl : DefaultLoadControl(
+    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+    FEED_PREVIEW_MIN_BUFFER_MS,
+    FEED_PREVIEW_MIN_BUFFER_MS,
+    FEED_PREVIEW_MAX_BUFFER_MS,
+    FEED_PREVIEW_MAX_BUFFER_MS,
+    FEED_PREVIEW_PLAYBACK_BUFFER_MS,
+    FEED_PREVIEW_PLAYBACK_BUFFER_MS,
+    FEED_PREVIEW_REBUFFER_MS,
+    FEED_PREVIEW_REBUFFER_MS,
+    FEED_PREVIEW_TARGET_BUFFER_BYTES,
+    false,
+    false,
+    0,
+    false,
+    emptyMap(),
+) {
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+        (parameters.playWhenReady || parameters.bufferedDurationUs < FEED_PREVIEW_PLAYBACK_BUFFER_US) &&
+            super.shouldContinueLoading(parameters)
 }
 
 private class ViewerLoadControl : DefaultLoadControl(
@@ -165,10 +177,18 @@ class VideoPlaybackInfrastructure(
         },
         warm = ::warmConnection,
     )
+    private val idleDrainer = IdleChunkDrainer(
+        scope = speculative,
+        allowDrain = { !viewerStreamActive && !appContext.isMediaNetworkMetered() },
+    )
     private val sharedFactories = SharedVideoFactories(
         http = AdoptingHttpDataSourceFactory(earlyHeads, AbandoningHttpDataSourceFactory(videoClient)),
         local = DefaultDataSource.Factory(appContext),
         cache = cache,
+    )
+    private val feedHttpFactory = AdoptingHttpDataSourceFactory(
+        earlyHeads,
+        IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, FEED_INITIAL_CACHE_CHUNK_BYTES),
     )
 
     private val lookahead = lazy {
@@ -187,6 +207,7 @@ class VideoPlaybackInfrastructure(
     internal fun onViewerStreamAcquired() {
         viewerStreamActive = true
         earlyHeads.cancelAll()
+        idleDrainer.cancelAll()
         if (lookahead.isInitialized()) lookahead.value.stop()
         if (feedPlayers.isInitialized()) feedPlayers.value.stopForViewer()
     }
@@ -212,6 +233,8 @@ class VideoPlaybackInfrastructure(
 
     internal fun activeEarlySpeculativeCount(): Int = earlyHeads.activeSpeculativeCount()
 
+    internal fun activeIdleDrainCount(): Int = idleDrainer.drainingSessionCount()
+
     fun bind(
         request: VideoPlaybackRequest,
         boundedLocks: Boolean = false,
@@ -233,7 +256,12 @@ class VideoPlaybackInfrastructure(
             .build()
         return BoundVideoPlaybackRequest(
             request = request,
-            mediaSourceFactory = StreamMediaSourceFactory(dataSourceFactory, separateAudio, request.subtitles.filter { it.url.isNotBlank() }),
+            mediaSourceFactory = StreamMediaSourceFactory(
+                dataSourceFactory = dataSourceFactory,
+                audio = separateAudio,
+                subtitles = request.subtitles.filter { it.url.isNotBlank() },
+                continueLoadingCheckIntervalBytes = FEED_CONTINUATION_CACHE_CHUNK_BYTES.toInt().takeIf { boundedLocks },
+            ),
             mediaItem = mediaItem,
         )
     }
@@ -243,10 +271,13 @@ class VideoPlaybackInfrastructure(
         boundedLocks: Boolean = false,
     ): DataSource.Factory {
         val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
-        val upstream = requestScopedHttp(request.headers)
+        val upstream = requestScopedHttp(request.headers, if (boundedLocks) feedHttpFactory else sharedFactories.http)
         return if (cacheKey != null) {
             videoCacheDataSourceFactory(
-                sharedFactories.cache, upstream, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
+                sharedFactories.cache,
+                upstream,
+                lockChunkBytes = FEED_CONTINUATION_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
+                initialLockChunkBytes = FEED_INITIAL_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
                 handOver = { key ->
                     earlyHeads.committingJob(key)
                         ?: if (lookahead.isInitialized()) lookahead.value.handOver(key) else null
@@ -457,11 +488,12 @@ fun videoCacheDataSourceFactory(
     upstream: DataSource.Factory,
     blockOnCache: Boolean = false,
     lockChunkBytes: Long? = null,
+    initialLockChunkBytes: Long? = lockChunkBytes,
     yieldToWriters: Boolean = false,
     handOver: ((String) -> Job?)? = null,
 ): CacheDataSource.Factory = CacheDataSource.Factory()
     .setCache(
-        (lockChunkBytes?.let { BoundedLockCache(cache, it) } ?: cache)
+        (lockChunkBytes?.let { BoundedLockCache(cache, it, initialLockChunkBytes ?: it) } ?: cache)
             .let { locks -> if (yieldToWriters) YieldingCache(locks) else locks }
             .let { locks -> handOver?.let { HandOverCache(locks, it) } ?: locks },
     )

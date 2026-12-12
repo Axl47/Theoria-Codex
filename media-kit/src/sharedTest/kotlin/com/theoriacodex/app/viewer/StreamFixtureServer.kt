@@ -21,6 +21,14 @@ sealed interface FixtureRoute {
     class Body(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
     class NoRanges(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
     class Gated(val bytes: ByteArray, val gate: CountDownLatch) : FixtureRoute
+    class GatedTail(
+        val bytes: ByteArray,
+        val prefixBytes: Int,
+        val prefixSent: CountDownLatch,
+        val tailGate: CountDownLatch,
+    ) : FixtureRoute
+    class ShortPartial(val bytes: ByteArray, val sliceBytes: Int) : FixtureRoute
+    class CompressedPartial(val bytes: ByteArray) : FixtureRoute
     class Trickled(val bytes: ByteArray, val stepBytes: Int) : FixtureRoute
     class UnknownTotalFirstRange(val bytes: ByteArray, val sliceBytes: Int) : FixtureRoute {
         val served = AtomicInteger()
@@ -133,6 +141,42 @@ class StreamFixtureServer(
             is FixtureRoute.Gated -> {
                 if (!route.gate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
                 serveRange(route.bytes, headers["range"], ::respond)
+            }
+            is FixtureRoute.GatedTail -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
+                val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
+                val length = end - start
+                val prefix = minOf(route.prefixBytes, length)
+                val connectionHeader = if (keepAlive) "" else "Connection: close\r\n"
+                output.write(
+                    ("HTTP/1.1 206 Partial Content\r\nContent-Length: $length\r\n$connectionHeader" +
+                        "Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n\r\n").toByteArray(),
+                )
+                output.write(route.bytes, start, prefix)
+                output.flush()
+                route.prefixSent.countDown()
+                if (!route.tailGate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
+                output.write(route.bytes, start + prefix, length - prefix)
+                output.flush()
+            }
+            is FixtureRoute.ShortPartial -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
+                val end = minOf(start + route.sliceBytes, route.bytes.size)
+                val body = route.bytes.copyOfRange(start, end)
+                respond("206 Partial Content", "Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n", body)
+            }
+            is FixtureRoute.CompressedPartial -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
+                val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
+                val body = route.bytes.copyOfRange(start, end)
+                respond(
+                    "206 Partial Content",
+                    "Content-Encoding: gzip\r\nContent-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n",
+                    body,
+                )
             }
             is FixtureRoute.Trickled -> {
                 val range = headers["range"]?.removePrefix("bytes=")?.split('-')

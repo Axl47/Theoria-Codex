@@ -104,9 +104,10 @@ class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSo
     override fun createDataSource(): DataSource = AbandoningHttpDataSource(client)
 }
 
-private class AbandoningHttpDataSource(client: Call.Factory) : DataSource, MediaTransport {
-    private var call: Call? = null
+internal class AbandoningHttpDataSource(client: Call.Factory) : DataSource, MediaTransport {
+    @Volatile private var call: Call? = null
     private var transport: HttpTransport? = null
+
     private val upstream = OkHttpDataSource.Factory { request ->
         val observed = HttpTransport().also { transport = it }
         client.newCall(request.newBuilder().tag(HttpTransport::class.java, observed).build()).also { call = it }
@@ -131,6 +132,10 @@ private class AbandoningHttpDataSource(client: Call.Factory) : DataSource, Media
 
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
+    internal fun cancelActiveCall() {
+        call?.cancel()
+    }
+
     override fun close() {
         call?.cancel()
         call = null
@@ -138,7 +143,7 @@ private class AbandoningHttpDataSource(client: Call.Factory) : DataSource, Media
     }
 }
 
-private class RelayedTransfers(private val listener: TransferListener, private val source: DataSource) : TransferListener {
+internal class RelayedTransfers(private val listener: TransferListener, private val source: DataSource) : TransferListener {
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
         listener.onTransferInitializing(this.source, dataSpec, isNetwork)
 

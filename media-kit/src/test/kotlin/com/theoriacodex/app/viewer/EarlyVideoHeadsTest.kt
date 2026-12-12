@@ -75,10 +75,12 @@ class EarlyVideoHeadsTest {
     fun `playback opening mid-connect adopts the in-flight head and continues past the head on the same connection (ADR 0269)`() {
         val slowGate = CountDownLatch(1)
         val largeGate = CountDownLatch(1)
+        val feedLargeGate = CountDownLatch(1)
         val server = server(
             mapOf(
                 "/slow.mov" to FixtureRoute.Gated(movie, slowGate),
                 "/large.mp4" to FixtureRoute.Gated(multiChunkClip, largeGate),
+                "/feed-large.mp4" to FixtureRoute.Gated(multiChunkClip, feedLargeGate),
             ),
         )
         val clip = VideoPlaybackRequest("${server.base}/slow.mov", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
@@ -108,7 +110,7 @@ class EarlyVideoHeadsTest {
         var readerError: Throwable? = null
         val reader = thread {
             try {
-                bytes = readFullyThroughCache(large, boundedLocks = true)
+                bytes = readFullyThroughCache(large, boundedLocks = false)
             } catch (error: Throwable) {
                 readerError = error
             }
@@ -118,11 +120,37 @@ class EarlyVideoHeadsTest {
         reader.join(8_000L)
         readerError?.let { throw it }
 
-        assertTrue(server.connections.get() <= connectionsBefore + 2)
+        assertEquals(connectionsBefore + 1, server.connections.get())
         assertEquals(multiChunkClip.size, bytes.size)
         assertTrue(bytes.contentEquals(multiChunkClip))
         assertEquals(multiChunkClip.size.toLong(), cached(large))
-        assertTrue(server.ranges.any { it == "bytes=$FIRST_SCREEN_HEAD_BYTES-${VIDEO_CACHE_CHUNK_BYTES - 1}" })
+        assertTrue(server.ranges.any { it == "bytes=$FIRST_SCREEN_HEAD_BYTES-" })
+
+        val feedLarge = VideoPlaybackRequest("${server.base}/feed-large.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
+        val connectionsBeforeFeed = server.connections.get()
+        infrastructure.prefetchFirstScreen(listOf(feedLarge))
+        until { server.requests.any { it.path == "/feed-large.mp4" } }
+
+        var feedBytes = ByteArray(0)
+        var feedError: Throwable? = null
+        val feedReader = thread {
+            try {
+                feedBytes = readFullyThroughCache(feedLarge, boundedLocks = true)
+            } catch (error: Throwable) {
+                feedError = error
+            }
+        }
+        until { infrastructure.isEarlyHeadAdopted(feedLarge) }
+        feedLargeGate.countDown()
+        feedReader.join(8_000L)
+        feedError?.let { throw it }
+
+        assertEquals(connectionsBeforeFeed, server.connections.get())
+        assertEquals(multiChunkClip.size, feedBytes.size)
+        assertTrue(feedBytes.contentEquals(multiChunkClip))
+        assertEquals(multiChunkClip.size.toLong(), cached(feedLarge))
+        val continuationEnd = FIRST_SCREEN_HEAD_BYTES + FEED_CONTINUATION_CACHE_CHUNK_BYTES - 1
+        assertTrue(server.ranges.any { it == "bytes=$FIRST_SCREEN_HEAD_BYTES-$continuationEnd" })
     }
 
     @Test
