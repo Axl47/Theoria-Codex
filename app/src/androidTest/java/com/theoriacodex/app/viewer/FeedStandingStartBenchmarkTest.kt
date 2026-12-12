@@ -67,6 +67,7 @@ class FeedStandingStartBenchmarkTest {
     private val arguments = InstrumentationRegistry.getArguments()
     private val nonce = UUID.randomUUID().toString().take(8)
     private lateinit var server: BenchMediaServer
+    private var interruptedOpens: InterruptedVideoOpens? = null
 
     @Before
     fun startServer() {
@@ -151,6 +152,14 @@ class FeedStandingStartBenchmarkTest {
 
     @Test
     fun feedSwitchStart() = runBlocking {
+        arguments.getString("feedTransferCase")?.let { case ->
+            require(case == "lateResponse") { "Unknown transfer case $case" }
+            interruptedOpens = InterruptedVideoOpens().apply {
+                repeat(STANDING_CARDS) { attempt ->
+                    interrupt("${server.baseUrl}/clip_1.mp4", publishFirst = attempt % 2 == 1)
+                }
+            }
+        }
         warmUpDecoder()
         val firstQuery = "run=$nonce-1"
         val secondQuery = "run=$nonce-2"
@@ -280,6 +289,12 @@ class FeedStandingStartBenchmarkTest {
                 .put("${prefix}_cache_starts", feedEvents.count { it.path == MediaStartPath.CACHE })
                 .put("${prefix}_network_starts", feedEvents.count { it.path == MediaStartPath.NETWORK })
                 .put("diagnostics", JSONObject().apply {
+                    interruptedOpens?.let { opens ->
+                        put("feedTransferCase", "lateResponse")
+                        put("acquired", opens.acquired)
+                        put("released", opens.released)
+                        put("closed", opens.closed)
+                    }
                     put("paths", JSONArray(feedEvents.map { it.path?.name }))
                     put("firstBytes", JSONArray(recordedFirstBytes))
                     clips.forEach { clip ->

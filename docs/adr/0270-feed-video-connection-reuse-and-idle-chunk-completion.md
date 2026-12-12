@@ -17,6 +17,7 @@ Despite that, two feed-preview buffering behaviors kept HTTP/1.1 sockets pinned 
 
 ## Decision
 
+- **Uncached video, sampling and plain HTTP fallback.** Media3 receives an asynchronous OkHttp response through a future. Interrupting the loader can leave that future unread even after the server has answered. Each `AbandoningHttpDataSource.open` owns its call and pending response until Media3 opens successfully. A failed or closed open cancels the call and closes any unclaimed body outside the lock. A callback arriving later closes its own response. After a successful open, Media3 closes the body and cancelling the call first still avoids draining a half-read response. The progressive reader in [0273](0273-progressive-video-http.md) executes its call synchronously.
 - **1 MiB initial / 512 KiB continuation chunks for feed previews (amends [0117](0117-video-cache-bounded-locks.md)):** `BoundedLockCache` accepts an `initialChunkBytes` limit (`FEED_INITIAL_CACHE_CHUNK_BYTES = 1 MiB`, matching `FEED_VIDEO_PREFETCH_BYTES` and `FIRST_SCREEN_HEAD_BYTES`) for byte 0 and `FEED_CONTINUATION_CACHE_CHUNK_BYTES = 512 KiB` for continuation chunks when `boundedLocks = true`. `StreamMediaSourceFactory` sets `ProgressiveMediaSource.Factory.setContinueLoadingCheckIntervalBytes(512 KiB)` on feed preview sources so `ExtractingLoadable` re-checks `LoadControl` roughly once per continuation chunk rather than reading up to 1 MiB past each check. Viewer and neighbour prefetch chunk policies ([0117](0117-video-cache-bounded-locks.md)) stay unchanged.
 - **Idle bounded-chunk completion (`IdleCompletingHttpDataSource` / `IdleChunkDrainer`):** the primary mechanism that returns paused feed sockets to `ConnectionPool`. For feed previews (`boundedLocks = true`), when an unmetered bounded `206` chunk (`<= 1 MiB`) sees no `read()` activity for `IDLE_CHUNK_DRAIN_DELAY_MS` (40 ms) while no reader thread is inside `upstream.read()`, `IdleChunkSession` drains the remainder of that already-requested `206` chunk into packed 16 KiB buffers and closes `upstream` cleanly so OkHttp returns the HTTP/1.1 socket to `ConnectionPool` immediately.
   - Active reads stay zero-copy passthrough.
@@ -44,7 +45,7 @@ On the owner's Samsung S24+ (Android 17, `com.theoriacodex.debug`, slow-host loo
 
 ## Applies to
 
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt`: `AbandoningHttpDataSource`, `RelayedTransfers`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt`: `AbandoningHttpDataSource`, `ResponseHandoff`, `RelayedTransfers`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/IdleCompletingHttpDataSource.kt`: `IdleChunkDrainer`, `IdleCompletingHttpDataSourceFactory`, `IdleChunkSession`, `IDLE_CHUNK_DRAIN_DELAY_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/BoundedVideoCache.kt`: `BoundedLockCache`, `FEED_INITIAL_CACHE_CHUNK_BYTES`, `FEED_MAX_CACHE_CHUNK_BYTES`, `headerValue`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoMediaSources.kt`: `StreamMediaSourceFactory`
@@ -53,5 +54,6 @@ On the owner's Samsung S24+ (Android 17, `com.theoriacodex.debug`, slow-host loo
 
 ## Guarded by
 
+- `app/src/test/java/com/theoriacodex/app/viewer/VideoHttpDataSourceTest.kt`: `interrupting before or after callback delivery closes each unclaimed response (ADR 0270)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoConnectionReuseTest.kt`: `completed range and byte-zero 200 responses keep their HTTP 1_1 connection alive while abandoned mid-body reads still cancel (ADR 0270)`, `prefetch head and trailing movie fetch reuse the same pooled connection (ADR 0270)`, `a paused feed chunk finishes draining while idle, returns its connection to the pool, preserves metadata, and delivers exact remaining bytes on resume (ADR 0270)`, `metered networks skip idle chunk drain and Viewer acquisition cancels an active drain with an IO error instead of early EOF (ADR 0270)`, `feed ranges grow to 4 MiB while load checks stay at 512 KiB (ADR 0270, 0272)`, `feed previews load until playback can start or resume even at the byte target and coast once ready (ADR 0270, 0272)`, `a paused non-loading buffering feed player does not block FeedPlaybackLoad idle state (ADR 0270)`
 - Left to prose: steady-state pooled connection reuse rate, scroll look-ahead improvement, and zero rebuffering under slow-host and throttled-link conditions are measured on the physical phone with `scripts/media_bench_device.py`.
