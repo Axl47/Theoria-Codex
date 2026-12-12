@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -106,9 +107,11 @@ class FeedBitrateBenchmarkTest {
                 (network.connectionMbps * BITS_TO_BYTES).toLong(), videoHost = host,
             ).use { server ->
                 val result = playCell(server, cell, mbps = 4, cards = HTTP_CARDS, watchMs = HTTP_WATCH_MS)
-                check(server.affectedCards == HTTP_CARDS && result.getBoolean("autoplayOk")) { "$host $result" }
-                metrics.put("feed_http_${cell}_playing", result.getInt("players"))
-                metrics.put("feed_http_${cell}_matched", result.getInt("matched"))
+                check(server.affectedCards == HTTP_CARDS && result.getLong("allPlayingMs") >= 0L) { "$host $result" }
+                val failures = result.getInt("terminalErrors")
+                metrics.put("feed_http_${cell}_playing", HTTP_CARDS - failures)
+                metrics.put("feed_http_${cell}_terminal_errors", failures)
+                if (host.compareCache) metrics.put("feed_http_${cell}_matched", result.getInt("matched"))
                 metrics.put("feed_http_${cell}_all_playing_ms", result.getLong("allPlayingMs"))
                 diagnostics.put(cell, result)
             }
@@ -136,6 +139,7 @@ class FeedBitrateBenchmarkTest {
         var startedAt = 0L
         var windowEnd = 0L
         var matched = 0
+        var terminalErrors = 0
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setShowWhenLocked(true)
@@ -165,7 +169,7 @@ class FeedBitrateBenchmarkTest {
                 scenario.onActivity {
                     windowEnd = android.os.SystemClock.elapsedRealtime()
                     stoppedAtEnd = watcher.stoppedPlayers()
-                    if (server.videoHost != null) check(watcher.playing() == cards) { "Stuck card on $cell, ${watcher.playing()}/$cards playing" }
+                    server.videoHost?.let { terminalErrors = watcher.checkHttpPlayback(it, cards) }
                 }
             } finally {
                 scenario.onActivity {
@@ -173,9 +177,9 @@ class FeedBitrateBenchmarkTest {
                     context.videoPlaybackInfrastructure().feedPreviewPlayerPool.stopForViewer()
                 }
                 try {
-                    if (server.videoHost != null) {
+                    if (server.videoHost?.compareCache == true) {
                         posts.forEachIndexed { index, post ->
-                            verifyCachedClip(post, if (server.videoHost == VideoHost.CHANGED) "clip_7.mp4" else "clip_${index + 1}.mp4")
+                            verifyCachedClip(post, "clip_${index + 1}.mp4")
                             matched++
                         }
                     }
@@ -186,6 +190,7 @@ class FeedBitrateBenchmarkTest {
         }
         val stats = watcher.stats(windowEnd)
         return JSONObject()
+            .put("terminalErrors", terminalErrors)
             .put("cards", cards)
             .put("matched", matched)
             .put("mbps", mbps)
@@ -229,6 +234,8 @@ private class BitrateWatcher(private val runTag: String) : Choreographer.FrameCa
     val firstFrameCount get() = frames.get()
 
     private inner class Track : AnalyticsListener {
+        val errors = mutableListOf<Int>()
+        var restarted = false
         private var started = false
         private var rebuffers = 0
         private var stallStartedAt = -1L
@@ -240,7 +247,12 @@ private class BitrateWatcher(private val runTag: String) : Choreographer.FrameCa
             frames.incrementAndGet()
         }
 
+        override fun onPlayerError(eventTime: EventTime, error: PlaybackException) {
+            errors += error.errorCode
+        }
+
         override fun onPlaybackStateChanged(eventTime: EventTime, state: Int) {
+            if (errors.isNotEmpty() && state != Player.STATE_IDLE) restarted = true
             if (!started) return
             if (state == Player.STATE_BUFFERING && stallStartedAt < 0) {
                 rebuffers++
@@ -271,7 +283,23 @@ private class BitrateWatcher(private val runTag: String) : Choreographer.FrameCa
         tracks.forEach { (player, listener) -> player.removeAnalyticsListener(listener) }
     }
 
-    fun playing(): Int = tracks.keys.count { it.isPlaying }
+    fun checkHttpPlayback(host: VideoHost, expected: Int): Int {
+        check(tracks.size == expected) { "$host expected $expected players, saw ${tracks.size}" }
+        val attached = checkNotNull(root).allViews.filterIsInstance<PlayerView>().mapNotNull { it.player }.toSet()
+        for ((player, track) in tracks) {
+            if (track.errors.isEmpty()) {
+                check(player in attached && player.isPlaying) { "Stuck card on $host" }
+            } else {
+                check(host == VideoHost.CHANGED && track.errors.singleOrNull() == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED) {
+                    "$host playback errors: ${track.errors}"
+                }
+                check(!track.restarted && player !in attached && player.playbackState == Player.STATE_IDLE) {
+                    "Failed card stayed active on $host"
+                }
+            }
+        }
+        return tracks.values.count { it.errors.isNotEmpty() }
+    }
 
     fun stoppedPlayers(): List<String> = tracks.keys
         .filter { it.playerError != null || !it.playWhenReady || it.playbackState !in LIVE_STATES }

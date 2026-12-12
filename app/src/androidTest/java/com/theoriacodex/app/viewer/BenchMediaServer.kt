@@ -24,7 +24,9 @@ import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal enum class VideoHost { CAPPED, IGNORED, SHIFTED, CHANGED, UNTAGGED, ROTATING, DISAPPEARING, NONE_ENCODING }
+internal enum class VideoHost(val compareCache: Boolean = true) {
+    CAPPED, IGNORED, SHIFTED, CHANGED(false), UNTAGGED, ROTATING(false), DISAPPEARING(false), NONE_ENCODING,
+}
 
 internal class BenchMediaServer(
     private val root: File,
@@ -140,10 +142,7 @@ internal class BenchMediaServer(
             output.flush()
             return keepAlive
         }
-        val ifRange = request.headers["if-range"]
-        val changedTag = videoHost == VideoHost.ROTATING && ifRange != null && ifRange != etag
-        if (changedTag || videoHost == VideoHost.DISAPPEARING && ifRange != null && etag == null) affected += path
-        val range = requested?.takeUnless { changedTag }?.let { parseRange(it, size) }?.let { serveRange(path, it, size) }
+        val range = requested?.let { parseRange(it, size) }?.let { serveRange(path, it, size) }
         val start = range?.first ?: 0L
         val end = range?.second ?: (size - 1)
         val length = end - start + 1
@@ -192,6 +191,7 @@ internal class BenchMediaServer(
         if (videoHost == VideoHost.UNTAGGED || videoHost == VideoHost.NONE_ENCODING) affected += path
         if (!etags || videoHost == VideoHost.UNTAGGED) return null
         val count = responses[path]?.size ?: 0
+        if (count > 0 && (videoHost == VideoHost.ROTATING || videoHost == VideoHost.DISAPPEARING)) affected += path
         if (videoHost == VideoHost.DISAPPEARING && count > 0) return null
         val suffix = if (videoHost == VideoHost.ROTATING) "-$count" else ""
         return "\"${file.length()}-${file.lastModified()}$suffix\""
@@ -250,7 +250,12 @@ internal class BenchMediaServer(
         private const val LONG_FIXTURES = 3
         private const val CAP_BYTES = 256 * 1024L
 
-        fun fromArguments(root: File, arguments: android.os.Bundle, extraTtfbMs: Long = 0L): BenchMediaServer {
+        fun fromArguments(
+            root: File,
+            arguments: android.os.Bundle,
+            extraTtfbMs: Long = 0L,
+            videoHost: VideoHost? = null,
+        ): BenchMediaServer {
             val conditions = BenchConditions.of(arguments)
             return BenchMediaServer(
                 root = root,
@@ -259,6 +264,7 @@ internal class BenchMediaServer(
                 connectMs = conditions.connectMs,
                 connectionBytesPerSecond = (conditions.connectionMbps * BITS_TO_BYTES).toLong(),
                 ranges = conditions.ranges,
+                videoHost = videoHost,
                 etags = conditions.etags,
                 largeClips = conditions.largeClips,
             )

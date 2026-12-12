@@ -153,6 +153,43 @@ class MediaBufferingBenchmarkTest {
     }
 
     @Test
+    fun viewerHttpSeek() = runBlocking {
+        warmUpVideo()
+        val infrastructure = context.videoPlaybackInfrastructure()
+        val metrics = JSONObject()
+        val diagnostics = JSONObject()
+        val root = File(context.cacheDir, "media-bench")
+        for (host in listOf(VideoHost.IGNORED, VideoHost.SHIFTED)) {
+            server.close()
+            server = BenchMediaServer.fromArguments(root, arguments, videoHost = host)
+            val location = url("long_1.mp4")
+            val key = host.name.lowercase()
+            BenchSurface().use { surface ->
+                val (probe, lease) = onMain { viewerProbe(location, surface, play = true) }
+                try {
+                    probe.awaitFirstFrame()
+                    probe.awaitPlaying()
+                    val started = SystemClock.elapsedRealtime()
+                    val ms = withTimeoutOrNull(PLAYER_TIMEOUT_MS) { probe.seekAndAwaitPlaying(HTTP_SEEK_MS) }
+                    val responses = server.timeline("/long_1.mp4", started)
+                    delay(500)
+                    val playing = onMain { probe.player.isPlaying && probe.player.currentPosition >= HTTP_SEEK_MS + 250 }
+                    metrics.put("viewer_http_${key}_seek_ms", ms ?: -1)
+                    metrics.put("viewer_http_${key}_playing", if (playing) 1 else 0)
+                    diagnostics.put(key, JSONObject().put("responses", responses).put("affected", server.affectedCards))
+                } finally {
+                    onMain {
+                        probe.detach()
+                        infrastructure.viewerVideoPlayerPool.recycle(lease)
+                    }
+                    infrastructure.removeCached(location, headers)
+                }
+            }
+        }
+        report("viewerHttpSeek", metrics.put("diagnostics", diagnostics))
+    }
+
+    @Test
     fun viewerSeekAndScrub() = runBlocking {
         val video = url("long_1.mp4")
         val infrastructure = context.videoPlaybackInfrastructure()
@@ -631,6 +668,7 @@ class MediaBufferingBenchmarkTest {
 private const val FEED_CARDS = 4
 private const val FEED_WATCH_MS = 5_000L
 private const val CLIP_WATCH_MS = 31_000L
+private const val HTTP_SEEK_MS = 30_000L
 private const val SEEK_SETTLE_MS = 1_500L
 private val SEEK_FRACTIONS = listOf(0.50, 0.85, 0.25, 0.65)
 private val SCRUB_FRACTIONS = listOf(0.40, 0.72, 0.93)
