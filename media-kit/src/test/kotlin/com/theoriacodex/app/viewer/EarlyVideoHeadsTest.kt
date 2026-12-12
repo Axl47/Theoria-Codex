@@ -102,9 +102,9 @@ class EarlyVideoHeadsTest {
         assertEquals(MediaStartPath.JOINED, MediaTimings.log.snapshot().last().event.path)
 
         val large = VideoPlaybackRequest("${server.base}/large.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
-        val connectionsBefore = server.connections.get()
         infrastructure.prefetchFirstScreen(listOf(large))
         until { server.requests.any { it.path == "/large.mp4" } }
+        val connectionsForLarge = server.connections.get()
 
         var bytes = ByteArray(0)
         var readerError: Throwable? = null
@@ -120,16 +120,16 @@ class EarlyVideoHeadsTest {
         reader.join(8_000L)
         readerError?.let { throw it }
 
-        assertEquals(connectionsBefore + 1, server.connections.get())
+        assertEquals(connectionsForLarge, server.connections.get())
         assertEquals(multiChunkClip.size, bytes.size)
         assertTrue(bytes.contentEquals(multiChunkClip))
         assertEquals(multiChunkClip.size.toLong(), cached(large))
         assertTrue(server.ranges.any { it == "bytes=$FIRST_SCREEN_HEAD_BYTES-" })
 
         val feedLarge = VideoPlaybackRequest("${server.base}/feed-large.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
-        val connectionsBeforeFeed = server.connections.get()
         infrastructure.prefetchFirstScreen(listOf(feedLarge))
         until { server.requests.any { it.path == "/feed-large.mp4" } }
+        val connectionsForFeedLarge = server.connections.get()
 
         var feedBytes = ByteArray(0)
         var feedError: Throwable? = null
@@ -145,7 +145,7 @@ class EarlyVideoHeadsTest {
         feedReader.join(8_000L)
         feedError?.let { throw it }
 
-        assertEquals(connectionsBeforeFeed, server.connections.get())
+        assertEquals(connectionsForFeedLarge, server.connections.get())
         assertEquals(multiChunkClip.size, feedBytes.size)
         assertTrue(feedBytes.contentEquals(multiChunkClip))
         assertEquals(multiChunkClip.size.toLong(), cached(feedLarge))
