@@ -63,7 +63,7 @@ class VideoStartTimingTest {
 
         val cold = play(streamed, tappedMsAgo = 5_000L)
         val seen = MediaTimings.log.snapshot()
-        runBlocking { infrastructure.warm(streamed).join() }
+        runBlocking { infrastructure.warmViewerConnection(streamed).join() }
         assertEquals(seen, MediaTimings.log.snapshot())
         val warm = play(streamed)
         runBlocking { infrastructure.prefetch(prefetched, maxBytes = 64L * 1024L) }

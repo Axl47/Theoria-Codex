@@ -32,7 +32,7 @@ A capped host needs more requests. On a host that cannot serve a correct range, 
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ProgressiveVideoHttp.kt`: `ProgressiveVideoHttp`, `videoRange`, `OpenFallbackDataSource`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/BoundedVideoCache.kt`: `RangeRecordingDataSource`, `DeclaredLengthCache`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/EarlyVideoHeads.kt`: `InFlightVideoHead`, `AdoptingHttpDataSourceFactory`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/EarlyVideoHeads.kt`: `InFlightVideoHead`, `AdoptingHttpDataSource`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/IdleCompletingHttpDataSource.kt`: `IdleChunkSession`
 
 ## Guarded by

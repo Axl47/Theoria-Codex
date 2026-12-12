@@ -62,6 +62,7 @@ class VideoConnectionReuseTest {
     @Before
     fun unmetered() {
         setMetered(false)
+        infrastructure.feedWindow().show()
     }
 
     @After
@@ -144,7 +145,8 @@ class VideoConnectionReuseTest {
         val transferEnds = AtomicInteger()
         val client = videoHttpClient(OkHttpClient())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 25L)
+        val drainer = VideoTransfers(scope, { true }, kotlinx.coroutines.flow.emptyFlow(), idleDelayMs = 25L) { error("No prefetch") }
+        FeedVideoWindow(drainer).show()
         val rawFactory = IdleCompletingHttpDataSourceFactory(client, drainer)
         val rawSource = rawFactory.createDataSource()
         rawSource.addTransferListener(countingEndListener(transferEnds))
@@ -287,7 +289,8 @@ class VideoConnectionReuseTest {
 
             val transferEnds = AtomicInteger()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 20L)
+            val drainer = VideoTransfers(scope, { true }, kotlinx.coroutines.flow.emptyFlow(), idleDelayMs = 20L) { error("No prefetch") }
+            FeedVideoWindow(drainer).show()
             val closeFactory = IdleCompletingHttpDataSourceFactory(videoHttpClient(OkHttpClient()), drainer)
             val closeSource = closeFactory.createDataSource()
             closeSource.addTransferListener(countingEndListener(transferEnds))
@@ -458,7 +461,8 @@ class VideoConnectionReuseTest {
             ),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 800L, nudgedDelayMs = 10L)
+        val drainer = VideoTransfers(scope, { true }, kotlinx.coroutines.flow.emptyFlow(), idleDelayMs = 800L, nudgedDelayMs = 10L) { error("No prefetch") }
+        FeedVideoWindow(drainer).show()
         val recycledOwner = Any()
         val playingOwner = Any()
         val recycledFactory = IdleCompletingHttpDataSourceFactory(videoHttpClient(OkHttpClient()), drainer, owner = recycledOwner)

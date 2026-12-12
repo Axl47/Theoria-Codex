@@ -47,6 +47,7 @@ class FeedVideoPrefetchTest {
         keepAlive = true,
     )
     private val infrastructure = VideoPlaybackInfrastructure(application, OkHttpClient())
+    private val grid = infrastructure.feedWindow().apply { show() }
     private val stalling = VideoPlaybackRequest("${server.base}/stalls.mov", STREAM_FIXTURE_HEADERS)
 
     @Before fun unmetered() {
@@ -55,18 +56,18 @@ class FeedVideoPrefetchTest {
     }
 
     @After fun stop() {
-        infrastructure.feedVideoLookahead.stop()
+        grid.hide()
         server.close()
     }
 
     @Test fun `a card that leaves the window for the screen mid-prefetch plays the written head from the cache and records PREFETCH (ADR 0263)`() {
-        infrastructure.feedVideoLookahead.update(FEED, listOf(stalling))
+        grid.adjacent(listOf(stalling))
         until { server.ranges.size == 1 }
         Thread.sleep(STALL_SETTLE_MS)
 
         val pool = infrastructure.feedPreviewPlayerPool
         val started = System.nanoTime()
-        infrastructure.feedVideoLookahead.update(FEED, emptyList())
+        grid.adjacent(emptyList())
         val lease = pool.acquire(stalling.location, stalling.headers)
         assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(1))
         lease.player.playWhenReady = true
@@ -153,7 +154,7 @@ class FeedVideoPrefetchTest {
     }
 
     @Test fun `opening the Viewer stops the feed's look-ahead at once (ADR 0263)`() {
-        infrastructure.feedVideoLookahead.update(FEED, listOf(stalling))
+        grid.adjacent(listOf(stalling))
         until { server.ranges.size == 1 }
         Thread.sleep(STALL_SETTLE_MS)
 
@@ -186,6 +187,5 @@ class FeedVideoPrefetchTest {
 
 private const val SERVED_BEFORE_STALL = 100 * 1024
 private const val TAIL_BEFORE_STALL = 200
-private val FEED = Any()
 private const val STALL_SETTLE_MS = 300L
 private const val TRAILING_MOOV_BYTES = 649
