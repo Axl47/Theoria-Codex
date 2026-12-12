@@ -118,9 +118,11 @@ internal fun StartupFeedDestinationEffect(
     tab: String,
     search: StateFlow<SearchUiState>?,
 ) {
+    var openedSearch by remember(startup) { mutableStateOf(false) }
     LaunchedEffect(startup, route, tab, search) {
-        if (route == null || route == AppRoute.Viewer) return@LaunchedEffect
+        if (route == null || route == AppRoute.Viewer && openedSearch) return@LaunchedEffect
         if (route == AppRoute.Home && tab == TopLevelDestination.Search.route) {
+            openedSearch = true
             val first = search?.first { it.restoration is SearchRestorationUiState.Failed || it.firstContentDrawn }
                 ?: return@LaunchedEffect
             if (first.restoration !is SearchRestorationUiState.Failed && first.content.results.isNotEmpty()) return@LaunchedEffect

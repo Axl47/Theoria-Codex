@@ -29,14 +29,20 @@ class StartupFeedDestinationTest {
     private var tab by mutableStateOf(TopLevelDestination.Search.route)
     private var stopped = false
 
-    private fun launchSearch() {
+    private fun launch() {
         startup.hostCreated()
         startup.schedule(CoroutineScope(Dispatchers.Unconfined)) { { stopped = true } }
         compose.setContent { StartupFeedDestinationEffect(startup, route, tab, search) }
     }
 
+    @Test fun `opening directly into the Viewer retires downloads for a Search that never appeared`() {
+        route = AppRoute.Viewer
+        launch()
+        compose.runOnIdle { assertTrue(stopped) }
+    }
+
     @Test fun `opening the Viewer preserves the pending card transfer but leaving for Library retires it (ADR 0269)`() {
-        launchSearch()
+        launch()
         compose.runOnIdle { route = AppRoute.Viewer }
         compose.runOnIdle {
             assertFalse(stopped)
@@ -47,7 +53,7 @@ class StartupFeedDestinationTest {
     }
 
     @Test fun `a failed Search restore retires startup downloads even though the tab is still selected (ADR 0269)`() {
-        launchSearch()
+        launch()
         compose.runOnIdle {
             assertFalse(stopped)
             search.value = SearchUiState(restoration = SearchRestorationUiState.Failed("Failed"))

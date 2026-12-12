@@ -165,7 +165,7 @@ class TheoriaApplication :
             override fun onActivityResumed(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivityStopped(activity: Activity) {
-                rotating = activity.isChangingConfigurations
+                rotating = activity is MainActivity && activity.isChangingConfigurations
                 if (!rotating) stop()
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
