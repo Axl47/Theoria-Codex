@@ -12,7 +12,7 @@ One registry in the playback infrastructure reserves the original URL and reques
 
 A grid publishes its visibility, placed cards and adjacent cards together under one token. The Viewer destination and any active Viewer player independently suspend feed work. A press captures its token before resolving quality, so an old press cannot restart on return. Viewer neighbours retain their own admission and byte budgets.
 
-Check the active network directly at dispatch, before each exchange, before another phase and before each drain read. A network change, loss of eligibility or withdrawal of demand revokes the attached call. An adopted call belongs to the player. The shared client keeps its ordinary DNS and socket routing. A connection already queued when the default changes can still complete on the new network. We accept that residual risk.
+Ask Android whether the active network is metered at dispatch, before each exchange, before another phase and before each drain read. [Android checks the active network and treats missing capabilities as metered](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/heads/main/service/src/com/android/server/ConnectivityService.java#3298). This single query avoids transferring all capabilities to the app for every read. The callback also carries the network identity so a change between two unmetered networks revokes old work. A network change, loss of eligibility or withdrawal of demand revokes the attached call. An adopted call belongs to the player. The shared client keeps its ordinary DNS and socket routing. A connection already queued when the default changes can still complete on the new network. We accept that residual risk.
 
 Playback has two wait rules.
 
@@ -33,5 +33,5 @@ The separate head and job indexes, independent tail launch, look-ahead handover,
 ## Guarded by
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoTransfersTest.kt`: `a refused head is cancelled before the replacement GET (ADR 0275)`, `expiry after headers is a load error and cannot splice a new body (ADR 0275)`, `a paused reader is revoked while the next read is blocked (ADR 0275)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/MediaNetworkMeteredTest.kt`: `video dispatch sees metered and lost networks before callbacks arrive (ADR 0275)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/MediaNetworkMeteredTest.kt`: `video dispatch sees metering before the callback arrives (ADR 0275)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedVideoLookaheadTest.kt`: `a drain gates the next fetch without restarting the settled window (ADR 0275)`
