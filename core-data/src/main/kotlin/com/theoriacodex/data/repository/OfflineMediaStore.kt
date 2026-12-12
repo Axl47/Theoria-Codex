@@ -178,6 +178,7 @@ class OfflineMediaStore internal constructor(
                     }
                 }.awaitAll()
             }
+            keepCompanions(staged, stagedMedia.map { it.second })
             mutex.withLock {
                 currentCoroutineContext().ensureActive()
                 commit(post, stagedMedia, owner, admitted, staged)
@@ -185,6 +186,14 @@ class OfflineMediaStore internal constructor(
         } finally {
             staged.deleteRecursively()
             activeStaging.remove(staged)
+        }
+    }
+
+    private fun keepCompanions(staged: File, names: List<String>) {
+        staged.listFiles().orEmpty().forEach { file ->
+            val (index, suffix) = STAGED_COMPANION.matchEntire(file.name)?.destructured ?: return@forEach
+            val name = index.toIntOrNull()?.let(names::getOrNull) ?: return@forEach
+            check(file.renameTo(File(staged, "$name.$suffix"))) { "Could not save offline media" }
         }
     }
 
@@ -405,6 +414,7 @@ class OfflineMediaStore internal constructor(
         const val MAX_MANIFEST_BYTES = 8L * 1024L * 1024L
         const val MANIFEST_NAME = "manifest.json"
         const val MANIFEST_VERSION = 3
+        val STAGED_COMPANION = Regex("""(\d+)\.part\.(.+)""")
     }
 }
 
