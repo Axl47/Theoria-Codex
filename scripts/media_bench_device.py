@@ -67,11 +67,12 @@ SCENARIO_CLASSES = {
     "feedColdStart": COLD_START_CLASS,
     "feedPrefetchedEnter": PREFETCHED_ENTER_CLASS,
     "feedBitrateSweep": BITRATE_CLASS,
+    "feedHttpResponses": BITRATE_CLASS,
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
 OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter",
-                    "feedBitrateSweep")
-UI_SCENARIOS = ("feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter", "feedBitrateSweep")
+                    "feedBitrateSweep", "feedHttpResponses")
+UI_SCENARIOS = ("feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter", "feedBitrateSweep", "feedHttpResponses")
 BITRATE_MEDIA = MEDIA.parent / "bitrate"
 BITRATE_DEVICE_MEDIA = "cache/media-bench-bitrate"
 BITRATES_MBPS = (4, 8, 12, 16, 24)
@@ -216,6 +217,12 @@ METRICS |= {
     name.replace("feed_scroll", "feed_tail_scroll"): (unit, f"feedScrollTrailingMoov, the same with clips that keep moov after mdat: {what}")
     for name, (unit, what) in list(METRICS.items()) if name.startswith("feed_scroll")
 }
+for _host in ("capped", "ignored", "shifted", "changed"):
+    METRICS |= {
+        f"feed_http_{_host}_playing": ("cards", f"{_host} host: feed cards still playing after a loop"),
+        f"feed_http_{_host}_matched": ("cards", f"{_host} host: complete cache copies matching the expected clip byte for byte"),
+        f"feed_http_{_host}_all_playing_ms": ("ms", f"{_host} host: grid shown until every card's first frame"),
+    }
 # FeedBitrateBenchmarkTest: one 1080p30 CBR clip per bitrate, played on 1 card, then 6 at once, for 20 s each.
 for _condition, _what in (("shared", "--rate-mbps shared link, no per-stream cap"),
                           ("fit", "uncapped link, each connection capped at 1.25x the clip bitrate")):

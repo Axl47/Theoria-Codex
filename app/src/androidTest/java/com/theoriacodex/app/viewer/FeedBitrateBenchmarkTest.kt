@@ -91,6 +91,42 @@ class FeedBitrateBenchmarkTest {
         reportMediaBench(instrumentation, "feedBitrateSweep", metrics.put("diagnostics", diagnostics))
     }
 
+    @Test
+    fun feedHttpResponses() = runBlocking {
+        assumeTrue(arguments.getString("mediaBench") == "true")
+        check(context.packageName == "com.theoriacodex.debug")
+        val root = File(context.cacheDir, "media-bench")
+        val network = BenchConditions.of(arguments)
+        val metrics = JSONObject()
+        val diagnostics = JSONObject()
+        for (host in VideoHost.entries) {
+            val cell = host.name.lowercase()
+            BenchMediaServer(
+                root, (network.rateMbps * BITS_TO_BYTES).toLong(), network.ttfbMs, network.connectMs,
+                (network.connectionMbps * BITS_TO_BYTES).toLong(), videoHost = host,
+            ).use { server ->
+                val result = playCell(server, cell, mbps = 4, cards = HTTP_CARDS, watchMs = HTTP_WATCH_MS)
+                check(server.affectedCards == HTTP_CARDS && result.getBoolean("autoplayOk")) { "$host $result" }
+                metrics.put("feed_http_${cell}_playing", result.getInt("players"))
+                metrics.put("feed_http_${cell}_matched", result.getInt("matched"))
+                metrics.put("feed_http_${cell}_all_playing_ms", result.getLong("allPlayingMs"))
+                diagnostics.put(cell, result)
+            }
+        }
+        reportMediaBench(instrumentation, "feedHttpResponses", metrics.put("diagnostics", diagnostics))
+    }
+
+    private suspend fun verifyCachedClip(post: Post, expected: String) {
+        val copy = File.createTempFile("bench-copy", ".mp4", context.cacheDir)
+        try {
+            val location = checkNotNull(post.full?.url)
+            check(context.videoPlaybackInfrastructure().copyFullyCached(location, headers, copy)) { "Incomplete cache for $location" }
+            check(copy.readBytes().contentEquals(File(context.cacheDir, "media-bench/$expected").readBytes())) { "Mixed bytes for $location" }
+        } finally {
+            copy.delete()
+        }
+    }
+
     private suspend fun playCell(server: BenchMediaServer, cell: String, mbps: Int, cards: Int, watchMs: Long): JSONObject {
         val runTag = "run=$nonce-$cell"
         val posts = (1..cards).map { index -> videoPost(server, mbps, index, runTag) }
@@ -99,6 +135,7 @@ class FeedBitrateBenchmarkTest {
         var stoppedAtEnd = emptyList<String>()
         var startedAt = 0L
         var windowEnd = 0L
+        var matched = 0
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setShowWhenLocked(true)
@@ -107,6 +144,9 @@ class FeedBitrateBenchmarkTest {
             withTimeout(PLAYER_TIMEOUT_MS) { while (scenario.state != Lifecycle.State.RESUMED) delay(POLL_MS) }
             try {
                 scenario.onActivity { activity ->
+                    if (server.videoHost != null) {
+                        context.videoPlaybackInfrastructure().prefetchFirstScreen(posts.mapNotNull { it.feedPreviewPlayback(false) })
+                    }
                     startedAt = android.os.SystemClock.elapsedRealtime()
                     activity.setContent {
                         MaterialTheme {
@@ -125,18 +165,29 @@ class FeedBitrateBenchmarkTest {
                 scenario.onActivity {
                     windowEnd = android.os.SystemClock.elapsedRealtime()
                     stoppedAtEnd = watcher.stoppedPlayers()
+                    if (server.videoHost != null) check(watcher.playing() == cards) { "Stuck card on $cell, ${watcher.playing()}/$cards playing" }
                 }
             } finally {
                 scenario.onActivity {
                     watcher.stop()
                     context.videoPlaybackInfrastructure().feedPreviewPlayerPool.stopForViewer()
                 }
-                posts.forEach { post -> context.videoPlaybackInfrastructure().removeCached(checkNotNull(post.full?.url), headers) }
+                try {
+                    if (server.videoHost != null) {
+                        posts.forEachIndexed { index, post ->
+                            verifyCachedClip(post, if (server.videoHost == VideoHost.CHANGED) "clip_7.mp4" else "clip_${index + 1}.mp4")
+                            matched++
+                        }
+                    }
+                } finally {
+                    posts.forEach { post -> context.videoPlaybackInfrastructure().removeCached(checkNotNull(post.full?.url), headers) }
+                }
             }
         }
         val stats = watcher.stats(windowEnd)
         return JSONObject()
             .put("cards", cards)
+            .put("matched", matched)
             .put("mbps", mbps)
             .put("players", stats.size)
             .put("rebuffers", stats.sumOf { it.rebuffers })
@@ -151,7 +202,8 @@ class FeedBitrateBenchmarkTest {
     }
 
     private fun videoPost(server: BenchMediaServer, mbps: Int, index: Int, runTag: String): Post {
-        val media = ImageRef(url = "${server.baseUrl}/b$mbps.mp4?card=$index&$runTag", localPath = null, mime = "video/mp4")
+        val file = if (server.videoHost == null) "b$mbps.mp4" else "clip_$index.mp4"
+        val media = ImageRef(url = "${server.baseUrl}/$file?card=$index&$runTag", localPath = null, mime = "video/mp4")
         return Post(
             id = PostId(SourceKey.RULE34VIDEO, "bitrate_${mbps}_$index"),
             preview = ImageRef(url = null, localPath = null, mime = "image/jpeg"),
@@ -219,6 +271,8 @@ private class BitrateWatcher(private val runTag: String) : Choreographer.FrameCa
         tracks.forEach { (player, listener) -> player.removeAnalyticsListener(listener) }
     }
 
+    fun playing(): Int = tracks.keys.count { it.isPlaying }
+
     fun stoppedPlayers(): List<String> = tracks.keys
         .filter { it.playerError != null || !it.playWhenReady || it.playbackState !in LIVE_STATES }
         .map { it.currentMediaItem?.localConfiguration?.uri?.query.toString() }
@@ -236,6 +290,8 @@ private class BitrateWatcher(private val runTag: String) : Choreographer.FrameCa
 }
 
 private val LIVE_STATES = setOf(Player.STATE_READY, Player.STATE_BUFFERING)
+private const val HTTP_CARDS = 6
+private const val HTTP_WATCH_MS = 17_000L
 private const val WATCH_MS = 20_000L
 private const val FIT_HEADROOM = 1.25
 private const val UNCAPPED_LINK_MBPS = 10_000.0
