@@ -11,8 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import com.theoriacodex.app.ui.LocalTabShown
-import com.theoriacodex.app.ui.components.LocalFeedViewport
-import com.theoriacodex.app.ui.components.rememberFeedPlaybackReady
+import com.theoriacodex.app.ui.components.rememberLifecycleStarted
 import com.theoriacodex.app.viewer.FEED_VIDEO_LOOKAHEAD_CARDS
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.feedPreviewPlayback
@@ -35,7 +34,7 @@ internal fun FeedLookaheadWindows(entries: List<Post?>, gridState: LazyStaggered
     val currentEntries by rememberUpdatedState(entries)
     val publish by rememberUpdatedState(onWindow)
     val watch = LocalPostWatchPresentation.current
-    val started by LocalFeedViewport.current?.playbackReady ?: rememberFeedPlaybackReady()
+    val started by rememberLifecycleStarted()
     val tabShown = LocalTabShown.current
     val dragged by gridState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(gridState) {

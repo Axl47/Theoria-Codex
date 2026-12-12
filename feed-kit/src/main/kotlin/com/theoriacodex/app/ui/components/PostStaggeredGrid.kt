@@ -69,7 +69,6 @@ fun TwoColumnProjectedPostStaggeredGrid(
     postContent: @Composable LazyStaggeredGridItemScope.(visibleIndex: Int, post: Post) -> Unit,
     shelfContent: @Composable LazyStaggeredGridItemScope.(RelatedFeedEntry.ShelfEntry) -> Unit,
     footerContent: (@Composable () -> Unit)? = null,
-    scrollReady: Boolean = true,
 ) {
     val split = remember(projection, divider?.beforePost) {
         divider?.beforePost?.let { id ->
@@ -81,7 +80,7 @@ fun TwoColumnProjectedPostStaggeredGrid(
             .withGapAt(split)
     }
     val posts = remember(projection, split) { projection.entries.map { (it as? RelatedFeedEntry.PostEntry)?.post }.withGapAt(split) }
-    AdaptivePostGrid(posts = posts, state = state, modifier = modifier, shelfIds = shelfIds, scrollReady = scrollReady) {
+    AdaptivePostGrid(posts = posts, state = state, modifier = modifier, shelfIds = shelfIds) {
         if (split == null || divider == null) {
             projectedEntries(projection.entries, postContent, shelfContent)
         } else {
@@ -138,17 +137,16 @@ fun AdaptivePostGrid(
     state: LazyStaggeredGridState,
     modifier: Modifier,
     shelfIds: List<ViewerReturnShelfId?> = emptyList(),
-    scrollReady: Boolean = true,
     content: LazyStaggeredGridScope.() -> Unit,
 ) {
     val postIds = remember(posts) { posts.map { it?.id } }
     FeedImagePreloadEffect(posts, state)
+    FeedVideoLookaheadEffect(posts, state)
     val gridId = rememberViewerReturnGridId()
     ViewerReturnGridEffect(gridId, postIds, state, shelfIds)
     FeedLaneJumpLogger(gridId, state)
-    val viewport = rememberFeedViewport(scrollReady)
+    val viewport = rememberFeedViewport()
     CompositionLocalProvider(LocalViewerReturnGrid provides gridId, LocalFeedViewport provides viewport) {
-        FeedVideoLookaheadEffect(posts, state)
         ProvideFeedMotion(state) {
             val prefetchVisible = rememberFeedVisibleVideoPrefetch(posts, state)
             BoxWithConstraints(modifier = modifier) {

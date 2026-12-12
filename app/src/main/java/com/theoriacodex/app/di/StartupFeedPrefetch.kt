@@ -1,6 +1,8 @@
 package com.theoriacodex.app.di
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
+import com.theoriacodex.app.TheoriaApplication
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.media.appLockOn
 import com.theoriacodex.app.media.isMediaNetworkMetered
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal class StartupFeedPrefetch {
+    val watch = mutableStateOf(PostWatchPresentation())
     private val host = CompletableDeferred<Unit>()
     private var work: Job? = null
     private var stopped = false
@@ -90,6 +93,7 @@ internal suspend fun prefetchStartupFeedVideos(
     val requests = startupFirstScreenVideoRequests(
         queryRepository, uiRestoreRepository, settingsRepository, searchFirstPage, availableSources,
         readingPositions, recents,
+        onWatch = { (appContext as? TheoriaApplication)?.startupFeedPrefetch?.watch?.value = it },
     )
     if (requests.isEmpty()) return null
     val playback = (appContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure ?: return null
@@ -107,6 +111,7 @@ internal suspend fun startupFirstScreenVideoRequests(
     readingPositions: ReadingPositionRepository,
     recents: RecentsRepository,
     nowMs: () -> Long = System::currentTimeMillis,
+    onWatch: (PostWatchPresentation) -> Unit = {},
 ): List<VideoPlaybackRequest> = coroutineScope {
     if (restoredHomeTab(uiRestoreRepository.getLastTab()) != TopLevelDestination.Search) return@coroutineScope emptyList()
     val positions = async { readingPositions.snapshot() }
@@ -127,6 +132,7 @@ internal suspend fun startupFirstScreenVideoRequests(
     val cards = visible.drop(start).take(FIRST_SCREEN_PREFETCH_CARDS)
     if (cards.isEmpty()) return@coroutineScope emptyList()
     val watch = startupWatchPresentation(cards, positions.await(), recents)
+    onWatch(watch)
     feedVisibleVideoRequests(cards.indices.toList(), cards, watch)
 }
 
@@ -142,7 +148,9 @@ private suspend fun startupWatchPresentation(
         val page = watch.positions[post.id]?.mediaNumber
         page != null && page > postMediaItems(post).size
     }
-    return if (needsHistory) postWatchPresentation(positions, recents.observeWatchedPosts().first()) else watch
+    if (!needsHistory) return watch
+    val watched = recents.observeWatchedPosts().first().filter { it.post.id in ids }
+    return postWatchPresentation(positions, watched)
 }
 
 private fun hasDeferredVisibilityFilters(fabState: FeedFabRestoreState?, query: Query): Boolean {

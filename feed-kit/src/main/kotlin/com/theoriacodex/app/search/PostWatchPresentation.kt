@@ -14,6 +14,8 @@ import com.theoriacodex.data.repository.ReadingPositionRepository
 import com.theoriacodex.data.repository.RecentsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.flow.flowOn
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.theoriacodex.data.repository.ReadingPosition
@@ -26,7 +28,6 @@ import java.util.Locale
 data class PostWatchPresentation(
     val positions: Map<PostId, ReadingPosition> = emptyMap(),
     val watched: Map<PostId, RecentPostEntry> = emptyMap(),
-    val loaded: Boolean = true,
 )
 
 val LocalPostWatchPresentation = staticCompositionLocalOf<State<PostWatchPresentation>> {
@@ -47,17 +48,21 @@ fun rememberPostWatchEntry(postId: PostId): State<PostWatchEntry> {
 fun rememberPostWatchPresentation(
     positions: ReadingPositionRepository,
     recents: RecentsRepository,
+    startup: State<PostWatchPresentation>? = null,
 ): State<PostWatchPresentation> {
-    val state = remember { mutableStateOf(PostWatchPresentation(loaded = false), referentialEqualityPolicy()) }
+    val state = remember(positions, recents) { mutableStateOf<PostWatchPresentation?>(null, referentialEqualityPolicy()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(positions, recents, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             combine(positions.observe(), recents.observeWatchedPosts(), ::postWatchPresentation)
+                .catch { Diagnostics.report("feed", "Could not read watch history", it) }
                 .flowOn(Dispatchers.Default)
                 .collect { state.value = it }
         }
     }
-    return state
+    return remember(state, startup) {
+        derivedStateOf { state.value ?: startup?.value ?: PostWatchPresentation() }
+    }
 }
 
 fun postWatchPresentation(

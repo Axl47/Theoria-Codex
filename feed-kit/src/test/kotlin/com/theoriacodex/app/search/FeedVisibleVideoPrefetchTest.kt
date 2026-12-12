@@ -56,7 +56,6 @@ class FeedVisibleVideoPrefetchTest {
     private val emissions = mutableListOf<List<String>?>()
     private var entries by mutableStateOf<List<Post?>>(videoPosts)
     private var tabShown by mutableStateOf(true)
-    private var scrollReady by mutableStateOf(true)
     private val watch = mutableStateOf(PostWatchPresentation())
     private val viewerReturn = ViewerReturnTransition()
     private lateinit var scope: CoroutineScope
@@ -145,18 +144,10 @@ class FeedVisibleVideoPrefetchTest {
         show()
         compose.runOnIdle { entries = List(8) { null } }
         compose.runOnIdle {
-            scrollReady = false
-            entries = videoPosts.take(8) + gallery + videoPosts.drop(10)
-        }
-        compose.runOnIdle {
-            scope.launch { grid.scrollToItem(8) }
-            watch.value = PostWatchPresentation(loaded = false)
-        }
-        compose.runOnIdle { scrollReady = true }
-        compose.runOnIdle {
             assertTrue(emissions.filterNotNull().isEmpty())
             val last = ReadingPosition(gallery.id, RecentPostSection.WATCHED, 2, 1L)
             watch.value = PostWatchPresentation(positions = mapOf(gallery.id to last))
+            entries = listOf(gallery) + videoPosts.drop(10)
         }
         compose.runOnIdle {
             assertEquals(listOf("clip_9.mp4", "clip_10.mp4", "clip_11.mp4"), emissions.filterNotNull().single())
@@ -199,7 +190,7 @@ class FeedVisibleVideoPrefetchTest {
     @androidx.compose.runtime.Composable
     private fun Grid() {
         CompositionLocalProvider(
-            LocalFeedViewport provides rememberFeedViewport(scrollReady),
+            LocalFeedViewport provides rememberFeedViewport(),
             LocalTabShown provides { tabShown },
             LocalViewerReturnTransition provides viewerReturn,
         ) {

@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.app.ui.components.LocalFeedMotion
 import com.theoriacodex.app.ui.components.LocalFeedViewport
-import com.theoriacodex.app.ui.components.rememberFeedPlaybackReady
+import com.theoriacodex.app.ui.components.rememberLifecycleStarted
 import com.theoriacodex.app.viewer.FIRST_SCREEN_PREFETCH_CARDS
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
@@ -45,7 +45,7 @@ internal fun rememberFeedVisibleVideoRequests(
     val currentEntries by rememberUpdatedState(entries)
     val publish by rememberUpdatedState(onRequests)
     val watch = LocalPostWatchPresentation.current
-    val started by LocalFeedViewport.current?.playbackReady ?: rememberFeedPlaybackReady()
+    val started by LocalFeedViewport.current?.lifecycleStarted ?: rememberLifecycleStarted()
     val currentTabShown by rememberUpdatedState(LocalTabShown.current)
     val currentMotion by rememberUpdatedState(LocalFeedMotion.current)
     val currentTransition by rememberUpdatedState(LocalViewerReturnTransition.current)

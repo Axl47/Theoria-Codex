@@ -7,8 +7,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import com.theoriacodex.app.search.LocalPostWatchPresentation
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutBoundsHolder
@@ -22,24 +20,20 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 
 @Stable
-internal class FeedViewport(val bounds: LayoutBoundsHolder, val playbackReady: State<Boolean>)
+internal class FeedViewport(val bounds: LayoutBoundsHolder, val lifecycleStarted: State<Boolean>)
 
 internal val LocalFeedViewport = staticCompositionLocalOf<FeedViewport?> { null }
 
 @Composable
-internal fun rememberFeedViewport(scrollReady: Boolean = true): FeedViewport {
-    val ready = rememberFeedPlaybackReady(scrollReady)
-    return remember(ready) { FeedViewport(LayoutBoundsHolder(), ready) }
+internal fun rememberFeedViewport(): FeedViewport {
+    val started = rememberLifecycleStarted()
+    return remember(started) { FeedViewport(LayoutBoundsHolder(), started) }
 }
 
 @Composable
-internal fun rememberFeedPlaybackReady(scrollReady: Boolean = true): State<Boolean> {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val watch = LocalPostWatchPresentation.current
-    val restored = rememberUpdatedState(scrollReady)
-    return remember(lifecycle, watch) {
-        derivedStateOf { restored.value && watch.value.loaded && lifecycle.value.isAtLeast(Lifecycle.State.STARTED) }
-    }
+internal fun rememberLifecycleStarted(): State<Boolean> {
+    val lifecycleState = LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    return remember(lifecycleState) { derivedStateOf { lifecycleState.value.isAtLeast(Lifecycle.State.STARTED) } }
 }
 
 @Composable

@@ -16,7 +16,6 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
-import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.buildRelatedFeedProjection
 import com.theoriacodex.app.search.state.CachedFirstPage
@@ -55,19 +54,6 @@ class SearchScrollRestorationTest {
     private val hiddenIndices = mutableStateOf(emptySet<Int>())
     private val visibilityReady = mutableStateOf(true)
     private val gridShown = mutableStateOf(true)
-
-    @Test fun `a successful retry can play cards even if the saved scroll failed to load`() {
-        val failed = SearchStateReducer.reduce(state.value, SearchStateChange.RestorationFailed("Scroll unavailable")).state
-        val retry = SearchRequest(2, SearchRequestKind.RETRY, failed.query.applied)
-        val loading = SearchStateReducer.reduce(failed, SearchStateChange.BeginRequest(retry)).state
-        val continuation = SearchContinuation(
-            retry.executionKey, retry.sourceScope, emptySet(), emptyList(), FeedCursor(retry.query),
-        )
-        val response = SearchExecutionResult.Success(retry.executionKey, retry.query, retry.sourceScope, posts, emptyList(), continuation)
-        val shown = SearchStateReducer.reduce(loading, SearchStateChange.RootResult(retry.id, response)).state
-        assertEquals(posts, shown.content.results)
-        assertTrue(shown.feedScrollReady)
-    }
 
     @Test fun `the cached page restores the saved card without waiting for a slow refresh (ADR 0269)`() {
         val current = state.value

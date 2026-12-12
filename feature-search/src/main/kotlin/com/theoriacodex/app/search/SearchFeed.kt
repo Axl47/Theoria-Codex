@@ -25,14 +25,6 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
 
-val SearchUiState.feedScrollReady: Boolean
-    get() {
-        val restored = restoration as? SearchRestorationUiState.Restored ?: return restoration is SearchRestorationUiState.Failed
-        val target = restored.scrollState ?: return true
-        return content.error != null ||
-            (target.firstVisibleItemIndex == 0 && target.firstVisibleItemOffsetPx == 0)
-    }
-
 class SearchFeed(
     val animatedFilterActive: Boolean,
     val animatedDurationRange: AnimatedDurationRange,

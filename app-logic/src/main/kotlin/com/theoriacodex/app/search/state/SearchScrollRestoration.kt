@@ -44,7 +44,7 @@ fun SearchUiState.scrollStep(
 
 fun SearchUiState.scrollStepAfterJump(reachedTarget: Boolean, canScrollForward: Boolean): ScrollStep {
     val request = restoration as? SearchRestorationUiState.Restored ?: return ScrollStep.Wait
-    return if (reachedTarget || canScrollForward || (!loading && !content.canLoadMore)) {
+    return if (reachedTarget || canScrollForward || !content.canLoadMore) {
         ScrollStep.Finish(request.scrollRequestId)
     } else {
         ScrollStep.Wait
