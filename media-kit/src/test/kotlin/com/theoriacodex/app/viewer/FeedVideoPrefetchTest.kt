@@ -115,7 +115,7 @@ class FeedVideoPrefetchTest {
         until { server.ranges.size == 2 }
         Thread.sleep(STALL_SETTLE_MS)
         runBlocking { first.cancelAndJoin() }
-        assertEquals(64L * 1024L + TAIL_BEFORE_STALL, cached(clip))
+        until { cached(clip) == 64L * 1024L + TAIL_BEFORE_STALL }
 
         runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) }
 
