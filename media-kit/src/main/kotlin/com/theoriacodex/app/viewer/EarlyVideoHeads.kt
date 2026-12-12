@@ -727,7 +727,7 @@ private class AdoptingHttpDataSource(
 
     private fun findAdoptableHead(dataSpec: DataSpec): InFlightVideoHead? {
         val key = dataSpec.key ?: return null
-        if (dataSpec.position != 0L) return null
+        if (dataSpec.position != 0L || dataSpec.customData === WholeVideo) return null
         val candidate = earlyHeads.tryAdopt(key) ?: return null
         if (candidate.awaitHeaders()) return candidate
         candidate.closeByAdopter()

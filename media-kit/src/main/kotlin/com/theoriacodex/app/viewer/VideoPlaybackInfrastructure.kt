@@ -303,7 +303,12 @@ class VideoPlaybackInfrastructure(
                     ?: if (lookahead.isInitialized()) lookahead.value.handOver(key) else null
             },
         )
-        return requestScopedHttp(request.headers, DataSource.Factory { VersionedVideoSource(playback.createDataSource(), cache) })
+        val fallback = AbandoningHttpDataSourceFactory { request ->
+            videoClient.newCall(request.newBuilder().removeHeader("Range").removeHeader("If-Range").build())
+        }
+        return requestScopedHttp(request.headers, DataSource.Factory {
+            VersionedVideoSource(playback.createDataSource(), cache, fallback)
+        })
     }
 
     internal fun buildPlayer(profile: VideoPlaybackProfile, surface: MediaSurface, configure: ExoPlayer.Builder.() -> Unit = {}): ExoPlayer =
@@ -455,7 +460,7 @@ class VideoPlaybackInfrastructure(
     }
 }
 
-private fun readThrough(source: DataSource, spec: DataSpec) {
+internal fun readThrough(source: DataSource, spec: DataSpec) {
     try {
         source.open(spec)
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)

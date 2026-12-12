@@ -84,7 +84,8 @@ private fun Job.awaitWithin(timeoutMs: Long) {
 
 internal const val HAND_OVER_WAIT_MS = 1_000L
 
-private const val VIDEO_ETAG = "theoria-video-etag"
+private const val VIDEO_VALIDATOR = "theoria-video-validator"
+private const val WHOLE_FILE_ONLY = 2L
 
 internal class DeclaredLengthCache(private val cache: Cache) : Cache by cache {
     override fun applyContentMetadataMutations(key: String, mutations: ContentMetadataMutations) {
@@ -95,25 +96,81 @@ internal class DeclaredLengthCache(private val cache: Cache) : Cache by cache {
     }
 }
 
-internal class VersionedVideoSource(private val source: DataSource, private val cache: Cache) : DataSource by source {
-    private var key: String? = null
+internal fun Cache.invalidateVideo(key: String) {
+    removeResource(key)
+    applyContentMetadataMutations(
+        key,
+        ContentMetadataMutations()
+            .remove(ContentMetadata.KEY_CONTENT_LENGTH)
+            .remove(ContentMetadata.KEY_REDIRECTED_URI)
+            .remove(VIDEO_VALIDATOR)
+            .set(RANGES_IGNORED_METADATA, WHOLE_FILE_ONLY),
+    )
+}
+
+internal class VersionedVideoSource(
+    private val source: DataSource,
+    private val cache: Cache,
+    private val plain: DataSource.Factory,
+) : DataSource {
+    private val listeners = mutableListOf<TransferListener>()
+    private var active = source
+    private lateinit var key: String
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        source.addTransferListener(transferListener)
+        listeners += transferListener
+    }
 
     override fun open(dataSpec: DataSpec): Long {
         key = dataSpec.key ?: dataSpec.uri.toString()
-        return checked { source.open(dataSpec) }
+        active = source
+        return try {
+            openCached(dataSpec)
+        } catch (_: InvalidVideoRange) {
+            source.close()
+            active = plain.createDataSource()
+            listeners.forEach(active::addTransferListener)
+            active.open(dataSpec)
+        } catch (changed: VideoChangedException) {
+            restart(changed)
+        }
     }
 
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = checked { source.read(buffer, offset, length) }
+    private fun openCached(spec: DataSpec): Long {
+        if (spec.position == 0L || cache.isCached(key, spec.position, 1L)) return source.open(spec)
+        val ignored = cache.getContentMetadata(key).get(RANGES_IGNORED_METADATA, 0L) != 0L
+        if (!ignored) {
+            try {
+                val opened = source.open(spec)
+                if (cache.getContentMetadata(key).get(RANGES_IGNORED_METADATA, 0L) == 0L) return opened
+            } catch (_: InvalidVideoRange) {
+                cache.invalidateVideo(key)
+            }
+            source.close()
+        }
+        val whole = spec.buildUpon().setPosition(0).setLength(UNKNOWN_SIZE).setCustomData(WholeVideo).build()
+        readThrough(source, whole)
+        return source.open(spec)
+    }
 
-    override fun getResponseHeaders(): Map<String, List<String>> = source.responseHeaders
-
-    private inline fun <T> checked(block: () -> T): T = try {
-        block()
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = try {
+        active.read(buffer, offset, length)
     } catch (changed: VideoChangedException) {
+        restart(changed)
+    } catch (_: InvalidVideoRange) {
+        restart(VideoChangedException())
+    }
+
+    private fun restart(changed: VideoChangedException): Nothing {
         source.close()
-        key?.let(cache::removeResource)
+        cache.invalidateVideo(key)
         throw changed
     }
+
+    override fun getUri() = active.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = active.responseHeaders
+    override fun close() = active.close()
 }
 
 internal class RangeRecordingDataSource(
@@ -124,14 +181,16 @@ internal class RangeRecordingDataSource(
     private var read = 0L
     private var total = UNKNOWN_SIZE
     private var partial = false
-    private var tag: String? = null
+    private var validator: String? = null
+    private var wholeOnly = false
 
     override fun open(dataSpec: DataSpec): Long {
         spec = dataSpec
         read = 0L
         val metadata = dataSpec.key?.let(cache::getContentMetadata)
         total = metadata?.let(ContentMetadata::getContentLength) ?: UNKNOWN_SIZE
-        tag = metadata?.get(VIDEO_ETAG, "")?.takeIf(String::isNotEmpty)
+        wholeOnly = metadata?.get(RANGES_IGNORED_METADATA, 0L) == WHOLE_FILE_ONLY
+        validator = metadata?.get(VIDEO_VALIDATOR, "")?.takeIf(String::isNotEmpty)
         openNext()
         return when {
             total == UNKNOWN_SIZE -> dataSpec.length
@@ -142,22 +201,28 @@ internal class RangeRecordingDataSource(
 
     private fun openNext() {
         val next = spec.subrange(read)
-        val opened = upstream.open(tag?.let { next.withAdditionalHeaders(mapOf("If-Range" to it)) } ?: next)
+        val request = when {
+            wholeOnly -> next.buildUpon().setCustomData(WholeVideo).build()
+            validator != null -> next.withAdditionalHeaders(mapOf("If-Range" to checkNotNull(validator)))
+            else -> next
+        }
+        val opened = upstream.open(request)
         val answer = (upstream as? VideoChunkSource)?.range ?: nonHttpRange(next, opened)
         partial = answer.partial
-        if (answer.length != 0L && tag != null && tag != answer.etag ||
-            total != UNKNOWN_SIZE && answer.total != UNKNOWN_SIZE && total != answer.total
-        ) throw VideoChangedException()
+        val changedValidator = !wholeOnly && answer.length != 0L && validator != null && validator != answer.validator
+        val changedLength = total != UNKNOWN_SIZE && answer.total != UNKNOWN_SIZE && total != answer.total
+        val prematureEnd = answer.length == 0L && total != UNKNOWN_SIZE && next.position != total
+        if (changedValidator || changedLength || prematureEnd) throw VideoChangedException()
         val mutations = ContentMetadataMutations()
         if (answer.total != UNKNOWN_SIZE && total == UNKNOWN_SIZE) {
             total = answer.total
             ContentMetadataMutations.setContentLength(mutations, total)
         }
-        if (answer.etag != null && tag == null) {
-            tag = answer.etag
-            mutations.set(VIDEO_ETAG, answer.etag)
+        if (!wholeOnly && answer.validator != null && validator == null) {
+            validator = answer.validator
+            mutations.set(VIDEO_VALIDATOR, answer.validator)
         }
-        if (!partial && answer.length != 0L) mutations.set(RANGES_IGNORED_METADATA, 1L)
+        if (!wholeOnly && !partial && answer.length != 0L) mutations.set(RANGES_IGNORED_METADATA, 1L)
         if (mutations.editedValues.isNotEmpty()) spec.key?.let { cache.applyContentMetadataMutations(it, mutations) }
     }
 
@@ -178,7 +243,16 @@ internal class RangeRecordingDataSource(
                 read += count
                 return count
             }
-            if (!partial || read == spec.length || spec.position + read == total) return C.RESULT_END_OF_INPUT
+            if (!partial) {
+                if (read != spec.length && total == UNKNOWN_SIZE && (upstream as? VideoChunkSource)?.responseStatus == 200 &&
+                    upstream.responseHeaders.headerValue("Transfer-Encoding").equals("chunked", true)
+                ) {
+                    val mutations = ContentMetadataMutations.setContentLength(ContentMetadataMutations(), spec.position + read)
+                    spec.key?.let { cache.applyContentMetadataMutations(it, mutations) }
+                }
+                return C.RESULT_END_OF_INPUT
+            }
+            if (read == spec.length || spec.position + read == total) return C.RESULT_END_OF_INPUT
             upstream.close()
             openNext()
         }

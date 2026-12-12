@@ -68,15 +68,17 @@ class EarlyVideoHeadsTest {
     }
 
     @Test
-    fun `unversioned partial heads are left for foreground playback (ADR 0273)`() {
+    fun `unversioned heads are reused when the total stays the same (ADR 0273)`() {
         val server = server(mapOf("/plain.mp4" to FixtureRoute.Body(multiChunkClip, versioned = false)))
         val request = VideoPlaybackRequest("${server.base}/plain.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         infrastructure.prefetchFirstScreen(listOf(request))
         until { server.requests.isNotEmpty() && infrastructure.activeEarlySpeculativeCount() == 0 }
         runBlocking { infrastructure.prefetch(request, FIRST_SCREEN_HEAD_BYTES) }
-        assertEquals(0L, cached(request))
+        assertEquals(FIRST_SCREEN_HEAD_BYTES, cached(request))
+        assertEquals(1, server.ranges.size)
         assertTrue(multiChunkClip.contentEquals(readFullyThroughCache(request, boundedLocks = true)))
-        assertTrue(server.ranges.take(3).all { it == "bytes=0-${FIRST_SCREEN_HEAD_BYTES - 1}" })
+        assertTrue(server.ranges[1]?.startsWith("bytes=$FIRST_SCREEN_HEAD_BYTES-") == true)
+        assertTrue(server.receivedHeaders.all { "if-range" !in it })
     }
 
     @Test

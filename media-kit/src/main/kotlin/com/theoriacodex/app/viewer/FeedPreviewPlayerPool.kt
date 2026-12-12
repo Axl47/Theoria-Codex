@@ -9,7 +9,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -200,19 +199,9 @@ class FeedPreviewPlayerPool(
                         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                         .build()
                     addListener(object : Player.Listener {
-                        private var restarted: MediaItem? = null
-
                         override fun onPlayerErrorChanged(error: PlaybackException?) {
                             if (error == null) return
-                            if (generateSequence<Throwable>(error) { it.cause }.any { it is VideoChangedException } &&
-                                currentMediaItem !== restarted && slots.isActive(this@apply)
-                            ) {
-                                restarted = currentMediaItem
-                                MediaStartListener.of(this@apply)?.suppressRecoveredError(error)
-                                seekToDefaultPosition()
-                                prepare()
-                                return
-                            }
+                            if (slots.isActive(this@apply) && restartChangedVideo(error)) return
                             val pending = pendingWarmRebinds.remove(this@apply) ?: return
                             if (pending.source.prepared || !slots.isActive(pending.lease) || playbackState != Player.STATE_IDLE) return
                             MediaStartListener.of(this@apply)?.suppressRecoveredError(error)

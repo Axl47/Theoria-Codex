@@ -4,6 +4,8 @@ import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
+import com.theoriacodex.app.media.strongETag
+import com.theoriacodex.app.media.strongValidator
 import com.theoriacodex.app.media.withResponse
 import com.theoriacodex.app.network.withoutRateLimitRecording
 import java.io.IOException
@@ -305,20 +307,12 @@ internal fun Response.refusal(): RangeAnswer? = when {
     else -> null
 }
 
-internal fun Response.validator(): String? = strongETag() ?: header("Last-Modified")?.takeUnless(String::isBlank)
+internal fun Response.validator(): String? = headers.strongETag() ?: header("Last-Modified")?.takeUnless(String::isBlank)
 
-internal fun Response.headValidator(): String? = strongETag() ?: header("Last-Modified")?.takeIf { strongDate() }
+internal fun Response.headValidator(): String? = headers.strongValidator()
 
 internal fun Response.origin(): String =
     request.url.let { url -> "${url.scheme}://${url.host}:${url.port}${url.encodedPath}" + url.encodedQuery?.let { "?$it" }.orEmpty() }
-
-private fun Response.strongETag(): String? = header("ETag")?.takeUnless { it.isBlank() || it.startsWith("W/") }
-
-private fun Response.strongDate(): Boolean {
-    val modified = headers.getDate("Last-Modified") ?: return false
-    val sent = headers.getDate("Date") ?: return false
-    return sent.time - modified.time >= STRONG_DATE_MS
-}
 
 private fun Response.acceptsRanges(): Boolean = header("Accept-Ranges")?.trim()?.equals("bytes", ignoreCase = true) == true
 
@@ -328,4 +322,3 @@ private const val HTTP_OK = 200
 private const val HTTP_PARTIAL_CONTENT = 206
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val HTTP_SERVER_ERROR = 500
-private const val STRONG_DATE_MS = 60_000L
