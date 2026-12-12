@@ -470,6 +470,52 @@ class VideoConnectionReuseTest {
         assertTrue(load.idle.first())
     }
 
+    @Test
+    fun `nudging idle chunk drainer accelerates drain only for the targeted owner without affecting other active or newly opened sessions (ADR 0271)`() {
+        val server = server(
+            mapOf(
+                "/old.mp4" to FixtureRoute.Body(largeClip),
+                "/playing.mp4" to FixtureRoute.Body(largeClip),
+                "/new.mp4" to FixtureRoute.Body(largeClip),
+            ),
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 800L, nudgedDelayMs = 10L)
+        val recycledOwner = Any()
+        val playingOwner = Any()
+        val recycledFactory = IdleCompletingHttpDataSourceFactory(videoHttpClient(OkHttpClient()), drainer, owner = recycledOwner)
+        val playingFactory = IdleCompletingHttpDataSourceFactory(videoHttpClient(OkHttpClient()), drainer, owner = playingOwner)
+        val oldSource = recycledFactory.createDataSource()
+        val playingSource = playingFactory.createDataSource()
+        val newSource = recycledFactory.createDataSource()
+        try {
+            oldSource.open(spec("${server.base}/old.mp4", 0L, 256 * 1024L))
+            oldSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
+            playingSource.open(spec("${server.base}/playing.mp4", 0L, 256 * 1024L))
+            playingSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
+            assertEquals(2, drainer.activeSessionCount())
+
+            val started = System.nanoTime()
+            drainer.nudge(recycledOwner)
+            until { drainer.activeSessionCount() == 1 }
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertTrue("Expected nudged session to drain quickly, took ${elapsedMs}ms", elapsedMs < 400L)
+
+            Thread.sleep(60L)
+            assertEquals(1, drainer.activeSessionCount())
+
+            newSource.open(spec("${server.base}/new.mp4", 0L, 256 * 1024L))
+            newSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
+            Thread.sleep(100L)
+            assertEquals(2, drainer.activeSessionCount())
+        } finally {
+            oldSource.close()
+            playingSource.close()
+            newSource.close()
+            scope.cancel()
+        }
+    }
+
     private fun readRange(factory: DataSource.Factory, uri: String, position: Long, length: Long) {
         val source = factory.createDataSource()
         try {

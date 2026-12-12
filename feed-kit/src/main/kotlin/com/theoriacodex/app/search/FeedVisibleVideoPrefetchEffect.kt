@@ -1,0 +1,129 @@
+package com.theoriacodex.app.search
+
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import com.theoriacodex.app.ui.LocalTabShown
+import com.theoriacodex.app.ui.components.LocalFeedMotion
+import com.theoriacodex.app.ui.components.LocalFeedViewport
+import com.theoriacodex.app.ui.components.rememberLifecycleStarted
+import com.theoriacodex.app.viewer.FIRST_SCREEN_PREFETCH_CARDS
+import com.theoriacodex.app.viewer.LocalViewerReturnTransition
+import com.theoriacodex.app.viewer.VideoPlaybackRequest
+import com.theoriacodex.app.viewer.videoPlaybackInfrastructureOrNull
+import com.theoriacodex.domain.model.Post
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+@Composable
+internal fun rememberFeedVisibleVideoPrefetch(entries: List<Post?>, gridState: LazyStaggeredGridState): () -> Unit {
+    val context = LocalContext.current
+    val infrastructure = remember(context) { context.videoPlaybackInfrastructureOrNull() } ?: return {}
+    val owner = remember { Any() }
+    DisposableEffect(infrastructure) { onDispose { infrastructure.stopVisibleFeedVideoPrefetch(owner) } }
+    return rememberFeedVisibleVideoRequests(entries, gridState) { requests ->
+        if (requests == null) {
+            infrastructure.stopVisibleFeedVideoPrefetch(owner)
+        } else {
+            infrastructure.prefetchVisibleFeedVideos(owner, requests)
+        }
+    }
+}
+
+@Composable
+internal fun rememberFeedVisibleVideoRequests(
+    entries: List<Post?>,
+    gridState: LazyStaggeredGridState,
+    onRequests: (List<VideoPlaybackRequest>?) -> Unit,
+): () -> Unit {
+    val currentEntries by rememberUpdatedState(entries)
+    val publish by rememberUpdatedState(onRequests)
+    val watch = LocalPostWatchPresentation.current
+    val started by LocalFeedViewport.current?.lifecycleStarted ?: rememberLifecycleStarted()
+    val currentTabShown by rememberUpdatedState(LocalTabShown.current)
+    val currentMotion by rememberUpdatedState(LocalFeedMotion.current)
+    val currentTransition by rememberUpdatedState(LocalViewerReturnTransition.current)
+    val controller = remember(gridState) { VisibleVideoPrefetchController { requests -> publish(requests) } }
+    val captureView: () -> FeedVisibleVideoView = {
+        val eligible = started &&
+            currentTabShown() &&
+            currentMotion?.moving == false &&
+            currentTransition?.mediaSettling != true
+        val visible = if (eligible) gridState.layoutInfo.visibleItemsInfo else emptyList()
+        FeedVisibleVideoView(
+            eligible = eligible,
+            indices = visible.map { it.index },
+            entries = currentEntries,
+            watch = watch.value,
+        )
+    }
+    val currentCapture by rememberUpdatedState(captureView)
+    LaunchedEffect(gridState) {
+        snapshotFlow { currentCapture() }
+            .distinctUntilChanged(FeedVisibleVideoView::sameView)
+            .collect(controller::update)
+    }
+    return remember(controller) { { controller.update(currentCapture()) } }
+}
+
+internal fun feedVisibleVideoRequests(
+    visibleIndices: List<Int>,
+    entries: List<Post?>,
+    watch: PostWatchPresentation,
+    limit: Int = FIRST_SCREEN_PREFETCH_CARDS,
+): List<VideoPlaybackRequest> {
+    val seen = HashSet<Pair<String, Map<String, String>>>()
+    val result = ArrayList<VideoPlaybackRequest>(minOf(limit, visibleIndices.size))
+    for (index in visibleIndices) {
+        if (result.size >= limit) break
+        val post = entries.getOrNull(index) ?: continue
+        val request = feedCardVideoRequest(post, watch, metered = false) ?: continue
+        if (seen.add(request.location to request.headers)) result += request
+    }
+    return result
+}
+
+@Stable
+private class VisibleVideoPrefetchController(
+    private val publish: (List<VideoPlaybackRequest>?) -> Unit,
+) {
+    private var lastView: FeedVisibleVideoView? = null
+    private var lastEmission: VisibleVideoEmission? = null
+
+    fun update(view: FeedVisibleVideoView) {
+        if (lastView?.sameView(view) == true) return
+        lastView = view
+        val emission = view.emission() ?: return
+        if (emission == lastEmission) return
+        lastEmission = emission
+        publish(emission.requests)
+    }
+}
+
+private data class VisibleVideoEmission(val requests: List<VideoPlaybackRequest>?)
+
+private data class FeedVisibleVideoView(
+    val eligible: Boolean,
+    val indices: List<Int>,
+    val entries: List<Post?>,
+    val watch: PostWatchPresentation,
+) {
+    fun sameView(other: FeedVisibleVideoView): Boolean = if (!eligible || !other.eligible) {
+        eligible == other.eligible
+    } else {
+        indices == other.indices && entries === other.entries && watch === other.watch
+    }
+
+    fun emission(): VisibleVideoEmission? {
+        if (!eligible || entries.isEmpty()) return VisibleVideoEmission(null)
+        if (indices.isEmpty()) return null
+        val requests = feedVisibleVideoRequests(indices, entries, watch)
+        return VisibleVideoEmission(requests.takeIf { it.isNotEmpty() })
+    }
+}

@@ -99,6 +99,7 @@ class FeedPreviewPlayerPool(
                 playback,
                 boundedLocks = true,
                 transfers = MediaStartListener.transferListenerFor(player),
+                idleDrainOwner = player,
             )
             val mediaSource = request.mediaSourceFactory.createMediaSource(request.mediaItem)
             val hadError = player.playerError != null
@@ -149,6 +150,7 @@ class FeedPreviewPlayerPool(
             val retained = retainBinding && !cancelledPendingPrepare
             if (slots.recycle(lease.slotLease, retained)) {
                 if (!retained) pendingWarmRebinds.remove(lease.player)
+                infrastructure.nudgeIdleFeedChunks(lease.player)
                 publishTraceCounters()
                 scheduleCooling()
                 scheduleCleanup()
