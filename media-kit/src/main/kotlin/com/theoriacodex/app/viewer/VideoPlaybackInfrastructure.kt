@@ -3,6 +3,7 @@
 package com.theoriacodex.app.viewer
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.Util
@@ -145,7 +146,7 @@ class VideoPlaybackInfrastructure(
         cache = SimpleCache(
             File(appContext.cacheDir, VIDEO_PLAYBACK_CACHE_DIRECTORY),
             LeastRecentlyUsedCacheEvictor(VIDEO_PLAYBACK_CACHE_MAX_BYTES),
-            StandaloneDatabaseProvider(appContext),
+            VideoCacheDatabaseProvider(appContext),
         ),
     )
 
@@ -496,6 +497,17 @@ private class RecentKeys(private val capacity: Int) {
 
     @Synchronized
     fun contains(key: String): Boolean = key in keys
+}
+
+internal class VideoCacheDatabaseProvider(context: Context) : StandaloneDatabaseProvider(context) {
+    init {
+        setOpenParams(
+            SQLiteDatabase.OpenParams.Builder()
+                .setJournalMode("WAL")
+                .setSynchronousMode("NORMAL")
+                .build(),
+        )
+    }
 }
 
 private data class SharedVideoFactories(
