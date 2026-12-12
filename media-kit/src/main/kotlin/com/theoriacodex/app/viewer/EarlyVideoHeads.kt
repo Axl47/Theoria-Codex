@@ -52,9 +52,8 @@ internal class EarlyVideoHeads(
     private val speculativeJobs = ConcurrentHashMap<Job, SpeculativeTag>()
     private val cancelGeneration = AtomicLong(0L)
     private val ownerLock = Any()
-    private var activeOwner: Any? = null
+    private var activeOwner: Any? = STARTUP_OWNER
     private var activeTargets: Set<String> = emptySet()
-    private var feedClaimed = false
     private var meteredObserver: Job? = null
 
     private data class SpeculativeTag(val owner: Any, val identity: String)
@@ -62,7 +61,7 @@ internal class EarlyVideoHeads(
     private data class SelectedRequest(val request: VideoPlaybackRequest, val identity: String)
 
     private fun isDesiredLocked(owner: Any, identity: String): Boolean =
-        if (owner === STARTUP_OWNER) !feedClaimed else activeOwner === owner && identity in activeTargets
+        activeOwner === owner && (owner === STARTUP_OWNER || identity in activeTargets)
 
     private fun isStillDesired(owner: Any, identity: String): Boolean =
         synchronized(ownerLock) { isDesiredLocked(owner, identity) }
@@ -72,7 +71,7 @@ internal class EarlyVideoHeads(
         maxBytes: Long = FIRST_SCREEN_HEAD_BYTES,
     ) {
         if (requests.isEmpty() || !allowSpeculative()) return
-        if (synchronized(ownerLock) { feedClaimed }) return
+        if (synchronized(ownerLock) { activeOwner !== STARTUP_OWNER }) return
         val generation = cancelGeneration.get()
         val selected = selectDistinctRequests(requests)
         if (selected.isEmpty()) return
@@ -86,6 +85,7 @@ internal class EarlyVideoHeads(
     ) {
         val selected = selectDistinctRequests(requests)
         if (selected.isEmpty()) {
+            stopForFeed()
             stopForFeed(owner)
             return
         }
@@ -93,7 +93,6 @@ internal class EarlyVideoHeads(
         val headsToCancel = ArrayList<InFlightVideoHead>()
         val jobsToCancel = ArrayList<Job>()
         val previousKeys = synchronized(ownerLock) {
-            feedClaimed = true
             val previous = if (activeOwner === owner) activeTargets else emptySet()
             activeOwner = owner
             activeTargets = desiredKeys
@@ -116,7 +115,7 @@ internal class EarlyVideoHeads(
         }
     }
 
-    fun stopForFeed(owner: Any) {
+    fun stopForFeed(owner: Any = STARTUP_OWNER) {
         val headsToCancel = ArrayList<InFlightVideoHead>()
         val jobsToCancel = ArrayList<Job>()
         synchronized(ownerLock) {
@@ -293,7 +292,7 @@ internal class EarlyVideoHeads(
     fun cancelAll() {
         cancelGeneration.incrementAndGet()
         synchronized(ownerLock) {
-            activeOwner = null
+            if (activeOwner !== STARTUP_OWNER) activeOwner = null
             activeTargets = emptySet()
         }
         inFlight.values.forEach(::cancelUnadoptedHead)

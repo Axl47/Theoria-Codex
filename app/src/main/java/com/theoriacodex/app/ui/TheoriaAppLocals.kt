@@ -26,6 +26,7 @@ import com.theoriacodex.app.tags.LocalSeriesTitleSearch
 import com.theoriacodex.app.search.LocalFeedCardPress
 import com.theoriacodex.app.search.LocalPostWatchPresentation
 import com.theoriacodex.app.search.rememberPostWatchPresentation
+import com.theoriacodex.app.TheoriaApplication
 import com.theoriacodex.app.source.LocalSourceHealth
 import com.theoriacodex.app.source.SiteCheckOverlay
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
@@ -50,7 +51,9 @@ import kotlinx.coroutines.flow.map
 @Composable
 internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable () -> Unit) {
     val saveRelevanceLoader = rememberCodexSaveRelevanceLoader(shell)
-    val watchPresentation = rememberPostWatchPresentation(shell.data.readingPositions, shell.data.recentsRepository)
+    val watchPresentation = rememberPostWatchPresentation(
+        shell.data.readingPositions, shell.data.recentsRepository, (shell.appContext as? TheoriaApplication)?.startupFeedPrefetch?.watch,
+    )
     val relatedPostsSupport = remember(shell) { shell.features.relatedPosts::supports }
     val libraryLikenessReady = shell.features.pictureLikeness.ready.collectAsStateWithLifecycle().value
     val creatorAliases by remember(shell) {

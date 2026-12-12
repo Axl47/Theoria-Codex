@@ -66,6 +66,22 @@ class FeedOpenVideoPrefetchTest {
     }
 
     @Test
+    fun `a first grid without videos retires startup requests even before a feed owns them (ADR 0269)`() {
+        val gate = CountDownLatch(1)
+        val server = server(mapOf("/a.mp4" to FixtureRoute.Gated(multiChunkClip, gate)))
+        val clip = VideoPlaybackRequest("${server.base}/a.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
+        try {
+            infrastructure.prefetchFirstScreen(listOf(clip))
+            until { "/a.mp4" in server.paths() }
+            infrastructure.prefetchVisibleFeedVideos(Any(), emptyList())
+            infrastructure.prefetchFirstScreen(listOf(clip))
+            assertEquals(0, infrastructure.activeEarlySpeculativeCount())
+        } finally {
+            gate.countDown()
+        }
+    }
+
+    @Test
     fun `switching feeds cancels stale unadopted heads, preserves shared heads across owner disposal, and ignores late startup prefetch (ADR 0271)`() {
         val gateA = CountDownLatch(1)
         val gateB = CountDownLatch(1)
@@ -93,6 +109,8 @@ class FeedOpenVideoPrefetchTest {
 
             infrastructure.prefetchVisibleFeedVideos(feed1, listOf(clipA, clipB))
             until { "/b.mp4" in server.paths() }
+            infrastructure.stopStartupFeedPrefetch()
+            assertEquals(2, infrastructure.activeEarlySpeculativeCount())
 
             infrastructure.prefetchVisibleFeedVideos(feed2, listOf(clipB, clipC))
             until { "/c.mp4" in server.paths() }

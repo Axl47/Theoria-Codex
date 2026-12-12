@@ -72,7 +72,7 @@ internal fun rememberFeedVisibleVideoRequests(
     return remember(controller) { { controller.update(currentCapture()) } }
 }
 
-internal fun feedVisibleVideoRequests(
+fun feedVisibleVideoRequests(
     visibleIndices: List<Int>,
     entries: List<Post?>,
     watch: PostWatchPresentation,
@@ -123,7 +123,7 @@ private data class FeedVisibleVideoView(
     fun emission(): VisibleVideoEmission? {
         if (!eligible || entries.isEmpty()) return VisibleVideoEmission(null)
         if (indices.isEmpty()) return null
-        val requests = feedVisibleVideoRequests(indices, entries, watch)
-        return VisibleVideoEmission(requests.takeIf { it.isNotEmpty() })
+        if (indices.none { entries.getOrNull(it) != null }) return VisibleVideoEmission(null)
+        return VisibleVideoEmission(feedVisibleVideoRequests(indices, entries, watch))
     }
 }

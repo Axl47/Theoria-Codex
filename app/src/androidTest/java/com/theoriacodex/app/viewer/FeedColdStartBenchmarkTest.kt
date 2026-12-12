@@ -7,6 +7,26 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.search.LocalPostWatchPresentation
+import com.theoriacodex.app.search.rememberPostWatchPresentation
+import com.theoriacodex.app.search.rememberSearchFeed
+import com.theoriacodex.app.search.rememberSearchScrollAndPaging
+import com.theoriacodex.app.search.state.CachedFirstPage
+import com.theoriacodex.app.search.state.SearchAction
+import com.theoriacodex.app.search.state.SearchContentUiState
+import com.theoriacodex.app.search.state.SearchExecutionUiState
+import com.theoriacodex.app.search.state.SearchRequest
+import com.theoriacodex.app.search.state.SearchRequestKind
+import com.theoriacodex.app.search.state.SearchRestorationUiState
+import com.theoriacodex.app.search.state.SearchUiState
+import com.theoriacodex.app.ui.components.FeedDurations
+import com.theoriacodex.app.ui.components.FeedMarks
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
@@ -53,6 +73,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -71,6 +92,9 @@ class FeedColdStartBenchmarkTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val arguments = InstrumentationRegistry.getArguments()
+
+    private val pageTwo = CompletableDeferred<JSONObject>()
+    private val scrollIndex = arguments.getString("mediaBenchColdScroll")?.toInt() ?: 0
 
     @Before
     fun checkEnvironment() {
@@ -152,7 +176,7 @@ class FeedColdStartBenchmarkTest {
         val previousFab = uiRestore.getFeedFabRestoreStates()[SEARCH_FEED_FAB_CONTEXT]
         if (target != "__restore__" && target != "__none__") {
             if (previousTab != null && previousTab != target) tabs.save(target)
-            uiRestore.setSearchScrollState(executionKey, SearchScrollState(0, 0))
+            uiRestore.setSearchScrollState(executionKey, SearchScrollState(scrollIndex, 0))
             if (previousFab != null) {
                 uiRestore.setFeedFabRestoreState(
                     SEARCH_FEED_FAB_CONTEXT,
@@ -197,7 +221,7 @@ class FeedColdStartBenchmarkTest {
         val postsLoadedMs = AtomicLong(0L)
         val placedAt = ConcurrentHashMap<String, Long>()
         val activeAt = ConcurrentHashMap<String, Long>()
-        val watcher = StandingStartWatcher()
+        val watcher = StandingStartWatcher(arguments.getString("mediaBenchColdQuery"))
         val recordsBeforeStop = HashSet<Any>()
         var loadedPosts = emptyList<Post>()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
@@ -209,6 +233,7 @@ class FeedColdStartBenchmarkTest {
             scenario.onActivity { activity ->
                 activity.setContent {
                     val containerState by app.appContainerState.collectAsStateWithLifecycle()
+                    var scroll by remember { mutableStateOf<SearchScrollState?>(null) }
                     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
                     val ready = containerState as? ApplicationDataState.Ready
                     LaunchedEffect(ready) {
@@ -218,24 +243,18 @@ class FeedColdStartBenchmarkTest {
                         routeInitMs.compareAndSet(0L, SystemClock.elapsedRealtime())
                         val restored = FirstPageStore(File(context.cacheDir, FirstPageStore.SEARCH_FILE_NAME)).load(coldKey)
                         postsLoadedMs.compareAndSet(0L, SystemClock.elapsedRealtime())
+                        if (scrollIndex > 0) {
+                            scroll = container.data.uiRestoreRepository.getSearchScrollState(coldKey)
+                            check(scroll?.firstVisibleItemIndex == scrollIndex)
+                        }
                         loadedPosts = restored
                         posts = restored
                     }
                     MaterialTheme {
-                        if (posts.isNotEmpty()) {
-                            AdaptivePostGrid(posts, rememberLazyStaggeredGridState(), Modifier.fillMaxSize()) {
-                                items(posts, key = { it.id.sourcePostId }) { post ->
-                                    val clip = clipPath(post)
-                                    Box(Modifier.onPlaced { placedAt.putIfAbsent(clip, SystemClock.elapsedRealtime()) }) {
-                                        SearchResultCard(
-                                            post = post,
-                                            pixivUgoiraClient = null,
-                                            onClick = null,
-                                            onViewportChanged = { visible -> if (visible) activeAt.putIfAbsent(clip, SystemClock.elapsedRealtime()) },
-                                        )
-                                    }
-                                }
-                            }
+                        val data = ready?.value?.data ?: return@MaterialTheme
+                        val watch = rememberPostWatchPresentation(data.readingPositions, data.recentsRepository, app.startupFeedPrefetch.watch)
+                        CompositionLocalProvider(LocalPostWatchPresentation provides watch) {
+                            if (posts.isNotEmpty()) ColdGrid(posts, scroll, placedAt, activeAt)
                         }
                     }
                 }
@@ -275,18 +294,30 @@ class FeedColdStartBenchmarkTest {
                     context.videoPlaybackInfrastructure().feedPreviewPlayerPool.stopForViewer()
                 }
                 loadedPosts.forEach { post ->
-                    post.full?.url?.let { url -> context.videoPlaybackInfrastructure().removeCached(url, post.id.source.requestHeaders()) }
+                    post.media.mapNotNull { it.url }.forEach { url ->
+                        context.videoPlaybackInfrastructure().removeCached(url, post.id.source.requestHeaders())
+                    }
                 }
             }
-            check(loadedPosts.size == COLD_CARDS) { "Restored feed must have $COLD_CARDS posts: ${loadedPosts.size}" }
-            check(placedAt.size == COLD_CARDS) { "Every card must be on the first screen: ${placedAt.keys}" }
+            val beyondCache = scrollIndex >= loadedPosts.size
+            val clips = loadedPosts.drop(if (beyondCache) 0 else scrollIndex).take(COLD_CARDS).map(::clipPath)
+            check(clips.size == COLD_CARDS) { "Restored feed must have $COLD_CARDS posts: ${loadedPosts.size}" }
+            check(clips.all { it in placedAt.keys && it in activeAt.keys }) { "Every card must be on the first screen: ${placedAt.keys}" }
             check(recovered) { "Every rebuffering card must resume playing: ${watcher.awaitingResume()}" }
             val feedRecords = MediaTimings.log.snapshot()
-                .filter { it !in recordsBeforeStop && it.event.surface == MediaSurface.FEED }
+                .filter { it !in recordsBeforeStop && it.event.surface == MediaSurface.FEED && it.debug?.post in clips }
             check(feedRecords.size == COLD_CARDS) { "Every card must record its timing: $feedRecords" }
+            if (beyondCache) {
+                val wait = withTimeout(PLAYER_TIMEOUT_MS) { pageTwo.await() }
+                val first = watcher.firstFrames.values.min()
+                val last = watcher.firstFrames.values.max()
+                check(first >= wait.getLong("start") && last < wait.getLong("end")) {
+                    "Expected all six first frames during page two: $first..$last vs $wait"
+                }
+            }
             val serverStats = fetchServerStats(controlUrl)
             report(
-                clips = loadedPosts.map(::clipPath),
+                clips = clips,
                 milestones = ColdStartMilestones(
                     processStartMs = processStartMs,
                     appOnCreateMs = appOnCreateMs,
@@ -305,7 +336,68 @@ class FeedColdStartBenchmarkTest {
         }
     }
 
-    private fun report(
+    @Composable
+    private fun ColdGrid(
+        posts: List<Post>,
+        scroll: SearchScrollState?,
+        placedAt: ConcurrentHashMap<String, Long>,
+        activeAt: ConcurrentHashMap<String, Long>,
+    ) {
+        val grid = rememberLazyStaggeredGridState()
+        if (scroll != null) RestoreSearchScroll(posts, grid, scroll)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val tile = if (scroll == null) Modifier else Modifier.height((maxHeight - 12.dp) / 3)
+            AdaptivePostGrid(posts, grid, Modifier.fillMaxSize()) {
+                items(posts, key = { it.id.sourcePostId }) { post ->
+                    val clip = clipPath(post)
+                    Box(tile.onPlaced { placedAt.putIfAbsent(clip, SystemClock.elapsedRealtime()) }) {
+                        SearchResultCard(
+                            post = post,
+                            pixivUgoiraClient = null,
+                            onClick = null,
+                            onViewportChanged = { visible -> if (visible) activeAt.putIfAbsent(clip, SystemClock.elapsedRealtime()) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun RestoreSearchScroll(posts: List<Post>, grid: LazyStaggeredGridState, scroll: SearchScrollState) {
+        var pending by remember { mutableStateOf<SearchScrollState?>(scroll) }
+        var refreshing by remember { mutableStateOf(true) }
+        val beyondCache = scroll.firstVisibleItemIndex >= posts.size
+        var paging by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(BenchConditions.of(arguments).ttfbMs)
+            refreshing = false
+            if (beyondCache) {
+                paging = true
+                pageTwo.complete(fetchServerStats(requireNotNull(arguments.getString("mediaBenchControlUrl")), "/page-two"))
+                paging = false
+            }
+        }
+        val state = remember(pending, refreshing, paging) {
+            val query = defaultQuery(QueryMode.Unified)
+            val request = when {
+                refreshing -> SearchRequest(1, SearchRequestKind.INITIAL, query, shownQuery = query, cachedFirstPage = CachedFirstPage.SHOWN)
+                paging -> SearchRequest(2, SearchRequestKind.PAGE, query)
+                else -> null
+            }
+            SearchUiState(
+                content = SearchContentUiState(results = posts, hasExecutedSearch = true, canLoadMore = beyondCache && !refreshing),
+                execution = SearchExecutionUiState(request = request),
+                restoration = SearchRestorationUiState.Restored(restoredQuery = true, scrollState = pending, scrollRequestId = 1),
+            )
+        }
+        val feed = rememberSearchFeed(state, state.relatedPosts, FeedFabRestoreState(), FeedMarks.NONE, FeedDurations.NONE)
+        rememberSearchScrollAndPaging(state, feed, grid, resolveUnknownAnimatedDurations = false) { action ->
+            if (action is SearchAction.ScrollRestorationApplied) pending = null
+        }
+    }
+
+    private suspend fun report(
         clips: List<String>,
         milestones: ColdStartMilestones,
         placedAt: Map<String, Long>,
@@ -372,6 +464,7 @@ class FeedColdStartBenchmarkTest {
                 .put("feed_cold_rebuffering", rebuffering)
                 .put("diagnostics", JSONObject().apply {
                     put("testStart", milestones.testStartMs - milestones.processStartMs)
+                    if (pageTwo.isCompleted) put("pageTwo", pageTwo.await())
                     put("paths", JSONArray(feedEvents.map { it.path?.name }))
                     put("firstBytes", JSONArray(recordedFirstBytes))
                     put("firstFrames", JSONArray(recordedFirstFrames))
@@ -391,8 +484,8 @@ class FeedColdStartBenchmarkTest {
         )
     }
 
-    private suspend fun fetchServerStats(controlUrl: String): JSONObject = withContext(Dispatchers.IO) {
-        val connection = (URL("$controlUrl/stats?since=0").openConnection() as HttpURLConnection).apply {
+    private suspend fun fetchServerStats(controlUrl: String, path: String = "/stats?since=0"): JSONObject = withContext(Dispatchers.IO) {
+        val connection = (URL("$controlUrl$path").openConnection() as HttpURLConnection).apply {
             connectTimeout = CONTROL_TIMEOUT_MS
             readTimeout = CONTROL_TIMEOUT_MS
         }
@@ -403,7 +496,7 @@ class FeedColdStartBenchmarkTest {
         }
     }
 
-    private fun clipPath(post: Post) = "/clip_${post.id.sourcePostId.substringAfter('_')}.mp4"
+    private fun clipPath(post: Post) = "/clip_${post.id.sourcePostId.substringAfterLast('_')}.mp4"
 }
 
 private data class ColdStartMilestones(
