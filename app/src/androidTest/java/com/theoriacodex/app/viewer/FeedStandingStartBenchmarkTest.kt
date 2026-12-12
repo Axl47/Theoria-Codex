@@ -200,7 +200,8 @@ class FeedStandingStartBenchmarkTest {
             var recovered = false
             try {
                 withTimeout(PLAYER_TIMEOUT_MS) { while (firstWatcher.firstFrames.size < STANDING_CARDS) delay(POLL_MS) }
-                delay(FEED_SWITCH_DWELL_MS)
+                val dwellMs = InstrumentationRegistry.getArguments().getString("feedSwitchDwellMs")?.toLongOrNull() ?: FEED_SWITCH_DWELL_MS
+                delay(dwellMs)
                 server.reset()
                 scenario.onActivity { activity ->
                     firstWatcher.stop()

@@ -58,6 +58,7 @@
 - Videos in the feed and Viewer start sooner once their first bytes arrive.
 - On Wi-Fi, videos on the first screen of a restored Search feed start loading as the app opens, so their first frames appear sooner after a cold launch.
 - Feed videos start sooner after switching feeds or scrolling, and use less data.
+- On Wi-Fi, videos on screen start sooner when you open a feed or switch feeds.
 
 ### Fixed
 

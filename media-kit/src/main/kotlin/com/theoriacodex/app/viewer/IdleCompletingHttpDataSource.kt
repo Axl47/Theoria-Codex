@@ -17,18 +17,22 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 
 internal const val IDLE_CHUNK_DRAIN_DELAY_MS = 40L
+internal const val NUDGED_CHUNK_DRAIN_DELAY_MS = 5L
 
 internal class IdleChunkDrainer(
     private val scope: CoroutineScope,
     private val allowDrain: () -> Boolean,
     internal val idleDelayMs: Long = IDLE_CHUNK_DRAIN_DELAY_MS,
+    internal val nudgedDelayMs: Long = NUDGED_CHUNK_DRAIN_DELAY_MS,
 ) {
     private val active = ConcurrentHashMap.newKeySet<IdleChunkSession>()
 
@@ -44,6 +48,12 @@ internal class IdleChunkDrainer(
 
     internal fun canDrain(): Boolean = allowDrain()
 
+    internal fun nudge(owner: Any? = null) {
+        active.forEach { session ->
+            if (owner == null || session.owner === owner) session.nudge()
+        }
+    }
+
     fun cancelAll() {
         active.forEach(IdleChunkSession::cancelDrain)
     }
@@ -57,14 +67,16 @@ internal class IdleCompletingHttpDataSourceFactory(
     private val client: Call.Factory,
     private val drainer: IdleChunkDrainer,
     private val maxChunkBytes: Long = FEED_INITIAL_CACHE_CHUNK_BYTES,
+    private val owner: Any? = null,
 ) : DataSource.Factory {
-    override fun createDataSource(): DataSource = IdleCompletingHttpDataSource(client, drainer, maxChunkBytes)
+    override fun createDataSource(): DataSource = IdleCompletingHttpDataSource(client, drainer, maxChunkBytes, owner)
 }
 
 private class IdleCompletingHttpDataSource(
     private val client: Call.Factory,
     private val drainer: IdleChunkDrainer,
     private val maxChunkBytes: Long,
+    private val owner: Any?,
 ) : DataSource, MediaTransport {
     private val listeners = CopyOnWriteArrayList<TransferListener>()
     private var activeSession: IdleChunkSession? = null
@@ -90,7 +102,7 @@ private class IdleCompletingHttpDataSource(
     override fun open(dataSpec: DataSpec): Long {
         val upstream = AbandoningHttpDataSource(client)
         listeners.forEach { listener -> upstream.addTransferListener(RelayedTransfers(listener, this)) }
-        val session = IdleChunkSession(upstream, drainer, maxChunkBytes)
+        val session = IdleChunkSession(upstream, drainer, maxChunkBytes, owner)
         lastSession = session
         return try {
             val opened = session.open(dataSpec)
@@ -122,6 +134,7 @@ internal class IdleChunkSession(
     private val upstream: AbandoningHttpDataSource,
     private val drainer: IdleChunkDrainer,
     private val maxChunkBytes: Long,
+    internal val owner: Any? = null,
 ) {
     private enum class State { PASSTHROUGH, DRAINING, DRAINED, CLOSED }
 
@@ -152,6 +165,7 @@ internal class IdleChunkSession(
     private var passthroughReadBytes = 0L
     @Volatile private var metadata: ResponseMetadata? = null
     @Volatile private var lastReadAtNs = 0L
+    private val nudgedSignal = CompletableDeferred<Unit>()
     @Volatile private var monitorJob: Job? = null
 
     val mediaProtocol: MediaProtocol? get() = metadata?.mediaProtocol ?: upstream.mediaProtocol
@@ -301,22 +315,36 @@ internal class IdleChunkSession(
     private suspend fun watchForPause() {
         val delayMs = drainer.idleDelayMs
         val delayNs = delayMs * NANOS_PER_MS
+        val nudgedNs = minOf(drainer.nudgedDelayMs, delayMs) * NANOS_PER_MS
         try {
             while (true) {
                 if (shouldStopMonitoring()) return
-                val elapsedNs = System.nanoTime() - lastReadAtNs
-                if (elapsedNs < delayNs) {
-                    delay(((delayNs - elapsedNs) / NANOS_PER_MS).coerceAtLeast(1L))
+                val lastRead = lastReadAtNs
+                val isNudged = nudgedSignal.isCompleted
+                val targetDelayNs = if (isNudged) nudgedNs else delayNs
+                val elapsedNs = System.nanoTime() - lastRead
+                if (elapsedNs < targetDelayNs) {
+                    awaitPauseOrNudge(((targetDelayNs - elapsedNs) / NANOS_PER_MS).coerceAtLeast(1L), isNudged)
                     continue
                 }
-                if (tryEnterDraining(delayNs)) {
+                if (tryEnterDraining(targetDelayNs)) {
                     drainRemaining()
                     return
                 }
-                delay(delayMs.coerceAtLeast(1L))
+                val retryNudged = nudgedSignal.isCompleted
+                val retryMs = (if (retryNudged) drainer.nudgedDelayMs else delayMs).coerceAtLeast(1L)
+                awaitPauseOrNudge(retryMs, retryNudged)
             }
         } finally {
             drainer.unregister(this)
+        }
+    }
+
+    private suspend fun awaitPauseOrNudge(waitMs: Long, wasNudged: Boolean) {
+        if (wasNudged) {
+            delay(waitMs)
+        } else {
+            withTimeoutOrNull(waitMs) { nudgedSignal.await() }
         }
     }
 
@@ -410,6 +438,10 @@ internal class IdleChunkSession(
     }
 
     private fun isDrainAborted(): Boolean = lock.withLock { closed || drainCancelled }
+
+    internal fun nudge() {
+        nudgedSignal.complete(Unit)
+    }
 
     fun cancelDrain() {
         val wasDraining = lock.withLock {

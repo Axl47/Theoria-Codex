@@ -13,12 +13,19 @@ import com.theoriacodex.app.diagnostics.MediaTransport
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Connection
 import okhttp3.Dispatcher
 import okhttp3.EventListener
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -31,7 +38,13 @@ private const val HTTP_OK = 200
 private const val HTTP_PARTIAL_CONTENT = 206
 private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
-fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
+fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient =
+    videoHttpClient(shared, extraListener = null)
+
+internal fun videoHttpClient(
+    shared: OkHttpClient,
+    extraListener: EventListener?,
+): OkHttpClient {
     val inherited = shared.eventListenerFactory
     return shared.newBuilder()
         .protocols(listOf(Protocol.HTTP_1_1))
@@ -43,7 +56,8 @@ fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
         })
         .eventListenerFactory { call ->
             val base = inherited.create(call)
-            call.request().tag(HttpTransport::class.java)?.let { base + it } ?: base
+            val withExtra = extraListener?.let { base + it } ?: base
+            call.request().tag(HttpTransport::class.java)?.let { withExtra + it } ?: withExtra
         }
         .build()
 }
@@ -155,6 +169,160 @@ internal class RelayedTransfers(private val listener: TransferListener, private 
 
     override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
         listener.onTransferEnd(this.source, dataSpec, isNetwork)
+}
+
+internal object EarlyHeadCallTag
+
+internal class VideoHostConnections(
+    private val defaultWaitMs: Long = REUSE_SLOT_WAIT_MS,
+) {
+    private data class HostKey(val host: String, val port: Int)
+
+    private val lock = Any()
+    private val activePerHost = HashMap<HostKey, Int>()
+    private val outstandingByConn = IdentityHashMap<Connection, Int>()
+    private val idlePerHost = HashMap<HostKey, MutableSet<Connection>>()
+    private val waitersPerHost = HashMap<HostKey, ArrayDeque<CompletableDeferred<Unit>>>()
+
+    val listener: EventListener = object : EventListener() {
+        override fun connectionAcquired(call: Call, connection: Connection) {
+            val key = connection.hostKey()
+            val trackActive = !call.isEarlyHeadCall()
+            synchronized(lock) {
+                outstandingByConn[connection] = (outstandingByConn[connection] ?: 0) + 1
+                if (trackActive) activePerHost[key] = (activePerHost[key] ?: 0) + 1
+                idlePerHost[key]?.remove(connection)
+            }
+        }
+
+        override fun connectionReleased(call: Call, connection: Connection) {
+            val key = connection.hostKey()
+            val trackActive = !call.isEarlyHeadCall()
+            val wake = synchronized(lock) { releaseLocked(key, connection, trackActive) }
+            wake.forEach { it.complete(Unit) }
+        }
+    }
+
+    suspend fun awaitReusableSlot(
+        location: String,
+        bypassSignal: Deferred<Unit>? = null,
+        maxWaitMs: Long = defaultWaitMs,
+    ) {
+        if (bypassSignal?.isCompleted == true) return
+        val key = hostKeyOf(location) ?: return
+        val waiter = synchronized(lock) { reserveOrEnqueueLocked(key) } ?: return
+        try {
+            if (bypassSignal == null) {
+                withTimeoutOrNull(maxWaitMs) { waiter.await() }
+            } else {
+                withTimeoutOrNull(maxWaitMs) {
+                    select<Unit> {
+                        waiter.onAwait {}
+                        bypassSignal.onAwait {}
+                    }
+                }
+            }
+        } finally {
+            synchronized(lock) {
+                val queue = waitersPerHost[key] ?: return@synchronized
+                queue.remove(waiter)
+                if (queue.isEmpty()) waitersPerHost.remove(key)
+            }
+        }
+    }
+
+    private fun releaseLocked(
+        key: HostKey,
+        connection: Connection,
+        trackActive: Boolean,
+    ): List<CompletableDeferred<Unit>> {
+        pruneClosedIdleLocked()
+        val connRefs = ((outstandingByConn[connection] ?: 0) - 1).coerceAtLeast(0)
+        if (connRefs == 0) outstandingByConn.remove(connection) else outstandingByConn[connection] = connRefs
+        val remaining = decrementActiveLocked(key, trackActive)
+        if (connRefs > 0) return emptyList()
+        val queue = waitersPerHost[key]
+        if (!connection.socket().isClosed) {
+            return handOffIdleConnectionLocked(key, connection, queue)
+        }
+        idlePerHost[key]?.remove(connection)
+        return wakeExcessWaitersLocked(key, queue, remaining, trackActive)
+    }
+
+    private fun decrementActiveLocked(key: HostKey, trackActive: Boolean): Int {
+        if (!trackActive) return activePerHost[key] ?: 0
+        val nextCount = ((activePerHost[key] ?: 0) - 1).coerceAtLeast(0)
+        if (nextCount == 0) activePerHost.remove(key) else activePerHost[key] = nextCount
+        return nextCount
+    }
+
+    private fun handOffIdleConnectionLocked(
+        key: HostKey,
+        connection: Connection,
+        queue: ArrayDeque<CompletableDeferred<Unit>>?,
+    ): List<CompletableDeferred<Unit>> {
+        val next = queue?.removeFirstOrNull()
+        if (next != null) {
+            if (queue.isEmpty()) waitersPerHost.remove(key)
+            return listOf(next)
+        }
+        idlePerHost.getOrPut(key) { Collections.newSetFromMap(IdentityHashMap()) } += connection
+        return emptyList()
+    }
+
+    private fun wakeExcessWaitersLocked(
+        key: HostKey,
+        queue: ArrayDeque<CompletableDeferred<Unit>>?,
+        remaining: Int,
+        trackActive: Boolean,
+    ): List<CompletableDeferred<Unit>> {
+        if (!trackActive || queue == null || queue.size <= remaining) return emptyList()
+        val excess = ArrayList<CompletableDeferred<Unit>>(queue.size - remaining)
+        while (queue.size > remaining) {
+            excess += queue.removeFirst()
+        }
+        if (queue.isEmpty()) waitersPerHost.remove(key)
+        return excess
+    }
+
+    private fun reserveOrEnqueueLocked(key: HostKey): CompletableDeferred<Unit>? {
+        pruneClosedIdleLocked()
+        val idle = idlePerHost[key]
+        if (idle != null) {
+            val claimed = idle.firstOrNull()
+            if (claimed != null) {
+                idle.remove(claimed)
+                if (idle.isEmpty()) idlePerHost.remove(key)
+                return null
+            }
+            idlePerHost.remove(key)
+        }
+        val active = activePerHost[key] ?: 0
+        val queued = waitersPerHost[key]?.size ?: 0
+        if (active <= queued) return null
+        return CompletableDeferred<Unit>().also { deferred ->
+            waitersPerHost.getOrPut(key) { ArrayDeque() }.addLast(deferred)
+        }
+    }
+
+    private fun pruneClosedIdleLocked() {
+        val entries = idlePerHost.entries.iterator()
+        while (entries.hasNext()) {
+            val connections = entries.next().value
+            connections.removeAll { it.socket().isClosed }
+            if (connections.isEmpty()) entries.remove()
+        }
+    }
+
+    private fun Call.isEarlyHeadCall(): Boolean = request().tag(EarlyHeadCallTag::class.java) != null
+
+    private fun Connection.hostKey(): HostKey = route().address.url.let { HostKey(it.host, it.port) }
+
+    private fun hostKeyOf(location: String): HostKey? = location.toHttpUrlOrNull()?.let { HostKey(it.host, it.port) }
+
+    internal companion object {
+        const val REUSE_SLOT_WAIT_MS = 40L
+    }
 }
 
 internal class HttpTransport : EventListener() {

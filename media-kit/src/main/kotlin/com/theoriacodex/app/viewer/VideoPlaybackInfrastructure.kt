@@ -147,7 +147,8 @@ class VideoPlaybackInfrastructure(
         get() = viewerPlayers.isInitialized() && viewerPlayers.value.activePlayerCount() > 0
     @Volatile
     private var viewerStreamActive: Boolean = false
-    private val videoClient = videoHttpClient(httpClient)
+    private val hostConnections = VideoHostConnections()
+    private val videoClient = videoHttpClient(httpClient, hostConnections.listener)
     private val warmer = VideoConnectionWarmer(videoClient)
     private val fileTailClient = fileTailOnly(videoClient)
     private val prefetchHeadClient = rangeHonouringOnly(videoClient)
@@ -176,6 +177,7 @@ class VideoPlaybackInfrastructure(
             prefetchTrailingMovie(spec, request.headers, yieldToWriters = true)
         },
         warm = ::warmConnection,
+        awaitReusableSlot = { location, adopted -> hostConnections.awaitReusableSlot(location, adopted) },
     )
     private val idleDrainer = IdleChunkDrainer(
         scope = speculative,
@@ -216,8 +218,20 @@ class VideoPlaybackInfrastructure(
         viewerStreamActive = activeCount > 0
     }
 
+    internal fun nudgeIdleFeedChunks(owner: Any) {
+        idleDrainer.nudge(owner)
+    }
+
     fun prefetchFirstScreen(requests: List<VideoPlaybackRequest>) {
         earlyHeads.start(requests)
+    }
+
+    fun prefetchVisibleFeedVideos(owner: Any, requests: List<VideoPlaybackRequest>) {
+        earlyHeads.startForFeed(owner, requests)
+    }
+
+    fun stopVisibleFeedVideoPrefetch(owner: Any) {
+        earlyHeads.stopForFeed(owner)
     }
 
     internal fun prefetchFirstScreen(requests: List<VideoPlaybackRequest>, maxBytes: Long) {
@@ -239,9 +253,10 @@ class VideoPlaybackInfrastructure(
         request: VideoPlaybackRequest,
         boundedLocks: Boolean = false,
         transfers: MediaStartListener.Transfers? = null,
+        idleDrainOwner: Any? = null,
     ): BoundVideoPlaybackRequest {
         val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
-        val playbackSources = playbackDataSourceFactory(request, boundedLocks)
+        val playbackSources = playbackDataSourceFactory(request, boundedLocks, idleDrainOwner)
         val dataSourceFactory = transfers?.let { listener ->
             DataSource.Factory {
                 SniffingDataSource(playbackSources.createDataSource(), listener::capturingResponse, listener::noteResponse).apply { addTransferListener(listener) }
@@ -269,9 +284,18 @@ class VideoPlaybackInfrastructure(
     internal fun playbackDataSourceFactory(
         request: VideoPlaybackRequest,
         boundedLocks: Boolean = false,
+        idleDrainOwner: Any? = null,
     ): DataSource.Factory {
         val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
-        val upstream = requestScopedHttp(request.headers, if (boundedLocks) feedHttpFactory else sharedFactories.http)
+        val httpFactory = when {
+            !boundedLocks -> sharedFactories.http
+            idleDrainOwner != null -> AdoptingHttpDataSourceFactory(
+                earlyHeads,
+                IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, FEED_INITIAL_CACHE_CHUNK_BYTES, idleDrainOwner),
+            )
+            else -> feedHttpFactory
+        }
+        val upstream = requestScopedHttp(request.headers, httpFactory)
         return if (cacheKey != null) {
             videoCacheDataSourceFactory(
                 sharedFactories.cache,
@@ -548,6 +572,9 @@ fun Context.videoPlaybackInfrastructure(): VideoPlaybackInfrastructure {
         ?: error("Application must own VideoPlaybackInfrastructure")
     return owner.videoPlaybackInfrastructure
 }
+
+fun Context.videoPlaybackInfrastructureOrNull(): VideoPlaybackInfrastructure? =
+    (applicationContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure
 
 fun Context.feedVideoLookahead(): FeedVideoLookahead? =
     (applicationContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure?.feedVideoLookahead

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.runtime.CompositionLocalProvider
 import com.theoriacodex.app.search.FeedImagePreloadEffect
 import com.theoriacodex.app.search.FeedVideoLookaheadEffect
+import com.theoriacodex.app.search.rememberFeedVisibleVideoPrefetch
 import com.theoriacodex.app.viewer.LocalViewerReturnGrid
 import com.theoriacodex.app.viewer.ViewerReturnShelfId
 import com.theoriacodex.app.viewer.ViewerReturnGridEffect
@@ -21,6 +22,7 @@ import com.theoriacodex.app.viewer.rememberViewerReturnGridId
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -146,11 +148,12 @@ fun AdaptivePostGrid(
     val viewport = rememberFeedViewport()
     CompositionLocalProvider(LocalViewerReturnGrid provides gridId, LocalFeedViewport provides viewport) {
         ProvideFeedMotion(state) {
+            val prefetchVisible = rememberFeedVisibleVideoPrefetch(posts, state)
             BoxWithConstraints(modifier = modifier) {
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(adaptiveFeedColumns(maxWidth.value)),
                     state = state,
-                    modifier = Modifier.fillMaxSize().layoutBounds(viewport.bounds),
+                    modifier = Modifier.fillMaxSize().layoutBounds(viewport.bounds).onPlaced { prefetchVisible() },
                     verticalItemSpacing = 6.dp,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     content = content,
