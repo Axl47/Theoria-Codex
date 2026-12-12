@@ -209,14 +209,7 @@ class OfflineMediaStore internal constructor(
         }
         val generation = File(folder, UUID.randomUUID().toString())
         check(staged.renameTo(generation)) { "Could not finish saving offline media" }
-        val completedMedia = stagedMedia.map { (ref, name) -> ref.copy(localPath = File(generation, name).absolutePath) }
-        val completed = post.copy(
-            media = completedMedia,
-            full = completedMedia.first(),
-            mediaCount = completedMedia.size,
-            preview = completedMedia.first().takeIf { it.mime?.startsWith("image/") == true && it.mime != "image/ugoira" }
-                ?: post.preview,
-        )
+        val completed = completedPost(post, stagedMedia, generation)
         val sourcePost = withoutOfflineLocations(post)
         val mediaBytes = try {
             writeManifest(folder, completed, sourcePost, priorOwners + owner)
@@ -229,6 +222,23 @@ class OfflineMediaStore internal constructor(
         rememberSourceMedia(record)
         updateCatalog(folder, record)
         return completed
+    }
+
+    internal fun manifestFits(post: Post, media: List<ImageRef>, owner: String): Boolean {
+        val staged = media.mapIndexed { index, ref -> ref to "$index.${extension(ref)}" }
+        val completed = completedPost(post, staged, File(postDirectory(post.id), UUID(0L, 0L).toString()))
+        val manifest = manifest(completed, withoutOfflineLocations(post), setOf(owner), media.map { Long.MAX_VALUE })
+        return DurableJson.encodeToString(manifests, manifest).toByteArray(Charsets.UTF_8).size <= MAX_MANIFEST_BYTES
+    }
+
+    private fun completedPost(post: Post, stagedMedia: List<Pair<ImageRef, String>>, generation: File): Post {
+        val media = stagedMedia.map { (ref, name) -> ref.copy(localPath = File(generation, name).absolutePath) }
+        return post.copy(
+            media = media,
+            full = media.first(),
+            mediaCount = media.size,
+            preview = media.first().takeIf { it.mime?.startsWith("image/") == true && it.mime != "image/ugoira" } ?: post.preview,
+        )
     }
 
     suspend fun removeOwner(owner: String) = withContext(ioDispatcher) {
@@ -312,16 +322,18 @@ class OfflineMediaStore internal constructor(
     }
 
     private fun writeManifest(folder: File, post: Post, sourcePost: Post, owners: Set<String>): Long {
-        val manifest = OfflineManifest(
-            version = MANIFEST_VERSION,
-            post = PostStorageCodec.encode(post),
-            sourcePost = PostStorageCodec.encode(sourcePost),
-            owners = owners.sorted(),
-            mediaBytes = post.media.map { File(checkNotNull(it.localPath) { "Offline media is missing its local path" }).length() },
-        )
-        replaceManifest(folder, DurableJson.encodeToString(manifests, manifest))
-        return manifest.mediaBytes.sum()
+        val mediaBytes = post.media.map { File(checkNotNull(it.localPath) { "Offline media is missing its local path" }).length() }
+        replaceManifest(folder, DurableJson.encodeToString(manifests, manifest(post, sourcePost, owners, mediaBytes)))
+        return mediaBytes.sum()
     }
+
+    private fun manifest(post: Post, sourcePost: Post, owners: Set<String>, mediaBytes: List<Long>) = OfflineManifest(
+        version = MANIFEST_VERSION,
+        post = PostStorageCodec.encode(post),
+        sourcePost = PostStorageCodec.encode(sourcePost),
+        owners = owners.sorted(),
+        mediaBytes = mediaBytes,
+    )
 
     private fun writeSalvagedOwners(folder: File, owners: Set<String>) {
         val manifest = DurableJson.parseToJsonElement(File(folder, MANIFEST_NAME).readText()).jsonObject

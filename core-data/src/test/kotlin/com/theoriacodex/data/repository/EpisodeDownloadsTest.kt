@@ -484,6 +484,19 @@ class EpisodeDownloadsTest {
         assertEquals(1, harness.transport.requests.count { it == "$HOST/p1.png" })
     }
 
+    @Test fun `an HLS episode with more segments than an offline manifest can list fails before any segment is fetched, where the base fetched them all and retried (ADR 0255)`() = runTest {
+        val harness = Harness(this)
+        val segments = (1..OVERSIZED_SEGMENTS).map { segment("s$it.ts", sequence = it.toLong()) }
+        segments.forEach { harness.transport.bodies[it.url] = ByteArray(10) { 3 } }
+        harness.transport.serve("$HOST/index.m3u8", media(*segments.toTypedArray()))
+        harness.streams = { listOf(hlsStream("$HOST/index.m3u8")) }
+
+        assertEquals(DrainResult(downloaded = 0, failed = listOf(ChapterName(id, "Title", "Ep. 1"))), harness.drain())
+
+        assertTrue(harness.transport.requests.none { it.endsWith(".ts") })
+        assertFalse(pendingFolderLeft())
+    }
+
     @Test fun `an HLS episode reports progress from the start to a full bar`() = runTest {
         val harness = Harness(this)
         val segments = (1..4).map { segment("s$it.ts") }
@@ -578,6 +591,7 @@ class EpisodeDownloadsTest {
     private companion object {
         const val HOST = "https://video.test"
         const val MIB = 1024L * 1024
+        const val OVERSIZED_SEGMENTS = 60_000
         val NO_VIDEO = FakeSeriesTransport.MP4 + byteArrayOf(9)
         val VTT = "WEBVTT\n\n00:00.000 --> 00:01.000\nHi\n".encodeToByteArray()
     }
