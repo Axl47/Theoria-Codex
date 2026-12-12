@@ -739,8 +739,8 @@ private class AdoptingHttpDataSource(
         cursor = InFlightVideoHead.Cursor()
         adoptedLimit = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else Long.MAX_VALUE
         usingDelegate = false
-        listeners.forEach { it.onTransferInitializing(this, dataSpec, true) }
-        listeners.forEach { it.onTransferStart(this, dataSpec, true) }
+        listeners.forEach { it.onTransferInitializing(this, dataSpec, false) }
+        listeners.forEach { it.onTransferStart(this, dataSpec, false) }
         return minOf(candidate.range.length, adoptedLimit)
     }
 
@@ -752,7 +752,7 @@ private class AdoptingHttpDataSource(
         val want = minOf(length.toLong(), remaining).toInt()
         val read = head.readAt(cursor, buffer, offset, want)
         if (read > 0) {
-            adoptedSpec?.let { spec -> listeners.forEach { it.onBytesTransferred(this, spec, true, read) } }
+            adoptedSpec?.let { spec -> listeners.forEach { it.onBytesTransferred(this, spec, false, read) } }
             return read
         }
         return C.RESULT_END_OF_INPUT
@@ -769,7 +769,7 @@ private class AdoptingHttpDataSource(
             adopted = null
             adoptedSpec = null
             head.closeByAdopter()
-            if (spec != null) listeners.forEach { it.onTransferEnd(this, spec, true) }
+            if (spec != null) listeners.forEach { it.onTransferEnd(this, spec, false) }
         } else if (usingDelegate) {
             usingDelegate = false
             delegate.close()

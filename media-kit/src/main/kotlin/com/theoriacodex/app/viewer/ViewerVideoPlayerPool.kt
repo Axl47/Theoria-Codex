@@ -45,7 +45,7 @@ class ViewerVideoPlayerPool(
         }
     }
 
-    private val episodes = ViewerEpisodeHandoff(infrastructure::bind, handler, ::release)
+    private val episodes = ViewerEpisodeHandoff(infrastructure, handler, ::release)
 
     fun acquire(playback: VideoPlaybackRequest, loop: Boolean = true, startMs: Long = 0L): VideoPlayerLease {
         checkMainThread()

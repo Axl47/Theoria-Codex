@@ -25,24 +25,33 @@ data class MediaResponse(val status: Int? = null, val mediaType: String? = null,
 class SniffingDataSource(
     private val upstream: DataSource,
     private val capturing: () -> Boolean,
+    private val onTransfer: ((DataSource, DataSpec, Boolean) -> () -> Unit)? = null,
     private val onResponse: (MediaResponse) -> Unit,
 ) : DataSource {
     private var prefix: ByteArray? = null
     private var seen = 0
     private var head = MediaResponse()
+    private var delivery: (() -> Unit)? = null
+    private var buffered = false
     private val heads = object : TransferListener {
         override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 
         override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
             val transport = source as? MediaTransport
-            if (prefix != null && isNetwork && dataSpec.position == 0L && transport != null) {
+            delivery = onTransfer?.invoke(source, dataSpec, isNetwork)
+            buffered = false
+            if (prefix != null && dataSpec.position == 0L && transport != null && (isNetwork || transport.joinedInFlight)) {
                 head = MediaResponse(transport.responseStatus, mediaTypeOf(transport.responseContentType))
             }
         }
 
-        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (bytesTransferred > 0) buffered = true
+        }
 
-        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            if (!buffered) delivery = null
+        }
     }
 
     init {
@@ -54,12 +63,17 @@ class SniffingDataSource(
     override fun open(dataSpec: DataSpec): Long {
         prefix = if (dataSpec.position == 0L && capturing()) ByteArray(SNIFF_BYTES) else null
         seen = 0
+        delivery = null
         head = MediaResponse()
         return upstream.open(dataSpec)
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         val read = upstream.read(buffer, offset, length)
+        if (read > 0) {
+            delivery?.invoke()
+            delivery = null
+        }
         val bytes = prefix ?: return read
         if (read == C.RESULT_END_OF_INPUT) {
             finishPrefix(bytes)
