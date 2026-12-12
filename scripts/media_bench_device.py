@@ -48,6 +48,7 @@ STARTUP_CLASS = "com.theoriacodex.app.viewer.MediaStartupBenchmarkTest"
 STANDING_CLASS = "com.theoriacodex.app.viewer.FeedStandingStartBenchmarkTest"
 COLD_START_CLASS = "com.theoriacodex.app.viewer.FeedColdStartBenchmarkTest"
 PREFETCHED_ENTER_CLASS = "com.theoriacodex.app.viewer.FeedPrefetchedEnterBenchmarkTest"
+BITRATE_CLASS = "com.theoriacodex.app.viewer.FeedBitrateBenchmarkTest"
 RUNNER = "com.theoriacodex.debug.test/androidx.test.runner.AndroidJUnitRunner"
 SCENARIO_CLASSES = {
     **{name: BUFFERING_CLASS for name in (
@@ -59,10 +60,16 @@ SCENARIO_CLASSES = {
     "feedSwitchStart": STANDING_CLASS,
     "feedColdStart": COLD_START_CLASS,
     "feedPrefetchedEnter": PREFETCHED_ENTER_CLASS,
+    "feedBitrateSweep": BITRATE_CLASS,
 }
 SCENARIOS = tuple(SCENARIO_CLASSES)
-OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter")
-UI_SCENARIOS = ("feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter")
+OPT_IN_SCENARIOS = ("gifOrdinary", "feedScrollTrailingMoov", "feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter",
+                    "feedBitrateSweep")
+UI_SCENARIOS = ("feedStandingStart", "feedSwitchStart", "feedColdStart", "feedPrefetchedEnter", "feedBitrateSweep")
+BITRATE_MEDIA = MEDIA.parent / "bitrate"
+BITRATE_DEVICE_MEDIA = "cache/media-bench-bitrate"
+BITRATES_MBPS = (4, 8, 12, 16, 24)
+BITRATE_CLIP_SECONDS = 30
 EXTERNAL_SERVER_MEDIA = "/data/local/tmp/theoria-media-bench"
 FIRST_PAGE_CACHE_PATH = "cache/search_first_page.json"
 COLD_START_CARDS = 6
@@ -203,6 +210,18 @@ METRICS |= {
     name.replace("feed_scroll", "feed_tail_scroll"): (unit, f"feedScrollTrailingMoov, the same with clips that keep moov after mdat: {what}")
     for name, (unit, what) in list(METRICS.items()) if name.startswith("feed_scroll")
 }
+# FeedBitrateBenchmarkTest: one 1080p30 CBR clip per bitrate, played on 1 card, then 6 at once, for 20 s each.
+for _condition, _what in (("shared64", "--rate-mbps shared link, no per-stream cap"),
+                          ("fit", "uncapped link, each connection capped at 1.25x the clip bitrate")):
+    for _cards in (1, 6):
+        for _mbps in BITRATES_MBPS:
+            _cell = f"feed_bitrate_{_condition}_{_cards}c_{_mbps}m"
+            METRICS |= {
+                f"{_cell}_rebuffers": ("count", f"{_mbps} Mbps clip on {_cards} card(s), {_what}: rebuffers after first frame, summed over cards"),
+                f"{_cell}_stall_ms": ("ms", f"{_mbps} Mbps clip on {_cards} card(s), {_what}: time stalled after first frame, summed over cards"),
+                f"{_cell}_all_playing_ms": ("ms", f"{_mbps} Mbps clip on {_cards} card(s), {_what}: grid shown until every card's first frame"),
+                f"{_cell}_autoplay_ok": ("flag", f"{_mbps} Mbps clip on {_cards} card(s), {_what}: 1 when every card played and none had stopped at the end (higher is better)"),
+            }
 # MediaStartupBenchmarkTest: one cold start per scenario in a fresh process, codecs warmed on another server first.
 for _prefix, _what in (
     ("gif_small_first", "50 MB GIF whose first frame is a few hundred bytes"),
@@ -310,6 +329,45 @@ def generate_startup_media() -> None:
             "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod",
             "-hls_segment_filename", str(STARTUP / "hls" / "segment_%03d.ts"), str(STARTUP / "hls" / "index.m3u8"),
         ])
+
+
+def generate_bitrate_media() -> None:
+    """Progressive (faststart) 1080p30 CBR H.264 clips at each bitrate, synthetic testsrc2 content only."""
+    BITRATE_MEDIA.mkdir(parents=True, exist_ok=True)
+    for mbps in BITRATES_MBPS:
+        output = BITRATE_MEDIA / f"b{mbps}.mp4"
+        if output.exists():
+            continue
+        rate = f"{mbps}M"
+        run([
+            "ffmpeg", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", f"testsrc2=s=1920x1080:r=30:d={BITRATE_CLIP_SECONDS}",
+            "-f", "lavfi", "-i", f"sine=f=440:d={BITRATE_CLIP_SECONDS}",
+            "-vf", "noise=alls=12:allf=t",
+            "-c:v", "libx264", "-preset", "veryfast", "-b:v", rate, "-minrate", rate, "-maxrate", rate, "-bufsize", rate,
+            "-x264-params", "nal-hrd=cbr", "-g", "30", "-keyint_min", "30", "-sc_threshold", "0", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output),
+        ])
+
+
+def push_bitrate_media(serial: str) -> None:
+    files = sorted(BITRATE_MEDIA.glob("b*.mp4"))
+    manifest = "\n".join(f"{path.name} {path.stat().st_size}" for path in files)
+    remote = subprocess.run(
+        ["adb", "-s", serial, "shell", f"run-as {DEBUG_PACKAGE} sh -c 'cat {BITRATE_DEVICE_MEDIA}/manifest.txt 2>/dev/null'"],
+        text=True, capture_output=True,
+    ).stdout.strip()
+    if remote == manifest:
+        return
+    (BITRATE_MEDIA / "manifest.txt").write_text(manifest)
+    archive = subprocess.Popen(["tar", "-c", "-C", str(BITRATE_MEDIA), "."], stdout=subprocess.PIPE)
+    subprocess.run(
+        ["adb", "-s", serial, "exec-in", "run-as", DEBUG_PACKAGE, "sh", "-c",
+         f"rm -rf {BITRATE_DEVICE_MEDIA} && mkdir -p {BITRATE_DEVICE_MEDIA} && tar -x -C {BITRATE_DEVICE_MEDIA}"],
+        stdin=archive.stdout, check=True,
+    )
+    archive.wait()
+    (BITRATE_MEDIA / "manifest.txt").unlink()
 
 
 def mp4_top_level_boxes(data: bytes) -> list[str]:
@@ -781,6 +839,10 @@ def command_run(args: argparse.Namespace) -> None:
         build()
     variants = {name: Path(path) for name, path in (item.split("=", 1) for item in args.variant)}
     variant_extras: dict[str, dict[str, str]] = {name: {} for name in variants or {"current": None}}
+    for item in args.extra:
+        key, value = item.split("=", 1)
+        for extras in variant_extras.values():
+            extras[key] = value
     for item in args.variant_extra:
         name, key, value = item.split("=", 2)
         if name not in variant_extras:
@@ -790,6 +852,9 @@ def command_run(args: argparse.Namespace) -> None:
         # The media goes into the app's own cache through run-as, so an app must be installed before the push.
         install(args.serial, next(iter(variants.values()), None))
     push_media(args.serial)
+    if "feedBitrateSweep" in args.scenarios:
+        generate_bitrate_media()
+        push_bitrate_media(args.serial)
     samples = {name: {scenario: [] for scenario in args.scenarios} for name in variants or {"current": None}}
     with search_tab_for_cold_start(args.serial, "feedColdStart" in args.scenarios) as cold_target:
         for run_index in range(1, args.runs + 1):
@@ -886,6 +951,8 @@ def main() -> None:
     run_parser.add_argument("--variant-extra", action="append", default=[], metavar="NAME=KEY=VALUE",
                             help="an instrumentation argument for one variant, e.g. head-instant=gifMotionStart=INSTANT "
                                  "or head-single=mediaBenchRanges=false (a server without range support)")
+    run_parser.add_argument("--extra", action="append", default=[], metavar="KEY=VALUE",
+                            help="an instrumentation argument for every variant, e.g. bitrateList=4,8")
     run_parser.add_argument("--skip-build", action="store_true")
     run_parser.add_argument("--skip-install", action="store_true")
     run_parser.add_argument("--variant", action="append", default=[], metavar="NAME=DIR",
