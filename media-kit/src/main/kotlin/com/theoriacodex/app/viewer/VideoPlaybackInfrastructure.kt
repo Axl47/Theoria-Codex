@@ -29,7 +29,7 @@ import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.diagnostics.SniffingDataSource
 import com.theoriacodex.app.media.admission.MediaAdmission
-import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.allowsVideoPrefetch
 import com.theoriacodex.app.media.mediaNetworkMeteredChanges
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
@@ -155,7 +155,7 @@ class VideoPlaybackInfrastructure(
         VideoCacheDatabaseProvider(appContext),
     )
     private val transfers = VideoTransfers(
-        speculative, { !appContext.isMediaNetworkMetered() }, appContext.mediaNetworkMeteredChanges(), runTransfer = ::runTransfer,
+        speculative, appContext::allowsVideoPrefetch, appContext.mediaNetworkMeteredChanges(), runTransfer = ::runTransfer,
     )
     private val sharedFactories = SharedVideoFactories(
         http = AbandoningHttpDataSourceFactory(videoClient),

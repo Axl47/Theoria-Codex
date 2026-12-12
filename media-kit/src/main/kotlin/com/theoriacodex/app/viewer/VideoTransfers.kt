@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -54,7 +55,12 @@ internal class VideoTransfers(
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            changes.collect { blocked -> refresh(blocked) }
+            changes.drop(1).collect { blocked ->
+                synchronized(this@VideoTransfers) {
+                    reconcile(blocked = true)
+                    refresh(blocked)
+                }
+            }
         }
     }
 
@@ -107,10 +113,10 @@ internal class VideoTransfers(
         targets.forEach { reserve(it, VideoDemand.VISIBLE, bytes) }
     }
 
-    @Synchronized fun viewer(route: Boolean = covered, playing: Boolean = viewerPlaying) {
-        if (covered == route && viewerPlaying == playing) return
-        covered = route
-        viewerPlaying = playing
+    @Synchronized fun viewer(route: Boolean? = null, playing: Boolean? = null) {
+        if ((route == null || covered == route) && (playing == null || viewerPlaying == playing)) return
+        covered = route ?: covered
+        viewerPlaying = playing ?: viewerPlaying
         refresh(false)
     }
 
@@ -127,6 +133,7 @@ internal class VideoTransfers(
             val work = entry.work ?: return@forEach
             if (blocked || !eligible(work.reason) ||
                 work.reason == VideoDemand.VISIBLE && targets.none { it.transferKey == key } ||
+                work.reason == VideoDemand.LOOKAHEAD && work.request !in window.value ||
                 work.reason == VideoDemand.PRESS && work.token !== generation
             ) retire(key, entry)
         }
@@ -140,6 +147,10 @@ internal class VideoTransfers(
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
         val work = synchronized(this) {
+            if (reason == VideoDemand.LOOKAHEAD) {
+                if (request !in window.value || !lookaheadAllowed.value) return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+                if ((entries[request.transferKey]?.readers ?: 0) > 0) return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+            }
             reserve(request.copy(headers = request.headers.toMap()), reason, bytes, waitForWriters)
         } ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
         return try {
@@ -155,10 +166,10 @@ internal class VideoTransfers(
         if (!eligible(reason) || !isHttpVideoLocation(request.location)) return null
         val key = request.transferKey
         val entry = entries.getOrPut(key, ::Entry)
-        if (entry.readers > 0) return null
+        if (entry.readers > 0 || entry.idle != null) return null
         val existing = entry.work
         if (existing != null) {
-            if (reason != VideoDemand.VISIBLE || existing.reason == reason || !request.usesSharedCache()) return null
+            if (reason != VideoDemand.VISIBLE || existing.reason != VideoDemand.PRESS || !request.usesSharedCache()) return null
             retire(key, entry)
             entries[key] = entry
         }
@@ -192,7 +203,12 @@ internal class VideoTransfers(
         lateinit var job: Job
         @Volatile private var call: Call? = null
 
-        fun permitted(): Boolean = job.isActive && (head?.isAdopted == true || allowed() && job.isActive)
+        fun permitted(): Boolean {
+            val approved = head?.isAdopted == true || allowed()
+            return synchronized(this@VideoTransfers) {
+                job.isActive && entries[key]?.work === this && (approved || head?.isAdopted == true)
+            }
+        }
 
         fun attach(active: Call): Boolean {
             call = active

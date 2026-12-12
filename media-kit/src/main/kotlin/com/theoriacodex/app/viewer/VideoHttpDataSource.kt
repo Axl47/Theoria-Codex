@@ -49,6 +49,11 @@ internal fun videoHttpClient(
             maxRequests = VIDEO_MAX_REQUESTS
             maxRequestsPerHost = VIDEO_MAX_REQUESTS
         })
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            if (request.tag(VideoTransfers.Transfer::class.java)?.permitted() == false) throw java.io.IOException("Video transfer revoked")
+            chain.proceed(request)
+        }
         .eventListenerFactory { call ->
             val base = inherited.create(call)
             val withExtra = extraListener?.let { base + it } ?: base

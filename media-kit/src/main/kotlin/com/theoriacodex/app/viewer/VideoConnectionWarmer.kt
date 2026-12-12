@@ -45,7 +45,8 @@ internal class VideoConnectionWarmer(
     }
 
     private suspend fun exchange(url: HttpUrl, headers: Map<String, String>, transfer: VideoTransfers.Transfer?) {
-        val request = Request.Builder().url(url).headers(headers.toHeaders()).header("Range", "bytes=0-0").build()
+        val request = Request.Builder().url(url).headers(headers.toHeaders()).header("Range", "bytes=0-0")
+            .tag(VideoTransfers.Transfer::class.java, transfer).build()
         val call = client.newCall(request)
         if (transfer?.attach(call) == false) throw java.io.IOException("Video warm-up cancelled")
         call.await { response ->
