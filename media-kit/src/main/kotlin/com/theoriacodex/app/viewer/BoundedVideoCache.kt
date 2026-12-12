@@ -19,7 +19,7 @@ import kotlinx.coroutines.Job
 
 internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
 internal const val FEED_INITIAL_CACHE_CHUNK_BYTES = 1L * 1024L * 1024L
-internal const val FEED_CONTINUATION_CACHE_CHUNK_BYTES = 512L * 1024L
+internal const val FEED_CONTINUATION_CACHE_CHUNK_BYTES = 1024L * 1024L * 1024L
 
 private const val LENGTH_UNSET = C.LENGTH_UNSET.toLong()
 

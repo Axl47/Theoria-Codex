@@ -275,7 +275,7 @@ class VideoPlaybackInfrastructure(
                 dataSourceFactory = dataSourceFactory,
                 audio = separateAudio,
                 subtitles = request.subtitles.filter { it.url.isNotBlank() },
-                continueLoadingCheckIntervalBytes = FEED_CONTINUATION_CACHE_CHUNK_BYTES.toInt().takeIf { boundedLocks },
+                continueLoadingCheckIntervalBytes = (512 * 1024).takeIf { boundedLocks },
             ),
             mediaItem = mediaItem,
         )
