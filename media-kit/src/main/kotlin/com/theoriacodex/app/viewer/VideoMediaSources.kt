@@ -8,10 +8,8 @@ import androidx.media3.common.DataReader
 import androidx.media3.common.FileTypes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
@@ -22,7 +20,6 @@ import androidx.media3.exoplayer.source.ProgressiveMediaExtractor
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorInput
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -37,7 +34,6 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
-import com.theoriacodex.app.diagnostics.MediaStartListener
 import com.theoriacodex.domain.model.MediaTrack
 import com.theoriacodex.domain.model.subtitleMimeType
 import com.theoriacodex.sources.media.inferMimeFromUrl
@@ -111,19 +107,6 @@ private fun separateAudioType(uri: Uri, main: StreamType): StreamType =
 
 internal data class SeparateAudioLabels(val labels: List<String>)
 
-fun ExoPlayer.restartChangedVideo(error: PlaybackException): Boolean {
-    if (generateSequence<Throwable>(error) { it.cause }.none { it is VideoChangedException }) return false
-    MediaStartListener.of(this)?.suppressRecoveredError(error)
-    seekToDefaultPosition()
-    prepare()
-    return true
-}
-
-private object ProgressiveLoadPolicy : DefaultLoadErrorHandlingPolicy() {
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-        if (loadErrorInfo.exception is VideoChangedException) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
-}
-
 internal class StreamMediaSourceFactory(
     private val dataSourceFactory: DataSource.Factory,
     private val audio: List<MediaTrack> = emptyList(),
@@ -184,7 +167,6 @@ internal class StreamMediaSourceFactory(
                     HintedProgressiveMediaExtractor(mediaItem.localConfiguration?.mimeType)
                 },
             ).apply {
-                setLoadErrorHandlingPolicy(ProgressiveLoadPolicy)
                 continueLoadingCheckIntervalBytes?.let(::setContinueLoadingCheckIntervalBytes)
             }
         }

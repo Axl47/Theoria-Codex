@@ -14,7 +14,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,26 +42,6 @@ class ProgressiveVideoHttpTest {
         )) {
             assertThrows(headers.toString(), IOException::class.java) { videoRange(request, 206, headers) }
         }
-    }
-
-    @Test
-    fun `a partial head with neither a validator nor a total cannot be reused (ADR 0273)`() {
-        val range = headersOf("Content-Range", "bytes 0-3/*")
-        val spec = request.buildUpon().setPosition(0).build()
-        for (headers in listOf(range, range.newBuilder().add("ETag", "W/\"v1\"").build())) {
-            val response = videoRange(spec, 206, headers)
-            assertFalse(response.reusable)
-            assertEquals(UNKNOWN_SIZE, response.total)
-        }
-    }
-
-    @Test
-    fun `a sufficiently old modification date validates an otherwise untagged range (ADR 0273)`() {
-        val modified = "Sun, 06 Nov 1994 08:49:37 GMT"
-        val headers = headersOf("Content-Range", "bytes 4-7/10", "Last-Modified", modified, "ETag", "W/\"v1\"")
-        fun validator(sent: String) = videoRange(request, 206, headers.newBuilder().add("Date", sent).build()).validator
-        assertEquals(null, validator("Sun, 06 Nov 1994 08:50:36 GMT"))
-        assertEquals(modified, validator("Sun, 06 Nov 1994 08:50:37 GMT"))
     }
 
     @Test

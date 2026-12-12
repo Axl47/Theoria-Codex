@@ -565,7 +565,7 @@ internal class InFlightVideoHead(
         val commitUri = finalUri ?: videoLocationToUri(request.location)
         val commitHeaders = headers
         if (total <= 0L) return false
-        val upstream = DataSource.Factory { MemoryHeadDataSource(snapshot, commitHeaders, commitUri, total, range) }
+        val upstream = VideoChunkSource.Factory { MemoryHeadDataSource(snapshot, commitHeaders, commitUri, total, range) }
         val source = videoCacheDataSourceFactory(
             cache = cache,
             upstream = upstream,
@@ -679,8 +679,8 @@ internal class InFlightVideoHead(
 internal class AdoptingHttpDataSourceFactory(
     private val earlyHeads: EarlyVideoHeads,
     private val delegate: VideoChunkSource.Factory,
-) : DataSource.Factory {
-    override fun createDataSource(): DataSource = AdoptingHttpDataSource(earlyHeads, delegate.createDataSource())
+) : VideoChunkSource.Factory {
+    override fun createDataSource(): VideoChunkSource = AdoptingHttpDataSource(earlyHeads, delegate.createDataSource())
 }
 
 private class AdoptingHttpDataSource(
@@ -726,7 +726,7 @@ private class AdoptingHttpDataSource(
 
     private fun findAdoptableHead(dataSpec: DataSpec): InFlightVideoHead? {
         val key = dataSpec.key ?: return null
-        if (dataSpec.position != 0L || dataSpec.customData === WholeVideo) return null
+        if (dataSpec.position != 0L) return null
         val candidate = earlyHeads.tryAdopt(key) ?: return null
         if (candidate.awaitHeaders()) return candidate
         candidate.closeByAdopter()

@@ -379,7 +379,6 @@ private fun viewerVideoListener(
         }
         override fun onPlayerError(error: PlaybackException) {
             if (state.player !== player) return
-            if (player.restartChangedVideo(error)) return
             com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Viewer video error: ${error.errorCodeName}", error)
             if (state.pending != null) return
             val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L)))

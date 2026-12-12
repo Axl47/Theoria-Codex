@@ -306,10 +306,10 @@ class VideoPlaybackInfrastructure(
             },
         )
         val fallback = AbandoningHttpDataSourceFactory { request ->
-            videoClient.newCall(request.newBuilder().removeHeader("Range").removeHeader("If-Range").build())
+            videoClient.newCall(request.newBuilder().progressiveHeaders().build())
         }
         return requestScopedHttp(request.headers, DataSource.Factory {
-            VersionedVideoSource(playback.createDataSource(), cache, fallback)
+            OpenFallbackDataSource(playback.createDataSource(), fallback)
         })
     }
 
@@ -383,7 +383,7 @@ class VideoPlaybackInfrastructure(
     private suspend fun prefetchTrailingMovie(head: DataSpec, headers: Map<String, String>, yieldToWriters: Boolean) {
         val key = checkNotNull(head.key)
         val tail = cachedTrailingMovieSpan(sharedFactories.cache, key) ?: return
-        val tailSpec = head.buildUpon().setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
+        val tailSpec = head.buildUpon().setCustomData(MovieTail).setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
         runCatchingPreservingCancellation { readThroughCache(tailSpec, headers, yieldToWriters) { prefetchedVideos.add(key) } }
     }
 
@@ -395,7 +395,7 @@ class VideoPlaybackInfrastructure(
     ) {
         val calls = CancellableCalls(videoClient)
         val source = videoCacheDataSourceFactory(
-            cache, DataSource.Factory { ProgressiveVideoHttp(calls, speculative = true) },
+            cache, VideoChunkSource.Factory { ProgressiveVideoHttp(calls, speculative = true) },
             blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES, yieldToWriters = yieldToWriters,
         ).createDataSource()
         source.addTransferListener(NetworkBytes(onNetworkBytes))
@@ -462,7 +462,7 @@ class VideoPlaybackInfrastructure(
     }
 }
 
-internal fun readThrough(source: DataSource, spec: DataSpec) {
+private fun readThrough(source: DataSource, spec: DataSpec) {
     try {
         source.open(spec)
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -500,9 +500,9 @@ suspend fun copyFullyCachedVideo(cache: Cache, cacheKey: String, destination: Fi
     }.getOrDefault(false)
 }
 
-fun videoCacheDataSourceFactory(
+internal fun videoCacheDataSourceFactory(
     cache: Cache,
-    upstream: DataSource.Factory,
+    upstream: VideoChunkSource.Factory,
     blockOnCache: Boolean = false,
     lockChunkBytes: Long? = null,
     initialLockChunkBytes: Long? = lockChunkBytes,
@@ -515,7 +515,7 @@ fun videoCacheDataSourceFactory(
             .let { locks -> handOver?.let { HandOverCache(locks, it) } ?: locks }
             .let { locks -> DeclaredLengthCache(locks) },
     )
-    .setUpstreamDataSourceFactory(RangeRecordingDataSource.Factory(upstream, cache))
+    .setUpstreamDataSourceFactory { RangeRecordingDataSource(upstream.createDataSource(), cache) }
     .setFlags(
         CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR or
             (if (blockOnCache || yieldToWriters) CacheDataSource.FLAG_BLOCK_ON_CACHE else 0),

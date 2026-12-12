@@ -66,7 +66,6 @@ internal class ScrubPreviewPlayer(
         override fun onTracksChanged(tracks: Tracks) = index()
 
         override fun onPlayerError(error: PlaybackException) {
-            if (player.restartChangedVideo(error)) return
             pending?.completeExceptionally(error)
             pending = null
         }

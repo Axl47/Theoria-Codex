@@ -18,10 +18,7 @@ private const val CONNECTION_TIMEOUT_MS = 5_000
 val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 
 sealed interface FixtureRoute {
-    class Body(val bytes: ByteArray, val contentType: String? = null, val versioned: Boolean = true) : FixtureRoute
-    class Changed(val bytes: ByteArray, val replacement: ByteArray) : FixtureRoute {
-        val served = AtomicInteger()
-    }
+    class Body(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
     class NoRanges(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
     class Gated(val bytes: ByteArray, val gate: CountDownLatch) : FixtureRoute
     class GatedTail(
@@ -108,11 +105,9 @@ class StreamFixtureServer(
         requests += Request(path, authorised)
         val output = connection.getOutputStream()
         val route = routes[path].takeIf { authorised }
-        val unversioned = route is FixtureRoute.NoRanges || route is FixtureRoute.Body && !route.versioned
-        var etag = if (unversioned) "" else "ETag: \"fixture\"\r\n"
         fun writeHeaders(status: String, length: Int, extra: String) {
             val connectionHeader = if (keepAlive) "" else "Connection: close\r\n"
-            output.write("HTTP/1.1 $status\r\nContent-Length: $length\r\n$etag$connectionHeader$extra\r\n".toByteArray())
+            output.write("HTTP/1.1 $status\r\nContent-Length: $length\r\n$connectionHeader$extra\r\n".toByteArray())
         }
         fun respond(status: String, extra: String = "", body: ByteArray = ByteArray(0)) {
             writeHeaders(status, body.size, extra)
@@ -145,11 +140,6 @@ class StreamFixtureServer(
                 } else {
                     respond("200 OK", body = route.bytes)
                 }
-            }
-            is FixtureRoute.Changed -> {
-                val first = route.served.getAndIncrement() == 0
-                if (!first) etag = "ETag: \"replacement\"\r\n"
-                serveRange(if (first) route.bytes else route.replacement, headers["range"], ::respond)
             }
             is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond, route.contentType)
             is FixtureRoute.NoRanges -> respond("200 OK", route.contentType?.let { "Content-Type: $it\r\n" }.orEmpty(), route.bytes)

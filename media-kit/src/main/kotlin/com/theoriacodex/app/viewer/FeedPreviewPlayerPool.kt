@@ -201,7 +201,6 @@ class FeedPreviewPlayerPool(
                     addListener(object : Player.Listener {
                         override fun onPlayerErrorChanged(error: PlaybackException?) {
                             if (error == null) return
-                            if (slots.isActive(this@apply) && restartChangedVideo(error)) return
                             val pending = pendingWarmRebinds.remove(this@apply) ?: return
                             if (pending.source.prepared || !slots.isActive(pending.lease) || playbackState != Player.STATE_IDLE) return
                             MediaStartListener.of(this@apply)?.suppressRecoveredError(error)
@@ -364,8 +363,6 @@ class ReusableVideoSlotPool<Resource : Any, Identity : Any>(
         idleSlots.addLast(slot)
         return true
     }
-
-    fun isActive(resource: Resource): Boolean = slotsByResource[resource]?.active == true
 
     fun isActive(lease: Lease<Resource>): Boolean {
         val slot = slotsByResource[lease.resource] ?: return false

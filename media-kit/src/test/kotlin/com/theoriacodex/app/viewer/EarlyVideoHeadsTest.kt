@@ -20,7 +20,6 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -68,8 +67,8 @@ class EarlyVideoHeadsTest {
     }
 
     @Test
-    fun `unversioned heads are reused when the total stays the same (ADR 0273)`() {
-        val server = server(mapOf("/plain.mp4" to FixtureRoute.Body(multiChunkClip, versioned = false)))
+    fun `partial heads are reused without a validator (ADR 0273)`() {
+        val server = server(mapOf("/plain.mp4" to FixtureRoute.Body(multiChunkClip)))
         val request = VideoPlaybackRequest("${server.base}/plain.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         infrastructure.prefetchFirstScreen(listOf(request))
         until { server.requests.isNotEmpty() && infrastructure.activeEarlySpeculativeCount() == 0 }
@@ -78,20 +77,6 @@ class EarlyVideoHeadsTest {
         assertEquals(1, server.ranges.size)
         assertTrue(multiChunkClip.contentEquals(readFullyThroughCache(request, boundedLocks = true)))
         assertTrue(server.ranges[1]?.startsWith("bytes=$FIRST_SCREEN_HEAD_BYTES-") == true)
-        assertTrue(server.receivedHeaders.all { "if-range" !in it })
-    }
-
-    @Test
-    fun `a changed validator discards the old cached prefix and the next load starts at zero (ADR 0273)`() {
-        val replacement = multiChunkClip.reversedArray()
-        val server = server(mapOf("/changed.mp4" to FixtureRoute.Changed(multiChunkClip, replacement)))
-        val request = VideoPlaybackRequest("${server.base}/changed.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
-        infrastructure.prefetchFirstScreen(listOf(request))
-        until { cached(request) == FIRST_SCREEN_HEAD_BYTES }
-        assertThrows(VideoChangedException::class.java) { readFullyThroughCache(request, boundedLocks = true) }
-        assertEquals("\"fixture\"", server.receivedHeaders[1]["if-range"])
-        assertEquals(0L, cached(request))
-        assertTrue(replacement.contentEquals(readFullyThroughCache(request, boundedLocks = true)))
     }
 
     @Test
@@ -168,7 +153,6 @@ class EarlyVideoHeadsTest {
         assertTrue(bytes.contentEquals(multiChunkClip))
         assertEquals(multiChunkClip.size.toLong(), cached(large))
         assertTrue(server.ranges.any { it == "bytes=$FIRST_SCREEN_HEAD_BYTES-" })
-        assertEquals("\"fixture\"", server.receivedHeaders.last()["if-range"])
 
         val feedLarge = VideoPlaybackRequest("${server.base}/feed-large.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         infrastructure.prefetchFirstScreen(listOf(feedLarge))

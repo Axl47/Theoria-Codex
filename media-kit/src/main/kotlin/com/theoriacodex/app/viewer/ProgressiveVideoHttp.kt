@@ -10,9 +10,9 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.HttpUtil
+import androidx.media3.datasource.TransferListener
 import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.app.diagnostics.MediaTransport
-import com.theoriacodex.app.media.strongValidator
 import java.io.EOFException
 import java.io.IOException
 import java.net.HttpURLConnection.HTTP_OK
@@ -28,17 +28,10 @@ private const val RANGE_UNSATISFIABLE = 416
 private val partialRange = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
 private val unsatisfiedRange = Regex("""bytes +\*/(\d+)""", RegexOption.IGNORE_CASE)
 
-internal class VideoChangedException : IOException("Video changed during playback")
-internal object WholeVideo
+internal object OmitVideoRange
+internal object MovieTail
 
-internal data class VideoRange(
-    val length: Long,
-    val total: Long,
-    val validator: String?,
-    val partial: Boolean,
-) {
-    val reusable: Boolean get() = validator != null || total != UNKNOWN_SIZE
-}
+internal data class VideoRange(val length: Long, val total: Long, val partial: Boolean)
 
 internal interface VideoChunkSource : DataSource, MediaTransport {
     val range: VideoRange
@@ -69,30 +62,65 @@ internal fun videoRange(spec: DataSpec, status: Int, headers: Headers): VideoRan
     val contentRange = headers.values("Content-Range").singleOrNull()
     if (status == RANGE_UNSATISFIABLE) {
         val total = unsatisfiedRange.matchEntire(contentRange.orEmpty())?.groupValues?.get(1)?.byteCount()
-        if (spec.position == 0L || total != null && total != spec.position) throw InvalidVideoRange()
-        return VideoRange(0L, total ?: UNKNOWN_SIZE, null, partial = false)
+        if (spec.position == 0L || total != null && total > spec.position) throw InvalidVideoRange()
+        return VideoRange(0L, total ?: UNKNOWN_SIZE, partial = false)
     }
-    val tag = headers.strongValidator()
     val size = headers.videoBodySize()
     if (status == HTTP_OK) {
-        if (headers["Content-Range"] != null || (size != UNKNOWN_SIZE && size < spec.position)) throw InvalidVideoRange()
-        return VideoRange(size, size, tag, partial = false)
+        if (headers["Content-Range"] != null) throw InvalidVideoRange()
+        return VideoRange(size, size, partial = false)
     }
     if (status != HTTP_PARTIAL || contentRange == null) throw InvalidVideoRange()
-    return partialVideoRange(spec, contentRange, size, tag)
+    return partialVideoRange(spec, contentRange, size)
 }
 
-private fun partialVideoRange(spec: DataSpec, contentRange: String, size: Long, tag: String?): VideoRange {
+private fun partialVideoRange(spec: DataSpec, contentRange: String, size: Long): VideoRange {
     val (first, last, document) = partialRange.matchEntire(contentRange)?.destructured ?: throw InvalidVideoRange()
     val start = first.byteCount()
     val end = last.byteCount()
     val total = if (document == "*") UNKNOWN_SIZE else document.byteCount()
     val length = end - start + 1
+    if (spec.customData === MovieTail && total != spec.position + spec.length) throw InvalidVideoRange()
     if (start != spec.position || end < start || end == Long.MAX_VALUE || (total != UNKNOWN_SIZE && end >= total) ||
         (spec.length != UNKNOWN_SIZE && length > spec.length) || (size != UNKNOWN_SIZE && size != length)
     ) throw InvalidVideoRange()
-    return VideoRange(length, total, tag, partial = true)
+    return VideoRange(length, total, partial = true)
 }
+
+internal class OpenFallbackDataSource(
+    private val cached: DataSource,
+    private val uncached: DataSource.Factory,
+) : DataSource {
+    private val listeners = mutableListOf<TransferListener>()
+    private var active = cached
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        cached.addTransferListener(transferListener)
+        listeners += transferListener
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        active = cached
+        return try {
+            cached.open(dataSpec)
+        } catch (_: UncacheableWholeResponse) {
+            cached.close()
+            active = uncached.createDataSource()
+            listeners.forEach(active::addTransferListener)
+            active.open(dataSpec)
+        }
+    }
+
+    override fun getUri(): Uri? = active.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = active.responseHeaders
+    override fun read(buffer: ByteArray, offset: Int, length: Int) = active.read(buffer, offset, length)
+    override fun close() = active.close()
+}
+
+private class UncacheableWholeResponse : IOException("Untrusted video response framing")
+
+internal fun Request.Builder.progressiveHeaders(): Request.Builder =
+    header("Icy-MetaData", "1").header("Accept-Encoding", "identity").removeHeader("Range")
 
 internal class ProgressiveVideoHttp(
     private val client: Call.Factory,
@@ -117,15 +145,17 @@ internal class ProgressiveVideoHttp(
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
+        val requested = dataSpec.customData !== OmitVideoRange &&
+            (dataSpec.position != 0L || dataSpec.length != UNKNOWN_SIZE)
         try {
-            connect(dataSpec, useRange = dataSpec.customData !== WholeVideo)
+            connect(dataSpec, useRange = requested)
         } catch (error: InvalidVideoRange) {
-            if (speculative || responseStatus != HTTP_PARTIAL || dataSpec.length == UNKNOWN_SIZE || dataSpec.customData === WholeVideo) throw error
+            if (speculative || !requested || responseStatus != HTTP_PARTIAL) throw error
             close()
             connect(dataSpec, useRange = false)
         }
         skip = if (responseStatus == HTTP_OK) dataSpec.position else 0L
-        remaining = if (range.length == UNKNOWN_SIZE) UNKNOWN_SIZE else range.length - skip
+        remaining = if (range.length == UNKNOWN_SIZE) UNKNOWN_SIZE else (range.length - skip).coerceAtLeast(0L)
         started = true
         transferStarted(dataSpec)
         if (dataSpec.length != UNKNOWN_SIZE && (remaining == UNKNOWN_SIZE || remaining > dataSpec.length)) remaining = dataSpec.length
@@ -137,13 +167,10 @@ internal class ProgressiveVideoHttp(
         val request = Request.Builder()
             .url(spec.uri.toString())
             .headers(spec.httpRequestHeaders.toHeaders())
-            .header("Icy-MetaData", "1")
-            .header("Accept-Encoding", "identity")
-            .removeHeader("Range")
+            .progressiveHeaders()
             .tag(HttpTransport::class.java, transport)
             .apply {
-                val rangeHeader = HttpUtil.buildRangeRequestHeader(spec.position, spec.length)
-                if (useRange && rangeHeader != null) header("Range", rangeHeader) else removeHeader("If-Range")
+                if (useRange) HttpUtil.buildRangeRequestHeader(spec.position, spec.length)?.let { header("Range", it) }
                 if (attachHead != null) tag(EarlyHeadCallTag::class.java, EarlyHeadCallTag)
             }
             .build()
@@ -157,8 +184,13 @@ internal class ProgressiveVideoHttp(
                 answer.code, answer.message, null, answer.headers.toMultimap(), spec, ByteArray(0),
             )
         }
-        range = videoRange(spec, answer.code, answer.headers)
-        if (speculative && (!range.reusable || (answer.code == HTTP_OK && (spec.position > 0 || range.length !in 1..spec.length)))) {
+        range = try {
+            videoRange(spec, answer.code, answer.headers)
+        } catch (invalid: InvalidVideoRange) {
+            if (answer.code == HTTP_OK) throw UncacheableWholeResponse()
+            throw invalid
+        }
+        if (speculative && answer.code == HTTP_OK && (spec.position > 0 || range.length !in 1..spec.length)) {
             throw UnusableVideoHead()
         }
     }

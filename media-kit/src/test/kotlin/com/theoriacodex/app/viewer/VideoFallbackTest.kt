@@ -19,7 +19,6 @@ import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,40 +38,18 @@ class VideoFallbackTest {
     @After fun release() = cache.release()
 
     @Test
-    fun `different edge tags restart with one full response despite a held cache lock (ADR 0273)`() {
-        val lock = cache.startReadWrite("clip", 12, 1)
-        try {
-            val source = source {
-                when (requests.size) {
-                    1 -> partial().header("ETag", "\"edge1\"")
-                    else -> ok().header("ETag", "\"edge${requests.size}\"")
-                }
-            }
-            assertThrows(VideoChangedException::class.java) { source.fetch() }
-            assertEquals("\"edge1\"", requests[1].header("If-Range"))
-            assertEquals(UNKNOWN_SIZE, ContentMetadata.getContentLength(cache.getContentMetadata("clip")))
-            assertEquals("abcdefgh", source.fetch())
-            assertEquals(null, requests.last().header("If-Range"))
-            assertEquals(null, requests.last().header("Range"))
-            assertEquals(3, requests.size)
-        } finally {
-            cache.releaseHoleSpan(lock)
-        }
-    }
-
-    @Test
-    fun `a disappearing tag restarts without joining the unverified suffix (ADR 0273)`() {
+    fun `capped responses use their own end even when the stated total changes (ADR 0273)`() {
         val source = source {
             when (requests.size) {
-                1 -> partial().header("ETag", "\"first\"")
-                2 -> partial("xxxx", "bytes 4-7/8")
-                else -> ok()
+                1 -> partial("ab", "bytes 0-1/6")
+                2 -> partial("cd", "bytes 2-3/10")
+                3 -> partial("efgh", "bytes 4-7/8")
+                4 -> ok("").code(416).header("Content-Range", "bytes */8")
+                else -> error("Repeated the EOF request")
             }
         }
-        assertThrows(VideoChangedException::class.java) { source.fetch() }
         assertEquals("abcdefgh", source.fetch())
-        assertEquals("abcdefgh", source.fetch())
-        assertEquals(3, requests.size)
+        assertEquals(10L, ContentMetadata.getContentLength(cache.getContentMetadata("clip")))
     }
 
     @Test
@@ -111,13 +88,20 @@ class VideoFallbackTest {
     }
 
     @Test
-    fun `a misplaced Viewer seek fills the cache once for later seeks (ADR 0273)`() {
+    fun `a shifted Viewer seek reads only through the requested byte of the whole response (ADR 0273)`() {
+        val body = Buffer().writeUtf8("abcdefgh")
         val source = source(bounded = false) {
-            if (requests.last().header("Range") != null) partial("xxxx", "bytes 3-6/8") else ok()
+            if (requests.last().header("Range") != null) partial("xxxx", "bytes 3-6/8") else ok().body(body.asResponseBody())
         }
-        assertEquals("cdefgh", source.fetch(2))
-        assertEquals("gh", source.fetch(6))
-        assertEquals("bcdefgh", source.fetch(1))
+        try {
+            source.open(spec.subrange(2))
+            val one = ByteArray(1)
+            assertEquals(1, source.read(one, 0, 1))
+            assertEquals("c", one.decodeToString())
+            assertEquals(5L, body.size)
+        } finally {
+            source.close()
+        }
         assertEquals(listOf("bytes=2-", null), requests.map { it.header("Range") })
     }
 
@@ -127,9 +111,9 @@ class VideoFallbackTest {
             response().request(chain.request()).protocol(Protocol.HTTP_1_1).message("test").build()
         }.build()
         val source = videoCacheDataSourceFactory(
-            cache, DataSource.Factory { ProgressiveVideoHttp(client) }, lockChunkBytes = 4L.takeIf { bounded },
+            cache, VideoChunkSource.Factory { ProgressiveVideoHttp(client) }, lockChunkBytes = 4L.takeIf { bounded },
         ).createDataSource()
-        return VersionedVideoSource(source, cache, AbandoningHttpDataSourceFactory(client))
+        return OpenFallbackDataSource(source, AbandoningHttpDataSourceFactory(client))
     }
 
     private fun ok(body: String = "abcdefgh") = Response.Builder().code(200)
