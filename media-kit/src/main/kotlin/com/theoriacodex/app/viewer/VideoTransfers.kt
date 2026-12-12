@@ -77,7 +77,10 @@ internal class VideoTransfers(
     }
 
     @Synchronized fun hide(feed: FeedVideoWindow) {
-        if (feeds.remove(feed)) publish()
+        if (feeds.remove(feed)) {
+            if (feeds.isEmpty()) startup = false
+            publish()
+        }
     }
 
     @Synchronized fun update(feed: FeedVideoWindow, change: FeedVideoWindow.() -> Unit) {
@@ -89,11 +92,12 @@ internal class VideoTransfers(
 
     private fun publish() {
         val feed = feeds.lastOrNull()
-        if (current !== feed) generation = Any()
+        val changed = current !== feed
+        if (changed) generation = Any()
         current = feed
         window.value = feed?.adjacent.orEmpty()
         if (feed?.visible != null) startup = false
-        if (startup) reconcile() else visible(feed?.visible.orEmpty())
+        if (startup || feed != null && feed.visible == null && changed) reconcile() else visible(feed?.visible.orEmpty())
     }
 
     private fun visible(requests: List<VideoPlaybackRequest>, bytes: Long = FIRST_SCREEN_HEAD_BYTES) {

@@ -401,8 +401,9 @@ class MediaBufferingBenchmarkTest {
         val clips = (1..FEED_SCROLL_CLIPS).map { url(clipPath(it)) }
         val ahead = FEED_LOOKAHEAD_ONLY.map { url(clipPath(it)) }
         val infrastructure = context.videoPlaybackInfrastructure()
-        val lookahead = infrastructure.feedVideoLookahead.takeIf { arguments.getString("mediaBenchFeedLookahead") != "false" }
-        val feed = Any()
+        val feed = infrastructure.feedWindow()
+        val lookahead = feed.takeIf { arguments.getString("mediaBenchFeedLookahead") != "false" }
+        feed.show()
         fun window(cards: List<String>) = cards.map { VideoPlaybackRequest(it, headers) }
         warmUpVideo()
         resetServer()
@@ -411,7 +412,7 @@ class MediaBufferingBenchmarkTest {
         val openedAt = SystemClock.elapsedRealtime()
         val shown = onMain {
             (0 until FEED_CARDS).associateWith { feedCard(clips[it], surfaces[it]) }.toMutableMap()
-                .also { lookahead?.update(feed, window(SCROLLED_ON.map(clips::get) + ahead)) }
+                .also { lookahead?.adjacent(window(SCROLLED_ON.map(clips::get) + ahead)) }
         }
         val visibleFirstFrames = shown.values.map { it.first.awaitFirstFrameAt() - openedAt }
         shown.values.forEach { it.first.awaitPlaying() }
@@ -423,7 +424,7 @@ class MediaBufferingBenchmarkTest {
         onMain { SCROLLED_OFF.forEach { shown.getValue(it).first.player.playWhenReady = false } }
         delay(FEED_SCROLL_OFF_MS)
         val (enteredAt, entered) = onMain {
-            lookahead?.update(feed, window(ahead))
+            lookahead?.adjacent(window(ahead))
             SCROLLED_OFF.forEach { index -> shown.remove(index)?.let { (probe, lease) -> returnFeedCard(probe, lease) } }
             val activeAt = SystemClock.elapsedRealtime()
             activeAt to SCROLLED_ON.associateWith { feedCard(clips[it], surfaces[it]) }.also(shown::putAll)
@@ -452,7 +453,7 @@ class MediaBufferingBenchmarkTest {
         val backPlaying = SystemClock.elapsedRealtime() - backAt
         withTimeoutOrNull(PLAYER_TIMEOUT_MS) { while (!onMain { shown.values.all { it.first.player.isPlaying } }) delay(AUTOPLAY_POLL_MS) }
             ?: error("Every visible card must autoplay")
-        lookahead?.stop(feed)
+        feed.hide()
         onMain {
             shown.values.forEach { (probe, lease) -> returnFeedCard(probe, lease) }
             infrastructure.feedPreviewPlayerPool.stopForViewer()

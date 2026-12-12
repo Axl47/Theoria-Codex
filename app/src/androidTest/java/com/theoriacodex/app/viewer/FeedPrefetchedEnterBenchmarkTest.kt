@@ -182,14 +182,12 @@ class FeedPrefetchedEnterBenchmarkTest {
                     scenario.onActivity {
                         playingAfter = watcher.playingCountFor(visibleAfterClips.toSet())
                         watcher.stop()
-                        infrastructure.feedVideoLookahead.stop()
                         infrastructure.feedPreviewPlayerPool.stopForViewer()
                     }
                 }
             }
             val serverSnapshot = server.snapshot()
             onMain {
-                infrastructure.feedVideoLookahead.stop()
                 infrastructure.feedPreviewPlayerPool.stopForViewer()
             }
             server.close()
@@ -245,7 +243,6 @@ class FeedPrefetchedEnterBenchmarkTest {
             )
         } finally {
             onMain {
-                infrastructure.feedVideoLookahead.stop()
                 infrastructure.feedPreviewPlayerPool.stopForViewer()
             }
             if (::server.isInitialized) server.close()
