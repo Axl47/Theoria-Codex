@@ -6,6 +6,7 @@ import com.theoriacodex.app.library.librarySectionTag
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
@@ -59,6 +60,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
+
+internal const val CHANNEL_CHECK_MS = 200L
 
 abstract class AppJourneyFixture {
     @get:Rule val compose = createEmptyComposeRule()
@@ -310,10 +313,17 @@ abstract class AppJourneyFixture {
         what: String,
         timeoutMillis: Long = 10_000,
         diagnostics: () -> String = ::semanticsTree,
+        checkEveryMillis: Long = 0,
         condition: () -> Boolean,
     ) {
+        var nextCheckAt = 0L
         try {
-            compose.waitUntil(conditionDescription = what, timeoutMillis = timeoutMillis, condition = condition)
+            compose.waitUntil(conditionDescription = what, timeoutMillis = timeoutMillis) {
+                val now = SystemClock.uptimeMillis()
+                if (now < nextCheckAt) return@waitUntil false
+                nextCheckAt = now + checkEveryMillis
+                condition()
+            }
         } catch (timeout: ComposeTimeoutException) {
             val state = runCatching(diagnostics).getOrElse { "Diagnostics failed: $it" }
             throw ComposeTimeoutException("${timeout.message}\n$state").apply { initCause(timeout) }
