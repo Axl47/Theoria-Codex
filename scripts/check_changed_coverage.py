@@ -17,6 +17,8 @@ import sys
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterable, Mapping, Sequence
 
+import check_comments
+
 
 DEFAULT_MINIMUM = 60.0
 MODULE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -252,7 +254,6 @@ def _source_root(path: pathlib.PurePosixPath) -> tuple[str, ...]:
     return path.parts[:-1]
 
 
-_COMMENT_OR_STRING = re.compile(r'/\*.*?\*/|//[^\n]*|"""(?:.|\n)*?"""|"(?:\\.|[^"\\\n])*"', re.DOTALL)
 _VISIBILITY = r"(?:(?:public|internal|private)\s+)?"
 # The only lines a declarations-only Kotlin file may hold, once comments and string contents are removed.
 _DECLARATION_LINES = tuple(
@@ -280,14 +281,9 @@ def _declares_only(source: str) -> bool:
     """
     return all(
         any(pattern.fullmatch(line) for pattern in _DECLARATION_LINES)
-        for line in (raw.strip() for raw in _COMMENT_OR_STRING.sub(_blank_comment_or_string, source).splitlines())
+        for line in (raw.strip() for raw in check_comments.mask_source(source, mask_literals=True).splitlines())
         if line
     )
-
-
-def _blank_comment_or_string(match: re.Match[str]) -> str:
-    """Drops a comment and empties a string literal, so neither can look like code."""
-    return '""' if match.group().startswith('"') else ""
 
 
 def build_source_index(
