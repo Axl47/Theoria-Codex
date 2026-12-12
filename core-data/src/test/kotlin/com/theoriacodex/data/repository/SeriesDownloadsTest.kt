@@ -488,6 +488,19 @@ class SeriesDownloadsTest {
         assertEquals(listOf("/c4b"), chaptersToDownload(DownloadChoice.NEXT_UNREAD, series, partway, there, continueEntry(series, partway, there)?.entry?.address))
     }
 
+    @Test fun `a chapter whose other group's copy is saved while the menu picks is not queued again, where the base queued a second copy (ADR 0253)`() = runTest {
+        val entries = listOf("1b" to "B", "1a" to "A").mapIndexed { order, (name, group) ->
+            StoredSeriesEntry(SeriesEntry("/c$name", "Ch. $name", number = 1f, translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0)
+        }
+        val harness = Harness(this, StoredSeries(Series(id, "Title"), preferredGroup = "B"), entries)
+        harness.onEntries = { harness.store.saveChapter(id, "/c1a") }
+
+        harness.downloads.download(id, DownloadChoice.ALL)
+
+        assertEquals(mapOf("/c1a" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
+        assertEquals(emptyList<String>(), harness.scheduled)
+    }
+
     private fun chapter(number: Int, order: Int, read: Boolean = false) =
         StoredSeriesEntry(SeriesEntry("/c$number", "Ch. $number"), sourceOrder = order, firstSeenAtEpochMs = 0, read = read)
 
@@ -514,6 +527,7 @@ class SeriesDownloadsTest {
         val scheduled = mutableListOf<String>()
         val fetched = mutableListOf<String>()
         var onFetch: suspend (String) -> Unit = {}
+        var onEntries: suspend () -> Unit = {}
         var mediaOf: (SeriesEntry) -> EntryMedia = { EntryMedia.Pages(twoPages(it)) }
 
         var off: Set<SourceKey> = emptySet()
@@ -524,10 +538,13 @@ class SeriesDownloadsTest {
                 fetched += url
             }
         }
+        private val catalog = StoredSeriesFake(listOf(stored) + others, entries)
         val downloads = SeriesDownloads(
             store = store,
             queueFile = folder.root.resolve("queue.json"),
-            repository = StoredSeriesFake(listOf(stored) + others, entries),
+            repository = object : SeriesRepository by catalog {
+                override suspend fun entries(id: SeriesId) = catalog.entries(id).also { onEntries() }
+            },
             source = { key -> MediaSource(key) { mediaOf(it) }.takeIf { key !in off } },
             covers = { series -> series.coverUrl?.let { "$it#loadable" } },
             transport = transport,

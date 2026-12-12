@@ -213,25 +213,27 @@ class SeriesDownloads(
         }
     }
 
-    suspend fun download(id: SeriesId, entries: List<String>, automatic: Boolean = false): Unit = withContext(NonCancellable) {
-        val onDevice = removals.withLock { downloaded(id) }
-        val schedule = lock.withLock {
-            load()
-            val queued = queue.value.mapTo(HashSet()) { it.series to it.entry }
-            val added = entries.distinct().filter { it !in onDevice && (id to it) !in queued }.map { QueuedChapter(id, it, automatic) }
-            if (added.isEmpty()) return@withContext
-            save(queue.value + added)
-            automatic !in draining
-        }
-        if (schedule) scheduler.schedule(automatic)
-    }
+    suspend fun download(id: SeriesId, entries: List<String>, automatic: Boolean = false) = enqueue(id, automatic) { entries }
 
     suspend fun download(id: SeriesId, choice: DownloadChoice, within: Set<String>? = null) {
         val series = repository.series(id) ?: return
-        val present = removals.withLock { downloaded(id) } + lock.withLock { load(); queue.value.filter { it.series == id }.map { it.entry } }
         val all = repository.entries(id)
         val entries = all.filter { within == null || it.entry.address in within }
-        download(id, chaptersToDownload(choice, series, entries, present, continueEntry(series, all, present)?.entry?.address))
+        enqueue(id, automatic = false) { present -> chaptersToDownload(choice, series, entries, present, continueEntry(series, all, present)?.entry?.address) }
+    }
+
+    private suspend fun enqueue(id: SeriesId, automatic: Boolean, pick: (present: Set<String>) -> List<String>): Unit = withContext(NonCancellable) {
+        val schedule = removals.withLock {
+            lock.withLock {
+                load()
+                val present = downloaded(id) + queue.value.filter { it.series == id }.map { it.entry }
+                val added = pick(present).distinct().filter { it !in present }.map { QueuedChapter(id, it, automatic) }
+                if (added.isEmpty()) return@withContext
+                save(queue.value + added)
+                automatic !in draining
+            }
+        }
+        if (schedule) scheduler.schedule(automatic)
     }
 
     suspend fun downloadNew(update: SeriesUpdate) {
