@@ -31,6 +31,8 @@ internal class VideoTransfers(
     val scope: CoroutineScope,
     private val allowed: () -> Boolean,
     changes: Flow<Boolean>,
+    val idleDelayMs: Long = IDLE_CHUNK_DRAIN_DELAY_MS,
+    val nudgedDelayMs: Long = NUDGED_CHUNK_DRAIN_DELAY_MS,
     private val runTransfer: suspend (Transfer) -> ViewerPrefetchResult,
 ) {
     private class Entry {
@@ -227,6 +229,33 @@ internal class VideoTransfers(
         prune(key, entry)
     }
 
+    fun canDrain() = synchronized(this) { feedOpen } && allowed()
+
+    @Synchronized fun register(key: String, session: IdleChunkSession): Boolean {
+        if (!feedOpen) return false
+        val entry = entries.getOrPut(key, ::Entry)
+        if (entry.readers > 1 || entry.work != null || entry.idle != null) return false
+        entry.idle = session
+        return true
+    }
+
+    @Synchronized fun unregister(key: String, session: IdleChunkSession) {
+        val entry = entries[key] ?: return
+        if (entry.idle === session) entry.idle = null
+        prune(key, entry)
+    }
+
+    @Synchronized fun nudge(owner: Any) {
+        entries.values.forEach { it.idle?.takeIf { session -> session.owner === owner }?.nudge() }
+    }
+
+    @Synchronized fun draining(start: Boolean) {
+        draining += if (start) 1 else -1
+        lookaheadAllowed.value = feedOpen && draining == 0
+    }
+
+    @Synchronized fun activeSessionCount() = entries.values.count { it.idle != null }
+    @Synchronized fun drainingSessionCount() = draining
     @Synchronized fun isAdopted(key: String) = entries[key]?.work?.head?.isAdopted == true
     @Synchronized fun activeSpeculativeCount() = entries.values.count { it.work != null }
 }

@@ -21,7 +21,7 @@ internal class VideoConnectionWarmer(
     private val inFlight = Semaphore(MAX_WARM_UPS_IN_FLIGHT)
     private val warmedAt = ConcurrentHashMap<String, Long>()
 
-    suspend fun warm(location: String, headers: Map<String, String>): Boolean {
+    suspend fun warm(location: String, headers: Map<String, String>, transfer: VideoTransfers.Transfer? = null): Boolean {
         val url = location.toHttpUrlOrNull() ?: return false
         val origin = url.origin()
         val at = now()
@@ -37,16 +37,17 @@ internal class VideoConnectionWarmer(
         }
         var finished = false
         return try {
-            runCatchingPreservingCancellation { exchange(url, headers) }.isSuccess.also { finished = true }
+            runCatchingPreservingCancellation { exchange(url, headers, transfer) }.isSuccess.also { finished = true }
         } finally {
             if (!finished) warmedAt.remove(origin, at)
             inFlight.release()
         }
     }
 
-    private suspend fun exchange(url: HttpUrl, headers: Map<String, String>) {
+    private suspend fun exchange(url: HttpUrl, headers: Map<String, String>, transfer: VideoTransfers.Transfer?) {
         val request = Request.Builder().url(url).headers(headers.toHeaders()).header("Range", "bytes=0-0").build()
         val call = client.newCall(request)
+        if (transfer?.attach(call) == false) throw java.io.IOException("Video warm-up cancelled")
         call.await { response ->
             val body = response.body
             val length = body.contentLength()

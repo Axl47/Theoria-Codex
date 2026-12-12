@@ -10,10 +10,6 @@ import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import java.io.IOException
-import java.io.InterruptedIOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Job
 
 internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
 internal const val FEED_INITIAL_CACHE_CHUNK_BYTES = 1L * 1024L * 1024L
@@ -53,34 +49,38 @@ internal class YieldingCache(private val delegate: Cache) : Cache by delegate {
 
 internal class RangeHeldByAnotherWriter : IOException("Another writer holds this cache range")
 
-internal class HandOverCache(private val delegate: Cache, private val handOver: (String) -> Job?) : Cache by delegate {
-    @Volatile private var waitedFor: Job? = null
+internal class PlaybackClaim(private val transfers: VideoTransfers, private val key: String) {
+    private var candidate: InFlightVideoHead? = null
+    private var held = false
 
-    override fun startReadWriteNonBlocking(key: String, position: Long, length: Long): CacheSpan? =
-        delegate.startReadWriteNonBlocking(key, position, length) ?: handOver(key)?.let { speculative ->
-            if (speculative !== waitedFor) {
-                waitedFor = speculative
-                speculative.awaitWithin(HAND_OVER_WAIT_MS)
+    fun take() = candidate.also { candidate = null }
+
+    fun wrap(source: DataSource, cached: Boolean): DataSource = object : DataSource by source {
+        override fun open(dataSpec: DataSpec): Long {
+            candidate = transfers.open(key, cached && dataSpec.position == 0L && dataSpec.key == key)
+            held = true
+            return try {
+                source.open(dataSpec)
+            } catch (error: Throwable) {
+                release()
+                throw error
+            } finally {
+                take()?.closeByAdopter()
             }
-            delegate.startReadWriteNonBlocking(key, position, length)
         }
-}
 
-private fun Job.awaitWithin(timeoutMs: Long) {
-    if (isCompleted) return
-    val done = CountDownLatch(1)
-    val handle = invokeOnCompletion { done.countDown() }
-    try {
-        done.await(timeoutMs, TimeUnit.MILLISECONDS)
-    } catch (_: InterruptedException) {
-        Thread.currentThread().interrupt()
-        throw InterruptedIOException()
-    } finally {
-        handle.dispose()
+        override fun close() = try {
+            source.close()
+        } finally {
+            release()
+        }
+    }
+
+    private fun release() {
+        if (held) transfers.close(key)
+        held = false
     }
 }
-
-internal const val HAND_OVER_WAIT_MS = 1_000L
 
 internal class DeclaredLengthCache(private val cache: Cache) : Cache by cache {
     override fun applyContentMetadataMutations(key: String, mutations: ContentMetadataMutations) {

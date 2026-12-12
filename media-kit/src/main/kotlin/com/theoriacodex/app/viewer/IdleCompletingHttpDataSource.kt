@@ -10,13 +10,10 @@ import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,44 +22,9 @@ import okhttp3.Call
 internal const val IDLE_CHUNK_DRAIN_DELAY_MS = 40L
 internal const val NUDGED_CHUNK_DRAIN_DELAY_MS = 5L
 
-internal class IdleChunkDrainer(
-    private val scope: CoroutineScope,
-    private val allowDrain: () -> Boolean,
-    internal val idleDelayMs: Long = IDLE_CHUNK_DRAIN_DELAY_MS,
-    internal val nudgedDelayMs: Long = NUDGED_CHUNK_DRAIN_DELAY_MS,
-) {
-    private val active = ConcurrentHashMap.newKeySet<IdleChunkSession>()
-
-    internal fun register(session: IdleChunkSession) {
-        active += session
-    }
-
-    internal fun unregister(session: IdleChunkSession) {
-        active -= session
-    }
-
-    internal fun launchMonitor(block: suspend () -> Unit): Job = scope.launch { block() }
-
-    internal fun canDrain(): Boolean = allowDrain()
-
-    internal fun nudge(owner: Any? = null) {
-        active.forEach { session ->
-            if (owner == null || session.owner === owner) session.nudge()
-        }
-    }
-
-    fun cancelAll() {
-        active.forEach(IdleChunkSession::cancelDrain)
-    }
-
-    internal fun activeSessionCount(): Int = active.size
-
-    internal fun drainingSessionCount(): Int = active.count { it.isDraining }
-}
-
 internal class IdleCompletingHttpDataSourceFactory(
     private val client: Call.Factory,
-    private val drainer: IdleChunkDrainer,
+    private val drainer: VideoTransfers,
     private val maxChunkBytes: Long = FEED_MAX_CACHE_CHUNK_BYTES,
     private val owner: Any? = null,
 ) : VideoChunkSource.Factory {
@@ -71,13 +33,14 @@ internal class IdleCompletingHttpDataSourceFactory(
 
 private class IdleCompletingHttpDataSource(
     private val client: Call.Factory,
-    private val drainer: IdleChunkDrainer,
+    private val drainer: VideoTransfers,
     private val maxChunkBytes: Long,
     private val owner: Any?,
 ) : VideoChunkSource {
     override val range: VideoRange get() = checkNotNull(activeSession).range
     private val listeners = CopyOnWriteArrayList<TransferListener>()
     private var activeSession: IdleChunkSession? = null
+    private val relays = mutableListOf<RelayedTransfers>()
     private var lastSession: IdleChunkSession? = null
 
     override val mediaProtocol: MediaProtocol?
@@ -94,12 +57,12 @@ private class IdleCompletingHttpDataSource(
 
     override fun addTransferListener(transferListener: TransferListener) {
         if (transferListener !in listeners) listeners += transferListener
-        activeSession?.addTransferListener(RelayedTransfers(transferListener, this))
+        activeSession?.addTransferListener(RelayedTransfers(transferListener, this).also(relays::add))
     }
 
     override fun open(dataSpec: DataSpec): Long {
         val upstream = ProgressiveVideoHttp(client)
-        listeners.forEach { listener -> upstream.addTransferListener(RelayedTransfers(listener, this)) }
+        listeners.forEach { listener -> upstream.addTransferListener(RelayedTransfers(listener, this).also(relays::add)) }
         val session = IdleChunkSession(upstream, drainer, maxChunkBytes, owner)
         lastSession = session
         return try {
@@ -125,12 +88,14 @@ private class IdleCompletingHttpDataSource(
         val session = activeSession
         activeSession = null
         session?.close()
+        relays.forEach { it.end() }
+        relays.clear()
     }
 }
 
 internal class IdleChunkSession(
     private val upstream: ProgressiveVideoHttp,
-    private val drainer: IdleChunkDrainer,
+    private val drainer: VideoTransfers,
     private val maxChunkBytes: Long,
     internal val owner: Any? = null,
 ) {
@@ -154,6 +119,7 @@ internal class IdleChunkSession(
     private var chunkOffset = 0
     private var state = State.PASSTHROUGH
     private var inRead = false
+    private lateinit var key: String
     private var passthroughEof = false
     private var upstreamClosed = false
     private var closed = false
@@ -164,7 +130,6 @@ internal class IdleChunkSession(
     @Volatile private var metadata: ResponseMetadata? = null
     @Volatile private var lastReadAtNs = 0L
     private val nudgedSignal = CompletableDeferred<Unit>()
-    @Volatile private var monitorJob: Job? = null
 
     val mediaProtocol: MediaProtocol? get() = metadata?.mediaProtocol ?: upstream.mediaProtocol
     val openedConnection: Boolean get() = metadata?.openedConnection ?: upstream.openedConnection
@@ -190,10 +155,10 @@ internal class IdleChunkSession(
             responseHeaders = headers,
         )
         expectedBodyBytes = range.length
-        if (range.partial && dataSpec.length in 1L..maxChunkBytes && drainer.canDrain()) {
+        key = dataSpec.key ?: videoCacheKey(dataSpec.uri.toString(), dataSpec.httpRequestHeaders)
+        if (range.partial && dataSpec.length in 1L..maxChunkBytes && drainer.register(key, this)) {
             lastReadAtNs = System.nanoTime()
-            drainer.register(this)
-            monitorJob = drainer.launchMonitor(::watchForPause)
+            drainer.scope.launch { watchForPause() }
         }
         return opened
     }
@@ -238,14 +203,13 @@ internal class IdleChunkSession(
             while (true) {
                 val copied = copyFromBuffered(buffer, offset, length)
                 if (copied > 0) return copied
-                if (state == State.DRAINING) {
-                    awaitDrainUpdate()
+                if (state == State.DRAINING && !drainCancelled && !closed) {
+                    inRead = true
+                    try { awaitDrainUpdate() } finally { inRead = false }
                     continue
                 }
-                drainError?.let { error ->
-                    drainError = null
-                    throw error
-                }
+                drainError?.let { throw it }
+                if (drainCancelled || closed) throw IOException("Video drain cancelled")
                 return C.RESULT_END_OF_INPUT
             }
         }
@@ -292,7 +256,8 @@ internal class IdleChunkSession(
                     continue
                 }
                 if (tryEnterDraining(targetDelayNs)) {
-                    drainRemaining()
+                    drainer.draining(true)
+                    try { drainRemaining() } finally { drainer.draining(false) }
                     return
                 }
                 val retryNudged = nudgedSignal.isCompleted
@@ -300,7 +265,7 @@ internal class IdleChunkSession(
                 awaitPauseOrNudge(retryMs, retryNudged)
             }
         } finally {
-            drainer.unregister(this)
+            drainer.unregister(key, this)
         }
     }
 
@@ -348,7 +313,7 @@ internal class IdleChunkSession(
         val scratch = ByteArray(PACKED_CHUNK_BYTES)
         var drained = 0L
         while (drained < remainingLimit) {
-            if (isDrainAborted()) {
+            if (isDrainAborted() || !drainer.canDrain() && !lock.withLock { inRead }) {
                 upstream.cancelActiveCall()
                 return false
             }
@@ -378,7 +343,7 @@ internal class IdleChunkSession(
 
     private fun appendDrained(src: ByteArray, length: Int) {
         lock.withLock {
-            if (closed) return
+            if (closed || drainCancelled) return
             var srcOffset = 0
             while (srcOffset < length) {
                 val tailIndex = chunks.lastIndex
@@ -409,16 +374,16 @@ internal class IdleChunkSession(
 
     fun cancelDrain() {
         val wasDraining = lock.withLock {
+            if (inRead && state == State.DRAINING) return
             drainCancelled = true
+            updated.signalAll()
             state == State.DRAINING
         }
-        monitorJob?.cancel()
         if (wasDraining) upstream.cancelActiveCall()
     }
 
     fun close() {
-        drainer.unregister(this)
-        monitorJob?.cancel()
+        nudgedSignal.complete(Unit)
         val (wasDraining, shouldCloseUpstream) = lock.withLock {
             closed = true
             drainCancelled = true
@@ -436,24 +401,9 @@ internal class IdleChunkSession(
         }
         if (wasDraining) {
             upstream.cancelActiveCall()
-            awaitUpstreamClosed()
         } else if (shouldCloseUpstream) {
             upstream.close()
         }
-    }
-
-    private fun awaitUpstreamClosed() {
-        var interrupted = false
-        lock.withLock {
-            while (!upstreamClosed) {
-                try {
-                    updated.await()
-                } catch (_: InterruptedException) {
-                    interrupted = true
-                }
-            }
-        }
-        if (interrupted) Thread.currentThread().interrupt()
     }
 
     private companion object {

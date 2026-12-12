@@ -125,7 +125,7 @@ internal fun Request.Builder.progressiveHeaders(): Request.Builder =
 internal class ProgressiveVideoHttp(
     private val client: Call.Factory,
     private val speculative: Boolean = false,
-    private val attachHead: ((Call) -> Boolean)? = null,
+    private val transfer: VideoTransfers.Transfer? = null,
 ) : BaseDataSource(true), VideoChunkSource {
     @Volatile private var call: Call? = null
     private var transport = HttpTransport()
@@ -171,12 +171,12 @@ internal class ProgressiveVideoHttp(
             .tag(HttpTransport::class.java, transport)
             .apply {
                 if (useRange) HttpUtil.buildRangeRequestHeader(spec.position, spec.length)?.let { header("Range", it) }
-                if (attachHead != null) tag(EarlyHeadCallTag::class.java, EarlyHeadCallTag)
+                if (transfer?.head != null && spec.key == null) tag(EarlyHeadCallTag::class.java, EarlyHeadCallTag)
             }
             .build()
         val active = client.newCall(request)
         call = active
-        if (attachHead?.invoke(active) == false) throw IOException("Head cancelled")
+        if (transfer?.attach(active) == false) throw IOException("Video transfer cancelled")
         val answer = active.execute()
         response = answer
         if (!answer.isSuccessful && answer.code != RANGE_UNSATISFIABLE) {

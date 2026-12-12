@@ -13,7 +13,6 @@ import java.io.InterruptedIOException
 import java.lang.ref.WeakReference
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -56,22 +55,6 @@ internal fun videoHttpClient(
             call.request().tag(HttpTransport::class.java)?.let { withExtra + it } ?: withExtra
         }
         .build()
-}
-
-internal class CancellableCalls(private val client: Call.Factory) : Call.Factory {
-    private val calls = ConcurrentLinkedQueue<Call>()
-
-    @Volatile private var cancelled = false
-
-    override fun newCall(request: Request): Call = client.newCall(request).also { call ->
-        calls += call
-        if (cancelled) call.cancel()
-    }
-
-    fun cancel() {
-        cancelled = true
-        calls.forEach(Call::cancel)
-    }
 }
 
 class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSource.Factory {
@@ -187,17 +170,27 @@ private class ResponseHandoff {
 }
 
 internal class RelayedTransfers(private val listener: TransferListener, private val source: DataSource) : TransferListener {
+    private var active: DataSpec? = null
+
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
         listener.onTransferInitializing(this.source, dataSpec, isNetwork)
 
-    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
+    @Synchronized override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        active = dataSpec
         listener.onTransferStart(this.source, dataSpec, isNetwork)
+    }
 
-    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) =
-        listener.onBytesTransferred(this.source, dataSpec, isNetwork, bytesTransferred)
+    @Synchronized override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        if (active != null) listener.onBytesTransferred(this.source, dataSpec, isNetwork, bytesTransferred)
+    }
 
-    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
-        listener.onTransferEnd(this.source, dataSpec, isNetwork)
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = end()
+
+    @Synchronized fun end() {
+        val spec = active ?: return
+        active = null
+        listener.onTransferEnd(source, spec, true)
+    }
 }
 
 internal object EarlyHeadCallTag
