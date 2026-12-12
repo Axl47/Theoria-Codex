@@ -22,6 +22,9 @@ builds), each run installs and measures every variant in turn, swapping their or
 the phone's thermal and network conditions; one results file is written per variant. `record` writes a summary into
 the local, gitignored `.docs/exec/media-buffering-metrics.json` as one round entry.
 
+Use --extra mediaBenchLargeClips=true for 90 s feed clips instead of 15 s, --extra mediaBenchETag=false
+to omit the strong tag, and --extra feedEnterDwellMs=2000 to scroll after two seconds even on a prefetch miss.
+
 The opt-in feedBitrateSweep watches one and six real cards for 20 seconds per bitrate. Select the shared link
 with --extra bitrateConditions=shared or a 1.25x per-connection cap with --extra bitrateConditions=fit.
 Both run by default. Check autoplay_ok alongside stall_ms because stopped cards stop accumulating stall time.
@@ -217,7 +220,7 @@ METRICS |= {
     name.replace("feed_scroll", "feed_tail_scroll"): (unit, f"feedScrollTrailingMoov, the same with clips that keep moov after mdat: {what}")
     for name, (unit, what) in list(METRICS.items()) if name.startswith("feed_scroll")
 }
-for _host in ("capped", "ignored", "shifted", "changed"):
+for _host in ("capped", "ignored", "shifted", "changed", "untagged", "rotating", "disappearing", "none_encoding"):
     METRICS |= {
         f"feed_http_{_host}_playing": ("cards", f"{_host} host: feed cards still playing after a loop"),
         f"feed_http_{_host}_matched": ("cards", f"{_host} host: complete cache copies matching the expected clip byte for byte"),
@@ -539,9 +542,10 @@ def push_media(serial: str, media: Path, device_media: str) -> None:
         manifest_path.unlink()
 
 
-def push_cold_media(serial: str) -> None:
-    """Copy the 6 fixture MP4 clips into /data/local/tmp for the standalone cold-start server."""
-    files = [MEDIA / f"clip_{index}.mp4" for index in range(1, COLD_START_CARDS + 1)]
+def push_cold_media(serial: str, large_clips: bool) -> None:
+    """Stage the same fixtures used by the in-process server for cold starts."""
+    prefix, count = ("long", 3) if large_clips else ("clip", COLD_START_CARDS)
+    files = [MEDIA / f"{prefix}_{index}.mp4" for index in range(1, count + 1)]
     manifest = "\n".join(f"{path.name} {path.stat().st_size}" for path in files)
     remote = subprocess.run(
         ["adb", "-s", serial, "shell", f"cat {EXTERNAL_SERVER_MEDIA}/manifest.txt 2>/dev/null"],
@@ -597,14 +601,17 @@ def cold_start_environment(
     variant_extras: dict[str, str],
     cold_target: dict[str, str],
 ):
-    push_cold_media(serial)
+    large_clips = variant_extras.get("mediaBenchLargeClips") == "true"
+    etags = variant_extras.get("mediaBenchETag") != "false"
+    push_cold_media(serial, large_clips)
     app_apk = package_apk_path(serial, DEBUG_PACKAGE)
     test_apk = package_apk_path(serial, f"{DEBUG_PACKAGE}.test")
     ranges = variant_extras.get("mediaBenchRanges", "true")
     server_cmd = (
         f"CLASSPATH={app_apk}:{test_apk} app_process64 / com.theoriacodex.app.viewer.BenchMediaServerMain "
         f"--root {EXTERNAL_SERVER_MEDIA} --rate-mbps {args.rate_mbps} --ttfb-ms {args.ttfb_ms} "
-        f"--connect-ms {args.connect_ms} --connection-mbps {args.connection_mbps} --ranges {ranges}"
+        f"--connect-ms {args.connect_ms} --connection-mbps {args.connection_mbps} --ranges {ranges} "
+        f"--etag {str(etags).lower()} --large-clips {str(large_clips).lower()}"
     )
     probe = subprocess.run(
         [
@@ -733,18 +740,22 @@ def run_instrument(serial: str, scenario: str, args: argparse.Namespace, variant
         tail = "\n".join(output.splitlines()[-40:])
         raise RuntimeError(f"{scenario} reported no result:\n{tail}")
     result = json.loads(payloads[-1])
-    check_conditions(scenario, result, args, variant_extras.get("mediaBenchRanges") != "false")
+    check_conditions(scenario, result, args, variant_extras.get("mediaBenchRanges") != "false",
+                     variant_extras.get("mediaBenchETag") != "false", variant_extras.get("mediaBenchLargeClips") == "true")
     check_motion_start(scenario, result, variant_extras.get("gifMotionStart"))
     return result
 
 
-def check_conditions(scenario: str, result: dict, args: argparse.Namespace, ranges: bool) -> None:
+def check_conditions(scenario: str, result: dict, args: argparse.Namespace, ranges: bool,
+                     etags: bool = True, large_clips: bool = False) -> None:
     requested = {"rateMbps": args.rate_mbps, "ttfbMs": args.ttfb_ms,
                  "connectMs": args.connect_ms, "connectionMbps": args.connection_mbps}
     reported = result.get("conditions")
     if reported is not None and reported.pop("ranges", True) != ranges:
         raise RuntimeError(f"{scenario}: the test ran with ranges={not ranges}; rebuild the test APK")
-    if reported is None and (args.connect_ms or args.connection_mbps or not ranges):
+    if reported is not None and (reported.pop("etags", True) != etags or reported.pop("largeClips", False) != large_clips):
+        raise RuntimeError(f"{scenario}: unexpected ETag or clip configuration; rebuild the test APK")
+    if reported is None and (args.connect_ms or args.connection_mbps or not ranges or not etags or large_clips):
         raise RuntimeError(f"{scenario}: the installed test APK does not report the conditions it ran under; rebuild it")
     if reported is not None and reported != requested:
         raise RuntimeError(f"{scenario}: the test ran under {reported}, not the requested {requested}")

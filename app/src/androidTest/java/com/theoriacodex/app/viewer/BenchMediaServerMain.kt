@@ -28,6 +28,8 @@ object BenchMediaServerMain {
             connectMs = connectMs,
             connectionBytesPerSecond = (connectionMbps * BITS_TO_BYTES).toLong(),
             ranges = ranges,
+            etags = options["--etag"] != "false",
+            largeClips = options["--large-clips"] == "true",
         )
         val control = ServerSocket(0, CONTROL_BACKLOG, InetAddress.getByName("127.0.0.1"))
         println("READY ${media.baseUrl} http://127.0.0.1:${control.localPort}")
