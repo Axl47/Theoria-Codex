@@ -145,7 +145,13 @@ class TheoriaApplication :
 
     private fun registerStartupFeedHostCallbacks() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var rotating = false
+
             override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
+                if (rotating && activity is MainActivity && activity.intent?.hasIncomingPayload() != true) {
+                    rotating = false
+                    return
+                }
                 if (!isStartupFeedHostActivity(activity, savedInstanceState) || !startupFeedPrefetch.hostCreated()) stop()
             }
 
@@ -158,9 +164,14 @@ class TheoriaApplication :
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit
-            override fun onActivityStopped(activity: Activity) = stop()
+            override fun onActivityStopped(activity: Activity) {
+                rotating = activity.isChangingConfigurations
+                if (!rotating) stop()
+            }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-            override fun onActivityDestroyed(activity: Activity) = stop()
+            override fun onActivityDestroyed(activity: Activity) {
+                if (!activity.isChangingConfigurations) stop()
+            }
         })
     }
 

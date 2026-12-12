@@ -775,8 +775,7 @@ internal class DefaultTheoriaAppContainer(
                 availableSources = {
                     settingsReady.await()
                     imageKeyReady.await()
-                    accountsReady.await().getOrThrow()
-                    customSourceRuntime.awaitFirstBuild()
+                    if (accountsReady.await().isFailure) sourceReadiness.await() else customSourceRuntime.awaitFirstBuild()
                     sourceRegistry.availableSources()
                 },
                 readingPositions = readingPositions,

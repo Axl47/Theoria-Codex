@@ -14,8 +14,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalContext
-import com.theoriacodex.app.TheoriaApplication
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -144,10 +142,6 @@ internal fun SearchRoute(
 
     SideEffect { currentOnOwnerAvailable(owner) }
 
-    if (state.restoration is SearchRestorationUiState.Failed || state.firstContentDrawn && state.content.results.isEmpty()) {
-        val app = LocalContext.current.applicationContext as? TheoriaApplication
-        LaunchedEffect(app) { app?.startupFeedPrefetch?.stop() }
-    }
     ReportLaunchContent(TopLevelDestination.Search, drawn = state.firstContentDrawn)
 
     LaunchedEffect(owner) {
@@ -254,7 +248,7 @@ private fun SearchRouteContent(
 private const val SEARCH_ROUTE_OWNER_KEY = "search-route-owner"
 private const val SEARCH_DURATION_OWNER_KEY = "search-duration-owner"
 
-private val SearchUiState.firstContentDrawn: Boolean
+internal val SearchUiState.firstContentDrawn: Boolean
     get() = (restoration is SearchRestorationUiState.Restored || restoration is SearchRestorationUiState.Failed) &&
         (content.results.isNotEmpty() || !loading &&
             (!content.hasExecutedSearch || hasPendingChanges || content.error != null || content.statuses.isNotEmpty()))

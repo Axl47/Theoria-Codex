@@ -19,9 +19,15 @@ import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import androidx.compose.runtime.LaunchedEffect
 import com.theoriacodex.app.TheoriaApplication
+import com.theoriacodex.app.di.StartupFeedPrefetch
+import com.theoriacodex.app.search.state.SearchUiState
+import kotlinx.coroutines.flow.StateFlow
+import com.theoriacodex.app.search.state.SearchRestorationUiState
+import com.theoriacodex.app.ui.routes.firstContentDrawn
 import androidx.compose.runtime.produceState
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.HostOutageKind
@@ -106,6 +112,24 @@ private class UndoSlotOwner : ViewModel() {
 }
 
 @Composable
+internal fun StartupFeedDestinationEffect(
+    startup: StartupFeedPrefetch,
+    route: String?,
+    tab: String,
+    search: StateFlow<SearchUiState>?,
+) {
+    LaunchedEffect(startup, route, tab, search) {
+        if (route == null || route == AppRoute.Viewer) return@LaunchedEffect
+        if (route == AppRoute.Home && tab == TopLevelDestination.Search.route) {
+            val first = search?.first { it.restoration is SearchRestorationUiState.Failed || it.firstContentDrawn }
+                ?: return@LaunchedEffect
+            if (first.restoration !is SearchRestorationUiState.Failed && first.content.results.isNotEmpty()) return@LaunchedEffect
+        }
+        startup.stop()
+    }
+}
+
+@Composable
 private fun TheoriaAppShellContent(
     appContainer: TheoriaAppContainer,
     viewerSessionOwner: ViewerSessionRetentionViewModel,
@@ -130,10 +154,8 @@ private fun TheoriaAppShellContent(
     ShellIncomingUriEffects(shell, appShellState, incomingUri, onIncomingUriConsumed)
     val backStackEntry by shell.navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    LaunchedEffect(currentRoute, shell.navigation.homeTabRoute) {
-        if (currentRoute != null && (currentRoute != AppRoute.Home || shell.navigation.homeTabRoute != TopLevelDestination.Search.route)) {
-            (shell.appContext as? TheoriaApplication)?.startupFeedPrefetch?.stop()
-        }
+    (shell.appContext as? TheoriaApplication)?.let { app ->
+        StartupFeedDestinationEffect(app.startupFeedPrefetch, currentRoute, shell.navigation.homeTabRoute, shell.routes.search.current?.state)
     }
     ShellUsageEffect(shell, currentRoute, backStackEntry?.arguments?.getString("codexId"))
     PagerScrollFocusEffect(shell.navigation.pagerState)
