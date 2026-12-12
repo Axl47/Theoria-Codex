@@ -62,6 +62,7 @@
 
 ### Fixed
 
+- High-bitrate videos in the feed could pause repeatedly or stop playing altogether.
 - Play and More like this Codex on a Codex page act on the posts it shows: they are greyed out when its filters leave nothing, and play what is on screen even if the grid changed while the menu was open.
 - Finishing a chapter from one group no longer leaves another group's copy of the same chapter as next: Continue, the reader's next chapter, Next unread downloads and unread counts treat them as one chapter. New-chapter notices and auto-download still treat another group's copy as new.
 - A link opened while App Lock is on is no longer lost when you return to the app from its icon before unlocking.

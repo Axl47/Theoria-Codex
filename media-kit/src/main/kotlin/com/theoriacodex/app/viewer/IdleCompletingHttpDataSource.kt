@@ -66,7 +66,7 @@ internal class IdleChunkDrainer(
 internal class IdleCompletingHttpDataSourceFactory(
     private val client: Call.Factory,
     private val drainer: IdleChunkDrainer,
-    private val maxChunkBytes: Long = FEED_INITIAL_CACHE_CHUNK_BYTES,
+    private val maxChunkBytes: Long = FEED_MAX_CACHE_CHUNK_BYTES,
     private val owner: Any? = null,
 ) : DataSource.Factory {
     override fun createDataSource(): DataSource = IdleCompletingHttpDataSource(client, drainer, maxChunkBytes, owner)

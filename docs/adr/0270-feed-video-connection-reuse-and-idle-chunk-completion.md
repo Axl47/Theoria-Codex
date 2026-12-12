@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+[0272](0272-feed-video-refill-and-range-growth.md) amends the feed buffer thresholds, continuation sizes and idle drain bound below.
+
 ## Context
 
 Video playback uses an HTTP/1.1-only client derived from the shared `ConnectionPool(32, 5 min)` ([0118](0118-video-http-transport.md)). OkHttp 5.5.1's `FixedLengthSource.read()` completes a fixed-length exchange on its final byte and returns the connection to `ConnectionPool` immediately, so `AbandoningHttpDataSource.close()` calling `call.cancel()` on a fully read response is already a no-op as ADR 0118 states.
@@ -42,12 +44,12 @@ On the owner's Samsung S24+ (Android 17, `com.theoriacodex.debug`, slow-host loo
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt`: `AbandoningHttpDataSource`, `RelayedTransfers`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/IdleCompletingHttpDataSource.kt`: `IdleChunkDrainer`, `IdleCompletingHttpDataSourceFactory`, `IdleChunkSession`, `IDLE_CHUNK_DRAIN_DELAY_MS`, `strictResponseBodyLength`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/BoundedVideoCache.kt`: `BoundedLockCache`, `FEED_INITIAL_CACHE_CHUNK_BYTES`, `FEED_CONTINUATION_CACHE_CHUNK_BYTES`, `headerValue`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/BoundedVideoCache.kt`: `BoundedLockCache`, `FEED_INITIAL_CACHE_CHUNK_BYTES`, `FEED_MAX_CACHE_CHUNK_BYTES`, `headerValue`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoMediaSources.kt`: `StreamMediaSourceFactory`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `FEED_PREVIEW_TARGET_BUFFER_BYTES`, `FEED_PREVIEW_MIN_BUFFER_MS`, `FEED_PREVIEW_REBUFFER_MS`, `FeedPreviewLoadControl`, `onViewerStreamAcquired`, `bind`, `playbackDataSourceFactory`, `videoCacheDataSourceFactory`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `FEED_PREVIEW_TARGET_BUFFER_BYTES`, `FEED_PREVIEW_REBUFFER_MS`, `FeedPreviewLoadControl`, `onViewerStreamAcquired`, `bind`, `playbackDataSourceFactory`, `videoCacheDataSourceFactory`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/FeedPlaybackLoad.kt`: `FeedPlaybackLoad`
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoConnectionReuseTest.kt`: `completed range and byte-zero 200 responses keep their HTTP 1_1 connection alive while abandoned mid-body reads still cancel (ADR 0270)`, `prefetch head and trailing movie fetch reuse the same pooled connection (ADR 0270)`, `a paused feed chunk finishes draining while idle, returns its connection to the pool, preserves metadata, and delivers exact remaining bytes on resume (ADR 0270)`, `metered networks skip idle chunk drain and Viewer acquisition cancels an active drain with an IO error instead of early EOF (ADR 0270)`, `short 206 responses before document end fail instead of truncating cache length, and compressed or ambiguous framing skips idle drain (ADR 0270)`, `feed cards use a 1 MiB initial cache chunk, 512 KiB continuation chunks, and a 512 KiB load-check interval (ADR 0270)`, `paused feed previews prepare to the playback threshold then stop refilling, coast with hysteresis, and play HLS previews cleanly (ADR 0270)`, `a paused non-loading buffering feed player does not block FeedPlaybackLoad idle state (ADR 0270)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoConnectionReuseTest.kt`: `completed range and byte-zero 200 responses keep their HTTP 1_1 connection alive while abandoned mid-body reads still cancel (ADR 0270)`, `prefetch head and trailing movie fetch reuse the same pooled connection (ADR 0270)`, `a paused feed chunk finishes draining while idle, returns its connection to the pool, preserves metadata, and delivers exact remaining bytes on resume (ADR 0270)`, `metered networks skip idle chunk drain and Viewer acquisition cancels an active drain with an IO error instead of early EOF (ADR 0270)`, `short 206 responses before document end fail instead of truncating cache length, and compressed or ambiguous framing skips idle drain (ADR 0270)`, `feed ranges grow to 4 MiB while load checks stay at 512 KiB (ADR 0270, 0272)`, `feed previews load until playback can start or resume even at the byte target and coast once ready (ADR 0270, 0272)`, `a paused non-loading buffering feed player does not block FeedPlaybackLoad idle state (ADR 0270)`
 - Left to prose: steady-state pooled connection reuse rate, scroll look-ahead improvement, and zero rebuffering under slow-host and throttled-link conditions are measured on the physical phone with `scripts/media_bench_device.py`.

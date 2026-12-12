@@ -149,7 +149,7 @@ class EarlyVideoHeadsTest {
         assertEquals(multiChunkClip.size, feedBytes.size)
         assertTrue(feedBytes.contentEquals(multiChunkClip))
         assertEquals(multiChunkClip.size.toLong(), cached(feedLarge))
-        val continuationEnd = FIRST_SCREEN_HEAD_BYTES + FEED_CONTINUATION_CACHE_CHUNK_BYTES - 1
+        val continuationEnd = FIRST_SCREEN_HEAD_BYTES * 2 - 1
         assertTrue(server.ranges.any { it == "bytes=$FIRST_SCREEN_HEAD_BYTES-$continuationEnd" })
     }
 
