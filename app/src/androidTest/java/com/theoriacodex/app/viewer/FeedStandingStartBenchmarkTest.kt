@@ -31,7 +31,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
-import com.theoriacodex.app.diagnostics.MediaTimingEvent
+import com.theoriacodex.app.diagnostics.MediaTimingRecord
 import com.theoriacodex.app.diagnostics.MediaTimings
 import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.diagnostics.noteMediaDemand
@@ -143,11 +143,10 @@ class FeedStandingStartBenchmarkTest {
             }
             check(placedAt.size == STANDING_CARDS) { "Every card must be on the first screen: ${placedAt.keys}" }
             check(recovered) { "Every rebuffering card must resume playing: ${watcher.awaitingResume()}" }
-            val feedEvents = MediaTimings.log.snapshot()
+            val feedRecords = MediaTimings.log.snapshot()
                 .filter { it !in recordsBeforeStop && it.event.surface == MediaSurface.FEED }
-                .map { it.event }
-            check(feedEvents.size == STANDING_CARDS) { "Every card must record its timing: $feedEvents" }
-            report("feedStandingStart", "feed_standing", posts.map(::clipPath), placedAt, activeAt, watcher, feedEvents, rebuffering)
+            check(feedRecords.size == STANDING_CARDS) { "Every card must record its timing: $feedRecords" }
+            report("feedStandingStart", "feed_standing", posts.map(::clipPath), placedAt, activeAt, watcher, feedRecords, rebuffering)
         }
     }
 
@@ -240,11 +239,10 @@ class FeedStandingStartBenchmarkTest {
             }
             check(placedAt.size == STANDING_CARDS) { "Every card must be on the first screen: ${placedAt.keys}" }
             check(recovered) { "Every rebuffering card must resume playing: ${secondWatcher.awaitingResume()}" }
-            val feedEvents = MediaTimings.log.snapshot()
+            val feedRecords = MediaTimings.log.snapshot()
                 .filter { it !in recordsBeforeStop && it.event.surface == MediaSurface.FEED }
-                .map { it.event }
-            check(feedEvents.size == STANDING_CARDS) { "Every card must record its timing: $feedEvents" }
-            report("feedSwitchStart", "feed_switch", secondPosts.map(::clipPath), placedAt, activeAt, secondWatcher, feedEvents, rebuffering)
+            check(feedRecords.size == STANDING_CARDS) { "Every card must record its timing: $feedRecords" }
+            report("feedSwitchStart", "feed_switch", secondPosts.map(::clipPath), placedAt, activeAt, secondWatcher, feedRecords, rebuffering)
         }
     }
 
@@ -255,7 +253,7 @@ class FeedStandingStartBenchmarkTest {
         placedAt: Map<String, Long>,
         activeAt: Map<String, Long>,
         watcher: StandingStartWatcher,
-        feedEvents: List<MediaTimingEvent>,
+        feedRecords: List<MediaTimingRecord>,
         rebuffering: Int,
     ) {
         val ttfbMs = BenchConditions.of(arguments).ttfbMs
@@ -267,6 +265,8 @@ class FeedStandingStartBenchmarkTest {
         fun fromPlaced(times: Map<String, Long>) = clips.map { clip -> times.getValue(clip) - placedAt.getValue(clip) }
         val intervals = watcher.frameIntervalsMs()
         val typical = median(intervals)
+        val feedEvents = feedRecords.map { it.event }
+        val byClip = feedRecords.associateBy { it.debug?.post }
         val recordedFirstFrames = feedEvents.mapNotNull { it.firstFrameMs }
         val recordedFirstBytes = feedEvents.mapNotNull { it.firstByteMs }
         reportMediaBench(
@@ -303,6 +303,7 @@ class FeedStandingStartBenchmarkTest {
                             .put("active", (activeAt[clip] ?: placedAt.getValue(clip)) - firstPlaced)
                             .put("leased", watcher.leasedAt.getValue(clip) - firstPlaced)
                             .put("requested", requestedAt.getValue(clip) - firstPlaced)
+                            .put("firstByteFromDemand", byClip[clip]?.event?.firstByteMs)
                             .put("firstFrame", watcher.firstFrames.getValue(clip) - firstPlaced))
                     }
                 })

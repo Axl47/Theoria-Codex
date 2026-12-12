@@ -2,6 +2,7 @@
 
 package com.theoriacodex.app.diagnostics
 
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -24,7 +25,6 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 interface MediaTransport {
     val mediaProtocol: MediaProtocol?
@@ -57,7 +57,8 @@ class MediaStartListener(
     private var nextFramePass: Long? = null
     private var nextFrameAt = 0L
     @Volatile private var sourceId: String? = null
-    private val transferGeneration = AtomicLong(0L)
+    @Volatile private var activeTransfers: Transfers? = null
+    private var queuedTransfers: Transfers? = null
     private var suppressedError: PlaybackException? = null
     private var suppressRecoveredIdle = false
 
@@ -76,31 +77,45 @@ class MediaStartListener(
         suppressRecoveredIdle = true
     }
 
-    fun newTransferListener(): Transfers = Transfers(transferGeneration.incrementAndGet())
+    @Synchronized
+    fun newTransferListener(): Transfers {
+        queuedTransfers = null
+        return Transfers().also { activeTransfers = it }
+    }
 
-    inner class Transfers internal constructor(private val generation: Long) : TransferListener {
-        internal fun capturingResponse(): Boolean = transferGeneration.get() == generation && current?.hasFirstFrame == false
+    @Synchronized
+    internal fun queueTransfers(): Transfers = Transfers().also { queuedTransfers = it }
+
+    inner class Transfers internal constructor() {
+        internal var queuedByteAt: Long? = null
+
+        internal fun capturingResponse(): Boolean = activeTransfers === this && current?.hasFirstFrame == false
 
         internal fun noteResponse(response: MediaResponse) {
-            if (transferGeneration.get() == generation) current?.noteResponse(response)
+            val start = current
+            if (activeTransfers === this) start?.noteResponse(response)
         }
 
-        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
-
-        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
-            val start = current ?: return
-            if (transferGeneration.get() != generation) return
-            recordTransferStart(start, source, dataSpec, isNetwork)
+        internal fun delivery(source: DataSource, spec: DataSpec, network: Boolean): () -> Unit {
+            val path = transferPath(source, spec, network)
+            val protocol = (source as? MediaTransport)?.mediaProtocol
+            return {
+                synchronized(this@MediaStartListener) {
+                    when {
+                        activeTransfers === this -> current?.transferStarted(path, protocol)
+                        queuedTransfers === this && queuedByteAt == null -> queuedByteAt = SystemClock.elapsedRealtime()
+                    }
+                }
+            }
         }
-
-        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
-
-        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
     }
 
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 
-    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) = Unit
+    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        if (bytesTransferred <= 0) return
+        current?.transferStarted(transferPath(source, dataSpec, isNetwork), (source as? MediaTransport)?.mediaProtocol)
+    }
 
     override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 
@@ -108,26 +123,21 @@ class MediaStartListener(
         sourceId = id
     }
 
-    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
-        val start = current ?: return
-        recordTransferStart(start, source, dataSpec, isNetwork)
-    }
+    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 
-    private fun recordTransferStart(start: MediaStart, source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+    private fun transferPath(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean): MediaStartPath? {
         val transport = source as? MediaTransport
-        val path = when {
-            isNetwork -> when {
-                transport?.joinedInFlight == true -> MediaStartPath.JOINED
-                transport?.openedConnection == false -> MediaStartPath.WARM_CONNECTION
-                else -> MediaStartPath.NETWORK
-            }
+        return when {
+            transport?.joinedInFlight == true -> MediaStartPath.JOINED
+            isNetwork && transport?.openedConnection == false -> MediaStartPath.WARM_CONNECTION
+            isNetwork -> MediaStartPath.NETWORK
             dataSpec.key?.let(prefetched) == true -> MediaStartPath.PREFETCH
             dataSpec.key != null -> MediaStartPath.CACHE
             else -> null
         }
-        start.transferStarted(path, transport?.mediaProtocol)
     }
 
+    @Synchronized
     override fun onMediaItemTransition(eventTime: EventTime, mediaItem: MediaItem?, reason: Int) {
         when (reason) {
             Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> {
@@ -317,6 +327,9 @@ class MediaStartListener(
         val beganAt = minOf(eventTime.realtimeMs, shownAt ?: eventTime.realtimeMs)
         val start = start(eventTime, beganAt)
         start.demanded(kind = kind ?: MediaKind.VIDEO, path = MediaStartPath.QUEUED)
+        activeTransfers = queuedTransfers
+        queuedTransfers = null
+        activeTransfers?.queuedByteAt?.let { start.transferStarted(MediaStartPath.QUEUED, null, it) }
         noteDuration(start, eventTime)
         currentItem = item
         firstPass = pass

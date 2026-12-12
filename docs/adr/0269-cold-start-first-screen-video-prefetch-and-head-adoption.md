@@ -24,6 +24,7 @@ OkHttp 5.5.1 offers no public API to pre-open pooled connections without sending
 - Buffered bytes are packed into fixed 16 KiB `ByteChunk` arrays before appending, keeping in-memory buffering strictly bounded to at most 1 MiB per head (6 MiB total) regardless of network packet sizes, and freed chunk-by-chunk as the adopter reads or when committed/cancelled.
 - If a head finishes before playback asks for byte 0, `InFlightVideoHead` closes the completed `206` response cleanly (returning the HTTP/1.1 connection to `videoClient`'s pool), commits the buffered bytes into `SimpleCache` through `YieldingCache` and `RangeRecordingDataSource`, signals `commitDone` so `HandOverCache` (`earlyHeads.committingJob(key)`) never waits for trailing-movie fetches, marks the key as `PREFETCH`, and launches `prefetchTrailingMovie` as a tracked speculative job.
 - If playback opens byte 0 while the head is still connecting or streaming, `AdoptingHttpDataSource` adopts the `InFlightVideoHead` directly without opening a second connection, recording `MediaStartPath.JOINED` via `MediaTransport.joinedInFlight`:
+  - Replay from the producer's buffer is a local transfer, including bytes buffered after adoption. Its first positive playback read records `JOINED` and the producer's protocol. Only a subsequent socket transfer supplies a bandwidth sample ([0274](0274-video-byte-delivery.md)).
   - `AdoptingHttpDataSource` reports the full document length (`Content-Range` total for `206`, or `Content-Length` for a full `200` within `FIRST_SCREEN_HEAD_BYTES`) so `CacheDataSource` never mistakes the 1 MiB head boundary for EOF.
   - When a `DataSpec` needs bytes past the adopted 1 MiB head (such as a 2 MiB `BoundedLockCache` chunk or an unbounded Viewer read), `AdoptingHttpDataSource` waits for the adopted head's response to close cleanly and continues seamlessly from `spec.subrange(adoptedRead)` on its delegate, reusing that warm connection.
   - If a server ignores `Range` and sends a `200 OK` larger than `FIRST_SCREEN_HEAD_BYTES` (or unknown length), or sends a `206` with an unknown total (`bytes 0-N/*`), adoption is declined so playback falls back cleanly to its delegate without truncating the stream.
@@ -31,6 +32,8 @@ OkHttp 5.5.1 offers no public API to pre-open pooled connections without sending
 - `EarlyVideoHeads` tracks both in-flight heads and auxiliary speculative jobs (manifest warm-ups and trailing-movie fetches) under a cancellation generation and `allowSpeculative`, cancelling all of them immediately when the network becomes metered (`mediaNetworkMeteredChanges`) or when the Viewer acquires a stream (`onViewerStreamAcquired`), and stopping the metered observer once idle.
 
 ## Consequences
+
+The historical first-byte figures below measure transfer start. They can precede delivery to playback and are unsuitable as delivery baselines. The first-frame results stand.
 
 On the owner's Samsung S24+ (Android 17) against the slow-host loopback bench (`feedColdStart`, 400 ms connect, 150 ms TTFB, 64 Mbps, 5-run interleaved A/B):
 

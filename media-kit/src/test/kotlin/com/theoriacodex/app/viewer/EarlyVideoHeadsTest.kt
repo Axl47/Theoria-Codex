@@ -8,10 +8,18 @@ import android.net.NetworkInfo
 import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
+import com.theoriacodex.app.diagnostics.MediaProtocol
+import com.theoriacodex.app.diagnostics.MediaResponse
+import com.theoriacodex.app.diagnostics.MediaStartListener
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimings
+import com.theoriacodex.app.diagnostics.SniffingDataSource
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -179,6 +187,74 @@ class EarlyVideoHeadsTest {
         assertEquals(multiChunkClip.size.toLong(), cached(feedLarge))
         val continuationEnd = FIRST_SCREEN_HEAD_BYTES * 2 - 1
         assertTrue(server.ranges.any { it == "bytes=$FIRST_SCREEN_HEAD_BYTES-$continuationEnd" })
+    }
+
+    @Test
+    fun `a partly buffered head stays joined and only its continuation counts as network (ADR 0274)`() {
+        val prefix = CountDownLatch(1)
+        val tail = CountDownLatch(1)
+        val server = server(mapOf("/joined.mp4" to FixtureRoute.GatedTail(multiChunkClip, 8192, prefix, tail)))
+        val request = VideoPlaybackRequest("${server.base}/joined.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
+        infrastructure.prefetchFirstScreen(listOf(request))
+        assertTrue(prefix.await(5, TimeUnit.SECONDS))
+        val player = infrastructure.buildPlayer(VideoPlaybackProfile.VIEWER, MediaSurface.VIEWER)
+        val listener = checkNotNull(MediaStartListener.of(player))
+        val transfers = listener.newTransferListener()
+        val event = EventTime(0L, Timeline.EMPTY, 0, null, 0L, Timeline.EMPTY, 0, null, 0L, 0L)
+        listener.onPlaybackStateChanged(event, Player.STATE_BUFFERING)
+        val upstream = infrastructure.playbackDataSourceFactory(request).createDataSource()
+        var response: MediaResponse? = null
+        val source = SniffingDataSource(upstream, { true }, transfers::delivery) { response = it }
+        val counts = TransferCounts()
+        source.addTransferListener(counts)
+        val buffer = ByteArray(8192)
+        try {
+            source.open(DataSpec.Builder().setUri(request.location).setKey(videoCacheKey(request.location, request.headers)).build())
+            assertTrue(source.read(buffer, 0, buffer.size) > 0)
+            assertEquals(0L, counts.network)
+            tail.countDown()
+            while (source.read(buffer, 0, buffer.size) > 0) Unit
+        } finally {
+            tail.countDown()
+            source.close()
+            listener.onPlaybackStateChanged(event, Player.STATE_IDLE)
+            player.release()
+        }
+        val timing = MediaTimings.log.snapshot().last().event
+        assertEquals(MediaStartPath.JOINED, timing.path)
+        assertEquals(MediaProtocol.HTTP_1_1, timing.protocol)
+        assertTrue(timing.firstByteMs != null)
+        assertEquals(206, response?.status)
+        assertTrue(response?.body != null)
+        assertEquals(FIRST_SCREEN_HEAD_BYTES, counts.local)
+        assertEquals(multiChunkClip.size - FIRST_SCREEN_HEAD_BYTES, counts.network)
+        assertEquals(listOf(false, true), counts.initialized)
+        assertEquals(counts.initialized, counts.started)
+        assertEquals(counts.started, counts.ended)
+    }
+
+    private class TransferCounts : TransferListener {
+        val initialized = mutableListOf<Boolean>()
+        val started = mutableListOf<Boolean>()
+        val ended = mutableListOf<Boolean>()
+        var network = 0L
+        var local = 0L
+
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            initialized += isNetwork
+        }
+
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            started += isNetwork
+        }
+
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (isNetwork) network += bytesTransferred else local += bytesTransferred
+        }
+
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            ended += isNetwork
+        }
     }
 
     @Test
