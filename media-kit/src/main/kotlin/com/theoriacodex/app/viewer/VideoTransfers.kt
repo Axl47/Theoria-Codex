@@ -1,0 +1,232 @@
+package com.theoriacodex.app.viewer
+
+import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
+import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.Call
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+internal val VideoPlaybackRequest.transferKey get() = videoCacheKey(location, headers)
+
+internal enum class VideoDemand { VISIBLE, LOOKAHEAD, PRESS, VIEWER }
+
+class FeedVideoWindow internal constructor(private val transfers: VideoTransfers) {
+    internal var visible: List<VideoPlaybackRequest>? = null
+    internal var adjacent = emptyList<VideoPlaybackRequest>()
+
+    fun show() = transfers.show(this)
+    fun hide() = transfers.hide(this)
+    fun visible(requests: List<VideoPlaybackRequest>?) = transfers.update(this) { visible = requests }
+    fun adjacent(requests: List<VideoPlaybackRequest>?) = transfers.update(this) { adjacent = requests.orEmpty() }
+}
+
+internal class VideoTransfers(
+    val scope: CoroutineScope,
+    private val allowed: () -> Boolean,
+    changes: Flow<Boolean>,
+    private val runTransfer: suspend (Transfer) -> ViewerPrefetchResult,
+) {
+    private class Entry {
+        var readers = 0
+        var work: Transfer? = null
+        var idle: IdleChunkSession? = null
+    }
+
+    private val entries = mutableMapOf<String, Entry>()
+    private var startup = true
+    private val feeds = linkedSetOf<FeedVideoWindow>()
+    val window = MutableStateFlow(emptyList<VideoPlaybackRequest>())
+    private var targets = emptyList<VideoPlaybackRequest>()
+    private var covered = false
+    private var viewerPlaying = false
+    private var generation = Any()
+    val lookaheadAllowed = MutableStateFlow(false)
+    private var draining = 0
+
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            changes.collect { blocked -> refresh(blocked) }
+        }
+    }
+
+    private val feedOpen get() = !covered && !viewerPlaying && feeds.isNotEmpty()
+    private fun eligible(reason: VideoDemand) = reason == VideoDemand.VIEWER || feedOpen ||
+        (reason == VideoDemand.VISIBLE && startup && !covered && !viewerPlaying)
+
+    @Synchronized fun predict(requests: List<VideoPlaybackRequest>, bytes: Long = FIRST_SCREEN_HEAD_BYTES) {
+        if (startup) visible(requests, bytes)
+    }
+
+    @Synchronized fun stopStartup() {
+        if (!startup) return
+        startup = false
+        visible(emptyList())
+    }
+
+    @Synchronized fun show(feed: FeedVideoWindow) {
+        if (feeds.add(feed)) publish()
+    }
+
+    @Synchronized fun hide(feed: FeedVideoWindow) {
+        if (feeds.remove(feed)) publish()
+    }
+
+    @Synchronized fun update(feed: FeedVideoWindow, change: FeedVideoWindow.() -> Unit) {
+        feed.change()
+        if (feeds.lastOrNull() === feed) publish()
+    }
+
+    private var current: FeedVideoWindow? = null
+
+    private fun publish() {
+        val feed = feeds.lastOrNull()
+        if (current !== feed) generation = Any()
+        current = feed
+        window.value = feed?.adjacent.orEmpty()
+        if (feed?.visible != null) startup = false
+        if (startup) reconcile() else visible(feed?.visible.orEmpty())
+    }
+
+    private fun visible(requests: List<VideoPlaybackRequest>, bytes: Long = FIRST_SCREEN_HEAD_BYTES) {
+        targets = requests.asSequence().filter { it.location.toHttpUrlOrNull() != null }
+            .distinctBy { it.transferKey }.take(FIRST_SCREEN_PREFETCH_CARDS).map { it.copy(headers = it.headers.toMap()) }.toList()
+        reconcile()
+        targets.forEach { reserve(it, VideoDemand.VISIBLE, bytes) }
+    }
+
+    @Synchronized fun viewer(route: Boolean = covered, playing: Boolean = viewerPlaying) {
+        if (covered == route && viewerPlaying == playing) return
+        covered = route
+        viewerPlaying = playing
+        refresh(false)
+    }
+
+    @Synchronized private fun refresh(blocked: Boolean) {
+        generation = Any()
+        reconcile(blocked)
+        if (!blocked) targets.forEach { reserve(it, VideoDemand.VISIBLE, FIRST_SCREEN_HEAD_BYTES) }
+    }
+
+    private fun reconcile(blocked: Boolean = false) {
+        lookaheadAllowed.value = feedOpen && !blocked && draining == 0
+        entries.toList().forEach { (key, entry) ->
+            if (blocked || !feedOpen) entry.idle?.cancelDrain()
+            val work = entry.work ?: return@forEach
+            if (blocked || !eligible(work.reason) ||
+                work.reason == VideoDemand.VISIBLE && targets.none { it.transferKey == key } ||
+                work.reason == VideoDemand.PRESS && work.token !== generation
+            ) retire(key, entry)
+        }
+    }
+
+    @Synchronized fun press(): ((VideoPlaybackRequest) -> Unit)? {
+        if (!feedOpen) return null
+        val token = generation
+        return { request -> synchronized(this) { if (generation === token) reserve(request, VideoDemand.PRESS, 1L) } }
+    }
+
+    suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
+        val work = synchronized(this) {
+            reserve(request.copy(headers = request.headers.toMap()), reason, bytes, waitForWriters)
+        } ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+        return try {
+            work.result.await()
+        } finally {
+            synchronized(this) {
+                if (!work.result.isCompleted) entries[work.key]?.takeIf { it.work === work }?.let { retire(work.key, it) }
+            }
+        }
+    }
+
+    private fun reserve(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, wait: Boolean = false): Transfer? {
+        if (!eligible(reason) || !isHttpVideoLocation(request.location)) return null
+        val key = request.transferKey
+        val entry = entries.getOrPut(key, ::Entry)
+        if (entry.readers > 0) return null
+        val existing = entry.work
+        if (existing != null) {
+            if (reason != VideoDemand.VISIBLE || existing.reason == reason || !request.usesSharedCache()) return null
+            retire(key, entry)
+            entries[key] = entry
+        }
+        val work = Transfer(key, request, reason, bytes, wait, generation)
+        entry.work = work
+        work.job = scope.launch(start = CoroutineStart.LAZY) {
+            if (work.permitted()) runCatchingPreservingCancellation { runTransfer(work) }.onSuccess(work.result::complete)
+        }
+        work.job.invokeOnCompletion {
+            work.head?.finish()
+            synchronized(this) {
+                if (entry.work === work) entry.work = null
+                prune(key, entry)
+            }
+            work.result.complete(ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED))
+        }
+        work.job.start()
+        return work
+    }
+
+    inner class Transfer(
+        val key: String,
+        val request: VideoPlaybackRequest,
+        val reason: VideoDemand,
+        val bytes: Long,
+        val wait: Boolean,
+        val token: Any,
+    ) {
+        val head = if (reason == VideoDemand.VISIBLE && request.usesSharedCache()) InFlightVideoHead(this) else null
+        val result = CompletableDeferred<ViewerPrefetchResult>()
+        lateinit var job: Job
+        @Volatile private var call: Call? = null
+
+        fun permitted(): Boolean = job.isActive && (head?.isAdopted == true || allowed() && job.isActive)
+
+        fun attach(active: Call): Boolean {
+            call = active
+            return permitted()
+        }
+
+        fun cancel() {
+            job.cancel()
+            call?.cancel()
+        }
+    }
+
+    private fun retire(key: String, entry: Entry, playback: Boolean = false) {
+        val work = entry.work ?: return
+        if (work.head?.isAdopted == true) return
+        entry.work = null
+        work.cancel()
+        work.result.complete(ViewerPrefetchResult(if (playback) ViewerPrefetchOutcome.SKIPPED else ViewerPrefetchOutcome.FAILED))
+        prune(key, entry)
+    }
+
+    private fun prune(key: String, entry: Entry) {
+        if (entry.readers == 0 && entry.work == null && entry.idle == null) entries.remove(key, entry)
+    }
+
+    @Synchronized fun open(key: String, atStart: Boolean): InFlightVideoHead? {
+        val entry = entries.getOrPut(key, ::Entry)
+        entry.readers++
+        entry.idle?.cancelDrain()
+        if (atStart) entry.work?.head?.let { if (it.tryAdopt()) return it }
+        retire(key, entry, playback = true)
+        return null
+    }
+
+    @Synchronized fun close(key: String) {
+        val entry = entries.getValue(key)
+        entry.readers--
+        prune(key, entry)
+    }
+
+    @Synchronized fun isAdopted(key: String) = entries[key]?.work?.head?.isAdopted == true
+    @Synchronized fun activeSpeculativeCount() = entries.values.count { it.work != null }
+}
