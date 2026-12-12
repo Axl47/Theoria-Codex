@@ -25,6 +25,7 @@ object BenchMediaServerMain {
             root = root,
             bytesPerSecond = (rateMbps * BITS_TO_BYTES).toLong(),
             ttfbMs = ttfbMs,
+            bodyHoldMs = options["--body-hold-ms"]?.toLong() ?: 0L,
             connectMs = connectMs,
             connectionBytesPerSecond = (connectionMbps * BITS_TO_BYTES).toLong(),
             ranges = ranges,

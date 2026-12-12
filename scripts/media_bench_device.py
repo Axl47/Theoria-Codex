@@ -13,11 +13,10 @@ lane (`scripts/verify_device_apk.py`) before installing them, copies the media i
 `cache/media-bench` (through `run-as`), and runs each `MediaBufferingBenchmarkTest`, `MediaStartupBenchmarkTest` and
 `FeedStandingStartBenchmarkTest` scenario once per run in a fresh app process. `feedStandingStart` composes a real feed
 grid of six video cards and times each from being placed to its first frame, so it includes the activation wait that
-the pool-level scenarios skip. The tests serve that media from a throttled loopback server inside the
-app process: a link cap shared by every connection (`--rate-mbps`), a fixed time to first byte (`--ttfb-ms`), and
-optionally a connect cost paid once per new connection (`--connect-ms`, standing in for TCP and TLS set-up) and a cap
-on each connection on its own (`--connection-mbps`, like a CDN that throttles per connection). The
-summary is the median of every metric across runs. With `--variant NAME=DIR` (APK pairs saved from earlier
+the pool-level scenarios skip. The loopback server shares a link cap across connections
+(`--rate-mbps`). It delays response headers (`--ttfb-ms`) and can hold the body after flushing those headers
+(`--body-hold-ms`). Each new connection can also have a setup cost (`--connect-ms`) and a separate rate cap
+(`--connection-mbps`). The summary is the median of every metric across runs. With `--variant NAME=DIR` (APK pairs saved from earlier
 builds), each run installs and measures every variant in turn, swapping their order every run, so variants share
 the phone's thermal and network conditions; one results file is written per variant. `record` writes a summary into
 the local, gitignored `.docs/exec/media-buffering-metrics.json` as one round entry.
@@ -145,7 +144,7 @@ METRICS = {
     "feed_scroll_entered_prefetch_starts": ("count", "of the two cards that scroll on, how many started from the look-ahead's bytes (path PREFETCH)"),
     "feed_scroll_entered_active_ttff_ms": ("ms", "batch activation of the two entering cards to first rendered frame (slower of the two via median())"),
     "feed_scroll_entered_recorded_ttff_ms": ("ms", "firstFrame of the two cards that scroll on as the app's timing records report it (slower of the two via median())"),
-    "feed_scroll_entered_first_byte_ms": ("ms", "first byte of the two cards that scroll on as their timing records report it (slower of the two via median())"),
+    "feed_scroll_entered_first_byte_ms": ("ms", "card active to first body byte delivered to playback for the two entering cards (slower of the two via median())"),
     "feed_scroll_entered_prefetched_mb": ("MB", "bytes of the two clips that scroll on, downloaded before the scroll (the look-ahead's head and tail)"),
     "feed_scroll_prefetch_unplayed_mb": ("MB", "bytes of the two clips the look-ahead wanted after the scroll and never showed (cost of stopping there)"),
     "feed_scroll_visible_rebuffers": ("count", "rebuffers of the four visible cards between their start and the scroll, while the look-ahead ran beside them"),
@@ -154,7 +153,7 @@ METRICS = {
     "feed_standing_last_frame_ms": ("ms", "first card placed until the last of the six shows its first frame"),
     "feed_standing_lease_ms": ("ms", "card placed until its player is on its PlayerView (activation wait plus lease), median"),
     "feed_standing_request_ms": ("ms", "card placed until its first request reaches the server, median"),
-    "feed_standing_first_byte_ms": ("ms", "card active until its first byte as the app's own timing records report it, median"),
+    "feed_standing_first_byte_ms": ("ms", "card active to first body byte delivered to playback, median"),
     "feed_standing_recorded_ttff_ms": ("ms", "firstFrame of the same cards as the app's own timing records report it, median"),
     "feed_standing_connections": ("count", "new TCP connections opened on the bench server for the standing screen"),
     "feed_standing_warm_starts": ("count", "standing cards that reused an open connection (path WARM_CONNECTION)"),
@@ -169,7 +168,7 @@ METRICS = {
     "feed_switch_last_frame_ms": ("ms", "second feed: first card placed until the last of the six shows its first frame"),
     "feed_switch_lease_ms": ("ms", "second feed: card placed until its player is on its PlayerView, median"),
     "feed_switch_request_ms": ("ms", "second feed: card placed until its first request reaches the server, median"),
-    "feed_switch_first_byte_ms": ("ms", "second feed: card active until its first byte as the app's timing records report it, median"),
+    "feed_switch_first_byte_ms": ("ms", "second feed: card active to first body byte delivered to playback, median"),
     "feed_switch_recorded_ttff_ms": ("ms", "second feed: firstFrame as the app's timing records report it, median"),
     "feed_switch_connections": ("count", "new TCP connections opened for the second feed"),
     "feed_switch_warm_starts": ("count", "second-feed cards that reused an open connection (path WARM_CONNECTION)"),
@@ -180,7 +179,7 @@ METRICS = {
     "feed_switch_longest_frame_ms": ("ms", "second feed: longest main-thread frame interval"),
     "feed_switch_slow_frames": ("count", "second feed: slow frames"),
     "feed_switch_rebuffering": ("count", "second feed: cards rebuffering 1 s after last first frame"),
-    "feed_cold_first_byte_ms": ("ms", "cold process start into restored 6-video feed: card active to first byte (MediaTimings), median"),
+    "feed_cold_first_byte_ms": ("ms", "cold process start into restored 6-video feed: card active to first body byte delivered to playback, median"),
     "feed_cold_recorded_ttff_ms": ("ms", "cold process start: card active to first frame (MediaTimings), median"),
     "feed_cold_ttff_ms": ("ms", "cold process start: card placed to first frame, median"),
     "feed_cold_last_frame_ms": ("ms", "cold process start: first card placed to last of six first frames"),
@@ -192,7 +191,7 @@ METRICS = {
     "feed_cold_process_to_posts_ms": ("ms", "cold process start: process start to FirstPageStore restored posts loaded"),
     "feed_cold_process_to_placed_ms": ("ms", "cold process start: process start to card placed, median"),
     "feed_cold_process_to_active_ms": ("ms", "cold process start: process start to card active, median"),
-    "feed_cold_process_to_first_byte_ms": ("ms", "cold process start: process start to first byte, median"),
+    "feed_cold_process_to_first_byte_ms": ("ms", "cold process start: process start to first body byte delivered to playback, median"),
     "feed_cold_process_to_first_frame_ms": ("ms", "cold process start: process start to first frame, median"),
     "feed_cold_process_to_last_frame_ms": ("ms", "cold process start: process start to sixth card first frame"),
     "feed_cold_connections": ("count", "cold process start: new TCP connections opened on the external bench server"),
@@ -209,7 +208,7 @@ METRICS = {
     "feed_prefetched_enter_scroll_ttff_ms": ("ms", "real Compose feed grid scroll start to entering cards' first frame, median (slower of two on a 2-column grid)"),
     "feed_prefetched_enter_lease_ms": ("ms", "card active until its player is observed attached on its PlayerView (pre-draw/frame scan), median (slower of two on a 2-column grid)"),
     "feed_prefetched_enter_recorded_ttff_ms": ("ms", "firstFrame of entering cards as the app's own timing records report it, median (slower of two on a 2-column grid)"),
-    "feed_prefetched_enter_first_byte_ms": ("ms", "firstByte of entering cards as the app's own timing records report it, median (slower of two on a 2-column grid)"),
+    "feed_prefetched_enter_first_byte_ms": ("ms", "entering cards: active to first body byte delivered to playback, median (slower of two on a 2-column grid)"),
     "feed_prefetched_enter_prefetch_starts": ("count", "entering cards that started from prefetched cache bytes (path PREFETCH)"),
     "feed_prefetched_enter_reused_players": ("count", "entering cards that reused an ExoPlayer previously attached to an earlier card"),
     "feed_prefetched_enter_prefetched_mb": ("MB", "bytes of entering cards already in the disk cache before scroll"),
@@ -619,7 +618,7 @@ def cold_start_environment(
     server_cmd = (
         f"CLASSPATH={app_apk}:{test_apk} app_process64 / com.theoriacodex.app.viewer.BenchMediaServerMain "
         f"--root {EXTERNAL_SERVER_MEDIA} --rate-mbps {args.rate_mbps} --ttfb-ms {args.ttfb_ms} "
-        f"--connect-ms {args.connect_ms} --connection-mbps {args.connection_mbps} --ranges {ranges} "
+        f"--body-hold-ms {args.body_hold_ms} --connect-ms {args.connect_ms} --connection-mbps {args.connection_mbps} --ranges {ranges} "
         f"--etag {str(etags).lower()} --large-clips {str(large_clips).lower()}"
     )
     probe = subprocess.run(
@@ -731,6 +730,7 @@ def run_instrument(serial: str, scenario: str, args: argparse.Namespace, variant
         "-e", "mediaBench", "true",
         "-e", "mediaBenchRateMbps", str(args.rate_mbps),
         "-e", "mediaBenchTtfbMs", str(args.ttfb_ms),
+        "-e", "mediaBenchBodyHoldMs", str(args.body_hold_ms),
         "-e", "mediaBenchConnectMs", str(args.connect_ms),
         "-e", "mediaBenchConnectionMbps", str(args.connection_mbps),
         "-e", "mediaBenchHosterDelayMs", str(args.hoster_delay_ms),
@@ -761,6 +761,8 @@ def check_conditions(scenario: str, result: dict, args: argparse.Namespace, rang
     requested = {"rateMbps": args.rate_mbps, "ttfbMs": args.ttfb_ms,
                  "connectMs": args.connect_ms, "connectionMbps": args.connection_mbps}
     reported = result.get("conditions")
+    if (reported or {}).pop("bodyHoldMs", 0) != args.body_hold_ms:
+        raise RuntimeError(f"{scenario}: unexpected response body delay; rebuild the test APK")
     if reported is not None and reported.pop("ranges", True) != ranges:
         raise RuntimeError(f"{scenario}: the test ran with ranges={not ranges}; rebuild the test APK")
     if reported is not None and (reported.pop("etags", True) != etags or reported.pop("largeClips", False) != large_clips):
@@ -902,6 +904,7 @@ def command_run(args: argparse.Namespace) -> None:
             "commit": git_head() if name == "current" else str(variants[name]),
             "device": adb(args.serial, "shell", "getprop", "ro.product.model", capture=True).strip(),
             "network": {"rate_mbps": args.rate_mbps, "ttfb_ms": args.ttfb_ms, "connect_ms": args.connect_ms,
+                        "body_hold_ms": args.body_hold_ms,
                         "connection_mbps": args.connection_mbps, "hoster_delay_ms": args.hoster_delay_ms,
                         "transport": "in-process loopback"},
             "swipe_watch_ms": args.swipe_watch_ms,
@@ -921,6 +924,8 @@ def command_run(args: argparse.Namespace) -> None:
 
 def conditions(network: dict) -> str:
     parts = [f"{network['rate_mbps']} Mbit/s shared", f"{network['ttfb_ms']} ms TTFB"]
+    if network.get("body_hold_ms"):
+        parts.append(f"{network['body_hold_ms']} ms hold after headers")
     if network.get("connect_ms"):
         parts.append(f"{network['connect_ms']} ms per new connection")
     if network.get("connection_mbps"):
@@ -967,6 +972,7 @@ def main() -> None:
                             help=f"default: every scenario except {', '.join(OPT_IN_SCENARIOS)}, which older APKs lack")
     run_parser.add_argument("--rate-mbps", type=float, default=16.0)
     run_parser.add_argument("--ttfb-ms", type=int, default=100)
+    run_parser.add_argument("--body-hold-ms", type=int, default=0, help="flush response headers and wait this long before sending the body")
     run_parser.add_argument("--connect-ms", type=int, default=0, help="cost of each new connection (TCP and TLS set-up)")
     run_parser.add_argument("--connection-mbps", type=float, default=0.0, help="cap on each connection; 0 is uncapped")
     run_parser.add_argument("--hoster-delay-ms", type=int, default=1500, help="hlsDelayedHoster's extra time to first byte")

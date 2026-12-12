@@ -39,6 +39,7 @@ internal class BenchMediaServer(
     val videoHost: VideoHost? = null,
     private val etags: Boolean = true,
     private val largeClips: Boolean = false,
+    private val bodyHoldMs: Long = 0L,
 ) : AutoCloseable {
     private val held = CountDownLatch(if (holdUntilReleased) 1 else 0)
     private val server = ServerSocket(0, BACKLOG, InetAddress.getByName("127.0.0.1"))
@@ -166,6 +167,10 @@ internal class BenchMediaServer(
             return keepAlive
         }
         try {
+            if (bodyHoldMs > 0) {
+                output.flush()
+                Thread.sleep(bodyHoldMs)
+            }
             RandomAccessFile(file, "r").use { handle ->
                 handle.seek(start)
                 val buffer = ByteArray(CHUNK_BYTES)
@@ -267,6 +272,7 @@ internal class BenchMediaServer(
                 videoHost = videoHost,
                 etags = conditions.etags,
                 largeClips = conditions.largeClips,
+                bodyHoldMs = conditions.bodyHoldMs,
             )
         }
 
@@ -351,10 +357,11 @@ internal data class BenchConditions(
     val ranges: Boolean,
     val etags: Boolean,
     val largeClips: Boolean,
+    val bodyHoldMs: Long,
 ) {
     fun toJson(): JSONObject = JSONObject().put("rateMbps", rateMbps).put("ttfbMs", ttfbMs)
         .put("connectMs", connectMs).put("connectionMbps", connectionMbps).put("ranges", ranges)
-        .put("etags", etags).put("largeClips", largeClips)
+        .put("etags", etags).put("largeClips", largeClips).put("bodyHoldMs", bodyHoldMs)
 
     companion object {
         fun of(arguments: android.os.Bundle) = BenchConditions(
@@ -365,6 +372,7 @@ internal data class BenchConditions(
             ranges = arguments.getString("mediaBenchRanges") != "false",
             etags = arguments.getString("mediaBenchETag") != "false",
             largeClips = arguments.getString("mediaBenchLargeClips") == "true",
+            bodyHoldMs = arguments.getString("mediaBenchBodyHoldMs")?.toLong() ?: 0L,
         )
 
         private const val DEFAULT_RATE_MBPS = 16.0
