@@ -2,8 +2,14 @@ package com.theoriacodex.app.di
 
 import android.app.Application
 import android.content.ContextWrapper
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkInfo
+import android.net.Uri
+import android.os.Bundle
+import com.theoriacodex.app.IncomingDeliveries
+import com.theoriacodex.app.MainActivity
+import com.theoriacodex.app.isStartupFeedHostActivity
 import com.theoriacodex.app.media.APP_LOCK_ENABLED_KEY
 import com.theoriacodex.app.media.appLockPreferences
 import com.theoriacodex.app.search.LAST_ACTIVE_QUERY_KEY
@@ -11,6 +17,7 @@ import com.theoriacodex.app.search.defaultQuery
 import com.theoriacodex.app.search.searchExecutionKey
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.search.state.modeKey
+import com.theoriacodex.app.search.withSearchAnimationFilter
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.SEARCH_FEED_FAB_CONTEXT
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructure
@@ -18,9 +25,12 @@ import com.theoriacodex.app.viewer.VideoPlaybackInfrastructureOwner
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.FirstPageStore
 import com.theoriacodex.data.repository.InMemoryQueryRepository
+import com.theoriacodex.data.repository.InMemoryReadingPositionRepository
+import com.theoriacodex.data.repository.InMemoryRecentsRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
-import com.theoriacodex.app.search.withSearchAnimationFilter
+import com.theoriacodex.data.repository.ReadingPosition
+import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.data.repository.SourceRuntimeSettings
 import com.theoriacodex.domain.model.ImageRef
@@ -30,12 +40,8 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -47,6 +53,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -59,6 +66,8 @@ import org.robolectric.shadows.ShadowNetworkInfo
 class StartupFeedPrefetchTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    private val positions = InMemoryReadingPositionRepository()
+    private val recents = InMemoryRecentsRepository()
     private val application = RuntimeEnvironment.getApplication()
 
     @Before
@@ -145,6 +154,8 @@ class StartupFeedPrefetchTest {
             settingsRepository = settings,
             searchFirstPage = searchStore,
             availableSources = setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU, SourceKey.GELBOORU, custom),
+            readingPositions = positions,
+            recents = recents,
         )
 
         assertEquals(
@@ -164,17 +175,17 @@ class StartupFeedPrefetchTest {
         uiRestore.setSearchScrollState(animatedKey, SearchScrollState(firstVisibleItemIndex = 1, firstVisibleItemOffsetPx = 0))
         searchStore.save(animatedKey, listOf(imagePost(0), videoPost(1), imagePost(2), videoPost(3), videoPost(4)))
         val animatedRequests = startupFirstScreenVideoRequests(
-            queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU),
+            queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU), positions, recents,
         )
         assertEquals(
-            listOf("https://cdn.example/clip_3.mp4", "https://cdn.example/clip_4.mp4"),
+            listOf("https://cdn.example/clip_1.mp4", "https://cdn.example/clip_3.mp4", "https://cdn.example/clip_4.mp4"),
             animatedRequests.map { it.location },
         )
 
         searchStore.save("stale-query-key", listOf(videoPost(0)))
         assertTrue(
             startupFirstScreenVideoRequests(
-                queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, custom),
+                queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, custom), positions, recents,
             ).isEmpty(),
         )
 
@@ -182,7 +193,7 @@ class StartupFeedPrefetchTest {
         queries.upsertAppliedQueries(mapOf(modeKey(single.mode) to single, LAST_ACTIVE_QUERY_KEY to single))
         searchStore.save(searchExecutionKey(single, SearchSourceScope.Single(SourceKey.GELBOORU)), listOf(videoPost(10, source = SourceKey.GELBOORU)))
         val singleRequests = startupFirstScreenVideoRequests(
-            queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, SourceKey.GELBOORU),
+            queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO, SourceKey.GELBOORU), positions, recents,
         )
         assertEquals(listOf("https://cdn.example/clip_10.mp4"), singleRequests.map { it.location })
     }
@@ -210,7 +221,7 @@ class StartupFeedPrefetchTest {
             uiRestore.setFeedFabRestoreState(SEARCH_FEED_FAB_CONTEXT, fabState)
             assertTrue(
                 "Expected skip for $fabState",
-                startupFirstScreenVideoRequests(queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO)).isEmpty(),
+                startupFirstScreenVideoRequests(queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO), positions, recents).isEmpty(),
             )
         }
     }
@@ -228,7 +239,7 @@ class StartupFeedPrefetchTest {
         listOf(TopLevelDestination.ForYou, TopLevelDestination.Library, TopLevelDestination.Series).forEach { destination ->
             uiRestore.setLastTab(destination.route)
             assertTrue(
-                startupFirstScreenVideoRequests(queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO)).isEmpty(),
+                startupFirstScreenVideoRequests(queries, uiRestore, settings, searchStore, setOf(SourceKey.RULE34VIDEO), positions, recents).isEmpty(),
             )
         }
     }
@@ -249,61 +260,92 @@ class StartupFeedPrefetchTest {
         }
 
         appLockPreferences(application).edit().putBoolean(APP_LOCK_ENABLED_KEY, true).commit()
-        prefetchStartupFeedVideos(owner, queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO) })
+        prefetchStartupFeedVideos(owner, queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO) }, positions, recents)
 
         appLockPreferences(application).edit().putBoolean(APP_LOCK_ENABLED_KEY, false).commit()
         setMetered(true)
-        prefetchStartupFeedVideos(owner, queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO) })
+        prefetchStartupFeedVideos(owner, queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO) }, positions, recents)
 
         setMetered(false)
         uiRestore.setLastTab(TopLevelDestination.Library.route)
-        prefetchStartupFeedVideos(owner, queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO) })
+        prefetchStartupFeedVideos(owner, queries, uiRestore, settings, searchStore, { setOf(SourceKey.RULE34VIDEO) }, positions, recents)
     }
 
     @Test
-    fun `a failing startup store does not crash startup prefetch and background launches do not trigger it (ADR 0269)`() = runTest {
-        val uncaught = mutableListOf<Throwable>()
-        val scope = CoroutineScope(
-            SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, error -> uncaught += error },
-        )
-        val launched = AtomicBoolean(false)
-        val prefetchCalls = AtomicInteger(0)
+    fun `a gallery starts on its watched page even when that page is a still or only in history (ADR 0269)`() = runTest {
+        val source = SourceKey.RULE34VIDEO
+        val settings = InMemorySettingsRepository()
+        settings.updateSettings { it.copy(runtime = SourceRuntimeSettings(enabledSources = setOf(source))) }
+        val query = defaultQuery(QueryMode.Unified)
+        val store = FirstPageStore(File(temporary.root, FirstPageStore.SEARCH_FILE_NAME), StandardTestDispatcher(testScheduler))
+        val first = videoPost(1)
+        val gallery = first.copy(media = listOfNotNull(first.full, videoPost(2).full, imagePost(3).full), mediaCount = 3)
+        val key = searchExecutionKey(query, SearchSourceScope.GlobalUnified)
+        store.save(key, listOf(gallery))
+        suspend fun selected() = startupFirstScreenVideoRequests(
+            InMemoryQueryRepository(), InMemoryUiRestoreRepository(), settings, store, setOf(source), positions, recents,
+        ).map { it.location }
 
-        launchStartupFeedPrefetch(
-            scope = scope,
-            launched = launched,
-            awaitDependencies = { error("Corrupt settings store") },
-            runWhenHostCreated = { action -> action() },
-            prefetch = { prefetchCalls.incrementAndGet() },
-        )
-        advanceUntilIdle()
-        assertTrue(uncaught.isEmpty())
-        assertFalse(launched.get())
-        assertEquals(0, prefetchCalls.get())
+        assertEquals(listOf("https://cdn.example/clip_1.mp4"), selected())
+        positions.record(ReadingPosition(first.id, RecentPostSection.WATCHED, 3, 1L))
+        assertTrue(selected().isEmpty())
+        positions.record(ReadingPosition(first.id, RecentPostSection.WATCHED, 2, 2L))
+        assertEquals(listOf("https://cdn.example/clip_2.mp4"), selected())
+        store.save(key, listOf(first))
+        recents.recordWatchedPost(gallery, com.theoriacodex.data.repository.ViewerStreamSource.SEARCH, key, RecentPostSection.WATCHED, 2)
+        assertEquals(listOf("https://cdn.example/clip_2.mp4"), selected())
+    }
 
-        launchStartupFeedPrefetch(
-            scope = scope,
-            launched = launched,
-            awaitDependencies = {},
-            runWhenHostCreated = { },
-            prefetch = { prefetchCalls.incrementAndGet() },
-        )
-        advanceUntilIdle()
-        assertFalse(launched.get())
-        assertEquals(0, prefetchCalls.get())
+    @Test
+    fun `a pending link or saved navigation defers selection to the restored screen (ADR 0269)`() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).get()
+        assertTrue(isStartupFeedHostActivity(activity, null))
+        val link = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/post"))
+        activity.intent = link
+        assertFalse(isStartupFeedHostActivity(activity, null))
+        val state = Bundle()
+        IncomingDeliveries().apply { receive(link); save(state) }
+        activity.intent = Intent()
+        assertFalse(isStartupFeedHostActivity(activity, state))
+        assertFalse(isStartupFeedHostActivity(activity, Bundle()))
+    }
 
+    @Test
+    fun `startup waits for the host and cancels outstanding fetches once on exit (ADR 0269)`() = runTest {
+        val startup = StartupFeedPrefetch()
+        var starts = 0
+        var stops = 0
         repeat(2) {
-            launchStartupFeedPrefetch(
-                scope = scope,
-                launched = launched,
-                awaitDependencies = {},
-                runWhenHostCreated = { action -> action() },
-                prefetch = { prefetchCalls.incrementAndGet() },
-            )
+            startup.schedule(this) {
+                starts++
+                return@schedule { stops++ }
+            }
         }
         advanceUntilIdle()
-        assertTrue(uncaught.isEmpty())
-        assertTrue(launched.get())
-        assertEquals(1, prefetchCalls.get())
+        assertEquals(0, starts)
+        startup.hostCreated()
+        advanceUntilIdle()
+        assertEquals(1, starts)
+        repeat(2) { startup.stop() }
+        advanceUntilIdle()
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `leaving while stores load prevents a late startup fetch (ADR 0269)`() = runTest {
+        val startup = StartupFeedPrefetch()
+        val ready = CompletableDeferred<Unit>()
+        var fetched = false
+        startup.hostCreated()
+        startup.schedule(this) {
+            ready.await()
+            fetched = true
+            null
+        }
+        advanceUntilIdle()
+        startup.stop()
+        ready.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(fetched)
     }
 }

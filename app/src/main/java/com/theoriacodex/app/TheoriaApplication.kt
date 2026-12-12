@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import com.theoriacodex.app.network.ConnectionMemory
 import com.theoriacodex.app.network.SharedPreferencesRecentHostStore
 import android.app.Application
-import java.util.concurrent.atomic.AtomicReference
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.ImageDecoderDecoder
@@ -17,6 +16,7 @@ import com.theoriacodex.app.network.AndroidBrowserCookieStore
 import com.theoriacodex.app.customsites.SiteCookieBridge
 import com.theoriacodex.app.customsites.SiteCookieBridgeOwner
 import com.theoriacodex.app.di.DefaultTheoriaAppContainer
+import com.theoriacodex.app.di.StartupFeedPrefetch
 import com.theoriacodex.app.extensions.ExtensionSourceHost
 import com.theoriacodex.app.series.addExtensionIcons
 import com.theoriacodex.app.di.TheoriaAppContainer
@@ -47,6 +47,7 @@ import com.theoriacodex.app.viewer.VideoPlaybackInfrastructure
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructureOwner
 import com.theoriacodex.data.storage.ApplicationDataReadiness
 import com.theoriacodex.data.storage.ApplicationDataState
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,26 +115,7 @@ class TheoriaApplication :
     var createdAtElapsedMs: Long = 0L
         private set
 
-    private val startupHostState = AtomicReference(StartupHostState.PENDING)
-    private val pendingStartupFeedPrefetch = AtomicReference<(() -> Unit)?>(null)
-
-    internal fun runWhenStartupFeedHostCreated(action: () -> Unit) {
-        when (startupHostState.get()) {
-            StartupHostState.FEED_HOST -> {
-                action()
-                return
-            }
-            StartupHostState.OTHER -> return
-            StartupHostState.PENDING -> {
-                pendingStartupFeedPrefetch.set(action)
-                when (startupHostState.get()) {
-                    StartupHostState.FEED_HOST -> pendingStartupFeedPrefetch.getAndSet(null)?.invoke()
-                    StartupHostState.OTHER -> pendingStartupFeedPrefetch.set(null)
-                    StartupHostState.PENDING -> Unit
-                }
-            }
-        }
-    }
+    internal val startupFeedPrefetch = StartupFeedPrefetch()
 
     override fun onCreate() {
         createdAtElapsedMs = SystemClock.elapsedRealtime()
@@ -148,7 +130,8 @@ class TheoriaApplication :
                 ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost).also { created ->
                     initializingContainer = created
                 }
-            container.awaitDurableStores()
+            runCatchingPreservingCancellation { container.awaitDurableStores() }
+                .onFailure { startupFeedPrefetch.stop() }.getOrThrow()
             container
         }
         startAppContainerIfAllowed(
@@ -163,24 +146,21 @@ class TheoriaApplication :
     private fun registerStartupFeedHostCallbacks() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
-                val next = if (isStartupFeedHostActivity(activity, savedInstanceState)) {
-                    StartupHostState.FEED_HOST
-                } else {
-                    StartupHostState.OTHER
-                }
-                if (startupHostState.compareAndSet(StartupHostState.PENDING, next)) {
-                    val pending = pendingStartupFeedPrefetch.getAndSet(null)
-                    if (next == StartupHostState.FEED_HOST) pending?.invoke()
-                }
+                if (!isStartupFeedHostActivity(activity, savedInstanceState) || !startupFeedPrefetch.hostCreated()) stop()
+            }
+
+            private fun stop() {
+                unregisterActivityLifecycleCallbacks(this)
+                startupFeedPrefetch.stop()
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit
-            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = stop()
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-            override fun onActivityDestroyed(activity: Activity) = Unit
+            override fun onActivityDestroyed(activity: Activity) = stop()
         })
     }
 
@@ -245,10 +225,9 @@ class TheoriaApplication :
 private const val IMAGE_DISK_CACHE_DIRECTORY = "image_cache"
 private const val IMAGE_DISK_CACHE_MAX_BYTES = 512L * 1024L * 1024L
 
-private enum class StartupHostState { PENDING, FEED_HOST, OTHER }
-
 internal fun isStartupFeedHostActivity(activity: Activity, savedInstanceState: Bundle?): Boolean = when {
-    activity is MainActivity -> savedInstanceState != null || activity.intent?.hasIncomingPayload() != true
+    savedInstanceState != null -> false
+    activity is MainActivity -> activity.intent?.hasIncomingPayload() != true
     BuildConfig.DEBUG && activity.javaClass == ComponentActivity::class.java -> true
     else -> false
 }

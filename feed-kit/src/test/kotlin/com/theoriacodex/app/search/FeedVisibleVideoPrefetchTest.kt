@@ -136,7 +136,7 @@ class FeedVisibleVideoPrefetchTest {
     fun `clearing posts to empty or switching to stills stops previous heads (ADR 0271)`() {
         entries = emptyList()
         show()
-        compose.runOnIdle { assertEquals(listOf(null), emissions) }
+        compose.runOnIdle { assertEquals(listOf(emptyList<String>()), emissions) }
 
         compose.runOnIdle { entries = videoPosts }
         compose.waitForIdle()
@@ -144,7 +144,7 @@ class FeedVisibleVideoPrefetchTest {
 
         compose.runOnIdle { entries = emptyList() }
         compose.waitForIdle()
-        compose.runOnIdle { assertEquals(null, emissions.last()) }
+        compose.runOnIdle { assertEquals(emptyList<String>(), emissions.last()) }
 
         compose.runOnIdle { entries = videoPosts }
         compose.waitForIdle()
@@ -152,7 +152,7 @@ class FeedVisibleVideoPrefetchTest {
 
         compose.runOnIdle { entries = stillPosts }
         compose.waitForIdle()
-        compose.runOnIdle { assertEquals(null, emissions.last()) }
+        compose.runOnIdle { assertEquals(emptyList<String>(), emissions.last()) }
     }
 
     private fun show() {

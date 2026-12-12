@@ -4,9 +4,15 @@ import android.content.Context
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.media.appLockOn
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.postMediaItems
+import com.theoriacodex.app.related.RelatedPostsUiState
+import com.theoriacodex.app.related.buildRelatedFeedProjection
+import com.theoriacodex.app.search.PostWatchPresentation
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.search.feedVisibleVideoRequests
 import com.theoriacodex.app.search.filterSearchResults
 import com.theoriacodex.app.search.hidesStillsOnPhone
+import com.theoriacodex.app.search.postWatchPresentation
 import com.theoriacodex.app.search.restoredSearchTarget
 import com.theoriacodex.app.search.searchAnimationFilter
 import com.theoriacodex.app.search.state.sources
@@ -16,10 +22,11 @@ import com.theoriacodex.app.ui.restoredHomeTab
 import com.theoriacodex.app.viewer.FIRST_SCREEN_PREFETCH_CARDS
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructureOwner
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
-import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.FirstPageStore
 import com.theoriacodex.data.repository.QueryRepository
+import com.theoriacodex.data.repository.ReadingPositionRepository
+import com.theoriacodex.data.repository.RecentsRepository
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.UiRestoreRepository
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -27,28 +34,42 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-internal fun launchStartupFeedPrefetch(
-    scope: CoroutineScope,
-    launched: AtomicBoolean,
-    awaitDependencies: suspend () -> Unit,
-    runWhenHostCreated: (() -> Unit) -> Unit,
-    prefetch: suspend () -> Unit,
-) {
-    scope.launch {
-        runCatchingPreservingCancellation {
-            awaitDependencies()
-            runWhenHostCreated {
-                if (!launched.compareAndSet(false, true)) return@runWhenHostCreated
-                scope.launch {
-                    runCatchingPreservingCancellation { prefetch() }
+internal class StartupFeedPrefetch {
+    private val host = CompletableDeferred<Unit>()
+    private var work: Job? = null
+    private var stopped = false
+
+    fun hostCreated() = host.complete(Unit)
+
+    @Synchronized
+    fun schedule(scope: CoroutineScope, prefetch: suspend () -> (() -> Unit)?) {
+        if (stopped || work != null) return
+        work = scope.launch {
+            runCatchingPreservingCancellation {
+                host.await()
+                val cancelPrefetch = prefetch() ?: return@runCatchingPreservingCancellation
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelPrefetch()
                 }
             }
         }
+    }
+
+    @Synchronized
+    fun stop() {
+        stopped = true
+        work?.cancel()
     }
 }
 
@@ -59,22 +80,19 @@ internal suspend fun prefetchStartupFeedVideos(
     settingsRepository: SettingsRepository,
     searchFirstPage: FirstPageStore,
     availableSources: () -> Set<SourceKey>,
-    nowMs: () -> Long = System::currentTimeMillis,
-) {
-    if (appLockOn(appContext) || appContext.isMediaNetworkMetered()) return
-    runCatchingPreservingCancellation {
-        val requests = startupFirstScreenVideoRequests(
-            queryRepository = queryRepository,
-            uiRestoreRepository = uiRestoreRepository,
-            settingsRepository = settingsRepository,
-            searchFirstPage = searchFirstPage,
-            availableSources = availableSources(),
-            nowMs = nowMs,
-        )
-        if (requests.isEmpty()) return@runCatchingPreservingCancellation
-        val infrastructure = (appContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure ?: return@runCatchingPreservingCancellation
-        infrastructure.prefetchFirstScreen(requests)
-    }
+    readingPositions: ReadingPositionRepository,
+    recents: RecentsRepository,
+): (() -> Unit)? {
+    if (appLockOn(appContext) || appContext.isMediaNetworkMetered()) return null
+    val requests = startupFirstScreenVideoRequests(
+        queryRepository, uiRestoreRepository, settingsRepository, searchFirstPage, availableSources(),
+        readingPositions, recents,
+    )
+    if (requests.isEmpty()) return null
+    val playback = (appContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure ?: return null
+    currentCoroutineContext().ensureActive()
+    playback.prefetchFirstScreen(requests)
+    return playback::stopStartupFeedPrefetch
 }
 
 internal suspend fun startupFirstScreenVideoRequests(
@@ -83,6 +101,8 @@ internal suspend fun startupFirstScreenVideoRequests(
     settingsRepository: SettingsRepository,
     searchFirstPage: FirstPageStore,
     availableSources: Set<SourceKey>,
+    readingPositions: ReadingPositionRepository,
+    recents: RecentsRepository,
     nowMs: () -> Long = System::currentTimeMillis,
 ): List<VideoPlaybackRequest> {
     if (restoredHomeTab(uiRestoreRepository.getLastTab()) != TopLevelDestination.Search) return emptyList()
@@ -93,9 +113,31 @@ internal suspend fun startupFirstScreenVideoRequests(
     if (posts.isEmpty()) return emptyList()
     val settings = settingsRepository.observeSettings().first()
     val allowedSources = target.sourceScope.sources(settings.runtime.enabledSources, availableSources)
-    val visible = visibleStartupPosts(posts, allowedSources, target.query, nowMs())
-    val startIndex = uiRestoreRepository.getSearchScrollState(target.executionKey)?.firstVisibleItemIndex?.coerceAtLeast(0) ?: 0
-    return firstScreenVideoRequests(visible, startIndex, FIRST_SCREEN_PREFETCH_CARDS)
+    val canonical = posts.filter { it.id.source in allowedSources }
+    val anchor = uiRestoreRepository.getSearchScrollState(target.executionKey)?.firstVisibleItemIndex ?: 0
+    if (anchor >= canonical.size) return emptyList()
+    val visible = visibleStartupPosts(canonical, target.query, nowMs())
+    val projection = buildRelatedFeedProjection(canonical, visible, RelatedPostsUiState.Idle)
+    val start = projection.gridIndexForCanonicalIndex(anchor)
+    val cards = visible.drop(start).take(FIRST_SCREEN_PREFETCH_CARDS)
+    if (cards.isEmpty()) return emptyList()
+    val watch = startupWatchPresentation(cards, readingPositions, recents)
+    return feedVisibleVideoRequests(cards.indices.toList(), cards, watch)
+}
+
+private suspend fun startupWatchPresentation(
+    cards: List<Post>,
+    readingPositions: ReadingPositionRepository,
+    recents: RecentsRepository,
+): PostWatchPresentation {
+    val ids = cards.mapTo(mutableSetOf()) { it.id }
+    val positions = readingPositions.snapshot().filter { it.postId in ids }
+    val watch = postWatchPresentation(positions, emptyList())
+    val needsHistory = cards.any { post ->
+        val page = watch.positions[post.id]?.mediaNumber
+        page != null && page > postMediaItems(post).size
+    }
+    return if (needsHistory) postWatchPresentation(positions, recents.observeWatchedPosts().first()) else watch
 }
 
 private fun hasDeferredVisibilityFilters(fabState: FeedFabRestoreState?, query: Query): Boolean {
@@ -108,24 +150,12 @@ private fun hasDeferredVisibilityFilters(fabState: FeedFabRestoreState?, query: 
 
 private fun visibleStartupPosts(
     posts: List<Post>,
-    allowedSources: Set<SourceKey>,
     query: Query,
     nowMs: Long,
 ): List<Post> {
-    val scoped = posts.filter { it.id.source in allowedSources }
     val filters = SearchVisibilityFilters(
         animatedOnly = query.hidesStillsOnPhone,
         dateRange = query.dateRange?.boundsAt(nowMs),
     )
-    return filterSearchResults(scoped, filters, likedPostIds = emptySet(), savedPostIds = emptySet())
-}
-
-internal fun firstScreenVideoRequests(
-    posts: List<Post>,
-    startIndex: Int,
-    cardLimit: Int,
-): List<VideoPlaybackRequest> {
-    if (cardLimit <= 0 || posts.isEmpty() || startIndex >= posts.size) return emptyList()
-    return posts.subList(startIndex, minOf(startIndex + cardLimit, posts.size))
-        .mapNotNull { post -> post.feedPreviewPlayback(metered = false) }
+    return filterSearchResults(posts, filters, likedPostIds = emptySet(), savedPostIds = emptySet())
 }
