@@ -11,10 +11,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
@@ -25,7 +21,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class VideoHost(val compareCache: Boolean = true) {
-    CAPPED, IGNORED, SHIFTED, CHANGED(false), UNTAGGED, ROTATING(false), DISAPPEARING(false), NONE_ENCODING,
+    CAPPED, IGNORED, SHIFTED, CHANGED(false), NONE_ENCODING,
 }
 
 internal class BenchMediaServer(
@@ -37,7 +33,6 @@ internal class BenchMediaServer(
     private val ranges: Boolean = true,
     holdUntilReleased: Boolean = false,
     val videoHost: VideoHost? = null,
-    private val etags: Boolean = true,
     private val largeClips: Boolean = false,
     private val bodyHoldMs: Long = 0L,
 ) : AutoCloseable {
@@ -90,7 +85,6 @@ internal class BenchMediaServer(
             val unique = unionLength(list.map { it.start to it.start + it.sent.get() })
             put(path, JSONObject()
                 .put("requests", list.size)
-                .put("notModified", list.count { it.notModified })
                 .put("bytes", sent)
                 .put("uniqueBytes", unique)
                 .put("duplicateBytes", sent - unique))
@@ -136,13 +130,6 @@ internal class BenchMediaServer(
             return keepAlive
         }
         val size = file.length()
-        val etag = responseTag(path, file)
-        if (etag != null && request.headers["if-none-match"] == etag) {
-            responses.getOrPut(path) { CopyOnWriteArrayList() } += Response(0L, notModified = true)
-            output.write("HTTP/1.1 304 Not Modified\r\nETag: $etag\r\nContent-Length: 0\r\n\r\n".toByteArray())
-            output.flush()
-            return keepAlive
-        }
         val range = requested?.let { parseRange(it, size) }?.let { serveRange(path, it, size) }
         val start = range?.first ?: 0L
         val end = range?.second ?: (size - 1)
@@ -153,9 +140,10 @@ internal class BenchMediaServer(
             append("Content-Type: ${contentType(file.name)}\r\n")
             append("Content-Length: $length\r\n")
             if (ranges) append("Accept-Ranges: bytes\r\n")
-            if (etag != null) append("ETag: $etag\r\n")
-            if (videoHost != VideoHost.UNTAGGED) append("Last-Modified: ${httpDate(file.lastModified())}\r\n")
-            if (videoHost == VideoHost.NONE_ENCODING) append("Content-Encoding: none\r\n")
+            if (videoHost == VideoHost.NONE_ENCODING) {
+                affected += path
+                append("Content-Encoding: none\r\n")
+            }
             if (range != null) append("Content-Range: bytes $start-$end/$size\r\n")
             append("\r\n")
         }
@@ -192,16 +180,6 @@ internal class BenchMediaServer(
         return keepAlive
     }
 
-    private fun responseTag(path: String, file: File): String? {
-        if (videoHost == VideoHost.UNTAGGED || videoHost == VideoHost.NONE_ENCODING) affected += path
-        if (!etags || videoHost == VideoHost.UNTAGGED) return null
-        val count = responses[path]?.size ?: 0
-        if (count > 0 && (videoHost == VideoHost.ROTATING || videoHost == VideoHost.DISAPPEARING)) affected += path
-        if (videoHost == VideoHost.DISAPPEARING && count > 0) return null
-        val suffix = if (videoHost == VideoHost.ROTATING) "-$count" else ""
-        return "\"${file.length()}-${file.lastModified()}$suffix\""
-    }
-
     private fun fixtureName(path: String): String {
         val name = path.removePrefix("/")
         if (!largeClips) return name
@@ -223,7 +201,7 @@ internal class BenchMediaServer(
 
     private class Request(val method: String, val target: String, val headers: Map<String, String>)
 
-    private class Response(val start: Long, val notModified: Boolean = false) {
+    private class Response(val start: Long) {
         val sent = AtomicLong()
         val openedAtMs = SystemClock.elapsedRealtime()
         @Volatile var endedAtMs = -1L
@@ -270,7 +248,6 @@ internal class BenchMediaServer(
                 connectionBytesPerSecond = (conditions.connectionMbps * BITS_TO_BYTES).toLong(),
                 ranges = conditions.ranges,
                 videoHost = videoHost,
-                etags = conditions.etags,
                 largeClips = conditions.largeClips,
                 bodyHoldMs = conditions.bodyHoldMs,
             )
@@ -342,10 +319,6 @@ internal class BenchMediaServer(
             "ts" -> "video/mp2t"
             else -> "application/octet-stream"
         }
-
-        private fun httpDate(epochMs: Long): String = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
-            .apply { timeZone = TimeZone.getTimeZone("GMT") }
-            .format(Date(epochMs))
     }
 }
 
@@ -355,13 +328,12 @@ internal data class BenchConditions(
     val connectMs: Long,
     val connectionMbps: Double,
     val ranges: Boolean,
-    val etags: Boolean,
     val largeClips: Boolean,
     val bodyHoldMs: Long,
 ) {
     fun toJson(): JSONObject = JSONObject().put("rateMbps", rateMbps).put("ttfbMs", ttfbMs)
         .put("connectMs", connectMs).put("connectionMbps", connectionMbps).put("ranges", ranges)
-        .put("etags", etags).put("largeClips", largeClips).put("bodyHoldMs", bodyHoldMs)
+        .put("largeClips", largeClips).put("bodyHoldMs", bodyHoldMs)
 
     companion object {
         fun of(arguments: android.os.Bundle) = BenchConditions(
@@ -370,7 +342,6 @@ internal data class BenchConditions(
             connectMs = arguments.getString("mediaBenchConnectMs")?.toLong() ?: 0L,
             connectionMbps = arguments.getString("mediaBenchConnectionMbps")?.toDouble() ?: 0.0,
             ranges = arguments.getString("mediaBenchRanges") != "false",
-            etags = arguments.getString("mediaBenchETag") != "false",
             largeClips = arguments.getString("mediaBenchLargeClips") == "true",
             bodyHoldMs = arguments.getString("mediaBenchBodyHoldMs")?.toLong() ?: 0L,
         )
