@@ -4,12 +4,9 @@ package com.theoriacodex.app.viewer
 
 import android.net.Uri
 import androidx.media3.common.C
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.HttpUtil
 import androidx.media3.datasource.TransferListener
 import com.theoriacodex.app.diagnostics.MediaProtocol
-import com.theoriacodex.app.diagnostics.MediaTransport
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -68,8 +65,8 @@ internal class IdleCompletingHttpDataSourceFactory(
     private val drainer: IdleChunkDrainer,
     private val maxChunkBytes: Long = FEED_MAX_CACHE_CHUNK_BYTES,
     private val owner: Any? = null,
-) : DataSource.Factory {
-    override fun createDataSource(): DataSource = IdleCompletingHttpDataSource(client, drainer, maxChunkBytes, owner)
+) : VideoChunkSource.Factory {
+    override fun createDataSource(): VideoChunkSource = IdleCompletingHttpDataSource(client, drainer, maxChunkBytes, owner)
 }
 
 private class IdleCompletingHttpDataSource(
@@ -77,7 +74,8 @@ private class IdleCompletingHttpDataSource(
     private val drainer: IdleChunkDrainer,
     private val maxChunkBytes: Long,
     private val owner: Any?,
-) : DataSource, MediaTransport {
+) : VideoChunkSource {
+    override val range: VideoRange get() = checkNotNull(activeSession).range
     private val listeners = CopyOnWriteArrayList<TransferListener>()
     private var activeSession: IdleChunkSession? = null
     private var lastSession: IdleChunkSession? = null
@@ -100,7 +98,7 @@ private class IdleCompletingHttpDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        val upstream = AbandoningHttpDataSource(client)
+        val upstream = ProgressiveVideoHttp(client)
         listeners.forEach { listener -> upstream.addTransferListener(RelayedTransfers(listener, this)) }
         val session = IdleChunkSession(upstream, drainer, maxChunkBytes, owner)
         lastSession = session
@@ -131,7 +129,7 @@ private class IdleCompletingHttpDataSource(
 }
 
 internal class IdleChunkSession(
-    private val upstream: AbandoningHttpDataSource,
+    private val upstream: ProgressiveVideoHttp,
     private val drainer: IdleChunkDrainer,
     private val maxChunkBytes: Long,
     internal val owner: Any? = null,
@@ -174,6 +172,7 @@ internal class IdleChunkSession(
     val responseContentType: String? get() = metadata?.responseContentType ?: upstream.responseContentType
     val uri: Uri? get() = metadata?.uri ?: upstream.uri
     val responseHeaders: Map<String, List<String>> get() = metadata?.responseHeaders ?: upstream.responseHeaders
+    val range: VideoRange get() = upstream.range
     val isDraining: Boolean get() = lock.withLock { state == State.DRAINING }
 
     fun addTransferListener(listener: TransferListener) = upstream.addTransferListener(listener)
@@ -190,48 +189,13 @@ internal class IdleChunkSession(
             uri = upstream.uri,
             responseHeaders = headers,
         )
-        val bodyLength = strictResponseBodyLength(headers)
-        val contentRange = headers.headerValue("Content-Range")
-        val documentSize = HttpUtil.getDocumentSize(contentRange)
-        val rangeEnd = parseContentRangeEnd(contentRange)
-        rejectShortPartialBeforeEnd(status, dataSpec, opened, bodyLength, rangeEnd, documentSize)
-        expectedBodyBytes = bodyLength
-        if (isDrainEligible(status, dataSpec, bodyLength, documentSize) && drainer.canDrain()) {
+        expectedBodyBytes = range.length
+        if (range.partial && dataSpec.length in 1L..maxChunkBytes && drainer.canDrain()) {
             lastReadAtNs = System.nanoTime()
             drainer.register(this)
             monitorJob = drainer.launchMonitor(::watchForPause)
         }
         return opened
-    }
-
-    private fun rejectShortPartialBeforeEnd(
-        status: Int?,
-        dataSpec: DataSpec,
-        opened: Long,
-        bodyLength: Long,
-        rangeEnd: Long?,
-        documentSize: Long,
-    ) {
-        if (status != HTTP_PARTIAL_CONTENT || dataSpec.length == C.LENGTH_UNSET.toLong()) return
-        val rangeLength = rangeEnd?.let { end -> (end - dataSpec.position + 1L).takeIf { it >= 0L } } ?: C.LENGTH_UNSET.toLong()
-        val knownLength = listOf(bodyLength, rangeLength, opened).filter { it >= 0L }.minOrNull() ?: C.LENGTH_UNSET.toLong()
-        if (knownLength !in 0L until dataSpec.length) return
-        val reachesDocumentEnd = documentSize >= 0L && dataSpec.position + knownLength == documentSize
-        if (!reachesDocumentEnd) {
-            throw IOException("Short 206 response ($knownLength < ${dataSpec.length}) before document end")
-        }
-    }
-
-    private fun isDrainEligible(
-        status: Int?,
-        dataSpec: DataSpec,
-        bodyLength: Long,
-        documentSize: Long,
-    ): Boolean {
-        if (status != HTTP_PARTIAL_CONTENT) return false
-        if (dataSpec.length !in 1L..maxChunkBytes || bodyLength !in 1L..maxChunkBytes) return false
-        if (bodyLength > dataSpec.length) return false
-        return bodyLength == dataSpec.length || (documentSize >= 0L && dataSpec.position + bodyLength == documentSize)
     }
 
     fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -495,42 +459,6 @@ internal class IdleChunkSession(
     private companion object {
         val EMPTY_CHUNK = PackedChunk(ByteArray(0), 0)
         const val PACKED_CHUNK_BYTES = 16 * 1024
-        const val HTTP_PARTIAL_CONTENT = 206
         const val NANOS_PER_MS = 1_000_000L
     }
 }
-
-internal fun strictResponseBodyLength(headers: Map<String, List<String>>): Long {
-    if (headers.hasNonIdentityHeader("Content-Encoding") || headers.hasNonIdentityHeader("Transfer-Encoding")) {
-        return C.LENGTH_UNSET.toLong()
-    }
-    val parsed = headers.allHeaderValues("Content-Length")
-        .flatMap { value -> value.split(',') }
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-    if (parsed.isEmpty()) return C.LENGTH_UNSET.toLong()
-    val lengths = parsed.map { it.toLongOrNull()?.takeIf { n -> n >= 0L } ?: return C.LENGTH_UNSET.toLong() }
-    return if (lengths.distinct().size == 1) lengths.first() else C.LENGTH_UNSET.toLong()
-}
-
-private fun parseContentRangeEnd(header: String?): Long? {
-    val trimmed = header?.trim() ?: return null
-    if (!trimmed.startsWith("bytes ", ignoreCase = true)) return null
-    val range = trimmed.substring(CONTENT_RANGE_PREFIX_LENGTH).substringBefore('/').trim()
-    val dash = range.indexOf('-')
-    if (dash <= 0) return null
-    val start = range.substring(0, dash).toLongOrNull() ?: return null
-    val end = range.substring(dash + 1).toLongOrNull() ?: return null
-    return if (end >= start) end else null
-}
-
-private const val CONTENT_RANGE_PREFIX_LENGTH = 6
-
-private fun Map<String, List<String>>.allHeaderValues(name: String): List<String> =
-    entries.filter { (header, _) -> header.equals(name, ignoreCase = true) }.flatMap { it.value }
-
-private fun Map<String, List<String>>.hasNonIdentityHeader(name: String): Boolean =
-    allHeaderValues(name)
-        .flatMap { value -> value.split(',') }
-        .map { it.trim() }
-        .any { it.isNotEmpty() && !it.equals("identity", ignoreCase = true) }

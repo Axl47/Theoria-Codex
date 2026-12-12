@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+[0273](0273-progressive-video-http.md) supersedes the progressive HTTP request and response rules below.
+
 ## Context
 
 Even after standing feeds start their cards at once ([0262](0262-feed-players-start-at-once-when-the-feed-stands-still.md)) and look-ahead prefetches cards past the screen ([0263](0263-feed-video-lookahead-prefetch.md)), the videos on the first screen after a cold process start still wait until `TheoriaAppContainer` finishes opening Room, `SearchCoordinator.initializeRoute()` completes, Compose lays out the grid, and each card's player opens a fresh HTTP/1.1 connection ([0118](0118-video-http-transport.md)). On a slow host (400 ms connect, 150 ms TTFB) that leaves every first-screen card waiting roughly 620 ms for its first byte after becoming active, and roughly 505–709 ms on real provider hosts where TCP+TLS dominates start time.

@@ -5,12 +5,10 @@ package com.theoriacodex.app.viewer
 import android.net.Uri
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.HttpUtil
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.app.diagnostics.MediaTransport
-import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.Collections
@@ -29,14 +27,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
-import okhttp3.Response
 
 private const val VIDEO_CONNECT_TIMEOUT_MS = 12_000L
 private const val VIDEO_READ_TIMEOUT_MS = 24_000L
 private const val VIDEO_MAX_REQUESTS = 64
-private const val HTTP_OK = 200
-private const val HTTP_PARTIAL_CONTENT = 206
-private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
 fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient =
     videoHttpClient(shared, extraListener = null)
@@ -60,42 +54,6 @@ internal fun videoHttpClient(
             call.request().tag(HttpTransport::class.java)?.let { withExtra + it } ?: withExtra
         }
         .build()
-}
-
-internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
-    range == null || response.code == HTTP_PARTIAL_CONTENT && response.header("Content-Range")?.trim() == fileTailContentRange(range)
-}
-
-internal fun rangeHonouringOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
-    val start = range?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: 0L
-    val contentRange = response.header("Content-Range")
-    when (response.code) {
-        HTTP_OK -> start == 0L
-        HTTP_PARTIAL_CONTENT -> contentRange?.substringAfter("bytes ")?.substringBefore('-')?.trim()?.toLongOrNull() == start
-        HTTP_RANGE_NOT_SATISFIABLE -> HttpUtil.getDocumentSize(contentRange) == start
-        else -> false
-    }
-}
-
-private fun refusingBeforeBody(client: OkHttpClient, accepts: (range: String?, response: Response) -> Boolean): OkHttpClient = client.newBuilder()
-    .dispatcher(Dispatcher())
-    .apply {
-        interceptors().add(0) { chain ->
-            val request = chain.request()
-            chain.proceed(request).also { response ->
-                if (!accepts(request.header("Range"), response)) {
-                    chain.call().cancel()
-                    response.close()
-                    throw IOException("Response refused before its body: ${response.code} ${response.header("Content-Range")}")
-                }
-            }
-        }
-    }
-    .build()
-
-private fun fileTailContentRange(range: String): String {
-    val (start, end) = range.substringAfter("bytes=").split('-').map(String::toLongOrNull).let { it.getOrNull(0) to it.getOrNull(1) }
-    return if (start != null && end != null) "bytes $start-$end/${end + 1}" else "bounded range required"
 }
 
 internal class CancellableCalls(private val client: Call.Factory) : Call.Factory {
@@ -145,10 +103,6 @@ internal class AbandoningHttpDataSource(client: Call.Factory) : DataSource, Medi
     override fun getUri(): Uri? = upstream.uri
 
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
-
-    internal fun cancelActiveCall() {
-        call?.cancel()
-    }
 
     override fun close() {
         call?.cancel()

@@ -3,18 +3,15 @@
 package com.theoriacodex.app.viewer
 
 import android.net.Uri
-import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.HttpUtil
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.app.diagnostics.MediaTransport
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.IOException
-import java.io.InputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -28,11 +25,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import okhttp3.Call
-import okhttp3.Headers.Companion.toHeaders
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
 
 const val FIRST_SCREEN_PREFETCH_CARDS = 6
 internal const val FIRST_SCREEN_HEAD_BYTES = FEED_VIDEO_PREFETCH_BYTES
@@ -348,7 +342,6 @@ internal class InFlightVideoHead(
     val adoptedSignal: CompletableDeferred<Unit> = CompletableDeferred()
     private var state = State.UNADOPTED
     private var headersReady = false
-    private var adoptRejected = false
     private var eof = false
     private var failure: IOException? = null
     private var closedByAdopter = false
@@ -356,28 +349,26 @@ internal class InFlightVideoHead(
     private var status = 0
     private var headers: Map<String, List<String>> = emptyMap()
     private var finalUri: Uri? = null
-    private var contentLength = C.LENGTH_UNSET.toLong()
-    private var documentLength = C.LENGTH_UNSET.toLong()
-    private var transport: HttpTransport? = null
+    lateinit var range: VideoRange
+        private set
+    private var transport: MediaTransport? = null
     private val chunks = ArrayList<ByteChunk>()
     private var totalWritten = 0L
 
     @Volatile var job: Job? = null
     @Volatile private var call: Call? = null
 
-    val mediaProtocol: MediaProtocol? get() = transport?.protocol
+    val mediaProtocol: MediaProtocol? get() = transport?.mediaProtocol
     val openedConnection: Boolean get() = transport?.openedConnection != false
     val responseStatus: Int? get() = status.takeIf { it > 0 }
     val responseContentType: String? get() = headers.headerValue("Content-Type")
     val responseHeaders: Map<String, List<String>> get() = headers
     val uri: Uri? get() = finalUri
-    val length: Long get() = contentLength
-    val totalLength: Long get() = documentLength
     val isAdopted: Boolean get() = lock.withLock { state == State.ADOPTED }
 
     fun tryAdopt(): Boolean {
         val adopted = lock.withLock {
-            if (state != State.UNADOPTED || adoptRejected) return false
+            if (state != State.UNADOPTED) return false
             state = State.ADOPTED
             true
         }
@@ -438,7 +429,7 @@ internal class InFlightVideoHead(
     @Throws(IOException::class)
     fun awaitHeaders(): Boolean {
         lock.withLock {
-            while (!headersReady && !adoptRejected && failure == null && !eof && !closedByAdopter) {
+            while (!headersReady && failure == null && !eof && !closedByAdopter) {
                 try {
                     updated.await()
                 } catch (_: InterruptedException) {
@@ -447,7 +438,7 @@ internal class InFlightVideoHead(
                     throw InterruptedIOException()
                 }
             }
-            return headersReady && !adoptRejected && !closedByAdopter
+            return headersReady && !closedByAdopter
         }
     }
 
@@ -490,115 +481,37 @@ internal class InFlightVideoHead(
         cache: Cache,
         onPrefetched: (cacheKey: String) -> Unit,
     ): Boolean {
-        val observed = HttpTransport()
-        val activeCall = try {
-            client.newCall(buildHeadRequest(observed))
+        val source = ProgressiveVideoHttp(client, speculative = true) { active ->
+            lock.withLock {
+                call = active
+                !cancelledUnadopted && !closedByAdopter
+            }
+        }
+        val spec = DataSpec.Builder().setUri(request.location).setLength(maxBytes).setHttpRequestHeaders(request.headers).build()
+        try {
+            source.open(spec)
+            lock.withLock {
+                status = checkNotNull(source.responseStatus)
+                headers = source.responseHeaders
+                finalUri = source.uri
+                range = source.range
+                transport = source
+                headersReady = true
+                updated.signalAll()
+            }
+            val scratch = ByteArray(CHUNK_READ_BYTES)
+            while (!isStopped()) {
+                val count = source.read(scratch, 0, scratch.size)
+                if (count == C.RESULT_END_OF_INPUT) break
+                if (!appendBytes(scratch, count)) return false
+            }
         } catch (error: Throwable) {
             recordFailure(error)
             return false
+        } finally {
+            source.close()
         }
-        if (!attachCall(activeCall)) {
-            activeCall.cancel()
-            return false
-        }
-        val shouldCommit = executeHeadCall(activeCall, observed)
-        return if (shouldCommit) commitToCache(cache, onPrefetched) else false
-    }
-
-    private fun buildHeadRequest(observed: HttpTransport): Request = Request.Builder()
-        .url(request.location)
-        .headers(request.headers.toHeaders())
-        .header("Range", "bytes=0-${maxBytes - 1}")
-        .tag(HttpTransport::class.java, observed)
-        .tag(EarlyHeadCallTag::class.java, EarlyHeadCallTag)
-        .build()
-
-    private fun attachCall(activeCall: Call): Boolean = lock.withLock {
-        call = activeCall
-        !cancelledUnadopted && !closedByAdopter
-    }
-
-    private fun executeHeadCall(activeCall: Call, observed: HttpTransport): Boolean = try {
-        val completed = activeCall.execute().use { response -> readResponse(response, activeCall, observed) }
-        if (completed) transitionAfterDownload() else false
-    } catch (error: Throwable) {
-        activeCall.cancel()
-        recordFailure(error)
-        false
-    }
-
-    private fun readResponse(response: Response, activeCall: Call, observed: HttpTransport): Boolean {
-        if (!response.isSuccessful) {
-            throw IOException("Unexpected early head status ${response.code}")
-        }
-        val isFullResponse = response.code == HTTP_OK
-        val bodyLength = response.body.contentLength()
-        if (registerHeaders(response, observed, isFullResponse, bodyLength)) {
-            activeCall.cancel()
-            return false
-        }
-        return drainBody(response.body.byteStream(), activeCall, isFullResponse, bodyLength)
-    }
-
-    private fun registerHeaders(
-        response: Response,
-        observed: HttpTransport,
-        isFullResponse: Boolean,
-        bodyLength: Long,
-    ): Boolean {
-        val docLength = resolveDocumentLength(response, isFullResponse, bodyLength)
-        val unadoptable = isUnadoptable(isFullResponse, bodyLength, docLength)
-        val cappedLength = if (bodyLength >= 0L) minOf(bodyLength, maxBytes) else C.LENGTH_UNSET.toLong()
-        return lock.withLock {
-            status = response.code
-            headers = response.headers.toMultimap()
-            finalUri = response.request.url.toString().toUri()
-            contentLength = cappedLength
-            documentLength = docLength
-            transport = observed
-            if (unadoptable) adoptRejected = true else headersReady = true
-            updated.signalAll()
-            unadoptable && state == State.ADOPTED
-        }
-    }
-
-    private fun isUnadoptable(isFullResponse: Boolean, bodyLength: Long, docLength: Long): Boolean =
-        (isFullResponse && (bodyLength < 0L || bodyLength > maxBytes)) ||
-            (!isFullResponse && docLength == C.LENGTH_UNSET.toLong())
-
-    private fun resolveDocumentLength(response: Response, isFullResponse: Boolean, bodyLength: Long): Long =
-        if (isFullResponse) {
-            bodyLength.takeIf { it >= 0L } ?: C.LENGTH_UNSET.toLong()
-        } else {
-            HttpUtil.getDocumentSize(response.header("Content-Range"))
-        }
-
-    private fun drainBody(
-        stream: InputStream,
-        activeCall: Call,
-        isFullResponse: Boolean,
-        bodyLength: Long,
-    ): Boolean {
-        val scratch = ByteArray(CHUNK_READ_BYTES)
-        var remaining = maxBytes
-        while (remaining > 0L) {
-            if (isStopped()) {
-                activeCall.cancel()
-                return false
-            }
-            val want = minOf(scratch.size.toLong(), remaining).toInt()
-            val read = stream.read(scratch, 0, want)
-            if (read < 0) break
-            if (read > 0) {
-                if (!appendBytes(scratch, read)) {
-                    activeCall.cancel()
-                    return false
-                }
-                remaining -= read
-            }
-        }
-        if (remaining == 0L && hasUnreadTail(stream, isFullResponse, bodyLength)) activeCall.cancel()
-        return true
+        return transitionAfterDownload() && commitToCache(cache, onPrefetched)
     }
 
     private fun isStopped(): Boolean = lock.withLock { cancelledUnadopted || closedByAdopter }
@@ -620,9 +533,6 @@ internal class InFlightVideoHead(
         updated.signalAll()
         true
     }
-
-    private fun hasUnreadTail(stream: InputStream, isFullResponse: Boolean, bodyLength: Long): Boolean =
-        (isFullResponse && bodyLength != maxBytes) || stream.read() != -1
 
     private fun transitionAfterDownload(): Boolean = lock.withLock {
         eof = true
@@ -656,7 +566,7 @@ internal class InFlightVideoHead(
         val commitUri = finalUri ?: videoLocationToUri(request.location)
         val commitHeaders = headers
         if (total <= 0L) return false
-        val upstream = DataSource.Factory { MemoryHeadDataSource(snapshot, commitHeaders, commitUri, total) }
+        val upstream = DataSource.Factory { MemoryHeadDataSource(snapshot, commitHeaders, commitUri, total, range) }
         val source = videoCacheDataSourceFactory(
             cache = cache,
             upstream = upstream,
@@ -709,7 +619,10 @@ internal class InFlightVideoHead(
         private val headers: Map<String, List<String>>,
         private val sourceUri: Uri,
         private val total: Long,
-    ) : DataSource {
+        override val range: VideoRange,
+    ) : VideoChunkSource {
+        override val mediaProtocol: MediaProtocol? = null
+        override val openedConnection = false
         private var chunkIndex = 0
         private var chunkOffset = 0
         private var remaining = 0L
@@ -761,43 +674,42 @@ internal class InFlightVideoHead(
     private companion object {
         val EMPTY_CHUNK = ByteChunk(ByteArray(0), 0)
         const val CHUNK_READ_BYTES = 16 * 1024
-        const val HTTP_OK = 200
     }
 }
 
 internal class AdoptingHttpDataSourceFactory(
     private val earlyHeads: EarlyVideoHeads,
-    private val delegate: DataSource.Factory,
+    private val delegate: VideoChunkSource.Factory,
 ) : DataSource.Factory {
     override fun createDataSource(): DataSource = AdoptingHttpDataSource(earlyHeads, delegate.createDataSource())
 }
 
 private class AdoptingHttpDataSource(
     private val earlyHeads: EarlyVideoHeads,
-    private val delegate: DataSource,
-) : DataSource, MediaTransport {
+    private val delegate: VideoChunkSource,
+) : VideoChunkSource {
+    override val range: VideoRange get() = adopted?.range ?: delegate.range
     private val listeners = ArrayList<TransferListener>()
     private var adopted: InFlightVideoHead? = null
     private var adoptedSpec: DataSpec? = null
     private var cursor = InFlightVideoHead.Cursor()
     private var adoptedLimit = Long.MAX_VALUE
-    private var adoptedRead = 0L
     private var usingDelegate = false
 
     override val mediaProtocol: MediaProtocol?
-        get() = adopted?.mediaProtocol ?: (delegate as? MediaTransport)?.mediaProtocol
+        get() = adopted?.mediaProtocol ?: delegate.mediaProtocol
 
     override val openedConnection: Boolean
-        get() = adopted?.openedConnection ?: (delegate as? MediaTransport)?.openedConnection != false
+        get() = adopted?.openedConnection ?: delegate.openedConnection
 
     override val joinedInFlight: Boolean
         get() = adopted != null
 
     override val responseStatus: Int?
-        get() = adopted?.responseStatus ?: (delegate as? MediaTransport)?.responseStatus
+        get() = adopted?.responseStatus ?: delegate.responseStatus
 
     override val responseContentType: String?
-        get() = adopted?.responseContentType ?: (delegate as? MediaTransport)?.responseContentType
+        get() = adopted?.responseContentType ?: delegate.responseContentType
 
     override fun addTransferListener(transferListener: TransferListener) {
         if (transferListener !in listeners) listeners += transferListener
@@ -826,47 +738,25 @@ private class AdoptingHttpDataSource(
         adopted = candidate
         adoptedSpec = dataSpec
         cursor = InFlightVideoHead.Cursor()
-        adoptedRead = 0L
         adoptedLimit = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else Long.MAX_VALUE
         usingDelegate = false
         listeners.forEach { it.onTransferInitializing(this, dataSpec, true) }
         listeners.forEach { it.onTransferStart(this, dataSpec, true) }
-        val total = candidate.totalLength
-        return when {
-            total >= 0L && dataSpec.length != C.LENGTH_UNSET.toLong() -> minOf(total, dataSpec.length)
-            total >= 0L -> total
-            else -> C.LENGTH_UNSET.toLong()
-        }
+        return minOf(candidate.range.length, adoptedLimit)
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         val head = adopted ?: return delegate.read(buffer, offset, length)
         if (length == 0) return 0
-        val remaining = adoptedLimit - adoptedRead
+        val remaining = adoptedLimit - cursor.position
         if (remaining <= 0L) return C.RESULT_END_OF_INPUT
         val want = minOf(length.toLong(), remaining).toInt()
         val read = head.readAt(cursor, buffer, offset, want)
         if (read > 0) {
-            adoptedRead += read
             adoptedSpec?.let { spec -> listeners.forEach { it.onBytesTransferred(this, spec, true, read) } }
             return read
         }
-        return continuePastHead(head, buffer, offset, length)
-    }
-
-    private fun continuePastHead(head: InFlightVideoHead, buffer: ByteArray, offset: Int, length: Int): Int {
-        val spec = adoptedSpec ?: return C.RESULT_END_OF_INPUT
-        val total = head.totalLength
-        val reachedDocumentEnd = total >= 0L && adoptedRead >= total
-        val reachedSpecEnd = adoptedRead >= adoptedLimit
-        if (reachedDocumentEnd || reachedSpecEnd) return C.RESULT_END_OF_INPUT
-        adopted = null
-        adoptedSpec = null
-        head.closeByAdopter()
-        listeners.forEach { it.onTransferEnd(this, spec, true) }
-        usingDelegate = true
-        delegate.open(spec.subrange(adoptedRead))
-        return delegate.read(buffer, offset, length)
+        return C.RESULT_END_OF_INPUT
     }
 
     override fun getUri(): Uri? = adopted?.uri ?: delegate.uri

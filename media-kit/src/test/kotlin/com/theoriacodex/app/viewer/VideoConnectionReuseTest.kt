@@ -311,61 +311,27 @@ class VideoConnectionReuseTest {
     }
 
     @Test
-    fun `short 206 responses before document end fail instead of truncating cache length, and compressed or ambiguous framing skips idle drain (ADR 0270)`() {
-        val server = server(
-            mapOf(
-                "/short.mp4" to FixtureRoute.ShortPartial(largeClip, sliceBytes = 128 * 1024),
-                "/gzip.mp4" to FixtureRoute.CompressedPartial(largeClip.copyOf(256 * 1024)),
-            ),
-        )
-        val shortReq = VideoPlaybackRequest("${server.base}/short.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
-        val shortSource = infrastructure.playbackDataSourceFactory(shortReq, boundedLocks = true).createDataSource()
-        var failed = false
-        try {
-            shortSource.open(
-                DataSpec.Builder()
-                    .setUri(shortReq.location)
-                    .setKey(videoCacheKey(shortReq.location, shortReq.headers))
-                    .build(),
-            )
-        } catch (_: IOException) {
-            failed = true
-        } finally {
-            shortSource.close()
+    fun `a capped host fills each feed range without truncating the cache (ADR 0273)`() {
+        val cap = 131_071
+        val server = server(mapOf("/short.mp4" to FixtureRoute.ShortPartial(largeClip, sliceBytes = cap)))
+        val request = VideoPlaybackRequest("${server.base}/short.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
+        val factory = infrastructure.playbackDataSourceFactory(request, boundedLocks = true)
+        val spec = DataSpec.Builder().setUri(request.location).setKey(videoCacheKey(request.location, request.headers)).build()
+        fun read(): ByteArray {
+            val source = factory.createDataSource()
+            return try {
+                source.open(spec)
+                androidx.media3.datasource.DataSourceUtil.readToEnd(source)
+            } finally {
+                source.close()
+            }
         }
-        assertTrue("Short 206 before document end must throw IOException", failed)
-        assertEquals(0L, runBlocking { infrastructure.cachedBytes(shortReq.location, shortReq.headers) })
-
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 20L)
-        val factory = IdleCompletingHttpDataSourceFactory(videoHttpClient(OkHttpClient()), drainer)
-        val gzipSource = factory.createDataSource()
-        try {
-            gzipSource.open(spec("${server.base}/gzip.mp4", 0L, 256 * 1024L))
-            gzipSource.read(ByteArray(4096), 0, 4096)
-            Thread.sleep(60L)
-            assertEquals(0, drainer.activeSessionCount())
-        } finally {
-            gzipSource.close()
-            scope.cancel()
-        }
-
-        assertEquals(
-            C.LENGTH_UNSET.toLong(),
-            strictResponseBodyLength(mapOf("Transfer-Encoding" to listOf("chunked"), "Content-Length" to listOf("1024"))),
-        )
-        assertEquals(
-            C.LENGTH_UNSET.toLong(),
-            strictResponseBodyLength(mapOf("Content-Length" to listOf("1024", "2048"))),
-        )
-        assertEquals(
-            C.LENGTH_UNSET.toLong(),
-            strictResponseBodyLength(mapOf("Content-Encoding" to listOf("gzip"), "Content-Length" to listOf("1024"))),
-        )
-        assertEquals(
-            1024L,
-            strictResponseBodyLength(mapOf("Content-Encoding" to listOf("identity"), "Content-Length" to listOf("1024", "1024"))),
-        )
+        assertTrue(largeClip.contentEquals(read()))
+        val requests = server.requests.size
+        assertTrue(requests > 2)
+        assertTrue(server.ranges[1]?.startsWith("bytes=$cap-") == true)
+        assertTrue(largeClip.contentEquals(read()))
+        assertEquals(requests, server.requests.size)
     }
 
     @Test

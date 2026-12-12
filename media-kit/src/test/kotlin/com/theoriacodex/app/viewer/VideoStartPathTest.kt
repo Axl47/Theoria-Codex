@@ -156,10 +156,13 @@ class VideoStartPathTest {
             chain.proceed(chain.request().newBuilder().apply { STREAM_FIXTURE_HEADERS.forEach { (name, value) -> header(name, value) } }.build())
         }.build()
 
-        val code = fileTailOnly(keyRetry).newCall(Request.Builder().url(clip.location).header("Range", "bytes=${movie.size - 1}-${movie.size - 1}").build())
-            .execute().use { it.code }
-
-        assertEquals(206, code)
+        val source = ProgressiveVideoHttp(keyRetry, speculative = true)
+        try {
+            source.open(DataSpec.Builder().setUri(clip.location).setPosition(movie.size - 1L).setLength(1).build())
+            assertEquals(206, source.responseStatus)
+        } finally {
+            source.close()
+        }
     }
 
     @Test fun `two warm-ups of one origin in the same millisecond open one connection (ADR 0229)`() {

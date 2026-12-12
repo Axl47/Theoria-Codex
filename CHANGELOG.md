@@ -62,6 +62,8 @@
 
 ### Fixed
 
+- Feed videos could stop loading on sites that send a video in smaller pieces than requested.
+- A feed video could play corrupted frames if a site sent the wrong part of the file or replaced it during playback.
 - High-bitrate videos in the feed could pause repeatedly or stop playing altogether.
 - Play and More like this Codex on a Codex page act on the posts it shows: they are greyed out when its filters leave nothing, and play what is on screen even if the grid changed while the menu was open.
 - Finishing a chapter from one group no longer leaves another group's copy of the same chapter as next: Continue, the reader's next chapter, Next unread downloads and unread counts treat them as one chapter. New-chapter notices and auto-download still treat another group's copy as new.

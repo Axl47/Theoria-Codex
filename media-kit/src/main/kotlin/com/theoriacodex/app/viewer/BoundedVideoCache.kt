@@ -5,7 +5,6 @@ package com.theoriacodex.app.viewer
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.HttpUtil
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheSpan
@@ -16,6 +15,7 @@ import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
+import okhttp3.Headers.Companion.toHeaders
 
 internal const val VIDEO_CACHE_CHUNK_BYTES = 2L * 1024L * 1024L
 internal const val FEED_INITIAL_CACHE_CHUNK_BYTES = 1L * 1024L * 1024L
@@ -84,34 +84,109 @@ private fun Job.awaitWithin(timeoutMs: Long) {
 
 internal const val HAND_OVER_WAIT_MS = 1_000L
 
+private const val VIDEO_ETAG = "theoria-video-etag"
+
+internal class DeclaredLengthCache(private val cache: Cache) : Cache by cache {
+    override fun applyContentMetadataMutations(key: String, mutations: ContentMetadataMutations) {
+        val inferred = mutations.editedValues[ContentMetadata.KEY_CONTENT_LENGTH]
+        if (inferred == null || inferred == ContentMetadata.getContentLength(cache.getContentMetadata(key))) {
+            cache.applyContentMetadataMutations(key, mutations)
+        }
+    }
+}
+
+internal class VersionedVideoSource(private val source: DataSource, private val cache: Cache) : DataSource by source {
+    private var key: String? = null
+
+    override fun open(dataSpec: DataSpec): Long {
+        key = dataSpec.key ?: dataSpec.uri.toString()
+        return checked { source.open(dataSpec) }
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = checked { source.read(buffer, offset, length) }
+
+    override fun getResponseHeaders(): Map<String, List<String>> = source.responseHeaders
+
+    private inline fun <T> checked(block: () -> T): T = try {
+        block()
+    } catch (changed: VideoChangedException) {
+        source.close()
+        key?.let(cache::removeResource)
+        throw changed
+    }
+}
+
 internal class RangeRecordingDataSource(
     private val upstream: DataSource,
     private val cache: Cache,
 ) : DataSource by upstream {
+    private lateinit var spec: DataSpec
+    private var read = 0L
+    private var total = UNKNOWN_SIZE
+    private var partial = false
+    private var tag: String? = null
+
     override fun open(dataSpec: DataSpec): Long {
-        val opened = upstream.open(dataSpec)
-        val key = dataSpec.key
-        if (key != null && (dataSpec.position != 0L || dataSpec.length != LENGTH_UNSET)) {
-            record(key, HttpUtil.getDocumentSize(upstream.responseHeaders.headerValue("Content-Range")))
+        spec = dataSpec
+        read = 0L
+        val metadata = dataSpec.key?.let(cache::getContentMetadata)
+        total = metadata?.let(ContentMetadata::getContentLength) ?: UNKNOWN_SIZE
+        tag = metadata?.get(VIDEO_ETAG, "")?.takeIf(String::isNotEmpty)
+        openNext()
+        return when {
+            total == UNKNOWN_SIZE -> dataSpec.length
+            dataSpec.length == UNKNOWN_SIZE -> total - dataSpec.position
+            else -> minOf(dataSpec.length, total - dataSpec.position)
         }
-        return opened
+    }
+
+    private fun openNext() {
+        val next = spec.subrange(read)
+        val opened = upstream.open(tag?.let { next.withAdditionalHeaders(mapOf("If-Range" to it)) } ?: next)
+        val answer = (upstream as? VideoChunkSource)?.range ?: nonHttpRange(next, opened)
+        partial = answer.partial
+        if (answer.length != 0L && tag != null && tag != answer.etag ||
+            total != UNKNOWN_SIZE && answer.total != UNKNOWN_SIZE && total != answer.total
+        ) throw VideoChangedException()
+        val mutations = ContentMetadataMutations()
+        if (answer.total != UNKNOWN_SIZE && total == UNKNOWN_SIZE) {
+            total = answer.total
+            ContentMetadataMutations.setContentLength(mutations, total)
+        }
+        if (answer.etag != null && tag == null) {
+            tag = answer.etag
+            mutations.set(VIDEO_ETAG, answer.etag)
+        }
+        if (!partial && answer.length != 0L) mutations.set(RANGES_IGNORED_METADATA, 1L)
+        if (mutations.editedValues.isNotEmpty()) spec.key?.let { cache.applyContentMetadataMutations(it, mutations) }
+    }
+
+    private fun nonHttpRange(next: DataSpec, opened: Long): VideoRange {
+        val header = upstream.responseHeaders.headerValue("Content-Range")
+        if (header == null) {
+            val size = if (next.length == UNKNOWN_SIZE && opened >= 0) next.position + opened else UNKNOWN_SIZE
+            return VideoRange(opened, size, null, false)
+        }
+        return videoRange(next, 206, mapOf("Content-Range" to header).toHeaders())
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        while (true) {
+            val count = upstream.read(buffer, offset, length)
+            if (count != C.RESULT_END_OF_INPUT) {
+                read += count
+                return count
+            }
+            if (!partial || read == spec.length || spec.position + read == total) return C.RESULT_END_OF_INPUT
+            upstream.close()
+            openNext()
+        }
     }
 
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
-
-    private fun record(key: String, documentSize: Long) {
-        val metadata = cache.getContentMetadata(key)
-        val mutations = ContentMetadataMutations()
-        when {
-            documentSize == LENGTH_UNSET -> mutations.set(RANGES_IGNORED_METADATA, 1L)
-            ContentMetadata.getContentLength(metadata) != documentSize ->
-                ContentMetadataMutations.setContentLength(mutations, documentSize)
-            else -> return
-        }
-        cache.applyContentMetadataMutations(key, mutations)
-    }
 
     class Factory(private val upstream: DataSource.Factory, private val cache: Cache) : DataSource.Factory {
         override fun createDataSource(): DataSource = RangeRecordingDataSource(upstream.createDataSource(), cache)
