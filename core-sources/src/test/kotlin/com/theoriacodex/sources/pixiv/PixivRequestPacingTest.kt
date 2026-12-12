@@ -43,7 +43,6 @@ class PixivRequestPacingTest {
         val adapter = PixivSourceAdapter(
             httpClient = httpClient,
             credentialsProvider = credentials,
-            clock = { testScheduler.currentTime + 1_000_000L },
             minRequestIntervalMs = 10_000L,
             callContext = EmptyCoroutineContext,
         )

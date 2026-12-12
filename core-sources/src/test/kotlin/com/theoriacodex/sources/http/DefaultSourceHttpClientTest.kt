@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -478,6 +479,45 @@ class DefaultSourceHttpClientTest {
         }
 
         assertEquals(listOf<String?>("Platform/1.0", "Source/2.0", "Platform/1.0", "Platform/1.0"), seenAgents)
+    }
+
+    @Test
+    fun `a post is sent once on a bad gateway or a dropped connection while a get retries (ADR 0051)`() = runBlocking {
+        val hits = ConcurrentHashMap<String, Int>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                hits.merge("${exchange.requestMethod} ${exchange.requestURI.path}", 1) { seen, more -> seen + more }
+                exchange.requestBody.use { it.readBytes() }
+                if (exchange.requestURI.path.endsWith("/bad-gateway")) exchange.sendResponseHeaders(502, -1)
+                exchange.close()
+            }
+            start()
+        }
+        val base = "http://127.0.0.1:${server.address.port}"
+        suspend fun send(request: suspend DefaultSourceHttpClient.() -> Unit) = runCatching {
+            DefaultSourceHttpClient(maxRetries = 2, retryBaseDelayMs = 0L, okHttpClient = OkHttpClient()).request()
+        }
+        try {
+            for (outcome in listOf("bad-gateway", "dropped")) {
+                send { postForm("$base/form/$outcome", form = mapOf("code" to "single-use")) }
+                send { postJson("$base/json/$outcome", body = "{}") }
+                send { get("$base/get/$outcome") }
+            }
+        } finally {
+            server.stop(0)
+        }
+
+        assertEquals(
+            mapOf(
+                "POST /form/bad-gateway" to 1,
+                "POST /form/dropped" to 1,
+                "POST /json/bad-gateway" to 1,
+                "POST /json/dropped" to 1,
+                "GET /get/bad-gateway" to 3,
+                "GET /get/dropped" to 3,
+            ),
+            hits.toMap(),
+        )
     }
 
     private fun redirect(exchange: HttpExchange, location: String) {

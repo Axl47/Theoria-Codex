@@ -34,14 +34,13 @@ import com.theoriacodex.sources.common.isSuccessful
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.parseJsonObject
 import com.theoriacodex.sources.common.sourceCall
-import com.theoriacodex.sources.common.sourceNetworkFailure
+import com.theoriacodex.sources.common.sourceRequest
 import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.RequestPacer
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
-import java.io.IOException
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -77,9 +76,9 @@ class PixivSourceAdapter(
         animatedTerm = AnimatedSearchTerm(SearchTerm("うごイラ")),
     )
 
-    private val browsePacer = RequestPacer(minRequestIntervalMs, clock)
+    private val browsePacer = RequestPacer(minRequestIntervalMs)
 
-    private val durationPacer = RequestPacer(minRequestIntervalMs, clock)
+    private val durationPacer = RequestPacer(minRequestIntervalMs)
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = sourceCall(callContext) {
         val params = offsetPageParams(
@@ -276,10 +275,8 @@ class PixivSourceAdapter(
         query: Map<String, String>,
         tokens: PixivAuthTokens,
         failureLabel: String,
-    ): SourceHttpResponse = try {
+    ): SourceHttpResponse = sourceRequest(failureLabel) {
         httpClient.get(url = url, query = query, headers = authorizedHeaders(tokens.accessToken))
-    } catch (error: IOException) {
-        sourceNetworkFailure(failureLabel, error)
     }
 
     private fun authorizedHeaders(accessToken: String): Map<String, String> = mapOf(

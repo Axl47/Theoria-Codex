@@ -84,6 +84,7 @@ class CustomSiteHttpClient internal constructor(
             requestUrl = url,
             policy = retry ?: SourceRetryPolicy(maxRetries = 0),
             outages = outages,
+            idempotent = true,
             extraOutage = { response ->
                 HostOutageKind.CHALLENGE.takeIf { response.toTextResponse().isVerificationChallenge() }
             },

@@ -1,5 +1,7 @@
 package com.theoriacodex.sources.rule34
 
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -9,6 +11,7 @@ import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,6 +30,30 @@ class Rule34GenSourceAdapterTest {
         assertEquals(496 to 372, page.items.first().let { it.width to it.height })
         assertEquals(125_000L, page.items.first().durationMs)
         assertEquals("https://rule34gen.com/search/genshin/2/", page.nextPageToken)
+    }
+
+    @Test
+    fun `next page links stay on rule34gen over https and an off-site token is refused before any request (ADR 0268)`() = runTest {
+        suspend fun nextFrom(link: String): String? {
+            val html = SAMPLE_RULE34GEN_SEARCH_HTML.replace("data-block-next=\"https://rule34gen.com/search/genshin/2/\"", "data-block-next=\"$link\"")
+            val httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = html) }
+            return KvsVideoSourceAdapter(KvsVideoSite.RULE34GEN, httpClient = httpClient).search(sampleQuery(), pageToken = null).nextPageToken
+        }
+        val pageClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = SAMPLE_RULE34GEN_SEARCH_HTML) }
+        KvsVideoSourceAdapter(KvsVideoSite.RULE34GEN, httpClient = pageClient).search(sampleQuery(), pageToken = "http://rule34gen.com/search/genshin/3/")
+        val refusedClient = FakeHttpClient()
+        val refused = runCatching {
+            KvsVideoSourceAdapter(KvsVideoSite.RULE34GEN, httpClient = refusedClient).search(sampleQuery(), pageToken = "https://evil.example/search/genshin/2/")
+        }.exceptionOrNull()
+
+        assertEquals("https://rule34gen.com/search/genshin/2/", nextFrom("/search/genshin/2/"))
+        assertEquals("https://rule34gen.com/search/genshin/2/", nextFrom("http://rule34gen.com/search/genshin/2/"))
+        assertNull(nextFrom("https://evil.example/search/genshin/2/"))
+        assertNull(nextFrom("https://rule34gen.com.evil.example/search/genshin/2/"))
+        assertNull(nextFrom("//evil.example/search/genshin/2/"))
+        assertEquals("https://rule34gen.com/search/genshin/3/", pageClient.lastGet?.url)
+        assertEquals(SourceFailureReason.PARSE, (refused as? SourceAdapterException)?.reason)
+        assertNull(refusedClient.lastGet)
     }
 
     @Test

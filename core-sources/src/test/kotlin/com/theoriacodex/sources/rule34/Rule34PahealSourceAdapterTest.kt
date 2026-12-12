@@ -1,5 +1,7 @@
 package com.theoriacodex.sources.rule34
 
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -12,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +33,33 @@ class Rule34PahealSourceAdapterTest {
         assertEquals("7242058", page.items.first().id.sourcePostId)
         assertEquals("https://rule34.paheal.net/post/view/7242058", page.items.first().pageUrl)
         assertEquals("https://r34i.paheal-cdn.net/b9/68/b968fffb55cb42905b457b6f82a2c54a", page.items.first().full?.url)
+    }
+
+    @Test
+    fun `next links stay on paheal over https and an off-site token is refused before any request (ADR 0268)`() = runTest {
+        suspend fun nextFrom(link: String): List<String?> {
+            val rss = SAMPLE_PAHEAL_RSS.replace("href=\"/rss/images/genshin_impact/2\"", "href=\"$link\"")
+            val listing = SAMPLE_PAHEAL_LISTING_HTML.replace("</body>", "<section id=\"paginator\"><a href=\"$link\">Next</a></section></body>")
+            return listOf(rss to sampleQuery(), listing to sampleQuery(tags = emptyList())).map { (body, query) ->
+                val httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = body) }
+                Rule34PahealSourceAdapter(httpClient = httpClient).search(query, pageToken = null).nextPageToken
+            }
+        }
+        val pageClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = SAMPLE_PAHEAL_LISTING_HTML) }
+        Rule34PahealSourceAdapter(httpClient = pageClient).search(sampleQuery(), pageToken = "http://rule34.paheal.net/post/list/3")
+        val refusedClient = FakeHttpClient()
+        val refused = runCatching {
+            Rule34PahealSourceAdapter(httpClient = refusedClient).search(sampleQuery(), pageToken = "https://evil.example/post/list/3")
+        }.exceptionOrNull()
+
+        val second = "https://rule34.paheal.net/post/list/2"
+        assertEquals(listOf(second, second), nextFrom("/post/list/2"))
+        assertEquals(listOf(second, second), nextFrom("http://rule34.paheal.net/post/list/2"))
+        assertEquals(listOf(null, null), nextFrom("https://evil.example/post/list/2"))
+        assertEquals(listOf(null, null), nextFrom("https://rule34.paheal.net.evil.example/post/list/2"))
+        assertEquals("https://rule34.paheal.net/post/list/3", pageClient.lastGet?.url)
+        assertEquals(SourceFailureReason.PARSE, (refused as? SourceAdapterException)?.reason)
+        assertNull(refusedClient.lastGet)
     }
 
     @Test
