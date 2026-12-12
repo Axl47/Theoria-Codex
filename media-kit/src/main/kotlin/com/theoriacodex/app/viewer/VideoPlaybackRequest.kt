@@ -1,12 +1,15 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.media.feedPreviewMedia
+import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.media.playbackLocation
+import com.theoriacodex.app.media.postPlaybackMediaCandidate
 import com.theoriacodex.app.media.withVideoQuality
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.MediaTrack
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoQuality
 
@@ -49,6 +52,11 @@ fun ImageRef.feedPreviewPlayback(
     val selected = feedPreviewMedia(metered)
     val location = selected.playbackLocation() ?: return null
     return VideoPlaybackRequest(location, source.requestHeaders(), mime = feedPreviewMime(location, selected.mime))
+}
+
+fun Post.feedPreviewPlayback(metered: Boolean): VideoPlaybackRequest? {
+    if (isPixivUgoiraPost(this)) return null
+    return postPlaybackMediaCandidate(this)?.ref?.feedPreviewPlayback(id.source, metered)
 }
 
 fun ImageRef.viewerStream(streamLabel: String?): MediaStream? =

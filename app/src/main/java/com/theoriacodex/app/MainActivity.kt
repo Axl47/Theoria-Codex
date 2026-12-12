@@ -120,6 +120,8 @@ internal class IncomingDeliveries {
     }
 }
 
+internal fun Intent.hasIncomingPayload(): Boolean = isImageShare() || incomingPayloadUri() != null
+
 internal fun Intent.incomingPayloadUri(): Uri? {
     data?.let { return it }
     getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)?.let { return it }

@@ -1,9 +1,14 @@
 package com.theoriacodex.app
 
+import android.app.Activity
 import android.net.ConnectivityManager
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
 import com.theoriacodex.app.network.ConnectionMemory
 import com.theoriacodex.app.network.SharedPreferencesRecentHostStore
 import android.app.Application
+import java.util.concurrent.atomic.AtomicReference
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.ImageDecoderDecoder
@@ -105,8 +110,35 @@ class TheoriaApplication :
     internal var diagnosticReporter: DiagnosticReporter? = null
         private set
 
+    @Volatile
+    var createdAtElapsedMs: Long = 0L
+        private set
+
+    private val startupHostState = AtomicReference(StartupHostState.PENDING)
+    private val pendingStartupFeedPrefetch = AtomicReference<(() -> Unit)?>(null)
+
+    internal fun runWhenStartupFeedHostCreated(action: () -> Unit) {
+        when (startupHostState.get()) {
+            StartupHostState.FEED_HOST -> {
+                action()
+                return
+            }
+            StartupHostState.OTHER -> return
+            StartupHostState.PENDING -> {
+                pendingStartupFeedPrefetch.set(action)
+                when (startupHostState.get()) {
+                    StartupHostState.FEED_HOST -> pendingStartupFeedPrefetch.getAndSet(null)?.invoke()
+                    StartupHostState.OTHER -> pendingStartupFeedPrefetch.set(null)
+                    StartupHostState.PENDING -> Unit
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
+        createdAtElapsedMs = SystemClock.elapsedRealtime()
         super.onCreate()
+        registerStartupFeedHostCallbacks()
         if (getProcessName() == packageName) startDiagnostics()
         readiness = ApplicationDataReadiness(
             applicationScope = applicationScope,
@@ -126,6 +158,30 @@ class TheoriaApplication :
             processName = getProcessName(),
             start = ::startAppContainer,
         )
+    }
+
+    private fun registerStartupFeedHostCallbacks() {
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
+                val next = if (isStartupFeedHostActivity(activity, savedInstanceState)) {
+                    StartupHostState.FEED_HOST
+                } else {
+                    StartupHostState.OTHER
+                }
+                if (startupHostState.compareAndSet(StartupHostState.PENDING, next)) {
+                    val pending = pendingStartupFeedPrefetch.getAndSet(null)
+                    if (next == StartupHostState.FEED_HOST) pending?.invoke()
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
     }
 
     private fun startDiagnostics() {
@@ -188,6 +244,14 @@ class TheoriaApplication :
 
 private const val IMAGE_DISK_CACHE_DIRECTORY = "image_cache"
 private const val IMAGE_DISK_CACHE_MAX_BYTES = 512L * 1024L * 1024L
+
+private enum class StartupHostState { PENDING, FEED_HOST, OTHER }
+
+internal fun isStartupFeedHostActivity(activity: Activity, savedInstanceState: Bundle?): Boolean = when {
+    activity is MainActivity -> savedInstanceState != null || activity.intent?.hasIncomingPayload() != true
+    BuildConfig.DEBUG && activity.javaClass == ComponentActivity::class.java -> true
+    else -> false
+}
 
 internal fun shouldStartAppContainer(
     benchmarkFixturesEnabled: Boolean,

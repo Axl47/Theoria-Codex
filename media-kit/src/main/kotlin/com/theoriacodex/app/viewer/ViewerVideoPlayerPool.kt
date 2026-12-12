@@ -109,6 +109,7 @@ class ViewerVideoPlayerPool(
             resetForNextUse(lease.player)
         }
         slots.recycle(lease.slotLease, retainBinding = false)
+        infrastructure.onViewerStreamReleased(slots.activeResourceCount)
         publishCounters()
         scheduleCleanup()
     }

@@ -56,6 +56,7 @@
 - When a feed isn't scrolling, such as after opening the app, a tab or new results, its videos and animations start about a fifth of a second sooner, and the last one on screen about a third of a second sooner. While you scroll, they still wait until you settle.
 - Feed videos start sooner when you stop scrolling: once the videos on screen have loaded on fast Wi-Fi, the start of the next few videos in the direction you scroll downloads ahead, and newly visible cards attach and play as soon as the feed settles. Nothing downloads ahead on metered networks or while a fling is moving.
 - Videos in the feed and Viewer start sooner once their first bytes arrive.
+- On Wi-Fi, videos on the first screen of a restored Search feed start loading as the app opens, so their first frames appear sooner after a cold launch.
 
 ### Fixed
 
