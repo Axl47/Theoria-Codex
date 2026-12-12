@@ -53,11 +53,10 @@ internal const val VIDEO_PLAYBACK_CACHE_MAX_BYTES = 256L * 1024L * 1024L
 
 const val VIEWER_VIDEO_PREFETCH_BYTES = 4L * 1024L * 1024L
 internal const val FEED_PREVIEW_TARGET_BUFFER_BYTES = 1 * 1024 * 1024
-internal const val FEED_PREVIEW_MIN_BUFFER_MS = 1_000
 internal const val FEED_PREVIEW_MAX_BUFFER_MS = 12_000
 internal const val FEED_PREVIEW_PLAYBACK_BUFFER_MS = 750
 internal const val FEED_PREVIEW_REBUFFER_MS = 1_000
-private const val FEED_PREVIEW_PLAYBACK_BUFFER_US = FEED_PREVIEW_PLAYBACK_BUFFER_MS * 1_000L
+private const val FEED_LOAD_CHECK_INTERVAL_BYTES = 512 * 1024
 
 internal const val VIEWER_START_BUFFER_MS = 500
 
@@ -77,8 +76,8 @@ internal object VideoLoadControlFactory {
 
 private class FeedPreviewLoadControl : DefaultLoadControl(
     DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
-    FEED_PREVIEW_MIN_BUFFER_MS,
-    FEED_PREVIEW_MIN_BUFFER_MS,
+    FEED_PREVIEW_REBUFFER_MS,
+    FEED_PREVIEW_REBUFFER_MS,
     FEED_PREVIEW_MAX_BUFFER_MS,
     FEED_PREVIEW_MAX_BUFFER_MS,
     FEED_PREVIEW_PLAYBACK_BUFFER_MS,
@@ -86,15 +85,16 @@ private class FeedPreviewLoadControl : DefaultLoadControl(
     FEED_PREVIEW_REBUFFER_MS,
     FEED_PREVIEW_REBUFFER_MS,
     FEED_PREVIEW_TARGET_BUFFER_BYTES,
-    false,
-    false,
+    true,
+    true,
     0,
     false,
     emptyMap(),
 ) {
-    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
-        (parameters.playWhenReady || parameters.bufferedDurationUs < FEED_PREVIEW_PLAYBACK_BUFFER_US) &&
-            super.shouldContinueLoading(parameters)
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+        val loading = super.shouldContinueLoading(parameters)
+        return (parameters.playWhenReady && loading) || !shouldStartPlayback(parameters)
+    }
 }
 
 private class ViewerLoadControl : DefaultLoadControl(
@@ -190,7 +190,7 @@ class VideoPlaybackInfrastructure(
     )
     private val feedHttpFactory = AdoptingHttpDataSourceFactory(
         earlyHeads,
-        IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, FEED_INITIAL_CACHE_CHUNK_BYTES),
+        IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer),
     )
 
     private val lookahead = lazy {
@@ -275,7 +275,7 @@ class VideoPlaybackInfrastructure(
                 dataSourceFactory = dataSourceFactory,
                 audio = separateAudio,
                 subtitles = request.subtitles.filter { it.url.isNotBlank() },
-                continueLoadingCheckIntervalBytes = FEED_CONTINUATION_CACHE_CHUNK_BYTES.toInt().takeIf { boundedLocks },
+                continueLoadingCheckIntervalBytes = FEED_LOAD_CHECK_INTERVAL_BYTES.takeIf { boundedLocks },
             ),
             mediaItem = mediaItem,
         )
@@ -291,7 +291,7 @@ class VideoPlaybackInfrastructure(
             !boundedLocks -> sharedFactories.http
             idleDrainOwner != null -> AdoptingHttpDataSourceFactory(
                 earlyHeads,
-                IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, FEED_INITIAL_CACHE_CHUNK_BYTES, idleDrainOwner),
+                IdleCompletingHttpDataSourceFactory(videoClient, idleDrainer, owner = idleDrainOwner),
             )
             else -> feedHttpFactory
         }
@@ -300,7 +300,7 @@ class VideoPlaybackInfrastructure(
             videoCacheDataSourceFactory(
                 sharedFactories.cache,
                 upstream,
-                lockChunkBytes = FEED_CONTINUATION_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
+                lockChunkBytes = FEED_MAX_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
                 initialLockChunkBytes = FEED_INITIAL_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
                 handOver = { key ->
                     earlyHeads.committingJob(key)
