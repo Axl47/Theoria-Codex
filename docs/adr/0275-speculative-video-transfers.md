@@ -8,7 +8,7 @@ A feed can predict the first screen, place a card, anticipate a scroll and recei
 
 ## Decision
 
-One registry in the playback infrastructure reserves the original URL and request headers under the existing video cache key. It tracks open readers, one speculative operation and any paused response eligible to lend its socket. A head keeps its reservation through the local write and optional movie tail. Look-ahead continues writing partial spans directly. A drain can only borrow a paused reader. The six-card prediction limit never limits playback.
+One registry in the playback infrastructure reserves the original URL and request headers under the existing video cache key. It tracks open readers, one speculative operation and any paused response eligible to lend its socket. A head keeps its reservation through the local write and optional movie tail. Look-ahead continues writing partial spans directly. A drain can only borrow a paused reader. It delays the next look-ahead fetch until it returns the socket. It leaves the settled window and any fetch already in progress alone. The six-card prediction limit never limits playback.
 
 A grid publishes its visibility, placed cards and adjacent cards together under one token. The Viewer destination and any active Viewer player independently suspend feed work. A press captures its token before resolving quality, so an old press cannot restart on return. Viewer neighbours retain their own admission and byte budgets.
 
@@ -34,3 +34,4 @@ The separate head and job indexes, independent tail launch, look-ahead handover,
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoTransfersTest.kt`: `a refused head is cancelled before the replacement GET (ADR 0275)`, `expiry after headers is a load error and cannot splice a new body (ADR 0275)`, `a paused reader is revoked while the next read is blocked (ADR 0275)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/MediaNetworkMeteredTest.kt`: `video dispatch sees metered and lost networks before callbacks arrive (ADR 0275)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedVideoLookaheadTest.kt`: `a drain gates the next fetch without restarting the settled window (ADR 0275)`
