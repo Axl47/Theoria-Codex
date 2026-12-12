@@ -151,10 +151,9 @@ class SeriesDownloads(
         lock.withLock { load() }
         emitAll(
             combine(onDevice(id), queue, fetching) { downloaded, queued, current ->
-                downloaded.associateWith<String, ChapterDownload> { ChapterDownload.OnDevice } +
-                    queued.filter { it.series == id }.associate { chapter ->
-                        chapter.entry to ChapterDownload.Queued(current?.takeIf { it.first == chapter }?.second)
-                    }
+                queued.filter { it.series == id }.associate<QueuedChapter, String, ChapterDownload> { chapter ->
+                    chapter.entry to ChapterDownload.Queued(current?.takeIf { it.first == chapter }?.second)
+                } + downloaded.associateWith { ChapterDownload.OnDevice }
             },
         )
     }

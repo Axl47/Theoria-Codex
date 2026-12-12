@@ -61,6 +61,14 @@ class SeriesDownloadsTest {
         assertEquals(mapOf("/c2" to ChapterDownload.OnDevice), Harness(this).downloads.states(id).first())
     }
 
+    @Test fun `a chapter saved while its queue record stays reads as on the device, where the base showed it queued (ADR 0027)`() = runTest {
+        val harness = Harness(this)
+        harness.downloads.download(id, listOf("/c1"))
+        harness.store.saveChapter(id, "/c1")
+
+        assertEquals(mapOf("/c1" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
+    }
+
     @Test fun `the queue downloads in order, one chapter at a time`() = runTest {
         val harness = Harness(this)
         harness.downloads.download(id, listOf("/c1", "/c2", "/c3"))
