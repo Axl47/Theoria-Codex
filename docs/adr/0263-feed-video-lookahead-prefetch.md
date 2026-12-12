@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+[0273](0273-progressive-video-http.md) supersedes the progressive HTTP request and response rules below.
+
 ## Context
 
 A feed video card makes its first request only once it is on screen and active, so every start pays DNS, TCP, TLS and a first response before any video arrives: 420-1100 ms on the owner's phone, 55-65% of each recorded start. The Viewer avoids this for neighbouring pages by caching each neighbour's head and trailing movie box ([0229](0229-video-start-warm-up-tail-and-stand-in-hold.md)); the feed preloaded images for upcoming cards and nothing for videos.
@@ -34,7 +36,7 @@ The bench measures this with `feedScroll` and `feedScrollTrailingMoov` (`scripts
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/admission/MediaAdmission.kt`: `demand`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoConnectionWarmer.kt`: `warm`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/BoundedVideoCache.kt`: `YieldingCache`, `RangeHeldByAnotherWriter`, `HandOverCache`, `HAND_OVER_WAIT_MS`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt`: `rangeHonouringOnly`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ProgressiveVideoHttp.kt`: `ProgressiveVideoHttp`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaNetworkPolicy.kt`: `mediaNetworkMeteredChanges`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/NetworkMonitor.kt`: `meteredChanges`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/Mp4TrailingMovie.kt`: `cachedTrailingMovieSpan`

@@ -161,7 +161,8 @@ class FeedPrefetchedEnterBenchmarkTest {
                         while (!initialClips.all { watcher.firstFrames.containsKey(it) }) delay(POLL_MS)
                     }
                     check(enteringClips.none { activeAt.containsKey(it) }) { "Entering cards must start below the fold: $activeAt" }
-                    withTimeout(PREFETCH_WAIT_MS) {
+                    val dwellMs = arguments.getString("feedEnterDwellMs")?.toLong()
+                    if (dwellMs != null) delay(dwellMs) else withTimeout(PREFETCH_WAIT_MS) {
                         while (!enteringPosts.all { infrastructure.cachedBytes(checkNotNull(it.full?.url), headers) >= PREFETCH_READY_BYTES }) {
                             delay(POLL_MS)
                         }

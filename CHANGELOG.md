@@ -62,6 +62,8 @@
 
 ### Fixed
 
+- Feed videos could stop loading on sites that send a video in smaller pieces than requested.
+- A feed video could play corrupted frames if a site sent the wrong part of the file.
 - Reopening a filtered Search loads videos at your saved spot, including the page you last viewed in a gallery.
 - Opening a link or returning to another screen no longer starts downloading videos from your last Search.
 - High-bitrate videos in the feed could pause repeatedly or stop playing altogether.

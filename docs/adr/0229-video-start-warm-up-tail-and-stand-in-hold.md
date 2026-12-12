@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+[0273](0273-progressive-video-http.md) supersedes the progressive HTTP request and response rules below.
+
 ## Context
 
 OkHttp reuses a pooled connection only for a request whose address matches, and the address includes the protocol list. Video plays through `videoHttpClient`, which is HTTP/1.1 only (ADR 0118), so connections opened by `AppHttpClients.warmRecentHosts`, images or sources (HTTP/2 capable) are never reused for video, and every Viewer open paid a fresh TCP and TLS handshake. The Viewer also stops feed previews when it opens (ADR 0117), which cancels their calls and drops their connections.
@@ -32,7 +34,7 @@ The host tests' `mp4-fixture/trailing-moov.mov` is a 30 s 440 Hz sine as 8 kHz m
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoConnectionWarmer.kt`: `VideoConnectionWarmer`, `MAX_WARM_UPS_IN_FLIGHT`, `WARM_UP_REPEAT_MS`, `WARM_UP_DRAIN_LIMIT_BYTES`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `warm`, `prefetch`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt`: `fileTailOnly`, `CancellableCalls`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt`: `CancellableCalls`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/Mp4TrailingMovie.kt`: `mp4TrailingMovieStart`, `cachedTrailingMovieSpan`, `MP4_TRAILING_MOVIE_MAX_BYTES`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerOpenWarmup.kt`: `ViewerOpenWarmup`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/LazyMediaResolution.kt`: `listsStandInVideo`

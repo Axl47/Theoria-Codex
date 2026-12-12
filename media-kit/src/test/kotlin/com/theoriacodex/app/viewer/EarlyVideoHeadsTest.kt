@@ -52,6 +52,34 @@ class EarlyVideoHeadsTest {
     }
 
     @Test
+    fun `a complete 200 head needs no second request and sends the same headers as playback and lookahead (ADR 0273)`() {
+        val server = server(mapOf("/small.mp4" to FixtureRoute.NoRanges(movie)))
+        val request = VideoPlaybackRequest("${server.base}/small.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
+        infrastructure.prefetchFirstScreen(listOf(request))
+        until { cached(request) == movie.size.toLong() }
+        assertTrue(movie.contentEquals(readFullyThroughCache(request, boundedLocks = true)))
+        val received = server.receivedHeaders.single()
+        assertEquals("1", received["icy-metadata"])
+        assertEquals("identity", received["accept-encoding"])
+        assertTrue(movie.contentEquals(readFullyThroughCache(request.copy(location = request.location + "?play"), boundedLocks = true)))
+        runBlocking { infrastructure.prefetch(request.copy(location = request.location + "?look"), FIRST_SCREEN_HEAD_BYTES) }
+        assertEquals(listOf(received, received, received), server.receivedHeaders.toList())
+    }
+
+    @Test
+    fun `partial heads are reused without a validator (ADR 0273)`() {
+        val server = server(mapOf("/plain.mp4" to FixtureRoute.Body(multiChunkClip)))
+        val request = VideoPlaybackRequest("${server.base}/plain.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
+        infrastructure.prefetchFirstScreen(listOf(request))
+        until { server.requests.isNotEmpty() && infrastructure.activeEarlySpeculativeCount() == 0 }
+        runBlocking { infrastructure.prefetch(request, FIRST_SCREEN_HEAD_BYTES) }
+        assertEquals(FIRST_SCREEN_HEAD_BYTES, cached(request))
+        assertEquals(1, server.ranges.size)
+        assertTrue(multiChunkClip.contentEquals(readFullyThroughCache(request, boundedLocks = true)))
+        assertTrue(server.ranges[1]?.startsWith("bytes=$FIRST_SCREEN_HEAD_BYTES-") == true)
+    }
+
+    @Test
     fun `early first-screen head caches into shared cache and reuses its connection (ADR 0269)`() {
         val server = server(mapOf("/trailing.mov" to FixtureRoute.Body(movie)))
         val clip = VideoPlaybackRequest("${server.base}/trailing.mov", STREAM_FIXTURE_HEADERS, mime = "video/mp4")

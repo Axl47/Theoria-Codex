@@ -253,7 +253,7 @@ class FeedOpenVideoPrefetchTest {
             StandaloneDatabaseProvider(application),
         )
         val heads = EarlyVideoHeads(
-            client = rangeHonouringOnly(client),
+            client = client,
             cache = cache,
             scope = scope,
             allowSpeculative = { true },
