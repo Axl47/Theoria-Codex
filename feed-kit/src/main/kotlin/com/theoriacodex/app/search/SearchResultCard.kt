@@ -69,6 +69,7 @@ import com.theoriacodex.app.ui.components.LocalFeedViewport
 import com.theoriacodex.app.viewer.ViewerReturnShelfId
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.ui.components.FeedViewport
+import com.theoriacodex.app.ui.components.onPlacedStateChanged
 import com.theoriacodex.app.ui.components.rememberLifecycleStarted
 import com.theoriacodex.app.viewer.LocalViewerReturnGrid
 import com.theoriacodex.app.viewer.LocalViewerReturnShelf
@@ -163,7 +164,7 @@ fun SearchResultCard(
         .then(liftModifier)
     val content: @Composable () -> Unit = {
         SearchCardContent(
-            post, resolution, pixivUgoiraClient, playbackActive, acquiredDurationMs, showSourceBadge, metadataLabel,
+            post, resolution, pixivUgoiraClient, playbackActive, visibility.visible, acquiredDurationMs, showSourceBadge, metadataLabel,
             viewedMediaNumber, showWatchHistory, mediaAspectRatio, showTitle, liked, isNew, onToggleLike, resolvePostById,
             recoverPostMedia, refreshOnPreviewError, playbackDiagnosticsEnabled, onAuthoritativeDurationKnown,
             mediaGeometry, mediaTracking, autoplayProbe, bareMedia,
@@ -173,9 +174,11 @@ fun SearchResultCard(
 }
 
 private fun mediaVisibilityTracking(viewport: FeedViewport?, visibility: SearchCardVisibility): Modifier {
-    val inWindow = Modifier.onVisibilityChanged(minFractionVisible = 0f) { visible -> visibility.inWindow = visible }
-    if (viewport == null) return inWindow
-    return inWindow.onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewport.bounds) { visible -> visibility.inFeed = visible }
+    val placedAndWindow = Modifier
+        .onPlacedStateChanged(visibility.onPlacedChanged)
+        .onVisibilityChanged(minFractionVisible = 0f) { visible -> visibility.inWindow = visible }
+    if (viewport == null) return placedAndWindow
+    return placedAndWindow.onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewport.bounds) { visible -> visibility.inFeed = visible }
 }
 
 @Composable
@@ -204,15 +207,24 @@ private fun rememberViewerReturnTracking(
 @Stable
 private class SearchCardVisibility {
     var hasFeedViewport = false
+    var placed by mutableStateOf(false)
     var inFeed by mutableStateOf(false)
     var inWindow by mutableStateOf(false)
-    val visible: Boolean get() = (inFeed || !hasFeedViewport) && inWindow
+    val onPlacedChanged: (Boolean) -> Unit = { placed = it }
+    val visible: Boolean get() = placed && (inFeed || !hasFeedViewport) && inWindow
 }
 
 @Composable
 private fun rememberMediaVisibility(postId: PostId, hasFeedViewport: Boolean, onViewportChanged: (Boolean) -> Unit): SearchCardVisibility {
     val visibility = remember { SearchCardVisibility() }
     visibility.hasFeedViewport = hasFeedViewport
+    DisposableEffect(visibility) {
+        onDispose {
+            visibility.placed = false
+            visibility.inFeed = false
+            visibility.inWindow = false
+        }
+    }
     val visible = visibility.visible
     DisposableEffect(postId, visible) {
         if (!visible) return@DisposableEffect onDispose {}
@@ -339,6 +351,7 @@ private fun SearchCardContent(
     resolution: SearchCardResolution,
     pixivUgoiraClient: PixivUgoiraClient?,
     playbackActive: Boolean,
+    mediaVisible: Boolean,
     acquiredDurationMs: Long?,
     showSourceBadge: Boolean,
     metadataLabel: String?,
@@ -400,7 +413,7 @@ private fun SearchCardContent(
     ) {
         SearchCardMedia(
             effectivePost, watch.watchedPost, pixivUgoiraClient, title ?: effectivePost.id.sourcePostId, playbackActive,
-            videoRef, imageModel, imageDeliveryPlan.candidates.lastIndex, previewCandidate, progress, resolution,
+            mediaVisible, videoRef, imageModel, imageDeliveryPlan.candidates.lastIndex, previewCandidate, progress, resolution,
             resolvePostById, recoverPostMedia, refreshOnPreviewError, playbackDiagnosticsEnabled, onAuthoritativeDurationKnown,
             autoplayProbe, videoActivation,
         )
@@ -546,6 +559,7 @@ private fun SearchCardMedia(
     pixivUgoiraClient: PixivUgoiraClient?,
     description: String,
     playbackActive: Boolean,
+    mediaVisible: Boolean,
     videoRef: ImageRef?,
     imageModel: ImageRequest?,
     lastCandidateIndex: Int,
@@ -584,6 +598,7 @@ private fun SearchCardMedia(
             sourceKey = post.id.source,
             playbackDiagnosticsEnabled = playbackDiagnosticsEnabled,
             isActive = playbackActive,
+            keepLeaseWhileInactive = mediaVisible,
             autoplayProbe = autoplayProbe,
             cardActivation = videoActivation,
             previewModel = imageModel,

@@ -231,6 +231,19 @@ class MediaStartListenerTest {
         assertEquals(250L, record.event.loadedMs)
     }
 
+    @Test
+    fun `a follow-up demand without a debug ref keeps the earlier debug ref (ADR 0266)`() {
+        listener.onMediaItemTransition(at(1_000), MediaItem.fromUri("https://cdn.example/reused.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        player.noteMediaDemand(debug = { MediaDebugRef("media-bench", "entered-ui") })
+        player.noteMediaDemand(demandedAtMs = 980L)
+        listener.onRenderedFirstFrame(at(1_070), Any(), 1_070L)
+        listener.onPlaybackStateChanged(at(1_100), Player.STATE_IDLE)
+
+        val record = log.snapshot().single()
+        assertEquals(MediaDebugRef("media-bench", "entered-ui"), record.debug)
+        assertEquals(90L, record.event.firstFrameMs)
+    }
+
     private class Transport(override val mediaProtocol: MediaProtocol?, override val openedConnection: Boolean) : BaseDataSource(true), MediaTransport {
         override fun open(dataSpec: DataSpec) = 0L
 

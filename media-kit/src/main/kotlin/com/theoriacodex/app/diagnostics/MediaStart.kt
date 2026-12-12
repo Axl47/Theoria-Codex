@@ -83,11 +83,11 @@ class MediaStart(
         resolvedAtMs: Long? = null,
         kind: MediaKind = this.kind,
         path: MediaStartPath? = null,
-        debug: () -> MediaDebugRef? = this.debug,
+        debug: (() -> MediaDebugRef?)? = null,
     ) {
         if (finished) return
         this.kind = kind
-        this.debug = debug
+        debug?.let { this.debug = it }
         if (this.path == MediaStartPath.QUEUED) return
         atMs?.let { demandedAt = minOf(it, demandedAt) }
         resolvedAtMs?.let { resolvedAt = it }
