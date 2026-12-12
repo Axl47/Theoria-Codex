@@ -23,3 +23,9 @@ The acceptance run needs a device whose charging state the script can change. Ch
 ## Applies to
 
 - `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/VisionAcceptanceActivity.kt`: `VisionAcceptanceActivity`, `FIXTURES`, `MIN_DISTINCT_FRAMES`, `idle`, `stills`, `sample`, `forYou`, `hidden`
+
+## Guarded by
+
+- `scripts/tests/test_vision_fixtures.py`: `test_line_drawings_fill_three_quarters_of_the_library_and_the_untagged_candidate_adr_0206`
+- `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/VisionAcceptanceActivity.kt`: `private const val FIXTURES = 24`, `private const val MIN_DISTINCT_FRAMES = 4`
+- Left to prose: the phases' outcomes show only on an emulator whose charging and idleness `scripts/verify_vision_acceptance_device.sh` switches between launches, with videos it makes with ffmpeg and the model it serves from the host.

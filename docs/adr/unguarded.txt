@@ -22,7 +22,6 @@
 0131-viewer-return-scrolling.md
 0132-creator-page-seen-marks-and-account-header.md
 0133-for-you-lanes-and-deals.md
-0136-search-and-discover-test-timing.md
 0137-search-composer-sheet-and-bar-gestures.md
 0138-search-composer-tag-editing.md
 0139-search-live-run-and-settlement.md
@@ -68,12 +67,10 @@
 0196-source-health-and-browser-checks.md
 0197-viewer-launch-and-trail.md
 0198-library-picture-jobs.md
-0200-release-data-acceptance.md
 0201-retained-destination-state.md
 0202-route-screen-wiring-rules.md
 0203-triage-decks-seeded-from-the-grid.md
 0205-viewer-route-session-and-effects.md
-0206-vision-acceptance-phases.md
 0207-series-notifications.md
 0208-viewer-holds-back-while-closing.md
 0209-for-you-recent-skips.md

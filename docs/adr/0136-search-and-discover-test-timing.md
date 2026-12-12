@@ -29,3 +29,8 @@ These tests are deliberately slow-clock tests; replacing the helpers with advanc
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/CreatorOpeningWorkflowTest.kt`: `CreatorOpeningWorkflowTest`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/CreatorProfileCoordinatorTest.kt`: `CreatorProfileCoordinatorTest`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/CreatorRelatedPostsScreenTest.kt`: `CreatorRelatedPostsScreenTest`, `waitUntilSettled`
+
+## Guarded by
+
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/CreatorProfileCoordinator.kt`: `private val providerContext: CoroutineContext = Dispatchers.Default`
+- Left to prose: the other bullets are how the named tests reach the states they assert, which makes each test its own guard: advancing until idle runs a held request into its timeout or expires the Undo under test, and the Robolectric tests settle only through their stepped idling and window sizes, so breaking a rule fails the test rather than speeding it up. They govern test code only, leaving no production behaviour for another test to pin.
