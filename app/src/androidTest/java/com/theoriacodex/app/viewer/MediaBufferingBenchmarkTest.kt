@@ -473,6 +473,7 @@ class MediaBufferingBenchmarkTest {
                 .put("${prefix.replace("scroll", "scrolled")}_past_mb", megabytes(scrolledPast))
                 .put("${prefix}_back_playing_ms", backPlaying)
                 .put("${prefix}_connections", server.connectionCount())
+                .put("diagnostics", server.timelines(openedAt).put("scroll", scrolledAt - openedAt).put("entry", enteredAt - openedAt))
                 .put("${prefix}_session_mb", megabytes((clips + ahead).sumOf { end.path(it.toPath()).optLong("bytes") }))
                 .put("${prefix}_entered_prefetch_starts", enteredStarts.count { it.path == MediaStartPath.PREFETCH })
                 .put("${prefix}_entered_active_ttff_ms", median(enteredActiveFirstFrames))

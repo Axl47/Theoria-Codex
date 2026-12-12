@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -54,7 +55,7 @@ internal class VideoTransfers(
     private var covered = false
     private var viewerPlaying = false
     private var generation = Any()
-    private var draining = 0
+    private val drains = MutableStateFlow(0)
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -148,6 +149,7 @@ internal class VideoTransfers(
     }
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
+        if (reason == VideoDemand.LOOKAHEAD) drains.first { it == 0 }
         val work = synchronized(this) {
             if (reason == VideoDemand.LOOKAHEAD) {
                 if (request !in window.value.requests || !window.value.enabled) return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
@@ -286,17 +288,16 @@ internal class VideoTransfers(
 
     private fun publishWindow(blocked: Boolean = false) {
         val requests = current?.adjacent.orEmpty()
-        val enabled = feedOpen && !blocked && draining == 0
+        val enabled = feedOpen && !blocked
         if (window.value.enabled != enabled || window.value.requests != requests) window.value = Window(requests, enabled)
     }
 
     @Synchronized fun draining(start: Boolean) {
-        draining += if (start) 1 else -1
-        publishWindow()
+        drains.value += if (start) 1 else -1
     }
 
     @Synchronized fun activeSessionCount() = entries.values.count { it.idle != null }
-    @Synchronized fun drainingSessionCount() = draining
+    fun drainingSessionCount() = drains.value
     @Synchronized fun isAdopted(key: String) = entries[key]?.work?.head?.isAdopted == true
     @Synchronized fun activeSpeculativeCount() = entries.values.count { it.work != null }
 }

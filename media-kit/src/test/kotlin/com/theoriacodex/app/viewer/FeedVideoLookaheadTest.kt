@@ -83,6 +83,26 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
+    @Test fun `a drain gates the next fetch without restarting the settled window (ADR 0275)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.grid.adjacent(clips(1, 2))
+        advanceTimeBy(50)
+        feed.transfers.draining(true)
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
+        assertTrue(feed.started.isEmpty())
+        feed.transfers.draining(false)
+        runCurrent()
+        assertEquals(listOf("clip_1"), feed.started)
+        feed.transfers.draining(true)
+        runCurrent()
+        assertTrue(feed.cancelled.isEmpty())
+        feed.finish("clip_1")
+        assertEquals(listOf("clip_1"), feed.started)
+        feed.transfers.draining(false)
+        runCurrent()
+        assertEquals(listOf("clip_1", "clip_2"), feed.started)
+    }
+
     @Test fun `a metered network cancels the running fetch, and an unmetered one resumes it without a new window (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.grid.adjacent(clips(1, 2))
