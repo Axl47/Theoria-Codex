@@ -113,10 +113,11 @@ internal class SeriesReader(private val series: SeriesDependencies) {
     private fun posts(queryHash: String?, postId: PostId, lookUp: SeriesSource.(SeriesEntry) -> Flow<EntryMedia>): Flow<Post?> = flow {
         val id = checkNotNull(seriesIdOf(queryHash)) { "Not a series session" }
         val stored = checkNotNull(series.repository.series(id)) { "The series is not stored" }
-        val entry = checkNotNull(series.repository.listedEntry(id, postId.sourcePostId)) {
+        val address = postId.sourcePostId
+        val downloaded = series.downloads.chapter(id, address)?.media
+        val entry = checkNotNull(series.repository.listedEntry(id, address) ?: downloaded?.let { series.repository.storedEntry(id, address) }) {
             "This entry is no longer listed"
         }
-        val downloaded = series.downloads.chapter(id, entry.entry.address)?.media
         val kind = id.source.seriesKind
         val source = if (downloaded == null) source(id.source) else null
         if (source != null) series.log(if (kind == SeriesKind.ANIME) LOOKING_UP_EPISODE else LOOKING_UP_CHAPTER)

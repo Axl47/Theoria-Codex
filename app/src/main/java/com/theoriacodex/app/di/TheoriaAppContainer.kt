@@ -690,7 +690,6 @@ internal class DefaultTheoriaAppContainer(
         sourceReadiness.open()
         if (series != null) {
             durableStoreScope.launch {
-                File(appContext.noBackupFilesDir, "series_downloads").deleteRecursively()
                 runCatchingPreservingCancellation { ExtensionHost.deleteLegacyPreferences(appContext) }
                     .onFailure { Diagnostics.report("extensions", "Old extension data could not be removed", it) }
             }

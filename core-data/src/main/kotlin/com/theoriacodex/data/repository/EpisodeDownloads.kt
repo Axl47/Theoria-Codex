@@ -225,8 +225,10 @@ internal class EpisodeDownloads(
                 }
             }
             val refs = media + subtitleRefs
+            val post = request.post(refs)
+            if (!store.manifestFits(post, refs, request.owner)) throw NotDownloadable()
             spaceChecked(transport) {
-                store.save(request.post(refs), refs, request.owner, parallel = parallel) { ref, file -> checkNotNull(tasks[ref]).invoke(file) }
+                store.save(post, refs, request.owner, parallel = parallel) { ref, file -> checkNotNull(tasks[ref]).invoke(file) }
             }
         }
 
