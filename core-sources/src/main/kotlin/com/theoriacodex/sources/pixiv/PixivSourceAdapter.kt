@@ -77,9 +77,9 @@ class PixivSourceAdapter(
         animatedTerm = AnimatedSearchTerm(SearchTerm("うごイラ")),
     )
 
-    private val browsePacer = RequestPacer(minRequestIntervalMs, clock)
+    private val browsePacer = RequestPacer(minRequestIntervalMs)
 
-    private val durationPacer = RequestPacer(minRequestIntervalMs, clock)
+    private val durationPacer = RequestPacer(minRequestIntervalMs)
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = sourceCall(callContext) {
         val params = offsetPageParams(
