@@ -65,9 +65,9 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Extension choices and settings, installed APKs, the image key and the download queue are never backed up or
   transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md)
   [0061](../adr/0061-extension-preferences-storage.md)
-- Nothing loads at startup. A lookup loads only the source's recorded owner; only an unknown source loads every
-  extension that is on, an image lookup never does, and the offer changes only when a listing completes.
-  [0062](../adr/0062-extension-registry-loading.md)
+- Nothing loads at startup. A lookup loads only the source's recorded owner; only an unknown source, or one its
+  owner no longer offers, loads every extension that is on, an image lookup never does, and the offer changes only
+  when a listing completes. [0062](../adr/0062-extension-registry-loading.md)
 - Names under `extension-host/src/main/kotlin/eu/kanade/tachiyomi/` and the preference and Injekt stand-ins are fixed
   by extension binaries, and derived files keep their Mihon or Aniyomi attribution.
   [0056](../adr/0056-extension-binary-compatibility.md)
@@ -110,7 +110,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   follow; otherwise it is a baseline. A new address continues a dropped entry only when its release is unambiguous,
   and refreshes of one source store in fetch order.
   [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
-- Memos are stored as the source gave them, up to `MAX_MEMO_LENGTH`, and handed back; details and listings only add.
+- Memos are stored as the source gave them and handed back; one over `MAX_MEMO_LENGTH` is stored empty. A listing
+  without a memo keeps the stored one, an empty memo clears it, and details only add.
   [0064](../adr/0064-extension-source-state.md)
 - Other groups' copies of a manga chapter read as one chapter wherever chapters are listed (`readingChapters`), while
   each row keeps its own progress. [0253](../adr/0253-other-groups-copies-are-one-chapter.md)

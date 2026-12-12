@@ -93,7 +93,7 @@ Adding a custom site:
   identity encoding, cancellation disconnects off the caller's thread, and stray runtime exceptions become IO failures.
   [0051](../adr/0051-source-http-transport.md)
 - A 429 is never retried: it becomes a rate limit on the host and its subdomains, lifted only by time, during which
-  every call to it fails at once and no check or hidden browser runs.
+  every source call to it fails at once and no check or hidden browser runs; pictures the user opens still load.
   [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
 - One outage tracker and one set of challenge browsers serve the whole process, extensions and the app's own clients
   included, so every source shows and clears the same record. [0050](../adr/0050-source-host-outages-and-challenges.md)

@@ -70,8 +70,9 @@ read back, recovered and carried between installs.
   decoded value changes. Compare decoded values, never payload strings. [0016](../adr/0016-shared-post-storage.md)
 - `LocalPostPayloadCodec` requires an explicit schema version and a JSON identity that matches the row key, so a
   corrupt or future payload is never read as a missing post. [0016](../adr/0016-shared-post-storage.md)
-- Single-statement reads skip transactions, a write that changes nothing touches no row, and the library read
-  reruns only on membership writes. [0013](../adr/0013-room-read-paths-and-projections.md)
+- Single-statement reads skip transactions, a write that changes nothing touches no row (except a series listing
+  refresh, which upserts the series and every listed entry each time), and the library read reruns only on
+  membership writes. [0013](../adr/0013-room-read-paths-and-projections.md)
 
 ### Stored formats
 
@@ -101,8 +102,9 @@ read back, recovered and carried between installs.
   aside (`setAsideCorruptFile`) before the default replaces it. [0032](../adr/0032-datastore-open-and-recovery.md)
 - Memory holds what a later read of the file would produce, and an unchanged result writes nothing.
   [0032](../adr/0032-datastore-open-and-recovery.md)
-- `AtomicJsonFileStore` syncs each temporary file before the rename replaces the live one; only an intent
-  (`AtomicJsonFileStore.writeIntent`) also syncs its directory. [0032](../adr/0032-datastore-open-and-recovery.md)
+- `AtomicJsonFileStore` syncs each temporary file before the rename replaces the live one, then syncs the directory
+  where the filesystem allows; only an intent (`AtomicJsonFileStore.writeIntent`) requires that directory sync, so
+  only an intent's rename is promised to survive a power loss. [0032](../adr/0032-datastore-open-and-recovery.md)
 - A DataStore opens and closes only through `withDataStoreScope` or `newDataStoreScope`, and closing waits until
   DataStore has released the file. [0032](../adr/0032-datastore-open-and-recovery.md)
 - Reading positions and gallery reading modes refuse any version but 1 and skip one unreadable entry; a cached first
@@ -133,9 +135,10 @@ read back, recovered and carried between installs.
   An advisory field, whose loss on an older build is only cosmetic, does not raise the version.
   [0024](../adr/0024-profile-backup-format.md)
 - Credentials and extension trust never enter a backup, and the previous release reads every backup this build
-  writes. [0024](../adr/0024-profile-backup-format.md)
-- Restore only adds: it merges by the backup's own identities, existing values win, and nothing on the device is
-  deleted. [0025](../adr/0025-profile-backup-restore.md)
+  writes at a version that release knows. [0024](../adr/0024-profile-backup-format.md)
+- Restore only adds: it merges by the backup's own identities and deletes nothing on the device. Existing settings
+  win, but a newer Recents entry or reading position, an imported pin with the same id, and imported preferences
+  (when asked) replace the device's. [0025](../adr/0025-profile-backup-restore.md)
 - The restore journal is written only after the checks recovery would also pass, and startup finishes a pending one
   before routes open. [0025](../adr/0025-profile-backup-restore.md)
 - The daily backup writes a part file, reads it back, then renames it; pruning removes only complete files it named,

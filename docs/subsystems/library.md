@@ -118,8 +118,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   are never promoted into them. [0152](../adr/0152-live-saved-collections.md)
 - Saved-search loads never write Search, Recents, statistics or recommendation seeds (`SavedSearchFeedLoader`).
   [0152](../adr/0152-live-saved-collections.md)
-- A failed refresh keeps the last good pages, and only a finished pull refresh scrolls to the newest posts.
-  [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
+- A failed refresh keeps the last good pages; any finished reload, never a first load or load-more, scrolls to
+  the newest posts. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
 - Editing a saved search updates it in place, refuses a search that replays as another pin, and starts its new posts
   over. [0218](../adr/0218-editing-saved-searches.md)
 - Retired For You searches convert to ordinary source searches and never displace existing ones.

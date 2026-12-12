@@ -43,10 +43,12 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Delivery plans, media kind and quality decide from what the media offers, never from source names; the only source
   exceptions are Pixiv cards starting from the medium rendition and sources that keep cards on the preview.
   [0074](../adr/0074-media-quality-and-kind.md) [0105](../adr/0105-feed-media-delivery.md)
-- A card paints its preview first and steps up only to the largest downscaled rendition; originals are failure
-  fallbacks, and a static sample never replaces a playing animation. [0105](../adr/0105-feed-media-delivery.md)
-- Media code reads the metered state `NetworkMonitor` keeps instead of asking the system. On a metered network feed
-  previews play the Data saver rendition, and warm-ups and the feed look-ahead do not run.
+- A card paints its preview first and steps up only to the largest downscaled rendition, or to an original the post
+  says is small when none is lighter; other originals are failure fallbacks, and a static sample never replaces a
+  playing animation. [0105](../adr/0105-feed-media-delivery.md)
+- Playback and prefetch read the metered state `NetworkMonitor` keeps instead of asking the system (animation export
+  alone reads a live snapshot, since it enforces download settings). On a metered network feed previews play the
+  Data saver rendition, and warm-ups and the feed look-ahead do not run.
   [0074](../adr/0074-media-quality-and-kind.md) [0102](../adr/0102-app-http-clients.md)
   [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md) [0263](../adr/0263-feed-video-lookahead-prefetch.md)
 - Every client derives from `AppHttpClients`, sharing one pool, cookie jar and address lookup; only a fixed list of

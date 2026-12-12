@@ -114,7 +114,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 ### Undo
 
-- Anything that deletes data hides it at once through `DeferredRemovals` and deletes it when its lifetime ends,
+- A deletion that waits for its Undo hides at once through `DeferredRemovals` and deletes when its lifetime ends,
   so Undo is an un-hide and process death deletes nothing. [0100](../adr/0100-undo-offers-and-deferred-removals.md)
 - One `UndoSlot` per Activity holds at most one `UndoOffer`; a newer offer expires the old one, so
   `UndoOffer.onExpire` does no real work. [0100](../adr/0100-undo-offers-and-deferred-removals.md)
@@ -150,7 +150,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   idling. [0210](../adr/0210-host-test-compose-waits.md)
 - Device, live and benchmark lanes use isolated packages and fixture providers, report text only, and reach live
   sites only on an explicit opt-in. [0185](../adr/0185-device-and-live-test-rules.md)
-- Benchmark journeys drive the real UI and judge playback from sampled pixels, never player state.
+- Benchmark journeys drive the real UI; the five-feed journeys judge playback from sampled pixels, while the
+  Search autoplay and Viewer benchmarks still read the player's Playing description.
   [0199](../adr/0199-macrobenchmark-journeys.md)
 - Every live record is linked from the subsystem doc whose rule it supports, and every doc keeps the `HEADINGS`
   sections, stays within `MAX_LINES` and maps only code that exists. [0268](../adr/0268-living-subsystem-docs.md)

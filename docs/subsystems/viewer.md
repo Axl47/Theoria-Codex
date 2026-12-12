@@ -67,8 +67,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   chapter; Vertical needs still pages (`readingModeOf`). [0173](../adr/0173-viewer-reading-modes-and-navigation.md)
 - One predicate decides whether a post has an overview (`viewerOverviewAvailable`), for dock and reducer alike.
   [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
-- The strip and the page scrubber move as one eased motion, and scrub previews load only once the finger rests.
-  [0172](../adr/0172-viewer-page-strip-and-scrubber.md)
+- A change of post eases the strip's slot widths and centering together; the page scrubber turns the page once,
+  on release, and loads previews only once the finger rests. [0172](../adr/0172-viewer-page-strip-and-scrubber.md)
 
 ### Chrome
 

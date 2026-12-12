@@ -72,8 +72,9 @@ compare and describe saved pictures.
 - A tag is proven on raw counts only. Recency (a 60-day half-life) reorders interests but never makes a proven one
   unproven, and with fully dated evidence a tag's score never rises as that evidence ages.
   [0087](../adr/0087-tag-affinity-scoring.md) [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- Universal tags, tags about text on the image and tags about the file are never offered as interests unless the
-  profile chose them. [0072](../adr/0072-image-text-and-file-tags.md) [0087](../adr/0087-tag-affinity-scoring.md)
+- Universal tags are never offered as interests, even when chosen; tags about text on the image or about the file
+  are offered only when the profile chose them.
+  [0072](../adr/0072-image-text-and-file-tags.md) [0087](../adr/0087-tag-affinity-scoring.md)
 - Interests are weighed once per source; once a source has history, a candidate leads a lane only when proven there
   or on a source sharing its vocabulary, and tags that keep appearing together stay one interest.
   [0071](../adr/0071-for-you-interest-picking.md)
@@ -87,7 +88,7 @@ compare and describe saved pictures.
 - Steering lives in memory and follows this session's swipes only. Show less is the one lasting weight: per profile,
   it changes only the weights of deals still to come. [0070](../adr/0070-for-you-deck-steering.md)
   [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- Only a change of profile, source, sort, media choice or runnable sources starts a fresh Mix; a hidden-tag change
+- A change of profile, source, sort, media choice or runnable sources starts a fresh Mix; a hidden-tag change
   prunes or restores lanes and keeps the levels and Undo. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - A plan is installed only if it was computed from the current `PlanInputs`.
   [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
@@ -151,8 +152,8 @@ compare and describe saved pictures.
 
 - Likeness is the cosine of stored vectors from the current, ready model only; a model that changes during a scan
   fails the call. [0245](../adr/0245-library-likeness.md)
-- Only a hash-close look-alike counts as a copy, and Codex cleaning never removes a post on likeness.
-  [0245](../adr/0245-library-likeness.md)
+- A near copy needs the near-copy likeness and, when both posts have a hash, a close hash; Codex cleaning never
+  removes a post on likeness and never names a post without a hash. [0245](../adr/0245-library-likeness.md)
 - Likeness reads the Library of the scope its caller passes, never the profile active during the scan.
   [0245](../adr/0245-library-likeness.md)
 - Picture hashes match Python's imagehash, and flat pictures get none. [0075](../adr/0075-perceptual-hash.md)
