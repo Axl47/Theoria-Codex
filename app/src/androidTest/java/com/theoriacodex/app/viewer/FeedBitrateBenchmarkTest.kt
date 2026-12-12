@@ -123,6 +123,7 @@ class FeedBitrateBenchmarkTest {
                 scenario.onActivity {
                     windowEnd = android.os.SystemClock.elapsedRealtime()
                     stoppedAtEnd = watcher.stoppedPlayers()
+                    watcher.dumpStates(cell)
                 }
             } finally {
                 scenario.onActivity {
@@ -201,6 +202,18 @@ private class BitrateWatcher(private val runTag: String) : Choreographer.FrameCa
             .map { it.currentMediaItem?.localConfiguration?.uri?.query.toString() }
     }
 
+    fun dumpStates(cell: String) = synchronized(tracks) {
+        tracks.keys.forEach { p ->
+            android.util.Log.w(
+                "BitrateBench",
+                "end $cell ${p.currentMediaItem?.localConfiguration?.uri?.query?.substringBefore('&')} state=${p.playbackState} " +
+                    "pwr=${p.playWhenReady} suppress=${p.playbackSuppressionReason} loading=${p.isLoading} pos=${p.currentPosition} " +
+                    "buf=${p.bufferedPosition} total=${p.totalBufferedDuration} err=${p.playerError?.errorCodeName}",
+                p.playerError,
+            )
+        }
+    }
+
     fun stats(windowEnd: Long): List<Stats> = synchronized(tracks) {
         tracks.values.map { track ->
             val open = if (track.stallStartedAt >= 0) (windowEnd - track.stallStartedAt).coerceAtLeast(0L) else 0L
@@ -225,7 +238,32 @@ private class BitrateWatcher(private val runTag: String) : Choreographer.FrameCa
                 synchronized(tracks) { if (track.firstFrameAt < 0) track.firstFrameAt = eventTime.realtimeMs }
             }
 
+            override fun onPlayerError(eventTime: EventTime, error: androidx.media3.common.PlaybackException) {
+                android.util.Log.w("BitrateBench", "playerError ${tag()} at=${eventTime.realtimeMs} code=${error.errorCodeName} pos=${player.currentPosition} buf=${player.bufferedPosition}", error)
+            }
+
+            override fun onLoadError(
+                eventTime: EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                error: java.io.IOException,
+                wasCanceled: Boolean,
+            ) {
+                android.util.Log.w("BitrateBench", "loadError ${tag()} at=${eventTime.realtimeMs} spec=${loadEventInfo.dataSpec} bytes=${loadEventInfo.bytesLoaded} canceled=$wasCanceled", error)
+            }
+
+            override fun onIsLoadingChanged(eventTime: EventTime, isLoading: Boolean) {
+                android.util.Log.d("BitrateBench", "loading ${tag()} at=${eventTime.realtimeMs} $isLoading buf=${player.bufferedPosition} pos=${player.currentPosition}")
+            }
+
+            override fun onPlayWhenReadyChanged(eventTime: EventTime, playWhenReady: Boolean, reason: Int) {
+                android.util.Log.w("BitrateBench", "pwr ${tag()} at=${eventTime.realtimeMs} $playWhenReady reason=$reason")
+            }
+
+            private fun tag() = player.currentMediaItem?.localConfiguration?.uri?.query?.substringBefore('&')
+
             override fun onPlaybackStateChanged(eventTime: EventTime, state: Int) {
+                android.util.Log.w("BitrateBench", "state ${tag()} at=${eventTime.realtimeMs} $state pos=${player.currentPosition} buf=${player.bufferedPosition}")
                 synchronized(tracks) {
                     if (track.firstFrameAt < 0) return
                     if (state == Player.STATE_BUFFERING && track.stallStartedAt < 0) {
