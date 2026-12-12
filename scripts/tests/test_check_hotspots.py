@@ -103,6 +103,17 @@ class HotspotGateTest(unittest.TestCase):
         self.write_lines(shared, 7)
         self.assertIn("oversized test file", "\n".join(self.audit()["errors"]))
 
+    def test_variant_test_sources_are_tests(self) -> None:
+        for source_set in ("testDebug", "testFixtures", "androidTestDebug"):
+            with self.subTest(source_set=source_set):
+                variant = self.module / f"src/{source_set}/kotlin/VariantTest.kt"
+                variant.parent.mkdir(parents=True)
+                self.write_lines(variant, 6)
+                self.assertEqual("passed", self.audit()["status"])
+                self.write_lines(variant, 7)
+                self.assertIn("oversized test file", "\n".join(self.audit()["errors"]))
+                variant.unlink()
+
     def test_non_test_source_sets_are_production(self) -> None:
         benchmark_source = self.module / "src/benchmarkRelease/kotlin/Fixture.kt"
         benchmark_source.parent.mkdir(parents=True)

@@ -237,6 +237,12 @@ def main_sources(files: dict[str, str]):
             yield
 
 
+def rewrite(relative: str, text: str) -> None:
+    """Replaces a file inside main_sources; shipped sources are read once per root, so the cache is dropped too."""
+    (check_architecture.ROOT / relative).write_text(text, encoding="utf-8")
+    check_architecture.shipped_sources_under.cache_clear()
+
+
 class DiagnosticsRulesTest(unittest.TestCase):
     def test_reports_a_manifest_that_asks_to_read_other_apps_logs_adr_0103(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -388,20 +394,17 @@ class VisionCommitRuleTest(unittest.TestCase):
                 ],
                 [failure.split(" ", 1)[0] for failure in failures],
             )
-            (check_architecture.ROOT / check_architecture.VISION_PROPAGATORS[1]).write_text(
-                "@OptIn(VisionCommit::class)\nclass RoomVisualSignatureRepository\n", encoding="utf-8",
-            )
+            rewrite(check_architecture.VISION_PROPAGATORS[1], "@OptIn(VisionCommit::class)\nclass RoomVisualSignatureRepository\n")
             self.assertIn(
                 check_architecture.VISION_PROPAGATORS[1],
                 [failure.split(" ", 1)[0] for failure in check_architecture.vision_results_are_written_under_commits()],
             )
-            tagger = check_architecture.ROOT / check_architecture.VISION_WRITERS[0]
             for wide in (
                 "@OptIn(ExperimentalCoroutinesApi::class, VisionCommit::class)\nclass PictureTagger\n",
                 "@OptIn(VisionCommit::class)\n@Suppress(\"x\")\ninternal class PictureTagger\n",
                 "@file:OptIn(com.theoriacodex.data.repository.VisionCommit::class)\npackage x\n",
             ):
-                tagger.write_text(wide, encoding="utf-8")
+                rewrite(check_architecture.VISION_WRITERS[0], wide)
                 self.assertIn(
                     check_architecture.VISION_WRITERS[0],
                     [failure.split(" ", 1)[0] for failure in check_architecture.vision_results_are_written_under_commits()],

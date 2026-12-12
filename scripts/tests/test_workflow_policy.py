@@ -23,6 +23,21 @@ def gradle_steps(text: str) -> list[list[str]]:
     return [[line.strip() for line in block.splitlines() if not line.strip().startswith("#")] for block in blocks]
 
 
+def job_keys(text: str) -> dict[str, set[str]]:
+    """Each job's own keys: the two-space-indented names under the top-level `jobs:` and the keys four spaces in."""
+    jobs: dict[str, set[str]] = {}
+    keys: set[str] | None = None
+    in_jobs = False
+    for line in text.splitlines():
+        if re.match(r"[^\s#]", line):
+            in_jobs, keys = line.startswith("jobs:"), None
+        elif in_jobs and (job := re.match(r"  ([\w-]+):\s*$", line)):
+            keys = jobs.setdefault(job.group(1), set())
+        elif keys is not None and (key := re.match(r"    ([\w-]+):", line)):
+            keys.add(key.group(1))
+    return jobs
+
+
 class WorkflowPolicyTest(unittest.TestCase):
     def test_actions_outside_github_are_pinned_to_a_commit_with_its_version(self) -> None:
         checked = 0
@@ -35,6 +50,15 @@ class WorkflowPolicyTest(unittest.TestCase):
                     self.assertRegex(action, PINNED)
                     self.assertRegex(rest, VERSION_COMMENT)
         self.assertGreater(checked, 0)
+
+    def test_every_job_that_runs_steps_sets_a_timeout(self) -> None:
+        for name, text in workflows():
+            jobs = job_keys(text)
+            self.assertTrue(jobs, name)
+            for job, keys in jobs.items():
+                if "uses" not in keys:
+                    with self.subTest(workflow=name, job=job):
+                        self.assertIn("timeout-minutes", keys)
 
     def test_only_pushes_to_main_write_the_gradle_cache(self) -> None:
         for name, text in workflows():

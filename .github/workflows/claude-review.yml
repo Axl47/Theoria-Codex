@@ -138,11 +138,12 @@ jobs:
             exit 0
           fi
 
-          # Count today's review comments (local midnight) to enforce the daily cap.
+          # Count today's review comments (local midnight) to enforce the daily cap. The comments are fetched on
+          # their own so a failed API call fails this step, instead of counting zero and skipping the cap.
           since=$(date -u -d "$(TZ="$CAP_TIMEZONE" date +%Y-%m-%dT00:00:00%:z)" +%Y-%m-%dT%H:%M:%SZ)
-          today=$(gh api --paginate "repos/$REPO/issues/comments?since=$since&per_page=100" \
-            --jq ".[] | select(.created_at >= \"$since\" and .user.login == \"github-actions[bot]\") | .body" |
-            grep -cF "$REVIEW_MARKER" || true)
+          bodies=$(gh api --paginate "repos/$REPO/issues/comments?since=$since&per_page=100" \
+            --jq ".[] | select(.created_at >= \"$since\" and .user.login == \"github-actions[bot]\") | .body")
+          today=$(grep -cF "$REVIEW_MARKER" <<< "$bodies" || true)
           if (( today >= DAILY_REVIEW_CAP )); then
             echo "review=false" >> "$GITHUB_OUTPUT"
             echo "#$PR skipped: $today reviews already today, the daily cap is $DAILY_REVIEW_CAP." >> "$GITHUB_STEP_SUMMARY"
