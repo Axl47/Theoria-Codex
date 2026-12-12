@@ -1,3 +1,10 @@
 theoria:
   CancellationCatchRule:
     active: false
+  CancellationRethrownFirstRule:
+    active: false
+  GenericCatchInSuspendFunRule:
+    active: false
+    aliases: ['SuspendFunSwallowedCancellation']
+  NoNonNullAssertionRule:
+    active: false

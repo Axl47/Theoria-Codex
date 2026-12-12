@@ -1,11 +1,11 @@
 package com.theoriacodex.sources.hitomi
 
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.media.mimeFromFileExt
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -92,11 +92,13 @@ class HitomiMediaUrlResolver(
                 )
             }
 
+            var finished = false
             try {
-                fetchAndCacheConfiguration()
-            } catch (error: CancellationException) {
-                refreshedFailureVersions.remove(normalizedFailedVersion)
-                throw error
+                runCatchingPreservingCancellation { fetchAndCacheConfiguration() }
+                    .also { finished = true }
+                    .getOrThrow()
+            } finally {
+                if (!finished) refreshedFailureVersions.remove(normalizedFailedVersion)
             }
         }
         return buildCandidates(file, configuration)
