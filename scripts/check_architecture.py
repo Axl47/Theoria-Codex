@@ -2,6 +2,7 @@
 import functools
 import ipaddress
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ElementTree
@@ -116,12 +117,18 @@ def function_body(code: str, signature: str) -> tuple[int, int]:
     return start, end.start() if end else len(code)
 
 
-def shipped_sources() -> list[tuple[str, str]]:
-    return [
-        (relative(path), without_strings_and_comments(path.read_text(encoding="utf-8"), kotlin=path.suffix == ".kt"))
+def shipped_sources() -> tuple[tuple[str, str], ...]:
+    return shipped_sources_under(ROOT)
+
+
+# Keyed on the root so a test's temporary ROOT never reads another root's sources; one run reads each file once.
+@functools.cache
+def shipped_sources_under(root: Path) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (path.relative_to(root).as_posix(), without_strings_and_comments(path.read_text(encoding="utf-8"), kotlin=path.suffix == ".kt"))
         for path in shipped_files("*/src/*/**/*")
         if path.suffix in (".kt", ".java")
-    ]
+    )
 
 
 def confined(pattern: re.Pattern[str], owners: dict[str, int | None], breach: str) -> list[str]:
@@ -276,11 +283,26 @@ VISION_PROPAGATORS = (
     "core-data/src/main/kotlin/com/theoriacodex/data/repository/DescriptionVectorRepository.kt",
     "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomDescriptionVectorRepository.kt",
 )
+
+
+# Build output and third-party trees hold no build settings of ours, and walking them dominated the scan.
+SKIPPED_DIRECTORIES = {"build", ".gradle", ".git", "node_modules"}
+
+
+def gradle_files() -> list[Path]:
+    """Build scripts and gradle.properties files under ROOT, outside SKIPPED_DIRECTORIES."""
+    found = []
+    for directory, subdirectories, names in os.walk(ROOT):
+        subdirectories[:] = [name for name in subdirectories if name not in SKIPPED_DIRECTORIES]
+        found += [Path(directory, name) for name in names if name.endswith((".gradle.kts", ".gradle")) or name == "gradle.properties"]
+    return sorted(found)
+
+
 def build_scripts() -> list[tuple[str, str]]:
     return [
         (path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8"))
-        for path in sorted([*ROOT.glob("**/*.gradle.kts"), *ROOT.glob("**/*.gradle")])
-        if path.is_file() and not {"build", ".gradle"} & set(path.relative_to(ROOT).parts[:-1])
+        for path in gradle_files()
+        if path.name != "gradle.properties"
     ]
 
 
@@ -291,7 +313,7 @@ def vision_results_are_written_under_commits() -> list[str]:
         "(docs/adr/0097-picture-tagger-session-and-commits.md, docs/adr/0261-search-by-description.md)"
     )
     failures = []
-    for relative, text in shipped_sources() + build_scripts():
+    for relative, text in [*shipped_sources(), *build_scripts()]:
         if relative in VISION_WRITERS:
             if VISION_WIDE_OPT_IN.search(text):
                 failures.append(f"{relative} opts into VisionCommit for a whole class or file; opt in on each function that writes; {reason}")
@@ -577,8 +599,8 @@ def only_tests_replace_the_feed_computation_context() -> list[str]:
 def kotlin_backend_threads_stay_unset() -> list[str]:
     properties = [
         (path.relative_to(ROOT).as_posix(), active_properties_text(path.read_text(encoding="utf-8")))
-        for path in sorted(ROOT.glob("**/gradle.properties"))
-        if not {"build", ".gradle"} & set(path.relative_to(ROOT).parts[:-1])
+        for path in gradle_files()
+        if path.name == "gradle.properties"
     ]
     scripts = [
         (relative, check_comments.strip_comments(text, kotlin=relative.endswith(".kts")))
