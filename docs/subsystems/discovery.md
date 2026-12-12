@@ -1,0 +1,241 @@
+# Discovery: For You, tag affinity, creators and the picture models
+
+How the app learns what a profile likes and finds more of it: tag affinity read from the Library, the For You Mix
+that deals cards from lanes across sources, Creator pages and linked creators, and the on-device models that tag,
+compare and describe saved pictures.
+
+## Owns
+
+- Tag affinity: what a profile's likes, Codices, chosen tags and watch statistics say about each tag
+  (`TagAffinityInputs`, `SharedTagAffinity`), and translating tags between sources (`CrossSourceTraining`).
+- The For You owner and its levels (`ForYouDeckViewModel`): lane planning (`ForYouLanesLoader`), the Mix
+  (`ForYouMix`), dealing and steering (`nextBatch`, `DeckSteering`), picture vetting, the verdict log
+  (`ForYouVerdictLog`), the remembered deck and the lane dials (`ForYouLaneControls`).
+- Creator pages (`CreatorProfileViewModel`): account feeds, the seen snapshot, the account header, the followed
+  creators sheet, and linked creator groups (`normalizeCreatorAliases`, `loadMergedCreatorPage`).
+- The on-device visual models: their files (`VisualModelStore`), the picture tagger (`PictureTagger`), the CLIP
+  description model (`DescriptionIndex`, `LibraryDescriptionSearch`), the Library picture jobs (`LibraryJob`) and
+  likeness (`LibraryLikeness`).
+- Which posts a hidden tag hides, by provider tags or by picture (`hiddenBy`, `hidesSeed`).
+- Not owned: the triage deck and picture hashing ([feed.md](feed.md)), trail levels ([viewer.md](viewer.md)),
+  Codex cleaning and Library search ([library.md](library.md)), followed-creator checks ([series.md](series.md)),
+  Room tables and statistics ([persistence.md](persistence.md)), tag counts ([sources.md](sources.md)).
+
+## Flow
+
+### A For You Mix
+
+1. `ForYouDeckViewModel.synchronize` receives the profile, sources, sort, media choice and hidden tags. A change to
+   any but the hidden tags starts a fresh Mix (`rebuild`); a hidden-tag change only prunes or restores lanes.
+2. `rebuild` reads the profile's recent skips (`readSkips`), loads the lane dials and, on the first build only,
+   shows the remembered deck (`paintLastDeck`), all beside lane planning.
+3. `ForYouLanesLoader.load` plans lanes: a Codex seed's lanes first, then interests per source from affinity
+   (`TagAffinityInputs.agedTo`, `CrossSourceTraining`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`),
+   checked against the source's tag counts, or trending tags when the profile has no history. Sources take turns,
+   up to `LANE_LIMIT` lanes.
+4. `settledPlan` keeps the plan only if the `PlanInputs` it was made from are still current. `install` builds the
+   `ForYouMix` with the remembered cards leading, applies the lane dials and asks every lane for its first page.
+5. Pages arrive through `ForYouCoordinator.loadPage`. Posts that need a picture check wait in `MixLane.unvetted`
+   until `vet` has the tagger look at them; the rest join their lane's buffer.
+6. `nextBatch` deals the next cards by lane weight. Every swipe steers its lane (`DeckSteering.after`), is logged as
+   a verdict, and a like or save asks for up to `INJECTED` similar or creator posts.
+7. A pill or a Mix lane pushes a trail level (`fork`, `focusLane`); `popTo` returns and resumes the level below.
+
+### Library pictures
+
+1. `keepLibraryPicturesScheduled` schedules both `LibraryJob` kinds at start, when a model becomes ready or absent,
+   and when the Library gains or loses a post.
+2. The `PICTURES` job (`AppPictures.indexLibrary`) hashes, then `StillDrain.drain` runs the tagger over stills, then
+   the description model over the same stills, releasing each model when its pass ends.
+3. The `FRAMES` job replaces a playing post's still analysis with one that read its frames
+   (`LibraryVisionBackfill.drainFrames`, `PictureTagger.analyzeFrames`).
+4. Stored predictions come back as `PictureTagger.library` for affinity, vetting and hidden tags; stored vectors
+   serve Similar in Library, save ranking (`LibraryLikeness`) and search by description.
+
+### A Creator page
+
+1. `CreatorProfileViewModel` takes the seen snapshot of the page's followed members (`snapshotSeen`).
+2. `CreatorProfileCoordinator` loads the selected feed: an account's feeds from its account adapter, any other
+   creator as an uploads search, a linked group by `loadMergedCreatorPage`. Account details load beside it
+   (`launchDetails`), and `newSinceVisitBoundary` places the "Already seen" divider.
+
+## Invariants
+
+### Tag affinity
+
+- Tags train across sources through `crossSourceTagKey`; foreign likes are capped so they never outnumber a source's
+  own past a floor of 24. [0003](../adr/0003-cross-source-tags.md)
+- A post teaches every tag once in its own source's vocabulary; typed taxonomy decides which tags are general.
+  [0088](../adr/0088-training-tags.md)
+- Affinity inputs are built once per profile and rebuilt only when the Library changes; a profile switch drops the
+  previous profile's reads, and only predictions on kept posts count. [0085](../adr/0085-shared-tag-affinity-inputs.md)
+- A tag is proven on raw counts only. Recency (a 60-day half-life) reorders interests but never makes a proven one
+  unproven, and with fully dated evidence a tag's score never rises as that evidence ages.
+  [0087](../adr/0087-tag-affinity-scoring.md) [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
+- Universal tags, tags about text on the image and tags about the file are never offered as interests unless the
+  profile chose them. [0072](../adr/0072-image-text-and-file-tags.md) [0087](../adr/0087-tag-affinity-scoring.md)
+- Interests are weighed once per source; once a source has history, a candidate leads a lane only when proven there
+  or on a source sharing its vocabulary, and tags that keep appearing together stay one interest.
+  [0071](../adr/0071-for-you-interest-picking.md)
+
+### For You Mix
+
+- A Mix takes lanes in turn across sources, at most six. `hidesSeed` is the one rule for which lanes a hidden tag
+  hides. [0133](../adr/0133-for-you-lanes-and-deals.md)
+- Dealing is a deterministic weighted round-robin, and a short deal is owed to the next cards that arrive.
+  [0070](../adr/0070-for-you-deck-steering.md) [0133](../adr/0133-for-you-lanes-and-deals.md)
+- Steering lives in memory and follows this session's swipes only. Show less is the one lasting weight: per profile,
+  it changes only the weights of deals still to come. [0070](../adr/0070-for-you-deck-steering.md)
+  [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
+- Only a change of profile, source, sort, media choice or runnable sources starts a fresh Mix; a hidden-tag change
+  prunes or restores lanes and keeps the levels and Undo. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
+- A plan is installed only if it was computed from the current `PlanInputs`.
+  [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
+- A post decided on any level, or a copy of it, is never dealt again this session, and liked or saved posts are
+  never dealt. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
+- The Mix leaves out posts skipped in the last 30 days; trails still show them.
+  [0209](../adr/0209-for-you-recent-skips.md)
+- Verdict writes run in order under one mutex, so an Undo never lands ahead of its swipe.
+  [0134](../adr/0134-for-you-mix-owner-and-levels.md)
+- While the tagger is ready and a hidden tag could catch a post, a sparsely tagged post is never dealt before its
+  picture is checked, and a post whose preview failed is never dealt. [0135](../adr/0135-for-you-picture-vetting.md)
+- One vetting loop runs per Mix (`SoleJob`), and overlapping looks at one post share one read.
+  [0135](../adr/0135-for-you-picture-vetting.md)
+- The remembered deck leads only the first build, is never replaced by fresh cards, passes the same exclusions as a
+  fresh deal and is ignored after 24 hours. [0214](../adr/0214-for-you-opens-on-its-last-deck.md)
+
+### Creators
+
+- A creator's role is derived from stored fields, never stored. [0241](../adr/0241-creator-role-is-derived.md)
+- Linked creators are a local alias list that only `normalizeCreatorAliases` repairs; linking or unlinking never
+  adds, removes or changes a follow. [0251](../adr/0251-linked-creators-are-local-aliases.md)
+- A group counts as followed only when every member is, and one Undo restores a group's unfollow whole.
+  [0251](../adr/0251-linked-creators-are-local-aliases.md)
+- New posts are marked against a seen snapshot taken as the page opens; opening or refreshing records nothing, and
+  the page never waits on account details. [0132](../adr/0132-creator-page-seen-marks-and-account-header.md)
+- Follow records the uploads list whichever feed is selected, under the key it always had (`creatorQueryHash`).
+  [0066](../adr/0066-creator-feeds.md)
+
+### Picture models
+
+- Predicted tags are a second tag source, never shown as tags the post was given; each use has its own threshold.
+  [0005](../adr/0005-picture-tagger-thresholds.md)
+- With no model, every consumer behaves as before the tagger existed: an empty index, a blind look, an unavailable
+  analysis. [0005](../adr/0005-picture-tagger-thresholds.md) [0097](../adr/0097-picture-tagger-session-and-commits.md)
+- No result outlives a deleted model: storing and forgetting share one lock, and a batch finishing after a delete
+  writes nothing. [0097](../adr/0097-picture-tagger-session-and-commits.md) [0261](../adr/0261-search-by-description.md)
+- What the Library stored wins over this session's look. [0097](../adr/0097-picture-tagger-session-and-commits.md)
+- Model files are pinned by SHA-256 and renamed into place only once verified; a failure leaves nothing behind.
+  [0101](../adr/0101-visual-model-files.md)
+- A new model export is a new model id, so the Library is analysed again; a model found absent at start has its
+  stored rows cleared. [0101](../adr/0101-visual-model-files.md) [0261](../adr/0261-search-by-description.md)
+- Models run on the CPU, one picture at a time, loaded on first use and closed when idle or released.
+  [0096](../adr/0096-picture-model-runtime.md)
+- A predicted tag counts toward hiding only on a sparsely tagged post (`needsPictureCheck`).
+  [0089](../adr/0089-triage-hide-rules.md)
+- Near-copy pictures of one post fold into one analysis, and a single picture keeps its own scores.
+  [0092](../adr/0092-frame-mixing.md)
+
+### Library jobs
+
+- Library picture work runs only while charging, on a battery that is not low and an unmetered network; frames also
+  wait for an idle device. [0198](../adr/0198-library-picture-jobs.md)
+- Indexing works at most half the time, stops when the device runs hot, and fetches a broken preview at most once a
+  day. [0094](../adr/0094-library-vision-backfill.md)
+- One post's frame sampling shares one byte budget, and `frameSample` alone decides whether a failure is worth a
+  retry. [0107](../adr/0107-frame-sampling-for-tagger.md)
+- A failure preparing the input marks that picture unreadable; a throw inside the model is model-wide and retried
+  on a later run. [0261](../adr/0261-search-by-description.md)
+
+### Likeness and description
+
+- Likeness is the cosine of stored vectors from the current, ready model only; a model that changes during a scan
+  fails the call. [0245](../adr/0245-library-likeness.md)
+- Only a hash-close look-alike counts as a copy, and Codex cleaning never removes a post on likeness.
+  [0245](../adr/0245-library-likeness.md)
+- Likeness reads the Library of the scope its caller passes, never the profile active during the scan.
+  [0245](../adr/0245-library-likeness.md)
+- Picture hashes match Python's imagehash, and flat pictures get none. [0075](../adr/0075-perceptual-hash.md)
+- The description model is fetched only on a tap, and a ranked result is dropped once the model stops being ready.
+  [0261](../adr/0261-search-by-description.md)
+
+## Threading and lifetime
+
+- `ForYouDeckViewModel` runs on the main thread. Its work runs in a child job that `rebuild` cancels; verdict and
+  remembered-deck writes run in `ForYouDeckWiring.writeScope`, which outlives the owner and its levels.
+- Lane planning runs on a computation dispatcher; a like's similar posts are fetched off the main thread.
+- `SharedTagAffinity` lives in a scope started by its first reader and follows profile switches.
+- `PictureTagger`, `VisualModelStore` and `LibraryLikeness` belong to the application container and outlive every
+  screen. `ModelHolder` closes a model after an idle minute or on `release`; a model removal, once started, finishes
+  even if its caller is cancelled.
+- A shared look outlives the vetting loop that began it. `LibraryJobService` runs each job on a background scope
+  and reads pictures on its own; `onStopJob` cancels the run, and the next run resumes where it stopped.
+- Creator page requests run off the main thread within `SOURCE_TIMEOUT_MS`; post resolution is shared with the Viewer.
+
+## Saved data
+
+- Picture signatures (hash, predicted tags and picture vector by model id) and description vectors are Room tables
+  ([persistence.md](persistence.md)); a model's rows go with the model, and hashes stay.
+- For You verdicts are a per-profile Room table; only the recent-skip read uses them.
+- The remembered deck is one cache file per install (`FirstPageStore`), cleared with the cache or when any profile is deleted.
+- Lane dials are a per-profile file, not backed up (`ForYouLaneDialsRepository`).
+- Linked creator groups live in settings; a profile backup is written as version 7 only when groups exist.
+- Model files live in no-backup storage and download again.
+- Steering, this session's analyses and a pending Codex seed are in memory only.
+
+## More decisions
+
+- For You levels, cards, pills and focusing a lane: [0134](../adr/0134-for-you-mix-owner-and-levels.md)
+- Lane refills, page limits and the status row: [0133](../adr/0133-for-you-lanes-and-deals.md)
+- Media choice, "More like this Codex" and saving a trail's search:
+  [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
+- Tag affinity scoring, watched-table floors and picture affinity: [0087](../adr/0087-tag-affinity-scoring.md)
+- Which hidden tags to offer first: [0089](../adr/0089-triage-hide-rules.md)
+- Creator feeds, tabs and parked lists: [0066](../adr/0066-creator-feeds.md); the account header, the followed
+  creators sheet and unfollow Undo: [0132](../adr/0132-creator-page-seen-marks-and-account-header.md)
+- Merged group paging, group keys and backups: [0251](../adr/0251-linked-creators-are-local-aliases.md)
+- Tagger session memory: [0097](../adr/0097-picture-tagger-session-and-commits.md); preprocessing and int8 vectors:
+  [0096](../adr/0096-picture-model-runtime.md); the tag vocabulary file: [0101](../adr/0101-visual-model-files.md)
+- Frame mixing: [0092](../adr/0092-frame-mixing.md); frame sampling and its read windows:
+  [0107](../adr/0107-frame-sampling-for-tagger.md)
+- Backfill pacing, write-through and progress counts: [0094](../adr/0094-library-vision-backfill.md); job
+  scheduling and picture decoding: [0198](../adr/0198-library-picture-jobs.md)
+- Device acceptance of the tagger in phases: [0206](../adr/0206-vision-acceptance-phases.md)
+- Similar in Library, Codex cleaning look-alikes and save ranking: [0245](../adr/0245-library-likeness.md)
+- Description ranking, the model's lifecycle and phrase search: [0261](../adr/0261-search-by-description.md)
+
+## Code map
+
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/`: `ForYouDeckViewModel`,
+  `ForYouDeckViewModel.synchronize`, `rebuild`, `settledPlan`, `install`, `paintLastDeck`, `readSkips`, `vet`,
+  `fork`, `focusLane`, `popTo`, `INJECTED`, `ForYouMix`, `MixLane.unvetted`, `ForYouLanesLoader.load`, `LANE_LIMIT`,
+  `hidesSeed`, `PlanInputs`, `ForYouCoordinator.loadPage`, `ForYouDeckWiring.writeScope`, `ForYouVerdictLog`,
+  `ForYouLaneControls`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/`: `CreatorProfileViewModel`, `snapshotSeen`,
+  `launchDetails`, `newSinceVisitBoundary`, `CreatorProfileCoordinator`, `SOURCE_TIMEOUT_MS`,
+  `FollowedCreatorsSheet`, `LinkedProfilesSheet`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/`: `TagAffinityInputs`, `TagAffinityInputs.agedTo`,
+  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`,
+  `nextBatch`, `DeckSteering.after`, `trainingTagsFor`, `recencyWeight`, `codexLaneSeed`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/creator/`, `triage/TriageRules.kt`, `media/PerceptualHash.kt`:
+  `loadMergedCreatorPage`, `CreatorUiState`, `creatorQueryHash`, `hiddenBy`, `needsPictureCheck`, `hideCandidates`,
+  `PerceptualHash`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/recommendation/`, `vision/`, `coroutines/SoleJob.kt`,
+  `model/Post.kt`: `crossSourceTagKey`, `CrossSourceTraining`, `PictureTags`, `PredictedTag`, `PredictedTagUse`,
+  `PictureLikeness`, `LibraryScope`, `DescriptionSearch`, `SoleJob`, `CreatorProfile.role`
+- `vision-kit/src/main/kotlin/com/theoriacodex/app/vision/`: `VisualModelStore`, `VisualModelSpec`, `ModelHolder`,
+  `release`, `WdTaggerRunner`, `PictureTagger`, `PictureTagger.library`, `PictureTagger.analyzeFrames`,
+  `StillDrain.drain`, `LibraryVisionBackfill.drainFrames`, `PictureIndex`, `DescriptionIndex`, `DescriptionRanking`,
+  `LibraryDescriptionSearch`, `LibraryLikeness`, `PictureVector`, `distinctPictures`, `TagVocabulary`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoFrameSampling.kt`, `PixivUgoiraFrames.kt`:
+  `NetworkBudget`, `frameSample`, `sampleVideoFrames`, `sampleUgoiraFrames`
+- `app/src/main/java/com/theoriacodex/app/vision/`: `AppPictures.indexLibrary`, `appPictures`, `LibraryJob`,
+  `PICTURES`, `FRAMES`, `LibraryJobService`, `onStopJob`, `keepLibraryPicturesScheduled`
+- `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/VisionAcceptanceActivity.kt`:
+  `VisionAcceptanceActivity`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/CreatorAliases.kt`, `CreatorGroupFollows.kt`,
+  `ForYouVerdictRepository.kt`, `ForYouLaneDialsRepository.kt`, `FirstPageStore.kt`: `normalizeCreatorAliases`,
+  `linkCreators`, `unlinkCreator`, `ForYouVerdictRepository`, `ForYouLaneDialsRepository`, `FirstPageStore`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomVisualSignatureRepository.kt`,
+  `RoomDescriptionVectorRepository.kt`: `RoomVisualSignatureRepository`, `observeVisionProgress`,
+  `RoomDescriptionVectorRepository`
