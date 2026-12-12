@@ -552,7 +552,7 @@ class ProfileBackupServiceTest {
         val invalid = listOf(
             byteArrayOf(0xc3.toByte(), 0x28),
             "{}".toByteArray(),
-            "[".repeat(65).toByteArray(),
+            ("[".repeat(65) + "]".repeat(65)).toByteArray(),
             codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":10").toByteArray(),
             codec.encode(backup()).toString(Charsets.UTF_8).replace("\"PIXIV\"", "\"UNKNOWN\"").toByteArray(),
         )
