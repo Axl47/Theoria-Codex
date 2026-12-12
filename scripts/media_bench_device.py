@@ -544,7 +544,7 @@ def push_media(serial: str, media: Path, device_media: str) -> None:
 
 def push_cold_media(serial: str, large_clips: bool) -> None:
     """Stage the same fixtures used by the in-process server for cold starts."""
-    prefix, count = ("long", 3) if large_clips else ("clip", COLD_START_CARDS)
+    prefix, count = ("long", 3) if large_clips else ("clip", COLD_START_CARDS + 1)
     files = [MEDIA / f"{prefix}_{index}.mp4" for index in range(1, count + 1)]
     manifest = "\n".join(f"{path.name} {path.stat().st_size}" for path in files)
     remote = subprocess.run(
@@ -570,10 +570,11 @@ def package_apk_path(serial: str, package: str) -> str:
     raise RuntimeError(f"Could not find installed APK path for {package}")
 
 
-def cold_first_page_payload(media_url: str, cold_key: str, nonce: str, source: str = "RULE34VIDEO") -> bytes:
+def cold_first_page_payload(media_url: str, cold_key: str, nonce: str, source: str = "RULE34VIDEO", scroll: int = 0) -> bytes:
     posts = []
-    for index in range(1, COLD_START_CARDS + 1):
-        url = f"{media_url}/clip_{index}.mp4?run={nonce}"
+    indices = range(1, 41) if scroll == 120 else range(1 - scroll, COLD_START_CARDS + 1)
+    for index in indices:
+        url = f"{media_url}/clip_{index}.mp4?run={nonce}" if 1 <= index <= COLD_START_CARDS else f"{media_url}/clip_7.mp4?other={index}&run={nonce}"
         posts.append({
             "source": source,
             "sourcePostId": f"cold_{index}",
@@ -658,14 +659,15 @@ def cold_start_environment(
         nonce = uuid.uuid4().hex[:8]
         cold_key = cold_target.get("executionKey") or f"bench:cold-start:{nonce}"
         cold_source = cold_target.get("source") or "RULE34VIDEO"
-        payload = cold_first_page_payload(media_url, cold_key, nonce, cold_source)
+        payload = cold_first_page_payload(media_url, cold_key, nonce, cold_source, args.cold_scroll_index)
         subprocess.run(
             ["adb", "-s", serial, "exec-in", "run-as", DEBUG_PACKAGE, "sh", "-c", f"cat > {FIRST_PAGE_CACHE_PATH}"],
             input=payload,
             check=True,
         )
         adb(serial, "shell", "am", "force-stop", DEBUG_PACKAGE)
-        yield {"mediaBenchServerUrl": media_url, "mediaBenchControlUrl": control_url, "mediaBenchColdKey": cold_key}
+        yield {"mediaBenchColdScroll": str(args.cold_scroll_index), "mediaBenchColdQuery": f"run={nonce}",
+               "mediaBenchServerUrl": media_url, "mediaBenchControlUrl": control_url, "mediaBenchColdKey": cold_key}
     finally:
         if had_first_page:
             restored = subprocess.run(
@@ -811,11 +813,11 @@ def set_cold_start_tab(serial: str, target_tab: str, extras: dict[str, str] | No
 
 
 @contextmanager
-def search_tab_for_cold_start(serial: str, enabled: bool):
+def search_tab_for_cold_start(serial: str, enabled: bool, scroll: int):
     if not enabled:
         yield {}
         return
-    info = set_cold_start_tab(serial, "search")
+    info = set_cold_start_tab(serial, "search", {"mediaBenchColdScroll": str(scroll)})
     restore_extras: dict[str, str] = {}
     if info.get("previousTabPresent") == "True" and info.get("previousTab") and info["previousTab"] != "search":
         restore_extras["mediaBenchRestoreTab"] = info["previousTab"]
@@ -868,7 +870,7 @@ def command_run(args: argparse.Namespace) -> None:
     if "feedBitrateSweep" in args.scenarios:
         push_media(args.serial, BITRATE_MEDIA, BITRATE_DEVICE_MEDIA)
     samples = {name: {scenario: [] for scenario in args.scenarios} for name in variants or {"current": None}}
-    with search_tab_for_cold_start(args.serial, "feedColdStart" in args.scenarios) as cold_target:
+    with search_tab_for_cold_start(args.serial, "feedColdStart" in args.scenarios, args.cold_scroll_index) as cold_target:
         for run_index in range(1, args.runs + 1):
             # The phone warms through a run, so whichever variant goes second is a little slower: swap every run.
             order = list(samples) if run_index % 2 else list(reversed(samples))
@@ -897,6 +899,7 @@ def command_run(args: argparse.Namespace) -> None:
             "swipe_watch_ms": args.swipe_watch_ms,
             "variant": name,
             "instrumentation_extras": variant_extras[name],
+            "cold_scroll_index": args.cold_scroll_index,
             "runs": args.runs,
             "interleaved_with": [other for other in samples if other != name],
             "summary": summarize(per_run),
@@ -963,6 +966,8 @@ def main() -> None:
     run_parser.add_argument("--variant-extra", action="append", default=[], metavar="NAME=KEY=VALUE",
                             help="an instrumentation argument for one variant, e.g. head-instant=gifMotionStart=INSTANT "
                                  "or head-single=mediaBenchRanges=false (a server without range support)")
+    run_parser.add_argument("--cold-scroll-index", type=int, choices=[*range(55), 120], default=0, metavar="0-54|120",
+                            help="feedColdStart: restore the timed cards at 0-54, or use 120 to time the top cards while page two loads")
     run_parser.add_argument("--extra", action="append", default=[], metavar="KEY=VALUE",
                             help="an instrumentation argument for every variant, e.g. bitrateList=4,8")
     run_parser.add_argument("--skip-build", action="store_true")

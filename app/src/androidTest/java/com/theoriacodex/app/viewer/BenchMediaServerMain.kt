@@ -60,6 +60,11 @@ object BenchMediaServerMain {
             val target = requestLine.split(' ').getOrElse(1) { "/" }
             val path = target.substringBefore('?')
             val body = when (path) {
+                "/page-two" -> {
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    Thread.sleep(4_000L)
+                    JSONObject().put("start", start).put("end", android.os.SystemClock.elapsedRealtime()).toString()
+                }
                 "/stats" -> {
                     val since = target.substringAfter("since=", "0").substringBefore('&').toLongOrNull() ?: 0L
                     JSONObject()

@@ -248,7 +248,7 @@ private fun SearchRouteContent(
 private const val SEARCH_ROUTE_OWNER_KEY = "search-route-owner"
 private const val SEARCH_DURATION_OWNER_KEY = "search-duration-owner"
 
-private val SearchUiState.firstContentDrawn: Boolean
+internal val SearchUiState.firstContentDrawn: Boolean
     get() = (restoration is SearchRestorationUiState.Restored || restoration is SearchRestorationUiState.Failed) &&
         (content.results.isNotEmpty() || !loading &&
             (!content.hasExecutedSearch || hasPendingChanges || content.error != null || content.statuses.isNotEmpty()))

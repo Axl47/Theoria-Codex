@@ -224,6 +224,8 @@ class VideoPlaybackInfrastructure(
         earlyHeads.start(requests)
     }
 
+    fun stopStartupFeedPrefetch() = earlyHeads.stopForFeed()
+
     fun prefetchVisibleFeedVideos(owner: Any, requests: List<VideoPlaybackRequest>) {
         earlyHeads.startForFeed(owner, requests)
     }
