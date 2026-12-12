@@ -11,6 +11,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
+import java.lang.ref.WeakReference
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -23,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Address
 import okhttp3.Connection
 import okhttp3.Dns
@@ -389,7 +391,10 @@ class FeedOpenVideoPrefetchTest {
             waiterThread.join(3_000L)
             assertTrue("Closing the active socket should wake the waiter before timeout, waited ${waiterElapsedMs}ms", waiterElapsedMs < 1_000L)
 
-            val overlapTracker = VideoHostConnections(defaultWaitMs = 200L)
+            lateinit var tracked: WeakReference<Connection>
+            val overlapTracker = VideoHostConnections(defaultWaitMs = 2_000L) { socket ->
+                WeakReference(socket).also { tracked = it }
+            }
             val syntheticUrl = "https://cdn.example/clip.mp4"
             val callA = client.newCall(Request.Builder().url(syntheticUrl).build())
             val callB = client.newCall(Request.Builder().url(syntheticUrl).build())
@@ -430,6 +435,9 @@ class FeedOpenVideoPrefetchTest {
             )
             assertTrue("Re-acquired connection must not be treated as idle after delayed earlier release, waited ${overlapWaitMs}ms", overlapWaitMs >= 50L)
             overlapTracker.listener.connectionReleased(callB, connection)
+            overlapTracker.listener.connectionAcquired(callA, connection)
+            tracked.clear()
+            runBlocking { withTimeout(1_000L) { overlapTracker.awaitReusableSlot(syntheticUrl) } }
         } finally {
             earlyTailGate.countDown()
             closeTailGate.countDown()

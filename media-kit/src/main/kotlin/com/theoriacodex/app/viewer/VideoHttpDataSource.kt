@@ -9,10 +9,10 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.app.diagnostics.MediaTransport
+import java.io.InterruptedIOException
+import java.lang.ref.WeakReference
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.util.Collections
-import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -20,6 +20,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Connection
 import okhttp3.Dispatcher
 import okhttp3.EventListener
@@ -27,6 +28,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
 
 private const val VIDEO_CONNECT_TIMEOUT_MS = 12_000L
 private const val VIDEO_READ_TIMEOUT_MS = 24_000L
@@ -77,12 +79,13 @@ class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSo
 }
 
 internal class AbandoningHttpDataSource(client: Call.Factory) : DataSource, MediaTransport {
-    @Volatile private var call: Call? = null
+    @Volatile private var current: ResponseHandoff? = null
     private var transport: HttpTransport? = null
 
     private val upstream = OkHttpDataSource.Factory { request ->
         val observed = HttpTransport().also { transport = it }
-        client.newCall(request.newBuilder().tag(HttpTransport::class.java, observed).build()).also { call = it }
+        val tagged = request.newBuilder().tag(HttpTransport::class.java, observed).build()
+        checkNotNull(current).track(client.newCall(tagged))
     }.createDataSource()
 
     override val mediaProtocol: MediaProtocol? get() = transport?.protocol
@@ -96,7 +99,20 @@ internal class AbandoningHttpDataSource(client: Call.Factory) : DataSource, Medi
     override fun addTransferListener(transferListener: TransferListener) =
         upstream.addTransferListener(RelayedTransfers(transferListener, this))
 
-    override fun open(dataSpec: DataSpec): Long = upstream.open(dataSpec)
+    override fun open(dataSpec: DataSpec): Long {
+        val handoff = ResponseHandoff()
+        current = handoff
+        try {
+            val length = upstream.open(dataSpec)
+            handoff.claim()
+            return length
+        } finally {
+            if (!handoff.claimed) {
+                handoff.cancel()
+                upstream.close()
+            }
+        }
+    }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int = upstream.read(buffer, offset, length)
 
@@ -105,9 +121,68 @@ internal class AbandoningHttpDataSource(client: Call.Factory) : DataSource, Medi
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     override fun close() {
-        call?.cancel()
-        call = null
-        upstream.close()
+        val handoff = current ?: return
+        handoff.cancel()
+        if (handoff.claimed) upstream.close()
+    }
+}
+
+private class ResponseHandoff {
+    private var call: Call? = null
+    private var pending: Response? = null
+    private var cancelled = false
+    var claimed = false
+        private set
+
+    fun track(real: Call): Call {
+        val abandoned = synchronized(this) {
+            if (!cancelled) call = real
+            cancelled
+        }
+        if (abandoned) real.cancel()
+        return object : Call by real {
+            override fun enqueue(responseCallback: Callback) {
+                real.enqueue(object : Callback by responseCallback {
+                    override fun onResponse(call: Call, response: Response) {
+                        if (offer(response)) {
+                            responseCallback.onResponse(call, response)
+                        } else {
+                            response.close()
+                            responseCallback.onFailure(call, InterruptedIOException())
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    @Synchronized
+    private fun offer(response: Response): Boolean {
+        if (cancelled) return false
+        pending = response
+        return true
+    }
+
+    @Synchronized
+    fun claim() {
+        if (cancelled) throw InterruptedIOException()
+        pending = null
+        claimed = true
+    }
+
+    fun cancel() {
+        val abandoned: Response?
+        val active: Call?
+        synchronized(this) {
+            if (cancelled) return
+            cancelled = true
+            active = call
+            call = null
+            abandoned = pending
+            pending = null
+        }
+        active?.cancel()
+        abandoned?.close()
     }
 }
 
@@ -129,23 +204,27 @@ internal object EarlyHeadCallTag
 
 internal class VideoHostConnections(
     private val defaultWaitMs: Long = REUSE_SLOT_WAIT_MS,
+    private val reference: (Connection) -> WeakReference<Connection> = ::WeakReference,
 ) {
     private data class HostKey(val host: String, val port: Int)
 
+    private class Slot(val key: HostKey, val connection: WeakReference<Connection>) {
+        var depth = 0
+        var active = 0
+    }
+
     private val lock = Any()
-    private val activePerHost = HashMap<HostKey, Int>()
-    private val outstandingByConn = IdentityHashMap<Connection, Int>()
-    private val idlePerHost = HashMap<HostKey, MutableSet<Connection>>()
+    private val slots = mutableListOf<Slot>()
     private val waitersPerHost = HashMap<HostKey, ArrayDeque<CompletableDeferred<Unit>>>()
 
     val listener: EventListener = object : EventListener() {
         override fun connectionAcquired(call: Call, connection: Connection) {
-            val key = connection.hostKey()
-            val trackActive = !call.isEarlyHeadCall()
             synchronized(lock) {
-                outstandingByConn[connection] = (outstandingByConn[connection] ?: 0) + 1
-                if (trackActive) activePerHost[key] = (activePerHost[key] ?: 0) + 1
-                idlePerHost[key]?.remove(connection)
+                pruneLocked()
+                val slot = slots.firstOrNull { it.connection.get() === connection }
+                    ?: Slot(connection.hostKey(), reference(connection)).also(slots::add)
+                slot.depth++
+                if (!call.isEarlyHeadCall()) slot.active++
             }
         }
 
@@ -190,82 +269,43 @@ internal class VideoHostConnections(
         connection: Connection,
         trackActive: Boolean,
     ): List<CompletableDeferred<Unit>> {
-        pruneClosedIdleLocked()
-        val connRefs = ((outstandingByConn[connection] ?: 0) - 1).coerceAtLeast(0)
-        if (connRefs == 0) outstandingByConn.remove(connection) else outstandingByConn[connection] = connRefs
-        val remaining = decrementActiveLocked(key, trackActive)
-        if (connRefs > 0) return emptyList()
-        val queue = waitersPerHost[key]
-        if (!connection.socket().isClosed) {
-            return handOffIdleConnectionLocked(key, connection, queue)
+        pruneLocked()
+        val slot = slots.firstOrNull { it.connection.get() === connection }
+        if (slot != null) {
+            if (trackActive) slot.active--
+            slot.depth--
+            if (slot.depth > 0) return emptyList()
         }
-        idlePerHost[key]?.remove(connection)
-        return wakeExcessWaitersLocked(key, queue, remaining, trackActive)
-    }
-
-    private fun decrementActiveLocked(key: HostKey, trackActive: Boolean): Int {
-        if (!trackActive) return activePerHost[key] ?: 0
-        val nextCount = ((activePerHost[key] ?: 0) - 1).coerceAtLeast(0)
-        if (nextCount == 0) activePerHost.remove(key) else activePerHost[key] = nextCount
-        return nextCount
-    }
-
-    private fun handOffIdleConnectionLocked(
-        key: HostKey,
-        connection: Connection,
-        queue: ArrayDeque<CompletableDeferred<Unit>>?,
-    ): List<CompletableDeferred<Unit>> {
-        val next = queue?.removeFirstOrNull()
-        if (next != null) {
-            if (queue.isEmpty()) waitersPerHost.remove(key)
-            return listOf(next)
+        val queue = waitersPerHost[key] ?: return emptyList()
+        val wakeCount = if (slot != null) {
+            slots.remove(slot)
+            1
+        } else {
+            (queue.size - activeLocked(key)).coerceAtLeast(0)
         }
-        idlePerHost.getOrPut(key) { Collections.newSetFromMap(IdentityHashMap()) } += connection
-        return emptyList()
-    }
-
-    private fun wakeExcessWaitersLocked(
-        key: HostKey,
-        queue: ArrayDeque<CompletableDeferred<Unit>>?,
-        remaining: Int,
-        trackActive: Boolean,
-    ): List<CompletableDeferred<Unit>> {
-        if (!trackActive || queue == null || queue.size <= remaining) return emptyList()
-        val excess = ArrayList<CompletableDeferred<Unit>>(queue.size - remaining)
-        while (queue.size > remaining) {
-            excess += queue.removeFirst()
-        }
+        val wake = List(wakeCount) { queue.removeFirst() }
         if (queue.isEmpty()) waitersPerHost.remove(key)
-        return excess
+        return wake
     }
 
     private fun reserveOrEnqueueLocked(key: HostKey): CompletableDeferred<Unit>? {
-        pruneClosedIdleLocked()
-        val idle = idlePerHost[key]
+        pruneLocked()
+        val idle = slots.firstOrNull { it.key == key && it.depth == 0 }
         if (idle != null) {
-            val claimed = idle.firstOrNull()
-            if (claimed != null) {
-                idle.remove(claimed)
-                if (idle.isEmpty()) idlePerHost.remove(key)
-                return null
-            }
-            idlePerHost.remove(key)
+            slots.remove(idle)
+            return null
         }
-        val active = activePerHost[key] ?: 0
         val queued = waitersPerHost[key]?.size ?: 0
-        if (active <= queued) return null
+        if (activeLocked(key) <= queued) return null
         return CompletableDeferred<Unit>().also { deferred ->
             waitersPerHost.getOrPut(key) { ArrayDeque() }.addLast(deferred)
         }
     }
 
-    private fun pruneClosedIdleLocked() {
-        val entries = idlePerHost.entries.iterator()
-        while (entries.hasNext()) {
-            val connections = entries.next().value
-            connections.removeAll { it.socket().isClosed }
-            if (connections.isEmpty()) entries.remove()
-        }
+    private fun activeLocked(key: HostKey): Int = slots.sumOf { if (it.key == key) it.active else 0 }
+
+    private fun pruneLocked() {
+        slots.removeAll { it.connection.get()?.socket()?.isClosed != false }
     }
 
     private fun Call.isEarlyHeadCall(): Boolean = request().tag(EarlyHeadCallTag::class.java) != null
