@@ -47,7 +47,7 @@ internal fun SearchScrollRestorationEffect(
     }
     val canRestore =
         state.scrollStep(visibilityReady, projection.entries.size, gridWasShowingPosts = false) != ScrollStep.Wait
-    LaunchedEffect(restoration?.scrollRequestId, canRestore, projection.entries.size) {
+    LaunchedEffect(restoration?.scrollRequestId, canRestore, state.loading, projection.entries.size) {
         val activeProjection = currentProjection
         when (val step = state.scrollStep(visibilityReady, activeProjection.entries.size, gridWasShowingPosts)) {
             ScrollStep.Wait -> Unit

@@ -71,7 +71,7 @@ import com.theoriacodex.app.viewer.ViewerReturnShelfId
 import com.theoriacodex.app.viewer.ViewerReturnTransition
 import com.theoriacodex.app.ui.components.FeedViewport
 import com.theoriacodex.app.ui.components.onPlacedStateChanged
-import com.theoriacodex.app.ui.components.rememberLifecycleStarted
+import com.theoriacodex.app.ui.components.rememberFeedPlaybackReady
 import com.theoriacodex.app.viewer.LocalViewerReturnGrid
 import com.theoriacodex.app.viewer.LocalViewerReturnShelf
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
@@ -124,12 +124,12 @@ fun SearchResultCard(
     val mediaGeometry = remember { SearchCardMediaGeometry() }
     val viewport = LocalFeedViewport.current
     val visibility = rememberMediaVisibility(post.id, hasFeedViewport = viewport != null, onViewportChanged)
-    val lifecycleStarted by viewport?.lifecycleStarted ?: rememberLifecycleStarted()
-    val playbackActive = visibility.visible && lifecycleStarted
+    val playbackReady by viewport?.playbackReady ?: rememberFeedPlaybackReady()
+    val playbackActive = visibility.visible && playbackReady
     val autoplayProbe = rememberFeedAutoplayProbe(post.id)
     FeedAutoplayTraceEffect(
         post.id, autoplayProbe, mediaGeometry::visibleBoundsInWindow, { visibility.inWindow },
-        { visibility.inFeed.takeIf { visibility.hasFeedViewport } }, { lifecycleStarted },
+        { visibility.inFeed.takeIf { visibility.hasFeedViewport } }, { playbackReady },
     )
     val resolution = remember(post.id) { SearchCardResolution(post.id) }
     val cardShape = CardDefaults.elevatedShape

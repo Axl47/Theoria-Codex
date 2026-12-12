@@ -162,6 +162,7 @@ private fun SearchResultsGrid(
     CompositionLocalProvider(LocalLiftQuery provides state.query.applied) {
         TwoColumnProjectedPostStaggeredGrid(
             projection = feed.related.projection,
+            scrollReady = state.feedScrollReady,
             state = gridState,
             modifier = Modifier.fillMaxSize().testTag("Search results"),
             showPagingTile = state.loadingMore,

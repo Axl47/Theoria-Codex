@@ -20,7 +20,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.LocalTabShown
+import com.theoriacodex.app.ui.components.LocalFeedViewport
 import com.theoriacodex.app.ui.components.ProvideFeedMotion
+import com.theoriacodex.app.ui.components.rememberFeedViewport
+import com.theoriacodex.data.repository.ReadingPosition
+import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.app.viewer.FIRST_SCREEN_PREFETCH_CARDS
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerReturnTransition
@@ -52,6 +56,8 @@ class FeedVisibleVideoPrefetchTest {
     private val emissions = mutableListOf<List<String>?>()
     private var entries by mutableStateOf<List<Post?>>(videoPosts)
     private var tabShown by mutableStateOf(true)
+    private var scrollReady by mutableStateOf(true)
+    private val watch = mutableStateOf(PostWatchPresentation())
     private val viewerReturn = ViewerReturnTransition()
     private lateinit var scope: CoroutineScope
 
@@ -133,10 +139,35 @@ class FeedVisibleVideoPrefetchTest {
     }
 
     @Test
+    fun `the first request skips temporary rows and the unwatched first page of a gallery (ADR 0269)`() {
+        val gallery = videoPosts[8].copy(media = listOfNotNull(videoPosts[8].full, videoPosts[9].full), mediaCount = 2)
+        entries = emptyList()
+        show()
+        compose.runOnIdle { entries = List(8) { null } }
+        compose.runOnIdle {
+            scrollReady = false
+            entries = videoPosts.take(8) + gallery + videoPosts.drop(10)
+        }
+        compose.runOnIdle {
+            scope.launch { grid.scrollToItem(8) }
+            watch.value = PostWatchPresentation(loaded = false)
+        }
+        compose.runOnIdle { scrollReady = true }
+        compose.runOnIdle {
+            assertTrue(emissions.filterNotNull().isEmpty())
+            val last = ReadingPosition(gallery.id, RecentPostSection.WATCHED, 2, 1L)
+            watch.value = PostWatchPresentation(positions = mapOf(gallery.id to last))
+        }
+        compose.runOnIdle {
+            assertEquals(listOf("clip_9.mp4", "clip_10.mp4", "clip_11.mp4"), emissions.filterNotNull().single())
+        }
+    }
+
+    @Test
     fun `clearing posts to empty or switching to stills stops previous heads (ADR 0271)`() {
         entries = emptyList()
         show()
-        compose.runOnIdle { assertEquals(listOf(emptyList<String>()), emissions) }
+        compose.runOnIdle { assertEquals(listOf(null), emissions) }
 
         compose.runOnIdle { entries = videoPosts }
         compose.waitForIdle()
@@ -144,7 +175,7 @@ class FeedVisibleVideoPrefetchTest {
 
         compose.runOnIdle { entries = emptyList() }
         compose.waitForIdle()
-        compose.runOnIdle { assertEquals(emptyList<String>(), emissions.last()) }
+        compose.runOnIdle { assertEquals(null, emissions.last()) }
 
         compose.runOnIdle { entries = videoPosts }
         compose.waitForIdle()
@@ -158,25 +189,33 @@ class FeedVisibleVideoPrefetchTest {
     private fun show() {
         compose.setContent {
             scope = rememberCoroutineScope()
-            CompositionLocalProvider(
-                LocalTabShown provides { tabShown },
-                LocalViewerReturnTransition provides viewerReturn,
-            ) {
-                ProvideFeedMotion(grid) {
-                    val onPlaced = rememberFeedVisibleVideoRequests(entries, grid) { requests ->
-                        emissions += requests?.map { it.location.substringAfterLast('/') }
-                    }
-                    LazyVerticalStaggeredGrid(
-                        StaggeredGridCells.Fixed(1),
-                        Modifier.width(360.dp).height(400.dp).onPlaced { onPlaced() },
-                        grid,
-                    ) {
-                        items(entries.size) { Box(Modifier.height(150.dp)) }
-                    }
-                }
+            CompositionLocalProvider(LocalPostWatchPresentation provides watch) {
+                Grid()
             }
         }
         compose.waitForIdle()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Grid() {
+        CompositionLocalProvider(
+            LocalFeedViewport provides rememberFeedViewport(scrollReady),
+            LocalTabShown provides { tabShown },
+            LocalViewerReturnTransition provides viewerReturn,
+        ) {
+            ProvideFeedMotion(grid) {
+                val onPlaced = rememberFeedVisibleVideoRequests(entries, grid) { requests ->
+                    emissions += requests?.map { it.location.substringAfterLast('/') }
+                }
+                LazyVerticalStaggeredGrid(
+                    StaggeredGridCells.Fixed(1),
+                    Modifier.width(360.dp).height(400.dp).onPlaced { onPlaced() },
+                    grid,
+                ) {
+                    items(entries.size) { Box(Modifier.height(150.dp)) }
+                }
+            }
+        }
     }
 
     private fun visibleNames(): List<String> = grid.layoutInfo.visibleItemsInfo

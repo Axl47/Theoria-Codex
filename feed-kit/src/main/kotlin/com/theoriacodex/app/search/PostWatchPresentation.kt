@@ -26,6 +26,7 @@ import java.util.Locale
 data class PostWatchPresentation(
     val positions: Map<PostId, ReadingPosition> = emptyMap(),
     val watched: Map<PostId, RecentPostEntry> = emptyMap(),
+    val loaded: Boolean = true,
 )
 
 val LocalPostWatchPresentation = staticCompositionLocalOf<State<PostWatchPresentation>> {
@@ -47,7 +48,7 @@ fun rememberPostWatchPresentation(
     positions: ReadingPositionRepository,
     recents: RecentsRepository,
 ): State<PostWatchPresentation> {
-    val state = remember { mutableStateOf(PostWatchPresentation(), referentialEqualityPolicy()) }
+    val state = remember { mutableStateOf(PostWatchPresentation(loaded = false), referentialEqualityPolicy()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(positions, recents, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
