@@ -4,7 +4,6 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
-import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,9 +37,9 @@ internal class FeedVideoLookahead(
                     val key = request.transferKey
                     if (key in done || !isHttpVideoLocation(request.location)) continue
                     val result = runCatchingPreservingCancellation {
-                        admission.admitted(role) { transfers.fetch(request, VideoDemand.LOOKAHEAD, FEED_VIDEO_PREFETCH_BYTES) }
+                        admission.admitted(role) { transfers.lookAhead(request) }
                     }
-                    if (result.getOrNull()?.outcome?.let { it != ViewerPrefetchOutcome.FAILED } == true) done += key
+                    if (result.getOrDefault(false)) done += key
                 }
             }
         }

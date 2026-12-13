@@ -166,17 +166,22 @@ internal class VideoTransfers(
         return { request -> synchronized(this) { if (generation === token) reserve(request.frozen(), VideoDemand.PRESS, 1L) } }
     }
 
+    suspend fun lookAhead(request: VideoPlaybackRequest): Boolean {
+        drains.first { it == 0 }
+        val work = synchronized(this) {
+            if (!window.value.enabled || request !in window.value.requests) return false
+            if ((entries[request.transferKey]?.readers ?: 0) > 0) return true
+            reserve(request, VideoDemand.LOOKAHEAD, FEED_VIDEO_PREFETCH_BYTES) ?: return false
+        }
+        return work.awaitResult(VideoDemand.LOOKAHEAD).outcome != ViewerPrefetchOutcome.FAILED
+    }
+
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
         currentCoroutineContext().ensureActive()
-        if (reason == VideoDemand.LOOKAHEAD) drains.first { it == 0 }
         val work = if (reason == VideoDemand.VIEWER && waitForWriters) {
             reserveNeighbour(request.frozen(), bytes)
-        } else synchronized(this) {
-            if (reason == VideoDemand.LOOKAHEAD) {
-                if (request !in window.value.requests || !window.value.enabled) return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
-                if ((entries[request.transferKey]?.readers ?: 0) > 0) return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
-            }
-            reserve(request.frozen(), reason, bytes, waitForWriters)
+        } else {
+            synchronized(this) { reserve(request.frozen(), reason, bytes, waitForWriters) }
         }
         return work?.awaitResult(reason) ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
     }
