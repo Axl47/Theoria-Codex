@@ -356,6 +356,16 @@ class VideoTransfersTest {
         assertEquals("bytes=0-0", held.request().header("Range"))
     }
 
+    @Test fun `cancelling the requesting Viewer job cancels its warm-up call`() = runBlocking {
+        val requester = launch(start = CoroutineStart.UNDISPATCHED) {
+            video.warmViewerConnection(clip.copy(cache = false))
+            awaitCancellation()
+        }
+        awaitCall()
+        requester.cancelAndJoin()
+        assertTrue(held.isCanceled())
+    }
+
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))
 
     private fun spec(request: VideoPlaybackRequest, offset: Int, length: Long) = DataSpec.Builder()

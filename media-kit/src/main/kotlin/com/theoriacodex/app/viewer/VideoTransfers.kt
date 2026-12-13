@@ -7,6 +7,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -164,6 +166,7 @@ internal class VideoTransfers(
     }
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
+        currentCoroutineContext().ensureActive()
         if (reason == VideoDemand.LOOKAHEAD) drains.first { it == 0 }
         val work = if (reason == VideoDemand.VIEWER && waitForWriters) {
             reserveNeighbour(request.frozen(), bytes)

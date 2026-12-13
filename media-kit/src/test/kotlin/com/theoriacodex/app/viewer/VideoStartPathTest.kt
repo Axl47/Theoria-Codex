@@ -61,10 +61,10 @@ class VideoStartPathTest {
         readStart()
         assertEquals(2, server.connections.get())
 
-        runBlocking { infrastructure.warmViewerConnection(clip).join() }
+        runBlocking { infrastructure.warmViewerConnection(clip) }
         val warmed = server.connections.get()
         readStart()
-        runBlocking { infrastructure.warmViewerConnection(clip).join() }
+        runBlocking { infrastructure.warmViewerConnection(clip) }
 
         assertEquals(3, warmed)
         assertEquals(3, server.connections.get())
@@ -74,7 +74,7 @@ class VideoStartPathTest {
     @Test fun `a metered network never warms a connection (ADR 0229)`() {
         activeNetwork(ConnectivityManager.TYPE_MOBILE)
 
-        runBlocking { infrastructure.warmViewerConnection(clip).join() }
+        runBlocking { infrastructure.warmViewerConnection(clip) }
 
         assertEquals(0, server.connections.get())
     }
@@ -143,7 +143,7 @@ class VideoStartPathTest {
     @Test fun `a partly cached stream is still warmed, since playback needs the network past its cached head (ADR 0229)`() {
         runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L) }
 
-        runBlocking { infrastructure.warmViewerConnection(clip).join() }
+        runBlocking { infrastructure.warmViewerConnection(clip) }
 
         assertEquals("bytes=0-0", server.ranges.last())
     }

@@ -260,7 +260,7 @@ class VideoPlaybackInfrastructure(
             .setUsePlatformDiagnostics(profile.usesPlatformDiagnostics)
     }
 
-    fun warmViewerConnection(request: VideoPlaybackRequest) = speculative.launch {
+    suspend fun warmViewerConnection(request: VideoPlaybackRequest) {
         transfers.fetch(request, VideoDemand.VIEWER_WARM, 1L)
     }
 
@@ -475,7 +475,7 @@ fun Context.videoPlaybackInfrastructure(): VideoPlaybackInfrastructure {
 fun Context.videoPlaybackInfrastructureOrNull(): VideoPlaybackInfrastructure? =
     (applicationContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure
 
-fun Context.warmVideoConnection(request: VideoPlaybackRequest) {
+suspend fun Context.warmVideoConnection(request: VideoPlaybackRequest) {
     (applicationContext as? VideoPlaybackInfrastructureOwner)?.videoPlaybackInfrastructure?.warmViewerConnection(request)
 }
 
