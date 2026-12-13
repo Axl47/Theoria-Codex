@@ -1,7 +1,6 @@
 package com.theoriacodex.app.search
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,7 +12,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.source.displayName
+import com.theoriacodex.app.ui.components.DropdownChip
 import com.theoriacodex.app.ui.components.SourceScopeIndicator
+import com.theoriacodex.app.ui.components.SourceSheetSelection
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
 
@@ -38,12 +39,13 @@ internal fun SearchSourcePicker(
     }
     val outcomeLabel = outcome?.let { ", ${it.succeeded} of ${it.attempted} succeeded" }.orEmpty()
     Box {
-        TextButton(
-            modifier = Modifier.semantics { contentDescription = "Search source: $scopeLabel$outcomeLabel" },
+        DropdownChip(
             onClick = {
                 onOpen()
                 expanded = true
             },
+            onClickLabel = "Choose sources",
+            modifier = Modifier.semantics { contentDescription = "Search source: $scopeLabel$outcomeLabel" },
         ) {
             Box(Modifier.clearAndSetSemantics {}) {
                 SourceScopeIndicator(
@@ -57,7 +59,7 @@ internal fun SearchSourcePicker(
         }
         if (expanded) {
             SearchSourceSheet(
-                selection = SearchSourceSelection(draftSourceScope, sources, unifiedSources),
+                selection = SourceSheetSelection(sources, draftSourceScope.explicitSources.toSet(), unifiedSources),
                 failures = outcome?.failures.orEmpty(),
                 recovery = recovery,
                 onModeSelected = onModeSelected,

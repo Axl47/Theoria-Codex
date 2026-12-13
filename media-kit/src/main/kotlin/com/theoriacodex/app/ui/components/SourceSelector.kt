@@ -40,7 +40,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.source.SourceIcon
 import com.theoriacodex.app.source.SourceLetterIcon
@@ -59,14 +58,12 @@ fun SourceSelector(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onSourceSelected: (SourceKey?) -> Unit,
-    minimumHeight: Dp = 48.dp,
-    verticalPadding: Dp = 2.dp,
 ) {
     val selectedLabel = selectedSource?.displayName() ?: allSourcesLabel
     Box {
         Box(
             modifier = Modifier
-                .sizeIn(minWidth = 48.dp, minHeight = minimumHeight)
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .semantics {
                     contentDescription = accessibilityLabel
                 }
@@ -81,7 +78,7 @@ fun SourceSelector(
                     role = Role.DropdownList,
                     onClick = { onExpandedChange(true) },
                 )
-                .padding(horizontal = 8.dp, vertical = verticalPadding),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.clearAndSetSemantics {}) {

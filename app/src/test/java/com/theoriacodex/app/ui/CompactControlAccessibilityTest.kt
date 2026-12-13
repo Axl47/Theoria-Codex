@@ -86,18 +86,16 @@ class CompactControlAccessibilityTest {
                     selectedSource = SourceKey.PIXIV,
                     availableSources = listOf(SourceKey.PIXIV, SourceKey.GELBOORU),
                     allSourcesLabel = "Unified",
-                    accessibilityLabel = "Select For You source",
+                    accessibilityLabel = "Filter History by source",
                     enabled = true,
                     expanded = expanded,
                     onExpandedChange = { expanded = it },
                     onSourceSelected = {},
-                    minimumHeight = 33.dp,
-                    verticalPadding = 1.dp,
                 )
             }
         }
 
-        val selector = compose.onNodeWithContentDescription("Select For You source")
+        val selector = compose.onNodeWithContentDescription("Filter History by source")
         selector.assertRole(Role.DropdownList)
         selector.assertStateDescription("Collapsed; Pixiv selected")
         selector.assertTouchHeightIsEqualTo(48.dp)
