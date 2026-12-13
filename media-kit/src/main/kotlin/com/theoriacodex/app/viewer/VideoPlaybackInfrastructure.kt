@@ -226,7 +226,8 @@ class VideoPlaybackInfrastructure(
         val key = request.transferKey
         if (!request.usesSharedCache()) {
             val sources = dataSourceFactory(request.headers)
-            return DataSource.Factory { PlaybackClaim(transfers, key).wrap(sources.createDataSource(), false) }
+            val uri = videoLocationToUri(request.location)
+            return DataSource.Factory { PlaybackClaim(transfers, key).wrap(sources.createDataSource(), uri) }
         }
         val fallback = AbandoningHttpDataSourceFactory { call ->
             videoClient.newCall(call.newBuilder().progressiveHeaders().build())
@@ -240,7 +241,7 @@ class VideoPlaybackInfrastructure(
                 lockChunkBytes = FEED_MAX_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
                 initialLockChunkBytes = FEED_INITIAL_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
             )
-            claim.wrap(OpenFallbackDataSource(playback.createDataSource(), fallback), true)
+            claim.wrap(OpenFallbackDataSource(playback.createDataSource(), fallback))
         })
     }
 

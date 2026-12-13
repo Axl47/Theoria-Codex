@@ -2,6 +2,7 @@
 
 package com.theoriacodex.app.viewer
 
+import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -55,9 +56,10 @@ internal class PlaybackClaim(private val transfers: VideoTransfers, private val 
 
     fun take() = candidate.also { candidate = null }
 
-    fun wrap(source: DataSource, cached: Boolean): DataSource = object : DataSource by source {
+    fun wrap(source: DataSource, uncachedUri: Uri? = null): DataSource = object : DataSource by source {
         override fun open(dataSpec: DataSpec): Long {
-            candidate = transfers.open(key, cached && dataSpec.position == 0L && dataSpec.key == key)
+            if (dataSpec.key != key && dataSpec.uri != uncachedUri) return source.open(dataSpec)
+            candidate = transfers.open(key, uncachedUri == null && dataSpec.position == 0L)
             held = true
             return try {
                 source.open(dataSpec)
