@@ -76,7 +76,10 @@ class VideoTransfersTest {
 
     private val host = RuntimeEnvironment.getApplication() as Host
     private val movie = host.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() }
-    private val server = StreamFixtureServer(mapOf("/clip.mov" to FixtureRoute.Body(movie)), keepAlive = true)
+    private val server = StreamFixtureServer(
+        mapOf("/clip.mov" to FixtureRoute.Body(movie), "/redirect.mov" to FixtureRoute.Redirect("/clip.mov")),
+        keepAlive = true,
+    )
     private val clip = VideoPlaybackRequest("${server.base}/clip.mov", STREAM_FIXTURE_HEADERS)
     private val started = CountDownLatch(1)
     private val resume = CountDownLatch(1)
@@ -95,6 +98,8 @@ class VideoTransfersTest {
             replaced.countDown()
         }
         chain.proceed(chain.request())
+    }.addNetworkInterceptor { chain ->
+        chain.proceed(chain.request()).also { if (it.isRedirect) host.fresh = false }
     }.build())
 
     @After fun stop() {
@@ -409,6 +414,15 @@ class VideoTransfersTest {
         next.await()
         assertFalse(held.isCanceled())
         assertEquals(1, server.connections.get())
+    }
+
+    @Test fun `denying a warm redirect leaves the origin eligible for a new request`() = runBlocking {
+        resume.countDown()
+        video.warmViewerConnection(clip.copy(location = "${server.base}/redirect.mov"))
+        assertEquals(listOf("/redirect.mov"), server.paths())
+        host.fresh = true
+        video.warmViewerConnection(clip)
+        assertEquals(listOf("/redirect.mov", "/clip.mov"), server.paths())
     }
 
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))

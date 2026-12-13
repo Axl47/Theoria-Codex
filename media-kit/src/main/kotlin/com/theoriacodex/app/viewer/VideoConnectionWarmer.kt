@@ -38,7 +38,9 @@ internal class VideoConnectionWarmer(
         }
         var finished = false
         return try {
-            runCatchingPreservingCancellation { exchange(url, headers, transfer) }.isSuccess.also { finished = true }
+            val result = runCatchingPreservingCancellation { exchange(url, headers, transfer) }
+            finished = result.exceptionOrNull() !is RevokedVideoTransfer
+            result.isSuccess
         } finally {
             if (!finished) warmedAt.remove(origin, at)
             inFlight.release()

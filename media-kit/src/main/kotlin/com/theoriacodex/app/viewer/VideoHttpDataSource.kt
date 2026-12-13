@@ -36,6 +36,8 @@ private const val VIDEO_MAX_REQUESTS = 64
 fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient =
     videoHttpClient(shared, extraListener = null)
 
+internal class RevokedVideoTransfer : java.io.IOException("Video transfer revoked")
+
 internal fun videoHttpClient(
     shared: OkHttpClient,
     extraListener: EventListener?,
@@ -51,7 +53,7 @@ internal fun videoHttpClient(
         })
         .addNetworkInterceptor { chain ->
             val request = chain.request()
-            if (request.tag(VideoTransfers.Transfer::class.java)?.allowExchange() == false) throw java.io.IOException("Video transfer revoked")
+            if (request.tag(VideoTransfers.Transfer::class.java)?.allowExchange() == false) throw RevokedVideoTransfer()
             chain.proceed(request)
         }
         .eventListenerFactory { call ->
