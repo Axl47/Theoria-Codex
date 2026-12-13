@@ -5,6 +5,7 @@ import com.theoriacodex.app.search.searchExecutionKey
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.ui.TheoriaShell
+import com.theoriacodex.app.ui.openBranchSearch
 import com.theoriacodex.app.viewer.TrailSearchActions
 import com.theoriacodex.data.repository.MAX_SAVED_SEARCH_NAME_LENGTH
 import com.theoriacodex.data.repository.RecentSearchEntry
@@ -34,6 +35,6 @@ internal fun openTrailSearch(query: Query, available: Set<SourceKey>, open: (Rec
 
 internal fun TheoriaShell.trailSearchActions() = TrailSearchActions(
     save = ::saveTrailSearch,
-    open = { query -> openTrailSearch(query, sources.registry.availableSources(), ::openHistoricalSearch, ::toast) },
+    open = { query -> openTrailSearch(query, sources.registry.availableSources(), ::openBranchSearch, ::toast) },
     isSaved = { query -> savedSearches.isTrailSearchSaved(query) },
 )

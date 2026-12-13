@@ -14,6 +14,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -128,12 +129,23 @@ internal class RouteOwners {
     val viewer = RouteOwnerSlot<ViewerViewModel>()
     private val pendingSearchActions = PendingRouteActions<SearchAction>()
 
+    private val branches = mutableStateListOf<SearchViewModel>()
+    val inBranch: Boolean get() = branches.isNotEmpty()
+    val activeSearch: SearchViewModel? get() = branches.lastOrNull() ?: search.current
+
+    fun publishBranch(owner: SearchViewModel) {
+        if (owner in branches) return
+        branches += owner
+        owner.addCloseable(java.io.Closeable { branches.remove(owner) })
+    }
+
     val feeds: List<ViewerFeedOwner>
-        get() = listOfNotNull(search.current, forYou.current, creator.current)
+        get() = listOfNotNull(activeSearch, forYou.current, creator.current)
 
     fun feed(source: ViewerStreamSource): ViewerFeedOwner? = feeds.firstOrNull { feed -> feed.streamSource == source }
 
     fun close() {
+        branches.clear()
         search.clear()
         forYou.clear()
         creator.clear()
@@ -148,7 +160,7 @@ internal class RouteOwners {
     fun publishForYou(owner: ForYouDeckViewModel) = forYou.publish(owner)
 
     fun dispatchOrQueue(action: SearchAction): Boolean =
-        pendingSearchActions.dispatchOrEnqueue(action) { queued -> search.current?.onAction(queued) != null }
+        pendingSearchActions.dispatchOrEnqueue(action) { queued -> activeSearch?.onAction(queued) != null }
 
     val postTagSearchActions = PostTagSearchActions(
         addInclude = { post, term -> dispatchOrQueue(SearchAction.AddPostIncludeTerm(post, term)) },
@@ -492,7 +504,7 @@ internal class TheoriaShell(
 
     fun searchTags(includeTermGroups: List<SearchTermGroup>, excludeTerms: List<SearchTerm>, mode: QueryMode) {
         routes.dispatchOrQueue(SearchAction.ApplyTagSearch(includeTermGroups, excludeTerms, mode))
-        navigation.goToTab(TopLevelDestination.Search)
+        showSearch()
     }
 
     suspend fun downloadCodex(codexId: String) {
@@ -672,20 +684,20 @@ internal class TheoriaShell(
         launchViewer(session, saveContext = true, singleTop = true)
     }
 
-    fun findArt(title: String) {
-        routes.dispatchOrQueue(SearchAction.StartTitleSearch(title))
-        navigation.goToTab(TopLevelDestination.Search)
+    fun showSearch() {
+        if (!routes.inBranch) navigation.goToTab(TopLevelDestination.Search)
+        else if (navigation.currentRoute != AppRoute.BranchSearch) navController.popBackStack(AppRoute.BranchSearch, inclusive = false)
     }
 
     fun editSavedSearch(entry: SavedSearchEntry) {
         overlays.showSavedSearchManagement = false
         routes.dispatchOrQueue(SearchAction.EditSavedSearch(entry.id, entry.search.query, entry.search.replayScope()))
-        navigation.goToTab(TopLevelDestination.Search)
+        showSearch()
     }
 
     fun openHistoricalSearch(entry: RecentSearchEntry, play: Boolean = false) {
         routes.dispatchOrQueue(SearchAction.ApplyHistoricalQuery(query = entry.query, sourceScope = entry.replayScope(), play = play))
-        navigation.goToTab(TopLevelDestination.Search)
+        showSearch()
     }
 
     private fun playSavedSearch(entry: SavedSearchEntry) {

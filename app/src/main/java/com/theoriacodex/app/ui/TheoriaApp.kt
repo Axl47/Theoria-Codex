@@ -181,7 +181,7 @@ private fun TheoriaAppShellContent(
     ShellCompositionLocals(shell) {
         com.theoriacodex.app.codex.SavedCodexSession {
             PostTagContextProvider(
-                shell.routes.search.current?.state,
+                shell.routes.activeSearch?.state,
                 shell.features.search::fetchSearchTermCounts,
                 shell.routes.postTagSearchActions, savedTags,
                 shell.features.search::tagVideoCount, shell.features.search::fetchTagVideoCounts,

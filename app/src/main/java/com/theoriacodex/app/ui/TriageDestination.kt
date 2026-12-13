@@ -181,7 +181,7 @@ private fun TheoriaShell.triageCallbacks(
 }
 
 private fun TheoriaShell.triageQuery(request: TriageRequest): Query? =
-    routes.search.current?.state?.value?.query
+    routes.activeSearch?.state?.value?.query
         ?.takeIf { request.source == ViewerStreamSource.SEARCH && it.appliedQueryHash == request.feedKey }?.applied
 
 private fun TheoriaShell.openTriagePost(request: TriageRequest, seed: TriageSeed, query: Query?, posts: List<Post>, index: Int) {

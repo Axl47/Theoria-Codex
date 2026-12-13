@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import com.theoriacodex.app.codex.profileScopedCodexId
 import com.theoriacodex.app.search.LAST_ACTIVE_QUERY_KEY
+import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
@@ -41,8 +42,8 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         waitFor("Viewer save button shows Saved to Trail collection", timeoutMillis = 5_000) { save.description()?.startsWith("Saved to Trail collection") == true }
 
         activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
-        val forkCrumb = compose.onNodeWithTag("viewer-trail-crumb-1")
-        waitFor("fork crumb is displayed", timeoutMillis = 15_000) { forkCrumb.isDisplayed() }
+        val path = compose.onNodeWithTag("viewer-trail-path")
+        waitFor("trail title is displayed", timeoutMillis = 15_000) { path.isDisplayed() }
         val forkStart = selectedPost()
 
         compose.onNodeWithContentDescription("Media actions", useUnmergedTree = true).performTouchInput {
@@ -51,7 +52,7 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         waitFor("Viewer moved to another post in the fork") { selectedPost().let { it != null && it != forkStart } }
 
         activate(compose.onNodeWithContentDescription("Back"))
-        waitFor("Viewer is back on the original post without the fork crumb") { !forkCrumb.isDisplayed() && selectedPost() == original.id.sourcePostId }
+        waitFor("Viewer is back on the original post without the trail title") { !path.isDisplayed() && selectedPost() == original.id.sourcePostId }
     }
 
     @Test
@@ -59,7 +60,7 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         openSearchPost(ORIGINAL_POST, RECENT_SEARCH)
         waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
         activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
-        waitFor("fork crumb is displayed", timeoutMillis = 15_000) { compose.onNodeWithTag("viewer-trail-crumb-1").isDisplayed() }
+        waitFor("trail title is displayed", timeoutMillis = 15_000) { compose.onNodeWithTag("viewer-trail-path").isDisplayed() }
 
         val save = compose.onNodeWithTag("viewer-trail-save-search")
         activate(save)
@@ -69,12 +70,22 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         assertEquals(QueryMode.Source(SourceKey.PIXIV), savedQuery.mode)
         assertEquals(setOf("multi", "green"), savedQuery.includeTags.toSet())
 
+        val before = selectedPost()
+        val previous = io { container.data.queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() }
+        val requests = container.registry.requests.size
         activate(compose.onNodeWithTag("viewer-trail-open-search"))
-        waitFor("the Viewer is gone and Search applied the saved query", timeoutMillis = 15_000) {
-            val applied = io { container.data.queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() }
-            compose.onAllNodes(hasTestTag("viewer-trail-row")).fetchSemanticsNodes().isEmpty() &&
-                applied?.mode == savedQuery.mode && applied.includeTags.toSet() == savedQuery.includeTags.toSet()
+        waitFor("Search applies the trail above the Viewer", timeoutMillis = 15_000) {
+            compose.onNodeWithTag("Search bar").isDisplayed() &&
+                container.registry.requests.drop(requests).any { it.query.includeTags.toSet() == savedQuery.includeTags.toSet() }
         }
+        val result = posts.getValue(SourceKey.PIXIV)[1]
+        activate(compose.onNodeWithTag(searchCardTestTag(result.id)))
+        waitFor("the search result opens in a separate Viewer") { selectedPost() == result.id.sourcePostId }
+        pressSystemBack()
+        waitFor("the trail search is still on the stack") { compose.onNodeWithTag("Search bar").isDisplayed() }
+        activate(compose.onNodeWithContentDescription("Back"))
+        waitFor("Back restores the same post and step") { pathEnd() == "green" && selectedPost() == before }
+        assertEquals(previous, io { container.data.queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() })
     }
 
     @Test
@@ -83,18 +94,19 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
 
         activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
-        waitFor("green step is on the path", timeoutMillis = 15_000) { crumb(1) == "green" }
+        waitFor("green step is on the path", timeoutMillis = 15_000) { pathEnd() == "green" }
 
         addTag("pixiv", "pixiv_seed")
-        waitFor("pixiv seed step is on the path", timeoutMillis = 15_000) { crumb(2) == "pixiv seed" }
+        waitFor("pixiv seed step is on the path", timeoutMillis = 15_000) { pathEnd() == "pixiv seed" }
         addTag("mul", "multi")
-        waitFor("multi step is on the path", timeoutMillis = 15_000) { crumb(3) == "multi" }
+        waitFor("multi step is on the path", timeoutMillis = 15_000) { pathEnd() == "multi" }
 
+        activate(compose.onNodeWithTag("viewer-trail-path"))
         val green = compose.onNodeWithTag("viewer-trail-crumb-1")
         waitFor("green crumb is displayed") { green.isDisplayed() }
         green.performTouchInput { longClick() }
         activate(compose.onNodeWithText("Remove from trail"))
-        waitFor("the path re-ran without green", timeoutMillis = 20_000) { crumb(1) == "pixiv seed" && crumb(2) == "multi" && crumb(3) == null }
+        waitFor("the path re-ran without green", timeoutMillis = 20_000) { pathText() == "pixiv seed › multi" }
 
         val rerun = container.registry.requests.last { it.pageToken == null }.query.includeTags
         assertEquals(setOf("multi", "pixiv_seed", "landscape"), rerun.toSet())
@@ -106,13 +118,13 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
 
         holdInfoTag("multi", "Start a trail")
-        waitFor("multi starts the trail", timeoutMillis = 15_000) { crumb(1) == "multi" }
+        waitFor("multi starts the trail", timeoutMillis = 15_000) { pathEnd() == "multi" }
         holdInfoTag("pixiv_seed", "Add to trail")
-        waitFor("pixiv seed is added", timeoutMillis = 15_000) { crumb(2) == "pixiv seed" }
+        waitFor("pixiv seed is added", timeoutMillis = 15_000) { pathEnd() == "pixiv seed" }
         holdInfoTag("multi", "Remove from trail")
-        waitFor("the trail re-ran without multi", timeoutMillis = 20_000) { crumb(1) == "pixiv seed" && crumb(2) == null }
+        waitFor("the trail re-ran without multi", timeoutMillis = 20_000) { pathText() == "landscape › pixiv seed" }
         holdInfoTag("multi", "Start a new trail")
-        waitFor("a new trail starts from multi", timeoutMillis = 20_000) { crumb(1) == "multi" && crumb(2) == null }
+        waitFor("a new trail starts from multi", timeoutMillis = 20_000) { pathText() == "landscape › multi" }
     }
 
     @Test
@@ -124,7 +136,7 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         waitFor("the step says it has no other posts, on screen", timeoutMillis = 15_000) {
             compose.onAllNodes(hasText("No other posts")).fetchSemanticsNodes().isNotEmpty() && compose.onNode(hasText("No other posts")).isDisplayed()
         }
-        assertEquals(null, crumb(1))
+        assertEquals(null, pathEnd())
         assertEquals(posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId, selectedPost())
     }
 
@@ -146,8 +158,10 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         activate(compose.onNodeWithTag("trail-tag-suggestion-$tag"))
     }
 
-    private fun crumb(index: Int): String? = compose.onAllNodes(hasTestTag("viewer-trail-crumb-$index")).fetchSemanticsNodes()
-        .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+    private fun pathEnd() = pathText()?.substringAfterLast(" › ")
+
+    private fun pathText(): String? = compose.onAllNodes(hasTestTag("viewer-trail-path")).fetchSemanticsNodes()
+        .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
 
     private fun selectedPost(): String? = compose.onAllNodes(isSelected()).fetchSemanticsNodes()
         .firstNotNullOfOrNull { node ->

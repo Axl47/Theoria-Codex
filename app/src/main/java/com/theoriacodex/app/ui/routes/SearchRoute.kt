@@ -57,6 +57,7 @@ internal data class SearchRouteConfig(
 )
 
 internal data class SearchRouteCallbacks(
+    val onBack: (() -> Unit)? = null,
     val onOpenViewer: suspend (SearchEffect.OpenViewer) -> Unit,
     val onShowMessage: (String) -> Unit,
     val onToggleLike: ((Post) -> Unit)?,
@@ -118,11 +119,12 @@ internal fun SearchRoute(
     fabRestoreState: FeedFabRestoreState,
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit,
     callbacks: SearchRouteCallbacks,
+    initial: SearchAction? = null,
     onOwnerAvailable: (SearchViewModel) -> Unit = {},
 ) {
     val owner = viewModel<SearchViewModel>(
         key = SEARCH_ROUTE_OWNER_KEY,
-        factory = searchViewModelFactory(coordinator, relatedPostsLoader, LocalNetworkOnline.current),
+        factory = searchViewModelFactory(coordinator, relatedPostsLoader, LocalNetworkOnline.current, initial),
     )
     val state by owner.state.collectAsStateWithLifecycle()
     val durationPosts = remember(state.content.results, state.relatedPosts) {
@@ -214,6 +216,7 @@ private fun SearchRouteContent(
         owner.onAction(SearchAction.OpenRelatedResult(index, posts))
     }
     SearchScreen(
+        onNavigateBack = callbacks.onBack,
         state = state,
         related = related,
         composerOpen = composerOpen,

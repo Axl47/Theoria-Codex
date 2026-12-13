@@ -132,16 +132,16 @@ class SearchCoordinator(
     val availableSources: List<SourceKey>
         get() = registry.availableSources().inPresentationOrder()
 
-    suspend fun initializeRoute(): SearchInitialization {
+    suspend fun initializeRoute(restorePrevious: Boolean = true): SearchInitialization {
         tagSuggestionStore.awaitLoaded()
         val settings = settingsRepository.observeSettings().first()
-        val modes = listOf(QueryMode.Unified) + availableSources.map(QueryMode::Source)
+        val modes = if (restorePrevious) listOf(QueryMode.Unified) + availableSources.map(QueryMode::Source) else emptyList()
         val storedByMode = modes.mapNotNull { mode ->
             queryRepository.observeAppliedQuery(modeKey(mode)).first()
                 ?.takeIf { query -> isModeAvailable(query.mode) }
                 ?.let { query -> modeKey(mode) to query }
         }.toMap()
-        val lastApplied = queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first()
+        val lastApplied = if (restorePrevious) queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() else null
         val target = selectRestoredSearchTarget(
             lastApplied = lastApplied,
             storedForMode = { mode -> storedByMode[modeKey(mode)] },
@@ -152,8 +152,8 @@ class SearchCoordinator(
             sourceScope = target.sourceScope,
             appliedByMode = storedByMode,
             availableSources = availableSources,
-            hasExecutedSearch = storedByMode.containsKey(modeKey(target.query.mode)) ||
-                uiRestoreRepository.getSearchScrollState(target.executionKey) != null,
+            hasExecutedSearch = restorePrevious && (storedByMode.containsKey(modeKey(target.query.mode)) ||
+                uiRestoreRepository.getSearchScrollState(target.executionKey) != null),
             validationMessage = UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
                 .takeIf { target.removedSourceOwnedTerms },
             runtime = settings.runtime,

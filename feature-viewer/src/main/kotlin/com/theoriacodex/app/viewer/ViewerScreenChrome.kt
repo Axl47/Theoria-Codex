@@ -241,11 +241,16 @@ private fun BoxScope.ViewerTopBarOverlay(
     val selection = frame.selection
     ViewerChromeVisibility(frame.chromeStage.value >= VIEWER_CHROME_STAGE_TOP_BAR, Modifier.align(Alignment.TopCenter).then(fadesWhileScrubbing)) {
         val (title, subtitle) = frame.uiState.series.topBarTitles(selection.post)
+        val indexLabel = if (selection.mediaItems.size > 1) "${selection.mediaIndex + 1} / ${selection.mediaItems.size}" else null
+        val shownTrail = trail.takeUnless { frame.mediaOverviewVisible }
         ViewerChrome(
             source = title,
             subtitle = subtitle,
-            indexLabel = if (selection.mediaItems.size > 1) "${selection.mediaIndex + 1} / ${selection.mediaItems.size}" else null,
+            indexLabel = indexLabel,
             onBack = controls::back,
+            title = shownTrail?.takeIf { it.crumbs.size > 1 }?.let { path ->
+                { modifier -> ViewerTrailPath(path, title, indexLabel, screen.trailForks, controls::markInteraction, modifier) }
+            },
             trailing = {
                 if (watching) {
                     ViewerEpisodeTopActions(
@@ -258,6 +263,7 @@ private fun BoxScope.ViewerTopBarOverlay(
                         onClip = { onAction(ViewerAction.StartClip) },
                     )
                 }
+                if (shownTrail != null) ViewerTrailSearchButtons(shownTrail, controls::markInteraction)
             },
         ) { ViewerTopBarTrail(frame, trail, config, screen, controls) }
     }

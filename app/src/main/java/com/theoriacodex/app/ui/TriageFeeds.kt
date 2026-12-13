@@ -71,7 +71,7 @@ internal fun TheoriaShell.triageRemoval(request: TriageRequest): TriageRemoval? 
 }
 
 internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: TriageSeed): Pair<TriageRequest, TriageSeed> {
-    val search = routes.search.current?.takeIf { request.source == ViewerStreamSource.SEARCH } ?: return request to seed
+    val search = routes.activeSearch?.takeIf { request.source == ViewerStreamSource.SEARCH } ?: return request to seed
     routes.dispatchOrQueue(SearchAction.SettleSearch)
     val query = search.state.first { state -> !state.loading }.query
     val settled = request.copy(feedKey = query.appliedQueryHash.ifBlank { request.feedKey })

@@ -120,11 +120,15 @@ internal fun NavGraphBuilder.theoriaDestinations(
     opaqueScreen(AppRoute.LibrarySearch, listOf(navArgument("profileId") { type = NavType.StringType })) { entry ->
         LibrarySearchDestination(shell, entry)
     }
+    opaqueScreen(AppRoute.BranchSearch) { entry ->
+        val initial = remember(entry) { entry.branchSearchAction() }
+        SearchDestination(shell, initial)
+    }
     opaqueScreen(AppRoute.CreatorProfile) { CreatorDestination(shell) }
     composable(AppRoute.Viewer) { entry ->
         val top by shell.navController.currentBackStackEntryAsState()
         ViewerReturnLifetime(this) { shell.navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
-        ViewerCoveredLifecycle(covered = top.let { it != null && it.id != entry.id && it.destination.route == AppRoute.Viewer }) {
+        ViewerCoveredLifecycle(covered = top.let { it != null && it.id != entry.id && (it.destination.route == AppRoute.Viewer || it.destination.route == AppRoute.BranchSearch) }) {
             Box(Modifier.padding(screenBottomInsets.asPaddingValues()), propagateMinConstraints = true) { ViewerDestination(shell, entry) }
         }
     }
@@ -164,7 +168,7 @@ private fun CodexDetailEntry(
                 onOpenViewer = { codexId, posts, index -> shell.openCodexViewer(codexId, posts, index, SearchVisibilityFilters()) },
                 onOpenCodexActions = shell.overlays::openCollectionActions,
                 resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
-                onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
+                onGoToSearch = { shell.showSearch() },
             )
             CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
         } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
@@ -261,7 +265,7 @@ private fun CodexDetailContent(
             shell.transfers.downloads.submitPosts(listOf(post), originLabel = "Codex · ${state.codex?.name ?: "Collection"}")
             shell.transfers.showDownloads = true
         },
-        onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
+        onGoToSearch = { shell.showSearch() },
         onBack = { shell.navController.popBackStack() },
         fabRestoreState = fabRestoreState,
         onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
@@ -518,7 +522,7 @@ private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearch
     },
     onLoadMore = shell.viewerRouteWorkflow::loadMore,
     onDismiss = {
-        shell.scope.launch { shell.features.search.setViewerLaunchContext(null) }
+        if (!shell.routes.inBranch) shell.scope.launch { shell.features.search.setViewerLaunchContext(null) }
         shell.navController.popBackStack()
     },
     onRestorationUnavailable = {
@@ -552,8 +556,8 @@ private fun viewerScreenCallbacks(shell: TheoriaShell) = ViewerScreenCallbacks(
     onPlaybackProgress = { post, progress, session -> shell.viewerRouteWorkflow.recordPlaybackProgress(post, progress, session) },
     onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
     onGoToSearch = {
-        shell.scope.launch { shell.features.search.setViewerLaunchContext(null) }
-        shell.navigation.goToTab(TopLevelDestination.Search)
+        if (!shell.routes.inBranch) shell.scope.launch { shell.features.search.setViewerLaunchContext(null) }
+        shell.showSearch()
     },
     onOpenCreatorFallback = shell::launchOpenCreator,
     onShareSeriesEntry = shell::shareSeriesEntry,

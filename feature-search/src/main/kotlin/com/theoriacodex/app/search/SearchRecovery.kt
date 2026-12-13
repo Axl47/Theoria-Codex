@@ -8,6 +8,7 @@ import com.theoriacodex.app.media.reconnections
 import com.theoriacodex.app.related.RelatedPostsDiagnostics
 import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
+import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Job
@@ -20,6 +21,7 @@ fun searchViewModelFactory(
     coordinator: SearchCoordinator,
     relatedPostsLoader: RelatedPostsLoading = UnsupportedRelatedPostsLoader,
     networkOnline: Flow<Boolean> = emptyFlow(),
+    initial: SearchAction? = null,
 ): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         SearchViewModel(
@@ -28,7 +30,8 @@ fun searchViewModelFactory(
             relatedPostsLoader = relatedPostsLoader,
             reconnections = networkOnline.reconnections(),
             relatedPostsLog = RelatedPostsDiagnostics.logcat,
-        )
+            homeSearch = initial == null,
+        ).also { if (initial != null) it.startBranch(initial) }
     }
 }
 
