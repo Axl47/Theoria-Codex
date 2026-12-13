@@ -77,6 +77,12 @@ fun PostActionSheet(
     }
 
     val actions = LocalPostMenuActions.current
+    var showingUpNext by rememberSaveable { mutableStateOf(false) }
+    val queue = actions.queue
+    if (showingUpNext && queue != null) {
+        UpNextSheet(queue, onDismiss)
+        return
+    }
     fun dismissThen(action: () -> Unit) {
         onDismiss()
         action()
@@ -107,7 +113,7 @@ fun PostActionSheet(
         SaveToCodexRow(post, saveToCodexLabel) { dismissThen { saveToCodex(post) } }
         val saveToDevice = onSaveToDevice ?: actions.saveToDevice
         ActionMenuRow(Icons.Default.Download, "Save to device") { dismissThen { saveToDevice(post) } }
-        actions.queueFor(post).forEach { action -> ActionMenuRow(action.icon, action.label) { dismissThen(action.run) } }
+        PostQueueRows(post, actions, onShowUpNext = { showingUpNext = true }, ::dismissThen)
 
         val extraCreators = creatorActions.drop(1)
         if (extraCreators.isNotEmpty() || onStartOver != null || onGoToSearch != null) {
@@ -164,15 +170,16 @@ private fun SaveToCodexRow(post: Post, label: String, onClick: () -> Unit) {
     }
 }
 
+internal val Post.menuTitle: String
+    get() = displayTitleOrNull() ?: authorName?.trim()?.takeIf(String::isNotBlank) ?: id.source.displayName()
+
 @Composable
 fun PostActionHeader(post: Post, showPostId: Boolean = false, creator: HeaderLink? = null) {
     val pageCount = maxOf(post.mediaCount ?: 1, post.media.size)
     val hasOwnTitle = post.displayTitleOrNull() != null
     ActionMenuHeader(
         titleLink = creator?.takeUnless { hasOwnTitle },
-        title = post.displayTitleOrNull()
-            ?: post.authorName?.trim()?.takeIf(String::isNotBlank)
-            ?: post.id.source.displayName(),
+        title = post.menuTitle,
         image = { modifier ->
             PostThumbnail(post, modifier)
         },

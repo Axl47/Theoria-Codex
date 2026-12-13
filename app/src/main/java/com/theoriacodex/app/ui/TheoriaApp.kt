@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.theoriacodex.app.ui.components.PostMenuActions
+import com.theoriacodex.app.ui.components.PostQueueActions
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.media.copyPostTagsToClipboard
 import com.theoriacodex.app.media.copyTextToClipboard
@@ -328,8 +329,8 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
         shell.sources.availableSources.map { available -> shell.sources.registry.creatorBrowsingSources().intersect(available) }
     }.collectAsStateWithLifecycle(emptySet())
     val queue = shell.features.viewerQueue
-    val queued = remember(queue) { queue.entries.map { entries -> entries.mapTo(mutableSetOf()) { it.post.id } } }
-        .collectAsStateWithLifecycle(emptySet())
+    val queued = remember(queue) { queue.entries.map { entries -> entries.map { it.post } } }
+        .collectAsStateWithLifecycle(emptyList())
     return remember(shell, liked, creatorSources, queued) {
         PostMenuActions(
             shell::openOriginalPost, { url -> openInBrowser(shell.appContext, url) }, shell::findOnOtherSites,
@@ -345,10 +346,7 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
             saveToDevice = shell::requestSaveToDevice,
             saveToCodex = { post -> shell.requestSaveToCodex(post) },
             creatorBrowsingSources = creatorSources,
-            queuedPostIds = queued,
-            playNext = { post -> queue.playNext(post); shell.owners.postMutations.feedback.add("Plays next") },
-            addToQueue = { post -> queue.add(post); shell.owners.postMutations.feedback.add("Added to queue") },
-            removeFromQueue = { post -> queue.remove(post.id) },
+            queue = PostQueueActions(queued, queue::playNext, queue::add, queue::remove, shell.owners.postMutations.feedback::add),
         )
     }
 }

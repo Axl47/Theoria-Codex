@@ -134,6 +134,7 @@ fun ActionMenuRow(
     label: String,
     enabled: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val color = if (enabled) tint else tint.copy(alpha = 0.38f)
@@ -142,15 +143,21 @@ fun ActionMenuRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 13.dp),
+            .padding(
+                start = 12.dp,
+                end = if (trailing == null) 12.dp else 0.dp,
+                top = if (trailing == null) 13.dp else 1.dp,
+                bottom = if (trailing == null) 13.dp else 1.dp,
+            ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = color)
         Text(
-            label, style = MaterialTheme.typography.bodyLarge, color = color,
+            label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = color,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        trailing?.invoke()
     }
 }
 

@@ -51,7 +51,7 @@ class ViewerQueueJourneyTest : AppJourneyFixture() {
         queue(LATER, "Add to queue")
         queue(NEXT, "Play next")
         longPress(card(NEXT))
-        activate(compose.onNodeWithText("Remove from queue"))
+        activate(compose.onNodeWithContentDescription("Remove from queue"))
         queue(NEXT, "Play next")
 
         activate(card(0))
