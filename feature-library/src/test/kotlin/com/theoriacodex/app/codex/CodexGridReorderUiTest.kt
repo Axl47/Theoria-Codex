@@ -8,12 +8,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.theoriacodex.app.media.LibraryTransfersStatus
 import com.theoriacodex.app.ui.undo.PendingRemoval
 import com.theoriacodex.data.repository.CodexLibrarySort
 import com.theoriacodex.domain.model.Codex
@@ -42,6 +44,7 @@ class CodexGridReorderUiTest {
         actionCodexId: String? = null,
         renameInPlace: Boolean = false,
         onSearchLibrary: (() -> Unit)? = null,
+        transfers: CodexListTransfers? = null,
     ) = compose.setContent { MaterialTheme {
         CodexListScreen(
             listOf(Codex("a", "Alpha", 1), Codex("b", "Beta", 2), Codex("c", "Gamma", 3)), emptyMap(), emptyMap(),
@@ -50,7 +53,7 @@ class CodexGridReorderUiTest {
             onSetAutomaticTag = { _, _, _ -> }, onDeleteCodex = {}, likesCodexId = "likes",
             onCleanCodex = { _, _ -> }, librarySort = sort.value, onLibrarySortChange = { sort.value = it },
             initialActionCodexId = actionCodexId, deletes = deletes, renameInPlace = renameInPlace,
-            reorderFailures = failures, onSearchLibrary = onSearchLibrary,
+            reorderFailures = failures, onSearchLibrary = onSearchLibrary, transfers = transfers,
         )
     } }
 
@@ -116,23 +119,43 @@ class CodexGridReorderUiTest {
         assertEquals(emptyList<String>(), moveLabels("Alpha"))
     }
 
-    @Test fun `the header's Search chip opens Library search and Sort says its mode and direction without a label (ADR 0247)`() {
+    @Test fun `the header's Search chip opens Library search and Sort Codices says its mode and direction (ADR 0247)`() {
         var searched = false
         sort.value = CodexLibrarySort.NAME_DESCENDING
         showLibrary(onSearchLibrary = { searched = true })
         compose.onNodeWithText("Name").assertDoesNotExist()
-        compose.onNodeWithContentDescription("$SORT_CODICES: Name").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Descending"))
         compose.onNodeWithContentDescription("Search Library").performClick()
         compose.runOnIdle { assertTrue(searched) }
+        compose.onNodeWithContentDescription(LIBRARY_ACTIONS).performClick()
+        compose.onNodeWithText(SORT_CODICES).assertTextContains("Name")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Descending"))
+        compose.onNodeWithText(TRANSFERS).assertDoesNotExist()
+    }
+
+    @Test fun `idle transfers sit in Library actions and running transfers stay in the header`() {
+        var opened = 0
+        val status = mutableStateOf(LibraryTransfersStatus(active = false, remaining = 0, hasContent = true))
+        showLibrary(transfers = CodexListTransfers(status) { opened++ })
+        compose.onNodeWithContentDescription(LIBRARY_ACTIONS).performClick()
+        compose.onNodeWithText(TRANSFERS).performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+
+        status.value = LibraryTransfersStatus(active = true, remaining = 3, hasContent = true)
+        compose.onNodeWithContentDescription("Offline and downloads, 3 left").performClick()
+        compose.runOnIdle { assertEquals(2, opened) }
+        compose.onNodeWithContentDescription(LIBRARY_ACTIONS).performClick()
+        compose.onNodeWithText(TRANSFERS).assertDoesNotExist()
     }
 
     @Test fun `choosing Manual in the sort menu only selects it`() {
         sort.value = CodexLibrarySort.NAME_DESCENDING
         showLibrary()
-        compose.onNodeWithContentDescription("$SORT_CODICES: Name").performClick()
+        compose.onNodeWithContentDescription(LIBRARY_ACTIONS).performClick()
+        compose.onNodeWithText(SORT_CODICES).performClick()
         compose.onNodeWithText("Manual").performClick()
         compose.runOnIdle { assertEquals(CodexLibrarySort.MANUAL, sort.value) }
-        compose.onNodeWithContentDescription("$SORT_CODICES: Manual").assertIsDisplayed()
+        compose.onNodeWithContentDescription(LIBRARY_ACTIONS).performClick()
+        compose.onNodeWithText(SORT_CODICES).assertTextContains("Manual")
         val left = { name: String -> compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.left }
         assertTrue(left("Alpha") < left("Beta"))
         compose.runOnIdle { assertNull(committed) }

@@ -2,6 +2,8 @@ package com.theoriacodex.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidedValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +15,7 @@ import com.theoriacodex.app.media.CodexOfflineControls
 import com.theoriacodex.app.media.DownloadTileActions
 import com.theoriacodex.app.media.LibraryTransfersButton
 import com.theoriacodex.app.media.LibraryTransfersSheet
+import com.theoriacodex.app.media.LibraryTransfersStatus
 import com.theoriacodex.app.media.LocalCodexOfflineControls
 import com.theoriacodex.app.media.LocalCodexOfflineStates
 import com.theoriacodex.app.media.OfflineRowActions
@@ -49,9 +52,15 @@ internal fun libraryTransferLocals(tools: LibraryTransferTools): Array<ProvidedV
 
 @Composable
 internal fun LibraryTransfersHeaderButton(tools: LibraryTransferTools) {
-    val offline by tools.offline.state.collectAsStateWithLifecycle()
-    val batches by tools.downloads.batches.collectAsStateWithLifecycle()
-    LibraryTransfersButton(libraryTransfersStatus(offline, batches)) { tools.openTransfers(null) }
+    val status by rememberLibraryTransfersStatus(tools)
+    LibraryTransfersButton(status) { tools.openTransfers(null) }
+}
+
+@Composable
+internal fun rememberLibraryTransfersStatus(tools: LibraryTransferTools): State<LibraryTransfersStatus> {
+    val offline = tools.offline.state.collectAsStateWithLifecycle()
+    val batches = tools.downloads.batches.collectAsStateWithLifecycle()
+    return remember(offline, batches) { derivedStateOf { libraryTransfersStatus(offline.value, batches.value) } }
 }
 
 @Composable
