@@ -257,6 +257,7 @@ sealed interface SearchAction {
 
     data class SelectMode(val mode: QueryMode) : SearchAction
     data class ToggleTemporarySource(val source: SourceKey) : SearchAction
+    data class SelectTemporarySources(val sources: Set<SourceKey>) : SearchAction
     data class SelectSort(val sort: SortMode) : DraftEdit
     data class SetMedia(val media: MediaFilter) : DraftEdit
     data class SetDateRange(val range: DateRange?) : DraftEdit

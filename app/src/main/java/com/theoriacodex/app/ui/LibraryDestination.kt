@@ -73,7 +73,7 @@ internal fun LibraryDestination(shell: TheoriaShell) {
     val header: LibrarySectionHeader = { actions ->
         LibraryHeader(
             section, store::select, onOpenSettings = { shell.openSettings() }, marked = marked, extensionAlerts = alerts,
-            transfers = { LibraryTransfersHeaderButton(shell.transfers) }, strip = { ContinueStrip(shell) }, actions = actions,
+            transfers = { LibraryTransfersHeaderButton(shell.transfers) }, actions = actions,
         )
     }
     val sectionStates = rememberSaveableStateHolder()
@@ -157,6 +157,7 @@ private fun RecentsDestination(shell: TheoriaShell, header: LibrarySectionHeader
     val undo = LocalUndoSlot.current
     val removal = viewModel(key = "recents-entry-removal") { RecentsEntryRemoval(shell.data.recentsRepository, undo, undo.scope) }
     val removedSearch by removal.removedSearch.collectAsStateWithLifecycle()
+    val inProgress = rememberInProgress(shell)
     val savedSearchOwner = shell.owners.savedSearches
     val savedSearches by savedSearchOwner.savedSearches.collectAsStateWithLifecycle()
     val justSavedSearchId by savedSearchOwner.justSavedId.collectAsStateWithLifecycle()
@@ -195,6 +196,7 @@ private fun RecentsDestination(shell: TheoriaShell, header: LibrarySectionHeader
             onOpenSearch = shell::openHistoricalSearch,
             onClear = { target -> shell.clearRecents(target, state, undo) },
             header = header,
+            inProgress = inProgress,
         )
     }
 }

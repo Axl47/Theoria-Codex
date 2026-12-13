@@ -138,12 +138,14 @@ class SavedSearchControlsTest {
         val pixiv = RecentPostEntry(
             testPost(title = "Pixiv post"), 101L, ViewerStreamSource.SEARCH, null,
         )
+        var cleared: RecentsClearTarget? = null
         var opened: Pair<List<RecentPostEntry>, Int>? = null
         compose.setContent { MaterialTheme {
             TestRecents(
                 watched = listOf(gelbooru, pixiv),
                 activity = listOf(RecentActivityEntry.Watched(gelbooru), RecentActivityEntry.Watched(pixiv)),
                 onOpenPost = { entries, index -> opened = entries to index },
+                onClear = { cleared = it },
             )
         } }
         compose.onNodeWithContentDescription("Filter History by source").performClick()
@@ -152,7 +154,13 @@ class SavedSearchControlsTest {
         compose.onNodeWithTag(searchCardTestTag(pixiv.post.id)).performClick()
         assertEquals(listOf(pixiv) to 0, opened)
         compose.onNodeWithContentDescription("History actions").performClick()
-        compose.onNodeWithText("Clear all History (all sources)").assertExists()
+        compose.onNodeWithText("Clear all History (all sources)").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(null, cleared)
+        compose.onNodeWithContentDescription("History actions").performClick()
+        compose.onNodeWithText("Clear all History (all sources)").performClick()
+        compose.onNodeWithText("Clear").performClick()
+        assertEquals(RecentsClearTarget.ALL, cleared)
     }
 
     @Composable
@@ -161,6 +169,7 @@ class SavedSearchControlsTest {
         watched: List<RecentPostEntry> = emptyList(),
         activity: List<RecentActivityEntry> = emptyList(),
         onOpenPost: (List<RecentPostEntry>, Int) -> Unit = { _, _ -> },
+        onClear: (RecentsClearTarget) -> Unit = {},
         saves: RecentSearchSaves? = null,
         onOpen: (RecentSearchEntry) -> Unit = {},
     ) {
@@ -169,7 +178,7 @@ class SavedSearchControlsTest {
             activity = activity,
             saves = saves,
             onGoToSearch = {},
-            onOpenWatchedPost = onOpenPost, onOpenCodexPost = { _, _ -> }, onOpenSearch = onOpen, onClear = {},
+            onOpenWatchedPost = onOpenPost, onOpenCodexPost = { _, _ -> }, onOpenSearch = onOpen, onClear = onClear,
         )
     }
 

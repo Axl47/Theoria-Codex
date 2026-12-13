@@ -2,13 +2,13 @@ package com.theoriacodex.app.search
 
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.flow.emptyFlow
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.search.state.appliedHistoryEntry
 import com.theoriacodex.app.search.state.CachedFirstPage
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchDraftReducer
+import com.theoriacodex.app.search.state.SearchDraftReduction
 import com.theoriacodex.app.search.state.SearchEffect
 import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchRequestKind
@@ -65,16 +65,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 @Suppress("LargeClass")
-class SearchViewModel(
+class SearchViewModel internal constructor(
     private val coordinator: SearchCoordinator,
-    savedStateHandle: SavedStateHandle,
+    private val persistence: SearchPersistence,
     private val executionService: SearchExecutionService = coordinator,
     private val relatedPostsLoader: RelatedPostsLoading = UnsupportedRelatedPostsLoader,
     private val suggestionDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val autocompleteDelayMs: Long = DEFAULT_AUTOCOMPLETE_DELAY_MS,
     private val rootRequestTimeoutMs: Long = DEFAULT_ROOT_REQUEST_TIMEOUT_MS,
-    scrollPersistenceDelayMs: Long = DEFAULT_SCROLL_PERSISTENCE_DELAY_MS,
-    scrollPersistenceDispatcher: CoroutineDispatcher = Dispatchers.IO,
     reconnections: Flow<Unit> = emptyFlow(),
     liveSearchDelays: LiveSearchDelays = LiveSearchDelays(),
     relatedPostsLog: (String) -> Unit = {},
@@ -127,8 +125,6 @@ class SearchViewModel(
             viewModelScope, mutableState, coordinator, suggestionDispatcher, autocompleteDelayMs,
             activeProfileId = { latestEnvironmentSettings?.activeProfileId },
         )
-    private val scrollPersistence = coordinator.scrollPersistence(scrollPersistenceDispatcher, scrollPersistenceDelayMs)
-    private val session = SearchSessionStore(savedStateHandle)
     private val liveSearch = LiveSearchScheduler(
         viewModelScope, liveSearchDelays,
         onWaitingChanged = { waiting ->
@@ -142,7 +138,7 @@ class SearchViewModel(
         addCloseable("related-posts-diagnostics", java.io.Closeable {
             relatedDiagnostics.record("owner cleared", mutableState.value.relatedPosts)
         })
-        addCloseable(SEARCH_SCROLL_PERSISTENCE_KEY, scrollPersistence)
+        addCloseable(SEARCH_PERSISTENCE_KEY, persistence)
         viewModelScope.launch {
             reconnections.collect {
                 retrySearchAfterReconnect(mutableState, ::retry) { source -> retrySource(source); activeRequestJob }
@@ -155,7 +151,12 @@ class SearchViewModel(
         applyDraftAction(SearchAction.ClearDraft)
     }
 
+    internal fun startBranch(initial: SearchAction) {
+        if (persistence.awaitsOpeningAction) onAction(initial)
+    }
+
     override fun onAction(action: SearchAction) {
+        if (action.editsSearch) persistence.keepUserEdit()
         when (action) {
             SearchAction.ClearDraft -> clearDraft()
 
@@ -165,7 +166,10 @@ class SearchViewModel(
 
             is SearchAction.SelectMode -> selectMode(action.mode)
 
-            is SearchAction.ToggleTemporarySource -> toggleTemporarySource(action.source)
+            is SearchAction.ToggleTemporarySource -> changeSources(SearchDraftReducer.toggleTemporarySource(mutableState.value, action.source))
+            is SearchAction.SelectTemporarySources -> changeSources(
+                SearchDraftReducer.selectSources(mutableState.value, SearchSourceScope.fromSources(action.sources)),
+            )
 
             is SearchAction.SelectSuggestionScope -> selectSuggestionScope(action)
 
@@ -210,17 +214,9 @@ class SearchViewModel(
 
             SearchAction.CancelActiveRequest -> cancelActiveRequest()
 
-
             SearchAction.Restore -> restore()
 
-            SearchAction.Resume -> {
-                requestRouteEntryScrollRestoration()
-                if (draftStaged) {
-                    draftStaged = false
-                    runAfterRestoration(::scheduleLiveSearch)
-                }
-                resumeSearchIfNeeded()
-            }
+            SearchAction.Resume -> resumeRoute()
 
             is SearchAction.CommitTagInput -> commitTagInput(action.input)
 
@@ -260,7 +256,7 @@ class SearchViewModel(
         endSavedSearchEdit()
         clearSuggestionState()
         val current = mutableState.value
-        val onScreen = current.appliedHistoryEntry(session.savedScroll ?: SearchScrollState(0, 0))
+        val onScreen = current.appliedHistoryEntry(persistence.savedScroll ?: SearchScrollState(0, 0))
         val step = (if (back) current.history.stepBack(onScreen) else current.history.stepForward(onScreen)) ?: return
         if (!restoreDraft(step.target.query, step.target.sourceScope)) return
         mutableState.value = mutableState.value.copy(history = step.history)
@@ -287,9 +283,8 @@ class SearchViewModel(
         if (current.hasCommittedSearch) scheduleLiveSearch()
     }
 
-    private fun toggleTemporarySource(source: SourceKey) {
+    private fun changeSources(reduction: SearchDraftReduction) {
         val input = mutableState.value.suggestions.input
-        val reduction = SearchDraftReducer.toggleTemporarySource(mutableState.value, source)
         if (!reduction.accepted) return
         suggestionRefresh.cancelAutocomplete()
         mutableState.value = reduction.state
@@ -529,12 +524,12 @@ class SearchViewModel(
         effectChannel.send(coordinator.directNhentaiGalleryEffect(galleryId, mutableState.value.content.results))
     }
 
-    private fun resumeSearchIfNeeded() {
+    private fun resumeSearchIfNeeded(keepsDraft: Boolean = false) {
         val current = mutableState.value
         if (
             current.execution.activeRequestId != null ||
             !current.content.hasExecutedSearch ||
-            current.hasPendingChanges ||
+            (current.hasPendingChanges && !keepsDraft) ||
             current.content.results.isNotEmpty()
         ) {
             return
@@ -639,9 +634,7 @@ class SearchViewModel(
 
         suspend fun publish(result: SearchExecutionResult, change: SearchStateChange): Boolean {
             val acceptance = pendingAcceptance
-            if (acceptance != null) scrollPersistence.reset(result.executionKey) {
-                executionService.persistAppliedSearch(result.query, result.sourceScope, result.executionKey)
-            }
+            if (acceptance != null) persistence.saveAppliedSearch(result)
             if (!mutableState.value.admits(request.id, result.executionKey)) return false
             val previous = mutableState.value
             reduce(change)
@@ -658,10 +651,11 @@ class SearchViewModel(
     }
 
     private fun showAcceptedSearch(previous: SearchUiState, acceptance: SearchAcceptance) {
-        settlement.shown(previous, session.savedScroll ?: SearchScrollState(0, 0))
+        persistence.saveAcceptedSearch(mutableState.value.query)
+        settlement.shown(previous, persistence.savedScroll ?: SearchScrollState(0, 0))
         val restoredPlace = (acceptance as? SearchAcceptance.Step)?.scrollState
         val scrollState = restoredPlace ?: SearchScrollState(0, 0)
-        session.saveScroll(scrollState)
+        persistence.saveScroll(scrollState)
         reduce(
             if (restoredPlace != null) SearchStateChange.RouteEntryScrollRestorationRequested(scrollState)
             else SearchStateChange.ScrollResetRequested,
@@ -721,7 +715,8 @@ class SearchViewModel(
         reduce(SearchStateChange.BeginRestoration)
         restoring.launchIfIdle {
             runCatchingPreservingCancellation {
-                val initialization = coordinator.initializeRoute()
+                val savedDraft = persistence.savedDraft
+                val initialization = persistence.initialize()
                 runtime = initialization.runtime
                 val appliedHash = searchExecutionKey(
                     initialization.query,
@@ -731,12 +726,8 @@ class SearchViewModel(
                 val environmentChanged = latestEnvironmentSettings?.let { settings ->
                     reconcileEnvironment(settings, scheduleRetry = false)
                 } == true
-                val restoredQuery = restoreSavedDraft()
-                val applied = mutableState.value.query
-                val scroll = session.savedScroll ?: coordinator.restoreSearchScrollState(
-                    queryHash = applied.appliedQueryHash,
-                    sourceScope = applied.appliedSourceScope,
-                )
+                val restoredQuery = restoreSavedDraft(savedDraft)
+                val scroll = persistence.restoredScroll(mutableState.value.query)
                 reduce(
                     SearchStateChange.RestorationCompleted(
                         restoredQuery = restoredQuery,
@@ -751,7 +742,7 @@ class SearchViewModel(
                 } else if (environmentChanged) {
                     rerunApplied()
                 } else {
-                    resumeSearchIfNeeded()
+                    resumeSearchIfNeeded(keepsDraft = true)
                 }
             }.onFailure { error ->
                 reduce(
@@ -763,11 +754,14 @@ class SearchViewModel(
         }
     }
 
-    private fun restoreSavedDraft(): Boolean {
-        val savedQuery = session.savedDraft() ?: return false
-        val reduction = SearchDraftReducer.restoreDraft(mutableState.value, savedQuery)
-        if (reduction.accepted) mutableState.value = reduction.state
-        return reduction.accepted
+    private fun restoreSavedDraft(saved: SavedSearchDraft?): Boolean {
+        if (saved == null) return false
+        val reduction = SearchDraftReducer.restoreDraft(mutableState.value, saved.query)
+        val query = reduction.state.query
+        val scope = saved.sourceScope ?: query.draftSourceScope
+        if (!reduction.accepted || !query.availableSources.containsAll(scope.explicitSources)) return false
+        mutableState.value = reduction.state.copy(query = query.copy(draftSourceScope = scope))
+        return true
     }
 
     private fun persistScroll(action: SearchAction.ScrollChanged) {
@@ -776,21 +770,26 @@ class SearchViewModel(
         }
         if (!mutableState.value.restoration.allowsScrollPersistence) return
         val scroll = SearchScrollState(action.firstVisibleItemIndex.coerceAtLeast(0), action.firstVisibleItemOffsetPx.coerceAtLeast(0))
-        session.saveScroll(scroll)
+        persistence.saveViewedScroll(mutableState.value.query, scroll)
         if ((scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemOffsetPx > 0) && !mutableState.value.loading) settlement.settle()
-        val query = mutableState.value.query
-        if (query.appliedSourceScope is SearchSourceScope.Temporary) return
-        val queryHash = query.appliedQueryHash.takeIf(String::isNotBlank) ?: return
-        scrollPersistence.submit(SearchScrollPersistenceTarget(queryHash = queryHash, state = scroll))
+    }
+
+    private fun resumeRoute() {
+        requestRouteEntryScrollRestoration()
+        if (draftStaged) {
+            draftStaged = false
+            runAfterRestoration(::scheduleLiveSearch)
+        }
+        resumeSearchIfNeeded()
     }
 
     private fun requestRouteEntryScrollRestoration() {
         if (mutableState.value.restoration !is SearchRestorationUiState.Restored) return
-        val scrollState = session.savedScroll ?: return
+        val scrollState = persistence.savedScroll ?: return
         reduce(SearchStateChange.RouteEntryScrollRestorationRequested(scrollState, keepLiveGrid = true))
     }
 
-    private fun persistDraftQuery() = session.saveDraft(mutableState.value.query)
+    private fun persistDraftQuery() = persistence.saveDraft(mutableState.value.query)
     private fun updateSuggestionInput(input: String) {
         mutableState.value = mutableState.value.withSuggestionInput(input)
     }
@@ -816,9 +815,7 @@ class SearchViewModel(
     private fun publishEffect(effect: SearchEffect) {
         when (effect) {
             is SearchEffect.OpenViewer -> viewModelScope.launch {
-                if (effect.context.streamSource != ViewerStreamSource.RELATED) {
-                    coordinator.setViewerLaunchContext(effect.context)
-                }
+                persistence.saveViewerContext(effect.context)
                 effectChannel.send(effect)
             }
 
@@ -843,11 +840,24 @@ class SearchViewModel(
     private companion object {
         const val DEFAULT_AUTOCOMPLETE_DELAY_MS = 300L
         const val DEFAULT_ROOT_REQUEST_TIMEOUT_MS = 60_000L
-        const val DEFAULT_SCROLL_PERSISTENCE_DELAY_MS = 150L
-        const val SEARCH_SCROLL_PERSISTENCE_KEY = "search-scroll-persistence"
+        const val SEARCH_PERSISTENCE_KEY = "search-persistence"
         const val ROOT_REQUEST_TIMEOUT_MESSAGE = "Search timed out. Check your connection and try again."
     }
 }
+
+private val SearchAction.editsSearch: Boolean
+    get() = when (this) {
+        is SearchAction.DraftEdit,
+        is SearchAction.StageDraftEdit,
+        is SearchAction.SelectMode,
+        is SearchAction.ToggleTemporarySource,
+        is SearchAction.SelectTemporarySources,
+        is SearchAction.CommitTagInput,
+        is SearchAction.ApplyTagSearch,
+        -> true
+
+        else -> false
+    }
 
 private fun SearchUiState.viewerFeed() = ViewerFeedSnapshot(
     queryHash = query.appliedQueryHash.takeIf(String::isNotBlank),
