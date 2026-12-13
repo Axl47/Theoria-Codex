@@ -16,9 +16,9 @@ fun codexLaneSeed(
     name: String,
     posts: List<Post>,
     enabledSources: Collection<SourceKey>,
-    selectedSource: SourceKey?,
+    selectedSources: Set<SourceKey>,
 ): CodexLaneSeed? {
-    val allowed = enabledSources.filter { selectedSource == null || it == selectedSource }
+    val allowed = enabledSources.filter { selectedSources.isEmpty() || it in selectedSources }
     val bySource = posts.distinctBy(Post::id).groupBy { it.id.source }
     val lanes = allowed.mapNotNull { source ->
         val sourcePosts = bySource[source] ?: return@mapNotNull null

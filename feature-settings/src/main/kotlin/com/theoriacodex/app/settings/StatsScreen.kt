@@ -79,6 +79,10 @@ import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 import com.theoriacodex.app.ui.components.SettingsHeader
+import androidx.compose.material.icons.Icons
+import com.theoriacodex.data.repository.SettingDestinations
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.filled.Share
 import com.theoriacodex.app.ui.components.SettingsGroup
 import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SettingsRow
@@ -139,7 +143,7 @@ fun StatsScreen(
             BackHandler { selectedCodexId = null }
             CodexStatsDetail(selected, onOpenPost) { selectedCodexId = null }
         }
-        else -> StatsOverview(statistics, onBack, wrappedEntryPlacement(today, entry.availableYears), entry, today, openYear) {
+        else -> StatsOverview(statistics, onBack, wrappedEntryPlacement(today, entry.availableYears), entry, today, openYear, onAction) {
             selectedCodexId = it
         }
     }
@@ -148,14 +152,27 @@ fun StatsScreen(
             year,
             onShare = {
                 comparingYear = null
-                onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = year, fromWrapped = true))
+                onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = year, fromStats = true))
             },
             onCompare = {
                 comparingYear = null
-                onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromWrapped = true))
+                onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromStats = true))
             },
             onDismiss = { comparingYear = null },
         )
+    }
+}
+
+@Composable
+private fun StatsFileActions(onAction: (SettingsAction) -> Unit) {
+    SettingsGroup(null) {
+        SettingsRow(SettingDestinations.ShareStats.title, icon = Icons.Default.Share, onClick = {
+            onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, fromStats = true))
+        })
+        SettingsRowDivider()
+        SettingsRow(SettingDestinations.CompareStats.title, icon = Icons.AutoMirrored.Filled.CompareArrows, onClick = {
+            onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromStats = true))
+        })
     }
 }
 
@@ -206,6 +223,7 @@ private fun StatsOverview(
     entry: WrappedStatsEntryState,
     today: LocalDate,
     onOpenYear: (Int) -> Unit,
+    onAction: (SettingsAction) -> Unit,
     onOpenCodex: (String) -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -236,7 +254,12 @@ private fun StatsOverview(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = HEADER_KEY) { SettingsHeader("Stats", onBack, SETTINGS_PATH) }
+            item(key = HEADER_KEY) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsHeader("Stats", onBack, SETTINGS_PATH)
+                    StatsFileActions(onAction)
+                }
+            }
             item(key = CHIPS_KEY) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(sections) { _, (label, _) ->

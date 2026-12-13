@@ -24,6 +24,7 @@ sealed interface OmniboxEntry {
         override val title: String,
         val checked: Boolean,
         override val keywords: List<String> = emptyList(),
+        val description: String? = null,
         val set: (Boolean) -> Unit,
     ) : OmniboxEntry {
         override val kind: OmniboxKind get() = OmniboxKind.COMMAND
