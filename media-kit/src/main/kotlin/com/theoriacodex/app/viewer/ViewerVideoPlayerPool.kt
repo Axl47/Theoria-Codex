@@ -49,8 +49,9 @@ class ViewerVideoPlayerPool(
 
     fun acquire(playback: VideoPlaybackRequest, loop: Boolean = true, startMs: Long = 0L): VideoPlayerLease {
         checkMainThread()
+        val claimed = episodes.claim(playback, startMs, ::resetForNextUse)
         infrastructure.onViewerStreamAcquired()
-        episodes.claim(playback, startMs, ::resetForNextUse)?.let { claimed ->
+        if (claimed != null) {
             claimed.player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             separateAudio.remove(claimed)?.let(claimed.player::removeListener)
             watchSeparateAudio(claimed, claimed.player.currentMediaItem)
