@@ -32,7 +32,6 @@ import com.theoriacodex.app.ui.routes.firstContentDrawn
 import androidx.compose.runtime.produceState
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.HostOutageKind
-import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.source.inPresentationOrder
 import com.theoriacodex.app.source.startSourceHealthCheck
 import com.theoriacodex.app.source.startupCheckSources
@@ -257,7 +256,7 @@ private fun TheoriaNavigationSurface(shell: TheoriaShell, currentRoute: String?)
             destinations = TopLevelDestination.entries,
             marked = if (libraryHasNew) setOf(TopLevelDestination.Library) else emptySet(),
             windowWidthDp = windowWidthDp,
-            onDestinationSelected = { selectTopLevelDestination(shell, it, libraryHasNew, tabReselects) },
+            onDestinationSelected = { selectTopLevelDestination(shell, it, tabReselects) },
             content = homeContent,
         )
     }
@@ -277,7 +276,6 @@ private fun TheoriaNavigationSurface(shell: TheoriaShell, currentRoute: String?)
 private fun selectTopLevelDestination(
     shell: TheoriaShell,
     destination: TopLevelDestination,
-    libraryHasNew: Boolean,
     tabReselects: MutableSharedFlow<TopLevelDestination>,
 ) {
     val navigation = shell.navigation
@@ -285,9 +283,6 @@ private fun selectTopLevelDestination(
     val alreadyShowing = navigation.currentRoute == AppRoute.Home &&
         tabTap(destination, pagerState.targetPage, pagerState.settledPage, pagerState.isScrollInProgress) == TabTap.Reselect
     navigation.homeTabRoute = destination.route
-    if (destination == TopLevelDestination.Library && !alreadyShowing && libraryHasNew) {
-        shell.data.librarySections.select(LibrarySection.Saved)
-    }
     if (alreadyShowing) tabReselects.tryEmit(destination)
     else shell.scope.launch { navigateTopLevelDestination(navigation.navController, pagerState, destination) }
 }
