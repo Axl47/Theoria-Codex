@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import java.io.InterruptedIOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -178,10 +179,10 @@ internal class VideoTransfers(
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
         currentCoroutineContext().ensureActive()
-        val work = if (reason == VideoDemand.VIEWER && waitForWriters) {
-            reserveNeighbour(request.frozen(), bytes)
+        val work = if (waitForWriters) {
+            reserveNeighbour(request.frozen(), reason, bytes)
         } else {
-            synchronized(this) { reserve(request.frozen(), reason, bytes, waitForWriters) }
+            synchronized(this) { reserve(request.frozen(), reason, bytes) }
         }
         return work?.awaitResult(reason) ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
     }
@@ -197,11 +198,11 @@ internal class VideoTransfers(
         }
     }
 
-    private suspend fun reserveNeighbour(request: VideoPlaybackRequest, bytes: Long): Transfer? {
+    private suspend fun reserveNeighbour(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long): Transfer? {
         val key = request.transferKey
         while (true) {
             val released = synchronized(this) {
-                val entry = entries[key] ?: return reserve(request, VideoDemand.VIEWER, bytes, wait = true, key = key)
+                val entry = entries[key] ?: return reserve(request, reason, bytes, wait = true, key = key)
                 entry.released ?: CompletableDeferred<Unit>().also { entry.released = it }
             }
             released.await()
@@ -226,16 +227,18 @@ internal class VideoTransfers(
         }
         val work = Transfer(key, request, reason, bytes, wait, generation)
         entry.work = work
+        var outcome: ViewerPrefetchResult? = null
         work.job = scope.launch(start = CoroutineStart.LAZY) {
-            runCatchingPreservingCancellation { runTransfer(work) }.onSuccess(work.result::complete)
+            outcome = runCatchingPreservingCancellation { runTransfer(work) }.getOrNull()
         }
         work.job.invokeOnCompletion {
             work.head?.finish()
             synchronized(this) {
-                if (entry.work === work) entry.work = null
+                if (entry.work !== work) return@invokeOnCompletion
+                entry.work = null
                 prune(key, entry)
             }
-            work.result.complete(ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED))
+            work.result.complete(outcome ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED))
         }
         existing?.cancel()
         work.job.start()
@@ -293,9 +296,9 @@ internal class VideoTransfers(
     private fun retire(key: String, entry: Entry, playback: Boolean = false) {
         val work = entry.speculative ?: return
         entry.work = null
-        work.result.complete(ViewerPrefetchResult(if (playback) ViewerPrefetchOutcome.SKIPPED else ViewerPrefetchOutcome.FAILED))
         work.cancel()
         prune(key, entry)
+        work.result.complete(ViewerPrefetchResult(if (playback) ViewerPrefetchOutcome.SKIPPED else ViewerPrefetchOutcome.FAILED))
     }
 
     private fun prune(key: String, entry: Entry) {
@@ -305,7 +308,8 @@ internal class VideoTransfers(
         }
     }
 
-    @Synchronized fun open(key: String, atStart: Boolean): InFlightVideoHead? {
+    @Synchronized fun open(key: String, atStart: Boolean, viewerLease: VideoPlayerLease? = null): InFlightVideoHead? {
+        if (viewerLease?.viewerReleased == true) throw InterruptedIOException("Viewer player released")
         val entry = entries.getOrPut(key, ::Entry)
         entry.readers++
         if (atStart) entry.work?.head?.let { if (it.tryAdopt()) return it }

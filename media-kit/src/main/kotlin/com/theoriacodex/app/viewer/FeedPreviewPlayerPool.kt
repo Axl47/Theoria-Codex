@@ -293,6 +293,7 @@ class FeedPreviewPlayerPool(
 class VideoPlayerLease internal constructor(
     internal val slotLease: ReusableVideoSlotPool.Lease<ExoPlayer>,
 ) {
+    @Volatile internal var viewerReleased = false
     val player: ExoPlayer
         get() = slotLease.resource
 }

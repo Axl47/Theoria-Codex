@@ -190,9 +190,10 @@ class VideoPlaybackInfrastructure(
         boundedLocks: Boolean = false,
         transfers: MediaStartListener.Transfers? = null,
         idleDrainOwner: Any? = null,
+        viewerLease: VideoPlayerLease? = null,
     ): BoundVideoPlaybackRequest {
         val cacheKey = if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else null
-        val playbackSources = playbackDataSourceFactory(request, boundedLocks, idleDrainOwner)
+        val playbackSources = playbackDataSourceFactory(request, boundedLocks, idleDrainOwner, viewerLease)
         val dataSourceFactory = transfers?.let { listener ->
             DataSource.Factory {
                 SniffingDataSource(playbackSources.createDataSource(), listener::capturingResponse, listener::delivery, listener::noteResponse)
@@ -221,12 +222,13 @@ class VideoPlaybackInfrastructure(
         request: VideoPlaybackRequest,
         boundedLocks: Boolean = false,
         idleDrainOwner: Any? = null,
+        viewerLease: VideoPlayerLease? = null,
     ): DataSource.Factory {
         val key = request.transferKey
         if (!request.usesSharedCache()) {
             val sources = dataSourceFactory(request.headers)
             val uri = videoLocationToUri(request.location)
-            return DataSource.Factory { PlaybackClaim(transfers, key).wrap(sources.createDataSource(), uri) }
+            return DataSource.Factory { PlaybackClaim(transfers, key, viewerLease).wrap(sources.createDataSource(), uri) }
         }
         val fallback = AbandoningHttpDataSourceFactory { call ->
             videoClient.newCall(call.newBuilder().progressiveHeaders().build())
@@ -234,7 +236,7 @@ class VideoPlaybackInfrastructure(
         val http = if (boundedLocks) IdleCompletingHttpDataSourceFactory(videoClient, transfers, owner = idleDrainOwner)
         else VideoChunkSource.Factory { ProgressiveVideoHttp(videoClient) }
         return requestScopedHttp(request.headers, DataSource.Factory {
-            val claim = PlaybackClaim(transfers, key)
+            val claim = PlaybackClaim(transfers, key, viewerLease)
             val playback = videoCacheDataSourceFactory(
                 cache, VideoChunkSource.Factory { AdoptingHttpDataSource(claim, http.createDataSource()) },
                 lockChunkBytes = FEED_MAX_CACHE_CHUNK_BYTES.takeIf { boundedLocks },
@@ -260,7 +262,7 @@ class VideoPlaybackInfrastructure(
     }
 
     suspend fun warmViewerConnection(request: VideoPlaybackRequest) {
-        transfers.fetch(request, VideoDemand.VIEWER_WARM, 1L)
+        transfers.fetch(request, VideoDemand.VIEWER_WARM, 1L, waitForWriters = true)
     }
 
     suspend fun prefetch(

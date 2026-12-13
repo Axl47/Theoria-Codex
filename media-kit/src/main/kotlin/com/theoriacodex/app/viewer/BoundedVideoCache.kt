@@ -50,7 +50,11 @@ internal class YieldingCache(private val delegate: Cache) : Cache by delegate {
 
 internal class RangeHeldByAnotherWriter : IOException("Another writer holds this cache range")
 
-internal class PlaybackClaim(private val transfers: VideoTransfers, private val key: String) {
+internal class PlaybackClaim(
+    private val transfers: VideoTransfers,
+    private val key: String,
+    private val viewerLease: VideoPlayerLease?,
+) {
     private var candidate: InFlightVideoHead? = null
     private var held = false
 
@@ -59,7 +63,7 @@ internal class PlaybackClaim(private val transfers: VideoTransfers, private val 
     fun wrap(source: DataSource, uncachedUri: Uri? = null): DataSource = object : DataSource by source {
         override fun open(dataSpec: DataSpec): Long {
             if (dataSpec.key != key && dataSpec.uri != uncachedUri) return source.open(dataSpec)
-            candidate = transfers.open(key, uncachedUri == null && dataSpec.position == 0L)
+            candidate = transfers.open(key, uncachedUri == null && dataSpec.position == 0L, viewerLease)
             held = true
             return try {
                 source.open(dataSpec)

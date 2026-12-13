@@ -366,6 +366,51 @@ class VideoTransfersTest {
         assertTrue(held.isCanceled())
     }
 
+    @Test fun `a recycled player finishing its close cannot drop the next Viewer warm-up`() = runBlocking {
+        val streamed = clip.copy(cache = false)
+        val previous = video.playbackDataSourceFactory(streamed).createDataSource()
+        resume.countDown()
+        previous.open(DataSpec(android.net.Uri.parse(streamed.location)))
+        val warm = async(start = CoroutineStart.UNDISPATCHED) { video.warmViewerConnection(streamed) }
+        previous.close()
+        warm.await()
+        assertEquals(listOf(null, "bytes=0-0"), server.ranges.toList())
+    }
+
+    @Test fun `a late loop from a recycled Viewer cannot reclaim playback`() {
+        val streamed = clip.copy(cache = false)
+        val pool = video.viewerVideoPlayerPool
+        val lease = pool.acquire(streamed)
+        val late = video.playbackDataSourceFactory(streamed, viewerLease = lease).createDataSource()
+        pool.recycle(lease)
+        try {
+            assertThrows(java.io.InterruptedIOException::class.java) {
+                late.open(DataSpec(android.net.Uri.parse(streamed.location)))
+            }
+        } finally {
+            late.close()
+        }
+    }
+
+    @Test fun `immediate playback cannot cancel a completed warm-up`() = runBlocking {
+        val streamed = clip.copy(cache = false)
+        val next = async(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            video.warmViewerConnection(streamed)
+            val reader = video.playbackDataSourceFactory(streamed).createDataSource()
+            try {
+                reader.open(DataSpec.Builder().setUri(streamed.location).setLength(1L).build())
+                assertEquals(1, reader.read(ByteArray(1), 0, 1))
+            } finally {
+                reader.close()
+            }
+        }
+        awaitCall()
+        resume.countDown()
+        next.await()
+        assertFalse(held.isCanceled())
+        assertEquals(1, server.connections.get())
+    }
+
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))
 
     private fun spec(request: VideoPlaybackRequest, offset: Int, length: Long) = DataSpec.Builder()
