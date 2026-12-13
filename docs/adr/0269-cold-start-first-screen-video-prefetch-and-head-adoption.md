@@ -44,7 +44,7 @@ On the owner's Samsung S24+ (Android 17) against the slow-host loopback bench (`
 ## Applies to
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/EarlyVideoHeads.kt`: `InFlightVideoHead`, `AdoptingHttpDataSource`, `FIRST_SCREEN_PREFETCH_CARDS`, `FIRST_SCREEN_HEAD_BYTES`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `prefetchFirstScreen`, `stopStartupFeedPrefetch`, `cancelFirstScreenPrefetch`, `onViewerStreamAcquired`, `onViewerStreamReleased`, `bind`, `playbackDataSourceFactory`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `prefetchFirstScreen`, `stopStartupFeedPrefetch`, `onViewerStreamAcquired`, `onViewerStreamReleased`, `bind`, `playbackDataSourceFactory`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayerPool.kt`: `release`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackRequest.kt`: `feedPreviewPlayback`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/MediaStartListener.kt`: `MediaTransport.joinedInFlight`, `MediaStartListener`
