@@ -90,6 +90,7 @@ data class SettingsUiState(
     val cacheSnapshot: CacheSnapshot = CacheSnapshot(thumbnailCount = 0, fullImageCount = 0),
     val page: SettingsPage = SettingsPage.HOME,
     val sheet: SettingsSheet? = null,
+    val initialSearch: String? = null,
     val accounts: SettingsAccountUiState = SettingsAccountUiState(),
     val profileDeleteTargetId: String? = null,
     val recoveredStores: List<CorruptionRecovery> = emptyList(),
@@ -110,6 +111,7 @@ internal fun SettingsUiState.openingPage(action: SettingsAction.OpenPage): Setti
     return copy(
         page = target,
         sheet = action.sheet?.takeIf { target == it.parent },
+        initialSearch = action.initialSearch,
         returnToStats = handingOff,
         statsComparison = null,
         statsShareYear = action.statsShareYear.takeIf { target == SettingsPage.STATS_SHARE },
@@ -138,6 +140,7 @@ sealed interface SettingsAction {
         val sheet: SettingsSheet? = null,
         val statsShareYear: Int? = null,
         val fromStats: Boolean = false,
+        val initialSearch: String? = null,
     ) : SettingsAction
     data class SetStatsComparison(val file: StatsShareFile?) : SettingsAction
     data class SetOpenWrapped(val recap: WrappedRecap?) : SettingsAction

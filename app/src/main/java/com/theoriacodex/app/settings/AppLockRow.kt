@@ -10,6 +10,7 @@ import com.theoriacodex.app.applock.appLockViewModel
 import com.theoriacodex.app.applock.confirmDeviceOwner
 import com.theoriacodex.app.ui.components.SwitchRow
 import com.theoriacodex.app.ui.findActivity
+import com.theoriacodex.data.repository.SettingDestinations
 
 @Composable
 internal fun AppLockRow() {
@@ -29,7 +30,7 @@ internal fun AppLockRow() {
         }
     }
     SwitchRow(
-        "App lock", lock.enabled == true, description = "Fingerprint, face or screen lock to open", icon = Icons.Default.Lock,
+        SettingDestinations.AppLock.title, lock.enabled == true, description = "Fingerprint, face or screen lock to open", icon = Icons.Default.Lock,
         onCheckedChange = { toggle() },
     )
 }

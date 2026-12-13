@@ -57,6 +57,22 @@ class SearchOmniboxCommandsTest {
         assertEquals("Download while roaming", (matchOmnibox(toggles, "roaming").first() as OmniboxEntry.Toggle).title)
     }
 
+    @Test fun `home controls are searchable by purpose and route to the matching setting`() {
+        val opened = mutableListOf<SettingBinding>()
+        val entries = searchSettingEntries(AppSettings(), dispatch = {}, open = opened::add)
+        val cases = mapOf(
+            "switch profile" to SettingDestinations.Profile,
+            "supported links" to SettingDestinations.OpenLinks,
+            "fingerprint" to SettingDestinations.AppLock,
+        )
+        cases.forEach { (query, setting) ->
+            val result = matchOmnibox(entries, query).single() as OmniboxEntry.Action
+            assertEquals(setting.title, result.title)
+            result.run()
+            assertEquals(SettingBinding.HomeControl(setting), opened.last())
+        }
+    }
+
     @Test fun `every setting definition is bound, and only toggles switch in place`() {
         ALL_SETTING_DEFINITIONS.forEach { definition ->
             val binding = SETTING_BINDINGS[definition.id]

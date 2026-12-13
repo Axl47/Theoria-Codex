@@ -27,7 +27,7 @@ import com.theoriacodex.data.repository.SettingDestinations
 import com.theoriacodex.data.repository.SettingToggles
 
 @Composable
-internal fun SettingsSearchField(query: String, onQuery: (String?) -> Unit) {
+internal fun SettingsSearchField(query: String, onQuery: (String) -> Unit, onBack: () -> Unit) {
     val focus = remember { FocusRequester() }
     OutlinedTextField(
         value = query,
@@ -36,13 +36,13 @@ internal fun SettingsSearchField(query: String, onQuery: (String?) -> Unit) {
         placeholder = { Text("Search settings") },
         singleLine = true,
         leadingIcon = {
-            IconButton(onClick = { onQuery(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         },
         trailingIcon = {
             if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, "Clear") }
         },
     )
-    LaunchedEffect(focus) { focus.requestFocus() }
+    LaunchedEffect(focus) { if (query.isEmpty()) focus.requestFocus() }
 }
 
 @Composable
@@ -57,31 +57,30 @@ internal fun SettingsFeatures.SettingsSearchResults(
             is SettingBinding.Settings -> onAction(SettingsAction.OpenPage(binding.page, binding.sheet))
             SettingBinding.Extensions -> onOpenExtensions?.invoke()
             SettingBinding.WhatsNew -> onAction(SettingsAction.OpenChangelog)
-            SettingBinding.Switch, SettingBinding.HiddenTags, SettingBinding.InViewer, SettingBinding.InSearch -> Unit
+            is SettingBinding.HomeControl, SettingBinding.Switch, SettingBinding.HiddenTags, SettingBinding.InViewer, SettingBinding.InSearch -> Unit
         }
     }
     val results = matchOmnibox(entries, query, capPerKind = entries.size)
-    val needle = query.trim()
-    val rows = buildList<@Composable () -> Unit> {
-        if ("Recommendation profile".contains(needle, ignoreCase = true)) add { ProfileRow(state, onProfile) }
-        if ("Open links in Theoria".contains(needle, ignoreCase = true)) add { OpenLinksRow() }
-        if (appLock != null && "App lock".contains(needle, ignoreCase = true)) add(appLock)
-        results.forEach { item -> add { SettingResult(item) } }
-    }
-    if (rows.isEmpty()) {
+    if (results.isEmpty()) {
         Text("No matching settings", Modifier.padding(12.dp))
         return
     }
     SettingsGroup(null) {
-        rows.forEachIndexed { index, row ->
+        results.forEachIndexed { index, item ->
             if (index > 0) SettingsRowDivider()
-            row()
+            when (item.title) {
+                SettingDestinations.Profile.title -> ProfileRow(state, onProfile)
+                SettingDestinations.OpenLinks.title -> OpenLinksRow()
+                SettingDestinations.AppLock.title -> appLock?.invoke()
+                else -> SettingResult(item)
+            }
         }
     }
 }
 
 private fun SettingsFeatures.hiddenSettings() = setOfNotNull(
     SettingDestinations.Home.id,
+    SettingDestinations.AppLock.id.takeIf { appLock == null },
     SettingDestinations.HiddenTags.id,
     SettingDestinations.Sites.id.takeIf { sites == null },
     SettingDestinations.PictureTags.id.takeIf { pictures == null },

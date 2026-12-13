@@ -8,6 +8,7 @@ import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.SeriesUpdateInterval
 import com.theoriacodex.data.repository.SettingChoice
 import com.theoriacodex.data.repository.SettingChoices
+import com.theoriacodex.data.repository.SettingDestination
 import com.theoriacodex.data.repository.SettingDestinations
 import com.theoriacodex.data.repository.SettingToggle
 import com.theoriacodex.data.repository.SettingToggles
@@ -17,6 +18,8 @@ sealed interface SettingBinding {
     data object Switch : SettingBinding
 
     data class Settings(val page: SettingsPage, val sheet: SettingsSheet? = null) : SettingBinding
+
+    data class HomeControl(val setting: SettingDestination) : SettingBinding
 
     data object HiddenTags : SettingBinding
 
@@ -30,6 +33,9 @@ sealed interface SettingBinding {
 }
 
 val SETTING_BINDINGS: Map<String, SettingBinding> = buildMap {
+    listOf(SettingDestinations.Profile, SettingDestinations.OpenLinks, SettingDestinations.AppLock).forEach {
+        put(it.id, SettingBinding.HomeControl(it))
+    }
     SettingToggles.all.forEach { put(it.id, SettingBinding.Switch) }
     put(SettingChoices.DefaultVideoQuality.id, SettingBinding.InViewer)
     put(SettingChoices.DownloadQuality.id, SettingBinding.Settings(SettingsPage.DOWNLOADS, SettingsSheet.DOWNLOAD_QUALITY))

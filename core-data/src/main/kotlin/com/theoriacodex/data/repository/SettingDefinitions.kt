@@ -100,6 +100,9 @@ object SettingChoices {
 
 object SettingDestinations {
     val Home = SettingDestination("settings", "Settings", listOf("preferences", "options"))
+    val Profile = SettingDestination("profile", "Recommendation profile", listOf("switch profile", "rename profile", "new profile"))
+    val OpenLinks = SettingDestination("open-links", "Open links in Theoria", listOf("default browser", "supported links", "app links"))
+    val AppLock = SettingDestination("app-lock", "App lock", listOf("fingerprint", "face", "screen lock", "biometrics"))
     val Stats = SettingDestination("stats", "Your stats", listOf("stats", "statistics", "usage"))
     val ShareStats = SettingDestination("share-stats", "Share my stats")
     val CompareStats = SettingDestination("compare-stats", "Compare with a friend")
@@ -117,8 +120,8 @@ object SettingDestinations {
     val Diagnostics = SettingDestination("diagnostics", "Diagnostics report", listOf("diagnostics", "logs", "errors"))
 
     val all: List<SettingDestination> = listOf(
-        Home, Stats, ShareStats, CompareStats, HiddenTags, SourceMix, Sites, Extensions, Downloads, Controls, PictureTags, Storage, Backup, WhatsNew,
-        Diagnostics,
+        Home, Profile, Stats, ShareStats, CompareStats, HiddenTags, SourceMix, Sites, Extensions, OpenLinks, Downloads, Controls,
+        PictureTags, Storage, Backup, AppLock, WhatsNew, Diagnostics,
     )
 }
 

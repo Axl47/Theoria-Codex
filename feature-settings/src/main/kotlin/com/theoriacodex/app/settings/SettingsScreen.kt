@@ -84,7 +84,7 @@ fun SettingsScreen(
     extensionAlerts: ExtensionAlerts = ExtensionAlerts(),
 ) {
     val openHome = { if (state.page == closesFrom) onClose() else onAction(SettingsAction.OpenPage(SettingsPage.HOME)) }
-    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf(state.initialSearch) }
     val openPost = rememberPostOpener(statsActions.openPost)
     val choosingStatsFile = state.page == SettingsPage.STATS_COMPARE && state.statsComparison == null
     StatsFilePicker(choosingStatsFile, statsActions, onAction, openHome)
@@ -145,10 +145,11 @@ private fun SettingsHome(
     var profileMenu by rememberSaveable { mutableStateOf(false) }
     var showAddProfile by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<RecommendationProfile?>(null) }
-    BackHandler(enabled = query != null) { onQuery(null) }
+    val closeSearch = if (state.initialSearch == null) ({ onQuery(null) }) else onClose
+    BackHandler(enabled = query != null, onBack = closeSearch)
     SettingsPageColumn {
         if (query != null) {
-            SettingsSearchField(query, onQuery)
+            SettingsSearchField(query, onQuery, closeSearch)
         } else {
             SettingsHeader(SettingDestinations.Home.title, onBack = onClose) {
                 IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Search, "Search settings") }
@@ -199,7 +200,7 @@ private fun SettingsHome(
 @Composable
 internal fun ProfileRow(state: SettingsUiState, onOpen: () -> Unit) {
     SettingsRow(
-        "Recommendation profile", icon = Icons.Default.Person,
+        SettingDestinations.Profile.title, icon = Icons.Default.Person,
         value = state.activeProfile.name, target = SettingsTarget.CHOICE, onClick = onOpen,
     )
 }
