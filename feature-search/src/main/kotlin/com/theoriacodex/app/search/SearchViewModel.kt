@@ -9,6 +9,7 @@ import com.theoriacodex.app.search.state.appliedHistoryEntry
 import com.theoriacodex.app.search.state.CachedFirstPage
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchDraftReducer
+import com.theoriacodex.app.search.state.SearchDraftReduction
 import com.theoriacodex.app.search.state.SearchEffect
 import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchRequestKind
@@ -170,7 +171,10 @@ class SearchViewModel(
 
             is SearchAction.SelectMode -> selectMode(action.mode)
 
-            is SearchAction.ToggleTemporarySource -> toggleTemporarySource(action.source)
+            is SearchAction.ToggleTemporarySource -> changeSources(SearchDraftReducer.toggleTemporarySource(mutableState.value, action.source))
+            is SearchAction.SelectTemporarySources -> changeSources(
+                SearchDraftReducer.selectSources(mutableState.value, SearchSourceScope.fromSources(action.sources)),
+            )
 
             is SearchAction.SelectSuggestionScope -> selectSuggestionScope(action)
 
@@ -284,9 +288,8 @@ class SearchViewModel(
         if (current.hasCommittedSearch) scheduleLiveSearch()
     }
 
-    private fun toggleTemporarySource(source: SourceKey) {
+    private fun changeSources(reduction: SearchDraftReduction) {
         val input = mutableState.value.suggestions.input
-        val reduction = SearchDraftReducer.toggleTemporarySource(mutableState.value, source)
         if (!reduction.accepted) return
         suggestionRefresh.cancelAutocomplete()
         mutableState.value = reduction.state

@@ -9,22 +9,9 @@ import com.theoriacodex.app.ui.components.FilterSection
 import com.theoriacodex.domain.model.DateRange
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import com.theoriacodex.app.ui.components.ExpandedBottomSheet
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Tune
-import com.theoriacodex.app.ui.components.SourceIconMenu
-import com.theoriacodex.app.ui.components.SourceMenuAction
-import com.theoriacodex.data.repository.SettingDestinations
-import com.theoriacodex.app.ui.components.SourceScopeIndicator
-import com.theoriacodex.app.search.state.SearchSourceScope
-import com.theoriacodex.domain.model.QueryMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -139,58 +126,5 @@ internal fun DateRangeFilterSection(range: DateRange?, onRangeChange: (DateRange
         },
     ) {
         DateRangePicker(state = pickerState, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-internal fun SearchSourcePicker(
-    draftSourceScope: SearchSourceScope,
-    sources: List<SourceKey>,
-    unifiedSources: Set<SourceKey>,
-    onOpen: () -> Unit = {},
-    onModeSelected: (QueryMode) -> Unit,
-    onTemporarySourceToggled: (SourceKey) -> Unit,
-    onOpenSourceMix: (() -> Unit)? = null,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val highlightedSources = if (draftSourceScope == SearchSourceScope.GlobalUnified) {
-        unifiedSources
-    } else {
-        draftSourceScope.explicitSources
-    }
-    val scopeLabel = when (draftSourceScope) {
-        SearchSourceScope.GlobalUnified -> "Unified, ${unifiedSources.size} sources"
-        is SearchSourceScope.Single -> draftSourceScope.source.displayName()
-        is SearchSourceScope.Temporary -> "Unified, ${draftSourceScope.sources.size} sources"
-    }
-    val selectedSource = (draftSourceScope as? SearchSourceScope.Single)?.source
-    Box {
-        TextButton(
-            modifier = Modifier.semantics { contentDescription = "Search source: $scopeLabel" },
-            onClick = {
-                onOpen()
-                expanded = true
-            },
-        ) {
-            Box(Modifier.clearAndSetSemantics {}) {
-                SourceScopeIndicator(
-                    selectedSource,
-                    (draftSourceScope as? SearchSourceScope.Temporary)?.sources?.size ?: unifiedSources.size,
-                )
-            }
-        }
-        SourceIconMenu(
-            expanded = expanded,
-            onDismiss = { expanded = false },
-            options = sources - selectedSource,
-            highlightedSources = highlightedSources,
-            combinedLabel = "Unified",
-            onSelect = { source ->
-                expanded = false
-                onModeSelected(source?.let(QueryMode::Source) ?: QueryMode.Unified)
-            },
-            onLongPress = onTemporarySourceToggled,
-            action = onOpenSourceMix?.let { SourceMenuAction(SettingDestinations.SourceMix.title, Icons.Default.Tune, it) },
-        )
     }
 }

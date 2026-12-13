@@ -1,9 +1,7 @@
 package com.theoriacodex.app.ui.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +34,7 @@ import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.app.source.LocalSourceHealth
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -101,35 +100,43 @@ fun SourceSelector(
 }
 
 @Composable
-fun SourceScopeIndicator(source: SourceKey?, combinedSourceCount: Int) {
+fun SourceScopeIndicator(source: SourceKey?, combinedSourceCount: Int, succeededSourceCount: Int? = null) {
     if (source != null) {
         SourceIcon(source)
         return
     }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         SourceLetterIcon(COMBINED_SOURCES_MARK)
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+        CombinedSourceCount(combinedSourceCount, succeededSourceCount)
+    }
+}
+
+@Composable
+private fun CombinedSourceCount(count: Int, succeeded: Int?) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = CircleShape, color = if (succeeded == null) colors.primary else colors.errorContainer) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (succeeded != null) Icon(Icons.Default.Warning, null, Modifier.size(12.dp))
             Text(
-                text = combinedSourceCount.toString(),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                text = if (succeeded == null) count.toString() else "$succeeded/$count",
                 style = MaterialTheme.typography.labelSmall,
             )
         }
     }
 }
 
-class SourceMenuAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
-
 @Composable
-fun SourceIconMenu(
+private fun SourceIconMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     options: List<SourceKey?>,
     highlightedSources: Collection<SourceKey>,
     combinedLabel: String,
     onSelect: (SourceKey?) -> Unit,
-    onLongPress: ((SourceKey) -> Unit)? = null,
-    action: SourceMenuAction? = null,
 ) {
     var openFolder by remember(expanded) { mutableStateOf<SourcePresentationGroup?>(null) }
     val folderOpen = openFolder != null
@@ -146,12 +153,14 @@ fun SourceIconMenu(
         }
         Column(verticalArrangement = Arrangement.spacedBy(if (folderOpen) 0.dp else 6.dp)) {
             SourceMenuChoices(
-                options, highlightedSources, combinedLabel, openFolder, { openFolder = it }, pick, onLongPress, health.issues,
+                options, highlightedSources, combinedLabel, openFolder, { openFolder = it }, pick, health.issues,
             )
-            SourceMenuActionChip(action.takeUnless { folderOpen }, onDismiss)
         }
     }
 }
+
+fun sourceFolders(sources: List<SourceKey>): Map<SourcePresentationGroup, List<SourceKey>> =
+    sources.groupBy { it.presentation().group }.filterKeys { it.folderLabel != null }
 
 @Composable
 private fun SourceMenuChoices(
@@ -161,35 +170,25 @@ private fun SourceMenuChoices(
     openFolder: SourcePresentationGroup?,
     onOpenFolder: (SourcePresentationGroup?) -> Unit,
     onSelect: (SourceKey?) -> Unit,
-    onLongPress: ((SourceKey) -> Unit)?,
     issues: Map<SourceKey, HostOutageKind>,
 ) {
-    val folders = options.filterNotNull().groupBy { it.presentation().group }.filterKeys { it.folderLabel != null }
+    val folders = sourceFolders(options.filterNotNull())
     if (openFolder != null) {
         IconButton(onClick = { onOpenFolder(null) }) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to sources")
         }
         folders[openFolder].orEmpty().forEach { source ->
-            SourceMenuOption(source, combinedLabel, source in highlightedSources, true, onSelect, onLongPress, issues[source])
+            SourceMenuOption(source, combinedLabel, source in highlightedSources, true, onSelect, issues[source])
         }
         return
     }
     val folded = folders.values.flatten().toSet()
     (options - folded).forEach { source ->
-        SourceMenuOption(source, combinedLabel, source in highlightedSources, false, onSelect, onLongPress, source?.let(issues::get))
+        SourceMenuOption(source, combinedLabel, source in highlightedSources, false, onSelect, source?.let(issues::get))
     }
     folders.keys.forEach { group ->
         val label = requireNotNull(group.folderLabel)
         SourceFolderChip(label, group.folderIcon, highlightedSources.any { it.presentation().group == group }) { onOpenFolder(group) }
-    }
-}
-
-@Composable
-private fun SourceMenuActionChip(action: SourceMenuAction?, onDismiss: () -> Unit) {
-    if (action == null) return
-    SourceFolderChip(action.label, action.icon, selected = false) {
-        onDismiss()
-        action.onClick()
     }
 }
 
@@ -222,17 +221,16 @@ private fun DownDot(modifier: Modifier = Modifier) {
     )
 }
 
-private fun HostOutageKind.shortLabel(): String = when (this) {
+fun HostOutageKind.shortLabel(): String = when (this) {
     HostOutageKind.MAINTENANCE -> "down"
     HostOutageKind.CHALLENGE -> "needs browser verification"
     HostOutageKind.UNRESOLVED -> "can't be found"
     HostOutageKind.RATE_LIMITED -> "too many requests"
 }
 
-private val SourcePresentationGroup.folderIcon: ImageVector?
+val SourcePresentationGroup.folderIcon: ImageVector?
     get() = if (this == SourcePresentationGroup.CUSTOM) Icons.Default.Public else null
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SourceMenuOption(
     source: SourceKey?,
@@ -240,21 +238,13 @@ private fun SourceMenuOption(
     selected: Boolean,
     showTitle: Boolean,
     onSelect: (SourceKey?) -> Unit,
-    onLongPress: ((SourceKey) -> Unit)?,
     issue: HostOutageKind?,
 ) {
     val label = source?.displayName() ?: combinedLabel
-    val longPress = source?.let { key -> onLongPress?.let { { it(key) } } }
     Row(
         modifier = Modifier
             .sourceOptionShape(selected, showTitle)
-            .combinedClickable(
-                role = if (onLongPress == null) Role.Button else Role.Checkbox,
-                onClickLabel = "Select $label",
-                onLongClickLabel = longPress?.let { "Add or remove $label from Unified search" },
-                onClick = { onSelect(source) },
-                onLongClick = longPress,
-            )
+            .clickable(role = Role.Button, onClickLabel = "Select $label") { onSelect(source) }
             .semantics {
                 this.selected = selected
                 contentDescription = issue?.let { "$label, ${it.shortLabel()}" } ?: label
@@ -294,4 +284,4 @@ private fun Modifier.sourceOptionShape(selected: Boolean, showTitle: Boolean): M
 private fun sourceChipColor(selected: Boolean): Color =
     if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer
 
-private const val COMBINED_SOURCES_MARK = "U"
+const val COMBINED_SOURCES_MARK = "U"

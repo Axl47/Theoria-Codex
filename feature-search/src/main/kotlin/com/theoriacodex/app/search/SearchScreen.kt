@@ -127,7 +127,9 @@ fun SearchScreen(
     SearchScrollDismissEffect(gridState, chrome, inputFocus)
     val applyDraft = { chrome.applyDraft(inputFocus, onAction) }
     val filterActions = SearchFilterActions(state, fabRestoreState, rememberUpdatedState(serverFilters), onAction, onFabRestoreStateChange)
-    val sourcePicker: @Composable () -> Unit = { SearchScreenSourcePicker(state, chrome, inputFocus, sourceMix != null, onAction) }
+    val sourcePicker: @Composable () -> Unit = {
+        SearchScreenSourcePicker(state, chrome, inputFocus, sourceMix != null, onOpenSourceAccounts, onAction)
+    }
     Scaffold(
         modifier = Modifier.nestedScroll(filterScroll.connection),
         contentWindowInsets = WindowInsets(0),
@@ -339,6 +341,7 @@ private fun SearchScreenSourcePicker(
     chrome: SearchChromeState,
     inputFocus: SearchInputFocus,
     mixable: Boolean,
+    onOpenSourceAccounts: () -> Unit,
     onAction: (SearchAction) -> Unit,
 ) {
     SearchSourcePicker(
@@ -351,10 +354,20 @@ private fun SearchScreenSourcePicker(
             chrome.searchBarDismissedByScroll = false
             onAction(SearchAction.SelectMode(mode))
         },
+        onSourcesSelected = { sources ->
+            chrome.searchBarDismissedByScroll = false
+            onAction(SearchAction.SelectTemporarySources(sources))
+        },
         onTemporarySourceToggled = { source ->
             chrome.searchBarDismissedByScroll = false
             onAction(SearchAction.ToggleTemporarySource(source))
         },
+        outcome = state.partialSourceOutcome,
+        recovery = SearchSourceRecovery(
+            retryEnabled = state.execution.activeRequestId == null,
+            onRetrySource = { onAction(SearchAction.RetrySource(it)) },
+            onOpenAccounts = onOpenSourceAccounts,
+        ),
     )
 }
 

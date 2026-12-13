@@ -23,6 +23,7 @@ class JourneySourceRegistry(
 ) : SourceAdapterRegistry {
     data class Request(val source: SourceKey, val query: Query, val pageToken: String?)
     val requests = CopyOnWriteArrayList<Request>()
+    @Volatile var failingSource: SourceKey? = null
     val resolveRequests = CopyOnWriteArrayList<PostId>()
     private val adapters: Map<SourceKey, SourceAdapter> = postsBySource.mapValues { (source, posts) ->
         providerShaped[source]?.adapter(source) ?: FixtureAdapter(source, posts)
@@ -36,6 +37,7 @@ class JourneySourceRegistry(
         override val capabilities = SourceCapabilities(true, true, true, true, true, supportsGroupedIncludeTagsServerSide = true)
         override suspend fun search(query: Query, pageToken: String?): Page<Post> {
             requests += Request(sourceKey, query, pageToken)
+            if (sourceKey == failingSource) throw java.io.IOException("Fixture source unavailable")
             val eligible = posts.filter { post ->
                 val tags = post.canonicalTags.toSet()
                 query.effectiveIncludeTermGroups.all { group -> group.terms.any { it.value in tags } } &&
