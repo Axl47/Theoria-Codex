@@ -240,9 +240,10 @@ internal class VideoTransfers(
     private fun finish(entry: Entry, work: Transfer, outcome: ViewerPrefetchResult?) {
         work.head?.finish()
         synchronized(this) {
-            if (entry.work !== work) return
-            entry.work = null
-            prune(work.key, entry)
+            if (entry.work === work) {
+                entry.work = null
+                prune(work.key, entry)
+            }
         }
         work.result.complete(outcome ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED))
     }
