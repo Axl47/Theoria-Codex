@@ -57,11 +57,7 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
 
     @Test
     fun aTagTrailSavesItsSearchAndOpensItInSearch() {
-        openSearchPost(ORIGINAL_POST, RECENT_SEARCH)
-        waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
-        activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
-        waitFor("trail title is displayed", timeoutMillis = 15_000) { compose.onNodeWithTag("viewer-trail-path").isDisplayed() }
-
+        openGreenTrail()
         val save = compose.onNodeWithTag("viewer-trail-save-search")
         activate(save)
         waitFor("the trail's search is saved") { io { container.data.savedSearches.observeSavedSearches().first() }.isNotEmpty() }
@@ -95,6 +91,39 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         pressSystemBack()
         val rootOnly = posts.getValue(SourceKey.PIXIV).first()
         waitFor("Home still shows results outside the trail") { compose.onNodeWithTag(searchCardTestTag(rootOnly.id)).isDisplayed() }
+    }
+
+    private fun openGreenTrail() {
+        openSearchPost(ORIGINAL_POST, RECENT_SEARCH)
+        waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
+        activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
+        waitFor("trail title is displayed", timeoutMillis = 15_000) { compose.onNodeWithTag("viewer-trail-path").isDisplayed() }
+    }
+
+    @Test
+    fun creatorViewerEditsTheOpeningTrailSearchAndLeavesHomeAlone() {
+        openGreenTrail()
+        val home = io { container.data.queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() }
+        val trailPost = selectedPost()
+        activate(compose.onNodeWithTag("viewer-trail-open-search"))
+        val pixiv = posts.getValue(SourceKey.PIXIV)
+        activate(compose.onNodeWithTag(searchCardTestTag(pixiv[1].id)))
+        waitFor("the branch result opens") { selectedPost() == pixiv[1].id.sourcePostId }
+        activate(compose.onNodeWithContentDescription("Info"))
+        activate(compose.onNodeWithContentDescription("Open Journey artist's profile"))
+        activate(compose.onNodeWithTag(searchCardTestTag(pixiv[0].id)))
+        waitFor("the creator Viewer opens") { selectedPost() == pixiv[0].id.sourcePostId }
+        holdInfoTag("landscape", "Include landscape in Search")
+        val before = container.registry.requests.size
+        activate(compose.onNodeWithText("Search"))
+        waitFor("the edited search runs") {
+            compose.onNodeWithTag("Search bar").isDisplayed() && container.registry.requests.drop(before).any { it.pageToken == null }
+        }
+        val applied = container.registry.requests.drop(before).first { it.pageToken == null }.query
+        assertEquals(setOf("multi", "green", "landscape"), applied.includeTags.toSet())
+        assertEquals(home, io { container.data.queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() })
+        pressSystemBack()
+        waitFor("Back returns to the trail") { pathEnd() == "green" && selectedPost() == trailPost }
     }
 
     @Test

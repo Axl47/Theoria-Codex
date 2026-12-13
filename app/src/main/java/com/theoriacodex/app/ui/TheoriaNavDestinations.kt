@@ -125,7 +125,7 @@ internal fun NavGraphBuilder.theoriaDestinations(
         val initial = remember(entry) { entry.branchSearchAction() }
         SearchDestination(shell, shell.routes.searchFor(entry), initial)
     }
-    opaqueScreen(AppRoute.CreatorProfile) { CreatorDestination(shell) }
+    opaqueScreen(AppRoute.CreatorProfile) { entry -> CreatorDestination(shell, shell.routes.searchFor(entry)) }
     composable(AppRoute.Viewer) { entry ->
         val top by shell.navController.currentBackStackEntryAsState()
         ViewerReturnLifetime(this) { shell.navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
@@ -282,7 +282,7 @@ private fun CodexDetailContent(
 }
 
 @Composable
-private fun CreatorDestination(shell: TheoriaShell) {
+private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
     val routes = shell.routes
     val entryCreator by rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf(shell.pendingCreatorProfile) }
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
@@ -324,12 +324,13 @@ private fun CreatorDestination(shell: TheoriaShell) {
                     shell.openFeedViewer(
                         ViewerStreamSource.CREATOR_PROFILE,
                         FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
+                        search = search,
                         saveContext = false,
                         singleTop = !effect.liveSearchBinding,
                     )
                 },
                 onNavigateBack = { shell.navController.popBackStack() },
-                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.CREATOR_PROFILE)(post) },
+                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.CREATOR_PROFILE, search)(post) },
                 onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
             ),
             onOwnerAvailable = routes.creator::publish,

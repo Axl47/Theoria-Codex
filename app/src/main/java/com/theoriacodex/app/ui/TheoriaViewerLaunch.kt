@@ -32,13 +32,12 @@ internal suspend fun TheoriaShell.launchViewer(
 ): Boolean {
     if (!session.startsChannel) channelStart.cancel()
     features.offlineMedia.store.load()
-    if (!canNavigate()) return false
+    if (currentSearch !== search || !canNavigate()) return false
     if (saveContext && search.id == null) data.uiRestoreRepository.setViewerLaunchContext(session.context)
-    if (!canNavigate()) return false
+    if (currentSearch !== search || !canNavigate()) return false
     viewerSessions.retain(session)
     viewerReturn.launching(session.posts.map { it.id }, navController.viewerLaunchTarget(singleTop))
     navController.navigate(AppRoute.Viewer) { launchSingleTop = singleTop }
-    navController.currentBackStackEntry?.let(search::attach)
     return true
 }
 
@@ -75,7 +74,7 @@ internal suspend fun TheoriaShell.openFeedViewer(
             startsChannel = channel != null,
         ),
     )
-    launchViewer(session.channelStart(channel), saveContext, singleTop, search, channel?.owns ?: { currentSearch === search })
+    launchViewer(session.channelStart(channel), saveContext, singleTop, search, channel?.owns ?: { true })
 }
 
 internal class ViewerChannelStart(val owns: () -> Boolean)

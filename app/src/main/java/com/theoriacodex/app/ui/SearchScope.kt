@@ -1,7 +1,10 @@
 package com.theoriacodex.app.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import com.theoriacodex.app.search.SearchViewModel
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.tags.PostTagSearchActions
@@ -13,15 +16,24 @@ private const val SEARCH_ORIGIN = "search-origin"
 internal val NavBackStackEntry.searchOrigin: String?
     get() = if (destination.route == AppRoute.BranchSearch) id else savedStateHandle[SEARCH_ORIGIN]
 
+@Composable
+internal fun SearchOriginEffect(navController: NavController) {
+    DisposableEffect(navController) {
+        val listener = NavController.OnDestinationChangedListener { controller, destination, _ ->
+            if (destination.route == AppRoute.Home || destination.route == AppRoute.BranchSearch) return@OnDestinationChangedListener
+            val origin = controller.previousBackStackEntry?.searchOrigin ?: return@OnDestinationChangedListener
+            controller.currentBackStackEntry?.savedStateHandle?.set(SEARCH_ORIGIN, origin)
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
+}
+
 @Stable
 internal class SearchScope(val id: String? = null) {
     private val search = RouteOwnerSlot<SearchViewModel>()
     private val pending = PendingRouteActions<SearchAction>()
     val current get() = search.current
-
-    fun attach(entry: NavBackStackEntry) {
-        entry.savedStateHandle[SEARCH_ORIGIN] = id
-    }
 
     fun publish(owner: SearchViewModel) {
         search.publish(owner)

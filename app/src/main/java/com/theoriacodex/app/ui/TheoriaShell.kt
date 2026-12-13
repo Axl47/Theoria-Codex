@@ -405,18 +405,20 @@ internal class TheoriaShell(
     }
 
     suspend fun openCreatorProfile(creator: CreatorProfile) {
+        val origin = navController.currentBackStackEntry
         val shown = routes.creator.current?.state?.value
         val shownKeys = shown?.members.orEmpty().ifEmpty { listOfNotNull(shown?.creator) }.map { it.followKey() }
         if (navigation.currentRoute == AppRoute.CreatorProfile && creator.followKey() in shownKeys) return
-        pendingCreatorProfile = data.settingsRepository.observeSettings().first().creatorAliases.membersOf(creator)
-            .firstOrNull { it.followKey() == creator.followKey() } ?: creator
+        val aliases = data.settingsRepository.observeSettings().first().creatorAliases
+        if (navController.currentBackStackEntry !== origin) return
+        pendingCreatorProfile = aliases.membersOf(creator).firstOrNull { it.followKey() == creator.followKey() } ?: creator
         val viewerSession = routes.viewer.current?.session?.value
         val viewerUsesCreatorFeed = viewerSession != null && ViewerStreamSource.CREATOR_PROFILE in
             listOf(viewerSession.context.streamSource, viewerSession.relatedBinding?.source)
         if (navigation.currentRoute == AppRoute.Viewer && viewerUsesCreatorFeed) {
             routes.viewer.current?.clearSession(retainPresentation = true)
             viewerSessions.clear()
-            features.search.setViewerLaunchContext(null)
+            if (currentSearch === routes.home) features.search.setViewerLaunchContext(null)
             navController.popBackStack(AppRoute.Viewer, inclusive = true)
         }
         navController.navigate(AppRoute.CreatorProfile) {
@@ -425,9 +427,10 @@ internal class TheoriaShell(
     }
 
     suspend fun openCreatorProfile(post: Post) {
-        val search = currentSearch
+        val origin = navController.currentBackStackEntry
         val outcome = creatorOpening.fromPost(post, sources.availableSources.value)
-        outcome.resolvedPost?.let { search.dispatchOrQueue(SearchAction.RememberResolvedPost(it)) }
+        if (navController.currentBackStackEntry !== origin) return
+        outcome.resolvedPost?.let { currentSearch.dispatchOrQueue(SearchAction.RememberResolvedPost(it)) }
         val creator = outcome.creator
         if (creator == null) {
             toast("Creator profile unavailable")

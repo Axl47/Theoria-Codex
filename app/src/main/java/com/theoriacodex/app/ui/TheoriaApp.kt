@@ -295,6 +295,7 @@ private fun TheoriaNavHost(
     sharedScope: androidx.compose.animation.SharedTransitionScope,
     homeChrome: @Composable (@Composable (Modifier) -> Unit) -> Unit,
 ) {
+    SearchOriginEffect(shell.navController)
     TheoriaScreenHost(shell.navController, AppRoute.Home, Modifier.fillMaxSize()) {
         theoriaDestinations(shell, sharedScope, homeChrome)
     }

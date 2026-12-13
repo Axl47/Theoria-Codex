@@ -98,9 +98,7 @@ private suspend fun TheoriaShell.openTriage(request: TriageRequest, seed: Triage
     val (settled, settledSeed) = settledTriage(request, seed)
     if (navController.currentBackStackEntry !== origin || navigation.homeTabRoute != tab) return
     handOff.hand(settled, settledSeed)
-    val search = routes.searchFor(origin)
     navController.navigate(AppRoute.triage(settled))
-    navController.currentBackStackEntry?.let(search::attach)
 }
 
 @Composable
