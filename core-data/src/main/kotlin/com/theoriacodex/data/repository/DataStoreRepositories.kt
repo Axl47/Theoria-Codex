@@ -263,6 +263,13 @@ class DataStoreUiRestoreRepository(
         mutateState { current -> current.copy(switchSourceSkipped = transform(current.switchSourceSkipped)) }
     }
 
+    override fun observeInProgressHidden(): Flow<Map<String, String>> =
+        dataStore.data.map { it.toMemoryState().inProgressHidden }.distinctUntilChanged()
+
+    override suspend fun updateInProgressHidden(transform: (Map<String, String>) -> Map<String, String>) {
+        mutateState { current -> current.copy(inProgressHidden = transform(current.inProgressHidden)) }
+    }
+
     private suspend fun mutateState(
         transform: (PersistedUiRestoreState) -> PersistedUiRestoreState,
     ): PersistedUiRestoreState {

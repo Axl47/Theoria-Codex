@@ -3,7 +3,6 @@ package com.theoriacodex.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -14,17 +13,17 @@ import com.theoriacodex.app.recents.RecentsUndoAnchor
 import com.theoriacodex.app.resume.IN_PROGRESS_WINDOW_MS
 import com.theoriacodex.app.resume.InProgressItem
 import com.theoriacodex.app.ui.undo.LocalUndoSlot
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun rememberInProgress(shell: TheoriaShell): RecentsInProgress {
-    val context = LocalContext.current
     val undo = LocalUndoSlot.current
     val owner = viewModel<InProgressViewModel>(key = "history-in-progress") {
         InProgressViewModel(
-            shell.data.recentsRepository, shell.data.readingPositions, shell.container.series?.repository, InProgressDismissals(context),
+            shell.data.recentsRepository, shell.data.readingPositions, shell.container.series?.repository, shell.data.uiRestoreRepository,
             { id -> shell.container.series?.downloads?.onDevice(id) ?: flowOf(emptySet()) },
         )
     }
@@ -41,8 +40,13 @@ internal fun rememberInProgress(shell: TheoriaShell): RecentsInProgress {
         onResume = shell::resume,
         onHide = { item ->
             undo.scope.launch {
-                owner.hide(item)
-                if (undo.awaitAction("Hidden from In progress", RecentsUndoAnchor)) owner.restore(item)
+                runCatchingPreservingCancellation { owner.hide(item) }.onFailure {
+                    shell.toast("Couldn’t hide this item")
+                    return@launch
+                }
+                if (undo.awaitAction("Hidden from In progress", RecentsUndoAnchor)) {
+                    runCatchingPreservingCancellation { owner.restore(item) }.onFailure { shell.toast("Couldn’t undo hiding this item") }
+                }
             }
         },
     )

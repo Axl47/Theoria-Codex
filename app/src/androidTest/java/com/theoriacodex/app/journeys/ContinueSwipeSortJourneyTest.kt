@@ -1,12 +1,9 @@
 package com.theoriacodex.app.journeys
 
-import android.content.Context
 import android.graphics.Color
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import com.theoriacodex.app.codex.profileScopedCodexId
-import com.theoriacodex.app.ui.IN_PROGRESS_HIDDEN_PREFERENCES
 import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,7 +21,6 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Test
 
 class ContinueSwipeSortJourneyTest : AppJourneyFixture() {
@@ -37,12 +33,6 @@ class ContinueSwipeSortJourneyTest : AppJourneyFixture() {
     private fun gallery() = posts.getValue(SourceKey.PIXIV)[GALLERY]
 
     private fun inProgressShown() = compose.onAllNodesWithTag("history-in-progress").fetchSemanticsNodes().isNotEmpty()
-
-    @Before
-    fun forgetHiddenItems() {
-        InstrumentationRegistry.getInstrumentation().targetContext
-            .getSharedPreferences(IN_PROGRESS_HIDDEN_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
-    }
 
     private fun readGalleryHalfway() = io {
         container.data.recentsRepository.recordWatchedPost(gallery(), ViewerStreamSource.SEARCH, null, RecentPostSection.WATCHED, RESUME_PAGE)
