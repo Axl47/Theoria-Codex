@@ -62,6 +62,8 @@
 
 ### Fixed
 
+- A feed video could get stuck starting if its background download stalled.
+- The feed could keep downloading videos after you opened the Viewer or switched to a metered network.
 - Feed videos could stop loading on sites that send a video in smaller pieces than requested.
 - A feed video could play corrupted frames if a site sent the wrong part of the file.
 - Reopening a filtered Search loads videos at your saved spot, including the page you last viewed in a gallery.

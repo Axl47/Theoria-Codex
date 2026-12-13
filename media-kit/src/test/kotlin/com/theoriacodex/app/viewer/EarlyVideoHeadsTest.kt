@@ -54,7 +54,7 @@ class EarlyVideoHeadsTest {
 
     @After
     fun cleanUp() {
-        infrastructure.cancelFirstScreenPrefetch()
+        infrastructure.stopStartupFeedPrefetch()
         infrastructure.feedPreviewPlayerPool.stopForViewer()
         servers.forEach(StreamFixtureServer::close)
     }
@@ -399,7 +399,7 @@ class EarlyVideoHeadsTest {
             TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
         }
 
-        assertTrue("Expected cache read without waiting for stalled tail, took ${elapsedMs}ms", elapsedMs < HAND_OVER_WAIT_MS)
+        assertTrue("Expected cache read without waiting for stalled tail, took ${elapsedMs}ms", elapsedMs < 1_000L)
     }
 
     private fun readFullyThroughCache(request: VideoPlaybackRequest, boundedLocks: Boolean): ByteArray =

@@ -40,7 +40,7 @@ import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import com.theoriacodex.app.viewer.LocalTrailSearchActions
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerOpenWarmup
-import com.theoriacodex.app.viewer.warmVideoConnection
+import com.theoriacodex.app.viewer.videoPlaybackInfrastructureOrNull
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.series.SeriesCovers
@@ -111,7 +111,7 @@ private fun rememberCodexPostIds(shell: TheoriaShell): State<Set<PostId>> {
 private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remember(shell) {
     ViewerOpenWarmup(
         quality = { shell.data.settingsRepository.observeSettings().first().viewer.videoQuality },
-        warm = shell.appContext::warmVideoConnection,
+        capture = { shell.appContext.videoPlaybackInfrastructureOrNull()?.captureFeedPress() },
         scope = shell.scope,
     )::onPress
 }

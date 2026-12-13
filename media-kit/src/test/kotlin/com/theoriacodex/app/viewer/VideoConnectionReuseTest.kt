@@ -62,11 +62,12 @@ class VideoConnectionReuseTest {
     @Before
     fun unmetered() {
         setMetered(false)
+        infrastructure.feedWindow().show()
     }
 
     @After
     fun cleanUp() {
-        infrastructure.cancelFirstScreenPrefetch()
+        infrastructure.stopStartupFeedPrefetch()
         infrastructure.feedPreviewPlayerPool.stopForViewer()
         infrastructure.onViewerStreamReleased(activeCount = 0)
         servers.forEach(StreamFixtureServer::close)
@@ -144,7 +145,8 @@ class VideoConnectionReuseTest {
         val transferEnds = AtomicInteger()
         val client = videoHttpClient(OkHttpClient())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 25L)
+        val drainer = VideoTransfers(scope, { true }, kotlinx.coroutines.flow.emptyFlow(), idleDelayMs = 25L) { error("No prefetch") }
+        FeedVideoWindow(drainer).show()
         val rawFactory = IdleCompletingHttpDataSourceFactory(client, drainer)
         val rawSource = rawFactory.createDataSource()
         rawSource.addTransferListener(countingEndListener(transferEnds))
@@ -287,7 +289,8 @@ class VideoConnectionReuseTest {
 
             val transferEnds = AtomicInteger()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 20L)
+            val drainer = VideoTransfers(scope, { true }, kotlinx.coroutines.flow.emptyFlow(), idleDelayMs = 20L) { error("No prefetch") }
+            FeedVideoWindow(drainer).show()
             val closeFactory = IdleCompletingHttpDataSourceFactory(videoHttpClient(OkHttpClient()), drainer)
             val closeSource = closeFactory.createDataSource()
             closeSource.addTransferListener(countingEndListener(transferEnds))
@@ -458,7 +461,8 @@ class VideoConnectionReuseTest {
             ),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val drainer = IdleChunkDrainer(scope, allowDrain = { true }, idleDelayMs = 800L, nudgedDelayMs = 10L)
+        val drainer = VideoTransfers(scope, { true }, kotlinx.coroutines.flow.emptyFlow(), idleDelayMs = 800L, nudgedDelayMs = 10L) { error("No prefetch") }
+        FeedVideoWindow(drainer).show()
         val recycledOwner = Any()
         val playingOwner = Any()
         val recycledFactory = IdleCompletingHttpDataSourceFactory(videoHttpClient(OkHttpClient()), drainer, owner = recycledOwner)
@@ -466,26 +470,31 @@ class VideoConnectionReuseTest {
         val oldSource = recycledFactory.createDataSource()
         val playingSource = playingFactory.createDataSource()
         val newSource = recycledFactory.createDataSource()
+        val recycledEnds = AtomicInteger()
+        val otherEnds = AtomicInteger()
+        oldSource.addTransferListener(countingEndListener(recycledEnds))
+        playingSource.addTransferListener(countingEndListener(otherEnds))
+        newSource.addTransferListener(countingEndListener(otherEnds))
         try {
             oldSource.open(spec("${server.base}/old.mp4", 0L, 256 * 1024L))
             oldSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
             playingSource.open(spec("${server.base}/playing.mp4", 0L, 256 * 1024L))
             playingSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
-            assertEquals(2, drainer.activeSessionCount())
+            assertEquals(0, recycledEnds.get())
 
             val started = System.nanoTime()
             drainer.nudge(recycledOwner)
-            until { drainer.activeSessionCount() == 1 }
+            until { recycledEnds.get() == 1 }
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             assertTrue("Expected nudged session to drain quickly, took ${elapsedMs}ms", elapsedMs < 400L)
 
             Thread.sleep(60L)
-            assertEquals(1, drainer.activeSessionCount())
+            assertEquals(0, otherEnds.get())
 
             newSource.open(spec("${server.base}/new.mp4", 0L, 256 * 1024L))
             newSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
             Thread.sleep(100L)
-            assertEquals(2, drainer.activeSessionCount())
+            assertEquals(0, otherEnds.get())
         } finally {
             oldSource.close()
             playingSource.close()

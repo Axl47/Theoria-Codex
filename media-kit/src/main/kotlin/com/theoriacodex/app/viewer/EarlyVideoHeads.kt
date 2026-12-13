@@ -4,347 +4,41 @@ package com.theoriacodex.app.viewer
 
 import android.net.Uri
 import androidx.media3.common.C
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.app.diagnostics.MediaTransport
-import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
-import okhttp3.Call
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 const val FIRST_SCREEN_PREFETCH_CARDS = 6
 internal const val FIRST_SCREEN_HEAD_BYTES = FEED_VIDEO_PREFETCH_BYTES
 
-internal class EarlyVideoHeads(
-    private val client: OkHttpClient,
-    private val cache: Cache,
-    private val scope: CoroutineScope,
-    private val allowSpeculative: () -> Boolean,
-    private val meteredChanges: Flow<Boolean>,
-    private val onPrefetched: (cacheKey: String) -> Unit,
-    private val onHeadCached: suspend (request: VideoPlaybackRequest, cacheKey: String) -> Unit,
-    private val warm: suspend (VideoPlaybackRequest) -> Unit,
-    private val awaitReusableSlot: suspend (String, Deferred<Unit>) -> Unit = { _, _ -> },
-) {
-    private val inFlight = ConcurrentHashMap<String, InFlightVideoHead>()
-    private val speculativeJobs = ConcurrentHashMap<Job, SpeculativeTag>()
-    private val cancelGeneration = AtomicLong(0L)
-    private val ownerLock = Any()
-    private var activeOwner: Any? = STARTUP_OWNER
-    private var activeTargets: Set<String> = emptySet()
-    private var meteredObserver: Job? = null
-
-    private data class SpeculativeTag(val owner: Any, val identity: String)
-
-    private data class SelectedRequest(val request: VideoPlaybackRequest, val identity: String)
-
-    private fun isDesiredLocked(owner: Any, identity: String): Boolean =
-        activeOwner === owner && (owner === STARTUP_OWNER || identity in activeTargets)
-
-    private fun isStillDesired(owner: Any, identity: String): Boolean =
-        synchronized(ownerLock) { isDesiredLocked(owner, identity) }
-
-    fun start(
-        requests: List<VideoPlaybackRequest>,
-        maxBytes: Long = FIRST_SCREEN_HEAD_BYTES,
-    ) {
-        if (requests.isEmpty() || !allowSpeculative()) return
-        if (synchronized(ownerLock) { activeOwner !== STARTUP_OWNER }) return
-        val generation = cancelGeneration.get()
-        val selected = selectDistinctRequests(requests)
-        if (selected.isEmpty()) return
-        selected.forEach { item -> startOne(item, maxBytes, generation, STARTUP_OWNER) }
-    }
-
-    fun startForFeed(
-        owner: Any,
-        requests: List<VideoPlaybackRequest>,
-        maxBytes: Long = FIRST_SCREEN_HEAD_BYTES,
-    ) {
-        val selected = selectDistinctRequests(requests)
-        if (selected.isEmpty()) {
-            stopForFeed()
-            stopForFeed(owner)
-            return
-        }
-        val desiredKeys = selected.mapTo(HashSet(selected.size)) { it.identity }
-        val headsToCancel = ArrayList<InFlightVideoHead>()
-        val jobsToCancel = ArrayList<Job>()
-        val previousKeys = synchronized(ownerLock) {
-            val previous = if (activeOwner === owner) activeTargets else emptySet()
-            activeOwner = owner
-            activeTargets = desiredKeys
-            collectStaleForFeedLocked(owner, desiredKeys, headsToCancel, jobsToCancel)
-            previous
-        }
-        headsToCancel.forEach(::cancelUnadoptedHead)
-        jobsToCancel.forEach(::cancelSpeculativeJob)
-        if (!allowSpeculative()) {
-            stopMeteredObserverIfIdle()
-            return
-        }
-        val generation = cancelGeneration.get()
-        selected.forEach { item ->
-            if (item.request.usesSharedCache()) {
-                startOne(item, maxBytes, generation, owner)
-            } else if (item.identity !in previousKeys) {
-                launchSpeculative(generation, owner, item.identity) { warm(item.request) }
-            }
-        }
-    }
-
-    fun stopForFeed(owner: Any = STARTUP_OWNER) {
-        val headsToCancel = ArrayList<InFlightVideoHead>()
-        val jobsToCancel = ArrayList<Job>()
-        synchronized(ownerLock) {
-            if (activeOwner !== owner) return
-            activeOwner = null
-            activeTargets = emptySet()
-            inFlight.values.forEach { head -> if (head.owner === owner) headsToCancel += head }
-            speculativeJobs.forEach { (job, tag) -> if (tag.owner === owner) jobsToCancel += job }
-        }
-        headsToCancel.forEach(::cancelUnadoptedHead)
-        jobsToCancel.forEach(::cancelSpeculativeJob)
-        stopMeteredObserverIfIdle()
-    }
-
-    private fun cancelUnadoptedHead(head: InFlightVideoHead) {
-        if (head.cancelIfUnadopted()) inFlight.remove(head.cacheKey, head)
-    }
-
-    private fun cancelSpeculativeJob(job: Job) {
-        speculativeJobs.remove(job)
-        job.cancel()
-    }
-
-    private fun collectStaleForFeedLocked(
-        activeOwner: Any,
-        desiredKeys: Set<String>,
-        headsToCancel: MutableList<InFlightVideoHead>,
-        jobsToCancel: MutableList<Job>,
-    ) {
-        inFlight.forEach { (key, head) ->
-            if (key in desiredKeys) {
-                head.owner = activeOwner
-            } else {
-                headsToCancel += head
-            }
-        }
-        speculativeJobs.forEach { (job, tag) ->
-            if (tag.identity !in desiredKeys) {
-                jobsToCancel += job
-            } else {
-                speculativeJobs.replace(job, tag, tag.copy(owner = activeOwner))
-            }
-        }
-    }
-
-    private fun selectDistinctRequests(requests: List<VideoPlaybackRequest>): List<SelectedRequest> {
-        val seen = HashSet<String>(FIRST_SCREEN_PREFETCH_CARDS)
-        val selected = ArrayList<SelectedRequest>(minOf(requests.size, FIRST_SCREEN_PREFETCH_CARDS))
-        for (request in requests) {
-            if (selected.size >= FIRST_SCREEN_PREFETCH_CARDS) break
-            if (request.location.toHttpUrlOrNull() == null) continue
-            val identity = requestIdentity(request)
-            if (seen.add(identity)) selected += SelectedRequest(request, identity)
-        }
-        return selected
-    }
-
-    private fun requestIdentity(request: VideoPlaybackRequest): String =
-        if (request.usesSharedCache()) videoCacheKey(request.location, request.headers) else request.location
-
-    private fun startOne(item: SelectedRequest, maxBytes: Long, generation: Long, owner: Any) {
-        val request = item.request
-        val key = item.identity
-        if (!request.usesSharedCache()) {
-            launchSpeculative(generation, owner, key) { warm(request) }
-            return
-        }
-        if (inFlight.containsKey(key)) return
-        val head = InFlightVideoHead(key, request, maxBytes, owner)
-        val job = scope.launch(start = CoroutineStart.LAZY) { runHead(key, head, request, maxBytes, generation) }
-        head.job = job
-        job.invokeOnCompletion {
-            head.finishIfUnadopted()
-            inFlight.remove(key, head)
-            stopMeteredObserverIfIdle()
-        }
-        val published = synchronized(ownerLock) {
-            if (cancelGeneration.get() != generation || !allowSpeculative() || !isDesiredLocked(owner, key)) {
-                false
-            } else if (inFlight.putIfAbsent(key, head) != null) {
-                false
-            } else {
-                ensureObservingMeteredLocked()
-                true
-            }
-        }
-        if (!published) {
-            job.cancel()
-            return
-        }
-        job.start()
-    }
-
-    private suspend fun runHead(
-        key: String,
-        head: InFlightVideoHead,
-        request: VideoPlaybackRequest,
-        maxBytes: Long,
-        generation: Long,
-    ) {
-        var committed = false
-        try {
-            if (shouldSkipHead(head, key, maxBytes, generation)) {
-                head.markSkipped()
-                return
-            }
-            awaitReusableSlot(request.location, head.adoptedSignal)
-            if (shouldSkipHead(head, key, maxBytes, generation)) {
-                head.markSkipped()
-                return
-            }
-            committed = runCatchingPreservingCancellation {
-                head.fetchAndCommit(client, cache, onPrefetched)
-            }.getOrDefault(false)
-        } finally {
-            head.finishIfUnadopted()
-            inFlight.remove(key, head)
-            stopMeteredObserverIfIdle()
-        }
-        val currentOwner = head.owner
-        if (committed && cancelGeneration.get() == generation && allowSpeculative() && isStillDesired(currentOwner, key)) {
-            launchSpeculative(generation, currentOwner, key) { onHeadCached(request, key) }
-        }
-    }
-
-    private fun shouldSkipHead(
-        head: InFlightVideoHead,
-        key: String,
-        maxBytes: Long,
-        generation: Long,
-    ): Boolean = cancelGeneration.get() != generation ||
-        !allowSpeculative() ||
-        (!head.isAdopted && alreadyCachedOrLocked(key, maxBytes) && !head.isAdopted)
-
-    private fun launchSpeculative(generation: Long, owner: Any, identity: String, block: suspend () -> Unit) {
-        lateinit var job: Job
-        job = scope.launch(start = CoroutineStart.LAZY) {
-            val currentOwner = speculativeJobs[job]?.owner ?: owner
-            if (cancelGeneration.get() == generation && allowSpeculative() && isStillDesired(currentOwner, identity)) {
-                runCatchingPreservingCancellation { block() }
-            }
-        }
-        job.invokeOnCompletion {
-            speculativeJobs.remove(job)
-            stopMeteredObserverIfIdle()
-        }
-        val published = synchronized(ownerLock) {
-            if (cancelGeneration.get() != generation || !allowSpeculative() || !isDesiredLocked(owner, identity)) {
-                false
-            } else {
-                speculativeJobs[job] = SpeculativeTag(owner, identity)
-                ensureObservingMeteredLocked()
-                true
-            }
-        }
-        if (!published) {
-            job.cancel()
-            return
-        }
-        job.start()
-    }
-
-    fun tryAdopt(cacheKey: String): InFlightVideoHead? {
-        val head = inFlight[cacheKey] ?: return null
-        return if (head.tryAdopt()) head else null
-    }
-
-    fun committingJob(cacheKey: String): Job? = inFlight[cacheKey]?.committingJob()
-
-    fun isAdopted(cacheKey: String): Boolean = inFlight[cacheKey]?.isAdopted == true
-
-    fun activeSpeculativeCount(): Int = inFlight.size + speculativeJobs.size
-
-    fun cancelAll() {
-        cancelGeneration.incrementAndGet()
-        synchronized(ownerLock) {
-            if (activeOwner !== STARTUP_OWNER) activeOwner = null
-            activeTargets = emptySet()
-        }
-        inFlight.values.forEach(::cancelUnadoptedHead)
-        speculativeJobs.keys.forEach(::cancelSpeculativeJob)
-        stopMeteredObserverIfIdle()
-    }
-
-    private fun alreadyCachedOrLocked(key: String, maxBytes: Long): Boolean {
-        if (cache.isFullyCached(key) || cache.getCachedLength(key, 0L, maxBytes) > 0L) return true
-        val span = runCatching { cache.startReadWriteNonBlocking(key, 0L, 1L) }.getOrNull() ?: return true
-        if (!span.isHoleSpan) return true
-        runCatching { cache.releaseHoleSpan(span) }
-        return false
-    }
-
-    private fun ensureObservingMeteredLocked() {
-        if (meteredObserver?.isActive == true) return
-        meteredObserver = scope.launch {
-            meteredChanges.collect { metered -> if (metered) cancelAll() }
-        }
-    }
-
-    private fun stopMeteredObserverIfIdle() {
-        val toCancel = synchronized(ownerLock) {
-            if (inFlight.isEmpty() && speculativeJobs.isEmpty()) {
-                meteredObserver.also { meteredObserver = null }
-            } else {
-                null
-            }
-        }
-        toCancel?.cancel()
-    }
-
-    private companion object {
-        val STARTUP_OWNER = Any()
-    }
-}
-
 internal class InFlightVideoHead(
-    val cacheKey: String,
-    val request: VideoPlaybackRequest,
-    private val maxBytes: Long,
-    @Volatile var owner: Any,
+    private val work: VideoTransfers.Transfer,
+    private val now: () -> Long,
 ) {
-    private enum class State { UNADOPTED, ADOPTED, COMMITTING, DONE }
+    private val cacheKey get() = work.key
+    private val request get() = work.request
+    private val maxBytes get() = work.bytes
+    private enum class State { PENDING, ADOPTED, DONE }
 
     private class ByteChunk(val data: ByteArray, var length: Int = 0)
 
     private val lock = ReentrantLock()
     private val updated = lock.newCondition()
-    private val commitDone = CompletableDeferred<Unit>()
-    val adoptedSignal: CompletableDeferred<Unit> = CompletableDeferred()
-    private var state = State.UNADOPTED
+    val adoptedSignal = CompletableDeferred<Unit>()
+    private var state = State.PENDING
+    private var deadline = 0L
     private var headersReady = false
     private var eof = false
     private var failure: IOException? = null
     private var closedByAdopter = false
-    private var cancelledUnadopted = false
     private var status = 0
     private var headers: Map<String, List<String>> = emptyMap()
     private var finalUri: Uri? = null
@@ -354,9 +48,6 @@ internal class InFlightVideoHead(
     private val chunks = ArrayList<ByteChunk>()
     private var totalWritten = 0L
 
-    @Volatile var job: Job? = null
-    @Volatile private var call: Call? = null
-
     val mediaProtocol: MediaProtocol? get() = transport?.mediaProtocol
     val openedConnection: Boolean get() = transport?.openedConnection != false
     val responseStatus: Int? get() = status.takeIf { it > 0 }
@@ -365,99 +56,61 @@ internal class InFlightVideoHead(
     val uri: Uri? get() = finalUri
     val isAdopted: Boolean get() = lock.withLock { state == State.ADOPTED }
 
-    fun tryAdopt(): Boolean {
-        val adopted = lock.withLock {
-            if (state != State.UNADOPTED) return false
-            state = State.ADOPTED
-            true
-        }
-        if (adopted) adoptedSignal.complete(Unit)
-        return adopted
+    fun tryAdopt(): Boolean = lock.withLock {
+        if (state != State.PENDING) return false
+        state = State.ADOPTED
+        deadline = now() + CLAIM_TIMEOUT_NS
+        adoptedSignal.complete(Unit)
+        true
     }
 
-    fun committingJob(): Job? = lock.withLock {
-        commitDone.takeIf { state == State.COMMITTING }
-    }
-
-    fun markSkipped() {
-        lock.withLock {
-            if (state == State.UNADOPTED) state = State.DONE
-            updated.signalAll()
-        }
-        commitDone.complete(Unit)
-    }
-
-    fun finishIfUnadopted() {
-        lock.withLock {
-            if (state == State.UNADOPTED || state == State.COMMITTING) {
-                state = State.DONE
-                chunks.clear()
-            }
-            eof = true
-            updated.signalAll()
-        }
-        commitDone.complete(Unit)
-    }
-
-    fun cancelIfUnadopted(): Boolean {
-        val toCancel = lock.withLock {
-            if (state != State.UNADOPTED) return false
+    fun finish() = lock.withLock {
+        if (state != State.ADOPTED) {
             state = State.DONE
-            cancelledUnadopted = true
-            eof = true
             chunks.clear()
-            updated.signalAll()
-            call
         }
-        commitDone.complete(Unit)
-        toCancel?.cancel()
-        job?.cancel()
-        return true
+        eof = true
+        updated.signalAll()
     }
 
     fun closeByAdopter() {
-        val toCancel = lock.withLock {
+        lock.withLock {
             closedByAdopter = true
             chunks.clear()
             updated.signalAll()
-            if (eof) null else call
         }
-        toCancel?.cancel()
+        work.abandon()
     }
 
-    @Throws(IOException::class)
-    fun awaitHeaders(): Boolean {
-        lock.withLock {
-            while (!headersReady && failure == null && !eof && !closedByAdopter) {
-                try {
-                    updated.await()
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    closeByAdopter()
-                    throw InterruptedIOException()
-                }
-            }
-            return headersReady && !closedByAdopter
-        }
+    fun awaitHeaders(): Boolean = lock.withLock {
+        while (!headersReady && !eof && !closedByAdopter) if (!awaitUpdate()) return false
+        headersReady && !closedByAdopter
     }
 
-    @Throws(IOException::class)
-    fun readAt(cursor: Cursor, buffer: ByteArray, offset: Int, length: Int): Int {
-        if (length == 0) return 0
-        lock.withLock {
-            while (cursor.position >= totalWritten && !eof && failure == null && !closedByAdopter) {
-                try {
-                    updated.await()
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    closeByAdopter()
-                    throw InterruptedIOException()
-                }
-            }
-            if (cursor.position < totalWritten) return copyBuffered(cursor, buffer, offset, length)
-            failure?.let { throw it }
-            return C.RESULT_END_OF_INPUT
+    private fun awaitUpdate(): Boolean = try {
+        if (totalWritten == 0L) {
+            val remaining = deadline - now()
+            remaining > 0 && updated.awaitNanos(remaining) > 0
+        } else {
+            updated.await()
+            true
         }
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw InterruptedIOException()
+    }
+
+    fun readAt(cursor: Cursor, buffer: ByteArray, offset: Int, length: Int): Int = lock.withLock {
+        while (cursor.position >= totalWritten && !eof && !closedByAdopter) {
+            if (!awaitUpdate()) {
+                work.cancel()
+                throw IOException("Timed out waiting for the first video byte")
+            }
+        }
+        if (closedByAdopter) throw IOException("Closed video head")
+        if (cursor.position < totalWritten) return copyBuffered(cursor, buffer, offset, length)
+        failure?.let { throw it }
+        return C.RESULT_END_OF_INPUT
     }
 
     private fun copyBuffered(cursor: Cursor, buffer: ByteArray, offset: Int, length: Int): Int {
@@ -475,17 +128,16 @@ internal class InFlightVideoHead(
         return take
     }
 
-    fun fetchAndCommit(
+    suspend fun fetchAndCommit(
         client: OkHttpClient,
         cache: Cache,
         onPrefetched: (cacheKey: String) -> Unit,
+        connections: VideoHostConnections,
     ): Boolean {
-        val source = ProgressiveVideoHttp(client, speculative = true) { active ->
-            lock.withLock {
-                call = active
-                !cancelledUnadopted && !closedByAdopter
-            }
-        }
+        if (skip(cache)) return false
+        connections.awaitReusableSlot(request.location, adoptedSignal)
+        if (skip(cache)) return false
+        val source = ProgressiveVideoHttp(client, speculative = true, transfer = work)
         val spec = DataSpec.Builder().setUri(request.location).setLength(maxBytes).setHttpRequestHeaders(request.headers).build()
         try {
             source.open(spec)
@@ -505,18 +157,31 @@ internal class InFlightVideoHead(
                 if (!appendBytes(scratch, count)) return false
             }
         } catch (error: Throwable) {
+            source.cancelActiveCall()
             recordFailure(error)
             return false
         } finally {
             source.close()
         }
-        return transitionAfterDownload() && commitToCache(cache, onPrefetched)
+        return transitionAfterDownload() && work.job.isActive && commitToCache(cache, onPrefetched)
     }
 
-    private fun isStopped(): Boolean = lock.withLock { cancelledUnadopted || closedByAdopter }
+    private fun skip(cache: Cache): Boolean {
+        if (isAdopted) return false
+        if (cache.getCachedLength(cacheKey, 0L, maxBytes) > 0L) return !isAdopted
+        val span = cache.startReadWriteNonBlocking(cacheKey, 0L, 1L)
+        if (span?.isHoleSpan == true) {
+            cache.releaseHoleSpan(span)
+            return false
+        }
+        return !isAdopted
+    }
+
+    private fun isStopped(): Boolean = lock.withLock { !work.job.isActive || closedByAdopter }
 
     private fun appendBytes(source: ByteArray, count: Int): Boolean = lock.withLock {
-        if (cancelledUnadopted || closedByAdopter) return false
+        if (!work.job.isActive || closedByAdopter) return false
+        if (state == State.ADOPTED && totalWritten == 0L && now() >= deadline) throw IOException("Late first video byte")
         var offset = 0
         var left = count
         while (left > 0) {
@@ -535,13 +200,8 @@ internal class InFlightVideoHead(
 
     private fun transitionAfterDownload(): Boolean = lock.withLock {
         eof = true
-        val commit = state == State.UNADOPTED && totalWritten > 0L
-        if (commit) {
-            state = State.COMMITTING
-        } else if (state == State.UNADOPTED) {
-            state = State.DONE
-            chunks.clear()
-        }
+        val commit = state == State.PENDING && totalWritten > 0L
+        if (state == State.PENDING) state = State.DONE
         updated.signalAll()
         commit
     }
@@ -551,7 +211,7 @@ internal class InFlightVideoHead(
         lock.withLock {
             failure = io
             eof = true
-            if (state == State.UNADOPTED) {
+            if (state == State.PENDING) {
                 state = State.DONE
                 chunks.clear()
             }
@@ -579,32 +239,15 @@ internal class InFlightVideoHead(
             .setLength(total)
             .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
             .build()
-        var committed = false
-        try {
-            try {
-                source.open(spec)
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (source.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) {
-                    continue
-                }
-            } finally {
-                source.close()
-            }
+        return try {
+            readThrough(source, spec)
             onPrefetched(cacheKey)
-            committed = true
-        } catch (_: RangeHeldByAnotherWriter) {
-            committed = false
+            true
         } catch (_: IOException) {
-            committed = false
+            false
         } finally {
-            lock.withLock {
-                state = State.DONE
-                chunks.clear()
-                updated.signalAll()
-            }
-            commitDone.complete(Unit)
+            finish()
         }
-        return committed
     }
 
     internal class Cursor {
@@ -672,19 +315,13 @@ internal class InFlightVideoHead(
 
     private companion object {
         val EMPTY_CHUNK = ByteChunk(ByteArray(0), 0)
+        const val CLAIM_TIMEOUT_NS = 1_200_000_000L
         const val CHUNK_READ_BYTES = 16 * 1024
     }
 }
 
-internal class AdoptingHttpDataSourceFactory(
-    private val earlyHeads: EarlyVideoHeads,
-    private val delegate: VideoChunkSource.Factory,
-) : VideoChunkSource.Factory {
-    override fun createDataSource(): VideoChunkSource = AdoptingHttpDataSource(earlyHeads, delegate.createDataSource())
-}
-
-private class AdoptingHttpDataSource(
-    private val earlyHeads: EarlyVideoHeads,
+internal class AdoptingHttpDataSource(
+    private val claim: PlaybackClaim,
     private val delegate: VideoChunkSource,
 ) : VideoChunkSource {
     override val range: VideoRange get() = adopted?.range ?: delegate.range
@@ -725,12 +362,14 @@ private class AdoptingHttpDataSource(
     }
 
     private fun findAdoptableHead(dataSpec: DataSpec): InFlightVideoHead? {
-        val key = dataSpec.key ?: return null
-        if (dataSpec.position != 0L) return null
-        val candidate = earlyHeads.tryAdopt(key) ?: return null
-        if (candidate.awaitHeaders()) return candidate
-        candidate.closeByAdopter()
-        return null
+        val candidate = claim.take() ?: return null
+        var joined = false
+        try {
+            joined = dataSpec.position == 0L && dataSpec.customData !== OmitVideoRange && candidate.awaitHeaders()
+            return candidate.takeIf { joined }
+        } finally {
+            if (!joined) candidate.closeByAdopter()
+        }
     }
 
     private fun openAdopted(candidate: InFlightVideoHead, dataSpec: DataSpec): Long {

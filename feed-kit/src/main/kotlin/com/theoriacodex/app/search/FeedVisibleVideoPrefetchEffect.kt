@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,34 +26,38 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 internal fun rememberFeedVisibleVideoPrefetch(entries: List<Post?>, gridState: LazyStaggeredGridState): () -> Unit {
     val context = LocalContext.current
     val infrastructure = remember(context) { context.videoPlaybackInfrastructureOrNull() } ?: return {}
-    val owner = remember { Any() }
-    DisposableEffect(infrastructure) { onDispose { infrastructure.stopVisibleFeedVideoPrefetch(owner) } }
-    return rememberFeedVisibleVideoRequests(entries, gridState) { requests ->
-        if (requests == null) {
-            infrastructure.stopVisibleFeedVideoPrefetch(owner)
-        } else {
-            infrastructure.prefetchVisibleFeedVideos(owner, requests)
-        }
+    val window = remember(infrastructure) { infrastructure.feedWindow() }
+    val shown = feedShown()
+    SideEffect { if (shown) window.show() else window.hide() }
+    DisposableEffect(window) {
+        onDispose { android.os.Handler(android.os.Looper.getMainLooper()).post { window.hide() } }
     }
+    FeedLookaheadWindows(entries, gridState, shown, window::adjacent)
+    return rememberFeedVisibleVideoRequests(entries, gridState, shown, window::visible)
+}
+
+@Composable
+internal fun feedShown(): Boolean {
+    val started by LocalFeedViewport.current?.lifecycleStarted ?: rememberLifecycleStarted()
+    return started && LocalTabShown.current()
 }
 
 @Composable
 internal fun rememberFeedVisibleVideoRequests(
     entries: List<Post?>,
     gridState: LazyStaggeredGridState,
+    shown: Boolean = feedShown(),
     onRequests: (List<VideoPlaybackRequest>?) -> Unit,
 ): () -> Unit {
     val currentEntries by rememberUpdatedState(entries)
     val publish by rememberUpdatedState(onRequests)
     val watch = LocalPostWatchPresentation.current
-    val started by LocalFeedViewport.current?.lifecycleStarted ?: rememberLifecycleStarted()
-    val currentTabShown by rememberUpdatedState(LocalTabShown.current)
+    val active by rememberUpdatedState(shown)
     val currentMotion by rememberUpdatedState(LocalFeedMotion.current)
     val currentTransition by rememberUpdatedState(LocalViewerReturnTransition.current)
     val controller = remember(gridState) { VisibleVideoPrefetchController { requests -> publish(requests) } }
     val captureView: () -> FeedVisibleVideoView = {
-        val eligible = started &&
-            currentTabShown() &&
+        val eligible = active &&
             currentMotion?.moving == false &&
             currentTransition?.mediaSettling != true
         val visible = if (eligible) gridState.layoutInfo.visibleItemsInfo else emptyList()

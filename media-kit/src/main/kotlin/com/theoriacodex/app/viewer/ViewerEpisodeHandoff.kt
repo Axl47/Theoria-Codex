@@ -35,7 +35,7 @@ internal class ViewerEpisodeHandoff(
         current?.let { forget(lease) }
         if (next == null) return
         val player = lease.player
-        val bound = infrastructure.bind(next, transfers = MediaStartListener.of(player)?.queueTransfers())
+        val bound = infrastructure.bind(next, transfers = MediaStartListener.of(player)?.queueTransfers(), viewerLease = lease)
         player.addMediaSource(bound.mediaSourceFactory.createMediaSource(bound.mediaItem))
         player.pauseAtEndOfMediaItems = true
         queued[lease] = Queued(next).also(player::addListener)

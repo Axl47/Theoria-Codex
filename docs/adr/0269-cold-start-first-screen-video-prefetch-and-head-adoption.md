@@ -20,16 +20,16 @@ OkHttp 5.5.1 offers no public API to pre-open pooled connections without sending
 - App Lock, a metered network, a tab other than Search, or filters that need deferred metadata (likes, saves, watch history or restricted duration) skip speculation. So does a scroll anchor beyond the cached page.
 - Search and startup resolve the same query and source scope. The saved index refers to the source-scoped posts **before** visibility filters. Map it through `buildRelatedFeedProjection` after date and animation filtering, using the same fallback as scroll restoration if the anchor is hidden.
 - Take at most six cards from that point, counting stills. The measured grid later supplies the actual visible indices. Both use `feedVisibleVideoRequests` for all sources, including Custom Sites. Read the latest page for each card from reading positions. Only load watched posts from Room when the cached gallery lacks a selected page. A watched still produces no video request.
-- `EarlyVideoHeads` launches up to `FIRST_SCREEN_PREFETCH_CARDS` bounded `Range: bytes=0-${FIRST_SCREEN_HEAD_BYTES - 1}` (1 MiB) synchronous fetches in parallel on `prefetchHeadClient` (HTTP/1.1 via `videoClient`, respecting ADR 0118). Progressive cacheable URLs fetch their head if not already cached (`isFullyCached || getCachedLength > 0`); non-cacheable manifests receive `warmConnection` instead.
+- `VideoTransfers` launches up to `FIRST_SCREEN_PREFETCH_CARDS` bounded `Range: bytes=0-${FIRST_SCREEN_HEAD_BYTES - 1}` (1 MiB) synchronous fetches in parallel on `prefetchHeadClient` (HTTP/1.1 via `videoClient`, respecting ADR 0118). Progressive cacheable URLs fetch their head if not already cached (`isFullyCached || getCachedLength > 0`); non-cacheable manifests receive `warmConnection` instead.
 - Buffered bytes are packed into fixed 16 KiB `ByteChunk` arrays before appending, keeping in-memory buffering strictly bounded to at most 1 MiB per head (6 MiB total) regardless of network packet sizes, and freed chunk-by-chunk as the adopter reads or when committed/cancelled.
-- If a head finishes before playback asks for byte 0, `InFlightVideoHead` closes the completed `206` response cleanly (returning the HTTP/1.1 connection to `videoClient`'s pool), commits the buffered bytes into `SimpleCache` through `YieldingCache` and `RangeRecordingDataSource`, signals `commitDone` so `HandOverCache` (`earlyHeads.committingJob(key)`) never waits for trailing-movie fetches, marks the key as `PREFETCH`, and launches `prefetchTrailingMovie` as a tracked speculative job.
+- If the head finishes first, the producer closes the response and writes the packed bytes through `YieldingCache` and `RangeRecordingDataSource`. The same reservation covers any missing movie box. Playback may interrupt this work at any point.
 - If playback opens byte 0 while the head is still connecting or streaming, `AdoptingHttpDataSource` adopts the `InFlightVideoHead` directly without opening a second connection, recording `MediaStartPath.JOINED` via `MediaTransport.joinedInFlight`:
   - Replay from the producer's buffer is a local transfer, including bytes buffered after adoption. Its first positive playback read records `JOINED` and the producer's protocol. Only a subsequent socket transfer supplies a bandwidth sample ([0274](0274-video-byte-delivery.md)).
   - `AdoptingHttpDataSource` reports the full document length (`Content-Range` total for `206`, or `Content-Length` for a full `200` within `FIRST_SCREEN_HEAD_BYTES`) so `CacheDataSource` never mistakes the 1 MiB head boundary for EOF.
-  - When a `DataSpec` needs bytes past the adopted 1 MiB head (such as a 2 MiB `BoundedLockCache` chunk or an unbounded Viewer read), `AdoptingHttpDataSource` waits for the adopted head's response to close cleanly and continues seamlessly from `spec.subrange(adoptedRead)` on its delegate, reusing that warm connection.
-  - If a server ignores `Range` and sends a `200 OK` larger than `FIRST_SCREEN_HEAD_BYTES` (or unknown length), or sends a `206` with an unknown total (`bytes 0-N/*`), adoption is declined so playback falls back cleanly to its delegate without truncating the stream.
+  - `RangeRecordingDataSource` continues from the actual number of bytes delivered, under the same playback claim.
+  - The shared [progressive reader](0273-progressive-video-http.md) decides which responses the head can supply. A refusal cancels its call before playback opens a replacement.
   - Any fetch failure before headers arrive lets playback fall back to its delegate; any error mid-stream propagates to the adopter.
-- `EarlyVideoHeads` tracks both in-flight heads and auxiliary speculative jobs (manifest warm-ups and trailing-movie fetches) under a cancellation generation and `allowSpeculative`, cancelling all of them immediately when the network becomes metered (`mediaNetworkMeteredChanges`) or when the Viewer acquires a stream (`onViewerStreamAcquired`), and stopping the metered observer once idle.
+- [0275](0275-speculative-video-transfers.md) covers cancellation of the head, warm-up and trailing movie request, including the deadline when playback claims a pending head.
 
 ## Consequences
 
@@ -43,8 +43,8 @@ On the owner's Samsung S24+ (Android 17) against the slow-host loopback bench (`
 
 ## Applies to
 
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/EarlyVideoHeads.kt`: `EarlyVideoHeads`, `InFlightVideoHead`, `AdoptingHttpDataSourceFactory`, `FIRST_SCREEN_PREFETCH_CARDS`, `FIRST_SCREEN_HEAD_BYTES`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `prefetchFirstScreen`, `stopStartupFeedPrefetch`, `cancelFirstScreenPrefetch`, `onViewerStreamAcquired`, `onViewerStreamReleased`, `bind`, `playbackDataSourceFactory`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/EarlyVideoHeads.kt`: `InFlightVideoHead`, `AdoptingHttpDataSource`, `FIRST_SCREEN_PREFETCH_CARDS`, `FIRST_SCREEN_HEAD_BYTES`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `prefetchFirstScreen`, `stopStartupFeedPrefetch`, `onViewerStreamAcquired`, `onViewerStreamReleased`, `bind`, `playbackDataSourceFactory`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayerPool.kt`: `release`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackRequest.kt`: `feedPreviewPlayback`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/MediaStartListener.kt`: `MediaTransport.joinedInFlight`, `MediaStartListener`

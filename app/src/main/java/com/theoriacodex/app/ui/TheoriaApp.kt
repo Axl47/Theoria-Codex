@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -157,6 +158,10 @@ private fun TheoriaAppShellContent(
     val backStackEntry by shell.navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     (shell.appContext as? TheoriaApplication)?.let { app ->
+        if (currentRoute == AppRoute.Viewer) DisposableEffect(app) {
+            app.videoPlaybackInfrastructure.viewerCovering(true)
+            onDispose { app.videoPlaybackInfrastructure.viewerCovering(false) }
+        }
         StartupFeedDestinationEffect(app.startupFeedPrefetch, currentRoute, shell.navigation.homeTabRoute, shell.routes.search.current?.state)
     }
     ShellUsageEffect(shell, currentRoute, backStackEntry?.arguments?.getString("codexId"))

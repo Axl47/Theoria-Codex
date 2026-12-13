@@ -16,6 +16,8 @@ import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
+import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +63,7 @@ class FeedOpenVideoPrefetchTest {
 
     @After
     fun tearDown() {
-        infrastructure.cancelFirstScreenPrefetch()
+        infrastructure.stopStartupFeedPrefetch()
         infrastructure.feedPreviewPlayerPool.stopForViewer()
         servers.forEach(StreamFixtureServer::close)
         servers.clear()
@@ -75,7 +77,7 @@ class FeedOpenVideoPrefetchTest {
         try {
             infrastructure.prefetchFirstScreen(listOf(clip))
             until { "/a.mp4" in server.paths() }
-            infrastructure.prefetchVisibleFeedVideos(Any(), emptyList())
+            infrastructure.feedWindow().apply { show(); visible(emptyList()) }
             infrastructure.prefetchFirstScreen(listOf(clip))
             assertEquals(0, infrastructure.activeEarlySpeculativeCount())
         } finally {
@@ -100,25 +102,25 @@ class FeedOpenVideoPrefetchTest {
         val clipB = VideoPlaybackRequest("${server.base}/b.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         val clipC = VideoPlaybackRequest("${server.base}/c.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         val late = VideoPlaybackRequest("${server.base}/late.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
-        val feed1 = Any()
-        val feed2 = Any()
-        val unattached = Any()
+        val feed1 = infrastructure.feedWindow()
+        val feed2 = infrastructure.feedWindow()
+        val unattached = infrastructure.feedWindow()
         try {
             infrastructure.prefetchFirstScreen(listOf(clipA))
             until { "/a.mp4" in server.paths() }
-            infrastructure.stopVisibleFeedVideoPrefetch(unattached)
+            unattached.hide()
             assertEquals(1, infrastructure.activeEarlySpeculativeCount())
 
-            infrastructure.prefetchVisibleFeedVideos(feed1, listOf(clipA, clipB))
+            feed1.apply { visible(listOf(clipA, clipB)); show() }
             until { "/b.mp4" in server.paths() }
             infrastructure.stopStartupFeedPrefetch()
             assertEquals(2, infrastructure.activeEarlySpeculativeCount())
 
-            infrastructure.prefetchVisibleFeedVideos(feed2, listOf(clipB, clipC))
+            feed2.apply { visible(listOf(clipB, clipC)); show() }
             until { "/c.mp4" in server.paths() }
             gateA.countDown()
 
-            infrastructure.stopVisibleFeedVideoPrefetch(feed1)
+            feed1.hide()
             assertEquals(2, infrastructure.activeEarlySpeculativeCount())
 
             gateB.countDown()
@@ -130,7 +132,7 @@ class FeedOpenVideoPrefetchTest {
             Thread.sleep(150L)
             assertTrue("/late.mp4" !in server.paths())
 
-            infrastructure.stopVisibleFeedVideoPrefetch(feed2)
+            feed2.hide()
             until { infrastructure.activeEarlySpeculativeCount() == 0 }
         } finally {
             gateA.countDown()
@@ -152,47 +154,32 @@ class FeedOpenVideoPrefetchTest {
             }
         }
         val scope = CoroutineScope(SupervisorJob() + pausedDispatcher)
-        val cache = SimpleCache(
-            File(application.cacheDir, "early-heads-${System.nanoTime()}").apply { mkdirs() },
-            NoOpCacheEvictor(),
-            StandaloneDatabaseProvider(application),
-        )
-        val heads = EarlyVideoHeads(
-            client = videoHttpClient(OkHttpClient()),
-            cache = cache,
-            scope = scope,
-            allowSpeculative = { true },
-            meteredChanges = emptyFlow(),
-            onPrefetched = {},
-            onHeadCached = { _, _ -> },
-            warm = {},
-        )
-        val feed1 = Any()
-        val feed2 = Any()
+        val heads = VideoTransfers(scope, { true }, emptyFlow()) { error("Cancelled before dispatch") }
+        val feed1 = FeedVideoWindow(heads)
+        val feed2 = FeedVideoWindow(heads)
         try {
-            heads.startForFeed(feed1, listOf(good))
+            feed1.apply { show(); visible(listOf(good)) }
             assertEquals(1, heads.activeSpeculativeCount())
-            heads.stopForFeed(feed1)
+            feed1.hide()
             assertEquals(0, heads.activeSpeculativeCount())
             while (queued.isNotEmpty()) queued.removeFirst().run()
             assertEquals(0, heads.activeSpeculativeCount())
 
-            heads.startForFeed(feed2, listOf(good))
-            val adopted = heads.tryAdopt(videoCacheKey(good.location, good.headers))
+            feed2.apply { show(); visible(listOf(good)) }
+            val adopted = heads.open(good.transferKey, atStart = true)
             assertTrue("Expected head to be adoptable after prior unstarted cancel cleaned up inFlight", adopted != null)
-            adopted!!.job?.cancel()
+            scope.cancel()
             while (queued.isNotEmpty()) queued.removeFirst().run()
-            assertFalse("Cancelled unstarted adopted head must wake awaitHeaders instead of hanging", adopted.awaitHeaders())
+            assertFalse("Cancelled unstarted adopted head must wake awaitHeaders instead of hanging", adopted!!.awaitHeaders())
             assertEquals(0, heads.activeSpeculativeCount())
 
-            val liveOwner = Any()
-            infrastructure.prefetchVisibleFeedVideos(liveOwner, listOf(badUrl, badHeader, good))
+            val liveOwner = infrastructure.feedWindow()
+            liveOwner.apply { visible(listOf(badUrl, badHeader, good)); show() }
             until { cached(good) >= FIRST_SCREEN_HEAD_BYTES }
             assertTrue("/good.mp4" in server.paths())
-            infrastructure.stopVisibleFeedVideoPrefetch(liveOwner)
+            liveOwner.hide()
         } finally {
             scope.cancel()
-            cache.release()
         }
     }
 
@@ -202,7 +189,7 @@ class FeedOpenVideoPrefetchTest {
         val server = server(mapOf("/locked.mp4" to FixtureRoute.Gated(multiChunkClip, gate)))
         val clip = VideoPlaybackRequest("${server.base}/locked.mp4", STREAM_FIXTURE_HEADERS, mime = "video/mp4")
         val liveSource = infrastructure.playbackDataSourceFactory(clip, boundedLocks = true).createDataSource()
-        val owner = Any()
+        val owner = infrastructure.feedWindow()
         val opener = thread {
             runCatching {
                 liveSource.open(
@@ -216,14 +203,14 @@ class FeedOpenVideoPrefetchTest {
         }
         try {
             until { server.requests.size == 1 }
-            infrastructure.prefetchVisibleFeedVideos(owner, listOf(clip))
+            owner.apply { visible(listOf(clip)); show() }
             Thread.sleep(150L)
             assertEquals(1, server.requests.size)
         } finally {
             gate.countDown()
             opener.join(5_000L)
             liveSource.close()
-            infrastructure.stopVisibleFeedVideoPrefetch(owner)
+            owner.hide()
         }
     }
 
@@ -254,17 +241,10 @@ class FeedOpenVideoPrefetchTest {
             NoOpCacheEvictor(),
             StandaloneDatabaseProvider(application),
         )
-        val heads = EarlyVideoHeads(
-            client = client,
-            cache = cache,
-            scope = scope,
-            allowSpeculative = { true },
-            meteredChanges = emptyFlow(),
-            onPrefetched = {},
-            onHeadCached = { _, _ -> },
-            warm = {},
-            awaitReusableSlot = { location, signal -> hostTracker.awaitReusableSlot(location, signal) },
-        )
+        val heads = VideoTransfers(scope, { true }, emptyFlow()) { work ->
+            checkNotNull(work.head).fetchAndCommit(client, cache, {}, hostTracker)
+            ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
+        }
         val firstDone = CountDownLatch(1)
         val firstThread = thread {
             try {
@@ -280,11 +260,10 @@ class FeedOpenVideoPrefetchTest {
             }
         }
         var busyThread: Thread? = null
-        val owner = Any()
         try {
             assertTrue(prefixSent.await(3, TimeUnit.SECONDS))
             assertEquals(1, server.connections.get())
-            heads.startForFeed(owner, listOf(second), maxBytes = smallClip.size.toLong())
+            heads.predict(listOf(second), bytes = smallClip.size.toLong())
             Thread.sleep(40L)
             assertEquals(1, server.requests.size)
             tailGate.countDown()
@@ -305,16 +284,16 @@ class FeedOpenVideoPrefetchTest {
             }
             assertTrue(adoptPrefixSent.await(3, TimeUnit.SECONDS))
             val started = System.nanoTime()
-            heads.startForFeed(owner, listOf(adopted), maxBytes = smallClip.size.toLong())
+            heads.predict(listOf(adopted), bytes = smallClip.size.toLong())
             Thread.sleep(40L)
             assertTrue("/adopted.mp4" !in server.paths())
-            val adoptedHead = heads.tryAdopt(videoCacheKey(adopted.location, adopted.headers))
+            val adoptedHead = heads.open(adopted.transferKey, atStart = true)
             assertTrue("Expected waiting head to be adoptable", adoptedHead != null)
             assertTrue(adoptedHead!!.awaitHeaders())
             val bypassElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             assertTrue("Adopting a waiting head must bypass the remaining slot wait, took ${bypassElapsedMs}ms", bypassElapsedMs < 1_000L)
             adoptedHead.closeByAdopter()
-            heads.stopForFeed(owner)
+            heads.close(adopted.transferKey)
         } finally {
             tailGate.countDown()
             adoptTailGate.countDown()
