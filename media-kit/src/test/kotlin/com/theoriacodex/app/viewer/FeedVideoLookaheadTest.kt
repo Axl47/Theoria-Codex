@@ -83,6 +83,18 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
+    @Test fun `a running fetch promoted to visible survives losing its adjacent window`() = runTest {
+        val feed = FakeFeed(this)
+        feed.grid.adjacent(clips(1))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        feed.grid.visible(clips(1))
+        feed.grid.adjacent(emptyList())
+        runCurrent()
+        assertEquals(listOf("clip_1"), feed.started)
+        assertTrue(feed.cancelled.isEmpty())
+        feed.finish("clip_1")
+    }
+
     @Test fun `a drain gates the next fetch without restarting the settled window (ADR 0275)`() = runTest {
         val feed = FakeFeed(this)
         feed.grid.adjacent(clips(1, 2))

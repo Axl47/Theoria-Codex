@@ -44,6 +44,7 @@ internal class VideoTransfers(
     private class Entry {
         var readers = 0
         var work: Transfer? = null
+        val speculative get() = work?.takeUnless { it.head?.isAdopted == true }
         var idle: IdleChunkSession? = null
         var released: CompletableDeferred<Unit>? = null
     }
@@ -70,7 +71,7 @@ internal class VideoTransfers(
     }
 
     @Synchronized private fun networkChanged(wasBlocked: Boolean, blocked: Boolean) {
-        val interrupted = targets.filter { (key, _) -> wasBlocked || entries[key]?.work?.reason == VideoDemand.VISIBLE }
+        val interrupted = targets.filter { (key, _) -> wasBlocked || entries[key]?.speculative?.reason == VideoDemand.VISIBLE }
         generation = Any()
         reconcile(blocked = true)
         if (!blocked) {
@@ -149,7 +150,7 @@ internal class VideoTransfers(
         publishWindow(blocked)
         entries.toList().forEach { (key, entry) ->
             if (blocked || !feedOpen) entry.idle?.cancelDrain()
-            val work = entry.work ?: return@forEach
+            val work = entry.speculative ?: return@forEach
             if (work.reason == VideoDemand.VIEWER) return@forEach
             if (blocked || !eligible(work.reason) ||
                 work.reason == VideoDemand.VISIBLE && targets.none { it.first == key } ||
@@ -176,14 +177,17 @@ internal class VideoTransfers(
                 if ((entries[request.transferKey]?.readers ?: 0) > 0) return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
             }
             reserve(request.frozen(), reason, bytes, waitForWriters)
-        } ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+        }
+        return work?.awaitResult(reason) ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+    }
+
+    private suspend fun Transfer.awaitResult(requester: VideoDemand): ViewerPrefetchResult {
         return try {
-            work.result.await()
+            result.await()
         } finally {
-            synchronized(this) {
-                if (work.reason == reason && !work.result.isCompleted) {
-                    entries[work.key]?.takeIf { it.work === work }?.let { retire(work.key, it) }
-                }
+            synchronized(this@VideoTransfers) {
+                val entry = entries[key]
+                if (reason == requester && !result.isCompleted && entry?.work === this) retire(key, entry)
             }
         }
     }
@@ -214,8 +218,6 @@ internal class VideoTransfers(
             if (reason != VideoDemand.VISIBLE) return null
             if (existing.reason == VideoDemand.LOOKAHEAD) existing.reason = VideoDemand.VISIBLE
             if (existing.reason != VideoDemand.PRESS || !request.usesSharedCache()) return null
-            retire(key, entry)
-            entries[key] = entry
         }
         val work = Transfer(key, request, reason, bytes, wait, generation)
         entry.work = work
@@ -230,6 +232,7 @@ internal class VideoTransfers(
             }
             work.result.complete(ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED))
         }
+        existing?.cancel()
         work.job.start()
         return work
     }
@@ -283,8 +286,7 @@ internal class VideoTransfers(
     }
 
     private fun retire(key: String, entry: Entry, playback: Boolean = false) {
-        val work = entry.work ?: return
-        if (work.head?.isAdopted == true) return
+        val work = entry.speculative ?: return
         entry.work = null
         work.result.complete(ViewerPrefetchResult(if (playback) ViewerPrefetchOutcome.SKIPPED else ViewerPrefetchOutcome.FAILED))
         work.cancel()
@@ -317,7 +319,7 @@ internal class VideoTransfers(
     @Synchronized fun register(key: String, session: IdleChunkSession): Boolean {
         if (!feedOpen) return false
         val entry = entries.getOrPut(key, ::Entry)
-        if (entry.work != null || entry.idle != null) return false
+        if (entry.speculative != null || entry.idle != null) return false
         entry.idle = session
         return true
     }
@@ -344,5 +346,5 @@ internal class VideoTransfers(
 
     fun drainingSessionCount() = drains.value
     @Synchronized fun isAdopted(key: String) = entries[key]?.work?.head?.isAdopted == true
-    @Synchronized fun activeSpeculativeCount() = entries.values.count { it.work != null }
+    @Synchronized fun activeSpeculativeCount() = entries.values.count { it.speculative != null }
 }

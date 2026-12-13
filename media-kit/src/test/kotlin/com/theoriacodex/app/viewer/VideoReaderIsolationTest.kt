@@ -76,6 +76,17 @@ class VideoReaderIsolationTest {
         assertEquals(2, server.paths().size)
     }
 
+    @Test fun `a second reader can lend its socket while the first plays an adopted head`() = runBlocking {
+        grid.visible(listOf(clip))
+        assertTrue(sent.await(2, TimeUnit.SECONDS))
+        first.open(spec)
+        assertTrue(video.isEarlyHeadAdopted(clip))
+        pause(second)
+        release.countDown()
+        assertArrayEquals(bytes, first.readBytes(bytes.size))
+        assertArrayEquals(bytes.copyOfRange(8192, bytes.size), second.readBytes(bytes.size - 8192))
+    }
+
     private fun openAudio() {
         first.open(DataSpec.Builder().setUri(audio.url).setLength(1).build())
         first.readBytes(1)
