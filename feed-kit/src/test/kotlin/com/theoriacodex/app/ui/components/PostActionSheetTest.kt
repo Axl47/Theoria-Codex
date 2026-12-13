@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.theoriacodex.app.codex.LocalCodexPostIds
+import com.theoriacodex.app.creator.CreatorProfileAction
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.PostId
@@ -122,6 +123,13 @@ class PostActionSheetTest {
             )
             assertEquals(labels.size + 2, dismissals)
         }
+    }
+
+    @Test fun `overflow lists extra creators, Start over, Go to Search, then the post's actions`() {
+        val creators = listOf(CreatorProfileAction("Header creator", null), CreatorProfileAction("Extra creator", null))
+        val labels = postOverflowActions(testPost(pageUrl = null), PostMenuActions(), creators, {}, {}, {}).map { it.label }
+
+        assertEquals(listOf("Extra creator", "Start over", "Go to Search", "Copy tags"), labels)
     }
 
     @Test fun `hides actions the post cannot use`() {

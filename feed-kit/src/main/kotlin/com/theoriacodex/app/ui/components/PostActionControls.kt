@@ -15,6 +15,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.DropdownMenu
@@ -45,6 +48,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.codex.LocalCodexPostIds
 import com.theoriacodex.app.codex.codexSavedColor
+import com.theoriacodex.app.creator.CreatorProfileAction
 import com.theoriacodex.app.ui.motion.LikedHeartColor
 import com.theoriacodex.domain.model.Post
 
@@ -137,6 +141,22 @@ fun PostShortcut(
             textAlign = TextAlign.Center,
         )
     }
+}
+
+fun postOverflowActions(
+    post: Post,
+    menuActions: PostMenuActions,
+    creators: List<CreatorProfileAction>,
+    openCreator: (CreatorProfileAction) -> Unit,
+    onStartOver: (() -> Unit)?,
+    onGoToSearch: (() -> Unit)?,
+): List<PostMenuAction> = buildList {
+    creators.drop(1).forEach { creator ->
+        add(PostMenuAction(creator.label, Icons.Default.Person) { openCreator(creator) })
+    }
+    onStartOver?.let { add(PostMenuAction("Start over", Icons.Default.Replay, it)) }
+    onGoToSearch?.let { add(PostMenuAction("Go to Search", Icons.Default.Search, it)) }
+    addAll(menuActions.availableFor(post))
 }
 
 @Composable

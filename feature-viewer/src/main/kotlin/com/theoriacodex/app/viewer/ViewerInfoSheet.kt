@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ImageSearch
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Immutable
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import androidx.compose.material3.DropdownMenu
@@ -46,7 +44,7 @@ import com.theoriacodex.app.ui.components.PostShortcut
 import com.theoriacodex.app.ui.components.PostShortcutBar
 import com.theoriacodex.app.ui.components.PostShortcutSurface
 import com.theoriacodex.app.ui.components.shareFor
-import com.theoriacodex.app.ui.components.availableFor
+import com.theoriacodex.app.ui.components.postOverflowActions
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.domain.model.Post
@@ -261,10 +259,13 @@ private fun ViewerInfoActions(
             add(PostMenuAction("More like this", Icons.Default.AutoAwesome) { show(post) })
         }
         librarySimilar?.let { add(PostMenuAction(LIBRARY_SIMILAR_ACTION, Icons.Default.AutoAwesome, it)) }
-        creators.drop(1).forEach { creator -> add(PostMenuAction(creator.label, Icons.Default.Person) { openCreator(creator) }) }
-        if (selection.mediaIndex > 0) add(PostMenuAction("Start over", Icons.Default.Replay) { controls.jumpToMedia(post.id, 0) })
-        add(PostMenuAction("Go to Search", Icons.Default.Search) { controls.setPlaybackEnabled(false); onGoToSearch() })
-        addAll(menuActions.availableFor(post))
+        addAll(
+            postOverflowActions(
+                post, menuActions, creators, ::openCreator,
+                onStartOver = if (selection.mediaIndex > 0) ({ controls.jumpToMedia(post.id, 0) }) else null,
+                onGoToSearch = { controls.setPlaybackEnabled(false); onGoToSearch() },
+            ),
+        )
     }
     Column {
         PostActionHeader(

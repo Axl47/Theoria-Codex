@@ -12,9 +12,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ImageSearch
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -85,14 +82,7 @@ fun PostActionSheet(
     fun openCreator(action: CreatorProfileAction) =
         action.profile?.let(actions.openCreator) ?: actions.openPostCreator(post)
 
-    val overflow = buildList {
-        creatorActions.drop(1).forEach { creator ->
-            add(PostMenuAction(creator.label, Icons.Default.Person) { openCreator(creator) })
-        }
-        onStartOver?.let { add(PostMenuAction("Start over", Icons.Default.Replay, it)) }
-        onGoToSearch?.let { add(PostMenuAction("Go to Search", Icons.Default.Search, it)) }
-        addAll(actions.availableFor(post))
-    }
+    val overflow = postOverflowActions(post, actions, creatorActions, ::openCreator, onStartOver, onGoToSearch)
 
     ActionMenuSheet(onDismiss) {
         PostActionHeader(
