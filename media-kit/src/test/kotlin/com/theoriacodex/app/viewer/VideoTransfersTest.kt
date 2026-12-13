@@ -340,6 +340,22 @@ class VideoTransfersTest {
         assertEquals(2, attempts)
     }
 
+    @Test fun `a denied manifest warm-up can resume in the same window when Wi-Fi returns`() = runBlocking {
+        host.fresh = false
+        val window = video.feedWindow()
+        window.show()
+        window.adjacent(listOf(clip.copy(cache = false), clip.copy(location = "${server.base}/second.mov")))
+        assertTrue(host.checked.await(2, TimeUnit.SECONDS))
+        withTimeout(2_000) { while (host.probes.get() < 2 || video.activeEarlySpeculativeCount() > 0) delay(1) }
+        host.metering.value = true
+        host.awaitNetworkUpdate()
+        host.fresh = true
+        host.metering.value = false
+        host.awaitNetworkUpdate()
+        awaitCall()
+        assertEquals("bytes=0-0", held.request().header("Range"))
+    }
+
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))
 
     private fun spec(request: VideoPlaybackRequest, offset: Int, length: Long) = DataSpec.Builder()
