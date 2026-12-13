@@ -44,6 +44,7 @@ internal class VideoTransfers(
         var readers = 0
         var work: Transfer? = null
         var idle: IdleChunkSession? = null
+        var released: CompletableDeferred<Unit>? = null
     }
 
     private val entries = mutableMapOf<String, Entry>()
@@ -134,6 +135,7 @@ internal class VideoTransfers(
         entries.toList().forEach { (key, entry) ->
             if (blocked || !feedOpen) entry.idle?.cancelDrain()
             val work = entry.work ?: return@forEach
+            if (work.reason == VideoDemand.VIEWER) return@forEach
             if (blocked || !eligible(work.reason) ||
                 work.reason == VideoDemand.VISIBLE && targets.none { it.first == key } ||
                 work.reason == VideoDemand.LOOKAHEAD && work.request !in window.value.requests ||
@@ -150,7 +152,9 @@ internal class VideoTransfers(
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
         if (reason == VideoDemand.LOOKAHEAD) drains.first { it == 0 }
-        val work = synchronized(this) {
+        val work = if (reason == VideoDemand.VIEWER && waitForWriters) {
+            reserveNeighbour(request.frozen(), bytes)
+        } else synchronized(this) {
             if (reason == VideoDemand.LOOKAHEAD) {
                 if (request !in window.value.requests || !window.value.enabled) return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
                 if ((entries[request.transferKey]?.readers ?: 0) > 0) return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
@@ -163,6 +167,17 @@ internal class VideoTransfers(
             synchronized(this) {
                 if (!work.result.isCompleted) entries[work.key]?.takeIf { it.work === work }?.let { retire(work.key, it) }
             }
+        }
+    }
+
+    private suspend fun reserveNeighbour(request: VideoPlaybackRequest, bytes: Long): Transfer? {
+        val key = request.transferKey
+        while (true) {
+            val released = synchronized(this) {
+                val entry = entries[key] ?: return reserve(request, VideoDemand.VIEWER, bytes, wait = true, key = key)
+                entry.released ?: CompletableDeferred<Unit>().also { entry.released = it }
+            }
+            released.await()
         }
     }
 
@@ -215,7 +230,7 @@ internal class VideoTransfers(
         private var sent = false
 
         private fun permitted(): Boolean {
-            val approved = head?.isAdopted == true || allowed()
+            val approved = reason == VideoDemand.VIEWER || head?.isAdopted == true || allowed()
             return synchronized(this@VideoTransfers) {
                 job.isActive && entries[key]?.work === this && (approved || head?.isAdopted == true)
             }
@@ -257,7 +272,10 @@ internal class VideoTransfers(
     }
 
     private fun prune(key: String, entry: Entry) {
-        if (entry.readers == 0 && entry.work == null && entry.idle == null) entries.remove(key, entry)
+        if (entry.readers == 0 && entry.work == null && entry.idle == null && entries.remove(key, entry)) {
+            entry.released?.complete(Unit)
+            entry.released = null
+        }
     }
 
     @Synchronized fun open(key: String, atStart: Boolean): InFlightVideoHead? {

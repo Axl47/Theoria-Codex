@@ -16,6 +16,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -41,8 +49,20 @@ import org.robolectric.annotation.Config
 @Config(application = VideoTransfersTest.Host::class)
 class VideoTransfersTest {
     class Host : Application(), MediaNetworkOwner {
-        override val mediaNetworkMeteredChanges = MutableStateFlow(false)
-        override val mediaNetworkMetered get() = mediaNetworkMeteredChanges.value
+        val metering = MutableStateFlow(false)
+        private val updates = Channel<Boolean>(Channel.UNLIMITED)
+        override val mediaNetworkMeteredChanges = flow {
+            metering.collect {
+                emit(it)
+                updates.send(it)
+            }
+        }
+
+        suspend fun awaitNetworkUpdate() = withTimeout(2_000) {
+            while (updates.receive() != metering.value) continue
+        }
+
+        override val mediaNetworkMetered get() = metering.value
         val probes = AtomicInteger()
         val checked = CountDownLatch(1)
         var fresh: Boolean? = true
@@ -142,7 +162,7 @@ class VideoTransfersTest {
                 while (video.activeIdleDrainCount() == 0 && System.nanoTime() < limit) Thread.yield()
                 assertEquals(1, video.activeIdleDrainCount())
                 assertEquals(1, host.probes.get())
-                host.mediaNetworkMeteredChanges.value = true
+                host.metering.value = true
                 val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
                 while (!held.isCanceled() && System.nanoTime() < until) Thread.yield()
                 assertTrue(held.isCanceled())
@@ -171,10 +191,11 @@ class VideoTransfersTest {
     }
 
     @Test fun `a speculative dispatch after a metering change never reaches the network (ADR 0275)`() {
-        host.mediaNetworkMeteredChanges.value = true
+        host.metering.value = true
         resume.countDown()
-        val result = runBlocking { video.prefetch(clip) }
-        assertTrue(result.outcome != ViewerPrefetchOutcome.WARMED)
+        runBlocking { host.awaitNetworkUpdate() }
+        video.feedWindow().apply { show(); visible(listOf(clip)) }
+        runBlocking { withTimeout(2_000) { while (video.activeEarlySpeculativeCount() > 0) delay(1) } }
         assertEquals(0, starts.get())
     }
 
@@ -263,6 +284,33 @@ class VideoTransfersTest {
         checkNotNull(video.captureFeedPress())(clip)
         awaitCall()
         assertFalse(held.isCanceled())
+    }
+
+    @Test fun `Viewer neighbours can prefetch on mobile data and survive a network change`() = runBlocking {
+        host.metering.value = true
+        host.awaitNetworkUpdate()
+        val loading = async(start = CoroutineStart.UNDISPATCHED) { video.prefetch(clip) }
+        try {
+            awaitCall()
+            host.metering.value = false
+            host.awaitNetworkUpdate()
+            assertFalse(held.isCanceled())
+        } finally {
+            resume.countDown()
+        }
+        val result = loading.await()
+        assertEquals(ViewerPrefetchOutcome.WARMED, result.outcome)
+        assertEquals(movie.size.toLong(), result.bytesCached)
+    }
+
+    @Test fun `a second Viewer prefetch waits for the writer and reports the cached bytes`() = runBlocking {
+        val first = async(start = CoroutineStart.UNDISPATCHED) { video.prefetch(clip) }
+        awaitCall()
+        val second = async(start = CoroutineStart.UNDISPATCHED) { video.prefetch(clip) }
+        resume.countDown()
+        assertEquals(ViewerPrefetchOutcome.WARMED, first.await().outcome)
+        assertEquals(first.await(), second.await())
+        assertEquals(1, starts.get())
     }
 
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))
