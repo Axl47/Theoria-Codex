@@ -162,7 +162,7 @@ private fun TheoriaAppShellContent(
             app.videoPlaybackInfrastructure.viewerCovering(true)
             onDispose { app.videoPlaybackInfrastructure.viewerCovering(false) }
         }
-        StartupFeedDestinationEffect(app.startupFeedPrefetch, currentRoute, shell.navigation.homeTabRoute, shell.routes.search.current?.state)
+        StartupFeedDestinationEffect(app.startupFeedPrefetch, currentRoute, shell.navigation.homeTabRoute, shell.routes.home.current?.state)
     }
     ShellUsageEffect(shell, currentRoute, backStackEntry?.arguments?.getString("codexId"))
     PagerScrollFocusEffect(shell.navigation.pagerState)
@@ -178,12 +178,13 @@ private fun TheoriaAppShellContent(
         },
     )
     val savedTags = rememberPostTagSavedTags(shell)
+    val search = shell.routes.searchFor(backStackEntry)
     ShellCompositionLocals(shell) {
         com.theoriacodex.app.codex.SavedCodexSession {
             PostTagContextProvider(
-                shell.routes.activeSearch?.state,
+                search.current?.state,
                 shell.features.search::fetchSearchTermCounts,
-                shell.routes.postTagSearchActions, savedTags,
+                search.postTagSearchActions, savedTags,
                 shell.features.search::tagVideoCount, shell.features.search::fetchTagVideoCounts,
                 shell.features.search.suggestions::sourceTagSuggestions,
             ) {

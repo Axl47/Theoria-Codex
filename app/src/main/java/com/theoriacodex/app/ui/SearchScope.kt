@@ -1,0 +1,44 @@
+package com.theoriacodex.app.ui
+
+import androidx.compose.runtime.Stable
+import androidx.navigation.NavBackStackEntry
+import com.theoriacodex.app.search.SearchViewModel
+import com.theoriacodex.app.search.state.SearchAction
+import com.theoriacodex.app.tags.PostTagSearchActions
+import com.theoriacodex.app.ui.routes.PendingRouteActions
+import com.theoriacodex.app.ui.routes.RouteOwnerSlot
+
+private const val SEARCH_ORIGIN = "search-origin"
+
+internal val NavBackStackEntry.searchOrigin: String?
+    get() = if (destination.route == AppRoute.BranchSearch) id else savedStateHandle[SEARCH_ORIGIN]
+
+@Stable
+internal class SearchScope(val id: String? = null) {
+    private val search = RouteOwnerSlot<SearchViewModel>()
+    private val pending = PendingRouteActions<SearchAction>()
+    val current get() = search.current
+
+    fun attach(entry: NavBackStackEntry) {
+        entry.savedStateHandle[SEARCH_ORIGIN] = id
+    }
+
+    fun publish(owner: SearchViewModel) {
+        search.publish(owner)
+        pending.flush { action -> owner.onAction(action); true }
+    }
+
+    fun dispatchOrQueue(action: SearchAction): Boolean =
+        pending.dispatchOrEnqueue(action) { queued -> current?.onAction(queued) != null }
+
+    val postTagSearchActions = PostTagSearchActions(
+        addInclude = { post, term -> dispatchOrQueue(SearchAction.AddPostIncludeTerm(post, term)) },
+        addExclude = { post, term -> dispatchOrQueue(SearchAction.AddPostExcludeTerm(post, term)) },
+        removeInclude = { _, term -> dispatchOrQueue(SearchAction.RemoveIncludeTerm(term)) },
+        removeExclude = { _, term -> dispatchOrQueue(SearchAction.RemoveExcludeTerm(term)) },
+        addAlternative = { post, groupIndex, term ->
+            dispatchOrQueue(SearchAction.AddPostIncludeAlternative(post, groupIndex, term))
+        },
+        applyDraft = { dispatchOrQueue(SearchAction.ApplyDraft) },
+    )
+}

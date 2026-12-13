@@ -78,7 +78,7 @@ internal fun HomePager(shell: TheoriaShell) {
 }
 
 @Composable
-internal fun SearchDestination(shell: TheoriaShell, initial: SearchAction? = null) {
+internal fun SearchDestination(shell: TheoriaShell, search: SearchScope = shell.routes.home, initial: SearchAction? = null) {
     val routes = shell.routes
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
         val fabRestoreState = shell.feedFabRestoreRegistry.state(SEARCH_FEED_FAB_CONTEXT) ?: return@BrowsingDestinationStateBoundary
@@ -89,30 +89,30 @@ internal fun SearchDestination(shell: TheoriaShell, initial: SearchAction? = nul
             mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
             pixivUgoiraClient = shell.sources.pixivUgoiraClient,
             config = searchRouteConfig(shell, state).copy(
-                omnibox = { rememberSearchOmniboxEntries(shell, state) },
+                omnibox = { rememberSearchOmniboxEntries(shell, state, search) },
                 newPosts = rememberNewPostsSeen(shell.data),
             ),
             fabRestoreState = fabRestoreState,
             onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(SEARCH_FEED_FAB_CONTEXT, updated) },
             callbacks = SearchRouteCallbacks(
                 onBack = if (initial != null) ({ shell.navController.popBackStack() }) else null,
-                onOpenSavedSearch = shell::openSavedSearch,
+                onOpenSavedSearch = { shell.openSavedSearch(it, search) },
                 onSaveSearch = shell.owners.savedSearches::save,
                 onUpdateSavedSearch = { saved, search -> shell.owners.savedSearches.update(saved.id, search) },
                 onManageSavedSearches = { shell.overlays.showSavedSearchManagement = true },
                 onOpenSourceAccounts = { shell.owners.settings.onAction(SettingsAction.OpenCustomSites) },
                 onSetSourceWeights = { sources, weights -> shell.owners.settings.onAction(SettingsAction.SetSourceWeights(sources, weights)) },
-                onOpenViewer = { effect -> shell.openSearchViewer(effect) },
+                onOpenViewer = { effect -> shell.openSearchViewer(effect, search) },
                 onShowMessage = { message -> Toast.makeText(shell.appContext, message, Toast.LENGTH_SHORT).show() },
-                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.SEARCH)(post) },
+                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.SEARCH, search)(post) },
                 onRequestSaveToCodex = { post ->
-                    shell.requestSaveToCodex(post, searchQuery = routes.activeSearch?.state?.value?.query?.applied)
+                    shell.requestSaveToCodex(post, searchQuery = search.current?.state?.value?.query?.applied)
                 },
                 onAddFavoriteTag = shell.addFavoriteTags,
                 onRemoveFavoriteTag = shell.removeFavoriteTags,
                 onRenameFavoriteTag = shell.renameFavoriteTags,
             ),
-            onOwnerAvailable = if (initial == null) routes::publishSearch else routes::publishBranch,
+            onOwnerAvailable = { owner -> routes.publishSearch(search, owner) },
         )
     }
 }
@@ -126,8 +126,8 @@ private fun searchRouteConfig(shell: TheoriaShell, state: BrowsingDestinationSta
     resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
 )
 
-private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewer) {
-    val query = routes.activeSearch?.state?.value?.query?.applied
+private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewer, search: SearchScope) {
+    val query = search.current?.state?.value?.query?.applied
     val launch = suspend { channel: ViewerChannelStart? ->
         openFeedViewer(
             ViewerStreamSource.SEARCH,
@@ -135,6 +135,7 @@ private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewe
             saveContext = false,
             singleTop = !effect.liveSearchBinding,
             saveQuery = query?.takeUnless { effect.fromTypedId },
+            search = search,
             channel = channel,
         )
     }

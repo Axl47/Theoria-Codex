@@ -81,11 +81,20 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         val result = posts.getValue(SourceKey.PIXIV)[1]
         activate(compose.onNodeWithTag(searchCardTestTag(result.id)))
         waitFor("the search result opens in a separate Viewer") { selectedPost() == result.id.sourcePostId }
+        scenario.recreate()
+        waitFor("recreation keeps the branch result") { selectedPost() == result.id.sourcePostId }
         pressSystemBack()
         waitFor("the trail search is still on the stack") { compose.onNodeWithTag("Search bar").isDisplayed() }
         activate(compose.onNodeWithContentDescription("Back"))
         waitFor("Back restores the same post and step") { pathEnd() == "green" && selectedPost() == before }
         assertEquals(previous, io { container.data.queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() })
+        pressSystemBack()
+        waitFor("the original search Viewer still owns its feed") {
+            selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId && pathEnd() == null
+        }
+        pressSystemBack()
+        val rootOnly = posts.getValue(SourceKey.PIXIV).first()
+        waitFor("Home still shows results outside the trail") { compose.onNodeWithTag(searchCardTestTag(rootOnly.id)).isDisplayed() }
     }
 
     @Test

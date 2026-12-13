@@ -56,6 +56,7 @@ internal class ViewerRouteWorkflow(
     private val offlineMedia: OfflineMediaCoordinator,
     private val providerDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val series: SeriesReader? = null,
+    private val recordings: Mutex = Mutex(),
 ) : ViewerPostResolver {
     override fun requiresResolution(post: Post): Boolean =
         offlineMedia.store.snapshot.value?.availablePostIds?.contains(post.id) != false && !offlineMedia.store.hasOfflineLocations(post)
@@ -263,7 +264,8 @@ internal class ViewerRouteWorkflow(
             }.getOrNull()
     }
 
-    private val recordings = Mutex()
+    fun withFeedOwner(owner: (ViewerStreamSource) -> ViewerFeedOwner?) =
+        ViewerRouteWorkflow(data, cacheScope, sources, owner, offlineMedia, providerDispatcher, series, recordings)
 
     suspend fun awaitRecordings() = recordings.withLock { }
 

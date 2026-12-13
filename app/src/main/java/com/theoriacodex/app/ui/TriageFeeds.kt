@@ -50,9 +50,9 @@ internal class SeededTriageFeed(
     override fun retryPage() = retry()
 }
 
-internal fun TheoriaShell.triageFeed(request: TriageRequest, seed: TriageSeed): SeededTriageFeed? = when (request.source) {
+internal fun TheoriaShell.triageFeed(request: TriageRequest, seed: TriageSeed, search: SearchScope): SeededTriageFeed? = when (request.source) {
     ViewerStreamSource.SEARCH, ViewerStreamSource.CREATOR_PROFILE ->
-        routes.feed(request.source)?.takeIf { it.viewerFeed.queryHash == request.feedKey }
+        routes.feed(request.source, search)?.takeIf { it.viewerFeed.queryHash == request.feedKey }
             ?.seededTriageFeed(request.feedKey, seed, features.mediaDurationCoordinator.states)
     ViewerStreamSource.CODEX -> request.codexId?.let { codexId ->
         val alsoIn = (request.mode as? TriageMode.RemoveFromCodex)?.alsoIn.orEmpty()
@@ -71,8 +71,8 @@ internal fun TheoriaShell.triageRemoval(request: TriageRequest): TriageRemoval? 
 }
 
 internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: TriageSeed): Pair<TriageRequest, TriageSeed> {
-    val search = routes.activeSearch?.takeIf { request.source == ViewerStreamSource.SEARCH } ?: return request to seed
-    routes.dispatchOrQueue(SearchAction.SettleSearch)
+    val search = currentSearch.current?.takeIf { request.source == ViewerStreamSource.SEARCH } ?: return request to seed
+    search.onAction(SearchAction.SettleSearch)
     val query = search.state.first { state -> !state.loading }.query
     val settled = request.copy(feedKey = query.appliedQueryHash.ifBlank { request.feedKey })
     val sameQuery = settled == request
