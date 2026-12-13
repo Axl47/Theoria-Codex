@@ -185,7 +185,10 @@ class SearchSourcePickerTest {
         composeRule.onNodeWithText("Select several").performClick()
         gelbooru.performClick()
         composeRule.onNodeWithText("Use 1 source").performClick()
-        composeRule.runOnIdle { assertEquals(listOf(QueryMode.Source(SourceKey.IWARA)), modes) }
+        composeRule.runOnIdle {
+            assertEquals(SearchSourceScope.Single(SourceKey.IWARA), scope)
+            assertEquals(emptyList<QueryMode>(), modes)
+        }
     }
 
     private fun assertHoldShortcut(node: SemanticsNodeInteraction) {

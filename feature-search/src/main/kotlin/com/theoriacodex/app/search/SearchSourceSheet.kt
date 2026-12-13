@@ -116,7 +116,8 @@ internal fun SearchSourceSheet(
         }
         list.checked?.let { checked ->
             SelectionActions(checked.size, onCancel = { list.checked = null }) {
-                selection.applyChecked(checked, select, onSourcesSelected, onDismiss)
+                onDismiss()
+                selection.applyChecked(checked, health, onSourcesSelected)
             }
         }
     }
@@ -125,21 +126,22 @@ internal fun SearchSourceSheet(
 private fun SearchSourceSelection.pick(source: SourceKey?, health: SourceHealth, onModeSelected: (QueryMode) -> Unit) {
     if (source == null) {
         if (scope != SearchSourceScope.GlobalUnified) onModeSelected(QueryMode.Unified)
-    } else if (scope != SearchSourceScope.Single(source) && !health.onPick(source)) {
+    } else if (acceptsSource(source, health)) {
         onModeSelected(QueryMode.Source(source))
     }
 }
 
+private fun SearchSourceSelection.acceptsSource(source: SourceKey, health: SourceHealth): Boolean =
+    scope != SearchSourceScope.Single(source) && !health.onPick(source)
+
 private fun SearchSourceSelection.applyChecked(
     checked: Set<SourceKey>,
-    select: (SourceKey) -> Unit,
+    health: SourceHealth,
     onSourcesSelected: (Set<SourceKey>) -> Unit,
-    onDismiss: () -> Unit,
 ) {
     val single = checked.singleOrNull()
-    if (single != null) return select(single)
-    onDismiss()
-    if (checked != included && checked.isNotEmpty()) onSourcesSelected(checked)
+    val changed = if (single == null) checked.isNotEmpty() && checked != included else acceptsSource(single, health)
+    if (changed) onSourcesSelected(checked)
 }
 
 @Composable

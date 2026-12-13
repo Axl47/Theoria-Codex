@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -193,7 +194,9 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
     @Test
     fun recentsDispatchesExactMultiSearchThroughNavigation() {
         val multi = query(listOf("multi"), SortMode.POPULAR)
+        val previous = Query(QueryMode.Source(SourceKey.PIXIV), listOf("green"), emptyList(), SortMode.NEWEST, null, null)
         io {
+            container.data.queryRepository.upsertAppliedQuery("source:PIXIV", previous)
             container.data.recentsRepository.recordSearch(multi, "journey:multi", RecentSearchKind.MULTI_SEARCH,
                 listOf(SourceKey.GELBOORU, SourceKey.PIXIV))
         }
@@ -206,6 +209,20 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         assertEquals(setOf(SourceKey.GELBOORU, SourceKey.PIXIV), multiRequests.map { it.source }.toSet())
         assertTrue(multiRequests.all { it.query.includeTags == listOf("multi") && it.query.sort == SortMode.POPULAR })
         assertTrue(io { container.data.queryRepository.observeAppliedQuery("unified").first() == null })
+
+        val before = container.registry.requests.size
+        activate(compose.onNodeWithContentDescription("Search source: Unified, 2 sources"))
+        activate(compose.onNodeWithText("Select several"))
+        activate(compose.onNode(hasContentDescription("Gelbooru") and isToggleable()))
+        activate(compose.onNodeWithText("Use 1 source"))
+        waitFor("narrowing to Pixiv runs the current search") {
+            container.registry.requests.drop(before).any { it.pageToken == null }
+        }
+        val narrowed = container.registry.requests.drop(before).first { it.pageToken == null }
+        assertEquals(SourceKey.PIXIV, narrowed.source)
+        assertEquals(multi.includeTags, narrowed.query.includeTags)
+        assertEquals(multi.sort, narrowed.query.sort)
+        waitForCard(0)
     }
 
     private fun cardOffsetInViewport(tag: String): Float {
