@@ -67,6 +67,15 @@ class VideoReaderIsolationTest {
         assertArrayEquals(bytes.copyOfRange(8192, bytes.size), second.readBytes(bytes.size - 8192))
     }
 
+    @Test fun `another reader cannot cancel a borrowed response`() = runBlocking {
+        pause(first)
+        second.open(spec)
+        release.countDown()
+        assertArrayEquals(bytes.copyOfRange(8192, bytes.size), first.readBytes(bytes.size - 8192))
+        assertArrayEquals(bytes, second.readBytes(bytes.size))
+        assertEquals(2, server.paths().size)
+    }
+
     private fun openAudio() {
         first.open(DataSpec.Builder().setUri(audio.url).setLength(1).build())
         first.readBytes(1)

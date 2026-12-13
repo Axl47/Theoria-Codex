@@ -281,7 +281,6 @@ internal class VideoTransfers(
     @Synchronized fun open(key: String, atStart: Boolean): InFlightVideoHead? {
         val entry = entries.getOrPut(key, ::Entry)
         entry.readers++
-        entry.idle?.cancelDrain()
         if (atStart) entry.work?.head?.let { if (it.tryAdopt()) return it }
         retire(key, entry, playback = true)
         return null
@@ -298,7 +297,7 @@ internal class VideoTransfers(
     @Synchronized fun register(key: String, session: IdleChunkSession): Boolean {
         if (!feedOpen) return false
         val entry = entries.getOrPut(key, ::Entry)
-        if (entry.readers > 1 || entry.work != null || entry.idle != null) return false
+        if (entry.work != null || entry.idle != null) return false
         entry.idle = session
         return true
     }
