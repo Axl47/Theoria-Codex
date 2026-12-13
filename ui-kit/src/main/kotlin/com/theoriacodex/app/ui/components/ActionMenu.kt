@@ -3,6 +3,7 @@ package com.theoriacodex.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -69,6 +70,7 @@ fun ActionMenuHeader(
     image: @Composable (Modifier) -> Unit,
     details: @Composable () -> Unit,
     titleLink: HeaderLink? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.padding(bottom = 12.dp),
@@ -79,7 +81,7 @@ fun ActionMenuHeader(
             Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )
-        Column {
+        Column(if (trailing == null) Modifier else Modifier.weight(1f)) {
             if (titleLink != null) {
                 HeaderLinkText(titleLink, MaterialTheme.typography.titleMedium)
             } else {
@@ -90,6 +92,7 @@ fun ActionMenuHeader(
             }
             details()
         }
+        trailing?.let { Box(Modifier.align(Alignment.Top)) { it() } }
     }
 }
 

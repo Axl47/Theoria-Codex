@@ -123,6 +123,7 @@ class RecentsRemovalTest {
         compose.onNodeWithTag("Recent search:${search.queryHash}").performSemanticsAction(SemanticsActions.OnLongClick) { it() }
         compose.onNodeWithText("Remove from History").performClick()
         compose.onNodeWithTag(searchCardTestTag(post.post.id)).performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        compose.onNodeWithContentDescription("More post actions").performClick()
         compose.onNodeWithText("Remove from History").performScrollTo().performClick()
 
         assertEquals(listOf(search), removedSearches)

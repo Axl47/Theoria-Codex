@@ -10,9 +10,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.theoriacodex.app.codex.LocalCodexPostIds
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.PostId
@@ -43,12 +45,12 @@ class PostActionSheetTest {
         }
 
         compose.onNodeWithText("Tag list").assertDoesNotExist()
-        compose.onNodeWithText("Save to device").performClick()
+        compose.onNodeWithContentDescription("Save to device").performClick()
         compose.runOnIdle { assertEquals(1 to 1, dismissals to deviceSaves) }
 
         compose.onNodeWithText("Search terms").performClick()
         compose.onNodeWithText("Tag list").assertIsDisplayed()
-        compose.onNodeWithText("Save to device").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Save to device").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, dismissals) }
     }
 
@@ -101,11 +103,15 @@ class PostActionSheetTest {
             }
         }
 
-        compose.onNodeWithText("Like").performClick()
-        compose.onNodeWithText("Unlike").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Like post").performClick()
+        compose.onNodeWithContentDescription("Unlike post").assertIsDisplayed()
         compose.runOnIdle { assertEquals(setOf(testPost().id), liked.value) }
-        val labels = listOf("Share", "Open original post", "Find on other sites", "Open in browser", "Copy tags", "Copy link")
-        labels.forEach { label -> compose.onNodeWithText(label).performScrollTo().performClick() }
+        compose.onNodeWithContentDescription("Share").performClick()
+        val labels = listOf("Open original post", "Find on other sites", "Open in browser", "Copy tags", "Copy link")
+        labels.forEach { label ->
+            compose.onNodeWithContentDescription("More post actions").performClick()
+            compose.onNodeWithText(label).performScrollTo().performClick()
+        }
         compose.runOnIdle {
             assertEquals(
                 listOf(
@@ -114,7 +120,7 @@ class PostActionSheetTest {
                 ),
                 opened,
             )
-            assertEquals(labels.size + 1, dismissals)
+            assertEquals(labels.size + 2, dismissals)
         }
     }
 
@@ -125,10 +131,38 @@ class PostActionSheetTest {
             }
         }
 
+        compose.onNodeWithContentDescription("Share").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More post actions").performClick()
         compose.onNodeWithText("Copy tags").assertExists()
-        listOf("Share", "Open original post", "Find on other sites", "Open in browser", "Copy link").forEach { label ->
+        listOf("Open original post", "Find on other sites", "Open in browser", "Copy link").forEach { label ->
             compose.onNodeWithText(label).assertDoesNotExist()
         }
+    }
+
+    @Test fun `a saved post keeps the caller's save label and removes from the overflow menu`() {
+        val post = testPost()
+        var saves = 0
+        var removals = 0
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalCodexPostIds provides mutableStateOf(setOf(post.id))) {
+                    PostActionSheet(
+                        post = post,
+                        onDismiss = {},
+                        onSaveToCodex = { saves++ },
+                        saveToCodexLabel = "Add to another Codex",
+                        onRemoveFromCodex = { removals++ },
+                        tagContent = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("In a Codex. Add to another Codex").performClick()
+        compose.onNodeWithText("Remove from Codex").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More post actions").performClick()
+        compose.onNodeWithText("Remove from Codex").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1 to 1, saves to removals) }
     }
 
     @Test fun `a like changes the menu's row without recomposing the route that holds it`() {
@@ -147,7 +181,7 @@ class PostActionSheetTest {
         compose.onNodeWithText("Like").assertIsDisplayed()
         val before = compose.runOnIdle { routeCompositions }
         liked.value = setOf(post.id)
-        compose.onNodeWithText("Unlike").assertIsDisplayed()
+        compose.onNodeWithText("Liked").assertIsDisplayed()
         compose.runOnIdle { assertEquals(before, routeCompositions) }
     }
 }
