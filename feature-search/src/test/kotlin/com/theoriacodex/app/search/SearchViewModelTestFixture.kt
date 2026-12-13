@@ -93,17 +93,25 @@ internal abstract class SearchViewModelTestFixture {
             tagSuggestionStore = tagSuggestionStore,
             computationDispatcher = mainDispatcherRule.dispatcher,
         )
+        val service = executionService?.invoke(coordinator) ?: coordinator
         return SearchViewModel(
             coordinator = coordinator,
-            savedStateHandle = savedState,
-            homeSearch = homeSearch,
-            executionService = executionService?.invoke(coordinator) ?: coordinator,
+            persistence = if (homeSearch) {
+                HomeSearchPersistence(
+                    coordinator = coordinator,
+                    savedStateHandle = savedState,
+                    executionService = service,
+                    scrollDelayMs = scrollPersistenceDelayMs,
+                    scrollDispatcher = scrollPersistenceDispatcher,
+                )
+            } else {
+                BranchSearchPersistence(coordinator, savedState)
+            },
+            executionService = service,
             relatedPostsLoader = relatedPostsLoader,
             autocompleteDelayMs = autocompleteDelayMs,
             suggestionDispatcher = mainDispatcherRule.dispatcher,
             rootRequestTimeoutMs = rootRequestTimeoutMs,
-            scrollPersistenceDelayMs = scrollPersistenceDelayMs,
-            scrollPersistenceDispatcher = scrollPersistenceDispatcher,
             reconnections = reconnections,
         )
     }

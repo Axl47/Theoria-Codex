@@ -24,13 +24,18 @@ fun searchViewModelFactory(
     initial: SearchAction? = null,
 ): ViewModelProvider.Factory = viewModelFactory {
     initializer {
+        val savedStateHandle = createSavedStateHandle()
+        val persistence = if (initial == null) {
+            HomeSearchPersistence(coordinator, savedStateHandle)
+        } else {
+            BranchSearchPersistence(coordinator, savedStateHandle)
+        }
         SearchViewModel(
             coordinator = coordinator,
-            savedStateHandle = createSavedStateHandle(),
+            persistence = persistence,
             relatedPostsLoader = relatedPostsLoader,
             reconnections = networkOnline.reconnections(),
             relatedPostsLog = RelatedPostsDiagnostics.logcat,
-            homeSearch = initial == null,
         ).also { if (initial != null) it.startBranch(initial) }
     }
 }
