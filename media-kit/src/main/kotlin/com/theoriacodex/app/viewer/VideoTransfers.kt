@@ -9,7 +9,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Call
@@ -27,8 +26,8 @@ class FeedVideoWindow internal constructor(private val transfers: VideoTransfers
 
     fun show() = transfers.show(this)
     fun hide() = transfers.hide(this)
-    fun visible(requests: List<VideoPlaybackRequest>?) = transfers.update(this) { visible = requests?.map { it.frozen() } }
-    fun adjacent(requests: List<VideoPlaybackRequest>?) = transfers.update(this) { adjacent = requests.orEmpty().map { it.frozen() } }
+    fun visible(requests: List<VideoPlaybackRequest>?) = transfers.visible(this, requests?.map { it.frozen() })
+    fun adjacent(requests: List<VideoPlaybackRequest>?) = transfers.adjacent(this, requests.orEmpty().map { it.frozen() })
 }
 
 internal class VideoTransfers(
@@ -60,12 +59,21 @@ internal class VideoTransfers(
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            changes.drop(1).collect { blocked ->
-                synchronized(this@VideoTransfers) {
-                    reconcile(blocked = true)
-                    refresh(blocked)
-                }
+            var previous: Boolean? = null
+            changes.collect { blocked ->
+                previous?.let { networkChanged(it, blocked) }
+                previous = blocked
             }
+        }
+    }
+
+    @Synchronized private fun networkChanged(wasBlocked: Boolean, blocked: Boolean) {
+        val interrupted = targets.filter { (key, _) -> wasBlocked || entries[key]?.work?.reason == VideoDemand.VISIBLE }
+        generation = Any()
+        reconcile(blocked = true)
+        if (!blocked) {
+            publishWindow()
+            interrupted.forEach { (key, request) -> reserve(request, VideoDemand.VISIBLE, FIRST_SCREEN_HEAD_BYTES, key = key) }
         }
     }
 
@@ -94,9 +102,14 @@ internal class VideoTransfers(
         }
     }
 
-    @Synchronized fun update(feed: FeedVideoWindow, change: FeedVideoWindow.() -> Unit) {
-        feed.change()
-        if (feeds.lastOrNull() === feed) publish()
+    @Synchronized fun visible(feed: FeedVideoWindow, requests: List<VideoPlaybackRequest>?) {
+        feed.visible = requests
+        if (current === feed) publish()
+    }
+
+    @Synchronized fun adjacent(feed: FeedVideoWindow, requests: List<VideoPlaybackRequest>) {
+        feed.adjacent = requests
+        if (current === feed) reconcile()
     }
 
     private var current: FeedVideoWindow? = null
@@ -111,23 +124,23 @@ internal class VideoTransfers(
     }
 
     private fun visible(requests: List<VideoPlaybackRequest>, bytes: Long = FIRST_SCREEN_HEAD_BYTES) {
+        val previous = targets
         targets = requests.asSequence().filter { it.location.toHttpUrlOrNull() != null }
             .map { it.transferKey to it }.distinctBy { it.first }.take(FIRST_SCREEN_PREFETCH_CARDS).toList()
         reconcile()
-        targets.forEach { (key, request) -> reserve(request, VideoDemand.VISIBLE, bytes, key = key) }
+        targets.forEach { (key, request) ->
+            if (previous.none { it.first == key }) reserve(request, VideoDemand.VISIBLE, bytes, key = key)
+        }
     }
 
     @Synchronized fun viewer(route: Boolean? = null, playing: Boolean? = null) {
-        if ((route == null || covered == route) && (playing == null || viewerPlaying == playing)) return
+        val wasBlocked = covered || viewerPlaying
         covered = route ?: covered
         viewerPlaying = playing ?: viewerPlaying
-        refresh(false)
-    }
-
-    private fun refresh(blocked: Boolean) {
+        if (wasBlocked == (covered || viewerPlaying)) return
         generation = Any()
-        reconcile(blocked)
-        if (!blocked) targets.forEach { (key, request) -> reserve(request, VideoDemand.VISIBLE, FIRST_SCREEN_HEAD_BYTES, key = key) }
+        reconcile()
+        if (wasBlocked) targets.forEach { (key, request) -> reserve(request, VideoDemand.VISIBLE, FIRST_SCREEN_HEAD_BYTES, key = key) }
     }
 
     private fun reconcile(blocked: Boolean = false) {
@@ -165,7 +178,9 @@ internal class VideoTransfers(
             work.result.await()
         } finally {
             synchronized(this) {
-                if (!work.result.isCompleted) entries[work.key]?.takeIf { it.work === work }?.let { retire(work.key, it) }
+                if (work.reason == reason && !work.result.isCompleted) {
+                    entries[work.key]?.takeIf { it.work === work }?.let { retire(work.key, it) }
+                }
             }
         }
     }
@@ -193,7 +208,9 @@ internal class VideoTransfers(
         if (entry.readers > 0 || entry.idle != null) return null
         val existing = entry.work
         if (existing != null) {
-            if (reason != VideoDemand.VISIBLE || existing.reason != VideoDemand.PRESS || !request.usesSharedCache()) return null
+            if (reason != VideoDemand.VISIBLE) return null
+            if (existing.reason == VideoDemand.LOOKAHEAD) existing.reason = VideoDemand.VISIBLE
+            if (existing.reason != VideoDemand.PRESS || !request.usesSharedCache()) return null
             retire(key, entry)
             entries[key] = entry
         }
@@ -217,7 +234,7 @@ internal class VideoTransfers(
     inner class Transfer(
         val key: String,
         val request: VideoPlaybackRequest,
-        val reason: VideoDemand,
+        var reason: VideoDemand,
         val bytes: Long,
         val wait: Boolean,
         val token: Any,

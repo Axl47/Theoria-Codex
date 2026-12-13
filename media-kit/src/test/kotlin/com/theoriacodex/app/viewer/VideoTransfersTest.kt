@@ -313,6 +313,33 @@ class VideoTransfersTest {
         assertEquals(1, starts.get())
     }
 
+    @Test fun `adjacent updates and changes to other cards do not retry a refused visible head`() = runTest {
+        var attempts = 0
+        val transfers = VideoTransfers(backgroundScope, { true }, emptyFlow()) { work ->
+            if (work.request == clip) attempts++
+            ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+        }
+        val grid = FeedVideoWindow(transfers)
+        grid.show()
+        grid.visible(listOf(clip))
+        testScheduler.runCurrent()
+        repeat(5) { i ->
+            grid.adjacent(listOf(clip.copy(location = "${server.base}/$i.mov")))
+            testScheduler.runCurrent()
+        }
+        grid.visible(listOf(clip, clip.copy(location = "${server.base}/next.mov")))
+        testScheduler.runCurrent()
+        assertEquals(1, attempts)
+        transfers.viewer(route = true)
+        transfers.viewer(playing = true)
+        transfers.viewer(route = false)
+        testScheduler.runCurrent()
+        assertEquals(1, attempts)
+        transfers.viewer(playing = false)
+        testScheduler.runCurrent()
+        assertEquals(2, attempts)
+    }
+
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))
 
     private fun spec(request: VideoPlaybackRequest, offset: Int, length: Long) = DataSpec.Builder()
