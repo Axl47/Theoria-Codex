@@ -1,0 +1,56 @@
+package com.theoriacodex.app.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.theoriacodex.app.recents.RecentsInProgress
+import com.theoriacodex.app.recents.RecentsUndoAnchor
+import com.theoriacodex.app.resume.IN_PROGRESS_WINDOW_MS
+import com.theoriacodex.app.resume.InProgressItem
+import com.theoriacodex.app.ui.undo.LocalUndoSlot
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun rememberInProgress(shell: TheoriaShell): RecentsInProgress {
+    val context = LocalContext.current
+    val undo = LocalUndoSlot.current
+    val owner = viewModel<InProgressViewModel>(key = "history-in-progress") {
+        InProgressViewModel(
+            shell.data.recentsRepository, shell.data.readingPositions, shell.container.series?.repository, InProgressDismissals(context),
+            { id -> shell.container.series?.downloads?.onDevice(id) ?: flowOf(emptySet()) },
+        )
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(owner, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { owner.refresh() } }
+    val items by owner.items.collectAsStateWithLifecycle()
+    LaunchedEffect(items) {
+        val oldest = items.lastOrNull() ?: return@LaunchedEffect
+        delay((oldest.atEpochMs + IN_PROGRESS_WINDOW_MS - System.currentTimeMillis() + 1L).coerceAtLeast(0L))
+        owner.refresh()
+    }
+    return RecentsInProgress(
+        items,
+        onResume = shell::resume,
+        onHide = { item ->
+            undo.scope.launch {
+                owner.hide(item)
+                if (undo.awaitAction("Hidden from In progress", RecentsUndoAnchor)) owner.restore(item)
+            }
+        },
+    )
+}
+
+private fun TheoriaShell.resume(item: InProgressItem) {
+    when (item) {
+        is InProgressItem.Gallery -> openRecentSection(listOf(item.entry), 0, item.entry.section)
+        is InProgressItem.Chapter -> navController.navigate(AppRoute.series(item.resumable.series.id, item.resumable.entry.entry.address))
+    }
+}

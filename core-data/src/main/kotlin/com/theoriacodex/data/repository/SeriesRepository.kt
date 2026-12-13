@@ -58,7 +58,14 @@ data class FollowedSeries(
     val entryCount: Int = 0,
 )
 
-data class ResumableSeries(val series: Series, val entry: StoredSeriesEntry, val lastReadAtEpochMs: Long)
+data class ResumableSeries(
+    val stored: StoredSeries,
+    val entries: List<StoredSeriesEntry>,
+    val entry: StoredSeriesEntry,
+    val lastReadAtEpochMs: Long,
+) {
+    val series get() = stored.series
+}
 
 data class EntryProgressRestore(
     val entries: List<StoredSeriesEntry> = emptyList(),
@@ -87,9 +94,7 @@ interface SeriesRepository {
         }
     }
 
-    fun observeResumable(): Flow<ResumableSeries?> = flowOf(null)
-
-    fun observeLastReadAt(): Flow<Long?> = flowOf(null)
+    fun observeResumableSeries(since: Long = Long.MIN_VALUE): Flow<List<ResumableSeries>> = flowOf(emptyList())
 
     fun observeSeries(id: SeriesId): Flow<StoredSeries?>
 

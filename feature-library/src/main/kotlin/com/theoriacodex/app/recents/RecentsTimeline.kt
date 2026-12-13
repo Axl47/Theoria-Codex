@@ -1,8 +1,10 @@
 package com.theoriacodex.app.recents
 
+import com.theoriacodex.app.resume.InProgressItem
 import com.theoriacodex.data.repository.RecentActivityEntry
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.domain.model.PostId
 import java.time.LocalDate
 import java.time.Instant
 import java.time.ZoneId
@@ -14,6 +16,13 @@ internal sealed interface RecentsTimelineItem {
     data class Searches(val date: LocalDate, val entries: List<RecentSearchEntry>) : RecentsTimelineItem
     data class Posts(val date: LocalDate, val entries: List<RecentPostEntry>) : RecentsTimelineItem
     data object RelatedShelf : RecentsTimelineItem
+    data class InProgress(val items: List<InProgressItem>) : RecentsTimelineItem
+}
+
+internal fun RecentsTimelineItem.postIds(): List<PostId> = when (this) {
+    is RecentsTimelineItem.Posts -> entries.map { it.post.id }
+    is RecentsTimelineItem.InProgress -> items.filterIsInstance<InProgressItem.Gallery>().map { it.entry.post.id }
+    else -> emptyList()
 }
 
 internal fun recentsDay(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =

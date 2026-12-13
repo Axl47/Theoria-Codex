@@ -1,9 +1,12 @@
 package com.theoriacodex.app.journeys
 
+import android.content.Context
 import android.graphics.Color
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import com.theoriacodex.app.codex.profileScopedCodexId
+import com.theoriacodex.app.ui.IN_PROGRESS_HIDDEN_PREFERENCES
 import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +24,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 
 class ContinueSwipeSortJourneyTest : AppJourneyFixture() {
@@ -32,27 +36,55 @@ class ContinueSwipeSortJourneyTest : AppJourneyFixture() {
 
     private fun gallery() = posts.getValue(SourceKey.PIXIV)[GALLERY]
 
-    private fun stripShown() = compose.onAllNodesWithTag("continue-strip").fetchSemanticsNodes().isNotEmpty()
+    private fun inProgressShown() = compose.onAllNodesWithTag("history-in-progress").fetchSemanticsNodes().isNotEmpty()
 
-    @Test
-    fun theStripIsAbsentWithNothingInProgress() {
-        launch()
-        tab("Library")
-        compose.waitForIdle()
-        check(!stripShown()) { "the Continue strip showed with nothing in progress" }
+    @Before
+    fun forgetHiddenItems() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences(IN_PROGRESS_HIDDEN_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun readGalleryHalfway() = io {
+        container.data.recentsRepository.recordWatchedPost(gallery(), ViewerStreamSource.SEARCH, null, RecentPostSection.WATCHED, RESUME_PAGE)
+        container.data.readingPositions.record(ReadingPosition(gallery().id, RecentPostSection.WATCHED, RESUME_PAGE, System.currentTimeMillis()))
     }
 
     @Test
-    fun aHalfReadGalleryShowsTheStripAndResumesOnItsSavedPage() {
-        io {
-            container.data.recentsRepository.recordWatchedPost(gallery(), ViewerStreamSource.SEARCH, null, RecentPostSection.WATCHED, RESUME_PAGE)
-            container.data.readingPositions.record(ReadingPosition(gallery().id, RecentPostSection.WATCHED, RESUME_PAGE, System.currentTimeMillis()))
-        }
+    fun historyListsNothingInProgressWithNothingHalfRead() {
         launch()
-        tab("Library")
-        waitFor("the Continue strip is displayed") { stripShown() }
-        activate(compose.onNodeWithTag("continue-strip"))
+        library(LibrarySection.History)
+        check(!inProgressShown()) { "In progress showed with nothing half read" }
+    }
+
+    @Test
+    fun aHalfReadGalleryResumesOnItsSavedPageFromHistory() {
+        readGalleryHalfway()
+        launch()
+        library(LibrarySection.History)
+        waitFor("In progress is listed") { inProgressShown() }
+        activate(compose.onNodeWithText(checkNotNull(gallery().title)))
         waitFor("the Viewer resumes on page $RESUME_PAGE") { compose.onNodeWithContentDescription("Page $RESUME_PAGE of $PAGES").isDisplayed() }
+    }
+
+    @Test
+    fun hidingCanBeUndoneAndOtherwiseSurvivesARelaunch() {
+        readGalleryHalfway()
+        launch()
+        library(LibrarySection.History)
+        val hide = "Hide ${gallery().title}"
+        waitFor("In progress is listed") { inProgressShown() }
+
+        activate(compose.onNodeWithContentDescription(hide))
+        waitFor("the item is hidden") { !inProgressShown() && compose.onNodeWithText("Hidden from In progress").isDisplayed() }
+        activate(compose.onNodeWithText("Undo"))
+        waitFor("Undo lists it again") { inProgressShown() }
+
+        activate(compose.onNodeWithContentDescription(hide))
+        waitFor("the item is hidden again") { !inProgressShown() }
+        coldGraphRelaunch()
+        library(LibrarySection.History)
+        waitFor("History is shown") { compose.onNodeWithText("Today").isDisplayed() }
+        check(!inProgressShown()) { "a hidden item returned after relaunch" }
     }
 
     @Test
