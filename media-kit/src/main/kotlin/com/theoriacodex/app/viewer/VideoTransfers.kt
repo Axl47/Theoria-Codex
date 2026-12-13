@@ -231,18 +231,20 @@ internal class VideoTransfers(
         work.job = scope.launch(start = CoroutineStart.LAZY) {
             outcome = runCatchingPreservingCancellation { runTransfer(work) }.getOrNull()
         }
-        work.job.invokeOnCompletion {
-            work.head?.finish()
-            synchronized(this) {
-                if (entry.work !== work) return@invokeOnCompletion
-                entry.work = null
-                prune(key, entry)
-            }
-            work.result.complete(outcome ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED))
-        }
+        work.job.invokeOnCompletion { finish(entry, work, outcome) }
         existing?.cancel()
         work.job.start()
         return work
+    }
+
+    private fun finish(entry: Entry, work: Transfer, outcome: ViewerPrefetchResult?) {
+        work.head?.finish()
+        synchronized(this) {
+            if (entry.work !== work) return
+            entry.work = null
+            prune(work.key, entry)
+        }
+        work.result.complete(outcome ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED))
     }
 
     inner class Transfer(
