@@ -128,7 +128,10 @@ internal class FeedTransferCase(context: Context, private val name: String, base
                         }
                         reader.close()
                         check(bytes.contentEquals(expected))
-                        if (it == 0) release.countDown()
+                        if (it == 0) {
+                            release.countDown()
+                            withTimeout(2_000) { checkNotNull(held).awaitVideoWriterClose() }
+                        }
                         if (it == 2) check(calls.get() == before) { "Replay missed the cache" }
                     }
                 }

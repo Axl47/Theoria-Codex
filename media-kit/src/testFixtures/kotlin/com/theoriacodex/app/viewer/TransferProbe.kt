@@ -9,3 +9,7 @@ fun VideoPlaybackRequest.feedSpec(position: Long, length: Long) = androidx.media
     .setUri(location).setKey(transferKey).setPosition(position).setLength(length).build()
 
 fun VideoPlaybackInfrastructure.claimed(request: VideoPlaybackRequest) = isEarlyHeadAdopted(request)
+
+suspend fun okhttp3.Call.awaitVideoWriterClose() {
+    checkNotNull(request().tag(VideoTransfers.Transfer::class.java)).job.join()
+}
