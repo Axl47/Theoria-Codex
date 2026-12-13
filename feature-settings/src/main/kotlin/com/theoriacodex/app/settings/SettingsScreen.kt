@@ -6,32 +6,30 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedContent
 import com.theoriacodex.app.ui.motion.depthTransform
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.IconButton
+import com.theoriacodex.app.ui.components.SettingsTarget
+import com.theoriacodex.app.ui.components.ActionMenuDivider
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +42,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.media.videoQualityLabel
@@ -56,7 +53,6 @@ import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.app.ui.components.ActionMenuSheet
 import com.theoriacodex.data.repository.SettingDestinations
 import com.theoriacodex.data.repository.SettingToggles
-import com.theoriacodex.app.ui.components.SwitchRow
 import com.theoriacodex.data.storage.CorruptionRecovery
 import kotlinx.coroutines.launch
 import com.theoriacodex.app.ui.components.SettingsHeader
@@ -88,12 +84,17 @@ fun SettingsScreen(
     extensionAlerts: ExtensionAlerts = ExtensionAlerts(),
 ) {
     val openHome = { if (state.page == closesFrom) onClose() else onAction(SettingsAction.OpenPage(SettingsPage.HOME)) }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
     val openPost = rememberPostOpener(statsActions.openPost)
     val choosingStatsFile = state.page == SettingsPage.STATS_COMPARE && state.statsComparison == null
     StatsFilePicker(choosingStatsFile, statsActions, onAction, openHome)
     BackHandler(enabled = state.page != SettingsPage.HOME, onBack = openHome)
     AnimatedContent(
-        targetState = if (choosingStatsFile) SettingsPage.HOME else state.page,
+        targetState = when {
+            !choosingStatsFile -> state.page
+            state.returnToStats -> SettingsPage.STATS
+            else -> SettingsPage.HOME
+        },
         transitionSpec = { depthTransform(forward = targetState != SettingsPage.HOME) },
         label = "Settings page",
     ) { page ->
@@ -101,8 +102,11 @@ fun SettingsScreen(
             ?: StatisticsSummary(profileId = state.activeProfile.profileId)
         when (page) {
             SettingsPage.HOME -> SettingsHome(
-                state, activeStatistics, onAction, storageSummary, sites, backup, pictures, diagnostics != null, showSeries, appLock, onClose, onOpenExtensions, extensionAlerts,
+                state, activeStatistics, onAction, onClose, query, { query = it },
+                SettingsFeatures(storageSummary, sites, backup, pictures, diagnostics != null, showSeries, appLock, onOpenExtensions, extensionAlerts),
             )
+            SettingsPage.CONTROLS -> ControlsPage(state, onAction, openHome)
+            SettingsPage.DOWNLOADS -> DownloadsPage(state, onAction, openHome)
             SettingsPage.SITES -> sites?.page?.invoke(
                 openHome,
                 BuiltInAccounts(
@@ -124,6 +128,7 @@ fun SettingsScreen(
             SettingsPage.PICTURE_TAGS -> pictures?.page?.invoke(openHome)
         }
     }
+    SettingsChoiceSheet(state, onAction)
     ProfileDeleteDialog(state, onAction)
 }
 
@@ -132,43 +137,41 @@ private fun SettingsHome(
     state: SettingsUiState,
     statistics: StatisticsSummary,
     onAction: (SettingsAction) -> Unit,
-    storageSummary: String?,
-    sites: SettingsSitesEntry?,
-    backup: SettingsBackupEntry?,
-    pictures: SettingsPicturesEntry?,
-    showDiagnostics: Boolean,
-    showSeries: Boolean,
-    appLock: (@Composable () -> Unit)?,
     onClose: () -> Unit,
-    onOpenExtensions: (() -> Unit)?,
-    extensionAlerts: ExtensionAlerts,
+    query: String?,
+    onQuery: (String?) -> Unit,
+    features: SettingsFeatures,
 ) {
     var profileMenu by rememberSaveable { mutableStateOf(false) }
     var showAddProfile by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<RecommendationProfile?>(null) }
-    val open = { page: SettingsPage -> onAction(SettingsAction.OpenPage(page)) }
+    BackHandler(enabled = query != null) { onQuery(null) }
     SettingsPageColumn {
-        SettingsHeader(SettingDestinations.Home.title, onBack = onClose)
-        onOpenExtensions?.let { ExtensionsGroup(extensionAlerts, it) }
-        ProfileCard(state, onAction, onAdd = { showAddProfile = true }, onMenu = { profileMenu = true })
-        SettingsGroup("Stats") {
-            SettingsRow(SettingDestinations.Stats.title, statsSummary(statistics), Icons.Default.BarChart, onClick = {
-                open(SettingsPage.STATS)
-            })
-            SettingsRowDivider()
-            SettingsRow(SettingDestinations.ShareStats.title, icon = Icons.Default.Share, onClick = {
-                open(SettingsPage.STATS_SHARE)
-            })
-            SettingsRowDivider()
-            SettingsRow(SettingDestinations.CompareStats.title, "Open a stats file someone sent you", Icons.AutoMirrored.Filled.CompareArrows, onClick = {
-                open(SettingsPage.STATS_COMPARE)
-            })
+        if (query != null) {
+            SettingsSearchField(query, onQuery)
+        } else {
+            SettingsHeader(SettingDestinations.Home.title, onBack = onClose) {
+                IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Search, "Search settings") }
+            }
         }
-        SettingsHomeGroups(state, onAction, storageSummary, sites, backup, pictures, showDiagnostics, showSeries, appLock) { sheet -> onAction(SettingsAction.OpenPage(SettingsPage.HOME, sheet)) }
+        if (query.isNullOrBlank()) {
+            SettingsGroup(null) {
+                ProfileRow(state) { profileMenu = true }
+                SettingsRowDivider()
+                SettingsRow(
+                    SettingDestinations.Stats.title, icon = Icons.Default.BarChart,
+                    value = statistics.totalForegroundMs.takeIf { it > 0 }?.let(::formatStatsDuration),
+                    onClick = { onAction(SettingsAction.OpenPage(SettingsPage.STATS)) },
+                )
+            }
+            features.SettingsHomeGroups(state, onAction)
+        } else {
+            features.SettingsSearchResults(query, state, onAction) { profileMenu = true }
+        }
     }
     if (showAddProfile) {
         NameEntryDialog(
-            title = "Add Recommendation Profile",
+            title = "New profile",
             initialName = "",
             onDismiss = { showAddProfile = false },
             onSave = { name ->
@@ -179,7 +182,7 @@ private fun SettingsHome(
     }
     renameTarget?.let { profile ->
         NameEntryDialog(
-            title = "Rename Recommendation Profile",
+            title = "Rename profile",
             initialName = profile.name,
             onDismiss = { renameTarget = null },
             onSave = { name ->
@@ -188,91 +191,66 @@ private fun SettingsHome(
             },
         )
     }
-    if (profileMenu) ProfileMenuSheet(state, onAction, { renameTarget = state.activeProfile }) { profileMenu = false }
-    state.sheet?.let { sheet ->
-        ActionMenuSheet({ onAction(SettingsAction.OpenPage(SettingsPage.HOME)) }) {
-            when (sheet) {
-                SettingsSheet.DOWNLOADS -> DownloadPreferencesSection(state, onAction)
-                SettingsSheet.CONTROLS -> PreferencesSection(state, onAction)
-                SettingsSheet.SERIES_UPDATES -> SeriesUpdatesSection(state, notificationSettingsOpener()) { action ->
-                    onAction(action)
-                    onAction(SettingsAction.OpenPage(SettingsPage.HOME))
-                }
-            }
-        }
+    if (profileMenu) {
+        ProfileMenuSheet(state, onAction, { showAddProfile = true }, { renameTarget = state.activeProfile }) { profileMenu = false }
     }
 }
 
 @Composable
-private fun SettingsSourcesGroup(state: SettingsUiState, sites: SettingsSitesEntry?, onOpenSites: () -> Unit, onChooseInterval: () -> Unit) {
+internal fun ProfileRow(state: SettingsUiState, onOpen: () -> Unit) {
+    SettingsRow(
+        "Recommendation profile", icon = Icons.Default.Person,
+        value = state.activeProfile.name, target = SettingsTarget.CHOICE, onClick = onOpen,
+    )
+}
+
+internal class SettingsFeatures(
+    val storageSummary: String?,
+    val sites: SettingsSitesEntry?,
+    val backup: SettingsBackupEntry?,
+    val pictures: SettingsPicturesEntry?,
+    val showDiagnostics: Boolean,
+    val showSeries: Boolean,
+    val appLock: (@Composable () -> Unit)?,
+    val onOpenExtensions: (() -> Unit)?,
+    val extensionAlerts: ExtensionAlerts,
+)
+
+@Composable
+private fun SettingsFeatures.SettingsHomeGroups(state: SettingsUiState, onAction: (SettingsAction) -> Unit) {
+    val open = { page: SettingsPage -> onAction(SettingsAction.OpenPage(page)) }
     SettingsGroup("Sources") {
         if (sites != null) {
             SettingsRow(
-                SettingDestinations.Sites.title, "${sites.summary} · ${sourceAccountsSummary(state.accounts)}", Icons.Default.Public,
-                onClick = onOpenSites,
+                SettingDestinations.Sites.title, icon = Icons.Default.Public, value = sourceAccountsSummary(state.accounts),
+                summary = sites.summary, onClick = { open(SettingsPage.SITES) },
             )
             SettingsRowDivider()
         }
+        onOpenExtensions?.let {
+            ExtensionsRow(extensionAlerts, it)
+            SettingsRowDivider()
+        }
         OpenLinksRow()
-        SettingsRowDivider()
-        UpdateChecksRow(state.settings.seriesUpdateInterval, onChooseInterval)
     }
-}
-
-@Composable
-private fun SettingsHomeGroups(
-    state: SettingsUiState,
-    onAction: (SettingsAction) -> Unit,
-    storageSummary: String?,
-    sites: SettingsSitesEntry?,
-    backup: SettingsBackupEntry?,
-    pictures: SettingsPicturesEntry?,
-    showDiagnostics: Boolean,
-    showSeries: Boolean,
-    appLock: (@Composable () -> Unit)?,
-    onSheet: (SettingsSheet) -> Unit,
-) {
-    val open = { page: SettingsPage -> onAction(SettingsAction.OpenPage(page)) }
-    SettingsSourcesGroup(state, sites, { open(SettingsPage.SITES) }) { onSheet(SettingsSheet.SERIES_UPDATES) }
-    if (showSeries) SeriesSettingsGroup(state, onAction)
     SettingsGroup("Viewing") {
-        SettingsRow(SettingDestinations.Controls.title, "Search bar, seeking, swipes, rotation", Icons.Default.TouchApp, onClick = {
-            onSheet(SettingsSheet.CONTROLS)
-        })
+        SettingsRow(SettingDestinations.Controls.title, icon = Icons.Default.TouchApp, onClick = { open(SettingsPage.CONTROLS) })
         pictures?.let {
             SettingsRowDivider()
-            SettingsRow(SettingDestinations.PictureTags.title, it.summary, Icons.Default.ImageSearch, onClick = {
+            SettingsRow(SettingDestinations.PictureTags.title, icon = Icons.Default.ImageSearch, value = it.summary, onClick = {
                 open(SettingsPage.PICTURE_TAGS)
             })
         }
     }
-    SettingsGroup("Storage & app") {
-        SettingsRow(
-            SettingDestinations.Storage.title,
-            storageSummary ?: cacheSummary(state.cacheSnapshot.thumbnailCount, state.cacheSnapshot.fullImageCount),
-            Icons.Default.Storage,
-            onClick = { open(SettingsPage.STORAGE) },
-        )
-        SettingsRowDivider()
-        SettingsRow(SettingDestinations.Downloads.title, downloadsSummary(state), Icons.Default.Download, onClick = {
-            onSheet(SettingsSheet.DOWNLOADS)
-        })
-        backup?.let {
-            SettingsRowDivider()
-            SettingsRow(
-                SettingDestinations.Backup.title, it.summary?.text, Icons.Default.Backup,
-                summaryIsError = it.summary?.failed == true,
-                onClick = { open(SettingsPage.BACKUP) },
-            )
-        }
+    SeriesSettingsGroup(state, showSeries, onAction)
+    StorageSettingsGroup(state, open)
+    SettingsGroup("App") {
         appLock?.let {
-            SettingsRowDivider()
             it()
+            SettingsRowDivider()
         }
-        SettingsRowDivider()
         SettingsRow(
-            SettingDestinations.WhatsNew.title,
-            icon = Icons.Default.NewReleases,
+            SettingDestinations.WhatsNew.title, icon = Icons.Default.NewReleases,
             onClick = { onAction(SettingsAction.OpenChangelog) },
         )
         if (showDiagnostics) {
@@ -283,13 +261,56 @@ private fun SettingsHomeGroups(
 }
 
 @Composable
+private fun SettingsFeatures.StorageSettingsGroup(state: SettingsUiState, open: (SettingsPage) -> Unit) {
+    SettingsGroup("Storage") {
+        SettingsRow(
+            SettingDestinations.Downloads.title, icon = Icons.Default.Download, value = videoQualityLabel(state.settings.cache.downloadQuality),
+            onClick = { open(SettingsPage.DOWNLOADS) },
+        )
+        SettingsRowDivider()
+        SettingsRow(
+            SettingDestinations.Storage.title, icon = Icons.Default.Storage,
+            value = storageSummary ?: cacheSummary(state.cacheSnapshot.thumbnailCount, state.cacheSnapshot.fullImageCount),
+            onClick = { open(SettingsPage.STORAGE) },
+        )
+        backup?.let {
+            SettingsRowDivider()
+            val summary = it.summary
+            SettingsRow(
+                SettingDestinations.Backup.title, icon = Icons.Default.Backup,
+                summary = summary?.takeIf { it.failed }?.text, summaryIsError = true,
+                value = summary?.takeUnless { it.failed }?.text, onClick = { open(SettingsPage.BACKUP) },
+            )
+        }
+    }
+}
+
+@Composable
 private fun ProfileMenuSheet(
     state: SettingsUiState,
     onAction: (SettingsAction) -> Unit,
+    onAdd: () -> Unit,
     onRenameProfile: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ActionMenuSheet(onDismiss) {
+        state.settings.recommendationProfiles.forEach { profile ->
+            val active = state.activeProfile.profileId == profile.profileId
+            SettingsRow(
+                profile.name, icon = Icons.Default.Person,
+                value = if (active) "${state.activeProfileLikesCount} liked" else null,
+                trailing = { if (active) Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.primary) },
+                onClick = {
+                    onDismiss()
+                    if (!active) onAction(SettingsAction.SetActiveProfile(profile.profileId))
+                },
+            )
+        }
+        ActionMenuDivider()
+        ActionMenuRow(Icons.Default.Add, "New profile") {
+            onDismiss()
+            onAdd()
+        }
         ActionMenuRow(Icons.Default.Edit, "Rename ${state.activeProfile.name}") {
             onDismiss()
             onRenameProfile()
@@ -326,49 +347,6 @@ private fun StatsFilePicker(choosing: Boolean, statsActions: StatsActions, onAct
 }
 
 @Composable
-private fun ProfileCard(
-    state: SettingsUiState,
-    onAction: (SettingsAction) -> Unit,
-    onAdd: () -> Unit,
-    onMenu: () -> Unit,
-) {
-    SettingsGroup(null) {
-        Column(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Recommendation profile",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "${state.activeProfile.name} · ${state.activeProfileLikesCount} liked",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                IconButton(onClick = onMenu) { Icon(Icons.Default.MoreVert, "Profile actions") }
-            }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(end = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                state.settings.recommendationProfiles.forEach { profile ->
-                    FilterChip(
-                        selected = state.activeProfile.profileId == profile.profileId,
-                        onClick = { onAction(SettingsAction.SetActiveProfile(profile.profileId)) },
-                        label = { Text(profile.name) },
-                    )
-                }
-                FilterChip(
-                    selected = false, onClick = onAdd, label = { Text("New") },
-                    leadingIcon = { Icon(Icons.Default.Add, "Add recommendation profile") },
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun StoragePage(
     state: SettingsUiState,
     onAction: (SettingsAction) -> Unit,
@@ -380,7 +358,7 @@ private fun StoragePage(
         SettingsGroup(null) {
             STORAGE_TOGGLES.forEachIndexed { index, toggle ->
                 if (index > 0) SettingsRowDivider()
-                SwitchRow(toggle, state.settings) { onAction(SettingsAction.SetToggle(toggle, it)) }
+                PreferenceSwitch(toggle, state, onAction)
             }
         }
         SettingsGroup(null) {
@@ -442,7 +420,7 @@ private fun ProfileDeleteDialog(state: SettingsUiState, onAction: (SettingsActio
         state.settings.recommendationProfiles.firstOrNull { it.profileId == targetId }
     } ?: return
     ConfirmDialog(
-        title = "Delete Profile?",
+        title = "Delete profile?",
         text = "Delete profile \"${profile.name}\" with its likes and Codices? This cannot be undone.",
         confirmLabel = "Delete",
         onConfirm = { onAction(SettingsAction.ConfirmRemoveProfile) },
@@ -470,17 +448,10 @@ internal fun sourceAccountsSummary(accounts: SettingsAccountUiState): String {
         accounts.gelbooruConfigured,
         accounts.rule34XxxConfigured,
     ).count { it }
-    return "$configuredCount of 3 accounts"
+    return "$configuredCount connected"
 }
 
 internal fun cacheSummary(thumbnailCount: Int, fullImageCount: Int): String {
     val itemCount = thumbnailCount + fullImageCount
     return "$itemCount cached ${if (itemCount == 1) "item" else "items"}"
 }
-
-internal fun statsSummary(statistics: StatisticsSummary): String =
-    "${formatStatsDuration(statistics.totalForegroundMs)} in app · " +
-        "${statistics.watchedPostCount} watched · ${statistics.savedPostCount} saved"
-
-internal fun downloadsSummary(state: SettingsUiState): String =
-    "${videoQualityLabel(state.settings.cache.downloadQuality)} quality"

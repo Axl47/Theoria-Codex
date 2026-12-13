@@ -29,8 +29,8 @@ class SharedLinkTest {
     }
 
     @Test fun `the links summary says which sites are on`() {
-        assertEquals("Off. Provider links open in your browser", openLinksSummary(0, 17))
-        assertEquals("On for 3 of 17 sites", openLinksSummary(3, 17))
-        assertEquals("On for all supported sites", openLinksSummary(17, 17))
+        assertEquals("Off", openLinksSummary(0, 17))
+        assertEquals("3 of 17 sites", openLinksSummary(3, 17))
+        assertEquals("All sites", openLinksSummary(17, 17))
     }
 }

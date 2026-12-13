@@ -5,6 +5,10 @@ import com.theoriacodex.app.media.videoQualityLabel
 import com.theoriacodex.app.search.omnibox.OmniboxEntry
 import com.theoriacodex.app.search.omnibox.matchOmnibox
 import com.theoriacodex.app.settings.SettingsAction
+import com.theoriacodex.app.settings.SETTING_BINDINGS
+import com.theoriacodex.app.settings.SettingBinding
+import com.theoriacodex.app.settings.searchSettingEntries
+import com.theoriacodex.app.settings.settingValueLabel
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.ALL_SETTING_DEFINITIONS
 import com.theoriacodex.data.repository.AppSettings
@@ -49,7 +53,7 @@ class SearchOmniboxCommandsTest {
     @Test fun `the search box finds a toggle by its title and by a keyword`() {
         val toggles = searchSettingEntries(AppSettings(), dispatch = {}, open = {})
 
-        assertEquals("Instant Seek", (matchOmnibox(toggles, "instant").first() as OmniboxEntry.Toggle).title)
+        assertEquals("Seek while dragging", (matchOmnibox(toggles, "instant").first() as OmniboxEntry.Toggle).title)
         assertEquals("Download while roaming", (matchOmnibox(toggles, "roaming").first() as OmniboxEntry.Toggle).title)
     }
 

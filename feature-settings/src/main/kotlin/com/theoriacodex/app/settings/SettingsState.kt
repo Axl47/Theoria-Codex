@@ -20,9 +20,12 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.SubtitleAdjustment
 
-enum class SettingsPage { HOME, SITES, STORAGE, BACKUP, STATS, STATS_SHARE, STATS_COMPARE, DIAGNOSTICS, PICTURE_TAGS }
+enum class SettingsPage { HOME, CONTROLS, DOWNLOADS, SITES, STORAGE, BACKUP, STATS, STATS_SHARE, STATS_COMPARE, DIAGNOSTICS, PICTURE_TAGS }
 
-enum class SettingsSheet { DOWNLOADS, CONTROLS, SERIES_UPDATES }
+enum class SettingsSheet(val parent: SettingsPage) {
+    DOWNLOAD_QUALITY(SettingsPage.DOWNLOADS),
+    SERIES_UPDATES(SettingsPage.HOME),
+}
 
 class BuiltInAccounts(val summary: (SourceKey) -> String?, val controls: @Composable (SourceKey) -> Unit)
 
@@ -91,40 +94,41 @@ data class SettingsUiState(
     val profileDeleteTargetId: String? = null,
     val recoveredStores: List<CorruptionRecovery> = emptyList(),
     val statsComparison: StatsShareFile? = null,
+    val returnToStats: Boolean = false,
     val statsShareYear: Int? = null,
     val openWrapped: OpenWrappedRecap? = null,
 )
 
-data class OpenWrappedRecap(val recap: WrappedRecap, val page: Int = 0, val returnFromHandoff: Boolean = false)
+data class OpenWrappedRecap(val recap: WrappedRecap, val page: Int = 0)
 
-private val WRAPPED_HANDOFF_PAGES = setOf(SettingsPage.STATS_SHARE, SettingsPage.STATS_COMPARE)
-private val WRAPPED_PAGES = WRAPPED_HANDOFF_PAGES + SettingsPage.STATS
+private val STATS_ACTIONS = setOf(SettingsPage.STATS_SHARE, SettingsPage.STATS_COMPARE)
 
 internal fun SettingsUiState.openingPage(action: SettingsAction.OpenPage): SettingsUiState {
-    val handingBack = openWrapped?.returnFromHandoff == true && page in WRAPPED_HANDOFF_PAGES && action.page == SettingsPage.HOME
+    val handingBack = returnToStats && action.page == SettingsPage.HOME && action.sheet == null
     val target = if (handingBack) SettingsPage.STATS else action.page
-    val handingOff = target in WRAPPED_HANDOFF_PAGES && (action.fromWrapped || openWrapped?.returnFromHandoff == true)
+    val handingOff = target in STATS_ACTIONS && action.fromStats
     return copy(
         page = target,
-        sheet = action.sheet.takeIf { target == SettingsPage.HOME },
+        sheet = action.sheet?.takeIf { target == it.parent },
+        returnToStats = handingOff,
+        statsComparison = null,
         statsShareYear = action.statsShareYear.takeIf { target == SettingsPage.STATS_SHARE },
-        openWrapped = openWrapped?.takeIf { handingOff || target == SettingsPage.STATS && page in WRAPPED_PAGES }
-            ?.copy(returnFromHandoff = handingOff),
+        openWrapped = openWrapped?.takeIf { handingOff || target == SettingsPage.STATS },
     )
 }
 
 internal fun SettingsUiState.settingComparison(file: StatsShareFile?): SettingsUiState {
-    val handoff = openWrapped?.takeIf { it.returnFromHandoff }
     return copy(
         statsComparison = file,
         page = when {
             file != null -> SettingsPage.STATS_COMPARE
-            handoff != null -> SettingsPage.STATS
+            returnToStats -> SettingsPage.STATS
             else -> SettingsPage.HOME
         },
         sheet = null,
         statsShareYear = null,
-        openWrapped = if (file != null) handoff else handoff?.copy(returnFromHandoff = false),
+        returnToStats = file != null && returnToStats,
+        openWrapped = openWrapped?.takeIf { returnToStats },
     )
 }
 
@@ -133,7 +137,7 @@ sealed interface SettingsAction {
         val page: SettingsPage,
         val sheet: SettingsSheet? = null,
         val statsShareYear: Int? = null,
-        val fromWrapped: Boolean = false,
+        val fromStats: Boolean = false,
     ) : SettingsAction
     data class SetStatsComparison(val file: StatsShareFile?) : SettingsAction
     data class SetOpenWrapped(val recap: WrappedRecap?) : SettingsAction

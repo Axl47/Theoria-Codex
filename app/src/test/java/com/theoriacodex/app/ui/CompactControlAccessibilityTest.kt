@@ -116,7 +116,7 @@ class CompactControlAccessibilityTest {
             }
         }
 
-        val row = compose.onNode(hasText("Storage & caching") and hasClickAction()).performScrollTo()
+        val row = compose.onNode(hasText("Storage & cache") and hasClickAction()).performScrollTo()
         row.assertRole(Role.Button)
         row.assertHeightIsAtLeast(48.dp)
         row.performClick()
