@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.media.TRANSFERS_LABEL
 import com.theoriacodex.app.ui.components.SortDirectionMark
 import com.theoriacodex.app.ui.components.SortMenu
 import com.theoriacodex.app.ui.components.label
@@ -64,7 +65,7 @@ internal fun CodexLibraryActionsMenu(
                 },
             )
             onOpenTransfers?.let { open ->
-                LibraryAction(Icons.Default.Download, TRANSFERS) {
+                LibraryAction(Icons.Default.Download, TRANSFERS_LABEL) {
                     expanded = false
                     open()
                 }
@@ -88,4 +89,3 @@ private fun LibraryAction(icon: ImageVector, label: String, onClick: () -> Unit)
 internal const val LIBRARY_ACTIONS = "Library actions"
 internal const val NEW_CODEX = "New Codex"
 internal const val SORT_CODICES = "Sort Codices"
-internal const val TRANSFERS = "Transfers"

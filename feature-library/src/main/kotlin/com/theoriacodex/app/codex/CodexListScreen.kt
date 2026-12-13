@@ -4,6 +4,7 @@ import com.theoriacodex.data.repository.ProfileLibraryIds
 import kotlinx.coroutines.flow.flowOf
 import com.theoriacodex.app.library.LibrarySectionHeader
 import com.theoriacodex.app.media.LibraryTransfersButton
+import com.theoriacodex.app.media.LibraryTransfersPresence
 import com.theoriacodex.app.ui.undo.SurfaceLeaveEffect
 import com.theoriacodex.app.ui.undo.UndoLeaveEffect
 import androidx.compose.runtime.getValue
@@ -74,14 +75,14 @@ private fun CodexListHeaderActions(
 ) {
     CodexSearchChip("Search Library", onClick = { actions.searchLibrary?.invoke() }, enabled = actions.searchLibrary != null)
     val status = transfers?.status?.value
-    if (status?.active == true) {
+    if (status?.presence == LibraryTransfersPresence.ACTIVE) {
         Box(Modifier.padding(start = 8.dp)) { LibraryTransfersButton(status, transfers.open) }
     }
     CodexLibraryActionsMenu(
         sort = presentation.librarySort,
         onSortChange = actions.setLibrarySort,
         onNewCodex = { state.showCreateDialog = true },
-        onOpenTransfers = transfers?.open?.takeIf { status?.active == false && status.hasContent },
+        onOpenTransfers = transfers?.open?.takeIf { status?.presence == LibraryTransfersPresence.IDLE },
     )
 }
 

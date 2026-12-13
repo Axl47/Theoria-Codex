@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.theoriacodex.app.media.LibraryTransfersStatus
+import com.theoriacodex.app.media.TRANSFERS_LABEL
 import com.theoriacodex.app.ui.undo.PendingRemoval
 import com.theoriacodex.data.repository.CodexLibrarySort
 import com.theoriacodex.domain.model.Codex
@@ -129,7 +130,7 @@ class CodexGridReorderUiTest {
         compose.onNodeWithContentDescription(LIBRARY_ACTIONS).performClick()
         compose.onNodeWithText(SORT_CODICES).assertTextContains("Name")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Descending"))
-        compose.onNodeWithText(TRANSFERS).assertDoesNotExist()
+        compose.onNodeWithText(TRANSFERS_LABEL).assertDoesNotExist()
     }
 
     @Test fun `idle transfers sit in Library actions and running transfers stay in the header`() {
@@ -137,14 +138,14 @@ class CodexGridReorderUiTest {
         val status = mutableStateOf(LibraryTransfersStatus(active = false, remaining = 0, hasContent = true))
         showLibrary(transfers = CodexListTransfers(status) { opened++ })
         compose.onNodeWithContentDescription(LIBRARY_ACTIONS).performClick()
-        compose.onNodeWithText(TRANSFERS).performClick()
+        compose.onNodeWithText(TRANSFERS_LABEL).performClick()
         compose.runOnIdle { assertEquals(1, opened) }
 
         status.value = LibraryTransfersStatus(active = true, remaining = 3, hasContent = true)
         compose.onNodeWithContentDescription("Offline and downloads, 3 left").performClick()
         compose.runOnIdle { assertEquals(2, opened) }
         compose.onNodeWithContentDescription(LIBRARY_ACTIONS).performClick()
-        compose.onNodeWithText(TRANSFERS).assertDoesNotExist()
+        compose.onNodeWithText(TRANSFERS_LABEL).assertDoesNotExist()
     }
 
     @Test fun `choosing Manual in the sort menu only selects it`() {
