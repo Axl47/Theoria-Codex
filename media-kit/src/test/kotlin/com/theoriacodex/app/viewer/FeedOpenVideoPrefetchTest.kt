@@ -63,7 +63,7 @@ class FeedOpenVideoPrefetchTest {
 
     @After
     fun tearDown() {
-        infrastructure.cancelFirstScreenPrefetch()
+        infrastructure.stopStartupFeedPrefetch()
         infrastructure.feedPreviewPlayerPool.stopForViewer()
         servers.forEach(StreamFixtureServer::close)
         servers.clear()

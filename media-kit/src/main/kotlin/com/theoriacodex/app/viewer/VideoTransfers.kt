@@ -342,7 +342,6 @@ internal class VideoTransfers(
         drains.value += if (start) 1 else -1
     }
 
-    @Synchronized fun activeSessionCount() = entries.values.count { it.idle != null }
     fun drainingSessionCount() = drains.value
     @Synchronized fun isAdopted(key: String) = entries[key]?.work?.head?.isAdopted == true
     @Synchronized fun activeSpeculativeCount() = entries.values.count { it.work != null }

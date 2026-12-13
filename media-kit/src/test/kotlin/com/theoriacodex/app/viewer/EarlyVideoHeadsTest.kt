@@ -54,7 +54,7 @@ class EarlyVideoHeadsTest {
 
     @After
     fun cleanUp() {
-        infrastructure.cancelFirstScreenPrefetch()
+        infrastructure.stopStartupFeedPrefetch()
         infrastructure.feedPreviewPlayerPool.stopForViewer()
         servers.forEach(StreamFixtureServer::close)
     }

@@ -138,7 +138,6 @@ internal class IdleChunkSession(
     val uri: Uri? get() = metadata?.uri ?: upstream.uri
     val responseHeaders: Map<String, List<String>> get() = metadata?.responseHeaders ?: upstream.responseHeaders
     val range: VideoRange get() = upstream.range
-    val isDraining: Boolean get() = lock.withLock { state == State.DRAINING }
 
     fun addTransferListener(listener: TransferListener) = upstream.addTransferListener(listener)
 

@@ -67,7 +67,7 @@ class VideoConnectionReuseTest {
 
     @After
     fun cleanUp() {
-        infrastructure.cancelFirstScreenPrefetch()
+        infrastructure.stopStartupFeedPrefetch()
         infrastructure.feedPreviewPlayerPool.stopForViewer()
         infrastructure.onViewerStreamReleased(activeCount = 0)
         servers.forEach(StreamFixtureServer::close)
@@ -470,26 +470,31 @@ class VideoConnectionReuseTest {
         val oldSource = recycledFactory.createDataSource()
         val playingSource = playingFactory.createDataSource()
         val newSource = recycledFactory.createDataSource()
+        val recycledEnds = AtomicInteger()
+        val otherEnds = AtomicInteger()
+        oldSource.addTransferListener(countingEndListener(recycledEnds))
+        playingSource.addTransferListener(countingEndListener(otherEnds))
+        newSource.addTransferListener(countingEndListener(otherEnds))
         try {
             oldSource.open(spec("${server.base}/old.mp4", 0L, 256 * 1024L))
             oldSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
             playingSource.open(spec("${server.base}/playing.mp4", 0L, 256 * 1024L))
             playingSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
-            assertEquals(2, drainer.activeSessionCount())
+            assertEquals(0, recycledEnds.get())
 
             val started = System.nanoTime()
             drainer.nudge(recycledOwner)
-            until { drainer.activeSessionCount() == 1 }
+            until { recycledEnds.get() == 1 }
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             assertTrue("Expected nudged session to drain quickly, took ${elapsedMs}ms", elapsedMs < 400L)
 
             Thread.sleep(60L)
-            assertEquals(1, drainer.activeSessionCount())
+            assertEquals(0, otherEnds.get())
 
             newSource.open(spec("${server.base}/new.mp4", 0L, 256 * 1024L))
             newSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
             Thread.sleep(100L)
-            assertEquals(2, drainer.activeSessionCount())
+            assertEquals(0, otherEnds.get())
         } finally {
             oldSource.close()
             playingSource.close()

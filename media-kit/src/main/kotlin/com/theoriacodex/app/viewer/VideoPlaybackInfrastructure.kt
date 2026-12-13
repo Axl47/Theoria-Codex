@@ -181,7 +181,6 @@ class VideoPlaybackInfrastructure(
     fun stopStartupFeedPrefetch() = transfers.stopStartup()
 
     internal fun prefetchFirstScreen(requests: List<VideoPlaybackRequest>, maxBytes: Long) = transfers.predict(requests, maxBytes)
-    internal fun cancelFirstScreenPrefetch() = transfers.stopStartup()
     internal fun isEarlyHeadAdopted(request: VideoPlaybackRequest) = transfers.isAdopted(request.transferKey)
     internal fun activeEarlySpeculativeCount() = transfers.activeSpeculativeCount()
     internal fun activeIdleDrainCount() = transfers.drainingSessionCount()
