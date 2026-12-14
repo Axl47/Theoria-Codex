@@ -23,7 +23,7 @@ Diagnostics stay safe to share. Redaction patterns must be revisited when new id
 
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/coroutines/CoroutineResults.kt`: `runCatchingPreservingCancellation`, `runCatchingUnlessCallerCancelled`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/related/RelatedPostsRouteController.kt`: `RelatedPostsRouteController`
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `launchRequest`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchRequestRunner.kt`: `launchRequest`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScrubPreview.kt`: `ViewerScrubPreviews.follow`, `ViewerVideoScrubPreview`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/coroutines/SharedFlights.kt`: `SharedFlights`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/diagnostics/Diagnostics.kt`: `Diagnostics`, `DiagnosticRedaction`
