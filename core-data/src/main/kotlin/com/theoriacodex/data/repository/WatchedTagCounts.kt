@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.normalizeMatchToken
 
 const val WATCHED_TAGS_PER_SOURCE = 4_000
 const val YEARLY_WATCHED_TAGS_PER_SOURCE = 500
@@ -10,12 +11,14 @@ internal fun LifetimeStatistics.recordWatchedTags(
     tags: Set<String>,
     limit: Int = WATCHED_TAGS_PER_SOURCE,
 ): LifetimeStatistics {
-    val keys = tags.mapNotNullTo(linkedSetOf()) { tag -> tag.trim().takeIf(String::isNotBlank)?.let { StatisticsTagKey(source, it) } }
-    if (keys.isEmpty()) return this
+    val spellings = tags.mapNotNull { tag -> tag.trim().takeIf(String::isNotBlank) }
+    if (spellings.isEmpty()) return this
     val counts = watchedByTag.toMutableMap()
+    val rows = counts.mergeSpellings(source)
+    val keys = spellings.groupBy(::normalizeMatchToken).map { (token, group) -> rows[token] ?: StatisticsTagKey(source, group.min()) }
     val (seen, unseen) = keys.partition(counts::containsKey)
     seen.forEach { key -> counts[key] = counts.getValue(key).saturatingAdd(1L) }
-    var size = counts.keys.count { it.source == source }
+    var size = rows.size
     var floor = watchedTagFloors[source] ?: 0L
     for (key in unseen.sortedBy(StatisticsTagKey::tag)) {
         if (size >= limit) {
@@ -28,6 +31,24 @@ internal fun LifetimeStatistics.recordWatchedTags(
         size++
     }
     return copy(watchedByTag = counts, watchedTagFloors = if (floor > 0L) watchedTagFloors + (source to floor) else watchedTagFloors)
+}
+
+private fun MutableMap<StatisticsTagKey, Long>.mergeSpellings(source: SourceKey): Map<String, StatisticsTagKey> {
+    val rows = HashMap<String, StatisticsTagKey>()
+    val split = HashMap<String, MutableList<StatisticsTagKey>>()
+    keys.forEach { key ->
+        if (key.source != source) return@forEach
+        val token = normalizeMatchToken(key.tag)
+        rows.putIfAbsent(token, key)?.let { first -> split.getOrPut(token) { mutableListOf(first) } += key }
+    }
+    split.forEach { (token, group) ->
+        val kept = group.minWith(compareByDescending<StatisticsTagKey> { getValue(it) }.thenBy(StatisticsTagKey::tag))
+        val total = group.fold(0L) { sum, key -> sum.saturatingAdd(getValue(key)) }
+        group.forEach { remove(it) }
+        this[kept] = total
+        rows[token] = kept
+    }
+    return rows
 }
 
 internal fun LifetimeStatistics.capWatchedTags(limit: Int = WATCHED_TAGS_PER_SOURCE): LifetimeStatistics {
