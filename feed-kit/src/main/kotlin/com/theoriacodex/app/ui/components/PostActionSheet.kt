@@ -4,24 +4,17 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ImageSearch
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.BookmarkAdded
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sell
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,21 +26,17 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
-import com.theoriacodex.app.codex.LocalCodexPostIds
 import com.theoriacodex.app.codex.PreloadCodexSaveRelevance
-import com.theoriacodex.app.codex.codexSavedColor
 import com.theoriacodex.app.creator.CreatorProfileAction
 import com.theoriacodex.app.creator.creatorProfileActions
 import com.theoriacodex.app.post.displayTitleOrNull
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.source.SourceIcon
 import com.theoriacodex.app.source.displayName
-import com.theoriacodex.app.ui.motion.LikedHeartColor
 import com.theoriacodex.app.viewer.buildViewerImageRequest
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 
 @Composable
@@ -58,7 +47,7 @@ fun PostActionSheet(
     onSaveToDevice: ((Post) -> Unit)? = null,
     onSaveToCodex: ((Post) -> Unit)? = null,
     saveToCodexQuery: Query? = null,
-    saveToCodexLabel: String = "Save to Codex",
+    saveToCodexLabel: String = SAVE_TO_CODEX_LABEL,
     onRemoveFromCodex: (() -> Unit)? = null,
     removeLabel: String = "Remove from Codex",
     onGoToSearch: (() -> Unit)? = null,
@@ -77,6 +66,12 @@ fun PostActionSheet(
     }
 
     val actions = LocalPostMenuActions.current
+    var showingUpNext by rememberSaveable { mutableStateOf(false) }
+    val queue = actions.queue
+    if (showingUpNext && queue != null) {
+        UpNextSheet(queue, onDismiss)
+        return
+    }
     fun dismissThen(action: () -> Unit) {
         onDismiss()
         action()
@@ -84,102 +79,87 @@ fun PostActionSheet(
     val creatorActions = creatorProfileActions(post, actions.creatorBrowsingSources.value)
         .filterNot { action -> shownCreators.any { it.followKey() == action.profile?.followKey() } }
 
-    fun openCreator(action: CreatorProfileAction) = dismissThen {
+    fun openCreator(action: CreatorProfileAction) =
         action.profile?.let(actions.openCreator) ?: actions.openPostCreator(post)
-    }
+
+    val overflow = postOverflowActions(post, actions, creatorActions, ::openCreator, onStartOver, onGoToSearch)
 
     ActionMenuSheet(onDismiss) {
         PostActionHeader(
             post,
-            creator = creatorActions.firstOrNull()?.let { action -> HeaderLink(action.label) { openCreator(action) } },
+            creator = creatorActions.firstOrNull()?.let { action ->
+                HeaderLink(action.label) { dismissThen { openCreator(action) } }
+            },
+            trailing = { PostOverflowButton(overflow, ::dismissThen, removeLabel, onRemoveFromCodex) },
         )
-        ActionMenuFollowUpRow(Icons.Default.Sell, "Search terms") { showingTerms = true }
+        PostSheetShortcuts(
+            post, actions, saveToCodexLabel,
+            toggleLike = onToggleLike ?: actions.toggleLike,
+            saveToCodex = onSaveToCodex ?: actions.saveToCodex,
+            saveToDevice = onSaveToDevice ?: actions.saveToDevice,
+            dismissThen = ::dismissThen,
+        )
+        PostQueueRows(post, actions, onShowUpNext = { showingUpNext = true }, ::dismissThen)
+        if (actions.queue != null) ActionMenuDivider()
+        ActionMenuRow(
+            Icons.Default.Sell, "Search terms",
+            trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.heightIn(min = 48.dp)) },
+        ) { showingTerms = true }
         onShowRelated?.takeIf { LocalRelatedPostsSupport.current(post.id.source) }?.let { showRelated ->
             ActionMenuRow(Icons.Default.AutoAwesome, "More like this") { dismissThen(showRelated) }
         }
         onLookAlikes?.let { lookAlikes ->
             ActionMenuRow(Icons.Default.ImageSearch, "Smart Codex of look-alikes") { dismissThen(lookAlikes) }
         }
-
-        val toggleLike = onToggleLike ?: actions.toggleLike
-        PostLikeRow(post.id, actions.likedPostIds) { dismissThen { toggleLike(post) } }
-        val saveToCodex = onSaveToCodex ?: actions.saveToCodex
-        SaveToCodexRow(post, saveToCodexLabel) { dismissThen { saveToCodex(post) } }
-        val saveToDevice = onSaveToDevice ?: actions.saveToDevice
-        ActionMenuRow(Icons.Default.Download, "Save to device") { dismissThen { saveToDevice(post) } }
-        actions.queueFor(post).forEach { action -> ActionMenuRow(action.icon, action.label) { dismissThen(action.run) } }
-
-        val extraCreators = creatorActions.drop(1)
-        if (extraCreators.isNotEmpty() || onStartOver != null || onGoToSearch != null) {
-            ActionMenuDivider()
-        }
-        extraCreators.forEach { action -> ActionMenuRow(Icons.Default.Person, action.label) { openCreator(action) } }
-        onStartOver?.let { startOver ->
-            ActionMenuRow(Icons.Default.Replay, "Start over") { dismissThen(startOver) }
-        }
-        onGoToSearch?.let { goToSearch ->
-            ActionMenuRow(Icons.Default.Search, "Go to Search") { dismissThen(goToSearch) }
-        }
-
-        ActionMenuDivider()
-        PostMenuRows(post, actions, onDismiss)
-
-        onRemoveFromCodex?.let { remove ->
-            ActionMenuDivider()
-            ActionMenuRow(
-                icon = Icons.Default.Delete,
-                label = removeLabel,
-                tint = MaterialTheme.colorScheme.error,
-            ) { dismissThen(remove) }
-        }
     }
 }
 
 @Composable
-private fun PostLikeRow(postId: PostId, likedPostIds: State<Set<PostId>>, onClick: () -> Unit) {
-    if (postId in likedPostIds.value) {
-        ActionMenuRow(Icons.Default.Favorite, "Unlike", tint = LikedHeartColor, onClick = onClick)
-    } else {
-        ActionMenuRow(Icons.Outlined.FavoriteBorder, "Like", onClick = onClick)
-    }
+private fun PostSheetShortcuts(
+    post: Post,
+    actions: PostMenuActions,
+    saveLabel: String,
+    toggleLike: (Post) -> Unit,
+    saveToCodex: (Post) -> Unit,
+    saveToDevice: (Post) -> Unit,
+    dismissThen: (() -> Unit) -> Unit,
+) {
+    val share = actions.shareFor(post)
+    PostShortcutBar(
+        post,
+        liked = post.id in actions.likedPostIds.value,
+        onToggleLike = { dismissThen { toggleLike(post) } },
+        onSaveToCodex = { dismissThen { saveToCodex(post) } },
+        onDownload = { dismissThen { saveToDevice(post) } },
+        onShare = share?.let { { dismissThen(it) } },
+        saveLabel = saveLabel,
+        hideUnavailableShare = true,
+    )
 }
 
-@Composable
-private fun PostMenuRows(post: Post, actions: PostMenuActions, onDismiss: () -> Unit) {
-    actions.shareFor(post)?.let { share -> ActionMenuRow(Icons.Default.Share, "Share") { onDismiss(); share() } }
-    actions.availableFor(post).forEach { action ->
-        ActionMenuRow(action.icon, action.label) {
-            onDismiss()
-            action.run()
-        }
-    }
-}
+internal val Post.menuTitle: String
+    get() = displayTitleOrNull() ?: authorName?.trim()?.takeIf(String::isNotBlank) ?: id.source.displayName()
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SaveToCodexRow(post: Post, label: String, onClick: () -> Unit) {
-    if (post.id in LocalCodexPostIds.current.value) {
-        ActionMenuRow(Icons.Default.BookmarkAdded, label, tint = codexSavedColor(), onClick = onClick)
-    } else {
-        ActionMenuRow(Icons.Default.BookmarkAdd, label, onClick = onClick)
-    }
-}
-
-@Composable
-fun PostActionHeader(post: Post, showPostId: Boolean = false, creator: HeaderLink? = null) {
+fun PostActionHeader(
+    post: Post,
+    showPostId: Boolean = false,
+    creator: HeaderLink? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val pageCount = maxOf(post.mediaCount ?: 1, post.media.size)
     val hasOwnTitle = post.displayTitleOrNull() != null
     ActionMenuHeader(
         titleLink = creator?.takeUnless { hasOwnTitle },
-        title = post.displayTitleOrNull()
-            ?: post.authorName?.trim()?.takeIf(String::isNotBlank)
-            ?: post.id.source.displayName(),
+        title = post.menuTitle,
         image = { modifier ->
             PostThumbnail(post, modifier)
         },
         details = {
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 SourceIcon(post.id.source)
                 if (hasOwnTitle) creator?.let { HeaderLinkText(it, MaterialTheme.typography.bodySmall) }
@@ -187,6 +167,7 @@ fun PostActionHeader(post: Post, showPostId: Boolean = false, creator: HeaderLin
                 if (showPostId) ActionMenuDetailText(post.id.sourcePostId)
             }
         },
+        trailing = trailing,
     )
 }
 

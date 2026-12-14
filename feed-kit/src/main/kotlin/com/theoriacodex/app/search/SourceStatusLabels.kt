@@ -15,7 +15,7 @@ fun sourceStatusChipText(status: SourceRunStatus): String {
     }
 }
 
-internal const val OFFLINE_STATUS_CHIP = "Offline, retries when you reconnect"
+const val OFFLINE_STATUS_CHIP = "Offline, retries when you reconnect"
 
 fun List<SourceRunStatus>.challengedSource(issues: Map<SourceKey, HostOutageKind>): SourceKey? =
     firstOrNull { it.state == SourceRunState.FAILED && issues[it.source] == HostOutageKind.CHALLENGE }?.source

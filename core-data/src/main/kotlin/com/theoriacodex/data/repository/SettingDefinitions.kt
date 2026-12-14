@@ -34,15 +34,16 @@ data class SettingDestination(
 
 object SettingToggles {
     val OldSearchBar = SettingToggle(
-        "old-search-bar", "Old Search Bar", listOf("pin search bar"), "Keep the search bar visible while scrolling.",
+        "old-search-bar", "Keep search bar visible", listOf("pin search bar", "old search bar"),
         read = { it.oldSearchBar }, write = { settings, on -> settings.copy(oldSearchBar = on) },
     )
     val InstantSeek = SettingToggle(
-        "instant-seek", "Instant Seek", listOf("scrub", "seek"), "Seek while dragging instead of showing thumbnail previews.",
+        "instant-seek", "Seek while dragging", listOf("scrub", "instant seek"), "Replaces thumbnail previews.",
         read = { it.viewer.instantSeek }, write = { settings, on -> settings.copy(viewer = settings.viewer.copy(instantSeek = on)) },
     )
     val InvertScrollDirection = SettingToggle(
-        "invert-scroll", "Invert Scroll Direction", listOf("reverse", "swipe"), "Reverse swipes in galleries, except those given their own reading mode.",
+        "invert-scroll", "Reverse gallery swipes", listOf("invert scroll direction", "swipe"),
+        "Doesn’t override a gallery’s reading mode.",
         read = { it.viewer.invertMultiImageScrollDirection },
         write = { settings, on -> settings.copy(viewer = settings.viewer.copy(invertMultiImageScrollDirection = on)) },
     )
@@ -68,7 +69,8 @@ object SettingToggles {
     )
 
     val SeriesDeleteAfterReading = SettingToggle(
-        "series-delete-after-reading", "Delete when finished", listOf("series", "chapters", "episodes", "downloads", "read", "watched"),
+        "series-delete-after-reading", "Delete finished downloads", listOf("series", "chapters", "episodes", "read", "watched", "delete when finished"),
+        "Removes read chapters and watched episodes. Keeps the last one opened in each series.",
         read = { it.seriesDeleteAfterReading }, write = { settings, on -> settings.copy(seriesDeleteAfterReading = on) },
     )
 
@@ -98,25 +100,28 @@ object SettingChoices {
 
 object SettingDestinations {
     val Home = SettingDestination("settings", "Settings", listOf("preferences", "options"))
+    val Profile = SettingDestination("profile", "Recommendation profile", listOf("switch profile", "rename profile", "new profile"))
+    val OpenLinks = SettingDestination("open-links", "Open links in Theoria", listOf("default browser", "supported links", "app links"))
+    val AppLock = SettingDestination("app-lock", "App lock", listOf("fingerprint", "face", "screen lock", "biometrics"))
     val Stats = SettingDestination("stats", "Your stats", listOf("stats", "statistics", "usage"))
     val ShareStats = SettingDestination("share-stats", "Share my stats")
     val CompareStats = SettingDestination("compare-stats", "Compare with a friend")
     val HiddenTags = SettingDestination("hidden-tags", "Hidden tags", listOf("blacklist", "blocked", "mute"))
     val SourceMix = SettingDestination("source-mix", "Source mix", listOf("weights", "sources"))
-    val Sites = SettingDestination("sites", "Sites", listOf("sources", "accounts", "sign in", "log in"))
+    val Sites = SettingDestination("sites", "Sites & accounts", listOf("sources", "accounts", "sign in", "log in"))
 
     val Extensions = SettingDestination("extensions", "Extensions", listOf("series", "manga", "repositories", "plugins"))
     val Downloads = SettingDestination("downloads", "Downloads", listOf("download", "quality", "metered", "roaming"))
-    val Controls = SettingDestination("controls", "Controls", listOf("gestures", "swipes"))
+    val Controls = SettingDestination("controls", "Controls", listOf("gestures", "swipes", "search bar", "seeking"))
     val PictureTags = SettingDestination("picture-tags", "Picture tags", listOf("tagger", "model", "on-device", "image", "ai", "description", "search by description"))
-    val Storage = SettingDestination("storage", "Storage & caching", listOf("cache", "space", "clear"))
+    val Storage = SettingDestination("storage", "Storage & cache", listOf("caching", "space", "clear"))
     val Backup = SettingDestination("backup", "Backup", listOf("restore", "export", "import", "mihon", "tachiyomi", "aniyomi"))
     val WhatsNew = SettingDestination("whats-new", "What's new", listOf("changelog", "release notes", "version"))
     val Diagnostics = SettingDestination("diagnostics", "Diagnostics report", listOf("diagnostics", "logs", "errors"))
 
     val all: List<SettingDestination> = listOf(
-        Home, Stats, ShareStats, CompareStats, HiddenTags, SourceMix, Sites, Extensions, Downloads, Controls, PictureTags, Storage, Backup, WhatsNew,
-        Diagnostics,
+        Home, Profile, Stats, ShareStats, CompareStats, HiddenTags, SourceMix, Sites, Extensions, OpenLinks, Downloads, Controls,
+        PictureTags, Storage, Backup, AppLock, WhatsNew, Diagnostics,
     )
 }
 

@@ -60,7 +60,7 @@ class ForYouEvidencePinTest {
             appendLine("taxonomy=" + listOf(pixiv, booru, gallery, negated).map { post ->
                 recommendationTaxonomyFor(post).map { "${it.facet}/${it.sourceNamespace}/${it.value}/${it.translation}" }
             })
-            appendLine("seed=" + codexLaneSeed("main", "c", "C", listOf(pixiv, booru, gallery, negated), listOf(SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.NHENTAI, SourceKey.DANBOORU), null)?.lanes)
+            appendLine("seed=" + codexLaneSeed("main", "c", "C", listOf(pixiv, booru, gallery, negated), listOf(SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.NHENTAI, SourceKey.DANBOORU), emptySet())?.lanes)
         }
 
         assertEquals(PINNED, rendered)

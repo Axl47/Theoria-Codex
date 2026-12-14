@@ -30,6 +30,7 @@ import com.theoriacodex.sources.common.sitePageLink
 import com.theoriacodex.domain.encoding.percentEncode
 import com.theoriacodex.sources.common.sourceCall
 import com.theoriacodex.sources.common.stringValue
+import com.theoriacodex.sources.media.inferMimeFromUrl
 import com.theoriacodex.sources.http.SourceHttpClient
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -171,7 +172,12 @@ class KvsVideoSourceAdapter(
                 reason = SourceFailureReason.PARSE,
                 message = "${sourceKey.id} page missing playable video URL",
             )
-        val videoRef = ImageRef(url = videoUrl, localPath = null, mime = "video/mp4", videoVariants = config.videoVariants())
+        val videoRef = ImageRef(
+            url = videoUrl,
+            localPath = null,
+            mime = inferMimeFromUrl(videoUrl) ?: "video/mp4",
+            videoVariants = config.videoVariants(),
+        )
         val previewSize = kvsThumbnailSize(previewUrl)
 
         Post(
@@ -294,7 +300,7 @@ class KvsVideoSourceAdapter(
             preview = ImageRef(url = previewUrl, localPath = null, mime = "image/jpeg"),
             full = null,
             media = previewVideoUrl?.let { url ->
-                listOf(ImageRef(url = url, localPath = null, mime = "video/mp4"))
+                listOf(ImageRef(url = url, localPath = null, mime = inferMimeFromUrl(url) ?: "video/mp4"))
             }.orEmpty(),
             pageUrl = pageUrl,
             width = previewSize?.first,

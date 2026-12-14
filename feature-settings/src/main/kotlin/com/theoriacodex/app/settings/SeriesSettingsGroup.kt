@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Icon
@@ -22,11 +21,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.theoriacodex.app.ui.components.CountBadge
+import com.theoriacodex.app.ui.components.SettingsTarget
 import com.theoriacodex.app.ui.components.SettingsGroup
 import com.theoriacodex.app.ui.components.SettingsRow
 import com.theoriacodex.app.ui.components.SettingsRowDivider
-import com.theoriacodex.app.ui.components.SwitchRow
-import com.theoriacodex.data.repository.SeriesUpdateInterval
 import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.SettingDestinations
 import com.theoriacodex.data.repository.SettingToggles
@@ -35,43 +33,43 @@ import com.theoriacodex.domain.series.ExtensionAlerts
 @Composable
 internal fun SeriesSettingsGroup(
     state: SettingsUiState,
+    showSeries: Boolean,
     onAction: (SettingsAction) -> Unit,
 ) {
-    SettingsGroup("Series") {
-        val deleteAfterReading = SettingToggles.SeriesDeleteAfterReading
-        SwitchRow(deleteAfterReading, state.settings, icon = Icons.Default.AutoDelete) { onAction(SettingsAction.SetToggle(deleteAfterReading, it)) }
-    }
-}
-
-@Composable
-internal fun ExtensionsGroup(alerts: ExtensionAlerts, onOpen: () -> Unit) {
-    SettingsGroup(null) {
+    SettingsGroup(if (showSeries) "Series & updates" else "Updates") {
+        val interval = state.settings.seriesUpdateInterval
+        val silenced = notificationSettingsOpener() != null && interval.hours != null
         SettingsRow(
-            SettingDestinations.Extensions.title,
-            alerts.lines.joinToString("\n"),
-            Icons.Default.Extension,
-            onClick = onOpen,
-            trailing = if (alerts.count > 0) {
-                {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CountBadge(alerts.count)
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            } else {
-                null
-            },
-            summaryMaxLines = Int.MAX_VALUE,
+            SettingChoices.SeriesUpdates.title, icon = Icons.Default.Notifications,
+            value = if (silenced) NOTIFICATIONS_OFF else seriesUpdateIntervalLabel(interval),
+            target = SettingsTarget.CHOICE,
+            onClick = { onAction(SettingsAction.OpenPage(SettingsPage.HOME, SettingsSheet.SERIES_UPDATES)) },
         )
+        if (showSeries) {
+            SettingsRowDivider()
+            PreferenceSwitch(SettingToggles.SeriesDeleteAfterReading, state, onAction)
+        }
     }
 }
 
 @Composable
-internal fun UpdateChecksRow(interval: SeriesUpdateInterval, onChooseInterval: () -> Unit) {
-    val silenced = notificationSettingsOpener() != null && interval.hours != null
+internal fun ExtensionsRow(alerts: ExtensionAlerts, onOpen: () -> Unit) {
     SettingsRow(
-        SettingChoices.SeriesUpdates.title, if (silenced) NOTIFICATIONS_OFF else seriesUpdateIntervalLabel(interval), Icons.Default.Notifications,
-        onClick = onChooseInterval,
+        SettingDestinations.Extensions.title,
+        alerts.lines.joinToString("\n"),
+        Icons.Default.Extension,
+        onClick = onOpen,
+        trailing = if (alerts.count > 0) {
+            {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CountBadge(alerts.count)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            null
+        },
+        summaryMaxLines = Int.MAX_VALUE,
     )
 }
 

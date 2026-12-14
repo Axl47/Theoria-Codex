@@ -55,7 +55,7 @@ class ForYouCoordinatorTest {
         val mixed = service.lanes(request(service))
         assertEquals(setOf(SourceKey.PIXIV, SourceKey.GELBOORU), mixed.take(2).mapTo(mutableSetOf()) { it.source })
 
-        val only = service.lanes(request(service).copy(selectedSource = SourceKey.PIXIV))
+        val only = service.lanes(request(service).copy(selectedSources = setOf(SourceKey.PIXIV)))
         assertTrue(only.isNotEmpty() && only.all { it.source == SourceKey.PIXIV })
     }
 
@@ -183,7 +183,7 @@ class ForYouCoordinatorTest {
     }
 
     private fun request(service: ForYouCoordinator, settings: AppSettings = AppSettings()) =
-        ForYouFeedRequest(settings, service.availableSources(settings), null, SortMode.NEWEST)
+        ForYouFeedRequest(settings, service.availableSources(settings), emptySet(), SortMode.NEWEST)
 
     private suspend fun liked(source: SourceKey, vararg tags: String): InMemoryLikesRepository = InMemoryLikesRepository().also { addLikes(it, source, *tags) }
 

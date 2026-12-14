@@ -39,15 +39,17 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         openRecentSearch(RECENT_SEARCH)
         val first = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV)[0].id))
         var feedPlayers = 0
-        waitFor("the grid's video card autoplays") {
-            first.isDisplayed() && feedPlayerCount().also { feedPlayers = it } > 0
+        skippingTheEmulatorDecoder(VideoSurface.FEED, since = 0) {
+            waitFor("the grid's video card autoplays") {
+                first.isDisplayed() && feedPlayerCount().also { feedPlayers = it } > 0
+            }
         }
         val viewerPlayers = viewerPlayerCount()
         activate(first)
         activate(compose.onNodeWithContentDescription("Start slideshow"))
 
         val played = ids(0..AFTER_POSTER) - ids(BROKEN..BROKEN).toSet()
-        waitFor("the Channel plays the GIF, the video, the WebP, a broken image, a poster-only animation and a still in order", timeoutMillis = CROSSING_MS, diagnostics = { "watched ${watched()}" }) {
+        waitFor("the Channel plays the GIF, the video, the WebP, a broken image, a poster-only animation and a still in order", timeoutMillis = CROSSING_MS, clockStepMillis = CHANNEL_CLOCK_STEP_MS, diagnostics = { "watched ${watched()}" }) {
             watched().filter { it in played }.take(played.size) == played
         }
         val skipMs = viewedAt(ids(AFTER_BROKEN..AFTER_BROKEN).single()) - viewedAt(ids(WEBP..WEBP).single())

@@ -8,7 +8,11 @@ A trail is a stack of Viewer entries, one per step, and each tag step's query is
 
 ## Decision
 
-- An open step menu or the add sheet holds the Viewer's chrome (`ViewerTrailForks.holdChrome`), so auto-hide cannot close it mid-choice.
+- Search entries have independent owners. The navigation host propagates a branch search’s entry ID to its descendants, including creator profiles, collections, Swipe and the Viewer. Home and each new search start their own scope. This keeps tag edits and Go to Search bound to the opening query even after intermediate screens or a pop animation. Home owns durable storage. Each branch uses only its entry’s saved state for the applied query, source selection, draft and scroll.
+- The title shows the two most recent steps. Its sheet lists the full path, leaving the suggestion row available for new choices. Search actions stay in the top bar when the current level has a query.
+- Open in Search and a series page’s Find art push a separate Search entry. Its owner keeps the applied query, draft and scroll locally so Back returns to the original screen and Home keeps its previous search. Opening a saved or recent query in this entry stays there. The ordinary search history is still shared.
+
+- An open path sheet, step menu or add sheet holds the Viewer's chrome (`ViewerTrailForks.holdChrome`), so auto-hide cannot close it mid-choice.
 - Holding a tag step opens the tag sheet's existing hold menu (`TagActionMenu`) with Remove from trail and the saved-tags toggle (`rememberSavedTagAction`, the same store and toggle as the tag sheet's Save). Holding a suggested tag chip offers the toggle alone. A hold never runs the tap. The first crumb and Creator or Similar steps cannot be removed.
 - `removal` decides what Remove does: it goes back to the step before the removed one and replays the later tag steps in order, stopping before the first Creator or Similar step, because that step was opened from one post in the removed step's results. Removing the current step only goes back.
 - The replay goes through the normal fork path, one step at a time: `planTrailReplay` stores the remaining steps in the level's saved state, the level opens the first one, with its own source, through `ViewerTrailForks` like a tapped chip (`ViewerTrailReplay`), and `trailReplayAfter` hands the rest to the new level. Each step therefore gets the shorter path's query, the parent's filters and the `stillOver` check. The plan is cleared only when an open ends (`clearTrailReplay`): a swipe or a failed `stillOver` cancels the open, and the level replays again from the post now on screen. Any other fork opened from that level drops the plan, and a replayed step that finds no posts ends the path there.
@@ -23,8 +27,12 @@ Re-running reloads each later step's first page, so removing an early step in a 
 
 ## Applies to
 
+- `app/src/main/java/com/theoriacodex/app/ui/SearchScope.kt`: `SearchScope`, `searchOrigin`, `SearchOriginEffect`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchPersistence.kt`: `HomeSearchPersistence`, `BranchSearchPersistence`
+- `app/src/main/java/com/theoriacodex/app/ui/BranchSearch.kt`: `openBranchSearch`, `findArt`, `branchSearchAction`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailPath.kt`: `ViewerTrailPath`, `ViewerTrailStep`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrail.kt`: `removal`, `CrumbTag`, `TrailRemoval`, `tagActions`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailRow.kt`: `ViewerTrailCrumb`, `ViewerForkChip`, `ViewerTrailReplay`, `HoldChrome`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailRow.kt`: `ViewerForkChip`, `ViewerTrailReplay`, `HoldChrome`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreen.kt`: `ViewerLoadedScreen`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailForks.kt`: `holdChrome`, `chromeHolds`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/TrailTagSheet.kt`: `TrailTagSheet`
@@ -42,7 +50,7 @@ Re-running reloads each later step's first page, so removing an early step in a 
 - `app/src/test/java/com/theoriacodex/app/tags/TagForkChipTest.kt`: `holding a forking chip offers its trail moves (ADR 0217)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `the re-run ends before a creator or Similar step (ADR 0217)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `holding a step opens its menu without going back to it, and Remove removes that step (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `an open step menu keeps the chrome from hiding until it closes (ADR 0217)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `the trail sheet and a step menu each keep the chrome from hiding while open (ADR 0217)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a tag picked from the add sheet opens as the next step of this level (ADR 0217)`
 - `app/src/test/java/com/theoriacodex/app/ui/trails/TrailReplayTest.kt`: `the replayed step's level gets the rest of the path, and the plan holds until the open ends (ADR 0217)`
 - `app/src/test/java/com/theoriacodex/app/ui/trails/TrailReplayTest.kt`: `opening anything else from the level drops the planned replay (ADR 0217)`

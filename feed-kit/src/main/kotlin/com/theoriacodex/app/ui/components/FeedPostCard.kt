@@ -187,7 +187,7 @@ fun FeedPostActionSheet(
     onToggleLike: ((Post) -> Unit)? = null,
     onSaveToDevice: ((Post) -> Unit)? = null,
     onSaveToCodex: ((Post) -> Unit)? = null,
-    saveToCodexLabel: String = "Save to Codex",
+    saveToCodexLabel: String = SAVE_TO_CODEX_LABEL,
     onRemoveFromCodex: (() -> Unit)? = null,
     removeLabel: String = "Remove from Codex",
     onStartOver: (() -> Unit)? = null,

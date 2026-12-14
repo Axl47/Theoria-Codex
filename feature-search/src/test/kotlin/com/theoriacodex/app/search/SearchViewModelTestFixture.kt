@@ -81,6 +81,7 @@ internal abstract class SearchViewModelTestFixture {
         relatedPostsLoader: RelatedPostsLoading = UnsupportedRelatedPostsLoader,
         tagSuggestionStore: TagSuggestionStore = NoOpTagSuggestionStore,
         rootRequestTimeoutMs: Long = 60_000L,
+        homeSearch: Boolean = true,
         reconnections: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
     ): SearchViewModel {
         val coordinator = testSearchCoordinator(
@@ -92,16 +93,25 @@ internal abstract class SearchViewModelTestFixture {
             tagSuggestionStore = tagSuggestionStore,
             computationDispatcher = mainDispatcherRule.dispatcher,
         )
+        val service = executionService?.invoke(coordinator) ?: coordinator
         return SearchViewModel(
             coordinator = coordinator,
-            savedStateHandle = savedState,
-            executionService = executionService?.invoke(coordinator) ?: coordinator,
+            persistence = if (homeSearch) {
+                HomeSearchPersistence(
+                    coordinator = coordinator,
+                    savedStateHandle = savedState,
+                    executionService = service,
+                    scrollDelayMs = scrollPersistenceDelayMs,
+                    scrollDispatcher = scrollPersistenceDispatcher,
+                )
+            } else {
+                BranchSearchPersistence(coordinator, savedState)
+            },
+            executionService = service,
             relatedPostsLoader = relatedPostsLoader,
             autocompleteDelayMs = autocompleteDelayMs,
             suggestionDispatcher = mainDispatcherRule.dispatcher,
             rootRequestTimeoutMs = rootRequestTimeoutMs,
-            scrollPersistenceDelayMs = scrollPersistenceDelayMs,
-            scrollPersistenceDispatcher = scrollPersistenceDispatcher,
             reconnections = reconnections,
         )
     }

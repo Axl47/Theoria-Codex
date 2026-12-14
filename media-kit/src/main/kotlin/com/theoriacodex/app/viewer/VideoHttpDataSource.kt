@@ -5,20 +5,25 @@ package com.theoriacodex.app.viewer
 import android.net.Uri
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.HttpUtil
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.app.diagnostics.MediaTransport
-import java.io.IOException
+import java.io.InterruptedIOException
+import java.lang.ref.WeakReference
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Connection
 import okhttp3.Dispatcher
 import okhttp3.EventListener
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -27,11 +32,16 @@ import okhttp3.Response
 private const val VIDEO_CONNECT_TIMEOUT_MS = 12_000L
 private const val VIDEO_READ_TIMEOUT_MS = 24_000L
 private const val VIDEO_MAX_REQUESTS = 64
-private const val HTTP_OK = 200
-private const val HTTP_PARTIAL_CONTENT = 206
-private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
-fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
+fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient =
+    videoHttpClient(shared, extraListener = null)
+
+internal class RevokedVideoTransfer : java.io.IOException("Video transfer revoked")
+
+internal fun videoHttpClient(
+    shared: OkHttpClient,
+    extraListener: EventListener?,
+): OkHttpClient {
     val inherited = shared.eventListenerFactory
     return shared.newBuilder()
         .protocols(listOf(Protocol.HTTP_1_1))
@@ -41,75 +51,31 @@ fun videoHttpClient(shared: OkHttpClient = OkHttpClient()): OkHttpClient {
             maxRequests = VIDEO_MAX_REQUESTS
             maxRequestsPerHost = VIDEO_MAX_REQUESTS
         })
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            if (request.tag(VideoTransfers.Transfer::class.java)?.allowExchange() == false) throw RevokedVideoTransfer()
+            chain.proceed(request)
+        }
         .eventListenerFactory { call ->
             val base = inherited.create(call)
-            call.request().tag(HttpTransport::class.java)?.let { base + it } ?: base
+            val withExtra = extraListener?.let { base + it } ?: base
+            call.request().tag(HttpTransport::class.java)?.let { withExtra + it } ?: withExtra
         }
         .build()
-}
-
-internal fun fileTailOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
-    range == null || response.code == HTTP_PARTIAL_CONTENT && response.header("Content-Range")?.trim() == fileTailContentRange(range)
-}
-
-internal fun rangeHonouringOnly(client: OkHttpClient): OkHttpClient = refusingBeforeBody(client) { range, response ->
-    val start = range?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull() ?: 0L
-    val contentRange = response.header("Content-Range")
-    when (response.code) {
-        HTTP_OK -> start == 0L
-        HTTP_PARTIAL_CONTENT -> contentRange?.substringAfter("bytes ")?.substringBefore('-')?.trim()?.toLongOrNull() == start
-        HTTP_RANGE_NOT_SATISFIABLE -> HttpUtil.getDocumentSize(contentRange) == start
-        else -> false
-    }
-}
-
-private fun refusingBeforeBody(client: OkHttpClient, accepts: (range: String?, response: Response) -> Boolean): OkHttpClient = client.newBuilder()
-    .dispatcher(Dispatcher())
-    .apply {
-        interceptors().add(0) { chain ->
-            val request = chain.request()
-            chain.proceed(request).also { response ->
-                if (!accepts(request.header("Range"), response)) {
-                    chain.call().cancel()
-                    response.close()
-                    throw IOException("Response refused before its body: ${response.code} ${response.header("Content-Range")}")
-                }
-            }
-        }
-    }
-    .build()
-
-private fun fileTailContentRange(range: String): String {
-    val (start, end) = range.substringAfter("bytes=").split('-').map(String::toLongOrNull).let { it.getOrNull(0) to it.getOrNull(1) }
-    return if (start != null && end != null) "bytes $start-$end/${end + 1}" else "bounded range required"
-}
-
-internal class CancellableCalls(private val client: Call.Factory) : Call.Factory {
-    private val calls = ConcurrentLinkedQueue<Call>()
-
-    @Volatile private var cancelled = false
-
-    override fun newCall(request: Request): Call = client.newCall(request).also { call ->
-        calls += call
-        if (cancelled) call.cancel()
-    }
-
-    fun cancel() {
-        cancelled = true
-        calls.forEach(Call::cancel)
-    }
 }
 
 class AbandoningHttpDataSourceFactory(private val client: Call.Factory) : DataSource.Factory {
     override fun createDataSource(): DataSource = AbandoningHttpDataSource(client)
 }
 
-private class AbandoningHttpDataSource(client: Call.Factory) : DataSource, MediaTransport {
-    private var call: Call? = null
+internal class AbandoningHttpDataSource(client: Call.Factory) : DataSource, MediaTransport {
+    @Volatile private var current: ResponseHandoff? = null
     private var transport: HttpTransport? = null
+
     private val upstream = OkHttpDataSource.Factory { request ->
         val observed = HttpTransport().also { transport = it }
-        client.newCall(request.newBuilder().tag(HttpTransport::class.java, observed).build()).also { call = it }
+        val tagged = request.newBuilder().tag(HttpTransport::class.java, observed).build()
+        checkNotNull(current).track(client.newCall(tagged))
     }.createDataSource()
 
     override val mediaProtocol: MediaProtocol? get() = transport?.protocol
@@ -123,7 +89,20 @@ private class AbandoningHttpDataSource(client: Call.Factory) : DataSource, Media
     override fun addTransferListener(transferListener: TransferListener) =
         upstream.addTransferListener(RelayedTransfers(transferListener, this))
 
-    override fun open(dataSpec: DataSpec): Long = upstream.open(dataSpec)
+    override fun open(dataSpec: DataSpec): Long {
+        val handoff = ResponseHandoff()
+        current = handoff
+        try {
+            val length = upstream.open(dataSpec)
+            handoff.claim()
+            return length
+        } finally {
+            if (!handoff.claimed) {
+                handoff.cancel()
+                upstream.close()
+            }
+        }
+    }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int = upstream.read(buffer, offset, length)
 
@@ -132,24 +111,212 @@ private class AbandoningHttpDataSource(client: Call.Factory) : DataSource, Media
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     override fun close() {
-        call?.cancel()
-        call = null
-        upstream.close()
+        val handoff = current ?: return
+        handoff.cancel()
+        if (handoff.claimed) upstream.close()
     }
 }
 
-private class RelayedTransfers(private val listener: TransferListener, private val source: DataSource) : TransferListener {
+private class ResponseHandoff {
+    private var call: Call? = null
+    private var pending: Response? = null
+    private var cancelled = false
+    var claimed = false
+        private set
+
+    fun track(real: Call): Call {
+        val abandoned = synchronized(this) {
+            if (!cancelled) call = real
+            cancelled
+        }
+        if (abandoned) real.cancel()
+        return object : Call by real {
+            override fun enqueue(responseCallback: Callback) {
+                real.enqueue(object : Callback by responseCallback {
+                    override fun onResponse(call: Call, response: Response) {
+                        if (offer(response)) {
+                            responseCallback.onResponse(call, response)
+                        } else {
+                            response.close()
+                            responseCallback.onFailure(call, InterruptedIOException())
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    @Synchronized
+    private fun offer(response: Response): Boolean {
+        if (cancelled) return false
+        pending = response
+        return true
+    }
+
+    @Synchronized
+    fun claim() {
+        if (cancelled) throw InterruptedIOException()
+        pending = null
+        claimed = true
+    }
+
+    fun cancel() {
+        val abandoned: Response?
+        val active: Call?
+        synchronized(this) {
+            if (cancelled) return
+            cancelled = true
+            active = call
+            call = null
+            abandoned = pending
+            pending = null
+        }
+        active?.cancel()
+        abandoned?.close()
+    }
+}
+
+internal class RelayedTransfers(private val listener: TransferListener, private val source: DataSource) : TransferListener {
+    private var active: DataSpec? = null
+
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
         listener.onTransferInitializing(this.source, dataSpec, isNetwork)
 
-    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
+    @Synchronized override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        active = dataSpec
         listener.onTransferStart(this.source, dataSpec, isNetwork)
+    }
 
-    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) =
-        listener.onBytesTransferred(this.source, dataSpec, isNetwork, bytesTransferred)
+    @Synchronized override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        if (active != null) listener.onBytesTransferred(this.source, dataSpec, isNetwork, bytesTransferred)
+    }
 
-    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) =
-        listener.onTransferEnd(this.source, dataSpec, isNetwork)
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = end()
+
+    @Synchronized fun end() {
+        val spec = active ?: return
+        active = null
+        listener.onTransferEnd(source, spec, true)
+    }
+}
+
+internal object EarlyHeadCallTag
+
+internal class VideoHostConnections(
+    private val defaultWaitMs: Long = REUSE_SLOT_WAIT_MS,
+    private val reference: (Connection) -> WeakReference<Connection> = ::WeakReference,
+) {
+    private data class HostKey(val host: String, val port: Int)
+
+    private class Slot(val key: HostKey, val connection: WeakReference<Connection>) {
+        var depth = 0
+        var active = 0
+    }
+
+    private val lock = Any()
+    private val slots = mutableListOf<Slot>()
+    private val waitersPerHost = HashMap<HostKey, ArrayDeque<CompletableDeferred<Unit>>>()
+
+    val listener: EventListener = object : EventListener() {
+        override fun connectionAcquired(call: Call, connection: Connection) {
+            synchronized(lock) {
+                pruneLocked()
+                val slot = slots.firstOrNull { it.connection.get() === connection }
+                    ?: Slot(connection.hostKey(), reference(connection)).also(slots::add)
+                slot.depth++
+                if (!call.isEarlyHeadCall()) slot.active++
+            }
+        }
+
+        override fun connectionReleased(call: Call, connection: Connection) {
+            val key = connection.hostKey()
+            val trackActive = !call.isEarlyHeadCall()
+            val wake = synchronized(lock) { releaseLocked(key, connection, trackActive) }
+            wake.forEach { it.complete(Unit) }
+        }
+    }
+
+    suspend fun awaitReusableSlot(
+        location: String,
+        bypassSignal: Deferred<Unit>? = null,
+        maxWaitMs: Long = defaultWaitMs,
+    ) {
+        if (bypassSignal?.isCompleted == true) return
+        val key = hostKeyOf(location) ?: return
+        val waiter = synchronized(lock) { reserveOrEnqueueLocked(key) } ?: return
+        try {
+            if (bypassSignal == null) {
+                withTimeoutOrNull(maxWaitMs) { waiter.await() }
+            } else {
+                withTimeoutOrNull(maxWaitMs) {
+                    select<Unit> {
+                        waiter.onAwait {}
+                        bypassSignal.onAwait {}
+                    }
+                }
+            }
+        } finally {
+            synchronized(lock) {
+                val queue = waitersPerHost[key] ?: return@synchronized
+                queue.remove(waiter)
+                if (queue.isEmpty()) waitersPerHost.remove(key)
+            }
+        }
+    }
+
+    private fun releaseLocked(
+        key: HostKey,
+        connection: Connection,
+        trackActive: Boolean,
+    ): List<CompletableDeferred<Unit>> {
+        pruneLocked()
+        val slot = slots.firstOrNull { it.connection.get() === connection }
+        if (slot != null) {
+            if (trackActive) slot.active--
+            slot.depth--
+            if (slot.depth > 0) return emptyList()
+        }
+        val queue = waitersPerHost[key] ?: return emptyList()
+        val wakeCount = if (slot != null) {
+            slots.remove(slot)
+            1
+        } else {
+            (queue.size - activeLocked(key)).coerceAtLeast(0)
+        }
+        val wake = List(wakeCount) { queue.removeFirst() }
+        if (queue.isEmpty()) waitersPerHost.remove(key)
+        return wake
+    }
+
+    private fun reserveOrEnqueueLocked(key: HostKey): CompletableDeferred<Unit>? {
+        pruneLocked()
+        val idle = slots.firstOrNull { it.key == key && it.depth == 0 }
+        if (idle != null) {
+            slots.remove(idle)
+            return null
+        }
+        val queued = waitersPerHost[key]?.size ?: 0
+        if (activeLocked(key) <= queued) return null
+        return CompletableDeferred<Unit>().also { deferred ->
+            waitersPerHost.getOrPut(key) { ArrayDeque() }.addLast(deferred)
+        }
+    }
+
+    private fun activeLocked(key: HostKey): Int = slots.sumOf { if (it.key == key) it.active else 0 }
+
+    private fun pruneLocked() {
+        slots.removeAll { it.connection.get()?.socket()?.isClosed != false }
+    }
+
+    private fun Call.isEarlyHeadCall(): Boolean = request().tag(EarlyHeadCallTag::class.java) != null
+
+    private fun Connection.hostKey(): HostKey = route().address.url.let { HostKey(it.host, it.port) }
+
+    private fun hostKeyOf(location: String): HostKey? = location.toHttpUrlOrNull()?.let { HostKey(it.host, it.port) }
+
+    internal companion object {
+        const val REUSE_SLOT_WAIT_MS = 40L
+    }
 }
 
 internal class HttpTransport : EventListener() {

@@ -102,7 +102,7 @@ class ForYouStillsTest {
     }
 
     @Test fun `each media choice remembers its own deck, and Any and Animated keep the keys they had`() {
-        val keys = ForYouMedia.entries.map { media -> ForYouFeedRequest(AppSettings(), listOf(DECK_SOURCE), null, SortMode.NEWEST, media).deckKey() }
+        val keys = ForYouMedia.entries.map { media -> ForYouFeedRequest(AppSettings(), listOf(DECK_SOURCE), emptySet(), SortMode.NEWEST, media).deckKey() }
         assertEquals(3, keys.toSet().size)
         assertTrue(keys[0].endsWith("|false") && keys[1].endsWith("|true"))
     }

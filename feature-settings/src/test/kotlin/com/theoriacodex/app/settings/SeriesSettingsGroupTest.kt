@@ -26,25 +26,25 @@ class SeriesSettingsGroupTest {
     private val seriesRows = listOf(SettingToggles.SeriesDeleteAfterReading.title)
 
     @Test
-    fun `series settings sit in their own group after sources (ADR 0212)`() {
+    fun `series update interval and cleanup sit together below viewing (ADR 0212)`() {
         showSettings(series = true)
-        val order = listOf("Sources", "Open links in Theoria", SettingChoices.SeriesUpdates.title, "Series") + seriesRows + "Viewing"
+        val order = listOf("Sources", "Open links in Theoria", "Viewing", "Series & updates", SettingChoices.SeriesUpdates.title) + seriesRows
         val tops = order.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(order, order.zip(tops).sortedBy { it.second }.map { it.first })
     }
 
     @Test
-    fun `without series the group and its rows are absent (ADR 0212)`() {
+    fun `without extensions update checks remain available (ADR 0212)`() {
         showSettings(series = false)
-        (seriesRows + "Series" + SettingDestinations.Extensions.title).forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        (seriesRows + SettingDestinations.Extensions.title).forEach { compose.onNodeWithText(it).assertDoesNotExist() }
         compose.onNodeWithText(SettingChoices.SeriesUpdates.title).assertExists()
     }
 
     @Test
-    fun `extensions sit above everything else and list each alert on its own line (ADR 0221)`() {
+    fun `extensions show each alert under Sources (ADR 0221)`() {
         var alerts by mutableStateOf(ExtensionAlerts(missing = 3, updates = 2))
         showSettings(series = true) { alerts }
-        val order = listOf(SettingDestinations.Extensions.title, "Recommendation profile", "Stats")
+        val order = listOf("Recommendation profile", SettingDestinations.Stats.title, "Sources", SettingDestinations.Extensions.title)
         val tops = order.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(order, order.zip(tops).sortedBy { it.second }.map { it.first })
         compose.onNodeWithText("3 series need their extension\n2 updates").assertExists()

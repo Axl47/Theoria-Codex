@@ -133,10 +133,9 @@ internal fun List<RecentsGridRow>.withRelatedShelf(request: RelatedPostsRequest?
 
 internal fun List<RecentsTimelineItem>.withRelatedShelf(request: RelatedPostsRequest?): List<RecentsTimelineItem> {
     request ?: return this
-    val postIds: List<PostId> = filterIsInstance<RecentsTimelineItem.Posts>().flatMap { row -> row.entries.map { it.post.id } }.distinct()
+    val postIds: List<PostId> = flatMap { it.postIds() }.distinct()
     val anchorId = postIds.getOrNull(request.anchorIndexIn(postIds)) ?: return this
-    val row = indexOfFirst { it is RecentsTimelineItem.Posts && it.entries.any { entry -> entry.post.id == anchorId } }
+    val row = indexOfFirst { anchorId in it.postIds() }
     if (row < 0) return this
     return toMutableList().apply { add(row + 1, RecentsTimelineItem.RelatedShelf) }
 }
-

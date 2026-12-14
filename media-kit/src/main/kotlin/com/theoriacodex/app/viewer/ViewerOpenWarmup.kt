@@ -12,7 +12,7 @@ import kotlinx.coroutines.plus
 
 class ViewerOpenWarmup(
     private val quality: suspend () -> VideoQuality,
-    private val warm: (VideoPlaybackRequest) -> Unit,
+    private val capture: () -> ((VideoPlaybackRequest) -> Unit)?,
     scope: CoroutineScope,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
@@ -21,6 +21,7 @@ class ViewerOpenWarmup(
     fun onPress(post: Post) {
         if (listsStandInVideo(post)) return
         val media = postMediaItems(post).firstOrNull()?.takeIf(::isVideoMediaRef) ?: return
+        val warm = capture() ?: return
         work.launch { media.viewerPlayback(post.id.source, quality(), metered = false)?.let(warm) }
     }
 }

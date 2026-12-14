@@ -8,6 +8,7 @@ History (Recents) mixes searches and viewed posts in grids, rows and a per-day t
 
 ## Decision
 
+- Clearing history while filtered requires confirmation because it also clears records hidden by the source filter. Undo remains available.
 - `RecentsEntryRemoval` removes an entry at once and offers Undo that restores the exact entry (time, origin and progress included). A removed search stays in the list as `removedSearch` so its row draws the offer in place; a removed post tile offers Undo in History's pill, since the grid closes the gap. Offers and restores run in a scope that outlives History, and it is a ViewModel so the placeholder survives recreation.
 - The All view's rows scroll sideways, so their entries are removed from the post menu or by TalkBack rather than by a swipe (`historyRemoval`); a removed search keeps its tile's place.
 - `SwipeToRemove` claims only a leftward horizontal drag, so rightward and vertical drags pass through and the tab pager and list keep working.

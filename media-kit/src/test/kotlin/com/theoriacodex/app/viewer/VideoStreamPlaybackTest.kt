@@ -2,7 +2,7 @@
 
 package com.theoriacodex.app.viewer
 
-import android.app.Application
+import com.theoriacodex.app.media.MediaNetworkOwner
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -29,8 +29,12 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = VideoStreamPlaybackTest.Unmetered::class)
 class VideoStreamPlaybackTest {
+    class Unmetered : android.app.Application(), MediaNetworkOwner {
+        override val mediaNetworkMetered = false
+    }
+
     private val application = RuntimeEnvironment.getApplication()
     private val server = StreamFixtureServer(
         streamFixtureRoutes(application.assets) + mapOf(

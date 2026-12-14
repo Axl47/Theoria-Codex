@@ -43,6 +43,7 @@ import com.theoriacodex.app.ui.components.SingleChoiceMenu
 import com.theoriacodex.app.ui.components.SourceSelector
 import com.theoriacodex.app.ui.components.expandableControlSemantics
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
+import com.theoriacodex.app.ui.components.ConfirmDialog
 import com.theoriacodex.app.related.RelatedShelfBinding
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.RecentActivityEntry
@@ -76,6 +77,7 @@ fun RecentsScreen(
     related: RelatedShelfBinding? = null,
     onShownPostsChanged: (key: String, posts: List<Post>) -> Unit = { _, _ -> },
     header: LibrarySectionHeader = BareSectionHeader,
+    inProgress: RecentsInProgress = RecentsInProgress(),
 ) {
     var filter by rememberSaveable { mutableStateOf(RecentsFilter.ALL) }
     var showMenu by remember { mutableStateOf(false) }
@@ -110,6 +112,7 @@ fun RecentsScreen(
                 selectedActionSection = section
             },
             openWatchedPost, openCodexPost, onOpenSearch, rows,
+            remember(inProgress.items, selectedSource) { inProgress.items.shownFor(selectedSource) }, inProgress,
         )
     }
 
@@ -260,6 +263,17 @@ private fun RecentsClearMenu(
         RecentsFilter.SEARCHES -> listOf("Clear searches" to RecentsClearTarget.SEARCHES)
     }
     val targets = sectionTargets + ("Clear all History" to RecentsClearTarget.ALL)
+    var confirming by remember { mutableStateOf<Pair<String, RecentsClearTarget>?>(null) }
+    confirming?.let { (label, target) ->
+        ConfirmDialog(
+            title = "$label?",
+            text = "This also clears entries hidden by the source filter.",
+            confirmLabel = "Clear",
+            onConfirm = { onDismiss(); onClear(target) },
+            onDismiss = onDismiss,
+        )
+        return
+    }
     ActionMenuSheet(onDismiss) {
         targets.forEach { (label, target) ->
             ActionMenuRow(
@@ -268,8 +282,10 @@ private fun RecentsClearMenu(
                 enabled = !isEmpty(target),
                 tint = MaterialTheme.colorScheme.error,
             ) {
-                onDismiss()
-                onClear(target)
+                if (sourceFiltered) confirming = label to target else {
+                    onDismiss()
+                    onClear(target)
+                }
             }
         }
     }

@@ -25,6 +25,7 @@ class VideoQualityPolicyTest {
         assertEquals("480", media.feedPreviewLocation(metered = true))
         assertEquals("original", media.feedPreviewLocation(metered = false))
         assertEquals("/saved.mp4", media.copy(localPath = "/saved.mp4").feedPreviewLocation(metered = true))
+        assertEquals("original", media.copy(localPath = "   ").feedPreviewLocation(metered = false))
         val defaultStream = media.copy(url = "default")
         assertEquals("default", defaultStream.feedPreviewLocation(metered = false))
         val plain = ImageRef("plain", null, "video/mp4")

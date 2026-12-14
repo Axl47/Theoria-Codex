@@ -10,8 +10,17 @@ import org.junit.Test
 
 class PostMenuQueueTest {
     private val image = ImageRef(url = "https://example.test/a.jpg", localPath = null, mime = "image/jpeg")
-    private val post = Post(
-        id = PostId(SourceKey.PIXIV, "a"),
+    private val state = mutableStateOf(emptyList<Post>())
+    private val queue = PostQueueActions(
+        posts = state,
+        playNext = { post -> state.value = listOf(post) + state.value.filterNot { it.id == post.id } },
+        add = { post -> state.value = state.value.filterNot { it.id == post.id } + post },
+        remove = { null },
+    )
+    private val actions = PostMenuActions(queue = queue)
+
+    private fun post(id: String) = Post(
+        id = PostId(SourceKey.PIXIV, id),
         preview = image,
         full = image,
         media = listOf(image),
@@ -24,9 +33,10 @@ class PostMenuQueueTest {
         createdAtEpochMs = null,
     )
 
-    @Test fun `a queued post can still be moved to the front or the back, or taken off the queue (ADR 0260)`() {
-        val actions = PostMenuActions(queuedPostIds = mutableStateOf(setOf(post.id)), playNext = {}, addToQueue = {})
-        assertEquals(listOf("Play next", "Add to queue", "Remove from queue"), actions.queueFor(post).map { it.label })
-        assertEquals(listOf("Play next", "Add to queue"), PostMenuActions(playNext = {}, addToQueue = {}).queueFor(post).map { it.label })
+    @Test fun `a queued post is never offered for adding again (ADR 0260)`() {
+        assertEquals(listOf("Play next", "Add to queue"), actions.queueFor(post("a")).map { it.label })
+        state.value = listOf(post("a"), post("b"))
+        assertEquals(emptyList<String>(), actions.queueFor(post("a")).map { it.label })
+        assertEquals(listOf("Play next"), actions.queueFor(post("b")).map { it.label })
     }
 }

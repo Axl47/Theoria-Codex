@@ -18,6 +18,14 @@ data class ViewerPostNavigation(
     val branchAnchor: PostId?,
     val history: List<PostId>,
 ) {
+    fun stripPosts(state: ViewerUiState, displayed: List<Post>): List<Post> {
+        if (branchAnchor == null) return displayed
+        if (state.queue.shown.isEmpty() && state.queue.entries.isEmpty()) return originalPosts
+        val anchor = originalPosts.getOrNull(stripAnchorIndex)?.id ?: branchAnchor
+        val byId = state.pages.associate { it.post.id to it.post }
+        return originalPosts.map { it.id }.inShownOrder(state, anchor).withQueue(state, anchor).mapNotNull(byId::get)
+    }
+
     val neighbours: List<ViewerPageState>
         get() = listOfNotNull(pages.getOrNull(currentIndex + 1), pages.getOrNull(currentIndex - 1))
 }

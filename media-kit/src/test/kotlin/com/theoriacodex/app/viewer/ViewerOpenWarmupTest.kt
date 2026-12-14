@@ -50,7 +50,7 @@ class ViewerOpenWarmupTest {
 
     private fun TestScope.warmup(warmed: MutableList<String>) = ViewerOpenWarmup(
         quality = { VideoQuality.DATA_SAVER },
-        warm = { request -> warmed += request.location },
+        capture = { { request -> warmed += request.location } },
         scope = this,
         dispatcher = StandardTestDispatcher(testScheduler),
     )

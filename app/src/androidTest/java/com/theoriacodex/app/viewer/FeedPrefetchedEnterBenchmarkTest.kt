@@ -161,7 +161,8 @@ class FeedPrefetchedEnterBenchmarkTest {
                         while (!initialClips.all { watcher.firstFrames.containsKey(it) }) delay(POLL_MS)
                     }
                     check(enteringClips.none { activeAt.containsKey(it) }) { "Entering cards must start below the fold: $activeAt" }
-                    withTimeout(PREFETCH_WAIT_MS) {
+                    val dwellMs = arguments.getString("feedEnterDwellMs")?.toLong()
+                    if (dwellMs != null) delay(dwellMs) else withTimeout(PREFETCH_WAIT_MS) {
                         while (!enteringPosts.all { infrastructure.cachedBytes(checkNotNull(it.full?.url), headers) >= PREFETCH_READY_BYTES }) {
                             delay(POLL_MS)
                         }
@@ -181,14 +182,12 @@ class FeedPrefetchedEnterBenchmarkTest {
                     scenario.onActivity {
                         playingAfter = watcher.playingCountFor(visibleAfterClips.toSet())
                         watcher.stop()
-                        infrastructure.feedVideoLookahead.stop()
                         infrastructure.feedPreviewPlayerPool.stopForViewer()
                     }
                 }
             }
             val serverSnapshot = server.snapshot()
             onMain {
-                infrastructure.feedVideoLookahead.stop()
                 infrastructure.feedPreviewPlayerPool.stopForViewer()
             }
             server.close()
@@ -244,7 +243,6 @@ class FeedPrefetchedEnterBenchmarkTest {
             )
         } finally {
             onMain {
-                infrastructure.feedVideoLookahead.stop()
                 infrastructure.feedPreviewPlayerPool.stopForViewer()
             }
             if (::server.isInitialized) server.close()

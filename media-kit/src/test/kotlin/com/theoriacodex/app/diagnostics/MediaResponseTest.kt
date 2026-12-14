@@ -88,6 +88,37 @@ class MediaResponseTest {
         assertEquals(count, seen.size)
     }
 
+    @Test
+    fun `a discarded range prefix and a buffered transfer end cannot signal delivery before the outer read returns bytes (ADR 0274)`() {
+        var delivered = 0
+        val upstream = object : BaseDataSource(true) {
+            override fun open(dataSpec: DataSpec): Long {
+                transferStarted(dataSpec)
+                return 1L
+            }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                bytesTransferred(4)
+                assertEquals(0, delivered)
+                buffer[offset] = 5
+                bytesTransferred(1)
+                transferEnded()
+                assertEquals(0, delivered)
+                return 1
+            }
+
+            override fun getUri(): android.net.Uri? = null
+            override fun close() = Unit
+        }
+        val source = SniffingDataSource(upstream, { true }, { _, _, _ -> { delivered++ } }) {}
+        source.open(DataSpec.Builder().setUri(android.net.Uri.EMPTY).setPosition(4).build())
+        val buffer = ByteArray(1)
+        assertEquals(1, source.read(buffer, 0, 1))
+        assertEquals(5, buffer.single().toInt())
+        assertEquals(1, delivered)
+        source.close()
+    }
+
     private class NoBytes : BaseDataSource(false) {
         override fun open(dataSpec: DataSpec): Long = 0L
 
