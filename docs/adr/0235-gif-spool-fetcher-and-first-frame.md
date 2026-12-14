@@ -35,10 +35,10 @@ Risks:
 
 ## Applies to
 
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolGifFetcher.kt`: `SpoolGifFetcher`, `SpoolGifFetcher.Factory`, `ProgressiveGif`, `PROGRESSIVE_GIF_PARAMETER`, `SpoolFetch`, `classify`, `feedGifStart`, `SPOOL_GIF_HOLD_TIMEOUT_MS`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolGifFetcher.kt`: `SpoolGifFetcher`, `SpoolGifFetcher.Factory`, `ProgressiveGif`, `PROGRESSIVE_GIF_PARAMETER`, `SpoolFetch`, `feedGifRequest`, `classify`, `feedGifStart`, `SPOOL_GIF_HOLD_TIMEOUT_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolGif.kt`: `awaitPreparedGif`, `timingFirstBytes`, `startPath`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifStream.kt`: `loadStreamedViewerGif`, `ViewerGifStream`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`: `viewerGifPageRole`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`: `viewerGifPageRole`, `gifRequest`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/FileBackedGifDecoder.kt`: `PreparedGifMetadata`, `PreparedGifFiles`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/RemoteMediaRecovery.kt`: `isHttpNotFound`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaRequestFactory.kt`: `MediaRequestFactory.imageRequest`, `copyCachedImageEntry`
@@ -68,3 +68,4 @@ Risks:
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolGifFetcherTest.kt`: `a feed card times its first committed bytes while the rest is still held, only when it started the download, not for a join or a finished file (ADR 0227, 0235)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifStreamLoadTest.kt`: `a candidate that shows its player and times its first bytes but yields no GIF drops its player as it fails and leaves no timing on the finished copy that follows (ADR 0227, 0235)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolGifFetcherTest.kt`: `the Viewer's fallback image opens the Viewer's own file, so a GIF the Viewer's player rejects is downloaded once (ADR 0235, 0237)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolRequestKeyTest.kt`: `the feed and the Viewer build one key for every source (ADR 0233, 0235)`
