@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PredictedTag
 import java.security.MessageDigest
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +32,7 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -113,6 +115,27 @@ class PictureTaggerLibraryTest {
         assertEquals(2, signatures.tagReads)
     }
 
+    @Test
+    fun `a cancelled frame commit invalidates the mirror so the next settle reads the committed tags (ADR 0097)`() = runTest {
+        val signatures = Signatures(listOf(id(0)))
+        signatures.seed(id(0), listOf(tag("solo", 0.9f)))
+        val tagger = started(signatures)
+        assertEquals(1, signatures.tagReads)
+
+        signatures.cancelAfterNextWrite = true
+        val cancelled = try {
+            tagger.storeFrames(id(0), PictureResult.Analysed(listOf(tag("sky", 0.9f)), ByteArray(8)))
+            false
+        } catch (_: CancellationException) {
+            true
+        }
+        assertTrue(cancelled)
+
+        settle()
+        assertEquals(mapOf(id(0) to listOf(tag("sky", 0.9f))), tagger.library.value.byPost)
+        assertEquals(2, signatures.tagReads)
+    }
+
     private suspend fun TestScope.started(signatures: Signatures): PictureTagger {
         val tagger = PictureTagger(readyStore(), signatures, Stills, backgroundScope)
         runCurrent()
@@ -160,6 +183,7 @@ class PictureTaggerLibraryTest {
         private val stored = HashMap<PostId, Pair<String, String?>>()
         private val changes = MutableStateFlow(0)
         var tagReads = 0
+        var cancelAfterNextWrite = false
 
         fun fresh(modelId: String): Map<PostId, List<PredictedTag>> =
             stored.mapNotNull { (id, row) -> row.second?.takeIf { row.first == modelId }?.let { id to PredictedTagCodec.decode(it) } }.toMap()
@@ -185,6 +209,10 @@ class PictureTaggerLibraryTest {
             val written = entries.filter { it.postId in rows }
             written.forEach { stored[it.postId] = it.modelId to it.tags?.let(PredictedTagCodec::encode) }
             if (written.isNotEmpty()) changes.value++
+            if (cancelAfterNextWrite) {
+                cancelAfterNextWrite = false
+                throw CancellationException("stopped after commit")
+            }
         }
 
         override suspend fun clearVision() {

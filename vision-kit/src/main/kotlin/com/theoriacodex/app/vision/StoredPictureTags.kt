@@ -36,5 +36,10 @@ internal class StoredPictureTags(private val signatures: VisualSignatureReposito
         published = null
     }
 
+    fun invalidate() {
+        modelId = null
+        published = null
+    }
+
     private fun published(): Map<PostId, List<PredictedTag>> = published ?: byPost.toMap().also { published = it }
 }

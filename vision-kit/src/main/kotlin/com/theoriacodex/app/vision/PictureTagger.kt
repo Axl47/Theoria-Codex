@@ -81,10 +81,7 @@ class PictureTagger(
     @OptIn(VisionCommit::class)
     suspend fun reconcile() = store.settled { installed ->
         commits.withLock {
-            if (!installed) {
-                signatures.clearVision()
-                storedTags.cleared()
-            }
+            if (!installed) clearStoredVision()
         }
     }
 
@@ -180,8 +177,7 @@ class PictureTagger(
         holder.release()
         vocabularyLock.withLock { vocabulary = null }
         session.clear()
-        signatures.clearVision()
-        storedTags.cleared()
+        clearStoredVision()
     }
 
     @OptIn(VisionCommit::class)
@@ -195,10 +191,7 @@ class PictureTagger(
                 PictureResult.Unreachable, PictureResult.Unavailable -> null
             }
         }
-        if (visions.isNotEmpty()) {
-            signatures.putVision(visions)
-            storedTags.wrote(visions)
-        }
+        if (visions.isNotEmpty()) writeVision(visions)
         true
     }
 
@@ -213,16 +206,36 @@ class PictureTagger(
     suspend fun storeFrames(postId: PostId, result: PictureResult): Boolean = commits.withLock {
         if (!ready.value) return@withLock false
         when (result) {
-            is PictureResult.Analysed -> {
-                val visions = listOf(PictureVision(postId, store.id, result.embedding, result.tags, VisionFrames.READ))
-                signatures.putVision(visions)
-                storedTags.wrote(visions)
-            }
+            is PictureResult.Analysed -> writeVision(listOf(PictureVision(postId, store.id, result.embedding, result.tags, VisionFrames.READ)))
             PictureResult.Unreachable -> signatures.failFrames(postId, store.id, permanently = false)
             PictureResult.Unanalysable -> signatures.failFrames(postId, store.id, permanently = true)
             PictureResult.Unavailable -> Unit
         }
         true
+    }
+
+    @OptIn(VisionCommit::class)
+    private suspend fun writeVision(visions: List<PictureVision>) {
+        var applied = false
+        try {
+            signatures.putVision(visions)
+            storedTags.wrote(visions)
+            applied = true
+        } finally {
+            if (!applied) storedTags.invalidate()
+        }
+    }
+
+    @OptIn(VisionCommit::class)
+    private suspend fun clearStoredVision() {
+        var cleared = false
+        try {
+            signatures.clearVision()
+            storedTags.cleared()
+            cleared = true
+        } finally {
+            if (!cleared) storedTags.invalidate()
+        }
     }
 
     private suspend fun read(post: Post): PictureResult {
