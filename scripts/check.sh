@@ -131,6 +131,7 @@ fi
 [[ -n "$(git config --get core.hooksPath || true)" ]] || git config core.hooksPath scripts/hooks
 
 source scripts/policy_checks.sh
+source scripts/detekt_cli.sh
 select_robolectric_jdk
 # Changed-code budgets compare against where this work left main, or the last commit when on main.
 base="$(diff_base)"
@@ -220,6 +221,14 @@ detekt_tasks=(
   :core-sources:detektMain
   :core-stubs:detektMain
 )
+# No Gradle Detekt task above analyses these release-only folders, and typed tasks for their variants would
+# compile two more variants of every module, so they get the pre-push hook's light pass.
+light_detekt_sources=(app/src/releaseAcceptance app/src/benchmarkRelease)
+light_detekt() {
+  local files=() file
+  while IFS= read -r file; do files+=("$PWD/$file"); done < <(find "${light_detekt_sources[@]}" -name '*.kt' | sort)
+  detekt_light "${light_detekt_sources[*]}" "${files[@]}"
+}
 # AGP reads dependency analysis results, so the main analyses for ui-kit, media-kit, feed-kit,
 # feature-viewer and app run in sequence. They summed to 101s of active analysis in one 117s
 # forced lint run (AGP 9.3.3, four workers, Dec 2026).
@@ -330,6 +339,7 @@ run_static() {
   phase 'Duplicate audit' npm run audit:duplicates
   phase 'Gradle: configuration-cache check' configuration_cache_check
   phase 'Gradle: Detekt' ./gradlew "${task_timings[@]}" "${detekt_tasks[@]}" --warning-mode=all --console=plain
+  phase 'Detekt: release-only sources' light_detekt
 }
 
 run_lint() {
@@ -359,6 +369,11 @@ run_lint() {
   phase 'Gradle: lint' lint_build
 }
 
+tests_coverage_and_detekt() {
+  ./gradlew "${task_timings[@]}" "${test_tasks[@]}" "${apk_tasks[@]}" "${detekt_tasks[@]}" --warning-mode=all --console=plain &&
+    light_detekt
+}
+
 # The pre-PR check on one machine. Lint analyses the whole app on one thread for most of a minute, so
 # it runs beside the tests and Detekt instead of after them; their output is shown only if they fail.
 run_check() {
@@ -366,8 +381,7 @@ run_check() {
   phase 'Gradle: shared build' ./gradlew "${task_timings[@]}" "${shared_tasks[@]}" --warning-mode=all --console=plain
   phase 'Gradle: lint dry run' ./gradlew "${task_timings[@]}" "${lint_tasks[@]}" --dry-run --console=plain
   lane 'Gradle: lint' lint_in_daemon
-  lane 'Gradle: tests, coverage and Detekt' ./gradlew "${task_timings[@]}" "${test_tasks[@]}" "${apk_tasks[@]}" "${detekt_tasks[@]}" \
-    --warning-mode=all --console=plain
+  lane 'Gradle: tests, coverage and Detekt' tests_coverage_and_detekt
   phase 'npm ci' install_node_modules
   phase 'Duplicate audit' npm run audit:duplicates
   finish_lanes
