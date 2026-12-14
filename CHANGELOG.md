@@ -65,6 +65,7 @@
 
 ### Fixed
 
+- Automatic backup could stop after the phone's clock was set back, or after one backup timed out.
 - A feed video could get stuck starting if its background download stalled.
 - The feed could keep downloading videos after you opened the Viewer or switched to a metered network.
 - Feed videos could stop loading on sites that send a video in smaller pieces than requested.

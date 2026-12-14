@@ -1,6 +1,6 @@
 package com.theoriacodex.app.backup
 
-import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.coroutines.runCatchingUnlessCallerCancelled
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -64,13 +64,17 @@ class AutoBackupWorkflow constructor(
             val folderUri = status.value.folderUri ?: return@withLock
             if (onlyIfDue && !isDue(status.value)) return@withLock
             mutableStatus.update { it.copy(running = true) }
-            val result = runCatchingPreservingCancellation { writeBackup(openFolder(folderUri)) }
-            publish { current ->
-                if (current.folderUri != folderUri) current.copy(running = false)
-                else result.fold(
-                    onSuccess = { current.copy(lastSuccessEpochMs = clock(), failure = null, running = false) },
-                    onFailure = { current.copy(failure = it.autoBackupMessage(), running = false) },
-                )
+            try {
+                val result = runCatchingUnlessCallerCancelled { writeBackup(openFolder(folderUri)) }
+                publish { current ->
+                    if (current.folderUri != folderUri) current.copy(running = false)
+                    else result.fold(
+                        onSuccess = { current.copy(lastSuccessEpochMs = clock(), failure = null, running = false) },
+                        onFailure = { current.copy(failure = it.autoBackupMessage(), running = false) },
+                    )
+                }
+            } finally {
+                mutableStatus.update { it.copy(running = false) }
             }
         }
     }
@@ -84,7 +88,8 @@ class AutoBackupWorkflow constructor(
     private fun isDue(current: AutoBackupStatus): Boolean {
         if (!current.enabled || current.running) return false
         val last = current.lastSuccessEpochMs ?: return true
-        return clock() - last >= AUTO_BACKUP_INTERVAL_MS
+        val elapsed = clock() - last
+        return elapsed < 0 || elapsed >= AUTO_BACKUP_INTERVAL_MS
     }
 
     private fun publish(transform: (AutoBackupStatus) -> AutoBackupStatus) {
