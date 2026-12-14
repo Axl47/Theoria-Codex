@@ -116,7 +116,7 @@ class CodexSaveRelevanceLoader(
 
     private fun looks(posts: List<Post>, analysis: Analysis): Flow<Look> {
         fun look(visual: Map<String, Double>?) = Look(visual, posts.mapNotNull { post -> incoming(post.id)?.let { post.id to it } }.toMap())
-        return combine(likeness.ready, analysis.upgrades, library) { ready, _, saved -> saved.takeIf { ready } }.transformLatest { saved ->
+        return combine(likeness.ready, likeness.revision, analysis.upgrades, library) { ready, _, _, saved -> saved.takeIf { ready } }.transformLatest { saved ->
             saved ?: return@transformLatest emit(look(null))
             val targets = saved.codexIds.filterNotTo(HashSet()) { it.startsWith(LIKES_PREFIX) || it.startsWith(VIRTUAL_CODEX_PREFIX) }
             val analyse = analysis.begin()
