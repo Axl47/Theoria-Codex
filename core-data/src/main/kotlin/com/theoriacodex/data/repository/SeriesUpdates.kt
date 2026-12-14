@@ -10,6 +10,7 @@ import com.theoriacodex.domain.series.SeriesEntries
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
+import com.theoriacodex.domain.series.seriesKind
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
@@ -27,7 +28,13 @@ data class SeriesUpdate(val series: Series, val newEntries: List<SeriesEntry>)
 
 data class CheckFailure(val series: Series, val reason: SourceFailureReason)
 
-data class FollowedCheck(val updates: List<SeriesUpdate>, val checked: Int, val failures: List<CheckFailure> = emptyList(), val notDue: Int = 0) {
+data class FollowedCheck(
+    val updates: List<SeriesUpdate>,
+    val checked: Int,
+    val failures: List<CheckFailure> = emptyList(),
+    val notDue: Int = 0,
+    val heldBack: Int = 0,
+) {
     val failed: Int get() = failures.size
 }
 
@@ -55,15 +62,17 @@ suspend fun SeriesRepository.checkFollowed(
     runEvery: Duration? = null,
     now: Long = System.currentTimeMillis(),
     only: Set<SeriesId>? = null,
+    skipped: Set<SeriesId> = emptySet(),
     onProgress: (CheckProgress) -> Unit = {},
     onUpdate: suspend (SeriesUpdate) -> Unit = {},
 ): FollowedCheck = coroutineScope {
     val followed = observeFollowed().first().map(FollowedSeries::series).filter { only == null || it.id in only }
-    val due = if (runEvery == null) {
-        followed
-    } else {
-        followed.filter { isCheckDue(series(it.id)?.checkedAtEpochMs, runEvery, now) { entries(it.id) } }
+    val verdicts = followed.groupBy { item ->
+        val isSkipped = item.id in skipped
+        val checkedAt = if (runEvery != null || isSkipped) series(item.id)?.checkedAtEpochMs else null
+        checkVerdict(checkedAt, checkedAt, isSkipped, runEvery, now) { entries(item.id).releaseHistory(item.id.source.seriesKind) }
     }
+    val due = verdicts[CheckVerdict.DUE].orEmpty()
     val progress = CheckCounter(due.size, onProgress)
     val checks = due.groupBy { it.id.source }.values.map { sameSource ->
         async { sameSource.map { series -> check(source, series, onUpdate).also(progress::finished) } }
@@ -72,7 +81,8 @@ suspend fun SeriesRepository.checkFollowed(
         updates = checks.filterIsInstance<Checked.Updated>().map(Checked.Updated::update),
         checked = checks.count { it != Checked.Skipped },
         failures = checks.filterIsInstance<Checked.Failed>().map(Checked.Failed::failure),
-        notDue = followed.size - due.size,
+        notDue = verdicts[CheckVerdict.NOT_DUE].orEmpty().size,
+        heldBack = verdicts[CheckVerdict.HELD_BACK].orEmpty().size,
     )
 }
 

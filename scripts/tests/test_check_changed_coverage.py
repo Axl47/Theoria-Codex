@@ -180,7 +180,8 @@ class ChangedCoverageTest(unittest.TestCase):
         declarations = (
             "package a.b\n\nimport a.c.Thing\n\n@Stable\ninterface Owner : Base<Thing> {\n"
             "    val thing: Thing\n    suspend fun load(\n        id: String,\n        retry: (Int) -> Boolean,\n"
-            "    ): Thing?\n}\n\ninternal const val LIMIT = 12\nconst val NAME = \"a = b\"\ntypealias Id = String\n"
+            "    ): Thing?\n}\n\ninternal const val LIMIT = 12\nconst val NAME = \"a = b\"\nconst val QUOTE = '\"'\n"
+            "typealias Id = String\n"
         )
         self.assertTrue(coverage._declares_only(declarations))
         for code in (

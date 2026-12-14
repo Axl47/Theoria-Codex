@@ -56,7 +56,7 @@ class DefaultSourceHttpClient(
         require(maxBodyBytes > 0) { "maxBodyBytes must be positive" }
         val requestUrl = buildUrl(url, query)
         val requestHeaders = headers.withByteRange(range)
-        return executeWithRetry(requestUrl, retryPolicy, outages) {
+        return executeWithRetry(requestUrl, retryPolicy, outages, idempotent = true) {
             executeRequest(
                 method = "GET",
                 url = requestUrl,
@@ -78,7 +78,7 @@ class DefaultSourceHttpClient(
         } else {
             headers + ("Content-Type" to "application/x-www-form-urlencoded")
         }
-        val response = executeWithRetry(url, retryPolicy, outages) {
+        val response = executeWithRetry(url, retryPolicy, outages, idempotent = false) {
             executeRequest(
                 method = "POST",
                 url = url,
@@ -100,7 +100,7 @@ class DefaultSourceHttpClient(
         } else {
             headers + ("Content-Type" to "application/json")
         }
-        val response = executeWithRetry(url, retryPolicy, outages) {
+        val response = executeWithRetry(url, retryPolicy, outages, idempotent = false) {
             executeRequest(
                 method = "POST",
                 url = url,
