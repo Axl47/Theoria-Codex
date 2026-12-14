@@ -1,4 +1,4 @@
-# 0281. The emulator lane reports what it skipped
+# 0286. The emulator lane reports what it skipped
 
 Status: Accepted
 
@@ -23,5 +23,5 @@ Each job's summary shows what it did not run, and a test that runs nowhere fails
 
 ## Guarded by
 
-- `scripts/tests/test_device_test_skips.py`: `test_a_test_skipped_on_every_api_level_fails_the_audit_adr_0281`, `test_a_test_that_ran_on_one_api_level_passes_the_audit_adr_0281`, `test_a_missing_api_report_fails_the_audit_adr_0281`, `test_an_intended_skip_needs_a_reason_adr_0281`, `test_every_intended_skip_names_a_device_test_class_adr_0281`, `test_a_skipped_test_is_listed_and_warned_with_its_api_level_adr_0281`
-- `scripts/tests/test_device_validation_workflow.py`: `test_skips_are_reported_per_job_and_audited_before_recording_adr_0281`
+- `scripts/tests/test_device_test_skips.py`: `test_a_test_skipped_on_every_api_level_fails_the_audit_adr_0286`, `test_a_test_that_ran_on_one_api_level_passes_the_audit_adr_0286`, `test_a_missing_api_report_fails_the_audit_adr_0286`, `test_an_intended_skip_needs_a_reason_adr_0286`, `test_every_intended_skip_names_a_device_test_class_adr_0286`, `test_a_skipped_test_is_listed_and_warned_with_its_api_level_adr_0286`
+- `scripts/tests/test_device_validation_workflow.py`: `test_skips_are_reported_per_job_and_audited_before_recording_adr_0286`

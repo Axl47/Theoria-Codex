@@ -41,7 +41,7 @@ def logcat_assumption(owner: str, name: str, message: str) -> str:
 
 
 class DeviceTestSkipsTest(unittest.TestCase):
-    def test_a_test_skipped_on_every_api_level_fails_the_audit_adr_0281(self) -> None:
+    def test_a_test_skipped_on_every_api_level_fails_the_audit_adr_0286(self) -> None:
         test = f"{PLAYBACK}#aLoopingVideoKeepsPlayingAfterASeek"
         problems = skips.audit([report("36", ["other#runs"], [test]), report("37.0", [], [test])],
                                ["36", "37.0"], skips.INTENDED_SKIPS)
@@ -50,25 +50,25 @@ class DeviceTestSkipsTest(unittest.TestCase):
         self.assertIn("API 36", problems[0])
         self.assertIn("API 37.0", problems[0])
 
-    def test_a_test_that_ran_on_one_api_level_passes_the_audit_adr_0281(self) -> None:
+    def test_a_test_that_ran_on_one_api_level_passes_the_audit_adr_0286(self) -> None:
         test = f"{PLAYBACK}#aLoopingVideoKeepsPlayingAfterASeek"
         bench = f"{BENCH}#buffering"
         problems = skips.audit([report("36", [test], [bench], part="2"), report("37.0", ["other#runs"], [test, bench])],
                                ["36", "37.0"], skips.INTENDED_SKIPS)
         self.assertEqual([], problems)
 
-    def test_a_missing_api_report_fails_the_audit_adr_0281(self) -> None:
+    def test_a_missing_api_report_fails_the_audit_adr_0286(self) -> None:
         problems = skips.audit([report("36", ["other#runs"], []), report("37.0", [], [])], ["36", "37.0"], {})
         self.assertEqual(["API 37.0 has no skip report with any device test in it."], problems)
 
-    def test_an_intended_skip_needs_a_reason_adr_0281(self) -> None:
+    def test_an_intended_skip_needs_a_reason_adr_0286(self) -> None:
         test = f"{BENCH}#buffering"
         reports = [report("36", ["other#runs"], [test]), report("37.0", ["other#runs"], [test])]
         self.assertEqual([], skips.audit(reports, ["36", "37.0"], {BENCH: "Opt-in benchmark"}))
         self.assertEqual([f"Intended skip {BENCH} needs a reason."], skips.audit(reports, ["36", "37.0"], {BENCH: " "}))
         self.assertTrue(all(reason.strip() for reason in skips.INTENDED_SKIPS.values()))
 
-    def test_every_intended_skip_names_a_device_test_class_adr_0281(self) -> None:
+    def test_every_intended_skip_names_a_device_test_class_adr_0286(self) -> None:
         sources = [path.read_text(encoding="utf-8") for path in REPOSITORY_ROOT.glob("*/src/androidTest/**/*.kt")]
         for name in skips.INTENDED_SKIPS:
             package, simple = name.rsplit(".", 1)
@@ -76,7 +76,7 @@ class DeviceTestSkipsTest(unittest.TestCase):
                 self.assertTrue(any(f"package {package}\n" in source and re.search(rf"\bclass {simple}\b", source)
                                     for source in sources))
 
-    def test_a_skipped_test_is_listed_and_warned_with_its_api_level_adr_0281(self) -> None:
+    def test_a_skipped_test_is_listed_and_warned_with_its_api_level_adr_0286(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             results = root / "media-kit/build/outputs/androidTest-results/connected/debug/TEST-test.xml"

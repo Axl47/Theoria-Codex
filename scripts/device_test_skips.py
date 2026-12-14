@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Device-test skips are reported per Device Validation job and audited across jobs (ADR 0281).
+"""Device-test skips are reported per Device Validation job and audited across jobs (ADR 0286).
 
 A JUnit assumption ends a test as skipped, which keeps its job green, so a check that stops running would
 otherwise go unnoticed.

@@ -41,7 +41,7 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
             self.assertIn(f"if: steps.{step}.outcome == 'failure' && steps.{step}-retry.outcome == 'skipped'\n"
                           "        run: exit 1", self.workflow)
 
-    def test_skips_are_reported_per_job_and_audited_before_recording_adr_0281(self) -> None:
+    def test_skips_are_reported_per_job_and_audited_before_recording_adr_0286(self) -> None:
         connected = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)[0]
         audit = self.workflow.split("  skip-audit:", 1)[1].split("  record:", 1)[0]
         record = self.workflow.split("  record:", 1)[1]
