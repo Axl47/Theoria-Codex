@@ -488,6 +488,7 @@ internal class DefaultTheoriaAppContainer(
         siteProfiles = siteProfiles,
         extensionRepos = series?.repos,
         extensionSources = { extensionHost?.availability() ?: SourceAvailability() },
+        flushPendingWrites = writeBehind::flushAll,
     )
     private val autoBackup = AutoBackupWorkflow(
         store = SharedPreferencesAutoBackupStore(appContext),
@@ -503,6 +504,7 @@ internal class DefaultTheoriaAppContainer(
     private val appUsageTracker = AppUsageTracker(
         repository = statisticsRepository,
         scope = durableStoreScope,
+        flushPendingWrites = writeBehind::flushAll,
     )
     private val updateStateStore = FileBackedUpdateStateStore(
         file = File(storageDirectory, "update_state.json"),

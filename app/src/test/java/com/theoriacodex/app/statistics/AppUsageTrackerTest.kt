@@ -23,7 +23,7 @@ import org.junit.Test
 
 class AppUsageTrackerTest {
     @Test
-    fun `going to the background saves its usage and then flushes the store (ADR 0215)`() = runTest {
+    fun `going to the background saves its usage and then flushes pending writes (ADR 0215)`() = runTest {
         var elapsed = 0L
         val calls = mutableListOf<String>()
         val memory = InMemoryStatisticsRepository()
@@ -32,12 +32,8 @@ class AppUsageTrackerTest {
                 memory.addUsage(profileId, dailyUsage, codexTarget)
                 calls += "usage"
             }
-
-            override suspend fun flush() {
-                calls += "flush"
-            }
         }
-        val tracker = AppUsageTracker(repository, this, { elapsed }, tickIntervalMs = 0L)
+        val tracker = AppUsageTracker(repository, this, { elapsed }, tickIntervalMs = 0L, flushPendingWrites = { calls += "flush" })
         tracker.onForeground()
         tracker.awaitIdle()
         elapsed = 2_000L

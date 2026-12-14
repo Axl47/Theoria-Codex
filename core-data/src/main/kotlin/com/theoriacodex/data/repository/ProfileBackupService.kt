@@ -40,6 +40,7 @@ class ProfileBackupService(
     private val siteProfiles: SiteProfileRepository = InMemorySiteProfileRepository(),
     private val extensionRepos: ExtensionRepos? = null,
     private val extensionSources: suspend () -> SourceAvailability = { SourceAvailability() },
+    private val flushPendingWrites: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
 
@@ -47,10 +48,7 @@ class ProfileBackupService(
         mutex.withLock {
             check(!journalFile.exists()) { "Finish the pending restore before making a backup" }
             val repos = extensionRepos?.repos().orEmpty()
-            if (includeRecents) {
-                readingPositions.flush()
-                statistics?.flush()
-            }
+            flushPendingWrites()
             repeat(3) {
                 val initialSettings = settings.observeSettings().first()
                 val sites = siteProfiles.observeProfiles().first()

@@ -331,7 +331,6 @@ interface StatisticsRepository {
     suspend fun mergeRestored(imported: Map<String, ProfileStatisticsSnapshot>)
     suspend fun mergeRestoredLegacy(imported: LifetimeStatistics, allowedProfileIds: Set<String>? = null)
     suspend fun claimOrphanedMainLegacyStatistics(primaryProfileId: String, existingProfileIds: Set<String>) = Unit
-    suspend fun flush()
 }
 
 data class LikedPost(
