@@ -26,13 +26,15 @@ private const val MICROS_PER_SECOND = 1_000_000.0
 
 internal data class HlsChoice(val variant: HlsVariant?, val video: String, val audio: HlsRendition?)
 
-internal fun chooseVariant(playlist: HlsMultivariant, quality: VideoQuality, metered: Boolean): HlsChoice? {
-    val candidates = playlist.variants.filterNot { it.audioOnly() }.sortedBy { it.bandwidth }
+internal fun variantsToTry(playlist: HlsMultivariant, quality: VideoQuality, metered: Boolean, decodable: (String?) -> Boolean): List<HlsChoice> {
+    val left = playlist.variants.filter { !it.audioOnly() && decodable(it.codecs) }.sortedBy { it.bandwidth }.toMutableList()
     val best = compareBy<HlsVariant>({ it.height ?: 0 }, { it.bandwidth })
-    val variant = chooseVideoQuality(candidates, quality, metered, HlsVariant::height, best) ?: return null
-    val group = playlist.audio.filter { variant.audioGroup != null && it.group == variant.audioGroup }
-    val audio = (group.firstOrNull { it.default } ?: group.firstOrNull())?.takeIf { it.url != null }
-    return HlsChoice(variant, variant.url, audio)
+    return generateSequence { chooseVideoQuality(left, quality, metered, HlsVariant::height, best)?.also(left::remove) }
+        .map { variant ->
+            val group = playlist.audio.filter { variant.audioGroup != null && it.group == variant.audioGroup }
+            HlsChoice(variant, variant.url, (group.firstOrNull { it.default } ?: group.firstOrNull())?.takeIf { it.url != null })
+        }
+        .toList()
 }
 
 private fun HlsVariant.audioOnly(): Boolean =
@@ -66,7 +68,9 @@ internal sealed interface HlsFile {
     }
 }
 
-internal class HlsLayout(val playlists: List<String>, val files: List<HlsFile>, val audioStart: Int?)
+internal class HlsLayout(val playlists: List<String>, val files: List<HlsFile>, val audioStart: Int?) {
+    fun firstSegment(from: Int): Int = (from until files.size).first { files[it] is HlsFile.Segment }
+}
 
 internal fun hlsLayout(choice: HlsChoice?, video: HlsMedia, audio: HlsMedia?): HlsLayout {
     val separate = audio != null && choice?.audio != null

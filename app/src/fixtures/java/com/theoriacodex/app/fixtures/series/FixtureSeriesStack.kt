@@ -7,8 +7,8 @@ import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.FetchedFile
 import com.theoriacodex.data.repository.FetchedText
-import com.theoriacodex.data.repository.FileTracks
 import com.theoriacodex.data.repository.HlsPlaylist
+import com.theoriacodex.data.repository.MediaFile
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesTransport
@@ -105,9 +105,15 @@ private class FixturePages(private val write: suspend (String, File) -> String) 
 
     override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText = FetchedText(url, ByteArray(0))
 
-    override fun playlist(text: String, baseUrl: String): HlsPlaylist? = null
+    override fun playlist(text: String, baseUrl: String, parent: FetchedText?): HlsPlaylist? = null
 
-    override fun tracks(file: File): FileTracks? = null
+    override fun recognise(file: File): MediaFile? = MediaFile("video/mp4", video = true, audio = true)
+
+    override fun segment(file: File, init: ByteArray?): MediaFile? = MediaFile("video/mp2t", video = true, audio = true)
+
+    override fun subtitle(bytes: ByteArray, vararg locations: String): String? = null
+
+    override fun decodable(codecs: String?): Boolean = true
 
     override fun freeBytes(): Long = Long.MAX_VALUE
 }

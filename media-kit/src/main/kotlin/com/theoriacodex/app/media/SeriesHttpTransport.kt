@@ -2,12 +2,14 @@
 
 package com.theoriacodex.app.media
 
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.ParserException
 import androidx.media3.common.util.UriUtil
+import androidx.media3.datasource.DataSchemeDataSource
+import androidx.media3.datasource.DataSourceUtil
+import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
@@ -15,7 +17,6 @@ import com.theoriacodex.data.repository.BodyTooLarge
 import com.theoriacodex.data.repository.ChapterUnavailable
 import com.theoriacodex.data.repository.FetchedFile
 import com.theoriacodex.data.repository.FetchedText
-import com.theoriacodex.data.repository.FileTracks
 import com.theoriacodex.data.repository.HlsInit
 import com.theoriacodex.data.repository.HlsKey
 import com.theoriacodex.data.repository.HlsMedia
@@ -25,6 +26,7 @@ import com.theoriacodex.data.repository.HlsRendition
 import com.theoriacodex.data.repository.HlsSegment
 import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
+import com.theoriacodex.data.repository.MediaFile
 import com.theoriacodex.data.repository.SeriesTransport
 import com.theoriacodex.data.repository.TransitFailed
 import com.theoriacodex.data.repository.UnsupportedAddress
@@ -42,6 +44,8 @@ import okhttp3.Request
 import okhttp3.Response
 
 class SeriesHttpTransport(private val client: OkHttpClient, private val storage: File) : SeriesTransport {
+    private val probe = Media3FileProbe()
+
     override suspend fun page(url: String, into: File): String {
         try {
             file(url, emptyMap(), into, null) { done, total ->
@@ -76,7 +80,12 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         }
     }
 
-    override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText = withContext(Dispatchers.IO) {
+    override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText {
+        if (url.startsWith(DATA_SCHEME, ignoreCase = true)) return inline(url, maxBytes)
+        return fetchedText(url, headers, maxBytes)
+    }
+
+    private suspend fun fetchedText(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText = withContext(Dispatchers.IO) {
         transit(request(url, headers)) { response ->
             if (!response.isSuccessful) throw HttpStatusException(response.code, url)
             val total = window(response, null).total
@@ -88,31 +97,42 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         }
     }
 
-    override fun playlist(text: String, baseUrl: String): HlsPlaylist? {
-        val parsed = try {
-            HlsPlaylistParser().parse(Uri.parse(baseUrl), text.byteInputStream())
+    private fun inline(url: String, maxBytes: Int): FetchedText {
+        val source = DataSchemeDataSource()
+        return try {
+            if (source.open(DataSpec(Uri.parse(DATA_SCHEME + url.drop(DATA_SCHEME.length)))) > maxBytes) throw BodyTooLarge(url)
+            FetchedText(url, DataSourceUtil.readToEnd(source))
         } catch (_: ParserException) {
-            return null
+            throw UnsupportedAddress(url)
+        } catch (_: IllegalArgumentException) {
+            throw UnsupportedAddress(url)
+        } finally {
+            source.close()
         }
-        return when (parsed) {
-            is HlsMultivariantPlaylist -> parsed.toModel(text)
+    }
+
+    override fun playlist(text: String, baseUrl: String, parent: FetchedText?): HlsPlaylist? {
+        val multivariant = parent?.let { parsed(HlsPlaylistParser(), it.text, it.url) } as? HlsMultivariantPlaylist
+        return when (val parsed = parsed(multivariant?.let { HlsPlaylistParser(it, null) } ?: HlsPlaylistParser(), text, baseUrl)) {
+            is HlsMultivariantPlaylist -> parsed.toModel()
             is HlsMediaPlaylist -> parsed.toModel(unsupportedKeys = KEY_LINE.findAll(text).any { !it.value.supportedKey() })
             else -> null
         }
     }
 
-    override fun tracks(file: File): FileTracks? {
-        val extractor = MediaExtractor()
-        return try {
-            extractor.setDataSource(file.path)
-            val mimes = (0 until extractor.trackCount).mapNotNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) }
-            FileTracks(video = mimes.any { it.startsWith("video/") }, audio = mimes.any { it.startsWith("audio/") })
-        } catch (_: IOException) {
-            null
-        } finally {
-            extractor.release()
-        }
+    private fun parsed(parser: HlsPlaylistParser, text: String, url: String) = try {
+        parser.parse(Uri.parse(url), text.byteInputStream())
+    } catch (_: ParserException) {
+        null
     }
+
+    override fun recognise(file: File): MediaFile? = probe.recognise(file)
+
+    override fun segment(file: File, init: ByteArray?): MediaFile? = probe.segment(file, init)
+
+    override fun subtitle(bytes: ByteArray, vararg locations: String): String? = probe.subtitle(bytes, locations)
+
+    override fun decodable(codecs: String?): Boolean = probe.decodable(codecs)
 
     override fun freeBytes(): Long = storage.apply { mkdirs() }.usableSpace
 
@@ -192,10 +212,12 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     private fun contentRange(response: Response): ContentRange? {
         val match = CONTENT_RANGE.matchEntire(response.header("Content-Range")?.trim().orEmpty()) ?: return null
         val (first, last, size) = match.destructured
-        return ContentRange(first.toLongOrNull() ?: return null, last.toLongOrNull() ?: return null, size.toLongOrNull())
+        return ContentRange(first.toLongOrNull() ?: return null, last.toLongOrNull() ?: return null, size.toLongOrNull()).takeIf { it.consistent }
     }
 
-    private class ContentRange(val first: Long, val last: Long, val size: Long?)
+    private class ContentRange(val first: Long, val last: Long, val size: Long?) {
+        val consistent: Boolean get() = first <= last && (size == null || last < size)
+    }
 
     private class Window(val skip: Long, val total: Long?, val exact: Boolean = true)
 
@@ -203,14 +225,13 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         const val HTTP_PARTIAL = 206
         const val BUFFER_BYTES = 64 * 1024
         const val REPORT_BYTES = 512L * 1024
+        const val DATA_SCHEME = "data:"
     }
 }
 
 private val KEY_LINE = Regex("""#EXT-X-KEY:[^\r\n]*""")
 private val KEY_METHOD = Regex("""METHOD=([A-Za-z0-9-]+)""")
 private val KEY_FORMAT = Regex("""KEYFORMAT="([^"]*)"""")
-private val MEDIA_LINE = Regex("""#EXT-X-MEDIA:[^\r\n]*""")
-private val ATTRIBUTE = Regex("""([A-Z0-9-]+)=("[^"]*"|[^,]*)""")
 private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
 
 private fun String.supportedKey(): Boolean = when (KEY_METHOD.find(this)?.groupValues?.get(1)) {
@@ -219,7 +240,7 @@ private fun String.supportedKey(): Boolean = when (KEY_METHOD.find(this)?.groupV
     else -> false
 }
 
-private fun HlsMultivariantPlaylist.toModel(text: String) = HlsMultivariant(
+private fun HlsMultivariantPlaylist.toModel() = HlsMultivariant(
     variants = variants.filter { it.format.roleFlags and C.ROLE_FLAG_TRICK_PLAY == 0 }.map { variant ->
         val format = variant.format
         HlsVariant(
@@ -230,19 +251,16 @@ private fun HlsMultivariantPlaylist.toModel(text: String) = HlsMultivariant(
             resolution = if (format.width > 0 && format.height > 0) "${format.width}x${format.height}" else null,
         )
     },
-    audio = MEDIA_LINE.findAll(text).map { line -> ATTRIBUTE.findAll(line.value).associate { it.groupValues[1] to it.groupValues[2].removeSurrounding("\"") } }
-        .filter { it["TYPE"] == "AUDIO" }
-        .map { attributes ->
-            val group = attributes["GROUP-ID"].orEmpty()
-            val name = attributes["NAME"].orEmpty()
-            HlsRendition(
-                url = attributes["URI"]?.let { audios.firstOrNull { it.groupId == group && it.name == name }?.url?.toString() },
-                group = group,
-                name = name,
-                default = attributes["DEFAULT"] == "YES",
-            )
-        }.toList(),
+    audio = listOfNotNull(muxedAudioFormat?.muxedRendition()) + audios.map { HlsRendition(it.url.toString(), it.groupId, it.name, it.format.isDefault()) },
 )
+
+private fun Format.muxedRendition(): HlsRendition? {
+    val name = label ?: return null
+    val group = id?.takeIf { it.endsWith(":$name") }?.dropLast(name.length + 1) ?: return null
+    return HlsRendition(url = null, group = group, name = name, default = isDefault())
+}
+
+private fun Format.isDefault(): Boolean = selectionFlags and C.SELECTION_FLAG_DEFAULT != 0
 
 private fun HlsMediaPlaylist.toModel(unsupportedKeys: Boolean): HlsMedia {
     fun resolve(url: String) = UriUtil.resolve(baseUri, url)

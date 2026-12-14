@@ -16,16 +16,22 @@ interface SeriesTransport {
 
     suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText
 
-    fun playlist(text: String, baseUrl: String): HlsPlaylist?
+    fun playlist(text: String, baseUrl: String, parent: FetchedText? = null): HlsPlaylist?
 
-    fun tracks(file: File): FileTracks?
+    fun recognise(file: File): MediaFile?
+
+    fun segment(file: File, init: ByteArray?): MediaFile?
+
+    fun subtitle(bytes: ByteArray, vararg locations: String): String?
+
+    fun decodable(codecs: String?): Boolean
 
     fun freeBytes(): Long
 }
 
 data class FetchedFile(val url: String)
 
-data class FileTracks(val video: Boolean, val audio: Boolean)
+data class MediaFile(val mime: String, val video: Boolean, val audio: Boolean)
 
 class FetchedText(val url: String, val bytes: ByteArray) {
     val text: String get() = bytes.decodeToString()

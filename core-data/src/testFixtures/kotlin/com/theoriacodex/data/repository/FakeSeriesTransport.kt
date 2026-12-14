@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.model.sniffedSubtitleMimeType
+import com.theoriacodex.domain.model.subtitleMimeType
 import java.io.File
 import java.util.Collections
 
@@ -10,7 +12,9 @@ open class FakeSeriesTransport(
     val bodies: MutableMap<String, ByteArray> = Collections.synchronizedMap(LinkedHashMap())
     val playlists: MutableMap<String, HlsPlaylist> = Collections.synchronizedMap(LinkedHashMap())
     val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
-    var tracks: (File) -> FileTracks? = { FileTracks(video = true, audio = true) }
+    var recognise: (File) -> MediaFile? = { MediaFile("video/mp4", video = true, audio = true) }
+    var segment: (File, ByteArray?) -> MediaFile? = { _, _ -> MediaFile("video/mp2t", video = true, audio = true) }
+    var decodable: (String?) -> Boolean = { true }
     var answer: suspend (url: String) -> Unit = {}
 
     open suspend fun answered(url: String) {
@@ -49,9 +53,16 @@ open class FakeSeriesTransport(
         return FetchedText(url, body)
     }
 
-    override fun playlist(text: String, baseUrl: String): HlsPlaylist? = playlists[text]
+    override fun playlist(text: String, baseUrl: String, parent: FetchedText?): HlsPlaylist? = playlists[text]
 
-    override fun tracks(file: File): FileTracks? = tracks.invoke(file)
+    override fun recognise(file: File): MediaFile? = recognise.invoke(file)
+
+    override fun segment(file: File, init: ByteArray?): MediaFile? = segment.invoke(file, init)
+
+    override fun subtitle(bytes: ByteArray, vararg locations: String): String? =
+        if (bytes.isEmpty()) null else sniffedSubtitleMimeType(bytes) ?: locations.firstNotNullOfOrNull(::subtitleMimeType)
+
+    override fun decodable(codecs: String?): Boolean = decodable.invoke(codecs)
 
     override fun freeBytes(): Long = free
 

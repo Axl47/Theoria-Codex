@@ -369,13 +369,12 @@ class SeriesDownloads(
         val owner = seriesOfflineOwner(chapter.series)
         if (removals.withLock { store.retain(PostId(chapter.series.source, entry.address), owner) } != null) return
         val source = this.source(chapter.series.source) ?: throw SourceOff()
-        requireSpace(transport)
         val cover = covers.address(series)
         val progress: suspend (Float?) -> Unit = { fraction ->
             fetching.value = chapter to fraction
             onProgress(fraction)
         }
-        val pages = when (val media = attempts { source.media(entry) }) {
+        val pages = when (val media = attempts { requireSpace(transport); source.media(entry) }) {
             is EntryMedia.Pages -> media.pages
             is EntryMedia.Streams -> return episodes.save(
                 EpisodeDownloads.Request(
@@ -384,8 +383,7 @@ class SeriesDownloads(
                     quality = downloadQuality(),
                     metered = metered(),
                     resolve = {
-                        requireSpace(transport)
-                        when (val again = attempts { source.media(entry) }) {
+                        when (val again = attempts { requireSpace(transport); source.media(entry) }) {
                             is EntryMedia.Streams -> again.streams
                             is EntryMedia.Pages -> throw ChapterUnavailable("The entry is no longer an episode")
                         }
