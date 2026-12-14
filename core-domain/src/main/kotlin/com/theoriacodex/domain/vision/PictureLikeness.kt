@@ -23,6 +23,8 @@ sealed interface LikenessSearch {
 interface PictureLikeness {
     val ready: StateFlow<Boolean>
 
+    val revision: StateFlow<Long>
+
     suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId> = emptySet()): LikenessSearch
 
     suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?): List<LibraryCopy>
@@ -35,6 +37,8 @@ interface PictureLikeness {
 
     object None : PictureLikeness {
         override val ready: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
+
+        override val revision: StateFlow<Long> = MutableStateFlow(0L).asStateFlow()
 
         override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
 
