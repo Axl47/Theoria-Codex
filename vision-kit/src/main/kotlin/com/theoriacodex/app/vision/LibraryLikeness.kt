@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 class LibraryLikeness(
     private val signatures: LibrarySignatures,
     override val ready: StateFlow<Boolean>,
+    override val revision: StateFlow<Long>,
     private val modelId: () -> String,
     private val remembered: (PostId) -> PictureResult?,
     private val analyze: suspend (Post) -> PictureResult,
