@@ -81,6 +81,8 @@
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
+- Videos whose file leaves their length unknown or damaged no longer show a made-up duration, such as 49 days.
+- Some WebM videos that showed no duration now show it.
 
 ## [2.3.0] - 2026-12-05
 
