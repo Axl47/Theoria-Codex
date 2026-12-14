@@ -21,10 +21,18 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-data class LibraryTransfersStatus(val active: Boolean, val remaining: Int, val hasContent: Boolean)
+enum class LibraryTransfersPresence { ACTIVE, IDLE, HIDDEN }
+
+data class LibraryTransfersStatus(val active: Boolean, val remaining: Int, val hasContent: Boolean) {
+    val presence: LibraryTransfersPresence
+        get() = when {
+            active -> LibraryTransfersPresence.ACTIVE
+            hasContent -> LibraryTransfersPresence.IDLE
+            else -> LibraryTransfersPresence.HIDDEN
+        }
+}
 
 fun libraryTransfersStatus(offline: OfflineStorageUiState, batches: List<PostDownloadBatch>): LibraryTransfersStatus {
     val runningJobs = offline.owners.mapNotNull { owner -> owner.job?.takeIf { it.isRunning } }
@@ -39,8 +47,8 @@ fun libraryTransfersStatus(offline: OfflineStorageUiState, batches: List<PostDow
 
 @Composable
 fun LibraryTransfersButton(status: LibraryTransfersStatus, onClick: () -> Unit) {
-    when {
-        status.active -> Surface(
+    when (status.presence) {
+        LibraryTransfersPresence.ACTIVE -> Surface(
             onClick = onClick,
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -59,13 +67,15 @@ fun LibraryTransfersButton(status: LibraryTransfersStatus, onClick: () -> Unit) 
                 if (status.remaining > 0) Text("${status.remaining} left", style = MaterialTheme.typography.labelLarge)
             }
         }
-        status.hasContent -> IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = TRANSFERS_LABEL }) {
-            Icon(Icons.Default.Download, contentDescription = null)
+        LibraryTransfersPresence.IDLE -> IconButton(onClick = onClick) {
+            Icon(Icons.Default.Download, contentDescription = TRANSFERS_LABEL)
         }
+        LibraryTransfersPresence.HIDDEN -> Unit
     }
 }
 
 private fun transfersDescription(remaining: Int) =
-    if (remaining > 0) "$TRANSFERS_LABEL, $remaining left" else "$TRANSFERS_LABEL, saving"
+    if (remaining > 0) "$PROGRESS_LABEL, $remaining left" else "$PROGRESS_LABEL, saving"
 
-private const val TRANSFERS_LABEL = "Offline and downloads"
+internal const val TRANSFERS_LABEL = "Transfers"
+private const val PROGRESS_LABEL = "Offline and downloads"

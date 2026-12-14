@@ -3,6 +3,8 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import kotlinx.coroutines.flow.flowOf
 import com.theoriacodex.app.library.LibrarySectionHeader
+import com.theoriacodex.app.media.LibraryTransfersButton
+import com.theoriacodex.app.media.LibraryTransfersPresence
 import com.theoriacodex.app.ui.undo.SurfaceLeaveEffect
 import com.theoriacodex.app.ui.undo.UndoLeaveEffect
 import androidx.compose.runtime.getValue
@@ -10,11 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
@@ -25,13 +27,11 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Recommend
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.components.ActionMenuDetailText
 import com.theoriacodex.app.ui.components.ActionMenuDivider
@@ -50,6 +50,7 @@ internal fun CodexListContent(
     state: CodexListUiState,
     actions: CodexListActions,
     header: LibrarySectionHeader,
+    transfers: CodexListTransfers?,
 ) {
     Column(
         modifier = Modifier
@@ -57,7 +58,7 @@ internal fun CodexListContent(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        header { CodexListHeaderActions(presentation, state, actions) }
+        header { CodexListHeaderActions(presentation, state, actions, transfers) }
         UndoLeaveEffect(CodexUndoAnchors.LIBRARY_SCOPE)
         SurfaceLeaveEffect(onLeave = actions.leaveLibrary)
 
@@ -70,10 +71,19 @@ private fun CodexListHeaderActions(
     presentation: CodexListPresentation,
     state: CodexListUiState,
     actions: CodexListActions,
+    transfers: CodexListTransfers?,
 ) {
     CodexSearchChip("Search Library", onClick = { actions.searchLibrary?.invoke() }, enabled = actions.searchLibrary != null)
-    CodexLibrarySortMenu(presentation.librarySort, actions.setLibrarySort)
-    CodexActionIcon(Icons.Default.Add, "Create Codex") { state.showCreateDialog = true }
+    val status = transfers?.status?.value
+    if (status?.presence == LibraryTransfersPresence.ACTIVE) {
+        Box(Modifier.padding(start = 8.dp)) { LibraryTransfersButton(status, transfers.open) }
+    }
+    CodexLibraryActionsMenu(
+        sort = presentation.librarySort,
+        onSortChange = actions.setLibrarySort,
+        onNewCodex = { state.showCreateDialog = true },
+        onOpenTransfers = transfers?.open?.takeIf { status?.presence == LibraryTransfersPresence.IDLE },
+    )
 }
 
 @Composable
@@ -274,17 +284,5 @@ private fun CodexActionRows(
     ) {
         close()
         if (isLikesCodex) state.deleteTarget = codex else actions.deleteCodex(codex.codexId)
-    }
-}
-
-@Composable
-private fun CodexActionIcon(
-    icon: ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    IconButton(enabled = enabled, onClick = onClick) {
-        Icon(icon, contentDescription = description)
     }
 }

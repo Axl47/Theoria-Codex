@@ -3,8 +3,6 @@
 package com.theoriacodex.app.viewer
 
 import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.ByteArrayDataSource
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.NoOpCacheEvictor
@@ -65,7 +63,7 @@ class VideoCacheCopyTest {
     }
 
     private fun cacheVideo(length: Long?) {
-        val upstream = videoCacheDataSourceFactory(cache, DataSource.Factory { ByteArrayDataSource(payload) })
+        val upstream = videoCacheDataSourceFactory(cache, FakeVideoOrigin(payload))
         val spec = DataSpec.Builder().setUri("https://example.test/video.mp4").setKey(KEY)
             .apply { if (length != null) setLength(length) }.build()
         CacheWriter(upstream.createDataSource(), spec, null, null).cache()

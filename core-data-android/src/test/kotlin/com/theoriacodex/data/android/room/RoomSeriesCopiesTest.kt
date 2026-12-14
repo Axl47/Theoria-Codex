@@ -56,7 +56,7 @@ class RoomSeriesCopiesTest {
         repository.recordProgress(id, "/c/1", position = 9, length = 9)
         repository.recordProgress(id, "/c/2a", position = 9, length = 9)
 
-        assertEquals("/d/2", repository.observeResumable().first()?.entry?.entry?.address)
+        assertEquals("/d/2", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
     }
 
     @Test
@@ -103,7 +103,7 @@ class RoomSeriesCopiesTest {
             repository.storeEntries(finished, copies.drop(1))
         }
 
-        assertEquals("/o/2", repository.observeResumable().first()?.entry?.entry?.address)
+        assertEquals("/o/2", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
     }
 
     private val copies = listOf(

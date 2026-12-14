@@ -49,8 +49,12 @@ internal fun SettingsScreenDestination(shell: TheoriaShell) {
     )
 }
 
-internal fun TheoriaShell.openSettings(page: SettingsPage = SettingsPage.HOME, sheet: SettingsSheet? = null) {
-    owners.settings.onAction(SettingsAction.OpenPage(page, sheet))
+internal fun TheoriaShell.openSettings(
+    page: SettingsPage = SettingsPage.HOME,
+    sheet: SettingsSheet? = null,
+    initialSearch: String? = null,
+) {
+    owners.settings.onAction(SettingsAction.OpenPage(page, sheet, initialSearch = initialSearch))
     showSettingsRoute()
 }
 

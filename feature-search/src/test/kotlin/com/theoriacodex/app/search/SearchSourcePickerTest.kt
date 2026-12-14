@@ -10,9 +10,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -20,7 +23,6 @@ import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,6 +51,7 @@ class SearchSourcePickerTest {
                     sources = listOf(SourceKey.PIXIV, SourceKey.GELBOORU),
                     unifiedSources = emptySet(),
                     onModeSelected = { clicked += it },
+                    onSourcesSelected = {},
                     onTemporarySourceToggled = { source ->
                         toggled += source
                         scope = SearchSourceScope.fromSources(scope.explicitSources - source)
@@ -64,8 +67,8 @@ class SearchSourcePickerTest {
         val gelbooru = composeRule.onNodeWithContentDescription("Gelbooru")
         pixiv.assertIsSelected()
         gelbooru.assertIsSelected()
-        unified.assertDoesNotExist()
-        assertCombinedOwner(pixiv, hasLongClick = true)
+        unified.assertIsNotSelected()
+        assertHoldShortcut(pixiv)
 
         pixiv.performTouchInput {
             down(center)
@@ -83,9 +86,8 @@ class SearchSourcePickerTest {
             assertEquals(listOf(QueryMode.Source(SourceKey.PIXIV)), clicked)
             assertEquals(listOf(SourceKey.GELBOORU), toggled)
         }
-        pixiv.assertDoesNotExist()
+        pixiv.assertIsSelected()
         gelbooru.assertIsNotSelected()
-        unified.assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Search source: Pixiv").assertExists()
     }
 
@@ -102,19 +104,20 @@ class SearchSourcePickerTest {
                     ),
                     unifiedSources = setOf(SourceKey.PIXIV, SourceKey.RULE34XXX),
                     onModeSelected = { clicked += it },
+                    onSourcesSelected = {},
                     onTemporarySourceToggled = {},
                 )
             }
         }
         composeRule.onNodeWithContentDescription("Search source: Unified, 2 sources").performClick()
-        composeRule.onNodeWithContentDescription("Unified").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Unified").assertIsSelected()
         composeRule.onNodeWithContentDescription("Pixiv").assertIsSelected()
         composeRule.onNodeWithContentDescription("Iwara").assertIsNotSelected()
         composeRule.onNodeWithContentDescription("R34").assertIsSelected().performClick()
         composeRule.onNodeWithContentDescription("Pixiv").assertDoesNotExist()
         composeRule.onNodeWithContentDescription(SourceKey.RULE34XXX.displayName()).assertIsSelected()
         composeRule.onNodeWithContentDescription(SourceKey.RULE34PAHEAL.displayName()).assertIsNotSelected()
-        composeRule.onNodeWithContentDescription("Back to sources").performClick()
+        composeRule.onNodeWithText("Back to sources").performClick()
         composeRule.onNodeWithContentDescription("R34").performClick()
         composeRule.onNodeWithContentDescription(SourceKey.RULE34VIDEO.displayName()).performClick()
         composeRule.runOnIdle { assertEquals(listOf(QueryMode.Source(SourceKey.RULE34VIDEO)), clicked) }
@@ -130,25 +133,68 @@ class SearchSourcePickerTest {
                     sources = listOf(SourceKey.PIXIV, SourceKey.GELBOORU),
                     unifiedSources = setOf(SourceKey.PIXIV, SourceKey.GELBOORU),
                     onModeSelected = {},
+                    onSourcesSelected = {},
                     onTemporarySourceToggled = {},
                     onOpenSourceMix = { opened++ },
                 )
             }
         }
         composeRule.onNodeWithContentDescription("Search source: Unified, 2 sources").performClick()
-        composeRule.onNodeWithContentDescription("Source mix").performClick()
+        composeRule.onNodeWithText("Source mix").performClick()
         composeRule.onNodeWithContentDescription("Pixiv").assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(1, opened) }
     }
 
-    private fun assertCombinedOwner(node: SemanticsNodeInteraction, hasLongClick: Boolean) {
-        val config = node.fetchSemanticsNode().config
-        assertEquals(Role.Checkbox, config[SemanticsProperties.Role])
-        assertTrue(config.contains(SemanticsActions.OnClick))
-        if (hasLongClick) {
-            assertTrue(config.contains(SemanticsActions.OnLongClick))
-        } else {
-            assertFalse(config.contains(SemanticsActions.OnLongClick))
+    @Test
+    fun selectingSeveralSourcesAppliesOnlyWhenConfirmed() {
+        var scope by mutableStateOf<SearchSourceScope>(SearchSourceScope.Single(SourceKey.PIXIV))
+        val modes = mutableListOf<QueryMode>()
+        val toggled = mutableListOf<SourceKey>()
+        composeRule.setContent {
+            MaterialTheme {
+                SearchSourcePicker(
+                    draftSourceScope = scope,
+                    sources = listOf(SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.IWARA),
+                    unifiedSources = emptySet(),
+                    onModeSelected = { modes += it },
+                    onSourcesSelected = { scope = SearchSourceScope.fromSources(it) },
+                    onTemporarySourceToggled = { toggled += it },
+                )
+            }
         }
+        val gelbooru = composeRule.onNodeWithContentDescription("Gelbooru")
+
+        composeRule.onNodeWithContentDescription("Search source: Pixiv").performClick()
+        composeRule.onNodeWithText("Select several").performClick()
+        composeRule.onNodeWithContentDescription("Unified").assertDoesNotExist()
+        gelbooru.assertIsOff().performClick().assertIsOn()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.runOnIdle { assertEquals(emptyList<SourceKey>(), toggled) }
+
+        composeRule.onNodeWithText("Select several").performClick()
+        gelbooru.assertIsOff().performClick()
+        composeRule.onNodeWithContentDescription("Pixiv").performClick()
+        composeRule.onNodeWithContentDescription("Iwara").performClick()
+        composeRule.onNodeWithText("Use 2 sources").performClick()
+        composeRule.runOnIdle {
+            assertEquals(setOf(SourceKey.GELBOORU, SourceKey.IWARA), scope.explicitSources.toSet())
+            assertEquals(emptyList<QueryMode>(), modes)
+        }
+
+        composeRule.onNodeWithContentDescription("Search source: Unified, 2 sources").performClick()
+        composeRule.onNodeWithText("Select several").performClick()
+        gelbooru.performClick()
+        composeRule.onNodeWithText("Use 1 source").performClick()
+        composeRule.runOnIdle {
+            assertEquals(SearchSourceScope.Single(SourceKey.IWARA), scope)
+            assertEquals(emptyList<QueryMode>(), modes)
+        }
+    }
+
+    private fun assertHoldShortcut(node: SemanticsNodeInteraction) {
+        val config = node.fetchSemanticsNode().config
+        assertEquals(Role.Button, config[SemanticsProperties.Role])
+        assertTrue(config.contains(SemanticsActions.OnClick))
+        assertEquals("Add or remove Pixiv from Unified search", config[SemanticsActions.OnLongClick].label)
     }
 }

@@ -5,11 +5,12 @@ package com.theoriacodex.app.viewer
 import android.os.Handler
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.theoriacodex.app.diagnostics.MediaStartListener
 
 internal const val VIEWER_EPISODE_HANDOFF_MS = 2_000L
 
 internal class ViewerEpisodeHandoff(
-    private val bind: (VideoPlaybackRequest) -> BoundVideoPlaybackRequest,
+    private val infrastructure: VideoPlaybackInfrastructure,
     private val handler: Handler,
     private val release: (VideoPlayerLease) -> Unit,
 ) {
@@ -34,7 +35,7 @@ internal class ViewerEpisodeHandoff(
         current?.let { forget(lease) }
         if (next == null) return
         val player = lease.player
-        val bound = bind(next)
+        val bound = infrastructure.bind(next, transfers = MediaStartListener.of(player)?.queueTransfers(), viewerLease = lease)
         player.addMediaSource(bound.mediaSourceFactory.createMediaSource(bound.mediaItem))
         player.pauseAtEndOfMediaItems = true
         queued[lease] = Queued(next).also(player::addListener)

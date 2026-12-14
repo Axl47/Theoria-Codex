@@ -49,7 +49,7 @@ class ForYouDeckWiring(
 
 data class ForYouEnvironment(
     val settings: AppSettings,
-    val selectedSource: SourceKey?,
+    val selectedSources: Set<SourceKey>,
     val sortMode: SortMode,
     val media: ForYouMedia,
     val grid: Boolean,
@@ -70,7 +70,7 @@ data class ForYouDeckUiState(
     val profiles: List<RecommendationProfile> = emptyList(),
     val activeProfileId: String = "",
     val availableSources: List<SourceKey> = emptyList(),
-    val selectedSource: SourceKey? = null,
+    val selectedSources: Set<SourceKey> = emptySet(),
     val lanes: List<ForYouLaneChoice> = emptyList(),
     val failures: List<SourceRunStatus> = emptyList(),
     val mix: ForYouMixState = ForYouMixState.Dealing,
@@ -116,7 +116,7 @@ class ForYouLevel internal constructor(
 internal data class MixInputs(
     val profileId: String,
     val sources: List<SourceKey>,
-    val source: SourceKey?,
+    val selected: Set<SourceKey>,
     val sort: SortMode,
     val media: ForYouMedia,
 )

@@ -23,6 +23,12 @@ class VideoHttpDataSourceTest {
 
     @After fun stopOrigin() = origin.close()
 
+    @Test fun `interrupting before or after callback delivery closes each unclaimed response (ADR 0270)`() {
+        val opens = InterruptedVideoOpens()
+        opens.interrupt(origin.url, publishFirst = true)
+        StalledOrigin().use { opens.interrupt(it.url, publishFirst = false) }
+    }
+
     @Test fun `closing a half-read response drops its connection without waiting to drain it`() {
         val source = AbandoningHttpDataSourceFactory(videoHttpClient()).createDataSource()
         source.open(DataSpec(Uri.parse(origin.url)))

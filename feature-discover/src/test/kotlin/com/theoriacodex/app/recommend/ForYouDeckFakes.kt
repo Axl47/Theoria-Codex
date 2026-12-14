@@ -265,4 +265,4 @@ internal fun deckEnvironment(
     kept: Set<PostId> = emptySet(),
     creatorBrowsingSources: Set<SourceKey> = emptySet(),
     media: ForYouMedia = ForYouMedia.Any,
-) = ForYouEnvironment(settings, selectedSource = null, SortMode.NEWEST, media, grid, kept, creatorBrowsingSources)
+) = ForYouEnvironment(settings, selectedSources = emptySet(), SortMode.NEWEST, media, grid, kept, creatorBrowsingSources)

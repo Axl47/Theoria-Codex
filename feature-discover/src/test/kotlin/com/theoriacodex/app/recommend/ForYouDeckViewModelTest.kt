@@ -261,10 +261,32 @@ class ForYouDeckViewModelTest {
         assertNotEquals(post.id, owner.current.id)
     }
 
-    @Test fun `a selected source that can no longer run reads as every source`() {
-        val owner = owner(deckEnvironment().copy(selectedSource = SourceKey.PIXIV))
-        assertNull(owner.state.value.selectedSource)
-        assertEquals(4, owner.posts.size)
+    @Test fun `selected sources that can no longer run leave the rest, then read as every source`() {
+        engine.sources = listOf(DECK_SOURCE, SourceKey.PIXIV)
+        val chosen = deckEnvironment().copy(selectedSources = setOf(DECK_SOURCE, SourceKey.IWARA))
+        val owner = owner(chosen)
+        assertEquals(setOf(DECK_SOURCE), owner.state.value.selectedSources)
+
+        engine.sources = listOf(SourceKey.PIXIV)
+        owner.synchronize(chosen)
+
+        assertEquals(emptySet<SourceKey>(), owner.state.value.selectedSources)
+        assertEquals(emptySet<SourceKey>(), engine.planned.last().selectedSources)
+    }
+
+    @Test fun `changing the selected sources deals a new Mix without the other selection's cards`() {
+        engine.sources = listOf(DECK_SOURCE, SourceKey.PIXIV)
+        val owner = owner()
+        val mix = owner.top.id
+        assertTrue(owner.posts.isNotEmpty())
+        val gate = CompletableDeferred<Unit>().also { engine.planGate = it }
+
+        owner.synchronize(deckEnvironment().copy(selectedSources = setOf(SourceKey.PIXIV)))
+
+        assertNotEquals(mix, owner.top.id)
+        assertEquals(emptyList<Post>(), owner.posts)
+        gate.complete(Unit)
+        assertEquals(setOf(SourceKey.PIXIV), engine.planned.last().selectedSources)
     }
 
     @Test fun `a lane cooled by skips reads as cooled until its lanes are warmed (ADR 0070)`() {

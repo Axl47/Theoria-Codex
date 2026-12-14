@@ -141,7 +141,7 @@ internal fun siteStatusSummary(site: CustomSiteSummary): String = buildList {
 }.joinToString(" · ")
 
 fun customSitesSummary(sites: List<CustomSiteSummary>): String {
-    if (sites.isEmpty()) return "Add a booru by its address"
+    if (sites.isEmpty()) return ""
     val count = "${sites.size} added"
     val needingKeys = sites.count { it.availability == CustomSiteAvailability.NEEDS_CREDENTIALS }
     return if (needingKeys == 0) count else "$count · $needingKeys need an API key"

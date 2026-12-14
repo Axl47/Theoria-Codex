@@ -48,6 +48,7 @@ class StatsTopPostJourneyTest : AppJourneyFixture() {
         }
         launch()
         openSettings()
+        activate(compose.onNodeWithText("Your stats"))
         activate(compose.onNodeWithText("Share my stats"))
         waitFor("share sheet shows 1 open") { compose.onNodeWithText("1 opens", substring = true).isDisplayed() }
         compose.onNodeWithText("Share file").assertIsEnabled()

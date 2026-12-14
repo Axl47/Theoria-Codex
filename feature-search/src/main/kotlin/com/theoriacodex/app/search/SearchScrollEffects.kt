@@ -4,6 +4,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -33,7 +35,6 @@ internal fun SearchScrollRestorationEffect(
     onAction: (SearchAction) -> Unit,
     visibilityReady: Boolean = true,
 ) {
-    val currentProjection by rememberUpdatedState(projection)
     val restoration = state.restoration as? SearchRestorationUiState.Restored
     val currentRestoration by rememberUpdatedState(restoration)
     val dispatch by rememberUpdatedState(onAction)
@@ -45,16 +46,28 @@ internal fun SearchScrollRestorationEffect(
             currentRestoration?.let { supersedeScrollRequest(it, dispatch) }
         }
     }
-    val canRestore =
-        state.scrollStep(visibilityReady, projection.entries.size, gridWasShowingPosts = false) != ScrollStep.Wait
-    LaunchedEffect(restoration?.scrollRequestId, canRestore, projection.entries.size) {
-        val activeProjection = currentProjection
-        when (val step = state.scrollStep(visibilityReady, activeProjection.entries.size, gridWasShowingPosts)) {
+    val step = state.scrollStep(visibilityReady, projection.entries.size, gridWasShowingPosts)
+    val jump = step as? ScrollStep.Jump
+    val index = jump?.let { projection.gridIndexForCanonicalIndex(it.anchorIndex) }
+    val beforeLayout = remember(step, projection.entries.size) {
+        Snapshot.withoutReadObservation { gridState.layoutInfo.visibleItemsInfo.isEmpty() }
+    }
+    if (jump != null && beforeLayout) {
+        DisposableEffect(gridState, jump, index) {
+            gridState.requestScrollToItem(requireNotNull(index), jump.offsetPx)
+            onDispose {}
+        }
+    }
+    LaunchedEffect(step, projection.entries.size, index) {
+        when (step) {
             ScrollStep.Wait -> Unit
             is ScrollStep.Finish -> dispatch(SearchAction.ScrollRestorationApplied(step.requestId))
             is ScrollStep.Jump -> {
-                val index = activeProjection.gridIndexForCanonicalIndex(step.anchorIndex)
-                gridState.scrollToItem(index, step.offsetPx)
+                if (beforeLayout) {
+                    snapshotFlow { gridState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+                } else {
+                    gridState.scrollToItem(requireNotNull(index), step.offsetPx)
+                }
                 val reached = gridState.firstVisibleItemIndex == index &&
                     gridState.firstVisibleItemScrollOffset == step.offsetPx
                 val after = state.scrollStepAfterJump(reached, gridState.canScrollForward)

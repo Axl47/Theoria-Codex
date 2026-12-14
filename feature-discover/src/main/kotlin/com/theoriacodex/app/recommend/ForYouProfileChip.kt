@@ -3,9 +3,7 @@ package com.theoriacodex.app.recommend
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -16,10 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.ui.components.DropdownChip
 import com.theoriacodex.data.repository.RecommendationProfile
 
 @Composable
@@ -32,12 +29,9 @@ internal fun ForYouProfileChip(
     var expanded by remember { mutableStateOf(false) }
     val active = profiles.firstOrNull { it.profileId == activeProfileId } ?: return
     Box {
-        AssistChip(
-            onClick = { expanded = true },
-            label = { Text(active.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
-            modifier = Modifier.widthIn(max = 160.dp).semantics { onClick(label = "Switch profile", action = null) },
-        )
+        DropdownChip(onClick = { expanded = true }, onClickLabel = "Switch profile", modifier = Modifier.widthIn(max = 160.dp)) {
+            Text(active.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             profiles.forEach { profile ->
                 DropdownMenuItem(

@@ -91,6 +91,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
 
     testFixturesImplementation(libs.junit)
+    testFixturesImplementation(libs.androidx.media3.datasource.okhttp)
+    testFixturesImplementation(libs.kotlinx.coroutines.core)
     // The Compose compiler plugin also runs on test fixtures and refuses a classpath without the runtime.
     testFixturesImplementation(platform(libs.androidx.compose.bom))
     testFixturesImplementation(libs.androidx.compose.ui)

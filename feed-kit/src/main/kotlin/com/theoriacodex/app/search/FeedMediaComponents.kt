@@ -35,18 +35,18 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.theoriacodex.app.diagnostics.noteMediaSource
 import com.theoriacodex.app.media.MediaRequestFactory
-import com.theoriacodex.app.media.feedPreviewLocation
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.diagnostics.noteMediaDemand
-import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.FirstFrameTraceGate
 import com.theoriacodex.app.viewer.MediaTraceSections
+import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.VideoPlayerLease
 import com.theoriacodex.app.viewer.FeedPreviewPlayerPool
 import com.theoriacodex.app.viewer.PreviewPresentationTrace
 import com.theoriacodex.app.viewer.createTexturePlayerView
+import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.app.viewer.playbackDiagnosticsSemantics
 import com.theoriacodex.app.viewer.traceMediaSection
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
@@ -65,6 +65,7 @@ internal fun SearchVideoPreview(
     isActive: Boolean,
     keepLeaseWhileInactive: Boolean,
     modifier: Modifier = Modifier,
+    resolvedPlayback: VideoPlaybackRequest? = null,
     autoplayProbe: FeedAutoplayProbe? = null,
     cardActivation: FeedVideoActivation? = null,
     previewModel: Any? = null,
@@ -72,19 +73,22 @@ internal fun SearchVideoPreview(
     onDurationKnown: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val location = remember(media) { media.feedPreviewLocation(context.isMediaNetworkMetered()) }
-    if (location.isNullOrBlank()) {
+    val fallbackPlayback = remember(media, sourceKey, resolvedPlayback == null) {
+        if (resolvedPlayback == null) media.feedPreviewPlayback(sourceKey, context.isMediaNetworkMetered()) else null
+    }
+    val playback = resolvedPlayback ?: fallbackPlayback
+    if (playback == null) {
         onPlaybackError()
         return
     }
 
-    val activation = remember(location, sourceKey, cardActivation) { cardActivation ?: FeedVideoActivation() }
+    val activation = remember(playback, sourceKey, cardActivation) { cardActivation ?: FeedVideoActivation() }
     DisposableEffect(activation) { onDispose { activation.end() } }
     val gate = rememberFeedCardGate()
-    val leaseHandle = remember(location, sourceKey) { FeedVideoLeaseHandle() }
+    val leaseHandle = remember(playback, sourceKey) { FeedVideoLeaseHandle() }
     val leaseWanted = rememberFeedVideoLeaseWanted(
         handle = leaseHandle,
-        location = location,
+        playback = playback,
         sourceKey = sourceKey,
         isActive = isActive,
         keepLeaseWhileInactive = keepLeaseWhileInactive,
@@ -103,7 +107,7 @@ internal fun SearchVideoPreview(
 
     val playerState = rememberFeedPreviewPlayerState(
         mediaKey = ViewerMediaKey(postId, mediaIndex),
-        location = location,
+        playback = playback,
         sourceKey = sourceKey,
         isActive = isActive,
         activation = activation,
@@ -130,7 +134,7 @@ private class FeedVideoLeaseHandle {
 @Composable
 private fun rememberFeedVideoLeaseWanted(
     handle: FeedVideoLeaseHandle,
-    location: String,
+    playback: VideoPlaybackRequest,
     sourceKey: SourceKey,
     isActive: Boolean,
     keepLeaseWhileInactive: Boolean,
@@ -142,7 +146,7 @@ private fun rememberFeedVideoLeaseWanted(
         keepLeaseWhileInactive -> handle.shouldLease
         else -> false
     }
-    LaunchedEffect(location, sourceKey, isActive, keepLeaseWhileInactive) {
+    LaunchedEffect(playback, sourceKey, isActive, keepLeaseWhileInactive) {
         if (!isActive) {
             if (!wanted) {
                 handle.shouldLease = false
@@ -182,7 +186,7 @@ private fun UnpreparedSearchVideoPreview(
 @Composable
 private fun rememberFeedPreviewPlayerState(
     mediaKey: ViewerMediaKey,
-    location: String,
+    playback: VideoPlaybackRequest,
     sourceKey: SourceKey,
     isActive: Boolean,
     activation: FeedVideoActivation,
@@ -193,19 +197,24 @@ private fun rememberFeedPreviewPlayerState(
     onDurationKnown: (Long) -> Unit,
 ): FeedPreviewPlayerState {
     val context = LocalContext.current
-    val state = remember(mediaKey, location, sourceKey) { FeedPreviewPlayerState(activation.presentation) }
+    val state = remember(mediaKey, playback, sourceKey) { FeedPreviewPlayerState(activation.presentation) }
     val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
     val latestOnDurationKnown by rememberUpdatedState(onDurationKnown)
     val latestIsActive by rememberUpdatedState(isActive)
 
-    DisposableEffect(mediaKey, location, sourceKey) {
+    DisposableEffect(mediaKey, playback, sourceKey) {
         state.reset()
         leaseHandle.shouldLease = true
         activation.begin()
         val infrastructure = context.videoPlaybackInfrastructure()
         val pool = infrastructure.feedPreviewPlayerPool
         val lease = traceMediaSection(MediaTraceSections.PREVIEW_PREPARE) {
-            pool.acquire(location = location, headers = sourceKey.requestHeaders(), paced = gate.pacesPlayerStart)
+            pool.acquire(
+                location = playback.location,
+                headers = playback.headers,
+                paced = gate.pacesPlayerStart,
+                mime = playback.mime,
+            )
         }
         val player = lease.player
         player.noteMediaSource(sourceKey.id)
