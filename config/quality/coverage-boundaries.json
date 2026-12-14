@@ -65,6 +65,7 @@
     "*/src/main/**/viewer/ViewerGifPlayer.kt",
     "*/src/main/**/viewer/ViewerAnimatedWebPPlayer.kt",
     "*/src/main/**/viewer/ViewerVideoPlayer.kt",
+    "*/src/main/**/viewer/ViewerVideoSubtitles.kt",
     "*/src/main/**/viewer/ViewerImageRenderer.kt",
     "*/src/main/**/viewer/ViewerMediaContent.kt",
     "*/src/main/**/viewer/ViewerMediaOverview.kt",

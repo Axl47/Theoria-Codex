@@ -20,7 +20,9 @@ Viewer video pages sit on a pooled ExoPlayer, an Android PlayerView and Picture-
 Metered checks and cache decisions are cheap and stable per page; episodes and adaptive streams start loading only when selected. Any new preloading must go through `readsAheadFreely` rather than a list of sources.
 
 ## Applies to
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoPlayer`, `ViewerVideoContent`, `ViewerVideoState.updateProgress`, `ViewerVideoSystemBindings`, `bindViewerSubtitleOverlay`, `attachViewerSubtitleView`, `sanitizeViewerSubtitleCue`, `captureResumeFrame`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoPlayer`, `ViewerVideoContent`, `ViewerVideoSystemBindings`, `captureResumeFrame`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayback.kt`: `ViewerVideoState.updateProgress`, `sanitizeViewerSubtitleCue`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoSubtitles.kt`: `bindViewerSubtitleOverlay`, `attachViewerSubtitleView`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPositions.kt`: `ViewerVideoPositions`, `ViewerVideoPositions.captureLeaving`, `ViewerVideoPositions.grabFrame`, `ViewerResumeFrame`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSwipeController.kt`: `ViewerSwipeController.loadTarget`, `ViewerSwipeController.settleTo`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/MediaTimelineBar.kt`: `ViewerPendingTimeline`
