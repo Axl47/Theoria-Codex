@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import pathlib
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -183,7 +184,7 @@ class ChangedCoverageTest(unittest.TestCase):
             "    ): Thing?\n}\n\ninternal const val LIMIT = 12\nconst val NAME = \"a = b\"\nconst val QUOTE = '\"'\n"
             "typealias Id = String\n"
         )
-        self.assertTrue(coverage._declares_only(declarations))
+        self.assertTrue(coverage._declares_only(pathlib.PurePosixPath("Owner.kt"), declarations))
         for code in (
             "class Stamp : java.util.Date(System.currentTimeMillis())",
             "object Registry",
@@ -199,7 +200,7 @@ class ChangedCoverageTest(unittest.TestCase):
             "init { start() }",
         ):
             with self.subTest(code=code):
-                self.assertFalse(coverage._declares_only("package a.b\n\n" + code + "\n"))
+                self.assertFalse(coverage._declares_only(pathlib.PurePosixPath("Owner.kt"), "package a.b\n\n" + code + "\n"))
 
     def test_file_with_code_missing_from_a_reported_module_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -232,6 +233,128 @@ class ChangedCoverageTest(unittest.TestCase):
                     report={("com/example", "Covered.kt"): {3: True}},
                     included_paths=["*/src/main/**"],
                 )
+
+    def test_java_dao_interface_missing_from_a_reported_module_has_no_executable_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo = pathlib.Path(temporary_directory)
+            dao = pathlib.PurePosixPath("core-data-android/src/main/java/com/example/PostDao.java")
+            self._write_java(repo, self.COVERED_JAVA, "package com.example;\n\nfinal class Covered {}\n")
+            self._write_java(repo, dao, self.DAO_JAVA.format(members=""))
+
+            result = coverage.calculate_changed_coverage(
+                repo=repo,
+                changed={dao: {9, 10}},
+                report={("com/example", "Covered.java"): {3: True}},
+                included_modules=frozenset({"core-data-android"}),
+            )
+
+        self.assertEqual(2, result.changed_production_lines)
+        self.assertEqual(0, result.executable_lines)
+
+    def test_java_file_with_code_missing_from_a_reported_module_fails_closed(self) -> None:
+        dao_with = {
+            "default method": "    default int total() {\n        return 0;\n    }\n",
+            "static method": "    static PostDao create() {\n        return null;\n    }\n",
+            "static initializer": "    static final long STARTED = System.nanoTime();\n",
+            "nested row class": "    final class Row {\n        public Row(long id) {}\n    }\n",
+        }
+        sources = {name: self.DAO_JAVA.format(members=members) for name, members in dao_with.items()}
+        sources["abstract class"] = (
+            "package com.example;\n\n@Dao\npublic abstract class PostDao {\n"
+            "    @Query(\"SELECT COUNT(*) FROM posts\")\n    public abstract int count();\n}\n"
+        )
+        for name, source in sources.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary_directory:
+                repo = pathlib.Path(temporary_directory)
+                dao = pathlib.PurePosixPath("core-data-android/src/main/java/com/example/PostDao.java")
+                self._write_java(repo, self.COVERED_JAVA, "package com.example;\n\nfinal class Covered {}\n")
+                self._write_java(repo, dao, source)
+
+                with self.assertRaisesRegex(coverage.CoverageCheckError, "no source entry .*PostDao.java"):
+                    coverage.calculate_changed_coverage(
+                        repo=repo,
+                        changed={dao: {4}},
+                        report={("com/example", "Covered.java"): {3: True}},
+                        included_modules=frozenset({"core-data-android"}),
+                    )
+
+    def test_changed_java_lines_are_gated_by_the_report(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo = pathlib.Path(temporary_directory)
+            source_path = pathlib.PurePosixPath("core-data-android/src/main/java/com/example/Migrations.java")
+            self._write_java(
+                repo,
+                source_path,
+                "package com.example;\n\nfinal class Migrations {\n    static void up(Database database) {\n"
+                "        database.execSQL(\"ALTER TABLE posts ADD COLUMN a\");\n"
+                "        database.execSQL(\"ALTER TABLE posts ADD COLUMN b\");\n    }\n}\n",
+            )
+            xml_path = repo / "coverage.xml"
+            xml_path.write_text(
+                '<report name="test"><package name="com/example"><sourcefile name="Migrations.java">'
+                '<line nr="5" mi="0" ci="3"/><line nr="6" mi="3" ci="0"/><line nr="7" mi="0" ci="1"/>'
+                "</sourcefile></package></report>",
+                encoding="utf-8",
+            )
+            diff = textwrap.dedent(
+                f"""\
+                diff --git a/{source_path} b/{source_path}
+                --- a/{source_path}
+                +++ b/{source_path}
+                @@ -4,0 +5,2 @@
+                """
+            )
+            stderr = io.StringIO()
+            with mock.patch.object(coverage, "git_diff_text", return_value=diff):
+                with contextlib.redirect_stderr(stderr):
+                    result = coverage.main(
+                        ["--xml", str(xml_path), "--base", "origin/main", "--include-module", "core-data-android",
+                         "--repo", str(repo)]
+                    )
+
+        self.assertEqual(1, result)
+        self.assertIn("1/2 executable changed lines covered (50.00%", stderr.getvalue())
+        self.assertIn(f"{source_path}:6", stderr.getvalue())
+
+    def test_diff_includes_java_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repo = pathlib.Path(temporary_directory)
+            sources = {
+                "app/src/main/java/com/example/Legacy.java": "class Legacy {}\n",
+                "app/src/main/java/com/example/Screen.kt": "class Screen\n",
+                "README.md": "readme\n",
+            }
+            for name, text in sources.items():
+                repo.joinpath(name).parent.mkdir(parents=True, exist_ok=True)
+                repo.joinpath(name).write_text(text, encoding="utf-8")
+            git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+            subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+            subprocess.run([*git, "add", "."], cwd=repo, check=True)
+            subprocess.run([*git, "commit", "-q", "--no-verify", "-m", "base"], cwd=repo, check=True)
+            for name in sources:
+                with repo.joinpath(name).open("a", encoding="utf-8") as source:
+                    source.write("changed\n")
+
+            changed = coverage.parse_git_diff(coverage.git_diff_text(repo, "HEAD", working_tree=True))
+
+        self.assertEqual(
+            {pathlib.PurePosixPath("app/src/main/java/com/example/Legacy.java"),
+             pathlib.PurePosixPath("app/src/main/java/com/example/Screen.kt")},
+            set(changed),
+        )
+
+    def test_module_prefixed_pattern_matches_only_that_module(self) -> None:
+        pattern = "feed-kit/src/main/**/related/RelatedPostsRouteController.kt"
+        owned = pathlib.PurePosixPath("feed-kit/src/main/kotlin/com/example/related/RelatedPostsRouteController.kt")
+        candidates = {
+            owned: {1},
+            pathlib.PurePosixPath("app/src/main/java/com/example/related/RelatedPostsRouteController.kt"): {1},
+            pathlib.PurePosixPath("app/feed-kit/src/main/kotlin/related/RelatedPostsRouteController.kt"): {1},
+        }
+
+        filtered = coverage.production_changed_lines(candidates, frozenset(), [pattern])
+
+        self.assertEqual({owned: {1}}, filtered)
 
     def test_maps_package_entries_across_modules_and_counts_only_xml_lines(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -425,7 +548,28 @@ class ChangedCoverageTest(unittest.TestCase):
                     )
 
         self.assertEqual(0, result)
-        self.assertIn("no executable changed production Kotlin lines", stdout.getvalue())
+        self.assertIn("no executable changed production lines", stdout.getvalue())
+
+    COVERED_JAVA = pathlib.PurePosixPath("core-data-android/src/main/java/com/example/Covered.java")
+    DAO_JAVA = (
+        "package com.example;\n\nimport androidx.room.Dao;\n\n"
+        "/** Holds no {{@code default}} or static body. */\n"
+        "@Dao\npublic interface PostDao {{\n"
+        "    String RECENT = \"SELECT * FROM posts WHERE (kind = 'a') \"\n"
+        "            + \"ORDER BY id {{ DESC }}\";\n\n"
+        "    @Query(RECENT)\n    List<PostEntity> recent();\n\n"
+        "    @Insert(onConflict = OnConflictStrategy.REPLACE)\n    void upsert(@NonNull PostEntity entity);\n\n"
+        "    @RawQuery(observedEntities = {{PostEntity.class, LikedPostEntity.class}})\n"
+        "    int defaultCount(SupportSQLiteQuery query);\n\n"
+        "    @Deprecated(since = (\"1\" + \")\"))\n    long staticTotal(@Size(min = (1)) int limit);\n"
+        "{members}}}\n"
+    )
+
+    @staticmethod
+    def _write_java(repo: pathlib.Path, relative_path: pathlib.PurePosixPath, source: str) -> None:
+        source_path = repo.joinpath(*relative_path.parts)
+        source_path.parent.mkdir(parents=True, exist_ok=True)
+        source_path.write_text(source, encoding="utf-8")
 
     @staticmethod
     def _write_source(
