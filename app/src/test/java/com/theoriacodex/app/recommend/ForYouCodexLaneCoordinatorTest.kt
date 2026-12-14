@@ -109,7 +109,7 @@ class ForYouCodexLaneCoordinatorTest {
     }
 
     private fun request(service: ForYouCoordinator, settings: AppSettings = AppSettings()) =
-        ForYouFeedRequest(settings, service.availableSources(settings), null, SortMode.NEWEST)
+        ForYouFeedRequest(settings, service.availableSources(settings), emptySet(), SortMode.NEWEST)
 
     private fun registry(): SourceAdapterRegistry {
         val adapters = mapOf(source to Adapter(source))

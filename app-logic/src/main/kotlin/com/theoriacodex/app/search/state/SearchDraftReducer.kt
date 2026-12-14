@@ -82,7 +82,11 @@ object SearchDraftReducer {
                 if (source in current.sources) current.sources - source else current.sources + source,
             )
         }
-        if (nextScope == state.query.draftSourceScope) {
+        return selectSources(state, nextScope)
+    }
+
+    fun selectSources(state: SearchUiState, nextScope: SearchSourceScope): SearchDraftReduction {
+        if (nextScope == state.query.draftSourceScope || !state.query.availableSources.containsAll(nextScope.explicitSources)) {
             return SearchDraftReduction(state, accepted = false)
         }
         val sanitized = state.query.draft.normalizedForMode(nextScope.queryMode())

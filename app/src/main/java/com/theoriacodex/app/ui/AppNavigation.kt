@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.first
 
 internal object AppRoute {
     const val Home = "home"
+    const val BranchSearch = "branch-search"
     const val CreatorProfile = "creator-profile"
     const val Viewer = "viewer"
     const val CodexDetail = "codex/detail/{codexId}"
@@ -230,7 +231,7 @@ internal fun statisticsUsageCategory(
         is ViewerSeries.Watching -> StatisticsUsageCategory.ANIME
         null -> StatisticsUsageCategory.WATCHING
     }
-    AppRoute.CreatorProfile -> StatisticsUsageCategory.BROWSING
+    AppRoute.CreatorProfile, AppRoute.BranchSearch -> StatisticsUsageCategory.BROWSING
     AppRoute.CodexDetail, AppRoute.LibrarySearch -> StatisticsUsageCategory.CODEX
     AppRoute.Home -> when (homeTabRoute) {
         TopLevelDestination.Search.route,

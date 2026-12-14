@@ -51,6 +51,22 @@ class BenchMediaServerDeviceTest {
         assertTrue("shared $shared ms, per connection $perConnection ms", shared >= perConnection * 3 / 2)
     }
 
+    @Test
+    fun headAndNotFoundPayTtfbAndKeepAliveReusesAcrossHeadAndGet() {
+        val server = BenchMediaServer(root, UNCAPPED, ttfbMs = TTFB_MS, connectMs = CONNECT_MS)
+        servers += server
+        val uri = URI(server.baseUrl)
+        Socket(uri.host, uri.port).use { socket ->
+            val headNotFound = timedRequest(socket, "HEAD /missing.mp4")
+            val headFile = timedRequest(socket, "HEAD /$FILE")
+            val getFile = timedGet(socket)
+            assertTrue("first HEAD 404 $headNotFound ms", headNotFound >= CONNECT_MS + TTFB_MS)
+            assertTrue("second HEAD $headFile ms", headFile in TTFB_MS until CONNECT_MS)
+            assertTrue("third GET $getFile ms", getFile in TTFB_MS until CONNECT_MS)
+        }
+        assertEquals(1L, server.connectionCount())
+    }
+
     private fun server(linkBytesPerSecond: Long, connectMs: Long = 0L, connectionBytesPerSecond: Long = 0L) =
         BenchMediaServer(root, linkBytesPerSecond, ttfbMs = 0L, connectMs, connectionBytesPerSecond).also(servers::add)
 
@@ -58,6 +74,14 @@ class BenchMediaServerDeviceTest {
         val uri = URI(server.baseUrl)
         val started = SystemClock.elapsedRealtime()
         List(2) { thread { Socket(uri.host, uri.port).use(::timedGet) } }.forEach(Thread::join)
+        return SystemClock.elapsedRealtime() - started
+    }
+
+    private fun timedRequest(socket: Socket, requestLine: String): Long {
+        val started = SystemClock.elapsedRealtime()
+        socket.getOutputStream().apply { write("$requestLine HTTP/1.1\r\nHost: bench\r\n\r\n".toByteArray()); flush() }
+        val input = socket.getInputStream()
+        generateSequence { input.readLine() }.takeWhile(String::isNotEmpty).toList()
         return SystemClock.elapsedRealtime() - started
     }
 
@@ -83,4 +107,5 @@ private const val BURST_BYTES = 64 * 1024
 private const val CAP_BYTES_PER_SECOND = 250_000L
 private const val UNCAPPED = 1_000_000_000L
 private const val CONNECT_MS = 300L
+private const val TTFB_MS = 80L
 private const val BUFFER_BYTES = 16 * 1024

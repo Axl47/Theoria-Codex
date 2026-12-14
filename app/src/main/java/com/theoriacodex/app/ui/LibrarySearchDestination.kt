@@ -94,7 +94,7 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
             shell.transfers.downloads.submitPosts(listOf(post), originLabel = "Library")
             shell.transfers.showDownloads = true
         },
-        onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
+        onGoToSearch = { shell.showSearch() },
         onBack = { shell.navController.popBackStack() },
         fabRestoreState = fabRestoreState,
         onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(libraryId, updated) },

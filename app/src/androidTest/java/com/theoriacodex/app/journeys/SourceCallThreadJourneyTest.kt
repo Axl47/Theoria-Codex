@@ -72,6 +72,7 @@ class SourceCallThreadJourneyTest : AppJourneyFixture() {
         longPress(compose.onNodeWithTag(searchCardTestTag(linkingPost.id)))
 
         recorder.reset()
+        activate(compose.onNodeWithContentDescription("More post actions"))
         activate(compose.onNodeWithText("Open original post"))
         val viewer = compose.onNodeWithContentDescription("Open post $RESOLVED_POST", useUnmergedTree = true)
         try {

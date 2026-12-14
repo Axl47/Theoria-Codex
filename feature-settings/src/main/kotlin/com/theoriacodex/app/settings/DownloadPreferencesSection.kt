@@ -1,64 +1,72 @@
 package com.theoriacodex.app.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.media.videoQualityLabel
-import com.theoriacodex.app.ui.components.SwitchRow
+import com.theoriacodex.app.ui.components.ActionMenuSheet
+import com.theoriacodex.app.ui.components.SettingsGroup
+import com.theoriacodex.app.ui.components.SettingsHeader
+import com.theoriacodex.app.ui.components.SettingsPageColumn
+import com.theoriacodex.app.ui.components.SettingsRow
+import com.theoriacodex.app.ui.components.SettingsRowDivider
+import com.theoriacodex.app.ui.components.SettingsTarget
+import com.theoriacodex.data.repository.SeriesUpdateInterval
 import com.theoriacodex.data.repository.SettingChoice
 import com.theoriacodex.data.repository.SettingChoices
 import com.theoriacodex.data.repository.SettingDestinations
-import com.theoriacodex.data.repository.SeriesUpdateInterval
 import com.theoriacodex.data.repository.SettingToggles
-import com.theoriacodex.domain.model.VideoQuality
 
 @Composable
-fun DownloadPreferencesSection(state: SettingsUiState, onAction: (SettingsAction) -> Unit) {
-    Text(SettingDestinations.Downloads.title, style = MaterialTheme.typography.titleMedium)
-    val choice = SettingChoices.DownloadQuality
-    QualityChoices(choice, choice.read(state.settings)) { onAction(SettingsAction.SetChoice(choice, it)) }
-    listOf(SettingToggles.DownloadsOverMetered, SettingToggles.DownloadsOverRoaming).forEach { toggle ->
-        SwitchRow(toggle, state.settings, contentPadding = PaddingValues(vertical = 4.dp)) {
-            onAction(SettingsAction.SetToggle(toggle, it))
+internal fun DownloadsPage(state: SettingsUiState, onAction: (SettingsAction) -> Unit, onBack: () -> Unit) {
+    SettingsPageColumn {
+        SettingsHeader(SettingDestinations.Downloads.title, onBack)
+        SettingsGroup(null) {
+            SettingsRow(
+                SettingChoices.DownloadQuality.title, value = videoQualityLabel(state.settings.cache.downloadQuality),
+                target = SettingsTarget.CHOICE,
+                onClick = { onAction(SettingsAction.OpenPage(SettingsPage.DOWNLOADS, SettingsSheet.DOWNLOAD_QUALITY)) },
+            )
+            SettingsRowDivider()
+            PreferenceSwitch(SettingToggles.DownloadsOverMetered, state, onAction)
+            SettingsRowDivider()
+            PreferenceSwitch(SettingToggles.DownloadsOverRoaming, state, onAction)
         }
     }
 }
 
 @Composable
-private fun QualityChoices(choice: SettingChoice<VideoQuality>, selected: VideoQuality, onSelect: (VideoQuality) -> Unit) {
-    Text(choice.title)
-    Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-        choice.options.forEach { quality ->
-            FilterChip(selected = selected == quality, onClick = { onSelect(quality) },
-                label = { Text(videoQualityLabel(quality)) })
+internal fun SettingsChoiceSheet(state: SettingsUiState, onAction: (SettingsAction) -> Unit) {
+    val sheet = state.sheet ?: return
+    val dismiss = { onAction(SettingsAction.OpenPage(sheet.parent)) }
+    val select = { action: SettingsAction -> onAction(action); dismiss() }
+    ActionMenuSheet(dismiss) {
+        when (sheet) {
+            SettingsSheet.DOWNLOAD_QUALITY -> ChoiceRows(SettingChoices.DownloadQuality, state, ::videoQualityLabel, select)
+            SettingsSheet.SERIES_UPDATES -> {
+                ChoiceRows(SettingChoices.SeriesUpdates, state, ::seriesUpdateIntervalLabel, select)
+                notificationSettingsOpener()?.let { open ->
+                    TextButton(onClick = open) { Text("Notification settings") }
+                }
+            }
         }
     }
 }
 
 @Composable
-fun SeriesUpdatesSection(state: SettingsUiState, onOpenNotificationSettings: (() -> Unit)?, onAction: (SettingsAction) -> Unit) {
-    val choice = SettingChoices.SeriesUpdates
+private fun <T> ChoiceRows(choice: SettingChoice<T>, state: SettingsUiState, label: (T) -> String, onAction: (SettingsAction) -> Unit) {
     Text(choice.title, style = MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-        choice.options.forEach { interval ->
-            FilterChip(selected = choice.read(state.settings) == interval, onClick = { onAction(SettingsAction.SetChoice(choice, interval)) },
-                label = { Text(seriesUpdateIntervalLabel(interval)) })
-        }
-    }
-    if (onOpenNotificationSettings != null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(NOTIFICATIONS_OFF, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = onOpenNotificationSettings) { Text("Notification settings") }
-        }
+    val selected = choice.read(state.settings)
+    choice.options.forEach { option ->
+        SettingsRow(
+            label(option),
+            onClick = { onAction(SettingsAction.SetChoice(choice, option)) },
+            trailing = { if (option == selected) Icon(Icons.Default.Check, "Selected", tint = MaterialTheme.colorScheme.primary) },
+        )
     }
 }
 

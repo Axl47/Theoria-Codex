@@ -395,7 +395,19 @@ private fun rememberTagCounts(source: SourceKey, tags: List<String>,
     return counts
 }
 
+private fun LazyListScope.postTagGroupLabel(label: String) {
+    item(key = "group:$label", contentType = "group") {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+    }
+}
+
 private fun LazyListScope.postTagList(
+    showLabels: Boolean,
     groups: List<PostActionTermGroup>,
     expandedGroups: Set<String>,
     onExpandGroup: (String) -> Unit,
@@ -413,23 +425,25 @@ private fun LazyListScope.postTagList(
         return
     }
     groups.forEach { group ->
-        item(key = "group:${group.label}", contentType = "group") {
-            Text(
-                text = group.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        }
+        if (showLabels) postTagGroupLabel(group.label)
         val collapsed = !filter.active && group.label !in expandedGroups && group.terms.size > COLLAPSE_TAGS_OVER
-        val rows = (if (collapsed) group.terms.take(COLLAPSED_TAG_COUNT) else group.terms).tagChipChunks()
-        items(rows.size, key = { "row:${group.label}:$it" }, contentType = { "tags" }) { rowIndex ->
-            TagChipRow {
-                rows[rowIndex].forEach { term -> chip(term, false) }
-                if (collapsed && rowIndex == rows.lastIndex) {
-                    TextButton(onClick = { onExpandGroup(group.label) }) {
-                        Text("+${group.terms.size - COLLAPSED_TAG_COUNT} more")
-                    }
+        postTagRows(group, collapsed, onExpandGroup, chip)
+    }
+}
+
+private fun LazyListScope.postTagRows(
+    group: PostActionTermGroup,
+    collapsed: Boolean,
+    onExpandGroup: (String) -> Unit,
+    chip: @Composable (SearchTerm, Boolean) -> Unit,
+) {
+    val rows = (if (collapsed) group.terms.take(COLLAPSED_TAG_COUNT) else group.terms).tagChipChunks()
+    items(rows.size, key = { "row:${group.label}:$it" }, contentType = { "tags" }) { rowIndex ->
+        TagChipRow {
+            rows[rowIndex].forEach { term -> chip(term, false) }
+            if (collapsed && rowIndex == rows.lastIndex) {
+                TextButton(onClick = { onExpandGroup(group.label) }) {
+                    Text("+${group.terms.size - COLLAPSED_TAG_COUNT} more")
                 }
             }
         }
@@ -558,7 +572,8 @@ private fun LazyListScope.postTagSections(
         item(key = "tags-peek") { TagPeekRow(terms.take(PEEK_TAG_COUNT), chip) }
     } else {
         if (filter.available && filter.open) item(key = "tag-filter") { PostTagFilterField(filter) }
-        postTagList(groups, expandedGroups, onExpandGroup, filter, chip)
+        val showLabels = !fold.enabled || groups.singleOrNull()?.label != "Tags"
+        postTagList(showLabels, groups, expandedGroups, onExpandGroup, filter, chip)
     }
     sheetExtras?.afterTags?.invoke(this)
 }

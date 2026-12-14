@@ -21,6 +21,7 @@ import com.theoriacodex.app.di.SeriesDependencies
 import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.ReportLaunchContent
 import com.theoriacodex.app.ui.TheoriaShell
+import com.theoriacodex.app.ui.findArt
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.launchViewer
 import com.theoriacodex.app.ui.openSettings

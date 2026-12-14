@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import com.theoriacodex.app.library.LibrarySection
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -67,8 +68,9 @@ class EpisodeDownloadJourneyTest : SeriesJourneyFixture() {
     }
 
     private fun offlineOwners(): String {
-        tab("Library")
-        activate(compose.onNodeWithContentDescription("Offline and downloads", substring = true))
+        library(LibrarySection.Codices)
+        activate(compose.onNodeWithContentDescription("Library actions"))
+        activate(compose.onNodeWithText("Transfers"))
         val manga = compose.onAllNodes(hasText(FixtureSeries.TITLE) and inSheet)
         waitFor("the offline list opens with the fixture manga") { manga.fetchSemanticsNodes().isNotEmpty() }
         val names = compose.onAllNodes(hasText(FixtureSeries.ANIME_TITLE) and inSheet).fetchSemanticsNodes()

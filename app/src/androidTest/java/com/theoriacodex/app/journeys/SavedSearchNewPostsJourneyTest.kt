@@ -3,6 +3,8 @@ package com.theoriacodex.app.journeys
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsSelected
+import com.theoriacodex.app.library.librarySectionTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,6 +34,26 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         val fixtures = super.fixturePosts(media)
         uploads.addAll(fixtures.getValue(SourceKey.PIXIV))
         return fixtures + (SourceKey.PIXIV to uploads)
+    }
+
+    @Test
+    fun libraryReturnsToTheChosenSectionEvenWithNewPostsAfterRestart() {
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("saved search has been checked") { io { saved.id in newPosts().marks } }
+        library(LibrarySection.History)
+        waitFor("History is remembered") { io { container.data.uiRestoreRepository.getLibrarySection() == LibrarySection.History.name } }
+        tab("Search")
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
+                state.copy(marks = mapOf(saved.id to NewPostMarks(emptyList(), listOf(uploads.first().id.markKey()), System.currentTimeMillis())))
+            }
+        }
+        coldGraphRelaunch()
+        waitFor("new posts mark Library") { compose.onAllNodesWithTag("tab-new-dot", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        tab("Library")
+        compose.onNodeWithTag(librarySectionTag(LibrarySection.History)).assertIsSelected()
     }
 
     @Test

@@ -28,6 +28,8 @@ import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.FeedMarks
 import com.theoriacodex.app.ui.components.feedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
+import com.theoriacodex.app.ui.components.sourceIds
+import com.theoriacodex.app.ui.components.withSourceIds
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.FeedFabRestoreState
@@ -138,12 +140,15 @@ private fun FollowForYouEnvironment(
     sortMode: SortMode,
     media: ForYouMedia,
 ) {
-    val selectedSource = remember(restore.source, config.availableSources) { config.availableSources.firstOrNull { it.id == restore.source } }
+    val selectedSources = remember(restore.source, config.availableSources) {
+        val ids = restore.sourceIds
+        config.availableSources.filterTo(mutableSetOf()) { it.id in ids }
+    }
     val kept = remember(config.marks) { config.marks.liked + config.marks.saved + config.marks.pendingLikes }
-    LaunchedEffect(owner, config.shown, config.settings, config.availableSources, selectedSource, sortMode, media, restore.grid, kept) {
+    LaunchedEffect(owner, config.shown, config.settings, config.availableSources, selectedSources, sortMode, media, restore.grid, kept) {
         if (!config.shown) return@LaunchedEffect
         owner.synchronize(
-            ForYouEnvironment(config.settings, selectedSource, sortMode, media, restore.grid, kept, config.creatorBrowsingSources),
+            ForYouEnvironment(config.settings, selectedSources, sortMode, media, restore.grid, kept, config.creatorBrowsingSources),
         )
     }
 }
@@ -161,7 +166,7 @@ private fun rememberDeckCallbacks(
         val change = { update: FeedFabRestoreState.() -> FeedFabRestoreState -> currentOnRestoreChange(currentRestore.update()) }
         ForYouDeckCallbacks(
             onSelectProfile = { current.onSelectProfile(it) },
-            onSelectSource = { source -> change { copy(source = source?.id) } },
+            onSelectSources = { sources -> change { withSourceIds(sources.map { it.id }) } },
             onSelectSort = { sort -> change { copy(sortMode = sort.name) } },
             onAnimatedOnlyChange = { animatedOnly -> change { copy(animatedOnly = animatedOnly, stillsOnly = false) } },
             onStillsOnlyChange = { stillsOnly -> change { copy(stillsOnly = stillsOnly, animatedOnly = false) } },

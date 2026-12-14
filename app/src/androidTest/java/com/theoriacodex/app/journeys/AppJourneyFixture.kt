@@ -60,6 +60,8 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 
+internal const val CHANNEL_CLOCK_STEP_MS = 250L
+
 abstract class AppJourneyFixture {
     @get:Rule val compose = createEmptyComposeRule()
     @get:Rule val playbackErrors = PlaybackErrorRecorder()
@@ -310,10 +312,14 @@ abstract class AppJourneyFixture {
         what: String,
         timeoutMillis: Long = 10_000,
         diagnostics: () -> String = ::semanticsTree,
+        clockStepMillis: Long = 0,
         condition: () -> Boolean,
     ) {
         try {
-            compose.waitUntil(conditionDescription = what, timeoutMillis = timeoutMillis, condition = condition)
+            compose.waitUntil(conditionDescription = what, timeoutMillis = timeoutMillis) {
+                if (clockStepMillis > 0) compose.mainClock.advanceTimeBy(clockStepMillis)
+                condition()
+            }
         } catch (timeout: ComposeTimeoutException) {
             val state = runCatching(diagnostics).getOrElse { "Diagnostics failed: $it" }
             throw ComposeTimeoutException("${timeout.message}\n$state").apply { initCause(timeout) }

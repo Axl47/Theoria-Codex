@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import com.theoriacodex.app.recommend.CodexLaneSeed
 import com.theoriacodex.app.recommend.codexLaneSeed
 import com.theoriacodex.app.ui.components.FOR_YOU_FEED_FAB_CONTEXT
+import com.theoriacodex.app.ui.components.sourceIds
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
@@ -19,7 +20,7 @@ internal class CodexLaneRequest(
     val codexId: String,
     val name: String,
     val displayed: List<Post>?,
-    val selectedSourceId: String?,
+    val selectedSourceIds: Set<String>,
 )
 
 internal class CodexLaneLauncher(
@@ -38,7 +39,7 @@ internal class CodexLaneLauncher(
             val enabled = enabledSources()
             codexLaneSeed(
                 request.profileId, request.codexId, request.name, request.displayed ?: storedPosts(request.codexId),
-                enabled, enabled.firstOrNull { it.id == request.selectedSourceId },
+                enabled, enabled.filterTo(mutableSetOf()) { it.id in request.selectedSourceIds },
             )
         }.getOrNull()
         ensureActive()
@@ -63,7 +64,7 @@ internal fun TheoriaShell.moreLikeCodex(codexId: String, name: String, displayed
     codexLane.launch(
         CodexLaneRequest(
             owners.settings.state.value.activeProfile.profileId, codexId, name, displayed,
-            feedFabRestoreRegistry.state(FOR_YOU_FEED_FAB_CONTEXT)?.source,
+            feedFabRestoreRegistry.state(FOR_YOU_FEED_FAB_CONTEXT)?.sourceIds.orEmpty(),
         ),
     )
 }

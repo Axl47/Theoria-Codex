@@ -10,7 +10,11 @@ val SearchUiState.canApplyScrollRestoration: Boolean
     get() {
         val request = restoration as? SearchRestorationUiState.Restored ?: return false
         val target = request.scrollState ?: return false
-        if (!content.hasExecutedSearch || loading || loadingMore) return false
+        if (!content.hasExecutedSearch || loadingMore) return false
+        if (loading) {
+            return execution.request?.cachedFirstPage == CachedFirstPage.SHOWN &&
+                target.firstVisibleItemIndex in content.results.indices && content.error == null
+        }
         return request.resetToTop || (content.error == null &&
             (target.firstVisibleItemIndex < content.results.size || !content.canLoadMore))
     }

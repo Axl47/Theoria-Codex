@@ -86,6 +86,7 @@ class DataStoreFormatTest {
             librarySection = "SAVED",
             savedSearchNewPosts = SavedSearchNewPosts(mapOf("saved" to 5L), mapOf("saved" to NewPostMarks(listOf("PIXIV:1"), listOf("PIXIV:2", "PIXIV:1"), 4L, 3L, listOf("PIXIV:2"), true))),
             unitAlerts = mapOf("series:PIXIV:s" to UnitAlert(3, 6L, 7L, 2L, true, "4")),
+            inProgressHidden = mapOf("series:PIXIV:s" to "/c/1:1:false"),
         )
         val full = UiRestoreDataStoreFile(state = state)
         assertStoredFormat(

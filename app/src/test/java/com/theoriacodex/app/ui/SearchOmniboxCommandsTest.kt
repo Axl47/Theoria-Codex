@@ -5,6 +5,10 @@ import com.theoriacodex.app.media.videoQualityLabel
 import com.theoriacodex.app.search.omnibox.OmniboxEntry
 import com.theoriacodex.app.search.omnibox.matchOmnibox
 import com.theoriacodex.app.settings.SettingsAction
+import com.theoriacodex.app.settings.SETTING_BINDINGS
+import com.theoriacodex.app.settings.SettingBinding
+import com.theoriacodex.app.settings.searchSettingEntries
+import com.theoriacodex.app.settings.settingValueLabel
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.ALL_SETTING_DEFINITIONS
 import com.theoriacodex.data.repository.AppSettings
@@ -49,8 +53,24 @@ class SearchOmniboxCommandsTest {
     @Test fun `the search box finds a toggle by its title and by a keyword`() {
         val toggles = searchSettingEntries(AppSettings(), dispatch = {}, open = {})
 
-        assertEquals("Instant Seek", (matchOmnibox(toggles, "instant").first() as OmniboxEntry.Toggle).title)
+        assertEquals("Seek while dragging", (matchOmnibox(toggles, "instant").first() as OmniboxEntry.Toggle).title)
         assertEquals("Download while roaming", (matchOmnibox(toggles, "roaming").first() as OmniboxEntry.Toggle).title)
+    }
+
+    @Test fun `home controls are searchable by purpose and route to the matching setting`() {
+        val opened = mutableListOf<SettingBinding>()
+        val entries = searchSettingEntries(AppSettings(), dispatch = {}, open = opened::add)
+        val cases = mapOf(
+            "switch profile" to SettingDestinations.Profile,
+            "supported links" to SettingDestinations.OpenLinks,
+            "fingerprint" to SettingDestinations.AppLock,
+        )
+        cases.forEach { (query, setting) ->
+            val result = matchOmnibox(entries, query).single() as OmniboxEntry.Action
+            assertEquals(setting.title, result.title)
+            result.run()
+            assertEquals(SettingBinding.HomeControl(setting), opened.last())
+        }
     }
 
     @Test fun `every setting definition is bound, and only toggles switch in place`() {

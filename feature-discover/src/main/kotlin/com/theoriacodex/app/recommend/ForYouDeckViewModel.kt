@@ -179,7 +179,7 @@ class ForYouDeckViewModel(
         val settings = environment.settings
         val available = engine.availableSources(settings)
         val next = MixInputs(
-            settings.activeProfileId, available, environment.selectedSource?.takeIf { it in available },
+            settings.activeProfileId, available, environment.selectedSources.intersect(available.toSet()),
             environment.sortMode, environment.media,
         )
         val blacklist = settings.forYouBlacklistByProfile[settings.activeProfileId].orEmpty()
@@ -190,7 +190,7 @@ class ForYouDeckViewModel(
         ui.update {
             it.copy(
                 profiles = settings.recommendationProfiles, activeProfileId = settings.activeProfileId,
-                availableSources = available, selectedSource = next.source,
+                availableSources = available, selectedSources = next.selected,
             )
         }
         val previous = inputs
@@ -314,7 +314,7 @@ class ForYouDeckViewModel(
     private fun request(): ForYouFeedRequest? {
         val inputs = inputs ?: return null
         val settings = settings ?: return null
-        return ForYouFeedRequest(settings, inputs.sources, inputs.source, inputs.sort, inputs.media, codexSeed)
+        return ForYouFeedRequest(settings, inputs.sources, inputs.selected, inputs.sort, inputs.media, codexSeed)
     }
 
     fun retrySource(source: SourceKey? = null) {

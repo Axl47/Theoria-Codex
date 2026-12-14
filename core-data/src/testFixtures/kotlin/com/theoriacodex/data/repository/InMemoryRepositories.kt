@@ -506,6 +506,14 @@ class InMemoryUiRestoreRepository : UiRestoreRepository {
         mutex.withLock { unitAlerts.value = transform(unitAlerts.value) }
     }
 
+    private val inProgressHidden = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    override fun observeInProgressHidden(): Flow<Map<String, String>> = inProgressHidden
+
+    override suspend fun updateInProgressHidden(transform: (Map<String, String>) -> Map<String, String>) {
+        mutex.withLock { inProgressHidden.value = transform(inProgressHidden.value) }
+    }
+
     override suspend fun setLastTab(route: String) {
         mutex.withLock {
             lastTab.value = route

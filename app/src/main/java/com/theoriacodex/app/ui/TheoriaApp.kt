@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -19,12 +20,18 @@ import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import androidx.compose.runtime.LaunchedEffect
+import com.theoriacodex.app.TheoriaApplication
+import com.theoriacodex.app.di.StartupFeedPrefetch
+import com.theoriacodex.app.search.state.SearchUiState
+import kotlinx.coroutines.flow.StateFlow
+import com.theoriacodex.app.search.state.SearchRestorationUiState
+import com.theoriacodex.app.ui.routes.firstContentDrawn
 import androidx.compose.runtime.produceState
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.HostOutageKind
-import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.source.inPresentationOrder
 import com.theoriacodex.app.source.startSourceHealthCheck
 import com.theoriacodex.app.source.startupCheckSources
@@ -47,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.theoriacodex.app.ui.components.PostMenuActions
+import com.theoriacodex.app.ui.components.PostQueueActions
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.media.copyPostTagsToClipboard
 import com.theoriacodex.app.media.copyTextToClipboard
@@ -105,6 +113,26 @@ private class UndoSlotOwner : ViewModel() {
 }
 
 @Composable
+internal fun StartupFeedDestinationEffect(
+    startup: StartupFeedPrefetch,
+    route: String?,
+    tab: String,
+    search: StateFlow<SearchUiState>?,
+) {
+    var openedSearch by remember(startup) { mutableStateOf(false) }
+    LaunchedEffect(startup, route, tab, search) {
+        if (route == null || route == AppRoute.Viewer && openedSearch) return@LaunchedEffect
+        if (route == AppRoute.Home && tab == TopLevelDestination.Search.route) {
+            openedSearch = true
+            val first = search?.first { it.restoration is SearchRestorationUiState.Failed || it.firstContentDrawn }
+                ?: return@LaunchedEffect
+            if (first.restoration !is SearchRestorationUiState.Failed && first.content.results.isNotEmpty()) return@LaunchedEffect
+        }
+        startup.stop()
+    }
+}
+
+@Composable
 private fun TheoriaAppShellContent(
     appContainer: TheoriaAppContainer,
     viewerSessionOwner: ViewerSessionRetentionViewModel,
@@ -129,6 +157,13 @@ private fun TheoriaAppShellContent(
     ShellIncomingUriEffects(shell, appShellState, incomingUri, onIncomingUriConsumed)
     val backStackEntry by shell.navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    (shell.appContext as? TheoriaApplication)?.let { app ->
+        if (currentRoute == AppRoute.Viewer) DisposableEffect(app) {
+            app.videoPlaybackInfrastructure.viewerCovering(true)
+            onDispose { app.videoPlaybackInfrastructure.viewerCovering(false) }
+        }
+        StartupFeedDestinationEffect(app.startupFeedPrefetch, currentRoute, shell.navigation.homeTabRoute, shell.routes.home.current?.state)
+    }
     ShellUsageEffect(shell, currentRoute, backStackEntry?.arguments?.getString("codexId"))
     PagerScrollFocusEffect(shell.navigation.pagerState)
     ShellFollowAndSettingsEffects(shell)
@@ -143,12 +178,13 @@ private fun TheoriaAppShellContent(
         },
     )
     val savedTags = rememberPostTagSavedTags(shell)
+    val search = shell.routes.searchFor(backStackEntry)
     ShellCompositionLocals(shell) {
         com.theoriacodex.app.codex.SavedCodexSession {
             PostTagContextProvider(
-                shell.routes.search.current?.state,
+                search.current?.state,
                 shell.features.search::fetchSearchTermCounts,
-                shell.routes.postTagSearchActions, savedTags,
+                search.postTagSearchActions, savedTags,
                 shell.features.search::tagVideoCount, shell.features.search::fetchTagVideoCounts,
                 shell.features.search.suggestions::sourceTagSuggestions,
             ) {
@@ -222,7 +258,7 @@ private fun TheoriaNavigationSurface(shell: TheoriaShell, currentRoute: String?)
             destinations = TopLevelDestination.entries,
             marked = if (libraryHasNew) setOf(TopLevelDestination.Library) else emptySet(),
             windowWidthDp = windowWidthDp,
-            onDestinationSelected = { selectTopLevelDestination(shell, it, libraryHasNew, tabReselects) },
+            onDestinationSelected = { selectTopLevelDestination(shell, it, tabReselects) },
             content = homeContent,
         )
     }
@@ -242,7 +278,6 @@ private fun TheoriaNavigationSurface(shell: TheoriaShell, currentRoute: String?)
 private fun selectTopLevelDestination(
     shell: TheoriaShell,
     destination: TopLevelDestination,
-    libraryHasNew: Boolean,
     tabReselects: MutableSharedFlow<TopLevelDestination>,
 ) {
     val navigation = shell.navigation
@@ -250,9 +285,6 @@ private fun selectTopLevelDestination(
     val alreadyShowing = navigation.currentRoute == AppRoute.Home &&
         tabTap(destination, pagerState.targetPage, pagerState.settledPage, pagerState.isScrollInProgress) == TabTap.Reselect
     navigation.homeTabRoute = destination.route
-    if (destination == TopLevelDestination.Library && !alreadyShowing && libraryHasNew) {
-        shell.data.librarySections.select(LibrarySection.Saved)
-    }
     if (alreadyShowing) tabReselects.tryEmit(destination)
     else shell.scope.launch { navigateTopLevelDestination(navigation.navController, pagerState, destination) }
 }
@@ -263,6 +295,7 @@ private fun TheoriaNavHost(
     sharedScope: androidx.compose.animation.SharedTransitionScope,
     homeChrome: @Composable (@Composable (Modifier) -> Unit) -> Unit,
 ) {
+    SearchOriginEffect(shell.navController)
     TheoriaScreenHost(shell.navController, AppRoute.Home, Modifier.fillMaxSize()) {
         theoriaDestinations(shell, sharedScope, homeChrome)
     }
@@ -298,8 +331,8 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
         shell.sources.availableSources.map { available -> shell.sources.registry.creatorBrowsingSources().intersect(available) }
     }.collectAsStateWithLifecycle(emptySet())
     val queue = shell.features.viewerQueue
-    val queued = remember(queue) { queue.entries.map { entries -> entries.mapTo(mutableSetOf()) { it.post.id } } }
-        .collectAsStateWithLifecycle(emptySet())
+    val queued = remember(queue) { queue.entries.map { entries -> entries.map { it.post } } }
+        .collectAsStateWithLifecycle(emptyList())
     return remember(shell, liked, creatorSources, queued) {
         PostMenuActions(
             shell::openOriginalPost, { url -> openInBrowser(shell.appContext, url) }, shell::findOnOtherSites,
@@ -315,10 +348,7 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
             saveToDevice = shell::requestSaveToDevice,
             saveToCodex = { post -> shell.requestSaveToCodex(post) },
             creatorBrowsingSources = creatorSources,
-            queuedPostIds = queued,
-            playNext = { post -> queue.playNext(post); shell.owners.postMutations.feedback.add("Plays next") },
-            addToQueue = { post -> queue.add(post); shell.owners.postMutations.feedback.add("Added to queue") },
-            removeFromQueue = { post -> queue.remove(post.id) },
+            queue = PostQueueActions(queued, queue::playNext, queue::add, queue::remove, shell.owners.postMutations.feedback::add),
         )
     }
 }

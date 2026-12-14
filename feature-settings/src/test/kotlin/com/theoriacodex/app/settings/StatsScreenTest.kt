@@ -204,7 +204,7 @@ class StatsScreenTest {
         compose.onNodeWithText("Compare 2026").performScrollTo().performClick()
         compose.onNodeWithText("Share your 2026 file").performClick()
         assertEquals(
-            SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026, fromWrapped = true),
+            SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026, fromStats = true),
             actions.filterIsInstance<SettingsAction.OpenPage>().single(),
         )
 

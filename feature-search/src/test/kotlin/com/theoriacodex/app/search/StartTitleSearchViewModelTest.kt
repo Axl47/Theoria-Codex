@@ -16,11 +16,32 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import androidx.lifecycle.SavedStateHandle
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class StartTitleSearchViewModelTest : SearchViewModelTestFixture() {
     private val pixiv = QueryMode.Source(SourceKey.PIXIV)
+
+    @Test fun `recreating a branch keeps its edited search instead of replaying the original title`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val state = SavedStateHandle()
+            val source = ViewModelSearchAdapter()
+            val initial = SearchAction.StartTitleSearch("original")
+            val first = viewModel(source, savedState = state, homeSearch = false)
+            first.startBranch(initial)
+            advanceUntilIdle()
+            val edited = Query(pixiv, listOf("evening"), emptyList(), SortMode.NEWEST, null, null)
+            first.onAction(SearchAction.ApplyHistoricalQuery(edited))
+            advanceUntilIdle()
+
+            val recreated = viewModel(source, savedState = state, homeSearch = false)
+            recreated.startBranch(initial)
+            restore(recreated)
+            assertEquals(edited, recreated.state.value.query.applied)
+            assertEquals(edited, recreated.state.value.query.draft)
+            assertTrue(recreated.state.value.suggestions.input.isBlank())
+        }
 
     @Test fun `a title starts an empty unified draft with the title typed, opens the composer and runs nothing`() =
         runTest(mainDispatcherRule.dispatcher) {
