@@ -1,11 +1,15 @@
 package com.theoriacodex.sources
 
 import com.theoriacodex.domain.adapter.AccountProfileSourceAdapter
+import com.theoriacodex.domain.adapter.CommentsSourceAdapter
 import com.theoriacodex.domain.adapter.FileHashLookupSourceAdapter
 import com.theoriacodex.domain.adapter.SearchMetadataSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.source.ProtocolFamily
 import com.theoriacodex.domain.source.SiteAddress
@@ -17,6 +21,7 @@ import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteRequestContext
 import com.theoriacodex.sources.http.SourceByteRange
 import com.theoriacodex.sources.http.SourceByteResponse
+import com.theoriacodex.sources.http.SourceHttpBodyTooLargeException
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeCredentialsProvider
@@ -83,9 +88,63 @@ class RealAdapterRegistryTest {
         }
     }
 
+    @Test
+    fun `browsing fails typed on an oversized body, and json sources refuse a malformed answer`() = runTest {
+        val oversized = browseOutcomes(FailingTransport { throw SourceHttpBodyTooLargeException(maxBodyBytes = 1) })
+        val malformed = browseOutcomes(FailingTransport { SourceByteResponse(200, "<html><body>Something went wrong</body></html>".toByteArray()) })
+        val suggestionsFallBackToNone = setOf("RULE34VIDEO.autocompleteTags", "RULE34GEN.autocompleteTags")
+        val markupReads = setOf(
+            "RULE34PAHEAL.search",
+            "RULE34VIDEO.search",
+            "RULE34GEN.search",
+            "GELBOORU.comments",
+            "RULE34XXX.comments",
+            "custom GELBOORU_02.comments",
+        )
+        val htmlReadAsBlocked = setOf("NHENTAI.search", "NHENTAI.autocompleteTags", "NHENTAI.comments")
+
+        assertEquals(everyAdapter(FailingTransport { error("unused") }).keys, oversized.keys.map { it.substringBeforeLast('.') }.toSet())
+        assertEquals(oversized.keys, malformed.keys)
+        assertEquals(
+            emptyMap<String, String>(),
+            oversized.filter { (call, outcome) -> outcome != if (call in suggestionsFallBackToNone) "answered" else "PARSE" },
+        )
+        assertEquals(
+            emptyMap<String, String>(),
+            malformed.filter { (call, outcome) ->
+                outcome != when (call) {
+                    in markupReads -> "answered"
+                    in htmlReadAsBlocked -> "NETWORK"
+                    else -> "PARSE"
+                }
+            },
+        )
+    }
+
+    private suspend fun browseOutcomes(http: FailingTransport): Map<String, String> = buildMap {
+        for ((label, adapter) in everyAdapter(http)) {
+            val query = Query(QueryMode.Source(adapter.sourceKey), listOf("genshin"), emptyList(), SortMode.NEWEST, dateRange = null, minScore = null)
+            val operations = listOfNotNull(
+                "search" to suspend { adapter.search(query, pageToken = null) },
+                "autocompleteTags" to suspend { adapter.autocompleteTags("genshin", limit = 10) },
+                (adapter as? CommentsSourceAdapter)?.let { "comments" to suspend { it.comments(commentTestPost(adapter.sourceKey, "123"), pageToken = null) } },
+            )
+            for ((name, operation) in operations) {
+                val before = http.requests
+                val failure = runCatching { operation() }.exceptionOrNull()
+                val outcome = when (failure) {
+                    null -> "answered"
+                    is SourceAdapterException -> failure.reason.name
+                    else -> failure.javaClass.simpleName
+                }
+                if (http.requests > before || failure != null) put("$label.$name", outcome)
+            }
+        }
+    }
+
     private class FailedRequestReport(val checked: Int, val wrong: List<String>, val checkedSources: Set<String>)
 
-    private suspend fun failedRequestReport(http: FailingTransport, isProviderFailure: (Throwable?) -> Boolean): FailedRequestReport {
+    private fun everyAdapter(http: FailingTransport): Map<String, SourceAdapter> {
         val credentials = FakeCredentialsProvider().apply {
             pixivTokens = PixivAuthTokens("access", "refresh", Long.MAX_VALUE)
             gelbooruCredentials = UserApiKey("1", "key")
@@ -93,7 +152,12 @@ class RealAdapterRegistryTest {
         }
         val registry = RealAdapterRegistry(credentials, http, exposedSources = SourceKey.builtIns.toSet())
         assertEquals(SourceKey.builtIns.toSet(), registry.availableSources())
-        val adapters = SourceKey.builtIns.map { key -> requireNotNull(registry.adapterFor(key)) } + customFamilyAdapters(http).values
+        return SourceKey.builtIns.associate { key -> key.id to requireNotNull(registry.adapterFor(key)) } +
+            customFamilyAdapters(http).mapKeys { (family, _) -> "custom ${family.name}" }
+    }
+
+    private suspend fun failedRequestReport(http: FailingTransport, isProviderFailure: (Throwable?) -> Boolean): FailedRequestReport {
+        val adapters = everyAdapter(http).values
         var checked = 0
         val wrong = mutableListOf<String>()
         val checkedSources = mutableSetOf<String>()

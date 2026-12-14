@@ -15,10 +15,11 @@ copying their values, and avoid claims that expire, such as "the latest release"
 edit its record. When it is reversed, or the code it governs is gone, set its status to
 `Superseded by [NNNN](NNNN-title.md)` (or `Superseded` when nothing replaces it) and leave the record in place.
 
-Number a new record as the highest number on the latest `main` plus one, and rebase right before pushing. If
-another record took the number first, renumber yours before merging. A duplicate that reaches `main` anyway is
-harmless: records are identified and linked by file name, so leave both, and the next record still takes the
-highest number plus one.
+Number a new record as the highest number on the latest `main` plus one, and rebase right before pushing.
+Two records may not share a number. The check sees a clash once both files are on one branch, which is the
+second PR after it is updated with `main`, so that PR renumbers its record. Six numbers were used twice
+before the check existed (`GRANDFATHERED_DUPLICATES` in `scripts/check_adrs.py`); those records keep their
+numbers, because tests carry them, so cite them by file name.
 
 ## Finding records
 
@@ -75,7 +76,9 @@ CI). Superseded records are skipped. It fails when:
   the pin's own line), a rule or type guard's name is gone, a
   `Guarded by` line names no guard, or the section lists nothing;
 - a live record has no `Guarded by` section and is not in `unguarded.txt`, or, on push, the change adds a name
-  to that list.
+  to that list;
+- two records share a number, unless both are among the grandfathered duplicates;
+- a Markdown file other than `README.md` and `template.md` is not named `NNNN-kebab-case-title.md`.
 
 Test files are Kotlin and Java files under source sets named `test`, `androidTest` or `sharedTest`, with any
 suffix (`testDebug`, `testFixtures`), and `scripts/tests/test_*.py`. The check proves a guard exists, is tagged

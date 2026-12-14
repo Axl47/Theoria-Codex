@@ -20,6 +20,10 @@ bullet fails. Every live record has the section unless docs/adr/unguarded.txt li
 list that only shrinks: with --base, a name the base's copy does not hold fails (`unguarded_growth`). In reverse, every tagged test in the tracked test files must be listed by the live record
 its tag names, and a name that looks tagged but is not fails. Superseded records are skipped.
 
+No two records share a number, except the pairs in GRANDFATHERED_DUPLICATES that predate this rule
+(`duplicate_number_problems`), and every other Markdown file in docs/adr besides DOCUMENTS must be named as a record,
+since the other checks read only records (`misnamed_problems`).
+
 With --base, a missing path that git sees as renamed or deleted since that revision gets an indented line naming
 its new path, so the PR that moved the file names the records to update. --base also prints notes that never
 change the exit status: the records whose "Applies to" symbols the change's edited lines name or fall inside
@@ -40,7 +44,8 @@ import sys
 from dataclasses import dataclass
 
 ADR_DIR = pathlib.Path("docs/adr")
-ADR_NAME = re.compile(r"\d{4}-[a-z0-9-]+\.md")
+ADR_NAME = re.compile(r"\d{4}(?:-[a-z0-9]+)+\.md")
+DOCUMENTS = {"README.md", "template.md"}
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 TEST_FILE = re.compile(r".*/src/(?:test|androidTest|sharedTest)\w*/.*\.(?:kt|java)|scripts/tests/test_[^/]*\.py")
 DECLARATION = re.compile(
@@ -60,6 +65,20 @@ TOKEN = re.compile(r"\w+|\n|[^\w\s]")
 PIN_END = {"{", "=", "(", ")"}
 PROSE = "Left to prose:"
 UNGUARDED = ADR_DIR / "unguarded.txt"
+GRANDFATHERED_DUPLICATES = frozenset({
+    "0217-trail-steps-removed-and-added-by-hand.md",
+    "0217-viewer-auto-advance-dwell.md",
+    "0218-editing-saved-searches.md",
+    "0218-tab-headers-hide-on-scroll.md",
+    "0220-followed-check-failure-list.md",
+    "0220-screens-leave-as-one-opaque-unit.md",
+    "0236-app-entry-never-waits-on-the-updater.md",
+    "0236-spool-lock-scope.md",
+    "0237-release-discovery-is-cached-bounded-and-owned-once.md",
+    "0237-spool-discard.md",
+    "0241-creator-role-is-derived.md",
+    "0241-single-job-slots-record-before-starting.md",
+})
 SIGNATURE_CHANGED = "the signature this record pins has changed: restore it, or edit the record if the decision changed."
 
 
@@ -421,6 +440,27 @@ def has_guards(record: Record) -> bool:
     return re.search(r"^## Guarded by\s*$", record.text, re.MULTILINE) is not None
 
 
+def misnamed_problems(root: pathlib.Path) -> list[str]:
+    """A problem for each Markdown file in docs/adr that is neither a record nor one of DOCUMENTS."""
+    return [
+        f"{path.relative_to(root)}: rename it NNNN-kebab-case-title.md; the check skips any other name (docs/adr/README.md)."
+        for path in sorted((root / ADR_DIR).glob("*.md"))
+        if path.name not in DOCUMENTS and not ADR_NAME.fullmatch(path.name)
+    ]
+
+
+def duplicate_number_problems(every: list[Record]) -> list[str]:
+    """A problem for each number two records share, unless every record holding it is in GRANDFATHERED_DUPLICATES."""
+    by_number = collections.defaultdict(list)
+    for record in every:
+        by_number[record.number].append(record.name)
+    return [
+        f"{' and '.join(names)} share number {number}: renumber the one this change adds to the highest number plus one (docs/adr/README.md)."
+        for number, names in by_number.items()
+        if len(names) > 1 and any(pathlib.PurePath(name).name not in GRANDFATHERED_DUPLICATES for name in names)
+    ]
+
+
 def unguarded_names(root: pathlib.Path) -> list[str]:
     path = root / UNGUARDED
     return path.read_text(encoding="utf-8").split() if path.is_file() else []
@@ -448,7 +488,7 @@ def check(root: pathlib.Path, moved: dict[str, str] | None = None, deleted: set[
     """Every problem in the records under [root], each once; tagged tests are looked for only in [test_files]."""
     every = records(root)
     live = [record for record in every if not record.superseded]
-    problems = unguarded_problems(live, root)
+    problems = misnamed_problems(root) + duplicate_number_problems(every) + unguarded_problems(live, root)
     listed: set[tuple[str, str, str]] = set()
     for record in live:
         problems += applies_to_problems(record, root, moved or {}, deleted or set())
