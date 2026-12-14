@@ -59,14 +59,14 @@ class NewPostMarksTest {
         val creators = listOf("1", "2").map { CreatorProfile(SourceKey.PIXIV, "Artist $it", it, uploadsQuery = "user:$it") }
         creators.forEach { repository.follow(it, listOf(post("old"))) }
         val (checked, failed) = repository.observe().first()
-        repository.recordChecks(mapOf(checked.membershipId to listOf(post("new"), post("old")), failed.membershipId to null), 42L)
+        repository.recordChecks(mapOf(checked.membershipId to CheckResult(listOf(post("new"), post("old")), 42L), failed.membershipId to null), 42L)
         val (afterChecked, afterFailed) = repository.observe().first()
         assertEquals(1, afterChecked.newPostCount)
         assertEquals(42L, afterChecked.checkedAtEpochMs)
         assertEquals(null, afterFailed.checkedAtEpochMs)
         assertEquals(42L, afterFailed.attemptedAtEpochMs)
 
-        repository.recordChecks(repository.observe().first().associate { it.membershipId to listOf(post("new"), post("old")) }, 43L)
+        repository.recordChecks(repository.observe().first().associate { it.membershipId to CheckResult(listOf(post("new"), post("old")), 43L) }, 43L)
         assertEquals(listOf(1, 1), repository.observe().first().map { it.newPostCount })
         repository.markSeen(emptySet())
         assertEquals(listOf(1, 1), repository.observe().first().map { it.newPostCount })

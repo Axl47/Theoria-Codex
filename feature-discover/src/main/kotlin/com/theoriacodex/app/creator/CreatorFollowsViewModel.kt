@@ -42,9 +42,10 @@ import kotlinx.coroutines.launch
 class CreatorFollowsViewModel(
     private val settings: SettingsRepository,
     private val registry: SourceAdapterRegistry,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val repository = CreatorFollowsRepository(settings)
-    private val checks = CreatorChecks(repository, registry)
+    private val checks = CreatorChecks(repository, registry, clock)
     val follows = repository.observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val aliases = settings.observeSettings().map { it.creatorAliases }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -109,7 +110,7 @@ class CreatorFollowsViewModel(
         startRefresh(automatic = true, at = nowEpochMs)
     }
 
-    fun refresh() = startRefresh(automatic = false, at = System.currentTimeMillis())
+    fun refresh() = startRefresh(automatic = false, at = clock())
 
     private fun startRefresh(automatic: Boolean, at: Long) {
         val running = refreshJob?.takeIf { it.isActive }
