@@ -123,14 +123,17 @@ class AtomicJsonFileStore internal constructor(
 
 private val cleanedStores = ConcurrentHashMap<String, Unit>()
 
-private fun deleteOrphanedTempFilesOnce(file: File) {
+internal fun deleteOrphanedTempFilesOnce(file: File) {
     val live = file.absoluteFile.normalize()
     cleanedStores.computeIfAbsent(live.path) {
-        val tempName = Regex("${Regex.escape(live.name)}\\.-?\\d+\\.tmp")
-        live.parentFile?.listFiles { _, name -> tempName.matches(name) }.orEmpty()
-            .filter { candidate -> Files.isRegularFile(candidate.toPath(), LinkOption.NOFOLLOW_LINKS) }
-            .forEach(File::delete)
+        deleteRegularFiles(live.parentFile, Regex("${Regex.escape(live.name)}\\.-?\\d+\\.tmp"))
     }
+}
+
+internal fun deleteRegularFiles(directory: File?, names: Regex) {
+    directory?.listFiles { _, name -> names.matches(name) }.orEmpty()
+        .filter { candidate -> Files.isRegularFile(candidate.toPath(), LinkOption.NOFOLLOW_LINKS) }
+        .forEach(File::delete)
 }
 
 internal interface AtomicFileOperations {
