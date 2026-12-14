@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.ui.AppRoute
 import com.theoriacodex.app.ui.TheoriaShell
-import com.theoriacodex.app.ui.openSavedSearch
+import com.theoriacodex.app.ui.openSearch
 import com.theoriacodex.data.checks.CheckUnitKind
 import com.theoriacodex.data.checks.CheckedUnit
 import com.theoriacodex.data.checks.InboxRow
@@ -109,7 +109,7 @@ private suspend fun TheoriaShell.destinationOf(unit: CheckedUnit, units: LiveUni
     CheckUnitKind.CREATOR -> container.data.settingsRepository.observeSettings().first().followedCreators
         .firstOrNull { it.membershipId == unit.members.first().key }?.let { { launchOpenCreator(it.creator) } }
     CheckUnitKind.SEARCH -> container.data.savedSearches.observeSavedSearches().first()
-        .firstOrNull { it.id == unit.members.first().key }?.let { { openSavedSearch(it) } }
+        .firstOrNull { it.id == unit.members.first().key }?.let { { openSearch(it.search) } }
 }
 
 @Composable
