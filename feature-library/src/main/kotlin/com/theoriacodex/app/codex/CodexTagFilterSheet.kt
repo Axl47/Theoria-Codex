@@ -15,11 +15,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -31,7 +28,6 @@ import com.theoriacodex.app.tags.compactTagCount
 import com.theoriacodex.app.tags.normalizedTagFilterText
 import com.theoriacodex.app.tags.tagChipChunks
 import com.theoriacodex.app.ui.components.ExpandedBottomSheet
-import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +35,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> Unit)?, phraseSearch: PhraseSearch? = null, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+    val text = filter.draft
     val normalized = text.normalizedTagFilterText()
     val tags = remember(filter.index, filter.selected) { filter.tags }
     val shown = remember(tags, normalized) { if (normalized.isEmpty()) tags else tags.filter { normalized in it.key || normalized in it.tag.normalizedTagFilterText() } }
@@ -56,7 +52,7 @@ internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> U
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TagFilterField(text, { text = it }, Modifier.weight(1f).focusRequester(focus), onSearch = applyPhrase.takeIf { phraseSearch != null })
+                TagFilterField(text, filter.onDraftChange, Modifier.weight(1f).focusRequester(focus), onSearch = applyPhrase.takeIf { phraseSearch != null })
                 onSearchSites?.let { search -> TextButton(onClick = search) { Text("Search sites") } }
             }
             CodexTagFilterList(shown, filter, emptyText = if (tags.isEmpty()) "No tags" else "No matching tags", phrase, applyPhrase)
@@ -107,7 +103,6 @@ internal enum class CodexTagSheet { Filter, SearchSites }
 internal fun CodexTagSheets(
     filter: CodexTagFilter,
     codexName: String,
-    posts: List<Post>,
     availableSources: Set<SourceKey>,
     onSearch: ((SourceKey, Query) -> Unit)?,
     phraseSearch: PhraseSearch? = null,
@@ -119,27 +114,30 @@ internal fun CodexTagSheets(
             CodexTagFilterSheet(filter, onSearch?.let { { onSheetChange(CodexTagSheet.SearchSites) } }, phraseSearch) { onSheetChange(null) }
         CodexTagSheet.SearchSites -> {
             val search = onSearch ?: return
-            val options by produceState<CodexSiteSearchOptions?>(null, posts, availableSources) {
-                value = withContext(Dispatchers.Default) { codexSiteSearchOptions(posts, availableSources) }
+            val source = filter.index?.source
+            val options by produceState<CodexSiteSearchOptions?>(null, source, availableSources) {
+                value = source?.let { built -> withContext(Dispatchers.Default) { codexSiteSearchOptions(built, availableSources) } } ?: value
             }
-            options?.let { (sources, terms) ->
+            options?.let { built ->
                 CodexTagSearchSheet(
-                    codexName, sources, terms,
+                    codexName, built.sources, built.terms,
                     onDismiss = { onSheetChange(null) },
                     onSearch = { source, query -> onSheetChange(null); search(source, query) },
-                    seedKeys = filter.searchSeeds,
+                    seeds = filter.searchSeeds,
+                    enabled = filter.canSearchSitesWith(built),
                 )
             }
         }
     }
 }
 
-private data class CodexSiteSearchOptions(
+internal class CodexSiteSearchOptions(
     val sources: List<CodexSearchSourceOption>,
     val terms: Map<SourceKey, CodexSearchTerms>,
+    val builtFor: CodexSourceTags,
 )
 
-private fun codexSiteSearchOptions(posts: List<Post>, availableSources: Set<SourceKey>): CodexSiteSearchOptions {
-    val sources = codexSearchSourceOptions(posts, availableSources)
-    return CodexSiteSearchOptions(sources, sources.associate { it.source to codexSearchTerms(posts, it.source) })
+internal fun codexSiteSearchOptions(built: CodexSourceTags, availableSources: Set<SourceKey>): CodexSiteSearchOptions {
+    val sources = codexSearchSourceOptions(built.posts, availableSources)
+    return CodexSiteSearchOptions(sources, sources.associate { it.source to codexSearchTerms(built.posts, it.source) }, built)
 }

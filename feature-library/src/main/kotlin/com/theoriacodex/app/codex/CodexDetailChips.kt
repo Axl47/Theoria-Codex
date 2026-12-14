@@ -52,7 +52,9 @@ import com.theoriacodex.app.ui.components.labelOf
 import com.theoriacodex.data.repository.CodexPostSortKey
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.domain.model.next
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.CREATOR_KEY_PREFIX
 import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.vision.PredictedTagIndex
@@ -84,18 +86,34 @@ internal class CodexTagFilter(
     val focusOnOpen: Boolean = false,
     val searchLabel: String = "Search",
     val openFocused: () -> Unit = { onSheetChange(CodexTagSheet.Filter) },
+    val posts: List<Post>? = null,
+    val draft: String = "",
+    val onDraftChange: (String) -> Unit = {},
 ) {
     val known: Boolean get() = index != null
     val ready: Boolean get() = known || selected.isEmpty()
+    val current: Boolean get() = index != null && posts != null && index.source.covers(posts)
     val tags: List<CodexTag> get() = index?.let { known -> known.missing(selected).let { gone -> if (gone.isEmpty()) known.tags else known.tags + gone } }.orEmpty()
     val chipTags: List<CodexTag> get() = index?.chipTags.orEmpty()
     val selectedTags: List<String> get() = selected.map { key -> index?.label(key) ?: key }
-    val searchSeeds: List<String> get() = selected.map { key ->
-        if (key.startsWith(CREATOR_KEY_PREFIX)) normalizeMatchToken(index?.label(key) ?: key) else key
+    val searchSeeds: List<CodexSearchSeed> get() = selected.map { key ->
+        val creator = key.removePrefix(CREATOR_KEY_PREFIX).takeIf { it != key } ?: return@map CodexSearchSeed(key)
+        val aliases = index?.source?.aliases.orEmpty()
+        val group = aliases.firstOrNull { members -> aliases.creatorKey(members.first()).key == creator }
+        CodexSearchSeed(normalizeMatchToken(index?.label(key) ?: key), group?.creatorNames())
     }
 
     fun toggle(key: String) = onSelectedChange(if (key in selected) selected - key else selected + key)
 }
+
+internal class CodexSearchSeed(val key: String, val creatorNames: Map<SourceKey, Set<String>>? = null)
+
+private fun List<CreatorProfile>.creatorNames(): Map<SourceKey, Set<String>> = groupBy(CreatorProfile::source) { member ->
+    listOfNotNull(member.displayName, member.uploadsQuery?.takeIf(String::isNotBlank)).map(::normalizeMatchToken)
+}.mapValues { (_, names) -> names.flatten().toSet() }
+
+internal fun CodexTagFilter.canSearchSitesWith(options: CodexSiteSearchOptions): Boolean =
+    current && options.builtFor === index?.source
 
 @Composable
 internal fun rememberCodexTagFilter(
@@ -113,8 +131,10 @@ internal fun rememberCodexTagFilter(
     val keys = bound?.selected ?: transient
     var sheet by rememberSaveable { mutableStateOf<CodexTagSheet?>(null) }
     var focusOnOpen by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable(stateKey) { mutableStateOf("") }
     val openFocused = { sheet = CodexTagSheet.Filter; focusOnOpen = true }
     LaunchedEffect(selecting) { if (selecting) sheet = null }
+    LaunchedEffect(sheet) { if (sheet != CodexTagSheet.Filter) draft = "" }
     LaunchedEffect(sheetRequested) {
         if (sheetRequested) {
             if (!selecting) openFocused()
@@ -123,7 +143,7 @@ internal fun rememberCodexTagFilter(
     }
     return CodexTagFilter(
         index, keys, bound?.onChange ?: { transient = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
-        searchLabel, openFocused,
+        searchLabel, openFocused, posts, draft, { draft = it },
     )
 }
 

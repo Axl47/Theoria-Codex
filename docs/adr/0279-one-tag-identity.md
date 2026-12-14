@@ -14,6 +14,7 @@ Search statistics record a search under the exact spelling that ran, on every so
 - The watched-tag table holds one row per match token on each source, so a tag absent from a full table was watched at most one floor ([0030](0030-statistics-recording.md)).
 - A saved tag is its source and source key (`savedTagKeys`, `isSavedTag`), the comparison the saved-tag store makes, so the post tag sheet and the trail menus offer Remove for every spelling the store would remove.
 - A trail tag chip keeps the source its tag was recorded on when that differs from the post's, so retrying or saving a replayed step uses that source. A chip from the post's own source carries none, so it keeps the key an affinity chip for the same tag has.
+- Codex Search sites groups its terms into the post tag sheet's sections (`tagTypeSections`, by `SearchTagType`: the general namespace folds only on the tag facet, and namespaces ignore case) and counts a source's terms by `sourceIdentity`. A selected linked creator is seeded by the names their alias group has on the chosen source (`CodexSearchSeed`), and by the group's label where it has none there.
 
 ## Consequences
 
@@ -29,6 +30,10 @@ Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You'
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/PostTagActionSection.kt`: `rememberTagChip`
 - `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/navigation/TrailFork.kt`: `TrailFork.Tag`, `request`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailRow.kt`: `ViewerTrailReplay`, `ViewerForkChip`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/PostTagActionTerms.kt`: `tagTypeSections`, `postActionTermGroups`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexTagSearchSheet.kt`: `codexTermSections`, `seededTerms`, `seededSource`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexSearchSourceOptions.kt`: `codexSearchTerms`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailChips.kt`: `CodexSearchSeed`, `searchSeeds`
 
 ## Guarded by
 
@@ -41,3 +46,4 @@ Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You'
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/tags/SourceTagNormalizationTest.kt`: `a tag saved under one spelling is saved under every spelling of it on that source (ADR 0279)`
 - `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/navigation/TrailForkTest.kt`: `a trail tag recorded on another source keeps that source in its chip identity and its request (ADR 0279)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a suggested tag saved under another spelling offers Remove from saved tags (ADR 0279)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexTagFilterTest.kt`: `Search sites sections follow the post tag sheet, folding the general namespace only on tags and ignoring namespace case (ADR 0279)`, `a linked creator seeds Search sites under their own name on the chosen source (ADR 0279)`

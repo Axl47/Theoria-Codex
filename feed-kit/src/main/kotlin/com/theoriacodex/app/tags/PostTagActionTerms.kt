@@ -4,6 +4,7 @@ import com.theoriacodex.app.search.searchScopeLabel
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SearchFacet
+import com.theoriacodex.domain.model.SearchTagType
 import com.theoriacodex.domain.model.GENERAL_TAG_NAMESPACE
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.tags.normalizedPostTermOrNull
@@ -30,28 +31,18 @@ internal fun postTagChipLabel(value: String, translation: String?): String =
 
 fun postActionTerms(post: Post): List<SearchTerm> = postTagTerms(post)
 
-internal fun postActionTermGroups(post: Post): List<PostActionTermGroup> {
-    return postActionTerms(post)
-        .groupBy(SearchTerm::postActionGroupKey)
+internal fun postActionTermGroups(post: Post): List<PostActionTermGroup> =
+    tagTypeSections(postActionTerms(post)) { it }.map { (label, terms) -> PostActionTermGroup(label, terms) }
+
+fun <T> tagTypeSections(items: List<T>, term: (T) -> SearchTerm): List<Pair<String, List<T>>> =
+    items.groupBy { term(it).tagType }
         .entries
         .sortedWith(
-            compareBy<Map.Entry<PostActionGroupKey, List<SearchTerm>>> { entry ->
-                postTagFacetOrder.indexOf(entry.key.facet)
-            }.thenBy { entry -> entry.key.namespaceOrder }
-                .thenBy { entry -> entry.key.sourceNamespace.orEmpty() },
+            compareBy<Map.Entry<SearchTagType, List<T>>> { postTagFacetOrder.indexOf(it.key.facet) }
+                .thenBy { namespaceOrder(it.key.sourceNamespace) }
+                .thenBy { it.key.sourceNamespace.orEmpty() },
         )
-        .map { (key, terms) ->
-            PostActionTermGroup(
-                label = searchScopeLabel(
-                    FacetedSearchScope(
-                        facet = key.facet,
-                        sourceNamespace = key.sourceNamespace,
-                    ),
-                ),
-                terms = terms,
-            )
-        }
-}
+        .map { (type, members) -> searchScopeLabel(FacetedSearchScope(type.facet, type.sourceNamespace)) to members }
 
 internal fun generalPostActionTags(post: Post): List<String> {
     return postActionTerms(post)
@@ -60,23 +51,11 @@ internal fun generalPostActionTags(post: Post): List<String> {
         .distinct()
 }
 
-private data class PostActionGroupKey(
-    val facet: SearchFacet,
-    val sourceNamespace: String?,
-) {
-    val namespaceOrder: Int
-        get() = when (sourceNamespace?.lowercase()) {
-            null, GENERAL_TAG_NAMESPACE -> 0
-            "female" -> 1
-            "male" -> 2
-            else -> 3
-        }
-}
-
-private fun SearchTerm.postActionGroupKey(): PostActionGroupKey {
-    val groupNamespace = sourceNamespace
-        ?.takeUnless { namespace -> facet == SearchFacet.TAG && namespace.equals(GENERAL_TAG_NAMESPACE, true) }
-    return PostActionGroupKey(facet = facet, sourceNamespace = groupNamespace)
+private fun namespaceOrder(namespace: String?): Int = when (namespace) {
+    null, GENERAL_TAG_NAMESPACE -> 0
+    "female" -> 1
+    "male" -> 2
+    else -> 3
 }
 
 val postTagFacetOrder = listOf(
