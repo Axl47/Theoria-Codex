@@ -12,6 +12,8 @@ Search statistics record a search under the exact spelling that ran, on every so
 - `searchedTagTotals` is the one reading of searched-tag counts. Spellings of one identity add up, since each was a separate search. Sources then combine by the largest, since one search across several sources is recorded once under each. An artist and a general tag with the same text stay apart. The spelling shown is the most searched one, ties broken by `SEARCHED_TERM_ORDER`. A tag's last search is the latest day any of its spellings was searched on any source, so a recent search on one source renews a repeated search counted on another ([0249](0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)).
 - The stored counts keep their per-spelling shape; only reading changes.
 - The watched-tag table holds one row per match token on each source, so a tag absent from a full table was watched at most one floor ([0030](0030-statistics-recording.md)).
+- A saved tag is its source and source key (`savedTagKeys`, `isSavedTag`), the comparison the saved-tag store makes, so the post tag sheet and the trail menus offer Remove for every spelling the store would remove.
+- A trail tag chip keeps the source its tag was recorded on when that differs from the post's, so retrying or saving a replayed step uses that source. A chip from the post's own source carries none, so it keeps the key an affinity chip for the same tag has.
 
 ## Consequences
 
@@ -22,6 +24,11 @@ Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You'
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/tags/TagIdentity.kt`: `TagIdentity`, `matchIdentity`, `sourceIdentity`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SearchedTagTotals.kt`: `searchedTagTotals`, `SearchedTagTotal`, `SEARCHED_TERM_ORDER`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/WatchedTagCounts.kt`: `recordWatchedTags`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/tags/SourceTagNormalization.kt`: `savedTagKeys`, `isSavedTag`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/SavedTagAction.kt`: `rememberSavedTagAction`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/PostTagActionSection.kt`: `rememberTagChip`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/navigation/TrailFork.kt`: `TrailFork.Tag`, `request`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailRow.kt`: `ViewerTrailReplay`, `ViewerForkChip`
 
 ## Guarded by
 
@@ -31,3 +38,6 @@ Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You'
 - `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/TagAffinityTest.kt`: `two spellings of one searched tag make a repeated search, and an artist and a tag of the same name do not (ADR 0085, 0279)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/WatchedTagCountsTest.kt`: `two spellings of one tag on a source share one row and one view counts once (ADR 0279)`, `rows that already split one tag's spellings merge the next time that source is watched (ADR 0279)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/HeavyWatchedTagsTest.kt`: `a tag watched under two spellings on a full source never reads fewer views than it had (ADR 0279)`
+- `core-domain/src/test/kotlin/com/theoriacodex/domain/tags/SourceTagNormalizationTest.kt`: `a tag saved under one spelling is saved under every spelling of it on that source (ADR 0279)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/navigation/TrailForkTest.kt`: `a trail tag recorded on another source keeps that source in its chip identity and its request (ADR 0279)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a suggested tag saved under another spelling offers Remove from saved tags (ADR 0279)`
