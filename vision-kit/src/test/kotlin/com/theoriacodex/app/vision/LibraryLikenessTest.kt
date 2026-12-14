@@ -35,7 +35,7 @@ class LibraryLikenessTest {
     private val analysed = ArrayList<PostId>()
     private var analysis: PictureResult = PictureResult.Unreachable
 
-    @Test fun `similar ranks the Library by likeness and shows each picture once, never the seed, its copies or excluded posts (ADR 0245)`() =
+    @Test fun `similar ranks the Library by likeness and shows each picture once with its copies in rank order, never the seed, its copies or excluded posts (ADR 0245)`() =
         runTest {
             signatures.stored[id("seed")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
             signatures.library("seed", 0L, vector(1f, 0f, 0f))
@@ -45,15 +45,21 @@ class LibraryLikenessTest {
             signatures.library("same-picture-as-a", 0xFF01L, vector(0.95f, 0.05f, 0f))
             signatures.library("far", null, vector(0f, 1f, 0f))
             signatures.library("hash-only", 0x123L, null)
+            signatures.library("late-copy-of-a", 0xFF03L, vector(-0.6f, 0.8f, 0f))
+            signatures.library("late-copy-of-seed", 3L, vector(-0.8f, 0.6f, 0f))
 
             remembered[id("unsaved")] = PictureResult.Analysed(emptyList(), vector(1f, 0f, 0f))
             val engine = engine(pageSize = 2)
+            suspend fun similar(post: Post, limit: Int) =
+                (engine.similar(post, LIBRARY, limit, analyse = false, exclude = setOf(id("excluded"))) as LikenessSearch.Found).matches
+                    .map { it.postId.sourcePostId to it.copies.map(PostId::sourcePostId) }
 
-            val found = engine.similar(post("seed"), LIBRARY, limit = 10, analyse = false, exclude = setOf(id("excluded")))
-            val unsaved = engine.similar(post("unsaved").copy(pictureHash = 0xFF00L), LIBRARY, limit = 10, analyse = false, exclude = setOf(id("excluded")))
-
-            assertEquals(listOf("same-picture-as-a", "far"), (found as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
-            assertEquals(listOf("seed", "far"), (unsaved as LikenessSearch.Found).matches.map { it.postId.sourcePostId })
+            assertEquals(listOf("same-picture-as-a" to listOf("a", "late-copy-of-a"), "far" to emptyList<String>()), similar(post("seed"), limit = 10))
+            assertEquals(listOf("same-picture-as-a" to listOf("a", "late-copy-of-a")), similar(post("seed"), limit = 1))
+            assertEquals(
+                listOf("seed" to listOf("copy-of-seed", "late-copy-of-seed"), "far" to emptyList<String>()),
+                similar(post("unsaved").copy(pictureHash = 0xFF00L), limit = 10),
+            )
         }
 
     @Test fun `the seed comes from storage, then this session, then an analysis only when allowed (ADR 0245)`() = runTest {
