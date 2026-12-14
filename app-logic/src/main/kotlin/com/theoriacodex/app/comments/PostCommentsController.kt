@@ -11,6 +11,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 interface PostCommentsActions {
@@ -42,6 +44,7 @@ class PostCommentsController(
 ) : PostCommentsActions {
     private val lock = Any()
     private val jobs = mutableSetOf<Job>()
+    private var generation = 0
     private val mutableState = MutableStateFlow<Map<PostId, PostCommentsState>>(emptyMap())
     val state: StateFlow<Map<PostId, PostCommentsState>> = mutableState.asStateFlow()
 
@@ -120,7 +123,8 @@ class PostCommentsController(
     private suspend fun pageUntilFound(post: Post, parent: PostComment?, id: String): PostComment? {
         var requests = 0
         while (true) {
-            val list = listFor(post.id, parent) ?: return null
+            val list = mutableState.map { listFor(post.id, parent) }
+                .first { it == null || !(it.hasLoaded && it.status == CommentLoadStatus.Loading) } ?: return null
             list.comments.firstOrNull { it.id == id }?.let { return it }
             if (requests == MAX_FOCUS_PAGES || list.hasLoaded && list.nextPageToken == null) return null
             synchronized(lock) {
@@ -139,6 +143,7 @@ class PostCommentsController(
 
     fun reset() {
         synchronized(lock) {
+            generation++
             jobs.toList().forEach(Job::cancel)
             jobs.clear()
             mutableState.value = emptyMap()
@@ -154,9 +159,10 @@ class PostCommentsController(
     private suspend fun fetchTop(post: Post, token: String? = null) = fetch(post, token, parent = null)
 
     private suspend fun fetch(post: Post, token: String?, parent: PostComment?) {
+        val requested = synchronized(lock) { generation }
         val result = runCatchingPreservingCancellation { loader.load(post, token, parent) }
         synchronized(lock) {
-            if (post.id !in mutableState.value) return
+            if (generation != requested) return
             update(post.id) { state ->
                 if (parent == null) {
                     state.copy(top = result.fold(state.top::withPage) { state.top.failed() })
