@@ -94,6 +94,7 @@ import com.theoriacodex.data.repository.UiRestoreRepository
 import com.theoriacodex.data.storage.WriteBehind
 import com.theoriacodex.data.storage.CorruptionRecovery
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
+import com.theoriacodex.data.storage.whenOpened
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomForYouVerdictRepository
 import com.theoriacodex.data.android.room.RoomDescriptionVectorRepository
@@ -343,7 +344,7 @@ internal class DefaultTheoriaAppContainer(
     )
     private val siteFamilies = SiteFamilyRegistry.default()
     private val customSourceRuntime = CustomSourceRuntime(
-        profiles = siteProfiles,
+        profiles = siteProfiles.whenOpened(siteProfiles.observeProfiles()),
         credentials = credentialStore,
         families = siteFamilies,
         http = CustomSiteHttpClient(
@@ -429,6 +430,7 @@ internal class DefaultTheoriaAppContainer(
         delegate = statisticsStore,
         scope = durableStoreScope,
         store = com.theoriacodex.data.repository.StatisticsThumbnailStore(File(appContext.filesDir, "statistics_thumbnails")),
+        snapshots = statisticsStore.whenOpened(statisticsStore.observeAllProfiles()),
         fetch = { post, destination ->
             com.theoriacodex.app.statistics.fetchStatisticsThumbnail(appContext, post, destination)
         },
@@ -665,7 +667,7 @@ internal class DefaultTheoriaAppContainer(
 
     init {
         durableStoreScope.launch {
-            siteProfiles.observeProfiles().map(::siteHosts).collect(cookieBridge::updateSiteHosts)
+            siteProfiles.whenOpened(siteProfiles.observeProfiles()).map(::siteHosts).collect(cookieBridge::updateSiteHosts)
         }
     }
 

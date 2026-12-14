@@ -29,6 +29,11 @@ interface AsynchronousStore {
     suspend fun awaitReady()
 }
 
+fun <T> AsynchronousStore.whenOpened(values: Flow<T>): Flow<T> = flow {
+    storageStatus.first { it.phase == DurableStorePhase.READY }
+    emitAll(values)
+}
+
 data class CorruptionRecovery(
     val reason: String,
     val backupPath: String?,
@@ -101,11 +106,7 @@ internal class JsonDataStore<T>(
     override val storageStatus: StateFlow<DurableStoreStatus> = status.asStateFlow()
 
     override val data: Flow<T> = flow {
-        runCatchingExceptionsPreservingCancellation {
-            awaitReady()
-        }.onFailure {
-            status.first { current -> current.phase == DurableStorePhase.READY }
-        }
+        awaitReady()
         emitAll(store.data)
     }
 

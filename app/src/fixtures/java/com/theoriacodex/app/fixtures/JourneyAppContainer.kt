@@ -208,7 +208,7 @@ class JourneyAppContainer(
         profiles = siteProfiles,
         credentials = siteKeys,
         prober = SiteProber(SiteFamilyRegistry.default(), httpClient),
-        runtime = CustomSourceRuntime(siteProfiles, siteKeys, SiteFamilyRegistry.default(), httpClient, ownerScope).snapshot,
+        runtime = CustomSourceRuntime(siteProfiles.observeProfiles(), siteKeys, SiteFamilyRegistry.default(), httpClient, ownerScope).snapshot,
         settings = settings,
         library = content,
         scope = ownerScope,
