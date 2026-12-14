@@ -3,11 +3,8 @@ package com.theoriacodex.data.storage
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -182,11 +179,7 @@ internal object DefaultAtomicFileOperations : AtomicFileOperations {
 }
 
 private fun ByteArray.strictUtf8OrNull(): String? = try {
-    StandardCharsets.UTF_8.newDecoder()
-        .onMalformedInput(CodingErrorAction.REPORT)
-        .onUnmappableCharacter(CodingErrorAction.REPORT)
-        .decode(ByteBuffer.wrap(this))
-        .toString()
+    decodeToString(throwOnInvalidSequence = true)
 } catch (_: CharacterCodingException) {
     null
 }

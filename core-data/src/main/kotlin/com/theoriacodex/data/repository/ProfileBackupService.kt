@@ -4,8 +4,6 @@ import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancell
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -213,9 +211,7 @@ class ProfileBackupService(
 
     private fun readJournal(): PendingRestore {
         require(journalFile.length() <= MAX_JOURNAL_BYTES) { "Restore journal is too large" }
-        val raw = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(journalFile.readBytes())).toString()
+        val raw = journalFile.readBytes().decodeToString(throwOnInvalidSequence = true)
         checkDocumentDepth(raw)
         val record = parseBackupObject(raw)
         require("operationId" !in record) { "This restore was started by version 1.2 or older and can no longer be finished" }

@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -69,7 +70,11 @@ internal class JsonDataStoreSerializer<T : Any>(
     private val oldestSchemaVersion: Int = schemaVersion,
 ) : Serializer<T> {
     override suspend fun readFrom(input: InputStream): T {
-        val json = input.readBytes().decodeToString()
+        val json = try {
+            input.readBytes().decodeToString(throwOnInvalidSequence = true)
+        } catch (invalid: CharacterCodingException) {
+            throw CorruptionException("$storeName is not valid UTF-8", invalid)
+        }
         if (json.isBlank()) {
             throw CorruptionException("$storeName is empty")
         }
