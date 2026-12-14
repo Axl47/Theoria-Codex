@@ -2,8 +2,8 @@
 # Usage: scripts/detekt_changed.sh [base-ref]   (default base: origin/main)
 #
 # Early warning for a pre-push hook: runs Detekt without type resolution on the production Kotlin
-# files changed since the merge base with base-ref, committed or not, using the repo's Detekt config
-# and baselines. Prints only findings and a one-line summary; exits non-zero on findings.
+# files changed since the merge base with base-ref, committed or not, using the repo's Detekt config.
+# Prints only findings and a one-line summary; exits non-zero on findings.
 # The type-resolved Detekt in scripts/check.sh stays the authority.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -38,14 +38,6 @@ fi
 temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
 
-# One run covers every module, so merge the per-module baselines' suppressed IDs into one file.
-{
-  echo '<?xml version="1.0" ?>'
-  echo '<SmellBaseline><ManuallySuppressedIssues/><CurrentIssues>'
-  grep -h '<ID>' config/detekt/baseline-*.xml || true
-  echo '</CurrentIssues></SmellBaseline>'
-} > "$temp/baseline.xml"
-
 java_bin="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 input="$(IFS=:; echo "${files[*]}")"
 status=0
@@ -53,7 +45,6 @@ status=0
   --input "$input" \
   --config config/detekt/detekt.yml \
   --build-upon-default-config \
-  --baseline "$temp/baseline.xml" \
   --base-path "$PWD" \
   --jvm-target 17 \
   > "$temp/out.txt" 2>&1 || status=$?

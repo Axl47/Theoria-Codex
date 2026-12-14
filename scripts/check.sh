@@ -456,7 +456,7 @@ acquire_check_slot() {
   done
 }
 
-phase 'Hotspot check' line_budgets "$base"
+phase 'Hotspot check' line_budgets
 phase 'Module layering' module_layering
 phase 'Architecture rules' architecture_rules
 phase 'Comment ban' comment_ban
