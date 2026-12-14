@@ -33,7 +33,7 @@ class Rule34GenSourceAdapterTest {
     }
 
     @Test
-    fun `next page links stay on rule34gen over https and an off-site token is refused before any request (ADR 0268)`() = runTest {
+    fun `next page links stay on rule34gen over https and an off-site token is refused before any request (ADR 0276)`() = runTest {
         suspend fun nextFrom(link: String): String? {
             val html = SAMPLE_RULE34GEN_SEARCH_HTML.replace("data-block-next=\"https://rule34gen.com/search/genshin/2/\"", "data-block-next=\"$link\"")
             val httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = html) }

@@ -36,7 +36,7 @@ class Rule34PahealSourceAdapterTest {
     }
 
     @Test
-    fun `next links stay on paheal over https and an off-site token is refused before any request (ADR 0268)`() = runTest {
+    fun `next links stay on paheal over https and an off-site token is refused before any request (ADR 0276)`() = runTest {
         suspend fun nextFrom(link: String): List<String?> {
             val rss = SAMPLE_PAHEAL_RSS.replace("href=\"/rss/images/genshin_impact/2\"", "href=\"$link\"")
             val listing = SAMPLE_PAHEAL_LISTING_HTML.replace("</body>", "<section id=\"paginator\"><a href=\"$link\">Next</a></section></body>")

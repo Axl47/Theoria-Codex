@@ -1,4 +1,4 @@
-# 0268. Scraped next-page links stay on their own site over HTTPS
+# 0276. Scraped next-page links stay on their own site over HTTPS
 
 Status: Accepted
 
@@ -23,6 +23,6 @@ A site that moves paging to another host loses its next page until its base URL 
 
 ## Guarded by
 
-- `core-sources/src/test/kotlin/com/theoriacodex/sources/rule34/Rule34GenSourceAdapterTest.kt`: `next page links stay on rule34gen over https and an off-site token is refused before any request (ADR 0268)`
-- `core-sources/src/test/kotlin/com/theoriacodex/sources/rule34/Rule34VideoSourceAdapterTest.kt`: `a page token is requested on rule34video over https and an off-site token is refused before any request (ADR 0268)`
-- `core-sources/src/test/kotlin/com/theoriacodex/sources/rule34/Rule34PahealSourceAdapterTest.kt`: `next links stay on paheal over https and an off-site token is refused before any request (ADR 0268)`
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/rule34/Rule34GenSourceAdapterTest.kt`: `next page links stay on rule34gen over https and an off-site token is refused before any request (ADR 0276)`
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/rule34/Rule34VideoSourceAdapterTest.kt`: `a page token is requested on rule34video over https and an off-site token is refused before any request (ADR 0276)`
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/rule34/Rule34PahealSourceAdapterTest.kt`: `next links stay on paheal over https and an off-site token is refused before any request (ADR 0276)`

@@ -38,7 +38,7 @@ class Rule34VideoSourceAdapterTest {
     }
 
     @Test
-    fun `a page token is requested on rule34video over https and an off-site token is refused before any request (ADR 0268)`() = runTest {
+    fun `a page token is requested on rule34video over https and an off-site token is refused before any request (ADR 0276)`() = runTest {
         val pager = "/search/genshin/?mode=async&function=get_block&block_id=videos&from_videos=2"
         suspend fun requestedFor(token: String): Pair<Throwable?, String?> {
             val httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = SAMPLE_RULE34VIDEO_SEARCH_HTML) }
