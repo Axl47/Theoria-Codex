@@ -6,7 +6,8 @@
     "core-data",
     "core-data-android",
     "core-sources",
-    "core-stubs"
+    "core-stubs",
+    "extension-host"
   ],
   "includePaths": [
     "*/src/main/**/backup/**",
@@ -77,6 +78,7 @@
     "*/src/main/**/viewer/MediaTimelineBar.kt",
     "*/src/main/**/viewer/EpisodeClipExport.kt",
     "*/src/main/**/viewer/ViewerClipStrip.kt",
-    "*/src/main/**/media/EpisodeClipService.kt"
+    "*/src/main/**/media/EpisodeClipService.kt",
+    "extension-host/src/main/kotlin/androidx/**"
   ]
 }
