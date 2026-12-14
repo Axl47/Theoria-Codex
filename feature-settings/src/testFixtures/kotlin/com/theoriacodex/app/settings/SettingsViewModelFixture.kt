@@ -12,6 +12,7 @@ import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
 import com.theoriacodex.data.storage.CorruptionRecovery
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.UserApiKey
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -64,19 +65,23 @@ class FakeSettingsAccountGateway(
     var savedGelbooru: UserApiKey? = null
     var gelbooruSaveCount = 0
     var failGelbooruSaveWithRecovery: CredentialStoreRecoveryState? = null
+    var pixivConnected = false
+    var heldSnapshot: CompletableDeferred<Unit>? = null
 
     override suspend fun loadSnapshot(): SettingsAccountSnapshot {
         if (mutableRecovery.value != CredentialStoreRecoveryState.Ready) {
             throw CredentialStoreUnavailableException()
         }
-        return SettingsAccountSnapshot(
-            pixivStatusLabel = "Not connected",
-            pixivConnected = false,
+        val snapshot = SettingsAccountSnapshot(
+            pixivStatusLabel = if (pixivConnected) "Connected" else "Not connected",
+            pixivConnected = pixivConnected,
             gelbooruUserId = gelbooruCredential?.userId.orEmpty(),
             gelbooruConfigured = gelbooruCredential != null,
             rule34XxxUserId = rule34XxxCredential?.userId.orEmpty(),
             rule34XxxConfigured = rule34XxxCredential != null,
         )
+        heldSnapshot?.await()
+        return snapshot
     }
 
     override suspend fun startPixivAuthorization(): String = "https://example.test/pixiv"
