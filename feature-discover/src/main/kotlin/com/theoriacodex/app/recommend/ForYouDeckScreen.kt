@@ -53,7 +53,7 @@ typealias ForYouPlayPost = (level: ForYouLevel, post: PostId, owns: () -> Boolea
 
 class ForYouDeckCallbacks(
     val onSelectProfile: (profileId: String) -> Unit,
-    val onSelectSource: (SourceKey?) -> Unit,
+    val onSelectSources: (Set<SourceKey>) -> Unit,
     val onSelectSort: (SortMode) -> Unit,
     val onAnimatedOnlyChange: (Boolean) -> Unit,
     val onStillsOnlyChange: (Boolean) -> Unit,

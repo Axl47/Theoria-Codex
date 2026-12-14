@@ -3,8 +3,6 @@
 package com.theoriacodex.app.viewer
 
 import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.ByteArrayDataSource
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -32,7 +30,7 @@ class VideoCacheContentionTest {
         val payload = byteArrayOf(1, 2, 3, 4)
         val locked = requireNotNull(cache.startReadWriteNonBlocking("post", 0L, payload.size.toLong()))
         try {
-            val factory = videoCacheDataSourceFactory(cache, DataSource.Factory { ByteArrayDataSource(payload) })
+            val factory = videoCacheDataSourceFactory(cache, FakeVideoOrigin(payload))
             val result = executor.submit<ByteArray> {
                 val source = factory.createDataSource()
                 try {

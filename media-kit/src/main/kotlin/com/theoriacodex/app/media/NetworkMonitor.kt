@@ -9,26 +9,31 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 class NetworkMonitor(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private val initial = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+    private val initialNetwork = connectivity.activeNetwork
+    private val initial = connectivity.getNetworkCapabilities(initialNetwork)
     private val mutableOnline = MutableStateFlow(initial.hasInternet())
     val online: StateFlow<Boolean> = mutableOnline.asStateFlow()
-    private val mutableMetered = MutableStateFlow(initial?.isMetered())
-    val meteredChanges: StateFlow<Boolean?> = mutableMetered.asStateFlow()
-    val metered: Boolean? get() = mutableMetered.value
+    private val route = MutableStateFlow(initialNetwork to initial?.isMetered())
+    val meteredChanges = route.map { it.second ?: true }
+    val metered: Boolean? get() = route.value.second
+
+    fun allowsVideoPrefetch() = !connectivity.isActiveNetworkMetered
 
     init {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 mutableOnline.value = capabilities.hasInternet()
-                mutableMetered.value = capabilities.isMetered()
+                route.value = network to capabilities.isMetered()
             }
 
             override fun onLost(network: Network) {
+                if (route.value.first != network) return
                 mutableOnline.value = false
-                mutableMetered.value = null
+                route.value = null to null
             }
         })
     }

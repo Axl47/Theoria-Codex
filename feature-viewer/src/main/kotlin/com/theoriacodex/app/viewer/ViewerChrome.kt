@@ -75,10 +75,11 @@ internal fun ViewerChrome(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    title: (@Composable (Modifier) -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
     below: @Composable () -> Unit = {},
 ) {
-    ViewerTopBar(source, subtitle, indexLabel, onBack, modifier, trailing, below)
+    ViewerTopBar(source, subtitle, indexLabel, onBack, modifier, title, trailing, below)
 }
 
 @Composable
@@ -108,6 +109,7 @@ private fun ViewerTopBar(
     indexLabel: String?,
     onBack: () -> Unit,
     modifier: Modifier,
+    title: (@Composable (Modifier) -> Unit)?,
     trailing: @Composable RowScope.() -> Unit,
     below: @Composable () -> Unit,
 ) {
@@ -119,7 +121,9 @@ private fun ViewerTopBar(
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                    if (subtitle != null) {
+                    if (title != null) {
+                        title(Modifier.weight(1f).padding(end = 4.dp))
+                    } else if (subtitle != null) {
                         Column(Modifier.weight(1f).padding(end = 4.dp)) {
                             Text(
                                 text = source,

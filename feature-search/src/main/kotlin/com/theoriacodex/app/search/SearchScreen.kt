@@ -107,6 +107,7 @@ fun SearchScreen(
     sourceMix: SearchSourceMix? = null,
     newPostIds: Set<PostId> = emptySet(),
     onNewPostsSeen: (suspend (Set<PostId>) -> Unit)? = null,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val chrome = rememberSearchChromeState(composerOpen)
     val actionPost = remember { SearchActionPostState() }
@@ -126,7 +127,9 @@ fun SearchScreen(
     SearchScrollDismissEffect(gridState, chrome, inputFocus)
     val applyDraft = { chrome.applyDraft(inputFocus, onAction) }
     val filterActions = SearchFilterActions(state, fabRestoreState, rememberUpdatedState(serverFilters), onAction, onFabRestoreStateChange)
-    val sourcePicker: @Composable () -> Unit = { SearchScreenSourcePicker(state, chrome, inputFocus, sourceMix != null, onAction) }
+    val sourcePicker: @Composable () -> Unit = {
+        SearchScreenSourcePicker(state, chrome, inputFocus, sourceMix != null, onOpenSourceAccounts, onAction)
+    }
     Scaffold(
         modifier = Modifier.nestedScroll(filterScroll.connection),
         contentWindowInsets = WindowInsets(0),
@@ -139,7 +142,7 @@ fun SearchScreen(
     ) { padding ->
         SearchChromeLayout(
             padding, state, related, feed, fabRestoreState, chrome, oldSearchBar, sourcePicker, gridState, pageDemand, inputFocus,
-            pixivUgoiraClient, marks.liked, durations, onToggleLike, resolvePostById, recoverPostMedia, onAction,
+            pixivUgoiraClient, marks.liked, durations, onToggleLike, resolvePostById, recoverPostMedia, onAction, onNavigateBack,
         ) { post ->
             inputFocus.clear()
             actionPost.open(post, results, scope, resolvePostById)
@@ -231,6 +234,7 @@ private fun SearchChromeLayout(
     resolvePostById: suspend (PostId) -> Post?,
     recoverPostMedia: suspend (Post, ImageRef) -> Post?,
     onAction: (SearchAction) -> Unit,
+    onNavigateBack: (() -> Unit)?,
     openPostActions: (Post) -> Unit,
 ) {
     CollapsingSearchChrome(
@@ -241,7 +245,7 @@ private fun SearchChromeLayout(
         horizontalPadding = 16.dp,
         modifier = Modifier.fillMaxSize().padding(padding)
             .padding(top = if (oldSearchBar) 6.dp else 0.dp, bottom = 8.dp),
-        inputField = { SearchChromeInput(state, feed, fabRestoreState, chrome, oldSearchBar, sourcePicker, onAction) },
+        inputField = { SearchChromeInput(state, feed, fabRestoreState, chrome, oldSearchBar, sourcePicker, onAction, onNavigateBack) },
     ) {
         val cards = rememberFeedCardEnvironment(
             pixivUgoiraClient, likedPostIds, feed.durationMetadata.knownDurationMsByPostId, durations, onToggleLike,
@@ -337,6 +341,7 @@ private fun SearchScreenSourcePicker(
     chrome: SearchChromeState,
     inputFocus: SearchInputFocus,
     mixable: Boolean,
+    onOpenSourceAccounts: () -> Unit,
     onAction: (SearchAction) -> Unit,
 ) {
     SearchSourcePicker(
@@ -349,10 +354,20 @@ private fun SearchScreenSourcePicker(
             chrome.searchBarDismissedByScroll = false
             onAction(SearchAction.SelectMode(mode))
         },
+        onSourcesSelected = { sources ->
+            chrome.searchBarDismissedByScroll = false
+            onAction(SearchAction.SelectTemporarySources(sources))
+        },
         onTemporarySourceToggled = { source ->
             chrome.searchBarDismissedByScroll = false
             onAction(SearchAction.ToggleTemporarySource(source))
         },
+        outcome = state.partialSourceOutcome,
+        recovery = SearchSourceRecovery(
+            retryEnabled = state.execution.activeRequestId == null,
+            onRetrySource = { onAction(SearchAction.RetrySource(it)) },
+            onOpenAccounts = onOpenSourceAccounts,
+        ),
     )
 }
 
@@ -365,8 +380,10 @@ private fun SearchChromeInput(
     oldSearchBar: Boolean,
     sourcePicker: @Composable () -> Unit,
     onAction: (SearchAction) -> Unit,
+    onNavigateBack: (() -> Unit)?,
 ) {
     SearchSummaryBar(
+        onNavigateBack = onNavigateBack,
         summary = collapsedSearchContextSummary(state.query.draft, activeSearchFilterCount(state, feed, fabRestoreState)),
         validationMessage = state.validationMessage,
         history = SearchBarHistory(state.canUndoSearch, state.canRedoSearch) { back ->

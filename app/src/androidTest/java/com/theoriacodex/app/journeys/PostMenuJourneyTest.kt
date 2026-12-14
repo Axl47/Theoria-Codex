@@ -42,29 +42,33 @@ class PostMenuJourneyTest : AppJourneyFixture() {
             io { container.data.likesRepository.observeLikedPostIds("profile-main").first() } == setOf(post.id)
         }
         longPress(card)
-        assertSharedRows("Unlike")
+        assertSharedRows("Liked")
 
         activate(compose.onNodeWithContentDescription(CREATOR_LINK))
         waitFor("creator page shows the post") { card.isDisplayed() }
         waitFor("the creator page itself shows no creator link") { !hasCreatorLink() }
         longPress(card)
-        assertSharedRows("Unlike", linksCreator = false)
+        assertSharedRows("Liked", linksCreator = false)
         back()
         back()
 
         library(LibrarySection.Saved)
         waitFor("Saved shows the liked post") { card.isDisplayed() }
         longPress(card)
-        assertSharedRows("Unlike")
-        waitFor("Saved's menu offers Go to Search") { hasText("Go to Search") }
+        assertSharedRows("Liked", alsoInOverflow = listOf("Go to Search"))
         back()
         assertEquals(setOf(post.id), io { container.data.likesRepository.observeLikedPostIds("profile-main").first() })
     }
 
-    private fun assertSharedRows(like: String, linksCreator: Boolean = true) {
-        listOf(like, "Save to Codex", "Save to device", "Copy tags").forEach { label ->
+    private fun assertSharedRows(like: String, linksCreator: Boolean = true, alsoInOverflow: List<String> = emptyList()) {
+        listOf(like, "Save to Codex", "Download").forEach { label ->
             waitFor("the hold menu offers $label") { hasText(label) }
         }
+        activate(compose.onNodeWithContentDescription("More post actions"))
+        (listOf("Copy tags") + alsoInOverflow).forEach { label ->
+            waitFor("the overflow menu offers $label") { hasText(label) }
+        }
+        back()
         waitFor("the hold menu ${if (linksCreator) "links" else "leaves out"} the creator") { hasCreatorLink() == linksCreator }
     }
 

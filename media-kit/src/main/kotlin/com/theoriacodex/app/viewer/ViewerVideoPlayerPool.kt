@@ -45,12 +45,13 @@ class ViewerVideoPlayerPool(
         }
     }
 
-    private val episodes = ViewerEpisodeHandoff(infrastructure::bind, handler, ::release)
+    private val episodes = ViewerEpisodeHandoff(infrastructure, handler, ::release)
 
     fun acquire(playback: VideoPlaybackRequest, loop: Boolean = true, startMs: Long = 0L): VideoPlayerLease {
         checkMainThread()
+        val claimed = episodes.claim(playback, startMs, ::resetForNextUse)
         infrastructure.onViewerStreamAcquired()
-        episodes.claim(playback, startMs, ::resetForNextUse)?.let { claimed ->
+        if (claimed != null) {
             claimed.player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             separateAudio.remove(claimed)?.let(claimed.player::removeListener)
             watchSeparateAudio(claimed, claimed.player.currentMediaItem)
@@ -58,14 +59,14 @@ class ViewerVideoPlayerPool(
         }
         val lease = slots.acquire(playback)
         val player = lease.resource
-        val request = infrastructure.bind(playback, transfers = MediaStartListener.transferListenerFor(player))
+        val playerLease = VideoPlayerLease(lease)
+        val request = infrastructure.bind(playback, transfers = MediaStartListener.transferListenerFor(player), viewerLease = playerLease)
         traceMediaSection(MediaTraceSections.VIEWER_PREPARE) {
             val source = request.mediaSourceFactory.createMediaSource(request.mediaItem)
             if (startMs > 0L) player.setMediaSource(source, startMs) else player.setMediaSource(source, true)
             player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             player.prepare()
         }
-        val playerLease = VideoPlayerLease(lease)
         watchSeparateAudio(playerLease, request.mediaItem)
         publishCounters()
         scheduleCleanup()
@@ -101,6 +102,7 @@ class ViewerVideoPlayerPool(
 
     private fun release(lease: VideoPlayerLease) {
         if (!slots.isActive(lease.slotLease)) return
+        lease.viewerReleased = true
         traceMediaSection(MediaTraceSections.VIEWER_PLAYER_RETURN) {
             lease.player.pause()
             lease.player.stop()
@@ -109,6 +111,7 @@ class ViewerVideoPlayerPool(
             resetForNextUse(lease.player)
         }
         slots.recycle(lease.slotLease, retainBinding = false)
+        infrastructure.onViewerStreamReleased(slots.activeResourceCount)
         publishCounters()
         scheduleCleanup()
     }

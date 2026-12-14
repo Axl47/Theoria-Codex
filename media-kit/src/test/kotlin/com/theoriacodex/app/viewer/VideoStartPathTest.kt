@@ -61,10 +61,10 @@ class VideoStartPathTest {
         readStart()
         assertEquals(2, server.connections.get())
 
-        runBlocking { infrastructure.warm(clip).join() }
+        runBlocking { infrastructure.warmViewerConnection(clip) }
         val warmed = server.connections.get()
         readStart()
-        runBlocking { infrastructure.warm(clip).join() }
+        runBlocking { infrastructure.warmViewerConnection(clip) }
 
         assertEquals(3, warmed)
         assertEquals(3, server.connections.get())
@@ -74,7 +74,7 @@ class VideoStartPathTest {
     @Test fun `a metered network never warms a connection (ADR 0229)`() {
         activeNetwork(ConnectivityManager.TYPE_MOBILE)
 
-        runBlocking { infrastructure.warm(clip).join() }
+        runBlocking { infrastructure.warmViewerConnection(clip) }
 
         assertEquals(0, server.connections.get())
     }
@@ -143,7 +143,7 @@ class VideoStartPathTest {
     @Test fun `a partly cached stream is still warmed, since playback needs the network past its cached head (ADR 0229)`() {
         runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L) }
 
-        runBlocking { infrastructure.warm(clip).join() }
+        runBlocking { infrastructure.warmViewerConnection(clip) }
 
         assertEquals("bytes=0-0", server.ranges.last())
     }
@@ -156,10 +156,13 @@ class VideoStartPathTest {
             chain.proceed(chain.request().newBuilder().apply { STREAM_FIXTURE_HEADERS.forEach { (name, value) -> header(name, value) } }.build())
         }.build()
 
-        val code = fileTailOnly(keyRetry).newCall(Request.Builder().url(clip.location).header("Range", "bytes=${movie.size - 1}-${movie.size - 1}").build())
-            .execute().use { it.code }
-
-        assertEquals(206, code)
+        val source = ProgressiveVideoHttp(keyRetry, speculative = true)
+        try {
+            source.open(DataSpec.Builder().setUri(clip.location).setPosition(movie.size - 1L).setLength(1).build())
+            assertEquals(206, source.responseStatus)
+        } finally {
+            source.close()
+        }
     }
 
     @Test fun `two warm-ups of one origin in the same millisecond open one connection (ADR 0229)`() {

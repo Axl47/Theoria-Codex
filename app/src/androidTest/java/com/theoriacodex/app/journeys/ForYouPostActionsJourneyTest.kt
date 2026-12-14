@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.profileScopedCodexId
+import com.theoriacodex.app.recommend.FOR_YOU_VIEW_OPTIONS_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_VIEW_TOGGLE_TAG
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.domain.model.SourceKey
@@ -34,6 +35,7 @@ class ForYouPostActionsJourneyTest : AppJourneyFixture() {
         val collection = io { container.content.ensureCodex(profileScopedCodexId("profile-main", "actions"), "FYP saved") }
         launch()
         tab("For You")
+        activate(compose.onNodeWithTag(FOR_YOU_VIEW_OPTIONS_TAG))
         activate(compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG))
         val card = searchCardTestTag(first.id)
         waitFor("For You card for ${first.id} is displayed", timeoutMillis = 15_000) { compose.onAllNodesWithTag(card).fetchSemanticsNodes().isNotEmpty() }

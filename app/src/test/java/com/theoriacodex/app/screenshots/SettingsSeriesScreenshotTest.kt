@@ -34,7 +34,7 @@ class SettingsSeriesScreenshotTest {
                     SettingsScreen(
                         state = SettingsUiState(), onAction = {}, showSeries = true, onOpenExtensions = {},
                         extensionAlerts = ExtensionAlerts(missing = 3, updates = 2),
-                        sites = SettingsSitesEntry("Add a booru by its address") { _, _ -> },
+                        sites = SettingsSitesEntry("") { _, _ -> },
                     )
                 }
             }

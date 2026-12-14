@@ -11,10 +11,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
@@ -24,6 +20,10 @@ import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal enum class VideoHost(val compareCache: Boolean = true) {
+    CAPPED, IGNORED, SHIFTED, CHANGED(false), NONE_ENCODING,
+}
+
 internal class BenchMediaServer(
     private val root: File,
     bytesPerSecond: Long,
@@ -32,11 +32,16 @@ internal class BenchMediaServer(
     private val connectionBytesPerSecond: Long = 0L,
     private val ranges: Boolean = true,
     holdUntilReleased: Boolean = false,
+    val videoHost: VideoHost? = null,
+    private val largeClips: Boolean = false,
+    private val bodyHoldMs: Long = 0L,
 ) : AutoCloseable {
     private val held = CountDownLatch(if (holdUntilReleased) 1 else 0)
     private val server = ServerSocket(0, BACKLOG, InetAddress.getByName("127.0.0.1"))
     private val bucket = TokenBucket(bytesPerSecond)
     private val connections = AtomicLong()
+    private val affected = ConcurrentHashMap.newKeySet<String>()
+    val affectedCards get() = affected.size
     private val responses = ConcurrentHashMap<String, CopyOnWriteArrayList<Response>>()
     private val workers = Executors.newCachedThreadPool()
     private val acceptor = thread(name = "media-bench-accept", isDaemon = true) {
@@ -70,13 +75,16 @@ internal class BenchMediaServer(
         }
     }
 
+    fun timelines(sinceMs: Long): JSONObject = JSONObject().apply {
+        responses.keys.sorted().forEach { path -> put(path, timeline(path, sinceMs)) }
+    }
+
     fun snapshot(): JSONObject = JSONObject().apply {
         responses.forEach { (path, list) ->
             val sent = list.sumOf { it.sent.get() }
             val unique = unionLength(list.map { it.start to it.start + it.sent.get() })
             put(path, JSONObject()
                 .put("requests", list.size)
-                .put("notModified", list.count { it.notModified })
                 .put("bytes", sent)
                 .put("uniqueBytes", unique)
                 .put("duplicateBytes", sent - unique))
@@ -89,40 +97,40 @@ internal class BenchMediaServer(
         acceptor.join(CLOSE_TIMEOUT_MS)
     }
 
-    private fun serve(socket: Socket) = socket.use {
-        val input = BufferedInputStream(socket.getInputStream())
-        val output = socket.getOutputStream()
-        val connectionBucket = connectionBytesPerSecond.takeIf { it > 0 }?.let(::TokenBucket)
-        try {
-            connections.incrementAndGet()
-            if (connectMs > 0) Thread.sleep(connectMs)
-            while (true) {
-                val request = readRequest(input) ?: return
-                respond(request, output, connectionBucket)
+    private fun serve(socket: Socket) {
+        socket.use {
+            val input = BufferedInputStream(socket.getInputStream())
+            val output = socket.getOutputStream()
+            val connectionBucket = connectionBytesPerSecond.takeIf { it > 0 }?.let(::TokenBucket)
+            try {
+                connections.incrementAndGet()
+                if (connectMs > 0) Thread.sleep(connectMs)
+                while (true) {
+                    val request = readRequest(input) ?: return
+                    if (!respond(request, output, connectionBucket)) return
+                }
+            } catch (_: IOException) {
+            } catch (_: InterruptedException) {
             }
-        } catch (_: IOException) {
-        } catch (_: InterruptedException) {
         }
     }
 
-    private fun respond(request: Request, output: OutputStream, connectionBucket: TokenBucket?) {
+    private fun respond(request: Request, output: OutputStream, connectionBucket: TokenBucket?): Boolean {
         val path = request.target.substringBefore('?')
-        val file = File(root, path.removePrefix("/")).canonicalFile
-        if (!file.path.startsWith(root.canonicalPath) || !file.isFile) {
-            output.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
-            return
-        }
-        val size = file.length()
-        val etag = "\"$size-${file.lastModified()}\""
+        val keepAlive = !request.headers["connection"].equals("close", ignoreCase = true)
+        val requested = request.headers["range"]?.takeIf { ranges }
+        if (videoHost == VideoHost.CHANGED && requested != null && !requested.startsWith("bytes=0-")) affected += path
+        val changed = videoHost == VideoHost.CHANGED && path in affected
+        val file = File(root, if (changed) "clip_7.mp4" else fixtureName(path)).canonicalFile
         Thread.sleep(ttfbMs)
         held.await()
-        if (request.headers["if-none-match"] == etag) {
-            responses.getOrPut(path) { CopyOnWriteArrayList() } += Response(0L, notModified = true)
-            output.write("HTTP/1.1 304 Not Modified\r\nETag: $etag\r\nContent-Length: 0\r\n\r\n".toByteArray())
+        if (!file.path.startsWith(root.canonicalPath) || !file.isFile) {
+            output.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
             output.flush()
-            return
+            return keepAlive
         }
-        val range = request.headers["range"]?.takeIf { ranges }?.let { parseRange(it, size) }
+        val size = file.length()
+        val range = requested?.let { parseRange(it, size) }?.let { serveRange(path, it, size) }
         val start = range?.first ?: 0L
         val end = range?.second ?: (size - 1)
         val length = end - start + 1
@@ -132,14 +140,25 @@ internal class BenchMediaServer(
             append("Content-Type: ${contentType(file.name)}\r\n")
             append("Content-Length: $length\r\n")
             if (ranges) append("Accept-Ranges: bytes\r\n")
-            append("ETag: $etag\r\n")
-            append("Last-Modified: ${httpDate(file.lastModified())}\r\n")
+            if (videoHost == VideoHost.NONE_ENCODING) {
+                affected += path
+                append("Content-Encoding: none\r\n")
+            }
             if (range != null) append("Content-Range: bytes $start-$end/$size\r\n")
             append("\r\n")
         }
         output.write(header.toByteArray())
         val response = Response(start).also { responses.getOrPut(path) { CopyOnWriteArrayList() } += it }
+        if (request.method.equals("HEAD", ignoreCase = true)) {
+            output.flush()
+            response.endedAtMs = SystemClock.elapsedRealtime()
+            return keepAlive
+        }
         try {
+            if (bodyHoldMs > 0) {
+                output.flush()
+                Thread.sleep(bodyHoldMs)
+            }
             RandomAccessFile(file, "r").use { handle ->
                 handle.seek(start)
                 val buffer = ByteArray(CHUNK_BYTES)
@@ -158,11 +177,31 @@ internal class BenchMediaServer(
         } finally {
             response.endedAtMs = SystemClock.elapsedRealtime()
         }
+        return keepAlive
     }
 
-    private class Request(val target: String, val headers: Map<String, String>)
+    private fun fixtureName(path: String): String {
+        val name = path.removePrefix("/")
+        if (!largeClips) return name
+        val index = name.removePrefix("clip_").removeSuffix(".mp4").toIntOrNull() ?: return name
+        return "long_${(index - 1) % LONG_FIXTURES + 1}.mp4"
+    }
 
-    private class Response(val start: Long, val notModified: Boolean = false) {
+    private fun serveRange(path: String, requested: Pair<Long, Long>, size: Long): Pair<Long, Long>? {
+        val (first, last) = requested
+        val range = when (videoHost) {
+            VideoHost.CAPPED -> first to minOf(first + CAP_BYTES - 1L, last)
+            VideoHost.IGNORED -> null
+            VideoHost.SHIFTED -> first + 1L to minOf(last + 1L, size - 1L)
+            else -> requested
+        }
+        if (range != requested) affected += path
+        return range
+    }
+
+    private class Request(val method: String, val target: String, val headers: Map<String, String>)
+
+    private class Response(val start: Long) {
         val sent = AtomicLong()
         val openedAtMs = SystemClock.elapsedRealtime()
         @Volatile var endedAtMs = -1L
@@ -191,7 +230,15 @@ internal class BenchMediaServer(
     }
 
     companion object {
-        fun fromArguments(root: File, arguments: android.os.Bundle, extraTtfbMs: Long = 0L): BenchMediaServer {
+        private const val LONG_FIXTURES = 3
+        private const val CAP_BYTES = 256 * 1024L
+
+        fun fromArguments(
+            root: File,
+            arguments: android.os.Bundle,
+            extraTtfbMs: Long = 0L,
+            videoHost: VideoHost? = null,
+        ): BenchMediaServer {
             val conditions = BenchConditions.of(arguments)
             return BenchMediaServer(
                 root = root,
@@ -200,6 +247,9 @@ internal class BenchMediaServer(
                 connectMs = conditions.connectMs,
                 connectionBytesPerSecond = (conditions.connectionMbps * BITS_TO_BYTES).toLong(),
                 ranges = conditions.ranges,
+                videoHost = videoHost,
+                largeClips = conditions.largeClips,
+                bodyHoldMs = conditions.bodyHoldMs,
             )
         }
 
@@ -219,7 +269,8 @@ internal class BenchMediaServer(
                 val colon = line.indexOf(':')
                 if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
             }
-            return Request(requestLine.split(' ').getOrElse(1) { "/" }, headers)
+            val parts = requestLine.split(' ')
+            return Request(parts.getOrElse(0) { "GET" }, parts.getOrElse(1) { "/" }, headers)
         }
 
         private fun readLine(input: InputStream): String? {
@@ -268,16 +319,21 @@ internal class BenchMediaServer(
             "ts" -> "video/mp2t"
             else -> "application/octet-stream"
         }
-
-        private fun httpDate(epochMs: Long): String = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
-            .apply { timeZone = TimeZone.getTimeZone("GMT") }
-            .format(Date(epochMs))
     }
 }
 
-internal data class BenchConditions(val rateMbps: Double, val ttfbMs: Long, val connectMs: Long, val connectionMbps: Double, val ranges: Boolean) {
+internal data class BenchConditions(
+    val rateMbps: Double,
+    val ttfbMs: Long,
+    val connectMs: Long,
+    val connectionMbps: Double,
+    val ranges: Boolean,
+    val largeClips: Boolean,
+    val bodyHoldMs: Long,
+) {
     fun toJson(): JSONObject = JSONObject().put("rateMbps", rateMbps).put("ttfbMs", ttfbMs)
         .put("connectMs", connectMs).put("connectionMbps", connectionMbps).put("ranges", ranges)
+        .put("largeClips", largeClips).put("bodyHoldMs", bodyHoldMs)
 
     companion object {
         fun of(arguments: android.os.Bundle) = BenchConditions(
@@ -286,6 +342,8 @@ internal data class BenchConditions(val rateMbps: Double, val ttfbMs: Long, val 
             connectMs = arguments.getString("mediaBenchConnectMs")?.toLong() ?: 0L,
             connectionMbps = arguments.getString("mediaBenchConnectionMbps")?.toDouble() ?: 0.0,
             ranges = arguments.getString("mediaBenchRanges") != "false",
+            largeClips = arguments.getString("mediaBenchLargeClips") == "true",
+            bodyHoldMs = arguments.getString("mediaBenchBodyHoldMs")?.toLong() ?: 0L,
         )
 
         private const val DEFAULT_RATE_MBPS = 16.0

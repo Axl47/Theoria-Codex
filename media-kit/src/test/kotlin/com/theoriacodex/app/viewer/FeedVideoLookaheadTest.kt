@@ -4,19 +4,18 @@ import android.app.Application
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
+import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
+import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,11 +28,11 @@ import org.robolectric.annotation.Config
 class FeedVideoLookaheadTest {
     @Test fun `cards start only once the window holds still, so a fling past them prefetches nothing (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
-        feed.lookahead.update(FEED, clips(1, 2))
+        feed.grid.adjacent(clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS - 50)
-        feed.lookahead.update(FEED, clips(3, 4))
+        feed.grid.adjacent(clips(3, 4))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS - 50)
-        feed.lookahead.update(FEED, clips(5, 6))
+        feed.grid.adjacent(clips(5, 6))
         runCurrent()
         assertEquals(emptyList<String>(), feed.started)
 
@@ -45,11 +44,11 @@ class FeedVideoLookaheadTest {
 
     @Test fun `cards fetch one at a time, nearest first, and a new window starts over from its first unfetched card (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
-        feed.lookahead.update(FEED, clips(1, 2, 3))
+        feed.grid.adjacent(clips(1, 2, 3))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
         assertEquals(listOf("clip_1"), feed.started)
 
-        feed.lookahead.update(FEED, clips(2, 3, 4))
+        feed.grid.adjacent(clips(2, 3, 4))
         runCurrent()
         assertEquals(listOf("clip_1"), feed.cancelled)
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
@@ -57,7 +56,7 @@ class FeedVideoLookaheadTest {
         feed.finish("clip_3")
         assertEquals(listOf("clip_1", "clip_2", "clip_3", "clip_4"), feed.started)
 
-        feed.lookahead.update(FEED, clips(3, 4))
+        feed.grid.adjacent(clips(3, 4))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
         assertEquals(listOf("clip_1", "clip_2", "clip_3", "clip_4", "clip_4"), feed.started)
     }
@@ -65,7 +64,7 @@ class FeedVideoLookaheadTest {
     @Test fun `cards start only while every feed player is idle, and one that loads or stalls cancels the fetch until all are idle again (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         feed.idle.value = false
-        feed.lookahead.update(FEED, clips(1, 2))
+        feed.grid.adjacent(clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS * 4)
         assertEquals(emptyList<String>(), feed.started)
 
@@ -84,9 +83,41 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
+    @Test fun `a running fetch promoted to visible survives losing its adjacent window`() = runTest {
+        val feed = FakeFeed(this)
+        feed.grid.adjacent(clips(1))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        feed.grid.visible(clips(1))
+        feed.grid.adjacent(emptyList())
+        runCurrent()
+        assertEquals(listOf("clip_1"), feed.started)
+        assertTrue(feed.cancelled.isEmpty())
+        feed.finish("clip_1")
+    }
+
+    @Test fun `a drain gates the next fetch without restarting the settled window (ADR 0275)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.grid.adjacent(clips(1, 2))
+        advanceTimeBy(50)
+        feed.transfers.draining(true)
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
+        assertTrue(feed.started.isEmpty())
+        feed.transfers.draining(false)
+        runCurrent()
+        assertEquals(listOf("clip_1"), feed.started)
+        feed.transfers.draining(true)
+        runCurrent()
+        assertTrue(feed.cancelled.isEmpty())
+        feed.finish("clip_1")
+        assertEquals(listOf("clip_1"), feed.started)
+        feed.transfers.draining(false)
+        runCurrent()
+        assertEquals(listOf("clip_1", "clip_2"), feed.started)
+    }
+
     @Test fun `a metered network cancels the running fetch, and an unmetered one resumes it without a new window (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
-        feed.lookahead.update(FEED, clips(1, 2))
+        feed.grid.adjacent(clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
         feed.metered.value = true
@@ -102,12 +133,12 @@ class FeedVideoLookaheadTest {
 
     @Test fun `a card cancelled while its window leaves and comes back is fetched again, not counted done (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
-        feed.lookahead.update(FEED, clips(1, 2))
+        feed.grid.adjacent(clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
-        feed.lookahead.update(FEED, clips(3))
-        feed.lookahead.update(FEED, clips(1, 2))
-        runCurrent()
+        feed.grid.adjacent(clips(3))
+        feed.grid.adjacent(clips(1, 2))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
         assertEquals(listOf("clip_1"), feed.cancelled)
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
@@ -116,7 +147,7 @@ class FeedVideoLookaheadTest {
     @Test fun `a next swipe pauses the feed's fetch and the feed waits until it is done (ADR 0263)`() = runTest {
         val admission = MediaAdmission(turns = 2)
         val feed = FakeFeed(this, admission)
-        feed.lookahead.update(FEED, clips(1, 2))
+        feed.grid.adjacent(clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
         val swipe = CompletableDeferred<Unit>()
@@ -133,40 +164,22 @@ class FeedVideoLookaheadTest {
 
     @Test fun `playback takes a running card over by cache key, and the next card goes ahead at once (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
-        feed.lookahead.update(FEED, clips(1, 2))
+        feed.grid.adjacent(clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
-        val handedOver = feed.lookahead.handOver(clips(1).single().key)
+        val key = clips(1).single().transferKey
+        feed.transfers.open(key, atStart = true)
         runCurrent()
-
-        assertEquals(true, handedOver?.isCompleted)
         assertEquals(listOf("clip_1"), feed.cancelled)
         assertEquals(listOf("clip_1", "clip_2"), feed.started)
-        assertNull(feed.lookahead.handOver(clips(3).single().key))
-    }
-
-    @Test fun `a card dropped before playback opens it is still handed over until its cancelled fetch has unwound (ADR 0263)`() = runTest {
-        val feed = FakeFeed(this)
-        feed.unwinding = CompletableDeferred()
-        feed.lookahead.update(FEED, clips(1, 2))
-        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
-
-        feed.lookahead.stop()
-        runCurrent()
-        val handedOver = feed.lookahead.handOver(clips(1).single().key)
-        assertEquals(false, handedOver?.isCompleted)
-
-        feed.unwinding?.complete(Unit)
-        runCurrent()
-        assertEquals(true, handedOver?.isCompleted)
-        assertNull(feed.lookahead.handOver(clips(1).single().key))
+        feed.transfers.close(key)
     }
 
     @Test fun `streams the cache cannot hold get a warm-up and local files nothing (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
         val manifest = VideoPlaybackRequest("https://cdn.example/index.m3u8", HEADERS)
         val local = VideoPlaybackRequest("/storage/emulated/0/clip.mp4", HEADERS)
-        feed.lookahead.update(FEED, listOf(manifest, local) + clips(2))
+        feed.grid.adjacent(listOf(manifest, local) + clips(2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
         assertEquals(listOf("index.m3u8"), feed.warmed)
@@ -175,20 +188,22 @@ class FeedVideoLookaheadTest {
 
     @Test fun `the latest feed owns the window, and one that leaves gives it back to the feed before it (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
-        val second = Any()
-        val third = Any()
-        feed.lookahead.update(FEED, clips(1))
-        feed.lookahead.update(second, clips(2))
+        val second = FeedVideoWindow(feed.transfers)
+        val third = FeedVideoWindow(feed.transfers)
+        feed.grid.adjacent(clips(1))
+        second.adjacent(clips(2))
+        second.show()
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
-        feed.lookahead.stop(FEED)
+        feed.grid.hide()
         runCurrent()
         assertEquals(listOf("clip_2"), feed.started)
         assertEquals(emptyList<String>(), feed.cancelled)
 
-        feed.lookahead.update(third, clips(3))
+        third.adjacent(clips(3))
+        third.show()
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
-        feed.lookahead.stop(third)
+        third.hide()
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
         assertEquals(listOf("clip_2", "clip_3"), feed.cancelled)
@@ -197,11 +212,11 @@ class FeedVideoLookaheadTest {
 
     @Test fun `stopping cancels the running prefetch and every pending card (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
-        feed.lookahead.update(FEED, clips(1, 2))
+        feed.grid.adjacent(clips(1, 2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
-        feed.lookahead.update(FEED, clips(1, 2, 3))
+        feed.grid.adjacent(clips(1, 2, 3))
 
-        feed.lookahead.stop()
+        feed.grid.hide()
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
         assertEquals(listOf("clip_1"), feed.cancelled)
@@ -223,26 +238,27 @@ class FeedVideoLookaheadTest {
         val warmed = mutableListOf<String>()
         val idle = MutableStateFlow(true)
         val metered = MutableStateFlow(false)
-        var unwinding: CompletableDeferred<Unit>? = null
         private val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
-        val lookahead = FeedVideoLookahead(
-            scope = test.backgroundScope,
-            admission = admission,
-            playersIdle = idle,
-            metered = metered,
-            prefetch = { request ->
-                val name = request.name
+        val transfers = VideoTransfers(test.backgroundScope, { !metered.value }, metered) { work ->
+            val name = work.request.name
+            if (work.request.usesSharedCache()) {
                 started += name
                 try {
                     gates.getOrPut(name) { CompletableDeferred() }.await()
                 } catch (error: CancellationException) {
                     cancelled += name
-                    unwinding?.let { withContext(NonCancellable) { it.await() } }
                     throw error
                 }
-            },
-            warm = { request -> warmed += request.name },
-        )
+            } else {
+                warmed += name
+            }
+            ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
+        }
+        val grid = FeedVideoWindow(transfers).apply { show() }
+
+        init {
+            FeedVideoLookahead(transfers, admission, idle)
+        }
 
         fun finish(name: String) {
             gates.getValue(name).complete(Unit)
@@ -251,12 +267,8 @@ class FeedVideoLookaheadTest {
     }
 }
 
-private val FEED = Any()
-
 private val HEADERS = mapOf("Referer" to "https://example.test/")
 
 private fun clips(vararg numbers: Int) = numbers.map { VideoPlaybackRequest("https://cdn.example/clip_$it.mp4", HEADERS) }
 
 private val VideoPlaybackRequest.name: String get() = location.substringAfterLast('/').removeSuffix(".mp4")
-
-private val VideoPlaybackRequest.key: String get() = videoCacheKey(location, headers)

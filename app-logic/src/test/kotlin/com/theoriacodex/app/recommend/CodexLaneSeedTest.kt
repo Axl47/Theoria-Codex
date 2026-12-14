@@ -13,7 +13,7 @@ class CodexLaneSeedTest {
 
     private fun seed(
         posts: List<Post>,
-        selected: SourceKey? = null,
+        selected: Set<SourceKey> = emptySet(),
         sources: List<SourceKey> = enabled,
     ) = codexLaneSeed("profile", "codex", "Foxes", posts, sources, selected)
 
@@ -56,11 +56,11 @@ class CodexLaneSeedTest {
     }
 
     @Test
-    fun `the selected source narrows the seed and a disabled source is never used`() {
+    fun `the selected sources narrow the seed and a disabled source is never used`() {
         val posts = listOf(post(SourceKey.GELBOORU, "a", "fox"), post(SourceKey.DANBOORU, "b", "wolf"), post(SourceKey.PIXIV, "c", "bird"))
 
-        assertEquals(listOf(SourceKey.DANBOORU), seed(posts, selected = SourceKey.DANBOORU)?.lanes?.map(CodexLaneTag::source))
-        assertNull(seed(posts, selected = SourceKey.DANBOORU, sources = listOf(SourceKey.GELBOORU)))
+        assertEquals(listOf(SourceKey.DANBOORU), seed(posts, selected = setOf(SourceKey.DANBOORU))?.lanes?.map(CodexLaneTag::source))
+        assertNull(seed(posts, selected = setOf(SourceKey.DANBOORU), sources = listOf(SourceKey.GELBOORU)))
         assertEquals(listOf(SourceKey.GELBOORU), seed(posts, sources = listOf(SourceKey.GELBOORU))?.lanes?.map(CodexLaneTag::source))
     }
 
