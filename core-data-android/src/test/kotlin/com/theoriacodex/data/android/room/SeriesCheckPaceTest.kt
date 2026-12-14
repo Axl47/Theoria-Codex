@@ -68,6 +68,24 @@ class SeriesCheckPaceTest {
     }
 
     @Test
+    fun `a run reports the series its skipped wait held back apart from the ones not due (ADR 0250)`() = runTest {
+        val source = PacedSource("custom_mihon_1") { now }
+        val skipped = source.add(Pace(List(30) { START - it * 1.days.inWholeMilliseconds }), "skipped")
+        val quiet = source.add(Pace.quiet(lastDaysAgo = 300), "quiet")
+        val fresh = source.add(Pace.quiet(lastDaysAgo = 300), "fresh")
+        follow(skipped)
+        follow(quiet)
+        backgroundRun(source)
+        now += 1.hours.inWholeMilliseconds
+        follow(fresh)
+
+        val run = repository.checkFollowed(sourcesOn(source), RUN_EVERY, now, skipped = setOf(skipped.id))
+
+        assertEquals(listOf(1, 1, 1), listOf(run.heldBack, run.notDue, run.checked))
+        assertEquals(mapOf(skipped.id to 1, quiet.id to 1, fresh.id to 1), source.requestsFor)
+    }
+
+    @Test
     fun `a series never checked is found due without loading its chapters (ADR 0015)`() = runTest {
         val loads = AtomicInteger()
         val counting = object : SeriesRepository by repository {

@@ -19,12 +19,14 @@ internal suspend fun executeWithRetry(
     requestUrl: String,
     policy: SourceRetryPolicy,
     outages: HostOutageTracker?,
+    idempotent: Boolean,
     extraOutage: (SourceByteResponse) -> HostOutageKind? = { null },
     block: suspend () -> SourceByteResponse,
 ): SourceByteResponse {
     val host = HostOutageTracker.hostKey(requestUrl) ?: "unknown host"
+    val attempts = if (idempotent) policy else SourceRetryPolicy(maxRetries = 0, baseDelayMs = policy.baseDelayMs)
     return try {
-        retrying(requestUrl, policy, outages, extraOutage, block).also { response ->
+        retrying(requestUrl, attempts, outages, extraOutage, block).also { response ->
             if (response.statusCode >= 400) Diagnostics.report("http", "$host: HTTP ${response.statusCode}")
         }
     } catch (error: IOException) {
