@@ -18,6 +18,7 @@ internal class FeedPlaybackLoad {
     fun listener(): AnalyticsListener = object : AnalyticsListener {
         private var buffering = false
         private var loading = false
+        private var playWhenReady = false
 
         override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
             buffering = state == Player.STATE_BUFFERING
@@ -29,10 +30,17 @@ internal class FeedPlaybackLoad {
             publish()
         }
 
+        override fun onPlayWhenReadyChanged(eventTime: AnalyticsListener.EventTime, playWhenReady: Boolean, reason: Int) {
+            this.playWhenReady = playWhenReady
+            publish()
+        }
+
         override fun onPlayerReleased(eventTime: AnalyticsListener.EventTime) {
             busy.update { players -> players - this }
         }
 
-        private fun publish() = busy.update { players -> if (buffering || loading) players + this else players - this }
+        private fun publish() = busy.update { players ->
+            if (loading || (buffering && playWhenReady)) players + this else players - this
+        }
     }
 }

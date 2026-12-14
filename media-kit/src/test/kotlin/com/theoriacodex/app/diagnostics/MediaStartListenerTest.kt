@@ -4,12 +4,14 @@ package com.theoriacodex.app.diagnostics
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
 import androidx.media3.exoplayer.source.LoadEventInfo
@@ -146,21 +148,27 @@ class MediaStartListenerTest {
     }
 
     @Test
-    fun `the first transfer times the first byte and names the protocol and start path, telling a warm connection, cache and prefetch apart (ADR 0227)`() {
+    fun `the first positive byte callback times the first byte and names the protocol and start path, telling a warm connection, cache and prefetch apart (ADR 0227)`() {
         listener.onMediaItemTransition(at(1_000), MediaItem.fromUri("https://cdn.example/a.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 1_250L; listener.onTransferStart(Transport(MediaProtocol.HTTP_2, openedConnection = true), spec(), isNetwork = true)
+        val network = Transport(MediaProtocol.HTTP_2, openedConnection = true)
+        now = 1_050L
+        listener.onTransferStart(network, spec(), isNetwork = true)
+        now = 1_100L
+        listener.onBytesTransferred(network, spec(), true, 0)
+        now = 1_250L
+        listener.onBytesTransferred(network, spec(), true, 1)
         listener.onLoadStarted(at(1_260, pass = 0), load(task = 1, bytes = 0), MediaLoadData(C.DATA_TYPE_MEDIA), 0)
-        now = 1_300L; listener.onTransferStart(Transport(MediaProtocol.HTTP_1_1, openedConnection = false), spec(), isNetwork = true)
+        now = 1_300L; listener.onBytesTransferred(Transport(MediaProtocol.HTTP_1_1, openedConnection = false), spec(), isNetwork = true, bytesTransferred = 1)
         listener.onMediaItemTransition(at(2_000), MediaItem.fromUri("https://cdn.example/b.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 2_100L; listener.onTransferStart(Transport(MediaProtocol.HTTP_1_1, openedConnection = false), spec(), isNetwork = true)
+        now = 2_100L; listener.onBytesTransferred(Transport(MediaProtocol.HTTP_1_1, openedConnection = false), spec(), isNetwork = true, bytesTransferred = 1)
         listener.onMediaItemTransition(at(3_000), MediaItem.fromUri("https://cdn.example/c.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 3_020L; listener.onTransferStart(Transport(null, openedConnection = false), spec(key = "cached-key"), isNetwork = false)
+        now = 3_020L; listener.onBytesTransferred(Transport(null, openedConnection = false), spec(key = "cached-key"), isNetwork = false, bytesTransferred = 1)
         listener.onMediaItemTransition(at(4_000), MediaItem.fromUri("https://cdn.example/d.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 4_010L; listener.onTransferStart(Transport(null, openedConnection = false), spec(key = "prefetched-key"), isNetwork = false)
+        now = 4_010L; listener.onBytesTransferred(Transport(null, openedConnection = false), spec(key = "prefetched-key"), isNetwork = false, bytesTransferred = 1)
         listener.onMediaItemTransition(at(5_000), MediaItem.fromUri("file:///storage/e.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-        now = 5_005L; listener.onTransferStart(Transport(null, openedConnection = false), spec(), isNetwork = false)
+        now = 5_005L; listener.onBytesTransferred(Transport(null, openedConnection = false), spec(), isNetwork = false, bytesTransferred = 1)
         listener.onMediaItemTransition(at(6_000, pass = 1, window = 1, current = 1), MediaItem.fromUri("https://cdn.example/f.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
-        now = 6_050L; listener.onTransferStart(Transport(MediaProtocol.HTTP_1_1, openedConnection = true), spec(), isNetwork = true)
+        now = 6_050L; listener.onBytesTransferred(Transport(MediaProtocol.HTTP_1_1, openedConnection = true), spec(), isNetwork = true, bytesTransferred = 1)
         listener.onPlaybackStateChanged(at(7_000), Player.STATE_IDLE)
 
         assertEquals(
@@ -170,7 +178,7 @@ class MediaStartListenerTest {
                 Triple(MediaStartPath.CACHE, null, 20L),
                 Triple(MediaStartPath.PREFETCH, null, 10L),
                 Triple(null, null, 5L),
-                Triple(MediaStartPath.QUEUED, MediaProtocol.HTTP_1_1, null),
+                Triple(MediaStartPath.QUEUED, MediaProtocol.HTTP_1_1, 50L),
             ),
             log.snapshot().map { Triple(it.event.path, it.event.protocol, it.event.firstByteMs) },
         )
@@ -198,19 +206,41 @@ class MediaStartListenerTest {
         val firstTransfers = listener.newTransferListener()
         listener.onMediaItemTransition(at(1_000), MediaItem.fromUri("https://cdn.example/a.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
 
+        val late = firstTransfers.delivery(Transport(MediaProtocol.HTTP_2, openedConnection = true), spec(), true)
         val secondTransfers = listener.newTransferListener()
         listener.onMediaItemTransition(at(2_000), MediaItem.fromUri("https://cdn.example/b.mp4"), Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-
+        val source = SniffingDataSource(ByteArrayDataSource(byteArrayOf(1, 2)), { false }, secondTransfers::delivery) {}
+        val buffer = ByteArray(1)
         now = 2_010L
-        firstTransfers.onTransferStart(Transport(MediaProtocol.HTTP_2, openedConnection = true), spec(), true)
+        source.open(spec(key = "prefetched-key"))
+        now = 2_020L
+        assertEquals(0, source.read(buffer, 0, 0))
+        now = 2_030L
+        late()
         now = 2_040L
-        secondTransfers.onTransferStart(Transport(null, openedConnection = false), spec(key = "prefetched-key"), false)
+        assertEquals(1, source.read(buffer, 0, 1))
+        now = 2_050L
+        assertEquals(1, source.read(buffer, 0, 1))
+        source.close()
         listener.onPlaybackStateChanged(at(2_100), Player.STATE_IDLE)
 
         val second = log.snapshot().last().event
         assertEquals(MediaStartPath.PREFETCH, second.path)
         assertEquals(40L, second.firstByteMs)
         assertNull(second.protocol)
+    }
+
+    @Test
+    fun `a queued episode keeps the delivery time before handoff separate from the outgoing episode (ADR 0274)`() {
+        listener.newTransferListener()
+        val deliveredAt = SystemClock.elapsedRealtime()
+        listener.onMediaItemTransition(at(deliveredAt), MediaItem.EMPTY, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        val next = listener.queueTransfers()
+        next.delivery(Transport(MediaProtocol.HTTP_2, true), spec(), true).invoke()
+        listener.onMediaItemTransition(at(deliveredAt + 50, window = 1, current = 1), MediaItem.EMPTY, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+        listener.onPlaybackStateChanged(at(deliveredAt + 100), Player.STATE_IDLE)
+        assertEquals(listOf(null, -50L), log.snapshot().map { it.event.firstByteMs })
+        assertEquals(MediaStartPath.QUEUED, log.snapshot().last().event.path)
     }
 
     @Test

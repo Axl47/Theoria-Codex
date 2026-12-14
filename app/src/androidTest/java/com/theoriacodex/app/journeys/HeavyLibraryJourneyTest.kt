@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -98,9 +99,10 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
     @Test
     fun likesAtScaleCountOnceBesideTheirCodicesAndUnlikingKeepsTheCodexCopy() {
         launch()
-        openSettings()
-        compose.waitUntil(10_000) { showsText("${history.watched.size} watched · ${history.savedPosts} saved") }
+        openPostStats()
+        waitFor("watched posts count once") { statIsDisplayed("Watched", history.watched.size) }
 
+        back("Stats") { showsText("Your stats") }
         back("Settings") { libraryTabShows() }
         library(LibrarySection.Saved)
         activate(likesShelf(history.likes.size))
@@ -116,9 +118,20 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
         back("Likes") { libraryTabShows() }
         library(LibrarySection.Saved)
         compose.waitUntil(10_000) { likesShelf(history.likes.size - 1).isDisplayed() }
-        openSettings()
-        compose.waitUntil(10_000) { showsText(" · ${history.savedPosts} saved") }
+        openPostStats()
     }
+
+    private fun openPostStats() {
+        openSettings()
+        activate(compose.onNode(hasText("Your stats") and hasClickAction()))
+        activate(compose.onNode(hasText("Posts") and hasClickAction()))
+        waitFor("saved posts count each post once across Likes and Codices") {
+            statIsDisplayed("Saved", history.savedPosts)
+        }
+    }
+
+    private fun statIsDisplayed(label: String, count: Int) =
+        compose.onNode(hasText(count.toString()) and hasAnySibling(hasText(label))).isDisplayed()
 
     @Test
     fun twoQuickBacksFromTheViewerLandTwoScreensBack() {

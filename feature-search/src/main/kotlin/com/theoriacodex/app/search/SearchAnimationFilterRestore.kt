@@ -4,7 +4,7 @@ import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.SearchAnimationFilterRestoreState
 import com.theoriacodex.domain.model.QueryMode
 
-internal fun FeedFabRestoreState.searchAnimationFilter(
+fun FeedFabRestoreState.searchAnimationFilter(
     mode: QueryMode,
 ): SearchAnimationFilterRestoreState {
     return searchAnimationByScope[mode.animationFilterScopeKey()]

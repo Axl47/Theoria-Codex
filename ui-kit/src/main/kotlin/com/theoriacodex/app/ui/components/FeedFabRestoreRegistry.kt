@@ -75,5 +75,12 @@ fun rememberFeedFabRestoreRegistry(repository: UiRestoreRepository): FeedFabRest
 const val SEARCH_FEED_FAB_CONTEXT = "search"
 const val FOR_YOU_FEED_FAB_CONTEXT = "for-you"
 
+val FeedFabRestoreState.sourceIds: Set<String> get() = source?.split(SOURCE_ID_SEPARATOR)?.toSet().orEmpty()
+
+fun FeedFabRestoreState.withSourceIds(ids: Collection<String>): FeedFabRestoreState =
+    copy(source = ids.sorted().joinToString(SOURCE_ID_SEPARATOR).ifEmpty { null })
+
+private const val SOURCE_ID_SEPARATOR = ","
+
 fun creatorFeedFabContext(source: String, profileId: String): String = "creator:$source:$profileId"
 fun codexFeedFabContext(codexId: String): String = "codex:$codexId"

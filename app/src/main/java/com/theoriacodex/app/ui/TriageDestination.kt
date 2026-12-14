@@ -102,16 +102,16 @@ private suspend fun TheoriaShell.openTriage(request: TriageRequest, seed: Triage
 }
 
 @Composable
-internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
+internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, search: SearchScope) {
     val handOff = rememberTriageHandOff()
     val seed = viewModel<ClaimedTriageSeed>(key = "triage-seed") { ClaimedTriageSeed(handOff.seedFor(request)) }.seed
-    val feed = remember(request, seed) { seed?.let { shell.triageFeed(request, it) } }
+    val feed = remember(request, seed) { seed?.let { shell.triageFeed(request, it, search) } }
     if (seed == null || feed == null) {
         LaunchedEffect(request) { shell.navController.popBackStack() }
         Box(Modifier.fillMaxSize())
         return
     }
-    val query = shell.triageQuery(request)
+    val query = search.triageQuery(request)
     val quickSave = LocalQuickSave.current
     val owner = viewModel<TriageDeckViewModel> {
         TriageDeckViewModel(
@@ -135,9 +135,10 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
         )
         LaunchedEffect(duration.owner, seed.lengthFilterActive) { duration.owner.onFilterChanged(seed.lengthFilterActive) }
         val marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty())
-        val onToggleLike = remember(shell, request.source) { { post: Post -> shell.feedLikeAction(request.source)(post) } }
-        val resolvePostById = remember(shell, request.source) {
-            suspend { postId: PostId -> shell.viewerRouteWorkflow.resolvePost(postId, request.source) }
+        val onToggleLike = remember(shell, request.source, search) { shell.feedLikeAction(request.source, search) }
+        val resolvePostById = remember(shell, request.source, search) {
+            val workflow = shell.viewerWorkflowFor(search)
+            suspend { postId: PostId -> workflow.resolvePost(postId, request.source) }
         }
         val support = TriageCardSupport(
             environment = rememberFeedCardEnvironment(
@@ -152,7 +153,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest) {
             deck = owner.deck,
             query = query,
             support = support,
-            callbacks = shell.triageCallbacks(request, seed, query, owner.deck, LocalNewCodexOpener.current),
+            callbacks = shell.triageCallbacks(request, seed, query, owner.deck, LocalNewCodexOpener.current, search),
         )
     }
 }
@@ -168,10 +169,11 @@ private fun TheoriaShell.triageCallbacks(
     query: Query?,
     deck: TriageDeck,
     newCodex: NewCodexOpener,
+    search: SearchScope,
 ): TriageDeckCallbacks {
     val save = { post: Post -> { codex: ChosenCodex -> deck.decide(TriageChoice.Save(codex), post.id) } }
     return TriageDeckCallbacks(
-        onOpenPost = { posts, index -> openTriagePost(request, seed, query, posts, index) },
+        onOpenPost = { posts, index -> openTriagePost(request, seed, query, posts, index, search) },
         onOpenSavePicker = { post ->
             pendingSave.request(listOf(post), searchQuery = query, onPick = save(post))
         },
@@ -180,11 +182,11 @@ private fun TheoriaShell.triageCallbacks(
     )
 }
 
-private fun TheoriaShell.triageQuery(request: TriageRequest): Query? =
-    routes.search.current?.state?.value?.query
+private fun SearchScope.triageQuery(request: TriageRequest): Query? =
+    current?.state?.value?.query
         ?.takeIf { request.source == ViewerStreamSource.SEARCH && it.appliedQueryHash == request.feedKey }?.applied
 
-private fun TheoriaShell.openTriagePost(request: TriageRequest, seed: TriageSeed, query: Query?, posts: List<Post>, index: Int) {
+private fun TheoriaShell.openTriagePost(request: TriageRequest, seed: TriageSeed, query: Query?, posts: List<Post>, index: Int, search: SearchScope) {
     request.codexId?.let { codexId -> return openCodexViewer(codexId, posts, index, seed.filters) }
     val context = ViewerLaunchContext(request.feedKey, index, request.source, scrollOffsetHint = 0)
     scope.launch {
@@ -194,6 +196,7 @@ private fun TheoriaShell.openTriagePost(request: TriageRequest, seed: TriageSeed
             saveContext = false,
             singleTop = false,
             saveQuery = query,
+            search = search,
         )
     }
 }

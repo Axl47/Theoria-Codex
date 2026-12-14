@@ -88,9 +88,10 @@ class FeedPreviewPlayerPool(
         location: String,
         headers: Map<String, String>,
         paced: Boolean = true,
+        mime: String? = null,
     ): VideoPlayerLease {
         checkMainThread()
-        val playback = VideoPlaybackRequest(location, headers)
+        val playback = VideoPlaybackRequest(location, headers, mime = streamMimeType(mime))
         val slotLease = slots.acquire(playback)
         val player = slotLease.resource
         if (slotLease.requiresBinding || player.playerError != null) {
@@ -98,6 +99,7 @@ class FeedPreviewPlayerPool(
                 playback,
                 boundedLocks = true,
                 transfers = MediaStartListener.transferListenerFor(player),
+                idleDrainOwner = player,
             )
             val mediaSource = request.mediaSourceFactory.createMediaSource(request.mediaItem)
             val hadError = player.playerError != null
@@ -148,6 +150,7 @@ class FeedPreviewPlayerPool(
             val retained = retainBinding && !cancelledPendingPrepare
             if (slots.recycle(lease.slotLease, retained)) {
                 if (!retained) pendingWarmRebinds.remove(lease.player)
+                infrastructure.nudgeIdleFeedChunks(lease.player)
                 publishTraceCounters()
                 scheduleCooling()
                 scheduleCleanup()
@@ -290,6 +293,7 @@ class FeedPreviewPlayerPool(
 class VideoPlayerLease internal constructor(
     internal val slotLease: ReusableVideoSlotPool.Lease<ExoPlayer>,
 ) {
+    @Volatile internal var viewerReleased = false
     val player: ExoPlayer
         get() = slotLease.resource
 }

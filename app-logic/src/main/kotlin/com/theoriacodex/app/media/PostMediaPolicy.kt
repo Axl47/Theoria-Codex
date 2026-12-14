@@ -71,18 +71,29 @@ private val VIDEO_EXTENSIONS = setOf(
     "webm",
     "mov",
     "m4v",
+    "m3u8",
+    "mpd",
+)
+
+private val ADAPTIVE_VIDEO_MIMES = setOf(
+    "application/x-mpegurl",
+    "application/vnd.apple.mpegurl",
+    "application/dash+xml",
+    "audio/mpegurl",
+    "audio/x-mpegurl",
 )
 
 fun mediaKind(mime: String?, location: String?): PostMediaKind {
     val normalizedMime = mime?.trim()?.lowercase()
     if (normalizedMime == PIXIV_UGOIRA_MIME) return PostMediaKind.UGOIRA
-    if (normalizedMime?.startsWith("video/") == true) return PostMediaKind.VIDEO
+    if (normalizedMime?.startsWith("video/") == true || normalizedMime in ADAPTIVE_VIDEO_MIMES) return PostMediaKind.VIDEO
     if (normalizedMime?.startsWith("image/") == true) return PostMediaKind.IMAGE
 
     val normalizedLocation = location
         ?.substringBefore('?')
         ?.substringBefore('#')
         ?.trim()
+        ?.trimEnd('/')
         ?.lowercase()
         .orEmpty()
     val extension = normalizedLocation.substringAfterLast('.', "")

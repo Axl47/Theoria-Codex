@@ -208,12 +208,12 @@ class CustomSitesScreenTest {
         val iwara = BuiltInSiteSummary(SourceKey.IWARA, "Iwara", "www.iwara.tv", working = false, needsVerification = true)
         val controller = FakeCustomSitesController().apply { builtInSites.value = listOf(iwara) }
         show(controller, accountControls = { Text("Account for ${it.id}") })
-        compose.onNodeWithText("Settings / Sites").assertExists()
+        compose.onNodeWithText("Settings / Sites & accounts").assertExists()
         compose.onNodeWithText("www.iwara.tv · Needs browser verification").assertExists()
 
         compose.onNodeWithText("Iwara").performClick()
 
-        compose.onNodeWithText("Settings / Sites / Iwara").assertExists()
+        compose.onNodeWithText("Settings / Sites & accounts / Iwara").assertExists()
         compose.onNodeWithText("Verify in browser").assertExists()
         compose.onNodeWithText("Account for IWARA").assertExists()
     }

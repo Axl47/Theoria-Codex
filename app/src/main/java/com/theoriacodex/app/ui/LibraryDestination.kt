@@ -30,6 +30,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.codex.CodexListDeletes
 import com.theoriacodex.app.di.extensionAlertsOrNone
 import com.theoriacodex.app.codex.CodexListScreen
+import com.theoriacodex.app.codex.CodexListTransfers
 import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.library.BareSectionHeader
 import com.theoriacodex.app.library.LibraryHeader
@@ -73,7 +74,8 @@ internal fun LibraryDestination(shell: TheoriaShell) {
     val header: LibrarySectionHeader = { actions ->
         LibraryHeader(
             section, store::select, onOpenSettings = { shell.openSettings() }, marked = marked, extensionAlerts = alerts,
-            transfers = { LibraryTransfersHeaderButton(shell.transfers) }, strip = { ContinueStrip(shell) }, actions = actions,
+            transfers = { if (section != LibrarySection.Codices) LibraryTransfersHeaderButton(shell.transfers) },
+            actions = actions,
         )
     }
     val sectionStates = rememberSaveableStateHolder()
@@ -157,6 +159,7 @@ private fun RecentsDestination(shell: TheoriaShell, header: LibrarySectionHeader
     val undo = LocalUndoSlot.current
     val removal = viewModel(key = "recents-entry-removal") { RecentsEntryRemoval(shell.data.recentsRepository, undo, undo.scope) }
     val removedSearch by removal.removedSearch.collectAsStateWithLifecycle()
+    val inProgress = rememberInProgress(shell)
     val savedSearchOwner = shell.owners.savedSearches
     val savedSearches by savedSearchOwner.savedSearches.collectAsStateWithLifecycle()
     val justSavedSearchId by savedSearchOwner.justSavedId.collectAsStateWithLifecycle()
@@ -195,6 +198,7 @@ private fun RecentsDestination(shell: TheoriaShell, header: LibrarySectionHeader
             onOpenSearch = shell::openHistoricalSearch,
             onClear = { target -> shell.clearRecents(target, state, undo) },
             header = header,
+            inProgress = inProgress,
         )
     }
 }
@@ -218,6 +222,7 @@ internal fun CodexLibraryDestination(
     ) { state ->
         ReportLaunchContent(TopLevelDestination.Library)
         val shown = shell.overlays.codexActionPosts?.value.takeIf { actionCodexId != null }
+        val transfersStatus = rememberLibraryTransfersStatus(shell.transfers)
         CodexListScreen(
             codices = state.visibleCodices,
             itemCounts = state.itemCounts,
@@ -259,6 +264,7 @@ internal fun CodexLibraryDestination(
             actionPosts = shown,
             onPlayCodex = { codexId -> shell.playCodex(codexId, shown) },
             onMoreLikeCodex = { codex -> shell.moreLikeCodex(codex.codexId, codex.name, shown) },
+            transfers = CodexListTransfers(transfersStatus) { shell.transfers.openTransfers(null) },
         )
     }
 }

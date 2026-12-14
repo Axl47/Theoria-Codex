@@ -13,6 +13,8 @@ import sys
 import xml.etree.ElementTree as ElementTree
 from typing import Any
 
+from check_architecture import TEST_SOURCE_SETS
+
 
 EXPECTED_ROOT_KEYS = {"version", "sourceModules", "lineBudgets", "detektBaselines"}
 EXPECTED_LINE_KEYS = {"production", "test", "productionExceptions"}
@@ -134,7 +136,7 @@ def source_files(root: pathlib.Path, modules: list[str]) -> tuple[dict[str, int]
             parts = path.relative_to(module_root).parts
             if len(parts) < 3 or parts[0] != "src":
                 continue
-            owner = tests if parts[1] in {"test", "androidTest", "sharedTest", "testFixtures"} else production
+            owner = tests if parts[1].startswith(TEST_SOURCE_SETS) else production
             owner[relative] = physical_line_count(path)
     return production, tests
 

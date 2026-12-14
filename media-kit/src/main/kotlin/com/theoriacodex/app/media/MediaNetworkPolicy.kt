@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.flowOf
 
 interface MediaNetworkOwner {
     val mediaNetworkMetered: Boolean
+    val videoPrefetchAllowed: Boolean get() = !mediaNetworkMetered
     val mediaNetworkMeteredChanges: Flow<Boolean> get() = flowOf(mediaNetworkMetered)
 }
 
@@ -16,6 +17,9 @@ fun Context.isMediaNetworkMetered(): Boolean =
     (applicationContext as? MediaNetworkOwner)?.mediaNetworkMetered
         ?: (getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.isActiveNetworkMetered
         ?: true
+
+internal fun Context.allowsVideoPrefetch() =
+    (applicationContext as? MediaNetworkOwner)?.videoPrefetchAllowed ?: !isMediaNetworkMetered()
 
 fun Context.mediaNetworkMeteredChanges(): Flow<Boolean> =
     (applicationContext as? MediaNetworkOwner)?.mediaNetworkMeteredChanges ?: flow { emit(isMediaNetworkMetered()) }

@@ -143,7 +143,7 @@ class AppScreenshotTest {
         compose.onAllNodes(libraryTab).onFirst().performClick()
         waitFor { compose.onAllNodesWithTag(LIBRARY_SETTINGS_TAG).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(LIBRARY_SETTINGS_TAG).performClick()
-        waitFor { compose.onAllNodesWithText("${posts.size} saved", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitFor { compose.onNodeWithText("Your stats").isDisplayed() }
         capture("settings")
     }
 

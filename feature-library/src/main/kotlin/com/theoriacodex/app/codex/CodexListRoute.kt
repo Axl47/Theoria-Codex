@@ -2,8 +2,10 @@ package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.library.BareSectionHeader
 import com.theoriacodex.app.library.LibrarySectionHeader
+import com.theoriacodex.app.media.LibraryTransfersStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +58,7 @@ fun CodexListScreen(
     actionPosts: List<Post>? = null,
     onMoreLikeCodex: ((Codex) -> Unit)? = null,
     onPlayCodex: ((String) -> Unit)? = null,
+    transfers: CodexListTransfers? = null,
 ) {
     val state = remember {
         CodexListUiState().apply {
@@ -89,7 +92,7 @@ fun CodexListScreen(
         playCodex = onPlayCodex,
     )
     LaunchedEffect(codices) { state.synchronizeCodices(codices) }
-    if (initialActionCodexId == null) CodexListContent(presentation, state, actions, header)
+    if (initialActionCodexId == null) CodexListContent(presentation, state, actions, header, transfers)
     val hasOverlay = state.actionTarget != null || state.autoSaveTarget != null ||
         state.renameTarget != null ||
         state.deleteTarget != null || state.cleaningTargetId != null
@@ -98,6 +101,8 @@ fun CodexListScreen(
     }
     CodexListOverlays(presentation, state, actions)
 }
+
+class CodexListTransfers(val status: State<LibraryTransfersStatus>, val open: () -> Unit)
 
 class CodexListDeletes(
     val pending: Map<String, PendingRemoval> = emptyMap(),

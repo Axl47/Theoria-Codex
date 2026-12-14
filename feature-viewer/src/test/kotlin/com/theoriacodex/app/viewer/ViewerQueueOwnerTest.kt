@@ -94,6 +94,21 @@ class ViewerQueueOwnerTest {
         assertTrue(queue.entries.value.isEmpty())
     }
 
+    @Test fun `undo restores one slot without requeuing other entries or crossing profiles`() {
+        queue.belongTo("first")
+        stream.forEach(queue::add)
+        val entries = queue.entries.value
+        val undo = checkNotNull(queue.remove(entries.first().post.id))
+        queue.playNext(post("new"))
+        undo()
+        assertEquals(listOf("new") + stream.map { it.id.sourcePostId }, queue.entries.value.map { it.post.id.sourcePostId })
+        assertEquals(entries.drop(1), queue.entries.value.drop(2))
+        val stale = checkNotNull(queue.remove(stream.first().id))
+        queue.belongTo("second")
+        stale()
+        assertTrue(queue.entries.value.isEmpty())
+    }
+
     private fun ViewerViewModel.order() = viewerPostNavigation(state.value).pages.map { it.post.id.sourcePostId }
 
     private fun ViewerViewModel.pageOf(id: String) = state.value.pages.indexOfFirst { it.post.id.sourcePostId == id }
