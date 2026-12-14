@@ -1,0 +1,29 @@
+# 0279. A tag is its source, its type and a token, and its searched spellings add up
+
+Status: Accepted
+
+## Context
+
+Search statistics record a search under the exact spelling that ran, on every source it ran on. Search suggestions kept only the most searched spelling's count, and For You applied its repeated-search threshold to each spelling on each source, so searching `wolf` once and `Wolf` once counted as two unrelated single searches. Other features that ask whether two tags are the same answer it their own way.
+
+## Decision
+
+- A tag is identified by its source, its `SearchTagType` and a token (`TagIdentity`). The token is the match token wherever tags are compared across sources or against a post's tags (`matchIdentity`), and the source key wherever a stored tag is compared inside one source (`sourceIdentity`). The two tokens agree on case, underscores and spacing; on underscore sources only the source key decodes HTML entities and keeps doubled underscores.
+- `searchedTagTotals` is the one reading of searched-tag counts. Spellings of one identity add up, since each was a separate search. Sources then combine by the largest, since one search across several sources is recorded once under each. An artist and a general tag with the same text stay apart. The spelling shown is the most searched one, ties broken by `SEARCHED_TERM_ORDER`. A tag's last search is the latest day any of its spellings was searched on any source, so a recent search on one source renews a repeated search counted on another ([0249](0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)).
+- The stored counts keep their per-spelling shape; only reading changes.
+
+## Consequences
+
+Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You's repeated searches ([0085](0085-shared-tag-affinity-inputs.md)) agree on what one searched tag is. Each read costs a grouping pass over the searched tags. The Statistics screen still lists searched tags per spelling. Rekeying the stored counts by identity would turn the helper into a lookup, at the cost of a statistics format change and a one-time merge of existing records.
+
+## Applies to
+
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/tags/TagIdentity.kt`: `TagIdentity`, `matchIdentity`, `sourceIdentity`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SearchedTagTotals.kt`: `searchedTagTotals`, `SearchedTagTotal`, `SEARCHED_TERM_ORDER`
+
+## Guarded by
+
+- `core-domain/src/test/kotlin/com/theoriacodex/domain/tags/TagIdentityTest.kt`: `spellings that differ in case, underscores or spacing share one identity on every dialect (ADR 0279)`, `an artist and a general tag with the same text are different tags (ADR 0279)`, `the general namespace on the tag facet is the same type as no namespace (ADR 0279)`, `on underscore sources the source key decodes HTML entities and the match token does not (ADR 0279)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/SearchedTagTotalsTest.kt`: `a searched tag is its type and match token, and a blank spelling is no tag (ADR 0279)`, `spellings of one tag on a source add up without overflowing (ADR 0279)`, `sources combine by the busiest one and an artist and a tag of one name stay apart (ADR 0279)`, `the shown spelling is the most searched one, ties preferring lowercase in any order (ADR 0279)`, `the last searched day is the latest of any spelling on any source (ADR 0279)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/search/TagSuggestionRankingTest.kt`: `spellings of one searched tag add up, so it outranks a tag searched more than either spelling (ADR 0083, 0279)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/TagAffinityTest.kt`: `two spellings of one searched tag make a repeated search, and an artist and a tag of the same name do not (ADR 0085, 0279)`
