@@ -99,7 +99,7 @@ class AutoBackupWorkflowTest {
         assertFalse(harness.store.read().enabled)
     }
 
-    @Test fun `a clock set back before the last backup still backs up on leaving`() = runTest(UnconfinedTestDispatcher()) {
+    @Test fun `a clock set back before the last backup still backs up on leaving (ADR 0155)`() = runTest(UnconfinedTestDispatcher()) {
         val harness = harness()
         harness.workflow.enable("folder", null).join()
 

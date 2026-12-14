@@ -8,7 +8,7 @@ Library data changes only while the app is in use, so no background scheduling i
 
 ## Decision
 
-- `AutoBackupWorkflow.onAppBackgrounded` runs the backup when it is due; the interval is 20 hours (`AUTO_BACKUP_INTERVAL_MS`), shorter than a day so a habit of opening the app at about the same time still backs up daily.
+- `AutoBackupWorkflow.onAppBackgrounded` runs the backup when it is due; the interval is 20 hours (`AUTO_BACKUP_INTERVAL_MS`), shorter than a day so a habit of opening the app at about the same time still backs up daily. A last success stamped in the future (the clock was set back) counts as due, so backups never wait for the clock to catch up.
 - The schedule state (`AutoBackupStore`) is device-local: a folder grant cannot travel with a backup or to another install. A write to the folder (`AutoBackupFolder`) leaves either a complete, verified file or none at all.
 - Turning daily backup off or changing folders during a run must not revive the old state: a run's result is dropped when the folder has changed (see below).
 - A write goes to a `.part` document, is read back and compared with the bytes written, and is only then renamed to its final name; on any failure the `.part` is deleted (best effort), so an interrupted run can leave a `.part` behind but never a partial backup under the real name.
@@ -27,3 +27,7 @@ A user who never backgrounds the app never gets an automatic backup. Changing th
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/backup/BackupDocuments.kt`: `BackupDocuments`, `readBackupDocument`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/backup/BackupViewModel.kt`: `BackupViewModel`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/backup/BackupControls.kt`: `BackupDialogs`
+
+## Guarded by
+
+- `feature-settings/src/test/kotlin/com/theoriacodex/app/backup/AutoBackupWorkflowTest.kt`: `a clock set back before the last backup still backs up on leaving (ADR 0155)`
