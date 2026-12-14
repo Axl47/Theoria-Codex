@@ -11,6 +11,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
@@ -51,14 +52,23 @@ class TagAffinityTest {
 
     @Test
     fun `one search across several sources is not a repeated search (ADR 0085)`() {
-        val stats = LifetimeStatistics(
-            searchesByTag = mapOf(
-                SearchedTagKey(SourceKey.GELBOORU, SearchTerm("wolf")) to 1L,
-                SearchedTagKey(SourceKey.DANBOORU, SearchTerm("wolf")) to 1L,
-            ),
-        )
+        val keys = listOf(SearchedTagKey(SourceKey.GELBOORU, SearchTerm("wolf")), SearchedTagKey(SourceKey.DANBOORU, SearchTerm("wolf")))
+        val stats = LifetimeStatistics(searchesByTag = keys.associateWith { 1L }, searchedOn = keys.associateWith { LocalDate.EPOCH })
 
         assertFalse("wolf" in tagAffinityInputs(emptyList(), emptyList(), emptyList(), emptyList(), stats, nowEpochMs = 0L).explicit)
+    }
+
+    @Test
+    fun `two spellings of one searched tag make a repeated search, and an artist and a tag of the same name do not (ADR 0085, 0279)`() {
+        val keys = listOf(
+            SearchedTagKey(source, SearchTerm("wolf")),
+            SearchedTagKey(source, SearchTerm("Wolf")),
+            SearchedTagKey(source, SearchTerm("fox")),
+            SearchedTagKey(source, SearchTerm("fox", SearchFacet.ARTIST, "artist")),
+        )
+        val stats = LifetimeStatistics(searchesByTag = keys.associateWith { 1L }, searchedOn = keys.associateWith { LocalDate.EPOCH })
+
+        assertEquals(setOf("wolf"), tagAffinityInputs(emptyList(), emptyList(), emptyList(), emptyList(), stats, nowEpochMs = 0L).explicit)
     }
 
     @Test
