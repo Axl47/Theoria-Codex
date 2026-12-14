@@ -35,6 +35,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal const val LIBRARY_SETTLE_MS = 2_000L
+
 sealed interface PictureResult {
     class Analysed(val tags: List<PredictedTag>, val embedding: ByteArray) : PictureResult
 
@@ -60,6 +62,7 @@ class PictureTagger(
     private val looks = SharedFlights<PostId, PictureResult>(scope)
 
     private val commits = Mutex()
+    private val storedTags = StoredPictureTags(signatures)
 
     val modelId: String get() = store.id
 
@@ -77,7 +80,12 @@ class PictureTagger(
 
     @OptIn(VisionCommit::class)
     suspend fun reconcile() = store.settled { installed ->
-        commits.withLock { if (!installed) signatures.clearVision() }
+        commits.withLock {
+            if (!installed) {
+                signatures.clearVision()
+                storedTags.cleared()
+            }
+        }
     }
 
     override fun known(id: PostId): List<PredictedTag>? {
@@ -109,8 +117,10 @@ class PictureTagger(
 
     private fun stored(): Flow<Map<PostId, List<PredictedTag>>> {
         var first = true
+        var loaded = false
         return signatures.observeVisionChanges().debounce { if (first.also { first = false }) 0L else LIBRARY_SETTLE_MS }
-            .map { signatures.predictedTags(store.id) }.distinctUntilChanged()
+            .map { commits.withLock { if (loaded.also { loaded = true }) storedTags.reconcile(store.id) else storedTags.load(store.id) } }
+            .distinctUntilChanged()
     }
 
     suspend fun analyze(post: Post, remember: Boolean = true): PictureResult {
@@ -171,6 +181,7 @@ class PictureTagger(
         vocabularyLock.withLock { vocabulary = null }
         session.clear()
         signatures.clearVision()
+        storedTags.cleared()
     }
 
     @OptIn(VisionCommit::class)
@@ -184,7 +195,10 @@ class PictureTagger(
                 PictureResult.Unreachable, PictureResult.Unavailable -> null
             }
         }
-        if (visions.isNotEmpty()) signatures.putVision(visions)
+        if (visions.isNotEmpty()) {
+            signatures.putVision(visions)
+            storedTags.wrote(visions)
+        }
         true
     }
 
@@ -199,8 +213,11 @@ class PictureTagger(
     suspend fun storeFrames(postId: PostId, result: PictureResult): Boolean = commits.withLock {
         if (!ready.value) return@withLock false
         when (result) {
-            is PictureResult.Analysed ->
-                signatures.putVision(listOf(PictureVision(postId, store.id, result.embedding, result.tags, VisionFrames.READ)))
+            is PictureResult.Analysed -> {
+                val visions = listOf(PictureVision(postId, store.id, result.embedding, result.tags, VisionFrames.READ))
+                signatures.putVision(visions)
+                storedTags.wrote(visions)
+            }
             PictureResult.Unreachable -> signatures.failFrames(postId, store.id, permanently = false)
             PictureResult.Unanalysable -> signatures.failFrames(postId, store.id, permanently = true)
             PictureResult.Unavailable -> Unit
@@ -241,10 +258,6 @@ class PictureTagger(
                 throw ModelLoadFailed(error)
             }
         }.also { vocabulary = it }
-    }
-
-    private companion object {
-        const val LIBRARY_SETTLE_MS = 2_000L
     }
 }
 
