@@ -138,9 +138,9 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.PlaybackCompleted -> state.completePlayback(action, nowMs)
         is ViewerAction.ChannelAction -> state.reduceChannelAction(action, nowMs)
         ViewerAction.Play -> ViewerReduction(state.setPlaying(true))
-        ViewerAction.Pause -> ViewerReduction(state.setPlaying(false).stopChannel())
+        ViewerAction.Pause -> ViewerReduction(state.setPlaying(false).pauseAdvance())
         ViewerAction.TogglePlayback -> ViewerReduction(
-            if (state.controls.playback.playing) state.setPlaying(false).stopChannel() else state.setPlaying(true),
+            if (state.controls.playback.playing) state.setPlaying(false).pauseAdvance() else state.setPlaying(true),
         )
         ViewerAction.RestartPlayback -> ViewerReduction(state.restartPlayback())
         is ViewerAction.SetPlaybackRate -> ViewerReduction(state.setPlaybackRate(action.rate))

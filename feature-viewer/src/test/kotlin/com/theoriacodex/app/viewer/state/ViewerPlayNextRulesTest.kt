@@ -149,6 +149,27 @@ class ViewerPlayNextRulesTest {
         assertEquals(1, state.act(ViewerAction.AppendPosts(identity, listOf(post("c", VIDEO)))).currentPageIndex)
     }
 
+    @Test fun `pausing while waiting for the next page cancels the pending advance so arriving posts stay paused (ADR 0281)`() {
+        var state = playNext(post("a", VIDEO)).act(ViewerAction.SourceChanged(identity, ViewerSourceFacts(canLoadMore = true))).ready()
+        now = 5_000L
+        state = state.complete()
+        assertNotNull(state.channel.finishedAtMs)
+
+        state = state.act(ViewerAction.Pause)
+        assertFalse(state.controls.playback.playing)
+        assertNull(state.channel.finishedAtMs)
+        assertNull(state.channelDeadline())
+
+        state = state.act(ViewerAction.AppendPosts(identity, listOf(post("b", VIDEO))))
+        assertEquals(0, state.currentPageIndex)
+        assertFalse(state.controls.playback.playing)
+        assertNull(state.channelDeadline())
+
+        state = state.act(ViewerAction.Play)
+        assertEquals(0, state.currentPageIndex)
+        assertTrue(state.controls.playback.playing)
+    }
+
     @Test fun `five failures in a row hold Play Next, and a forward swipe starts a new run (ADR 0281)`() {
         var state = playNext(*Array(8) { post("p$it", VIDEO) })
         repeat(4) { index ->

@@ -33,8 +33,8 @@ internal val ViewerUiState.gateOpen: Boolean
 internal fun ViewerUiState.channelDeadline(): ViewerDeadline? {
     if (!advancing || !advanceOpen || !advancesHere) return null
     val media = currentMedia ?: return null
-    channel.finishedAtMs?.let { return ViewerDeadline(visit, it + VIEWER_CHANNEL_WAIT_MS, ViewerDeadlineReason.WAITED) }
     if (!controls.slideshow && !controls.playback.playing) return null
+    channel.finishedAtMs?.let { return ViewerDeadline(visit, it + VIEWER_CHANNEL_WAIT_MS, ViewerDeadlineReason.WAITED) }
     if (!media.ready) return ViewerDeadline(visit, channel.loadStartedAtMs + VIEWER_CHANNEL_LOAD_MS, ViewerDeadlineReason.NOT_READY)
     val anchor = channel.readyAtMs ?: channel.startedAtMs
     if (!controls.playback.available || media.decodedStill) return ViewerDeadline(visit, anchor + VIEWER_SLIDESHOW_IMAGE_MS, ViewerDeadlineReason.STILL)
@@ -73,6 +73,9 @@ internal fun ViewerUiState.channelMediaReady(key: ViewerMediaKey, nowMs: Long): 
 
 internal fun ViewerUiState.stopChannel(): ViewerUiState =
     if (!controls.slideshow) this else copy(controls = controls.copy(slideshow = false, chromeVisible = true), blockers = lastingBlockers())
+
+internal fun ViewerUiState.pauseAdvance(): ViewerUiState =
+    if (controls.slideshow) stopChannel() else copy(channel = channel.copy(finishedAtMs = null, skipsPost = false))
 
 private fun ViewerUiState.holdAdvance(): ViewerUiState =
     if (controls.slideshow) stopChannel() else copy(controls = controls.copy(playNextHeld = true), channel = channel.copy(finishedAtMs = null))
