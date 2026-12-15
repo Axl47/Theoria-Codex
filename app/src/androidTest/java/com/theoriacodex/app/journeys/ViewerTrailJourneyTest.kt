@@ -8,7 +8,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -200,12 +199,6 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
 
     private fun pathText(): String? = compose.onAllNodes(hasTestTag("viewer-trail-path")).fetchSemanticsNodes()
         .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
-
-    private fun selectedPost(): String? = compose.onAllNodes(isSelected()).fetchSemanticsNodes()
-        .firstNotNullOfOrNull { node ->
-            node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.removePrefix("Open post ")
-                ?.takeIf { it.startsWith("journey-") }
-        }
 
     private fun SemanticsNodeInteraction.description(): String? =
         fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()

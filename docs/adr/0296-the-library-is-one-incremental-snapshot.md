@@ -1,0 +1,47 @@
+# 0296. The Library is one incremental snapshot per profile
+
+Status: Accepted
+
+## Context
+
+[0257](0257-smart-codices-as-live-library-views.md) made every Library-wide view a live computation and recorded its cost: at 20,000 posts, about 4.0 s cold and 3.4 s on re-open. Each evaluation ran one statement that returned and decoded every saved post, although a like or a viewed post changes one of them. The Save suggestion then read the Library a second time and scanned every Codex's items for each post.
+
+## Decision
+
+- `RoomCodexLikesRepository` keeps one decoded `LibrarySnapshot` per profile: each saved or liked post with its Codices and save times. `observeLibrary` is the snapshot's posts, so the Smart Codex tiles, the Smart Codex screen and Library search share one copy, and a post that did not change stays the same object.
+- Membership is always read, never inferred: a change to Codices, their items or likes rereads the profile's keys and save times in one statement that carries no payloads. It covers every item-holding Codex of the profile and each collector filters to its own scope, so collectors that disagree for a moment about a new or deleted Codex are each answered correctly.
+- A changed `posts` row is found through `PostChangeJournal`. `SharedPosts` is the only writer of post rows and notes each key just before its statement. A sync reads the journal inside a write transaction, where no other writer is halfway through, then reads those rows outside it. The journal position and the posts it produced are stored together, so a cancelled or failed sync repeats rather than skips. A write that rolls back costs one needless row read.
+- The first build, more than 2,000 changed keys, or a journal that dropped entries (it holds 4,096) runs the full statement once instead.
+- Each new collector asks for a sync and receives only answers at least that new, so a one-shot reader never gets the replayed state from before its own write. A failed read is passed to the collectors and the next one reads again.
+- The Save suggestion reads the same snapshot: `codicesHolding` says which Codices hold a post, `lastSavedAtByCodex` orders recent saves, and `postsByCodex` is what relevance scores the active profile's Codices on.
+- Nothing is read while nothing collects. After its last collector leaves, the latest profile's snapshot stays in memory; it goes when another profile takes that place or `releaseMemoryCaches` runs.
+
+## Consequences
+
+- One profile's decoded Library stays in memory between visits, outside the cap [0013](0013-room-read-paths-and-projections.md) puts on retained posts.
+- Relevance also scores other profiles' Codices, because the full Save sheet can switch profile. Those keep their own read (`observeSavedLibrary`), so with Codices in several profiles the first suggestion still waits for that read.
+- Android tells an app to trim each time it goes to the background, so the first Library view after returning from another app builds the snapshot again.
+- A post row written past `SharedPosts` would leave the snapshot stale, which is why an architecture check refuses it.
+- Memory and timings at 20,000 posts are not measured yet. Phone calibration adds them here.
+
+## Applies to
+
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/LibraryPosts.kt`: `LibrarySnapshot`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/Repositories.kt`: `observeLibrarySnapshot`, `observeLibrary`, `releaseLibrarySnapshot`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomLibrarySnapshots.kt`: `RoomLibrarySnapshots`, `LibraryHolder`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/PostChangeJournal.kt`: `PostChangeJournal`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/SharedPosts.kt`: `SharedPosts`
+- `core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java`: `library`, `libraryMembership`, `postsFor`
+- `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `releaseMemoryCaches`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SaveSuggestionSource.kt`: `SaveSuggestionSource`
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCollectionSource.kt`: `observeSavedLibrary`
+- `app/src/main/java/com/theoriacodex/app/ui/TheoriaAppLocals.kt`: `rememberCodexSaveRelevanceLoader`
+
+## Guarded by
+
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySnapshotTest.kt`: `the incremental Library snapshot equals a full read after every random edit (ADR 0296)`, `after the first build a like decodes at most one payload and never runs the full Library statement (ADR 0296)`, `posts untouched by an edit are the same objects as before it (ADR 0296)`, `nothing is read while no one collects, and a re-collection catches up on what changed meanwhile (ADR 0296)`, `one idle profile stays in memory until another goes idle or memory is trimmed (ADR 0296)`, `a change committed after a sync began is seen by the next one, and a rolled-back write changes nothing (ADR 0296)`, `a failed read reaches its reader, and the next reader reads again (ADR 0296)`
+- `core-data/src/testFixtures/kotlin/com/theoriacodex/data/repository/LibraryRepositoryContract.kt`: `the Library snapshot lists each saved post once with its Codices and save dates, and follows every edit (ADR 0296)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SaveSuggestionSourceTest.kt`: `the Codices holding a post come from the Library snapshot, with no item read per Codex (ADR 0296)`, `saved-in and last-saved match a scan of every Codex's items under random saves and removals (ADR 0296)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexCollectionSourceTest.kt`: `every profile's Codices keep their posts, with only the other profiles' read outside the snapshot (ADR 0296)`
+- `scripts/tests/test_check_architecture.py`: `test_reports_post_rows_written_outside_shared_posts_adr_0296`
+- Left to prose: memory and timings need a device.

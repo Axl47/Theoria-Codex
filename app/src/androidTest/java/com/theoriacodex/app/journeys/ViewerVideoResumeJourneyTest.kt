@@ -8,7 +8,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -110,12 +109,6 @@ class ViewerVideoResumeJourneyTest : AppJourneyFixture() {
             .fetchSemanticsNodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current }
 
     private fun hasProgressBarRangeInfo() = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
-
-    private fun selectedPost(): String? = compose.onAllNodes(isSelected()).fetchSemanticsNodes()
-        .firstNotNullOfOrNull { node ->
-            node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.removePrefix("Open post ")
-                ?.takeIf { it.startsWith("journey-") }
-        }
 
     private companion object {
         const val FIRST_VIDEO = 3

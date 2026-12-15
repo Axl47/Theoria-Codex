@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import uy.kohesive.injekt.Injekt
@@ -43,6 +44,7 @@ object ExtensionHost {
         cookies: BrowserCookieStore,
         browsers: ChallengeBrowsers,
         outages: HostOutageTracker,
+        base: () -> OkHttpClient,
     ) {
         AppInfo.hostVersionName = versionName
         AppInfo.hostVersionCode = versionCode
@@ -50,7 +52,7 @@ object ExtensionHost {
         Injekt.bind(Application::class.java, extensionApplication)
         Injekt.bind(Context::class.java, extensionApplication)
         Injekt.bind(Json::class.java, Json { ignoreUnknownKeys = true; explicitNulls = false })
-        val client = extensionClient(cookies, browsers, outages).also { ExtensionHost.client = it }
+        val client = extensionClient(base, cookies, browsers, outages).also { ExtensionHost.client = it }
         Injekt.bind(NetworkHelper::class.java, NetworkHelper(client) { DEFAULT_USER_AGENT })
     }
 
@@ -63,20 +65,30 @@ object ExtensionHost {
         }
     }
 
-    internal fun extensionClient(cookies: BrowserCookieStore, browsers: ChallengeBrowsers, outages: HostOutageTracker): OkHttpClient = OkHttpClient.Builder()
-        .dns(BrowserAddressDns())
-        .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .callTimeout(CALL_TIMEOUT_MINUTES, TimeUnit.MINUTES)
-        .cookieJar(BrowserCookieJar(cookies) { true })
-        .addInterceptor(UncaughtExceptionInterceptor())
-        .addInterceptor(UserAgentInterceptor { DEFAULT_USER_AGENT })
-        .addInterceptor(CloudflareInterceptor(ChallengePass(browsers, outages::holdsOffChallengePass), outages))
-        .addNetworkInterceptor { chain ->
-            requestCount.incrementAndGet()
-            chain.proceed(chain.request())
-        }
-        .build()
+    internal fun extensionClient(
+        base: () -> OkHttpClient,
+        cookies: BrowserCookieStore,
+        browsers: ChallengeBrowsers,
+        outages: HostOutageTracker,
+    ): OkHttpClient {
+        val shared = base()
+        return shared.newBuilder()
+            .apply { interceptors().clear() }
+            .dispatcher(Dispatcher())
+            .dns(BrowserAddressDns(shared.dns))
+            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(CALL_TIMEOUT_MINUTES, TimeUnit.MINUTES)
+            .cookieJar(BrowserCookieJar(cookies) { true })
+            .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(UserAgentInterceptor { DEFAULT_USER_AGENT })
+            .addInterceptor(CloudflareInterceptor(ChallengePass(browsers, outages::holdsOffChallengePass), outages))
+            .addNetworkInterceptor { chain ->
+                requestCount.incrementAndGet()
+                chain.proceed(chain.request())
+            }
+            .build()
+    }
 
     private class ExtensionApplication(private val base: Application) : Application() {
         private val opened = HashMap<String, FilePreferences>()

@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,11 +23,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performImeAction
@@ -37,10 +38,14 @@ import androidx.compose.ui.test.swipeWithVelocity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.theoriacodex.app.DEVICE_WAIT_MS
 import com.theoriacodex.app.codex.SAVE_TO_CODEX_SHEET_TAG
 import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.JourneyTestActivity
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.app.semanticsTree
+import com.theoriacodex.app.waitFor
+import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
@@ -55,16 +60,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.ExternalResource
 
 internal const val CHANNEL_CLOCK_STEP_MS = 250L
 
 abstract class AppJourneyFixture {
-    @get:Rule val compose = createEmptyComposeRule()
-    @get:Rule val playbackErrors = PlaybackErrorRecorder()
+    @get:Rule(order = 0) val teardown = object : ExternalResource() {
+        override fun after() = closeFixture()
+    }
+    @get:Rule(order = 1) val compose = createEmptyComposeRule()
+    @get:Rule(order = 2) val playbackErrors = PlaybackErrorRecorder()
+    @get:Rule(order = 3) val failureEvidence = JourneyFailureEvidence(compose).apply {
+        evidence("requests") { container.registry.requests.joinToString("\n") }
+        evidence("playback-errors") { playbackErrors.report() }
+    }
     protected lateinit var container: JourneyAppContainer
     protected lateinit var posts: Map<SourceKey, List<Post>>
     protected lateinit var scenario: ActivityScenario<JourneyTestActivity>
@@ -108,6 +121,9 @@ abstract class AppJourneyFixture {
         bitmap.recycle()
         return ImageRef(null, image.absolutePath, "image/png")
     }
+
+    protected fun solidPoster(name: String, color: Int): ImageRef =
+        ImageRef(Uri.fromFile(File(checkNotNull(solidImage(name, color).localPath))).toString(), null, "image/png")
 
     protected fun fixtureMedia(name: String, mime: String, bytes: ByteArray): ImageRef {
         val file = directory.resolve(name).apply { writeBytes(bytes) }
@@ -197,6 +213,12 @@ abstract class AppJourneyFixture {
         waitFor("search result card $index for \"$recentSearch\" is displayed") { card.isDisplayed() }
         activate(card)
     }
+
+    protected fun selectedPost(): String? = compose.onAllNodes(isSelected()).fetchSemanticsNodes()
+        .firstNotNullOfOrNull { node ->
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.removePrefix("Open post ")
+                ?.takeIf { it.startsWith("journey-") }
+        }
 
     protected fun openRecentSearch(recentSearch: String, source: SourceKey = SourceKey.PIXIV, tags: List<String> = listOf("multi")) {
         io {
@@ -310,33 +332,26 @@ abstract class AppJourneyFixture {
 
     protected fun waitFor(
         what: String,
-        timeoutMillis: Long = 10_000,
-        diagnostics: () -> String = ::semanticsTree,
+        timeoutMillis: Long = DEVICE_WAIT_MS,
+        diagnostics: () -> String = { compose.semanticsTree() },
         clockStepMillis: Long = 0,
         condition: () -> Boolean,
-    ) {
-        try {
-            compose.waitUntil(conditionDescription = what, timeoutMillis = timeoutMillis) {
-                if (clockStepMillis > 0) compose.mainClock.advanceTimeBy(clockStepMillis)
-                condition()
-            }
-        } catch (timeout: ComposeTimeoutException) {
-            val state = runCatching(diagnostics).getOrElse { "Diagnostics failed: $it" }
-            throw ComposeTimeoutException("${timeout.message}\n$state").apply { initCause(timeout) }
-        }
-    }
-
-    private fun semanticsTree(): String = compose.onRoot(useUnmergedTree = true).printToString()
+    ) = compose.waitFor(what, timeoutMillis, diagnostics, clockStepMillis, condition)
 
     private fun waitForNode(node: SemanticsNodeInteraction, what: String, condition: () -> Boolean) =
         waitFor("control is $what", diagnostics = {
-            runCatching { node.printToString() }.getOrElse { it.message.orEmpty() } + "\n" + semanticsTree()
+            runCatching { node.printToString() }.getOrElse { it.message.orEmpty() } + "\n" + compose.semanticsTree()
         }, condition = condition)
 
     protected fun <T> io(block: suspend () -> T): T = runBlocking(Dispatchers.IO) { block() }
 
-    @After
-    fun closeFixture() {
+    protected fun watchedPosts(): List<RecentPostEntry> =
+        io { container.data.recentsRepository.observeWatchedPosts().first() }.sortedBy { it.viewedAtEpochMs }
+
+    protected fun watchTimes(): String =
+        "watched " + watchedPosts().joinToString { "${it.post.id.sourcePostId} at ${it.viewedAtEpochMs}" }
+
+    private fun closeFixture() {
         if (::scenario.isInitialized) scenario.close()
         JourneyTestActivity.fixtureContainer = null
         if (::container.isInitialized) io { container.shutdown() }

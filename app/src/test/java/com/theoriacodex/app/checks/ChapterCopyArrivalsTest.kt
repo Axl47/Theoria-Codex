@@ -40,7 +40,7 @@ class ChapterCopyArrivalsTest {
     private val repository = RoomSeriesRepository(database) { now }
     private val uiRestore = InMemoryUiRestoreRepository()
     private val alerts = UnitAlerts(uiRestore)
-    private val pass = AnnouncePass(context, alerts, { units(it) }, repository, InMemorySettingsRepository(), uiRestore)
+    private val pass = AnnouncePass(SystemUnitNotifier(context), alerts, { units(it) }, repository, InMemorySettingsRepository(), uiRestore)
     private val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/a")
     private val series = Series(id, "Series")
     private val four = SeriesEntry("/c/4", "Chapter 4", 4f, "X")

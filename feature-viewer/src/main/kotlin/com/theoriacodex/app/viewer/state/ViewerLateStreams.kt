@@ -12,7 +12,7 @@ internal fun ViewerUiState.withLateStreams(pageIndex: Int, previous: ViewerPageS
     val page = replacement.copy(
         media = replacement.media.map { media ->
             previous.media.firstOrNull { it.key == media.key }
-                ?.let { media.copy(ref = media.ref.keepingLabelsOf(it.ref), loadGeneration = it.loadGeneration, ready = it.ready) } ?: media
+                ?.let { media.copy(ref = media.ref.keepingLabelsOf(it.ref), loadGeneration = it.loadGeneration, ready = it.ready, failure = it.failure) } ?: media
         },
         resolution = previous.resolution,
     )
@@ -27,9 +27,7 @@ internal fun ViewerUiState.withLateStreams(pageIndex: Int, previous: ViewerPageS
     val failed = mediaError != null && mediaError.mediaKey.let { it == null || it == key }
     val joined = after?.streams?.firstOrNull { stream -> before.streams.none { it.label == stream.label } }
     if (failed && !pickedByHand && joined != null) {
-        return copy(
-            pages = pages,
-            mediaError = null,
+        return copy(pages = pages, mediaError = null).withoutCurrentFailure().copy(
             controls = controls.copy(
                 episode = episode.copy(episodeStreams = episode.episodeStreams + (key to ViewerEpisodeStream(joined.label, pickedByHand = false))),
                 playback = controls.playback.copy(playing = controls.playback.available),

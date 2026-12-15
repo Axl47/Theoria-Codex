@@ -21,7 +21,7 @@ A Smart Codex gathers posts by a rule: source tags, predicted Picture Tags, a so
 
 Liking, saving or tagging a post updates every Smart Codex with no extra write, offline included, and a backup carries rules rather than member lists.
 
-The cost is reading the whole Library on each evaluation. On a 20,000-post Library in a release build, a cold Library open shows Smart counts after about 4.0 s and a re-open corrects them after about 3.4 s, because `RetainedPostPayloadCache` keeps no more than 5,000 posts, so every evaluation decodes the Library again. A like made while no grid is open costs nothing extra. An incremental Library snapshot shared with Library search is the planned fix; until it lands, these figures are the known limit.
+Each evaluation reads the Library from [0296](0296-the-library-is-one-incremental-snapshot.md)'s snapshot, which rereads only what changed. Before it, every evaluation decoded the whole Library: about 4.0 s cold and 3.4 s on re-open with 20,000 posts in a release build. A like made while no grid is open costs nothing extra.
 
 ## Applies to
 

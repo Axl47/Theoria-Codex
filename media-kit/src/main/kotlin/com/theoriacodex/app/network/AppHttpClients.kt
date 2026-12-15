@@ -66,6 +66,10 @@ class AppHttpClients(
             .build()
     }
 
+    val extensions: OkHttpClient by lazy {
+        shared.newBuilder().eventListener(memory.withoutRecentHosts).countedAs(NetworkUsage.Stack.EXTENSION).build()
+    }
+
     val images: OkHttpClient by lazy {
         media.newBuilder()
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = IMAGE_MAX_REQUESTS_PER_HOST })

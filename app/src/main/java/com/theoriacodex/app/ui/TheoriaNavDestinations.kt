@@ -77,6 +77,7 @@ import com.theoriacodex.app.ui.routes.virtualCodexUi
 import com.theoriacodex.app.ui.trails.forLevel
 import com.theoriacodex.app.ui.trails.isTrailLevel
 import com.theoriacodex.app.ui.trails.rememberViewerLevel
+import com.theoriacodex.app.viewer.LocalViewerEntryId
 import com.theoriacodex.app.viewer.ViewerCoveredLifecycle
 import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
@@ -128,9 +129,11 @@ internal fun NavGraphBuilder.theoriaDestinations(
     opaqueScreen(AppRoute.CreatorProfile) { entry -> CreatorDestination(shell, shell.routes.searchFor(entry)) }
     composable(AppRoute.Viewer) { entry ->
         val top by shell.navController.currentBackStackEntryAsState()
-        ViewerReturnLifetime(this) { shell.navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
-        ViewerCoveredLifecycle(covered = top.let { it != null && it.id != entry.id && (it.destination.route == AppRoute.Viewer || it.destination.route == AppRoute.BranchSearch) }) {
-            Box(Modifier.padding(screenBottomInsets.asPaddingValues()), propagateMinConstraints = true) { ViewerDestination(shell, entry) }
+        CompositionLocalProvider(LocalViewerEntryId provides entry.id) {
+            ViewerReturnLifetime(this) { shell.navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
+            ViewerCoveredLifecycle(covered = top.let { it != null && it.id != entry.id && (it.destination.route == AppRoute.Viewer || it.destination.route == AppRoute.BranchSearch) }) {
+                Box(Modifier.padding(screenBottomInsets.asPaddingValues()), propagateMinConstraints = true) { ViewerDestination(shell, entry) }
+            }
         }
     }
     opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
@@ -386,7 +389,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     subtitleSizePercent = state.browsing.settings.viewer.subtitleSizePercent,
                     likedPostIds = state.browsing.likedPostIds,
                     galleryReadingModes = state.browsing.galleryReadingModes,
-                    creatorBrowsingSources = state.browsing.creatorBrowsingSources,
+                    creatorBrowsing = state.browsing.creatorBrowsing,
                     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
                 ).let(forSeries),
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),

@@ -43,6 +43,7 @@ import com.theoriacodex.app.ui.navigation.TrailOpener
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.app.ui.navigation.request
 import com.theoriacodex.app.ui.navigation.trailForks
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SearchTerm
@@ -53,7 +54,7 @@ internal fun ViewerTrailRow(
     post: Post,
     levelPosts: List<Post>,
     trail: ViewerTrail,
-    creatorBrowsingSources: Set<SourceKey>,
+    creatorBrowsing: CreatorBrowsing,
     forks: ViewerTrailForks,
     onInteraction: () -> Unit,
     modifier: Modifier = Modifier,
@@ -64,7 +65,7 @@ internal fun ViewerTrailRow(
     val librarySimilar = rememberLibrarySimilarFork(forks, post, onInteraction)?.takeIf { onlineSimilar }
     val affinity by LocalTagAffinityInputs.current.collectAsStateWithLifecycle()
     val feedShare = remember(levelPosts) { feedTagShare(levelPosts) }
-    val chips = rememberTrailChips(post, trail, creatorBrowsingSources, opener, similarSupported, affinity, feedShare)
+    val chips = rememberTrailChips(post, trail, creatorBrowsing, opener, similarSupported, affinity, feedShare)
     val active = forks.busy ?: forks.failed
     val shown = if (active == null || chips.any { it.key == active.key }) chips else listOf(active) + chips
     val canAdd = opener != TrailOpener.None
@@ -103,14 +104,14 @@ internal fun ViewerTrailRow(
 private fun rememberTrailChips(
     post: Post,
     trail: ViewerTrail,
-    creatorBrowsingSources: Set<SourceKey>,
+    creatorBrowsing: CreatorBrowsing,
     opener: TrailOpener,
     similarSupported: Boolean,
     affinity: TagAffinityInputs,
     feedShare: Map<String, Double>,
-) = remember(post, affinity, feedShare, trail, similarSupported, creatorBrowsingSources, opener) {
+) = remember(post, affinity, feedShare, trail, similarSupported, creatorBrowsing, opener) {
     if (opener == TrailOpener.None) emptyList() else trailForks(
-        creatorProfileActions(post, creatorBrowsingSources).firstNotNullOfOrNull { it.profile },
+        creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile },
         similarSupported,
         tagAffinities(post, affinity, feedShare),
         trail.levelQuery?.includeTags.orEmpty(),
@@ -150,7 +151,7 @@ private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrai
             onLongClick = { menuOpen = true }.takeIf { actions.isNotEmpty() },
             onLongClickLabel = "Manage ${chip.label}",
         )
-        TagActionMenu(menuOpen, actions) { menuOpen = false }
+        TagActionMenu(menuOpen, actions, Modifier.feedsViewerActivity()) { menuOpen = false }
     }
 }
 

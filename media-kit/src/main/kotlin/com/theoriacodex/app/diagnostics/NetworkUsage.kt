@@ -22,7 +22,7 @@ import org.json.JSONObject
 object NetworkUsage {
     val enabled: Boolean = BuildConfig.DEBUG
 
-    enum class Stack { IMAGE, VIDEO, DOWNLOAD, SOURCE }
+    enum class Stack { IMAGE, VIDEO, DOWNLOAD, SOURCE, EXTENSION }
 
     private val requests = Stack.entries.associateWith { AtomicLong() }
     private val bytes = Stack.entries.associateWith { AtomicLong() }

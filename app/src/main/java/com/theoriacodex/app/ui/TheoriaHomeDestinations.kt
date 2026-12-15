@@ -21,7 +21,6 @@ import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.state.SearchEffect
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.settings.SettingsAction
-import com.theoriacodex.app.source.creatorBrowsingSources
 import com.theoriacodex.app.ui.components.FOR_YOU_FEED_FAB_CONTEXT
 import com.theoriacodex.app.ui.components.SEARCH_FEED_FAB_CONTEXT
 import com.theoriacodex.app.ui.routes.BrowsingDestinationState
@@ -97,6 +96,7 @@ internal fun SearchDestination(shell: TheoriaShell, search: SearchScope = shell.
             callbacks = SearchRouteCallbacks(
                 onBack = if (initial != null) ({ shell.navController.popBackStack() }) else null,
                 onOpenSavedSearch = { shell.openSearch(it.search, scope = search) },
+                onPlaySavedSearch = { shell.playSavedSearch(it, search) },
                 onSaveSearch = shell.owners.savedSearches::save,
                 onUpdateSavedSearch = { saved, search -> shell.owners.savedSearches.update(saved.id, search) },
                 onManageSavedSearches = { shell.overlays.showSavedSearchManagement = true },
@@ -162,7 +162,7 @@ private fun ForYouDestination(shell: TheoriaShell) {
             config = ForYouRouteConfig(
                 settings = state.settings,
                 availableSources = state.availableSources,
-                creatorBrowsingSources = state.creatorBrowsingSources,
+                creatorBrowsing = state.creatorBrowsing,
                 marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty()),
                 resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
                 isSearchSaved = { query -> shell.savedSearches.isTrailSearchSaved(query) },

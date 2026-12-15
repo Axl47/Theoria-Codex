@@ -28,8 +28,7 @@ class RoomRecentsRepository(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : RecentsRepository {
     private val dao = database.recentsDao()
-    private val contentDao = database.codexLikesDao()
-    private val sharedPosts = SharedPosts(contentDao)
+    private val sharedPosts = SharedPosts(database)
     private val writer = RecentsWriter(dao, sharedPosts)
 
     private val watchedPayloads = RetainedPostPayloads(LocalPostPayloadCodec::decode)

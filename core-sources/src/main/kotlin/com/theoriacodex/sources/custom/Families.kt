@@ -3,6 +3,7 @@ package com.theoriacodex.sources.custom
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.links.SourceLinks
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.query.SearchTermLimit
@@ -11,8 +12,10 @@ import com.theoriacodex.domain.source.ProtocolFamily
 import com.theoriacodex.domain.source.SiteAddress
 import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.sources.credentials.ApiKeyUse
+import com.theoriacodex.sources.danbooru.DanbooruLinks
 import com.theoriacodex.sources.danbooru.DanbooruSite
 import com.theoriacodex.sources.danbooru.DanbooruSourceAdapter
+import com.theoriacodex.sources.gelbooru.GelbooruLinks
 import com.theoriacodex.sources.gelbooru.GelbooruSite
 import com.theoriacodex.sources.gelbooru.GelbooruSourceAdapter
 import com.theoriacodex.sources.gelbooru.GelbooruTagList
@@ -41,6 +44,8 @@ object DanbooruFamily : SiteFamily {
         }
         return measured ?: DEFAULT_TERM_LIMIT
     }
+
+    override fun links(baseUrl: String): SourceLinks = DanbooruLinks(baseUrl)
 
     override fun createAdapter(profile: SiteProfile, source: SourceKey, context: SiteRequestContext): SourceAdapter =
         DanbooruSourceAdapter(
@@ -72,6 +77,8 @@ object GelbooruFamily : SiteFamily {
             else -> envelope.unclaimed()
         }
     }
+
+    override fun links(baseUrl: String): SourceLinks = GelbooruLinks(baseUrl)
 
     override fun createAdapter(profile: SiteProfile, source: SourceKey, context: SiteRequestContext): SourceAdapter =
         GelbooruSourceAdapter(

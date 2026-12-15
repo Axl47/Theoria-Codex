@@ -15,6 +15,7 @@ import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.RecommendationProfile
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -54,7 +55,7 @@ data class ForYouEnvironment(
     val media: ForYouMedia,
     val grid: Boolean,
     val kept: Set<PostId>,
-    val creatorBrowsingSources: Set<SourceKey>,
+    val creatorBrowsing: CreatorBrowsing,
 )
 
 data class ForYouLaneChoice(val laneId: String, val label: String, val cooled: Boolean = false, val softened: Boolean = false)

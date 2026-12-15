@@ -62,6 +62,39 @@ abstract class LibraryRepositoryContract {
     }
 
     @Test
+    fun `the Library snapshot lists each saved post once with its Codices and save dates, and follows every edit (ADR 0296)`() = runTest {
+        val repository = createCodexRepository()
+        val first = repository.createCodex("First").codexId
+        val second = repository.createCodex("Second").codexId
+        val scope = ProfileLibraryIds.libraryScope(DEFAULT_MAIN_PROFILE_ID, listOf(first, second))
+        val post = repositoryTestPost("post")
+        suspend fun holding(vararg codices: String) {
+            val items = repository.codexItems(scope.codexIds)
+            val expected = LibrarySnapshot.of(items, emptyMap(), items.map(CodexItem::postId).distinct().mapNotNull { repository.getPost(it) })
+            val shown = repository.observeLibrarySnapshot(scope).first()
+            assertEquals(expected.posts.toSet(), shown.posts.toSet())
+            assertEquals(expected.items, shown.items)
+            assertEquals(codices.toSet(), shown.codicesHolding(post.id))
+            assertEquals(shown.posts, repository.observeLibrary(scope).first())
+        }
+
+        holding()
+        repository.addItems(first, listOf(post, repositoryTestPost("other", source = SourceKey.DANBOORU)))
+        holding(first)
+        repository.addItem(second, post)
+        holding(first, second)
+        repository.updatePost(post.copy(title = "edited"))
+        holding(first, second)
+        val removed = repository.codexItems(setOf(first)).filter { it.postId == post.id }
+        repository.removeItems(first, setOf(post.id))
+        holding(second)
+        repository.restoreItems(removed, listOf(post))
+        holding(first, second)
+        repository.deleteCodexForUndo(second)
+        holding(first)
+    }
+
+    @Test
     fun `codex names order and source sort follow one policy`() = runTest {
         val repository = createCodexRepository()
         val first = repository.createCodex(" Favorites ")

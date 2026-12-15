@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -26,7 +25,6 @@ import coil.intercept.Interceptor
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.createViewerUiState
-import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -49,7 +47,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ViewerFirstFramesTest {
     @get:Rule val compose = createComposeRule()
-    private lateinit var state: androidx.compose.runtime.MutableState<com.theoriacodex.app.viewer.state.ViewerUiState>
+    private lateinit var state: ViewerTestState
 
     @Before fun stallImages() {
         val context = ApplicationProvider.getApplicationContext<Application>()
@@ -77,14 +75,15 @@ class ViewerFirstFramesTest {
     }
 
     private fun show(posts: List<Post>) {
-        state = mutableStateOf(createViewerUiState(SESSION, posts, requiresResolution = { false }))
+        state = ViewerTestState(createViewerUiState(SESSION, posts, requiresResolution = { false }))
         compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.fillMaxSize().background(Color.Black).testTag("root")) {
                     ViewerScreen(
                         uiState = state.value,
-                        host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }),
+                        chrome = state.chrome,
+                        host = ViewerScreenHost(onAction = state::onAction),
                     )
                 }
             }
@@ -131,7 +130,7 @@ class ViewerFirstFramesTest {
         var attempts = 0
         while (nextFrame()[SAMPLE_X, SAMPLE_Y] != Color.Blue && attempts++ < 80) Unit
         val resolved = cover.copy(media = listOf(ImageRef(STALLED, null, "image/png")))
-        state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(SESSION, resolved)).state
+        state.onAction(ViewerAction.ResolutionCompleted(SESSION, resolved))
         repeat(40) {
             val pixel = nextFrame()[SAMPLE_X, SAMPLE_Y]
             assertEquals("The cover gave way to $pixel before the first page painted", Color.Blue, pixel)

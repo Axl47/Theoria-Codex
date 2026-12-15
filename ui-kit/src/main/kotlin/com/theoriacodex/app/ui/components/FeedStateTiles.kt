@@ -41,7 +41,7 @@ fun FeedErrorTile(
     onRetry: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
 ) {
-    Card(modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+    Card(modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -4,8 +4,6 @@ import android.app.Application
 import android.app.NotificationManager
 import android.app.job.JobParameters
 import android.app.job.JobService
-import android.net.ConnectivityManager
-import android.net.NetworkInfo
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.app.di.DataDependencies
@@ -40,13 +38,11 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowJobService
-import org.robolectric.shadows.ShadowNetworkInfo
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = DrainApplication::class, shadows = [FinishRecordingJobService::class])
@@ -57,57 +53,23 @@ class SeriesDownloadJobServiceTest {
     @get:Rule val folder = TemporaryFolder()
 
     @Test
-    fun `the automatic lane waits on a metered network without opening the queue`() {
-        activeNetwork(ConnectivityManager.TYPE_MOBILE)
-
-        assertEquals(Finished(reschedule = true), run(AppJob.AUTOMATIC_DOWNLOAD))
-        assertEquals(0, application.opened)
-    }
-
-    @Test
-    fun `a queue that cannot be read retries later`() {
-        activeNetwork(ConnectivityManager.TYPE_WIFI)
-        application.container = { seriesContainer(unreadableQueue()) }
-
-        assertEquals(Finished(reschedule = true), run(AppJob.USER_DOWNLOAD))
-    }
-
-    @Test
-    fun `a failed drain takes down its lane's waiting notice and leaves the other lane's`() {
-        activeNetwork(ConnectivityManager.TYPE_WIFI)
+    fun `a queue that cannot be read retries later, taking down its lane's waiting notice and leaving the other lane's (ADR 0191)`() {
         application.container = { seriesContainer(unreadableQueue()) }
         showDownloadsWaiting(application, automatic = false, waiting = 2, series = null, locked = false)
         showDownloadsWaiting(application, automatic = true, waiting = 1, series = null, locked = false)
 
-        run(AppJob.USER_DOWNLOAD)
+        assertTrue(runUserLane())
 
         val posted = application.getSystemService(NotificationManager::class.java).activeNotifications.map { it.tag }
         assertEquals(listOf("automatic"), posted)
     }
 
-    @Test
-    fun `any other failure stops the lane without retrying`() {
-        activeNetwork(ConnectivityManager.TYPE_WIFI)
-        application.container = { error("Broken container") }
-
-        assertEquals(Finished(reschedule = false), run(AppJob.AUTOMATIC_DOWNLOAD))
-    }
-
-    private data class Finished(val reschedule: Boolean)
-
-    private fun run(job: AppJob): Finished {
+    private fun runUserLane(): Boolean {
         val service = Robolectric.buildService(SeriesDownloadJobService::class.java).create().get()
-        assertTrue(service.onStartJob(parameters(job.id)))
-        return Finished(Shadow.extract<FinishRecordingJobService>(service).finished.get(10, TimeUnit.SECONDS))
-    }
-
-    private fun parameters(jobId: Int): JobParameters =
-        JobParameters::class.java.constructors.single { it.parameterCount == JOB_PARAMETER_COUNT }
-            .newInstance(null, null, jobId, null, null, null, 0, false, false, false, null, null, null) as JobParameters
-
-    private fun activeNetwork(type: Int) {
-        val info = ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, type, 0, true, NetworkInfo.State.CONNECTED)
-        shadowOf(application.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(info)
+        val parameters = JobParameters::class.java.constructors.single { it.parameterCount == JOB_PARAMETER_COUNT }
+            .newInstance(null, null, AppJob.USER_DOWNLOAD.id, null, null, null, 0, false, false, false, null, null, null) as JobParameters
+        assertTrue(service.onStartJob(parameters))
+        return Shadow.extract<FinishRecordingJobService>(service).finished.get(10, TimeUnit.SECONDS)
     }
 
     private fun unreadableQueue(): SeriesDownloads {
@@ -159,16 +121,12 @@ class FinishRecordingJobService : ShadowJobService() {
 
 class DrainApplication : Application(), TheoriaAppContainerOwner {
     var container: suspend () -> TheoriaAppContainer = { error("No container") }
-    var opened = 0
 
     override val appContainerState: StateFlow<ApplicationDataState<TheoriaAppContainer>> get() = error("unused")
 
     override fun startAppContainer() = Unit
 
-    override suspend fun awaitAppContainer(): TheoriaAppContainer {
-        opened++
-        return container()
-    }
+    override suspend fun awaitAppContainer() = container()
 
     override suspend fun retryAppContainer() = awaitAppContainer()
 }

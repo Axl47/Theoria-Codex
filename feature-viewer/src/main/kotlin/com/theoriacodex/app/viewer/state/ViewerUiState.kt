@@ -29,9 +29,11 @@ data class ViewerMediaState(
     val ready: Boolean = false,
     val durationMs: Long? = null,
     val decodedStill: Boolean = false,
+    val failure: ViewerMediaError? = null,
 ) {
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }
+        require(failure == null || !ready) { "Viewer media that failed must not be ready" }
     }
 }
 
@@ -76,6 +78,7 @@ data class ViewerPlaybackControlsState(
     val playbackRate: Float = 1f,
     val restartRequest: Long = 0L,
     val completed: Boolean = false,
+    val pausedByUser: Boolean = false,
 ) {
     init {
         require(playbackRate > 0f) { "Viewer playback rate must be positive" }
@@ -102,7 +105,6 @@ enum class ViewerPanel(
 
 data class ViewerControlsState(
     val playbackMode: ViewerPlaybackMode = ViewerPlaybackMode.LOOP,
-    val chromeVisible: Boolean = true,
     val panel: ViewerPanel? = null,
     val playback: ViewerPlaybackControlsState = ViewerPlaybackControlsState(),
     val slideshow: Boolean = false,
@@ -158,6 +160,7 @@ data class ViewerUiState(
     val channel: ViewerChannel = ViewerChannel(),
     val source: ViewerSourceFacts = ViewerSourceFacts(),
     val queue: ViewerQueueState = ViewerQueueState(),
+    val closing: Boolean = false,
 ) {
     val currentPage: ViewerPageState?
         get() = pages.getOrNull(currentPageIndex)

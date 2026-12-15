@@ -7,6 +7,7 @@ import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryCodexRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -152,6 +154,27 @@ class CodexCollectionSourceTest {
         assertEquals(0.95 * 12 / 13, score, 0.000001)
         assertEquals(emptyMap<String, Double>(), source.observeSaveRelevance(emptySet(), posts).first())
         assertEquals(emptyMap<String, Double>(), source.observeSaveRelevance(setOf("target"), emptyList()).first())
+    }
+
+    @Test fun `every profile's Codices keep their posts, with only the other profiles' read outside the snapshot (ADR 0296)`() = runTest {
+        val stored = InMemoryCodexRepository()
+        val outside = mutableSetOf<String>()
+        val repository = object : CodexRepository by stored {
+            override fun observeLibraryPosts(codexIds: Set<String>): Flow<List<Post>> = stored.observeLibraryPosts(codexIds.onEach(outside::add))
+        }
+        val theirs = ProfileLibraryIds.codex("other", "theirs")
+        val ids = setOf("mine", "empty", theirs).onEach { repository.ensureCodex(it, it) }
+        repository.addItems("mine", listOf(testPost(sourcePostId = "one"), testPost(sourcePostId = "shared")))
+        repository.addItems(theirs, listOf(testPost(sourcePostId = "shared"), testPost(sourcePostId = "two")))
+        val source = CodexCollectionSource(repository, folder.root, InMemoryCacheRepository())
+        val expected = mapOf("mine" to setOf("one", "shared"), "empty" to emptySet(), theirs to setOf("shared", "two"))
+
+        listOf(DEFAULT_MAIN_PROFILE_ID to setOf(theirs), "other" to setOf("mine", "empty")).forEach { (profileId, others) ->
+            outside.clear()
+            val saved = source.observeSavedLibrary(flowOf(profileId), ids).first()
+            assertEquals(expected, saved.mapValues { (_, posts) -> posts.map { it.id.sourcePostId }.toSet() })
+            assertEquals(others, outside)
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
