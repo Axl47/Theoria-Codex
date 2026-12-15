@@ -28,6 +28,7 @@ import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
+import java.lang.ref.Reference
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +73,14 @@ internal class LibrarySnapshotPhase(private val context: Context, private val da
         var counts = emptyMap<String, Int>()
         val cold = List(SNAPSHOT_OPENS) { run ->
             open { database ->
-                timed { counts = members(database, RoomCodexLikesRepository(database)).evaluated(skipLastKnown = run > 0) }
-                    .also { if (run == 0) heap = usedHeapMb() - heapBefore }
+                val repository = RoomCodexLikesRepository(database)
+                timed { counts = members(database, repository).evaluated(skipLastKnown = run > 0) }
+                    .also {
+                        if (run == 0) {
+                            heap = usedHeapMb() - heapBefore
+                            Reference.reachabilityFence(repository)
+                        }
+                    }
             }
         }
         check(counts.keys == smart.toSet()) { "counts $counts for $smart" }
@@ -127,7 +134,10 @@ internal class LibrarySnapshotPhase(private val context: Context, private val da
             val loaded = AtomicLong()
             val relevance = CodexSaveRelevanceLoader(
                 repository, holder, predicted = tags.library, incoming = tags::known, likeness = likeness(database),
-                observeLibrary = { ids -> collection.observeSavedLibrary(ids).onEach { loaded.compareAndSet(0L, SystemClock.elapsedRealtime()) } },
+                observeLibrary = { ids ->
+                    collection.observeSavedLibrary(flowOf(profile), ids)
+                        .onEach { loaded.compareAndSet(0L, SystemClock.elapsedRealtime()) }
+                },
             )
             val suggestions = SaveSuggestionSource(repository, ProfileSettings(data.settingsRepository, profile), collection, relevance, SearchSaveMemory(), holder)
             val started = SystemClock.elapsedRealtime()
