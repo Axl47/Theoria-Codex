@@ -23,7 +23,7 @@ The current GIF's wait no longer grows with how many neighbour GIFs are queued, 
 ## Applies to
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `launchPrefetch`, `awaitCurrentSettled`, `runSpoolPrefetch`, `queuePrefetch`, `currentMediaSettled`, `VIEWER_GIF_HOLD_MAX_MS`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `reduceMediaReady`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerPageOutcome.kt`: `reduceMediaReady`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/OfflineMediaAcquisition.kt`: `withResponse`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolEntry.kt`: `SpoolBudget`, `SpoolEntry.updateConnections`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/AppHttpClients.kt`: `recordingRateLimits`, `withoutRateLimitRecording`

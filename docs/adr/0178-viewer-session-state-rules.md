@@ -24,7 +24,8 @@ The Viewer's pages grow while open (feed pagination, related shelf), and the own
 Pagination and related-shelf loads never disturb what the user sees. Series behaviour is concentrated in `ViewerSeries`. Adding session-scoped controls means deciding whether they survive a live update in `replaceSession`.
 
 ## Applies to
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `replaceSession`, `appendPosts`, `includeRelatedPosts`, `toNewViewerPageState`, `resolutionFailed`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `replaceSession`, `appendPosts`, `includeRelatedPosts`, `toNewViewerPageState`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerPageOutcome.kt`: `resolutionFailed`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerUiState.kt`: `ViewerControlsState`, `ViewerUiState.series`, `ViewerRelatedBranch`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerAction.kt`: `ResolutionCompleted`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSessionCoordinator.kt`: `ViewerSession`, `ViewerSeries`
