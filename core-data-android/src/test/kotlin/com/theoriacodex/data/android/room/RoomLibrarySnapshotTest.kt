@@ -144,16 +144,23 @@ class RoomLibrarySnapshotTest {
             return this@RoomLibrarySnapshotTest.reads.library.get() - before
         }
 
+        fun activeHolders(): Int = loops.coroutineContext[Job]?.children?.count { it.isActive } ?: 0
+
         assertEquals(1, builds { read(mainScope()) })
+        assertEquals(1, activeHolders())
         assertEquals(0, builds { read(mainScope()) })
         assertEquals(1, builds { read(otherScope()) })
+        assertEquals("evicting the first profile cancels its sharing job", 1, activeHolders())
         assertEquals("the other profile took the idle place", 1, builds { read(mainScope()) })
+        assertEquals(1, activeHolders())
         snapshots.releaseIdle()
+        assertEquals("trimming cancels the idle sharing job", 0, activeHolders())
         assertEquals("a trim released it", 1, builds { read(mainScope()) })
         val held = Watcher(mainScope())
         held.settle("held")
         snapshots.releaseIdle()
         held.stop()
+        assertEquals("releasing a trimmed holder cancels its sharing job", 0, activeHolders())
         assertEquals("a trim while it is read releases it when the reader leaves", 1, builds { read(mainScope()) })
     }
 

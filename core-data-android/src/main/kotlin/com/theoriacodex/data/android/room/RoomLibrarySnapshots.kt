@@ -13,6 +13,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
@@ -51,7 +53,10 @@ internal class RoomLibrarySnapshots(
 
     @Synchronized
     fun releaseIdle() {
-        idle?.let { holders.remove(it.profileId) }
+        idle?.let {
+            holders.remove(it.profileId)
+            it.close()
+        }
         idle = null
         trimmed = true
     }
@@ -68,8 +73,16 @@ internal class RoomLibrarySnapshots(
     @Synchronized
     private fun release(holder: LibraryHolder) {
         if (--holder.collectors > 0) return
-        idle?.let { holders.remove(it.profileId) }
-        if (trimmed) holders.remove(holder.profileId) else idle = holder
+        idle?.let {
+            holders.remove(it.profileId)
+            it.close()
+        }
+        if (trimmed) {
+            holders.remove(holder.profileId)
+            holder.close()
+        } else {
+            idle = holder
+        }
     }
 
     private companion object {
@@ -86,6 +99,8 @@ internal class LibraryHolder(
     scope: CoroutineScope,
 ) {
     var collectors = 0
+    private val job = SupervisorJob(scope.coroutineContext[Job])
+    private val holderScope = CoroutineScope(scope.coroutineContext + job)
     private val journal = PostChangeJournal.of(database)
     private val requests = AtomicLong()
     private val membershipMoved = AtomicBoolean(true)
@@ -95,7 +110,12 @@ internal class LibraryHolder(
 
     val states: SharedFlow<LibraryState> = syncs()
         .catch { failure -> emit(LibraryState(Long.MAX_VALUE, Result.failure(failure))) }
-        .shareIn(scope, SharingStarted.WhileSubscribed(), replay = 1)
+        .shareIn(holderScope, SharingStarted.WhileSubscribed(), replay = 1)
+
+    fun close() {
+        job.cancel()
+        held = null
+    }
 
     fun request(): Long {
         val ticket = requests.incrementAndGet()
