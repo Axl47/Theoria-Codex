@@ -11,7 +11,7 @@ A post can be saved from the picker sheet or by one-tap surfaces, and both must 
 - `CodexSaver` is the one save path behind the Save-to-Codex picker and quick save, so both behave the same. `CodexSaveViewModel` is activity-owned so save jobs survive sheet dismissal and configuration changes.
 - The picker never offers Likes as a target (`SaveToCodexSheet` filters it out before ranking): Likes is filled by liking.
 - The picker ranks by relevance like the one-tap suggestions (`rankSaveTargets`) when relevance sorting is on, and by the library sort alone otherwise.
-- `SaveSuggestionSource` observes the active profile's Codices, their item lists and covers once and shares them across every post being asked about; each post adds only its relevance lookup. The shared library stops 5 s after its last collector.
+- `SaveSuggestionSource` observes the active profile's Codices, their Library snapshot ([0296](0296-the-library-is-one-incremental-snapshot.md)) and covers once and shares them across every post being asked about; each post adds only its relevance lookup. The shared library stops 5 s after its last collector.
 - A live suggestion ranks again when `SearchSaveMemory` records a save from its search. The save is remembered after it is written, so the library's own update can rank before the memory knows.
 
 ## Consequences

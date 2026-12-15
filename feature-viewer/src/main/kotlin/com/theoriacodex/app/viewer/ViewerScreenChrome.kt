@@ -272,7 +272,7 @@ private fun BoxScope.ViewerTopBarOverlay(
 @Composable
 private fun ViewerTopBarTrail(frame: ViewerFrame, trail: ViewerTrail, config: ViewerScreenConfig, screen: ViewerScreenState, controls: ViewerControls) {
     if (frame.mediaOverviewVisible) return
-    ViewerTrailRow(frame.selection.post, frame.posts, trail, config.creatorBrowsingSources, screen.trailForks, controls::markInteraction)
+    ViewerTrailRow(frame.selection.post, frame.posts, trail, config.creatorBrowsing, screen.trailForks, controls::markInteraction)
 }
 
 @Composable
@@ -379,7 +379,7 @@ private fun ViewerBottomStack(
     val selected = frame.posts.getOrNull(postPagerState.currentPage)?.id
     val stripIndex = if (navigation.branchAnchor == null) postPagerState.currentPage.coerceIn(strip.indices) else {
         strip.indexOfFirst { it.id == selected }.takeIf { it >= 0 }
-            ?: strip.indexOfFirst { it.id == navigation.branchAnchor }.coerceAtLeast(0)
+            ?: strip.indexOfFirst { it.id == navigation.stripPostId }.coerceAtLeast(0)
     }
     ViewerBottomChrome(
         timelinePresent = selection.reservesTimeline,

@@ -3,11 +3,10 @@ package com.theoriacodex.sources.nhentai
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SortMode
-import com.theoriacodex.sources.common.sourceNetworkFailure
+import com.theoriacodex.sources.common.sourceRequest
 import com.theoriacodex.sources.http.RequestPacer
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
-import java.io.IOException
 import com.theoriacodex.domain.encoding.percentEncode
 
 internal class NhentaiMirror(
@@ -74,14 +73,12 @@ internal class NhentaiMirror(
 
     private suspend fun requestText(pathAndQuery: String): String {
         val mirrorUrl = JINA_MIRROR_BASE + NHENTAI_WEB_BASE + pathAndQuery.removePrefix("/")
-        val response = try {
+        val response = sourceRequest("NHentai mirror") {
             httpClient.get(
                 url = mirrorUrl,
                 query = emptyMap(),
                 headers = JINA_REQUEST_HEADERS,
             )
-        } catch (error: IOException) {
-            sourceNetworkFailure("NHentai mirror", error)
         }
         return response.ensureNhentaiOk("NHentai mirror").body
     }

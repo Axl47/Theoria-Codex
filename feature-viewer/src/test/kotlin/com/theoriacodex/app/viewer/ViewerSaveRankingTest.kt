@@ -23,10 +23,9 @@ import com.theoriacodex.app.codex.SaveSuggestion
 import com.theoriacodex.app.codex.SaveSuggestions
 import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
-import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.createViewerUiState
-import com.theoriacodex.app.viewer.state.reduceViewerState
+import com.theoriacodex.app.viewer.state.ViewerChromeState
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import kotlinx.coroutines.flow.Flow
@@ -72,11 +71,11 @@ class ViewerSaveRankingTest {
 
     @Test fun `the Viewer ranks the post on screen and its neighbours while its controls are hidden (ADR 0175)`() {
         val shown = createViewerUiState(ViewerSessionIdentity("feed"), pages, initialPageIndex = 1)
-        val hidden = reduceViewerState(shown, ViewerAction.SetChromeVisible(false)).state
+        val chrome = mutableStateOf(ViewerChromeState(visible = false))
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalQuickSave provides quickSave) {
-                MaterialTheme { ViewerScreen(hidden, ViewerScreenHost(onAction = {})) }
+                MaterialTheme { ViewerScreen(shown, chrome, ViewerScreenHost(onAction = {})) }
             }
         }
         settle()

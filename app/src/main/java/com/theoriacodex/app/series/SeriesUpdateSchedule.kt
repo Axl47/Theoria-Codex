@@ -6,14 +6,25 @@ import android.content.Context
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.SavedSearchEntry
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.series.ExtensionRepos
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
-internal fun anythingToCheck(anySeries: Flow<Boolean>, settings: Flow<AppSettings>, searches: Flow<List<SavedSearchEntry>>): Flow<Boolean> =
-    combine(anySeries, settings, searches) { series, current, saved -> series || current.followedCreators.isNotEmpty() || saved.isNotEmpty() }
-        .distinctUntilChanged()
+internal fun anythingToCheck(
+    anySeries: Flow<Boolean>,
+    settings: Flow<AppSettings>,
+    searches: Flow<List<SavedSearchEntry>>,
+    anyExtensions: Flow<Boolean>,
+): Flow<Boolean> = combine(anySeries, settings, searches, anyExtensions) { series, current, saved, extensions ->
+    series || current.followedCreators.isNotEmpty() || saved.isNotEmpty() || extensions
+}.distinctUntilChanged()
+
+internal fun anyExtensionsToRefresh(repos: ExtensionRepos, changed: Flow<*>): Flow<Boolean> =
+    changed.map { runCatchingPreservingCancellation { repos.tracksUpdates() }.getOrDefault(true) }.distinctUntilChanged()
 
 internal suspend fun keepSeriesUpdatesScheduled(context: Context, anyFollowed: Flow<Boolean>, settings: Flow<AppSettings>) {
     combine(anyFollowed, settings) { followed, current -> current.seriesUpdateInterval.hours.takeIf { followed } }

@@ -30,7 +30,7 @@ internal fun probeMessage(result: SiteProbeResult): String? = when (result) {
 }
 
 internal fun alreadyBuiltInMessage(builtInSourceId: String): String =
-    SourceKey.parse(builtInSourceId)?.takeUnless { it.isCustom }?.let { "${it.displayName()} is already built into Theoria." }
+    SourceKey.parse(builtInSourceId)?.takeIf { it in SourceKey.builtIns }?.let { "${it.displayName()} is already built into Theoria." }
         ?: "This site is already built into Theoria."
 
 internal fun unreachableMessage(host: String, reason: ProbeFailure): String = when (reason) {

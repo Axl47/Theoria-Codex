@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +28,11 @@ import kotlinx.serialization.SerializationException
 interface AsynchronousStore {
     val storageStatus: StateFlow<DurableStoreStatus>
     suspend fun awaitReady()
+}
+
+fun <T> AsynchronousStore.whenOpened(values: Flow<T>): Flow<T> = flow {
+    storageStatus.first { it.phase == DurableStorePhase.READY }
+    emitAll(values)
 }
 
 data class CorruptionRecovery(
@@ -64,7 +70,11 @@ internal class JsonDataStoreSerializer<T : Any>(
     private val oldestSchemaVersion: Int = schemaVersion,
 ) : Serializer<T> {
     override suspend fun readFrom(input: InputStream): T {
-        val json = input.readBytes().decodeToString()
+        val json = try {
+            input.readBytes().decodeToString(throwOnInvalidSequence = true)
+        } catch (invalid: CharacterCodingException) {
+            throw CorruptionException("$storeName is not valid UTF-8", invalid)
+        }
         if (json.isBlank()) {
             throw CorruptionException("$storeName is empty")
         }
@@ -101,11 +111,7 @@ internal class JsonDataStore<T>(
     override val storageStatus: StateFlow<DurableStoreStatus> = status.asStateFlow()
 
     override val data: Flow<T> = flow {
-        runCatchingExceptionsPreservingCancellation {
-            awaitReady()
-        }.onFailure {
-            status.first { current -> current.phase == DurableStorePhase.READY }
-        }
+        awaitReady()
         emitAll(store.data)
     }
 

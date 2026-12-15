@@ -6,14 +6,26 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.app.series.StoredOnly
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.checks.SeriesArrival
+import com.theoriacodex.data.checks.SeriesCheckInput
 import com.theoriacodex.data.checks.UnitAlerts
+import com.theoriacodex.data.repository.CheckResult
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
+import com.theoriacodex.data.repository.SavedSearchNewPosts
+import com.theoriacodex.data.repository.SeriesUpdate
+import com.theoriacodex.data.repository.StoredSeries
+import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.Series
+import com.theoriacodex.domain.series.SeriesEntry
+import com.theoriacodex.domain.series.SeriesId
+import com.theoriacodex.domain.series.title
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -42,7 +54,7 @@ class AnnouncePassTest {
     private var counter = 0
 
     private val pass = AnnouncePass(
-        context,
+        SystemUnitNotifier(context),
         alerts,
         { current -> buildUnits(emptyList(), settings.observeSettings().first().followedCreators, settings.observeSettings().first().creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), current) },
         null,
@@ -63,7 +75,7 @@ class AnnouncePassTest {
     private suspend fun arrive(at: Long) {
         val id = settings.observeSettings().first().followedCreators.single().membershipId
         val latest = settings.observeSettings().first().followedCreators.single().latestPostIds.map { post(it) }
-        creators.recordChecks(mapOf(id to listOf(post("p${counter++}")) + latest), at)
+        creators.recordChecks(mapOf(id to CheckResult(listOf(post("p${counter++}")) + latest, at)), at)
     }
 
     private fun showing() = manager.activeNotifications.map { it.id to it.notification }
@@ -92,7 +104,7 @@ class AnnouncePassTest {
         val follows = settings.observeSettings().first().followedCreators
         assertEquals(setOf(CheckUnitId("creator:${follows.first { it.creator == other }.membershipId}")), alerts.observe().first().keys)
 
-        creators.recordChecks(follows.associate { it.membershipId to listOf(postOf(it.creator, "n-${it.membershipId}")) + it.latestPostIds.map { id -> postOf(it.creator, id) } }, day)
+        creators.recordChecks(follows.associate { it.membershipId to CheckResult(listOf(postOf(it.creator, "n-${it.membershipId}")) + it.latestPostIds.map { id -> postOf(it.creator, id) }, day) }, day)
         assertTrue(settings.observeSettings().first().followedCreators.all { it.unannounced })
         pass.run(day)
         assertTrue(settings.observeSettings().first().followedCreators.none { it.unannounced })
@@ -111,7 +123,7 @@ class AnnouncePassTest {
         creators.linkCreators(artist, other)
         suspend fun arriveLinked(at: Long) {
             val follows = settings.observeSettings().first().followedCreators
-            creators.recordChecks(follows.associate { it.membershipId to listOf(postOf(it.creator, "n${counter++}")) + it.latestPostIds.map { id -> postOf(it.creator, id) } }, at)
+            creators.recordChecks(follows.associate { it.membershipId to CheckResult(listOf(postOf(it.creator, "n${counter++}")) + it.latestPostIds.map { id -> postOf(it.creator, id) }, at) }, at)
         }
         val current = settings.observeSettings().first()
         alerts.sync(buildUnits(emptyList(), current.followedCreators, current.creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
@@ -213,7 +225,7 @@ class AnnouncePassTest {
         (1..100).forEach { creators.follow(CreatorProfile(SourceKey.PIXIV, "Artist $it", "$it", uploadsQuery = "user:$it"), listOf(post("seed$it"))) }
         alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, settings.observeSettings().first().creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
         val follows = settings.observeSettings().first().followedCreators
-        creators.recordChecks(follows.associate { it.membershipId to listOf(post("new-${it.creator.profileId}"), post("seed${it.creator.profileId}")) }, day)
+        creators.recordChecks(follows.associate { it.membershipId to CheckResult(listOf(post("new-${it.creator.profileId}"), post("seed${it.creator.profileId}")), day) }, day)
 
         pass.run(day)
         assertEquals(1, showing().size)
@@ -229,11 +241,77 @@ class AnnouncePassTest {
         creators.follow(other, listOf(post("seed2")))
         alerts.sync(buildUnits(emptyList(), settings.observeSettings().first().followedCreators, settings.observeSettings().first().creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)
         val follows = settings.observeSettings().first().followedCreators.associateBy { it.creator.profileId }
-        creators.recordChecks(mapOf(follows.getValue("1").membershipId to listOf(post("a1"), post("seed"))), day)
+        creators.recordChecks(mapOf(follows.getValue("1").membershipId to CheckResult(listOf(post("a1"), post("seed")), day)), day)
         pass.run(day)
-        creators.recordChecks(mapOf(follows.getValue("2").membershipId to listOf(post("b1"), post("seed2"))), 2 * day)
+        creators.recordChecks(mapOf(follows.getValue("2").membershipId to CheckResult(listOf(post("b1"), post("seed2")), 2 * day)), 2 * day)
         pass.run(2 * day)
         val text = showing().single().second.text()
         assertTrue(text.contains("Other Artist") && text.contains("Private Artist"))
+    }
+
+    @Test
+    fun `the pass posts, reads and cancels only through its notifier (ADR 0250)`() = runBlocking {
+        lock(false)
+        val series = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/a"), "Series")
+        val chapter = StoredSeriesEntry(SeriesEntry("/c/1", "Chapter 1", 1f), 0, day)
+        val notifier = RecordingNotifier()
+        suspend fun units() = settings.observeSettings().first().let { current ->
+            buildUnits(listOf(SeriesCheckInput(series.id, series.title, 0, listOf(SeriesArrival(day, read = false)))), current.followedCreators, current.creatorAliases, emptyList(), SavedSearchNewPosts(), alerts.observe().first())
+        }
+        val recorded = AnnouncePass(notifier, alerts, { units() }, StoredOnly(StoredSeries(series, followed = true), listOf(chapter)), settings, uiRestore)
+        creators.follow(artist, listOf(post("seed")))
+        alerts.sync(units().units, 0L)
+        arrive(day)
+
+        recorded.run(day)
+        assertEquals(listOf("series Series: Chapter 1", "new posts Private Artist", "cancel skipped"), notifier.takeCalls())
+
+        uiRestore.updateUnitAlerts { stored -> stored.mapValues { it.value.copy(pending = 3) } }
+        recorded.run(40 * day)
+        assertEquals(listOf("skipped Series, Private Artist", "cancel series ${series.id}"), notifier.takeCalls())
+
+        recorded.run(40 * day)
+        assertEquals(listOf("read"), notifier.takeCalls())
+
+        notifier.skippedCount = 1
+        recorded.run(40 * day)
+        assertEquals(listOf("read", "skipped Series, Private Artist"), notifier.takeCalls())
+        assertTrue(showing().isEmpty())
+    }
+
+    private class RecordingNotifier : UnitNotifier {
+        private val calls = mutableListOf<String>()
+        var skippedCount: Int? = null
+
+        fun takeCalls(): List<String> = calls.toList().also { calls.clear() }
+
+        override suspend fun postSeries(updates: List<SeriesUpdate>): Set<SeriesId> {
+            updates.forEach { update -> calls += "series ${update.series.title}: ${update.newEntries.joinToString { it.title }}" }
+            return updates.mapTo(HashSet()) { it.series.id }
+        }
+
+        override suspend fun postNewPosts(units: List<CheckedUnit>, carried: List<CheckedUnit>): Set<CheckUnitId> {
+            calls += "new posts ${units.joinToString { it.title }}"
+            return units.mapTo(HashSet()) { it.id }
+        }
+
+        override suspend fun postSkipped(members: List<CheckedUnit>): Boolean {
+            calls += "skipped ${members.joinToString { it.title }}"
+            skippedCount = members.size
+            return true
+        }
+
+        override fun cancelSkipped() {
+            calls += "cancel skipped"
+        }
+
+        override fun cancelSeries(key: String) {
+            calls += "cancel series $key"
+        }
+
+        override fun showing(): List<ShownNotice> {
+            calls += "read"
+            return listOfNotNull(skippedCount?.let { ShownNotice(NoticeKind.SKIPPED, "$it skipped", null, it) })
+        }
     }
 }

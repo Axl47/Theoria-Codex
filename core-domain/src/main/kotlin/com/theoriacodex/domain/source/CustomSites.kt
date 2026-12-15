@@ -12,6 +12,10 @@ enum class ProtocolFamily(val displayName: String) {
 object CustomSourceIds {
     const val PREFIX = "custom_"
 
+    const val MIHON_PREFIX = "${PREFIX}mihon_"
+
+    const val ANIYOMI_PREFIX = "${PREFIX}aniyomi_"
+
     const val MAX_LENGTH = 96
 
     private const val PATH_HASH_LENGTH = 8
@@ -26,6 +30,13 @@ object CustomSourceIds {
     }
 
     fun isValid(id: String): Boolean = id.length <= MAX_LENGTH && ID_PATTERN.matches(id)
+
+    fun isExtension(id: String): Boolean = isNumbered(id, MIHON_PREFIX) || isNumbered(id, ANIYOMI_PREFIX)
+
+    fun isSite(id: String): Boolean = isValid(id) && !isExtension(id)
+
+    fun isNumbered(id: String, prefix: String): Boolean =
+        id.length > prefix.length && id.startsWith(prefix) && id.drop(prefix.length).all { it in '0'..'9' }
 
     fun hostLabel(id: String): String = id.removePrefix(PREFIX).substringBefore("__").replace('_', '.')
 
@@ -118,10 +129,10 @@ class SiteAddress private constructor(
 
         private fun build(host: String, port: Int?, path: String): SiteAddressParse {
             val address = SiteAddress("https://$host${port?.let { ":$it" }.orEmpty()}$path", host, port, path)
-            return if (address.derivedSourceId.length > CustomSourceIds.MAX_LENGTH) {
-                SiteAddressParse.Invalid(SiteAddressError.TOO_LONG)
-            } else {
-                SiteAddressParse.Valid(address)
+            return when {
+                address.derivedSourceId.length > CustomSourceIds.MAX_LENGTH -> SiteAddressParse.Invalid(SiteAddressError.TOO_LONG)
+                CustomSourceIds.isExtension(address.derivedSourceId) -> SiteAddressParse.Invalid(SiteAddressError.UNSUPPORTED_HOST)
+                else -> SiteAddressParse.Valid(address)
             }
         }
 
@@ -168,7 +179,7 @@ data class SiteProfile(
     val iconUrl: String? = null,
 ) {
     init {
-        require(CustomSourceIds.isValid(sourceId)) { "Invalid custom source id" }
+        require(CustomSourceIds.isSite(sourceId)) { "Invalid custom source id" }
         require(label.isNotEmpty() && label == label.trim() && label.length <= MAX_LABEL_LENGTH) { "Invalid site label" }
         require(familyId.isNotBlank()) { "Missing protocol family" }
         require(searchTermLimit == null || searchTermLimit > 0) { "Search term limit must be positive" }

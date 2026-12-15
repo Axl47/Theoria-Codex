@@ -32,7 +32,8 @@ While fewer than four speculative steps run past their lease, a slow neighbour G
 ## Applies to
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/admission/MediaAdmission.kt`: `MediaAdmission`, `AdmissionTransfer`, `AdmissionConsumer`, `AdmissionReservation`, `AdmissionRole`, `MEDIA_ADMISSION_TURNS`, `MEDIA_ADMISSION_MAX_SPECULATIVE_IN_FLIGHT`, `MEDIA_ADMISSION_STEP_LEASE_MS`, `MEDIA_ADMISSION_MAX_BYPASSES`, `batch`, `withTurn`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `launchPrefetch`, `cancelPrefetch`, `awaitCurrentSettled`, `queuePrefetch`, `prefetchConsumers`, `spoolRoles`, `desiredPrefetchTargets`, `VIEWER_NEXT_SWIPE_DISTANCE`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `awaitCurrentSettled`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchCoordinator.kt`: `launchPrefetch`, `cancelPrefetch`, `queuePrefetch`, `prefetchConsumers`, `spoolRoles`, `desiredPrefetchTargets`, `VIEWER_NEXT_SWIPE_DISTANCE`
 
 ## Guarded by
 

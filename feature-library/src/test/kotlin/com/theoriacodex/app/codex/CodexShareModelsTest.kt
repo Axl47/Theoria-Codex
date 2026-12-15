@@ -36,6 +36,14 @@ class CodexShareModelsTest {
     }
 
     @Test
+    fun `a shared Codex nested past the depth limit is refused (ADR 0147)`() {
+        fun nested(depth: Int) = "{\"version\":2,\"title\":\"Deep\",\"posts\":[],\"extra\":${"[".repeat(depth - 1)}${"]".repeat(depth - 1)}}"
+
+        assertEquals("Deep", parseCodexShareFile(nested(64))?.title)
+        assertEquals(CodexShareRead.Invalid, readCodexShareFile(nested(65)))
+    }
+
+    @Test
     fun `v1 share JSON keeps source id compatibility without a snapshot`() {
         val parsed = parseCodexShareFile(
             """

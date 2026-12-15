@@ -66,10 +66,24 @@ class TagSuggestionRankingTest {
         )
         fun rank(scope: FacetedSearchScope) = rankSearchedTags(counts, setOf(SourceKey.HITOMI), "mi", 10, scope::accepts)
 
-        assertEquals(listOf(artist, female, SearchTerm("Mika", sourceNamespace = "tag")), rank(FacetedSearchScope.All))
+        assertEquals(listOf(artist, SearchTerm("Mika", sourceNamespace = "tag"), female), rank(FacetedSearchScope.All))
         assertEquals(listOf(artist), rank(FacetedSearchScope(SearchFacet.ARTIST, "artist")))
         assertEquals(listOf(female), rank(FacetedSearchScope(SearchFacet.TAG, "female")))
         assertEquals(listOf(SearchTerm("Mika", sourceNamespace = "tag")), rank(FacetedSearchScope(SearchFacet.TAG, "tag")))
+    }
+
+    @Test
+    fun `spellings of one searched tag add up, so it outranks a tag searched more than either spelling (ADR 0083, 0279)`() {
+        val counts = mapOf(
+            SearchedTagKey(SourceKey.PIXIV, SearchTerm("wolf")) to 2L,
+            SearchedTagKey(SourceKey.PIXIV, SearchTerm("Wolf")) to 2L,
+            SearchedTagKey(SourceKey.PIXIV, SearchTerm("wolverine")) to 3L,
+        )
+
+        assertEquals(
+            listOf("wolf", "wolverine"),
+            rankSearchedTags(counts, setOf(SourceKey.PIXIV), "wol", limit = 10) { true }.map(SearchTerm::value),
+        )
     }
 
     @Test

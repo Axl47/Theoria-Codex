@@ -145,6 +145,28 @@ class UnitsTest {
         assertFalse(after.comeback)
     }
 
+    @Test fun `a relisted backlog stamped at the follow leaves nothing unread, so the alert resets (ADR 0250)`() = runBlocking {
+        val id = SeriesId(SourceKey.PIXIV, "s")
+        val followedAt = 100L
+        val arrivals = List(3) { SeriesArrival(followedAt, read = false) } + List(3) { SeriesArrival(500L, read = true) }
+        var stored = mapOf(seriesUnitId(id).value to UnitAlert(baselineAt = followedAt, witness = "0", pending = 2, since = 500L))
+        val store = object : UnitAlertStore {
+            override fun observeUnitAlerts() = flowOf(stored)
+            override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) { stored = transform(stored) }
+        }
+        var posted = false
+
+        UnitAlerts(store).announce(
+            900L,
+            live = { seriesUnits(listOf(SeriesCheckInput(id, "S", 0, arrivals)), it) },
+            post = { posted = true; emptySet() },
+            consume = {},
+        )
+
+        assertFalse(posted)
+        assertEquals(0, stored.getValue(seriesUnitId(id).value).pending)
+    }
+
     @Test fun `a series arrival after sixty quiet days is a comeback and the batch itself is not its own previous arrival (ADR 0250)`() {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val alerts = mapOf(seriesUnitId(id) to UnitAlert(baselineAt = 50L, announcedAt = 100L))
