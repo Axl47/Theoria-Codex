@@ -153,15 +153,15 @@ def git(*arguments: str) -> str:
 
 
 def affects_checks(path: str) -> bool:
-    """False only for files no build or check reads: Markdown outside source trees and the ADRs, release notes,
-    the agent skills in `.codex/`, and GitHub settings outside `.github/workflows/`, every file of which the
-    Python tests or the ADRs may read. The only Markdown a check reads is the ADRs (check_adrs.py); jscpd
-    scans only Kotlin."""
+    """False only for files no build or check reads: Markdown outside source trees, the ADRs and the subsystem
+    docs, release notes, the agent skills in `.codex/`, and GitHub settings outside `.github/workflows/`, every
+    file of which the Python tests or the ADRs may read. The only Markdown checks read is the ADRs
+    (check_adrs.py) and the subsystem docs (check_subsystems.py); jscpd scans only Kotlin."""
     if path.startswith(".github/"):
         return path.startswith(".github/workflows/")
     if path.startswith(("release-notes/", ".codex/")):
         return False
-    return not path.endswith(".md") or "/src/" in f"/{path}" or path.startswith("docs/adr/")
+    return not path.endswith(".md") or "/src/" in f"/{path}" or path.startswith(("docs/adr/", "docs/subsystems/"))
 
 
 def input_key(listing: str) -> str:
