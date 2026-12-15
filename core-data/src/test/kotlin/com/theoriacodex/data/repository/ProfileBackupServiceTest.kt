@@ -321,7 +321,7 @@ class ProfileBackupServiceTest {
         }
         assertNull(portablePostSnapshot(original.copy(pageUrl = "https://example.test/post?token=secret")).pageUrl)
         assertEquals("https://gelbooru.com/index.php?page=account&s=profile&id=3", portableBackupCreator(
-            CreatorProfile(SourceKey.GELBOORU, "Artist", "3", profileUrl = "https://gelbooru.com/?token=secret"),
+            CreatorProfile(SourceKey.GELBOORU, "Artist", "3", profileUrl = "https://gelbooru.com/index.php?page=account&s=profile&id=3&api_key=secret"),
         ).profileUrl)
     }
 
