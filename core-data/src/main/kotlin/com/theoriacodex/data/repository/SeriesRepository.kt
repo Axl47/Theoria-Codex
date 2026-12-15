@@ -1,6 +1,5 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.checks.SeriesArrival
 import com.theoriacodex.data.checks.SeriesCheckInput
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
@@ -11,6 +10,7 @@ import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.seriesKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
@@ -25,6 +25,7 @@ data class StoredSeries(
     val checkedAtEpochMs: Long? = null,
     val preferredGroup: String? = null,
     val pageLayout: PageLayout? = null,
+    val attemptedAtEpochMs: Long? = null,
 )
 
 data class StoredSeriesEntry(
@@ -88,11 +89,10 @@ interface SeriesRepository {
     fun observeFollowedIds(): Flow<List<SeriesId>> = observeFollowed().map { followed -> followed.map { it.series.id } }.distinctUntilChanged()
 
     fun observeCheckInputs(): Flow<List<SeriesCheckInput>> = observeFollowed().map { followed ->
-        followed.map { item ->
-            val stored = entries(item.series.id)
-            SeriesCheckInput(item.series.id, item.series.title, stored.count { it.read }, stored.map { SeriesArrival(it.firstSeenAtEpochMs, it.read || it.sourceOrder < 0) })
-        }
+        followed.map { checkFactsOf(it.series, stored = null).unitInput() }
     }
+
+    suspend fun checkFacts(): List<SeriesCheckFacts> = observeFollowed().first().map { checkFactsOf(it.series, series(it.series.id)) }
 
     fun observeResumableSeries(since: Long = Long.MIN_VALUE): Flow<List<ResumableSeries>> = flowOf(emptyList())
 

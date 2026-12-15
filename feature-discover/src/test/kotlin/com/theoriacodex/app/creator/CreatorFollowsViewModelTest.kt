@@ -6,6 +6,7 @@ import com.theoriacodex.app.search.TestRegistry
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.undo.UndoSlot
 import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.CheckResult
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.SettingsRepository
@@ -171,7 +172,7 @@ class CreatorFollowsViewModelTest {
                     return Page(listOf(testPost(SourceKey.PIXIV, "new-${creator.profileId}")), null)
                 }
             }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
+            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter))) { testScheduler.currentTime }
             store.put("follows", owner)
             owner.refreshIfStale(0L)
             runCurrent()
@@ -231,7 +232,7 @@ class CreatorFollowsViewModelTest {
             val unfinished = CreatorProfile(SourceKey.PIXIV, "Unfinished", "2", uploadsQuery = "user:2")
             listOf(done, unfinished).forEach { repository.follow(it, emptyList()) }
             val hour = 60 * 60 * 1000L
-            repository.recordChecks(mapOf(repository.observe().first().first().membershipId to emptyList()), 2 * hour)
+            repository.recordChecks(mapOf(repository.observe().first().first().membershipId to CheckResult(emptyList(), 2 * hour)), 2 * hour)
             val checked = mutableListOf<String>()
             val adapter = object : SourceAdapter by TestAdapter(SourceKey.PIXIV), CreatorPostsSourceAdapter {
                 override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
@@ -261,7 +262,7 @@ class CreatorFollowsViewModelTest {
             val stale = CreatorProfile(SourceKey.PIXIV, "Stale", "2", uploadsQuery = "user:2")
             listOf(done, stale).forEach { repository.follow(it, emptyList()) }
             val hour = 60 * 60 * 1000L
-            repository.recordChecks(mapOf(repository.observe().first().first().membershipId to emptyList()), 2 * hour)
+            repository.recordChecks(mapOf(repository.observe().first().first().membershipId to CheckResult(emptyList(), 2 * hour)), 2 * hour)
             val checked = mutableListOf<String>()
             val adapter = object : SourceAdapter by TestAdapter(SourceKey.PIXIV), CreatorPostsSourceAdapter {
                 override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
